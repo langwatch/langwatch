@@ -20,18 +20,20 @@ const AFTER_EVERY_ROW: CopyWindow = { since: new Date(Date.now() + 3_600_000).to
 
 /**
  * The target as a service of three replicas shows it: the database is Replicated, and the replica
- * that answers holds a table's new rows only once every replica was told to catch up. The server
- * underneath is one node, so its helper tables stay plain and the sync itself is only recorded.
+ * that answers holds a table's new rows only once the copy asked how far every replica read. The
+ * server underneath is one node, so its helper tables stay plain and that is answered here.
  */
 function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
   const synced = new Set<string>();
   const readEarly: string[] = [];
+  const queued: string[] = [];
+  const served = new Set<string>();
+  const writtenEarly: string[] = [];
   const nameIn = (query: string) => /`(_org_copy_\w+|trace_summaries)`/g.exec(query)?.[1] ?? "";
   const command: ClickHouseClient["command"] = (params) => {
-    if (params.query.startsWith("SYSTEM SYNC REPLICA ON CLUSTER `default` ")) {
-      synced.add(nameIn(params.query));
-      return target.command({ query: "SELECT 1 FORMAT Null" });
-    }
+    if (params.query.includes("ON CLUSTER")) queued.push(params.query);
+    const into = nameIn(/^INSERT INTO (\S+)/.exec(params.query)?.[1] ?? "");
+    if (into.startsWith("_org_copy_") && !served.has(into)) writtenEarly.push(into);
     const source = nameIn(/^INSERT INTO .* FROM (\S+) WHERE/.exec(params.query)?.[1] ?? "");
     const isEarly = source !== "" && !synced.has(source);
     if (isEarly) readEarly.push(source);
@@ -39,6 +41,19 @@ function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
     return target.command({ ...params, query });
   };
   const query: ClickHouseClient["query"] = (params) => {
+    if (params.query.includes("AS serving")) {
+      served.add(String(params.query_params?.table));
+      return target.query({ ...params, query: "SELECT 3 AS serving" });
+    }
+    if (params.query.includes("clusterAllReplicas('default', system.replicas)")) {
+      const asked: unknown = params.query_params?.tables;
+      for (const table of Array.isArray(asked) ? asked : []) synced.add(String(table));
+      const all = "SELECT arrayJoin({tables:Array(String)}) AS table";
+      return target.query({ ...params, query: `${all}, 1 AS written, 2 AS read, 3 AS answered` });
+    }
+    if (params.query.includes("clusterAllReplicas('default', system.replication_queue)")) {
+      return target.query({ ...params, query: "SELECT '' AS id, '' AS table WHERE 0" });
+    }
     const isCount = /^SELECT count\(\) AS rows FROM .*`trace_summaries` FINAL /.test(params.query);
     const isLate = isCount && !synced.has("trace_summaries");
     if (isLate) return target.query({ ...params, query: "SELECT 0 AS rows" });
@@ -54,7 +69,7 @@ function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
       return typeof value === "function" ? value.bind(client) : value;
     },
   });
-  return { client, synced, readEarly };
+  return { client, synced, readEarly, queued, served, writtenEarly };
 }
 
 function verdictFor({ report, table }: { report: OrganizationCopyReport; table: string }) {
@@ -238,8 +253,11 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
 
   describe("when the target has three replicas and the one that answers lags", () => {
     /** @scenario "Every replica of a managed server catches up before the copy reads it" */
+    /** @scenario "A new helper table is written only once every replica serves it" */
     it("counts a short table again, and reads no helper table, before every replica caught up", async () => {
-      const { client, synced, readEarly } = laggingReplicasOf({ target });
+      const { client, synced, readEarly, queued, served, writtenEarly } = laggingReplicasOf({
+        target,
+      });
       const to = { into: client, targetReplicas: 3 };
 
       const full = await pushWith({ ...to, replaceExisting: true }).copy();
@@ -249,6 +267,9 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       expect(full.shortfalls).toEqual([]);
       expect([...synced].some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
       expect(readEarly).toEqual([]);
+      expect(queued).toEqual([]);
+      expect(writtenEarly).toEqual([]);
+      expect([...served].some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
       expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 12 });
     });
   });

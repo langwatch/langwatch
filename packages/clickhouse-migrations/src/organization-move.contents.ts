@@ -13,8 +13,9 @@ import {
   planOrganizationCopy,
   type CopyCatalogueTable,
 } from "./organization-copy.plan.ts";
+import { rowsOf } from "./organization-copy.replicas.ts";
 import { quoted } from "./organization-copy.sql.ts";
-import { type OrganizationMoveServer, rowsOf } from "./organization-move.server.ts";
+import type { OrganizationMoveServer } from "./organization-move.server.ts";
 
 /** A table both servers hold, and what tells one version of a row from another. */
 export interface ComparedTable {

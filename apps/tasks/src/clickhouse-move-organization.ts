@@ -297,6 +297,8 @@ function copyOf({
     replaceExisting: kind === "full",
     targetMigrated: true,
     tablesAtOnce: TABLES_AT_ONCE[kind],
+    // The move says what the full copy fell short of, and compares every other one itself.
+    isComparedLater: kind !== "full",
     ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
     ...(only === undefined ? {} : { only }),
     ...(replaced === undefined ? {} : { replaced }),

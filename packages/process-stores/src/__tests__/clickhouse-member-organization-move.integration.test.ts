@@ -11,7 +11,16 @@ import {
   startTestClickHouseEndpoints,
   type TestClickHouseEndpoint,
 } from "@langwatch/clickhouse-client/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  installTestTracing,
+  type InstalledTestTracing,
+} from "@langwatch/observability/trace/testing";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildClickHouse } from "../clickhouse-member.ts";
 
@@ -29,6 +38,15 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
   let moveDatabase: string;
   let recorded: OrganizationMoveState;
   let member: ReturnType<typeof buildClickHouse>;
+  let tracing: InstalledTestTracing;
+  const spans = new InMemorySpanExporter();
+
+  /** One server under another of its names, so a span says which of the two URLs it went to. */
+  const otherNameOf = (url: string) =>
+    url.includes("localhost")
+      ? url.replace("localhost", "127.0.0.1")
+      : url.replace("127.0.0.1", "localhost");
+  const hostOf = (url: string) => new URL(url).hostname;
 
   const run = (query: string) => admin.command({ query });
 
@@ -53,11 +71,21 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
       params: { tenantId: tenant },
     });
 
+  beforeAll(() => {
+    tracing = installTestTracing({
+      provider: new TracerProvider({
+        spanProcessors: [new SimpleSpanProcessor({ exporter: spans })],
+      }),
+    });
+  });
+
+  afterAll(() => tracing.uninstall());
+
   beforeEach(async () => {
     const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const endpoints = await startTestClickHouseEndpoints({
       suite: "organization-move-writes",
-      names: [`shared_${suffix}`, `own_${suffix}`],
+      names: [`shared_${suffix}`, `new_${suffix}`],
       environment: process.env,
     });
     const [sharedEndpoint, ownEndpoint] = endpoints;
@@ -89,7 +117,8 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
     member = buildClickHouse({
       config: {
         url: shared.url,
-        stagedRoutes: [{ organizationId: "org_acme", label: "acme", url: own.url }],
+        stagedRoutes: [{ organizationId: "org_acme", label: "acme", url: otherNameOf(own.url) }],
+        fastStatementTraceShare: 1,
       },
       directory: {
         organizationForTenant: async (tenantId) =>
@@ -162,5 +191,44 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
     expect(await notesOn({ database: own.database, tenant: "project_acme" })).toEqual([
       { Id: "1", Note: "first" },
     ]);
+  }, 60_000);
+
+  /** @scenario "The spans of a moved organization name the server that serves it" */
+  it("names the server a read went to before the switch, after it and after the way back", async () => {
+    const serverOfARead = async () => {
+      spans.reset();
+      await member.value.query({
+        tenantId: "project_acme",
+        table: "notes",
+        sql: "SELECT Id FROM notes WHERE TenantId = {tenantId:String}",
+        params: { tenantId: "project_acme" },
+      });
+      const [read] = spans.getFinishedSpans().filter(({ name }) => name === "clickhouse.query");
+      return read?.attributes["server.address"];
+    };
+    const switchTo = async (recordedLabel: string | null) => {
+      recorded = {
+        ...recorded,
+        number: recorded.number + 1,
+        writeDatabase: null,
+        recordedLabel,
+      };
+      await vi.waitFor(
+        async () =>
+          expect(await member.value.targetOf({ tenantId: "project_acme" })).toBe(
+            recordedLabel === null ? "shared" : "org_acme",
+          ),
+        { timeout: 10_000 },
+      );
+    };
+    const before = await serverOfARead();
+    await switchTo("acme");
+    const after = await serverOfARead();
+    await switchTo(null);
+    const back = await serverOfARead();
+
+    const [old, new_] = [hostOf(shared.url), hostOf(otherNameOf(own.url))];
+    expect([before, after, back]).toEqual([old, new_, old]);
+    expect(old).not.toBe(new_);
   }, 60_000);
 });

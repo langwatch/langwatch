@@ -63,6 +63,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     excluded: readonly string[] = [],
     targetTakesWrites = true,
     into: ClickHouseClient = target,
+    isComparedLater = false,
   ) =>
     ClickHouseOrganizationCopy.create({
       source,
@@ -75,6 +76,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       window,
       excluded,
       targetTakesWrites,
+      isComparedLater,
     });
 
   const insertRollup = ({
@@ -187,8 +189,11 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     });
 
     /** @scenario "A second full copy is refused before it writes" */
-    it("refuses a second full copy before writing a row", async () => {
-      const error = await copyWith()
+    it.each([
+      ["a copy that compares both servers itself", false],
+      ["one whose caller compares them later", true],
+    ])("refuses a second full copy before writing a row, for %s", async (_who, isComparedLater) => {
+      const error = await copyWith({}, [], true, target, isComparedLater)
         .copy()
         .catch((caught: unknown) => caught);
 

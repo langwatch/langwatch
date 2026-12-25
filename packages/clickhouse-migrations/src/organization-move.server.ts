@@ -5,9 +5,18 @@
  */
 import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
-import type { Instant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
+import {
+  assertCanRead,
+  assertReplicasAnswer,
+  everyReplicaOf,
+  messageOf,
+  pause,
+  rowsOf,
+  untilEveryReplicaHas,
+} from "./organization-copy.replicas.ts";
 import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
 
 /** Named where the server has it: from 26.8 an alias table needs no permission of its own. */
@@ -17,8 +26,6 @@ const NOT_ALIASED = new Set(["goose_db_version"]);
 const ALIASES_AT_ONCE = 6;
 const POLL_MS = 200;
 const SETTLE_WITHIN_MS = 3 * 60_000;
-/** What `SYSTEM SYNC REPLICA ... LIGHTWEIGHT` waits for: rows on their way, never a merge. */
-const FETCHES = ["GET_PART", "ATTACH_PART", "DROP_RANGE", "REPLACE_RANGE", "DROP_PART"];
 /** Deletes and updates of one table repeated as one mutation, which rewrites its parts once. */
 const COMMANDS_AT_ONCE = 50;
 
@@ -106,6 +113,22 @@ export class OrganizationMoveServer {
       params: { database: this.database },
     });
     return rows.map(({ name }) => name).filter((name) => !NOT_ALIASED.has(name));
+  }
+
+  /** Runs each read a move makes here, some of them only once writes wait. */
+  async assertReadable(): Promise<void> {
+    const tables = await this.tables();
+    const since = nowInstant();
+    const mutation = { table: "", id: "", command: "" };
+    const reads: Record<string, () => Promise<unknown>> = {
+      "system.databases": () => this.databasesStartingWith({ prefix: "" }),
+      "system.parts": () => this.changedSince({ since }),
+      "system.mutations": () => this.mutationsSince({ since, tenantIds: [] }),
+      "the open rows of system.mutations": () => this.pendingOf({ mutations: [mutation] }),
+      "system.replicas and system.replication_queue": () =>
+        assertReplicasAnswer({ server: this, tables }),
+    };
+    for (const [what, read] of Object.entries(reads)) await assertCanRead({ what, read });
   }
 
   /** The databases of earlier runs under a prefix, on any replica that answers. */
@@ -220,9 +243,8 @@ export class OrganizationMoveServer {
   }
 
   /**
-   * Stores what the servers' insert buffers hold, and waits until every replica fetched it. One
-   * question asks for all tables: a statement for each goes through the cluster's own queue, which
-   * took 20 s for 70 tables. The comparison of each replica's rows is what proves the result.
+   * Stores what the servers' insert buffers hold, and waits until every replica fetched it. The
+   * comparison of each replica's rows is what proves the result.
    */
   async settle({
     tables,
@@ -232,59 +254,7 @@ export class OrganizationMoveServer {
     withinMs?: number;
   }): Promise<void> {
     await this.flushInserts();
-    if (this.replicas < 2 || tables.length === 0) return;
-    const deadline = performance.now() + withinMs;
-    const waitOr = async (left: readonly string[]) => {
-      if (performance.now() > deadline) {
-        const names = [...new Set(left)].slice(0, 5).join(", ");
-        throw new Error(`Not every replica of ${this.database} has the rows of ${names}`);
-      }
-      await pause(POLL_MS);
-    };
-    const written = new Map((await this.logOf({ tables })).map((row) => [row.table, row.written]));
-    for (;;) {
-      const log = new Map((await this.logOf({ tables })).map((row) => [row.table, row]));
-      const behind = tables.filter((table) => {
-        const { read = 0, answered = 0 } = log.get(table) ?? {};
-        const last = written.get(table) ?? 0;
-        return answered < this.replicas || (last > 0 && read <= last);
-      });
-      if (behind.length === 0) break;
-      await waitOr(behind);
-    }
-    let open = await this.fetchesOf({ tables });
-    while (open.size > 0) {
-      await waitOr([...open.values()]);
-      const now = await this.fetchesOf({ tables });
-      open = new Map([...open].filter(([id]) => now.has(id)));
-    }
-  }
-
-  /** Each table's last entry in the log its replicas share, and how far the slowest one read it. */
-  private logOf({ tables }: { tables: readonly string[] }) {
-    return rowsOf<{ table: string; written: number; read: number; answered: number }>({
-      client: this.client,
-      query: `SELECT table, toFloat64(max(log_max_index)) AS written,
-          toFloat64(min(log_pointer)) AS read,
-          toUInt32(countIf(zookeeper_exception = '')) AS answered
-        FROM ${this.everywhere("system.replicas")}
-        WHERE database = {database:String} AND has({tables:Array(String)}, table) GROUP BY table`,
-      params: { database: this.database, tables: [...tables] },
-    });
-  }
-
-  /** The parts each replica knows of and has not fetched yet, with the table of each. */
-  private async fetchesOf({ tables }: { tables: readonly string[] }): Promise<Map<string, string>> {
-    const rows = await rowsOf<{ id: string; table: string }>({
-      client: this.client,
-      query: `SELECT concat(hostName(), ' ', toString(serverUUID()), ' ', table, ' ', node_name) AS id,
-          table
-        FROM ${this.everywhere("system.replication_queue")}
-        WHERE database = {database:String} AND has({tables:Array(String)}, table)
-          AND has({fetches:Array(String)}, toString(type))`,
-      params: { database: this.database, tables: [...tables], fetches: FETCHES },
-    });
-    return new Map(rows.map(({ id, table }) => [id, table]));
+    await untilEveryReplicaHas({ server: this, tables, withinMs });
   }
 
   /** Stores what every replica's insert buffer holds. */
@@ -408,9 +378,7 @@ export class OrganizationMoveServer {
 
   /** What a statement reads to see each replica's own answer; one that is away fails it. */
   everywhere(table: string): string {
-    return this.cluster === undefined
-      ? table
-      : `clusterAllReplicas(${literal({ value: this.cluster })}, ${table})`;
+    return everyReplicaOf({ cluster: this.cluster, table });
   }
 
   private onCluster(): string {
@@ -451,35 +419,7 @@ export class OrganizationMoveServer {
   }
 }
 
-export async function rowsOf<Row>({
-  client,
-  query,
-  params,
-  settings = {},
-}: {
-  client: Pick<ClickHouseClient, "query">;
-  query: string;
-  params: Record<string, unknown>;
-  settings?: ClickHouseSettings;
-}): Promise<Row[]> {
-  const result = await client.query({
-    query,
-    query_params: params,
-    clickhouse_settings: { skip_unavailable_shards: 0, ...settings },
-    format: "JSONEachRow",
-  });
-  return result.json<Row>();
-}
-
 function describe(counts: readonly { replica: string; found: number }[]): string {
   if (counts.length === 0) return "no replica";
   return counts.map(({ replica, found }) => `${replica.split(":")[0]} (${found})`).join(", ");
-}
-
-export function pause(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

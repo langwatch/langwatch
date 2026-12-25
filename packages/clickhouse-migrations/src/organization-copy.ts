@@ -15,6 +15,7 @@ import {
   type CopyTableRole,
   type CopyTableStatement,
   type CopyTransport,
+  directCatchUpStatements,
   quorumSettingsOf,
   replaceStatements,
   runsOnOf,
@@ -35,6 +36,12 @@ import {
   planOrganizationCopy,
   type TableCopyPlan,
 } from "./organization-copy.plan.ts";
+import {
+  everyReplicaOf,
+  type ReplicatedDatabase,
+  untilEveryReplicaHas,
+  untilEveryReplicaServes,
+} from "./organization-copy.replicas.ts";
 import {
   verdictOf,
   type CopySourceAccess,
@@ -65,8 +72,8 @@ const PUSH_SETTINGS = { async_insert: 0, distributed_foreground_insert: 1 } as c
 /** On a Replicated target: a read of a helper table fails rather than miss a quorum insert. */
 const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
 
-/** Fetching a large part can take a replica longer than a server waits by default. */
-const SYNC_REPLICAS_SETTINGS = { distributed_ddl_task_timeout: "3600", receive_timeout: 3600 };
+/** A replica may need long to fetch a large part. */
+const REPLICAS_WITHIN_MS = 3_600_000;
 
 interface ApplyingStates {
   added: string[];
@@ -95,6 +102,7 @@ export class ClickHouseOrganizationCopy {
       only: readonly string[] | undefined;
       replaced: readonly string[];
       tablesAtOnce: number;
+      isComparedLater: boolean;
     },
   ) {}
 
@@ -149,6 +157,11 @@ export class ClickHouseOrganizationCopy {
     replaced?: readonly string[];
     /** Tables counted and copied beside each other; one unless given. */
     tablesAtOnce?: number;
+    /**
+     * Whoever runs the copy compares both servers after it, and copies again a table that differs:
+     * the copy then counts nothing it does not decide by, and a catch-up leaves no marks.
+     */
+    isComparedLater?: boolean;
   }): ClickHouseOrganizationCopy {
     if (options.tenantIds.length === 0) throw new Error("No tenant ids to copy");
     // An empty id would match rows no organization owns.
@@ -176,6 +189,7 @@ export class ClickHouseOrganizationCopy {
       only: options.only,
       replaced: options.replaced ?? [],
       tablesAtOnce: options.tablesAtOnce ?? 1,
+      isComparedLater: options.isComparedLater ?? false,
     });
   }
 
@@ -200,10 +214,16 @@ export class ClickHouseOrganizationCopy {
 
   /** The plan with each table's counts; writes nothing. A real copy migrates the target first. */
   plan(): Promise<OrganizationCopyReport> {
-    return this.planWith({ migrated: this.options.targetMigrated });
+    return this.planWith({ migrated: this.options.targetMigrated, isCounted: true });
   }
 
-  private async planWith({ migrated }: { migrated: boolean }): Promise<OrganizationCopyReport> {
+  private async planWith({
+    migrated,
+    isCounted,
+  }: {
+    migrated: boolean;
+    isCounted: boolean;
+  }): Promise<OrganizationCopyReport> {
     this.targetReplicated = await this.databaseIsReplicated();
     this.repeats = await repeatSettingsOf(this.options);
     const targetTables = await columnsByTableOf({
@@ -225,7 +245,7 @@ export class ClickHouseOrganizationCopy {
     this.recovered = recovered;
     const tables = await this.eachTable({
       items: plans,
-      run: (plan) => this.planReport({ plan, targetTables, migrated }),
+      run: (plan) => this.planReport({ plan, targetTables, migrated, isCounted }),
     });
     const refusals = tables.flatMap((table) =>
       table.verdict === "refused" ? [`${table.plan.table}: ${table.note ?? "refused"}`] : [],
@@ -240,7 +260,8 @@ export class ClickHouseOrganizationCopy {
   async copy({
     beforeWrite,
   }: { beforeWrite?: () => Promise<void> } = {}): Promise<OrganizationCopyReport> {
-    const planned = await this.planWith({ migrated: true });
+    const isCounted = !this.options.isComparedLater;
+    const planned = await this.planWith({ migrated: true, isCounted });
     if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
     await this.probeSource({ planned });
     await beforeWrite?.();
@@ -320,10 +341,7 @@ export class ClickHouseOrganizationCopy {
     const pendingId = await this.pendingIdOf({ table });
     if (pendingId === undefined) return "unknown";
     const cluster = this.options.targetCluster;
-    const queryLog =
-      cluster === undefined
-        ? "system.query_log"
-        : `clusterAllReplicas(${literal({ value: cluster })}, system.query_log)`;
+    const queryLog = everyReplicaOf({ cluster, table: "system.query_log" });
     const result = await this.options.target.query({
       query: `SELECT toString(type) AS type FROM ${queryLog} WHERE query_id = {id:String} AND type != 'QueryStart' ORDER BY event_time_microseconds DESC LIMIT 1`,
       query_params: { id: applyQueryIdOf({ pendingId }) },
@@ -436,10 +454,12 @@ export class ClickHouseOrganizationCopy {
     plan,
     targetTables,
     migrated,
+    isCounted,
   }: {
     plan: TableCopyPlan;
     targetTables: ReadonlyMap<string, readonly string[]>;
     migrated: boolean;
+    isCounted: boolean;
   }): Promise<TableCopyReport> {
     const empty = { sourceRows: null, targetRowsBefore: null, targetRowsAfter: null };
     if (plan.action === "skip") return { plan, ...empty, verdict: "skipped", note: plan.reason };
@@ -463,9 +483,12 @@ export class ClickHouseOrganizationCopy {
             note: "missing on the target: the copy migrates it first",
           };
     }
-    const sourceRows = await this.count({ plan, side: "source" });
-    const targetRowsBefore = await this.count({ plan, side: "target", final: false });
-    const note = this.refusalOf({ plan, targetColumns, targetRowsBefore });
+    const sourceRows = isCounted ? await this.count({ plan, side: "source" }) : null;
+    const targetRowsBefore =
+      isCounted || this.isDecidedByRows({ plan })
+        ? await this.count({ plan, side: "target", final: false })
+        : null;
+    const note = this.refusalOf({ plan, targetColumns, targetRowsBefore: targetRowsBefore ?? 0 });
     return {
       plan,
       sourceRows,
@@ -474,6 +497,17 @@ export class ClickHouseOrganizationCopy {
       verdict: note === null ? "planned" : "refused",
       note,
     };
+  }
+
+  /** Whether rows already on the target can refuse a table, which nothing else would tell. */
+  private isDecidedByRows({
+    plan,
+  }: {
+    plan: Extract<TableCopyPlan, { action: "copy" | "refill" }>;
+  }): boolean {
+    if (this.options.replaceExisting) return false;
+    if (plan.action === "refill") return !this.windowed();
+    return plan.catchUp === null && !plan.replace && (!plan.repeatable || this.refusesExisting());
   }
 
   /** Rows already on the target would be counted twice unless the table collapses repeats. */
@@ -616,6 +650,12 @@ export class ClickHouseOrganizationCopy {
     try {
       if (plan.catchUp !== null) {
         const quotedColumns = plan.columns.map((identifier) => quoted({ identifier }));
+        if (this.options.isComparedLater) {
+          const { catchUp } = plan;
+          const gain = { into, base, transport, columns: quotedColumns, where, catchUp };
+          await run(directCatchUpStatements(gain));
+          return;
+        }
         await run(
           catchUpStatements({
             into,
@@ -674,24 +714,39 @@ export class ClickHouseOrganizationCopy {
         ...(pendingId === undefined ? {} : { query_id: applyQueryIdOf({ pendingId }) }),
         clickhouse_settings: this.settingsOf(statement),
       });
-      if (statement.fills !== undefined) await this.syncReplicas({ table: statement.fills });
+      await this.untilReplicasFollow({ table, statement });
     }
   }
 
-  /** The cluster of a managed target with several replicas, any of which may answer next. */
-  private managedReplicas(): string | undefined {
-    const { targetCluster, targetReplicas = 1 } = this.options;
-    return this.targetReplicated && targetReplicas > 1 ? targetCluster : undefined;
+  /** What the next statement needs of each replica: that it serves a new table or has its rows. */
+  private async untilReplicasFollow({
+    table,
+    statement: { creates, fills },
+  }: {
+    table: string;
+    statement: CopyTableStatement;
+  }): Promise<void> {
+    const server = this.managedServer();
+    const role = creates ?? fills;
+    if (server === undefined || role === undefined) return;
+    const helper = stagedBaseOf({ table, organizationId: this.organizationId(), role });
+    const withinMs = REPLICAS_WITHIN_MS;
+    if (creates !== undefined) await untilEveryReplicaServes({ server, table: helper, withinMs });
+    else await untilEveryReplicaHas({ server, tables: [helper], withinMs });
   }
 
-  /** Waits until every replica of a managed target holds the rows of `table`. */
-  private async syncReplicas({ table }: { table: string }): Promise<void> {
-    const cluster = this.managedReplicas();
-    if (cluster === undefined) return;
-    await this.options.target.command({
-      query: `SYSTEM SYNC REPLICA ON CLUSTER ${quoted({ identifier: cluster })} ${table} LIGHTWEIGHT`,
-      clickhouse_settings: { ...COPY_SETTINGS, ...SYNC_REPLICAS_SETTINGS },
-    });
+  /** A managed target with several replicas, any of which may answer next. */
+  private managedServer(): ReplicatedDatabase | undefined {
+    const { target, targetDatabase, targetCluster, targetReplicas = 1 } = this.options;
+    if (!this.targetReplicated || targetReplicas < 2 || targetCluster === undefined) {
+      return undefined;
+    }
+    return {
+      client: target,
+      database: targetDatabase,
+      cluster: targetCluster,
+      replicas: targetReplicas,
+    };
   }
 
   private settingsOf({ runsOn, sync, quorum, consistent }: CopyTableStatement) {
@@ -739,6 +794,7 @@ export class ClickHouseOrganizationCopy {
   private async verify({ report }: { report: TableCopyReport }): Promise<TableCopyReport> {
     const { plan } = report;
     if (plan.action !== "copy" && plan.action !== "refill") return report;
+    if (this.options.isComparedLater) return { ...report, verdict: "not compared", note: null };
     if (plan.action === "copy" && plan.catchUp !== null) {
       return {
         ...report,
@@ -772,8 +828,13 @@ export class ClickHouseOrganizationCopy {
     sourceRows: number;
   }): Promise<number> {
     const rows = await this.count({ plan, side: "target" });
-    if (rows >= sourceRows || this.managedReplicas() === undefined) return rows;
-    await this.syncReplicas({ table: this.targetTable({ table: plan.table }) });
+    const server = this.managedServer();
+    if (rows >= sourceRows || server === undefined) return rows;
+    await untilEveryReplicaHas({
+      server,
+      tables: [plan.table],
+      withinMs: REPLICAS_WITHIN_MS,
+    });
     return this.count({ plan, side: "target" });
   }
 

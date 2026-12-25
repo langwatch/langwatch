@@ -4,9 +4,9 @@
  * One organization moved to its own server and back while its app writes and deletes rows.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { rowsOf } from "../organization-move.server.ts";
+import { rowsOf } from "../organization-copy.replicas.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
 const UNEXPECTED = /Different|tries again|Opened again/;
@@ -95,6 +95,41 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
     expect(harness.said).toContainEqual(
       expect.stringMatching(/^Rows on the old server only: .*trace_summaries/),
     );
+  }, 180_000);
+
+  /** @scenario "The last copy of a move makes, renames and drops no table" */
+  it("adds what a rollup gained since the last delta once, with inserts alone", async () => {
+    const { shared, own } = harness;
+    const count = (spans: number) =>
+      shared.command({
+        query: `INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT 'project_a', toStartOfHour(now64(3)), 'gpt', 'llm', ${spans}`,
+      });
+    const spansOn = async (client: typeof shared) => {
+      const [row] = await rowsOf<{ spans: number }>({
+        client,
+        query:
+          "SELECT toUInt32(sum(SpanCount)) AS spans FROM trace_analytics_rollup WHERE TenantId = 'project_a'",
+        params: {},
+      });
+      return row?.spans;
+    };
+    await count(3);
+    const sent = [vi.spyOn(shared, "command"), vi.spyOn(own, "command")];
+    let duringTheLastCopy: string[] = [];
+    await move({
+      direction: "out",
+      afterStep: async (step) => {
+        if (step === "held") await count(4);
+        if (step === "closed") for (const spy of sent) spy.mockClear();
+        if (step === "last copy") {
+          duringTheLastCopy = sent.flatMap(({ mock }) => mock.calls.map(([{ query }]) => query));
+        }
+      },
+    });
+
+    expect(await spansOn(own)).toBe(7);
+    expect(duringTheLastCopy.filter((query) => query.startsWith("INSERT"))).not.toEqual([]);
+    expect(duringTheLastCopy.filter((query) => !/^INSERT|FLUSH ASYNC/.test(query))).toEqual([]);
   }, 180_000);
 
   /** @scenario "A gateway debit counts once across the switch and the way back" */

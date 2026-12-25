@@ -5,10 +5,11 @@
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { nowInstant } from "@langwatch/time";
 
+import { rowsOf } from "../../organization-copy.replicas.ts";
 import { ClickHouseOrganizationCopy } from "../../organization-copy.ts";
 import { OrganizationMoveContents } from "../../organization-move.contents.ts";
 import { AliasFence } from "../../organization-move.fence.ts";
-import { OrganizationMoveServer, rowsOf } from "../../organization-move.server.ts";
+import { OrganizationMoveServer } from "../../organization-move.server.ts";
 import {
   type Follower,
   type MoveCopy,
@@ -93,6 +94,8 @@ interface DriverOptions {
   readonly direction: MoveDirection;
   readonly afterStep?: ((step: MoveStep) => Promise<void>) | undefined;
   readonly timing?: Partial<MoveTiming>;
+  /** How the organization's own server is reached, where not as its administrator. */
+  readonly ownAs?: ClickHouseClient;
   /** Changes the copy a step runs. */
   readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
 }
@@ -101,6 +104,7 @@ export class MoveHarness {
   readonly ledger = new MemoryLedger();
   /** Every line the drivers said. */
   readonly said: string[] = [];
+  private readonly guests: { readonly user: string; readonly client: ClickHouseClient }[] = [];
   private readonly listeners = new Set<(line: string) => void>();
 
   private constructor(
@@ -108,6 +112,8 @@ export class MoveHarness {
     readonly own: ClickHouseClient,
     private readonly admin: ClickHouseClient,
     private readonly databases: { readonly shared: string; readonly own: string },
+    /** The server without a user, a password or a database. */
+    private readonly address: string,
     private readonly access: { address: string; secure: boolean; user: string; password: string },
   ) {}
 
@@ -136,13 +142,17 @@ export class MoveHarness {
     };
     const clients = [createClient({ url: shared.url }), createClient({ url: own.url })] as const;
     const databases = { shared: shared.database, own: own.database };
-    return new MoveHarness(...clients, admin, databases, access);
+    return new MoveHarness(...clients, admin, databases, server.origin, access);
   }
 
   async close(): Promise<void> {
     const left = await this.moveDatabases();
     for (const database of [...left, ...Object.values(this.databases)]) {
       await this.admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+    }
+    for (const { user, client } of this.guests) {
+      await client.close();
+      await this.admin.command({ query: `DROP USER IF EXISTS ${user}` });
     }
     await Promise.all([this.shared.close(), this.own.close(), this.admin.close()]);
   }
@@ -238,9 +248,28 @@ export class MoveHarness {
     return rows.map(({ trace }) => trace);
   }
 
-  server(which: "shared" | "own"): Promise<OrganizationMoveServer> {
+  /** An administrator of the organization's own database who may not read one system table. */
+  async administratorWithout({ table }: { table: string }): Promise<ClickHouseClient> {
+    const user = `test_move_guest_${this.label()}`;
+    const password = crypto.randomUUID();
+    for (const query of [
+      `CREATE USER ${user} IDENTIFIED BY '${password}'`,
+      `GRANT SELECT, INSERT, ALTER, CREATE, DROP, SYSTEM ON ${this.databases.own}.* TO ${user}`,
+      `GRANT SELECT ON system.* TO ${user}`,
+      `REVOKE SELECT ON ${table} FROM ${user}`,
+    ]) {
+      await this.admin.command({ query });
+    }
+    const url = new URL(this.address);
+    url.pathname = this.databases.own;
+    const client = createClient({ url: url.toString(), username: user, password });
+    this.guests.push({ user, client });
+    return client;
+  }
+
+  server(which: "shared" | "own", as = this[which]): Promise<OrganizationMoveServer> {
     return OrganizationMoveServer.open({
-      client: this[which],
+      client: as,
       database: this.databases[which],
       cluster: undefined,
     });
@@ -255,9 +284,10 @@ export class MoveHarness {
     direction,
     afterStep,
     timing,
+    ownAs = this.own,
     copyOf = ({ copy }) => copy,
   }: DriverOptions): Promise<OrganizationMove> {
-    const [shared, own] = [await this.server("shared"), await this.server("own")];
+    const [shared, own] = [await this.server("shared"), await this.server("own", ownAs)];
     const [source, target] = direction === "out" ? [shared, own] : [own, shared];
     return OrganizationMove.create({
       ledger: this.ledger,
@@ -331,6 +361,7 @@ export class MoveHarness {
       targetTakesWrites: kind === "last",
       replaceExisting: kind === "full",
       targetMigrated: true,
+      isComparedLater: kind !== "full",
       tablesAtOnce: 8,
       ...(only === undefined ? {} : { only }),
       ...(replaced === undefined ? {} : { replaced }),

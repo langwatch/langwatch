@@ -7,19 +7,24 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { isMoveFenceRefusal, MOVE_NAME_PREFIX, moveNameOf } from "@langwatch/clickhouse-client";
 
 import { MANAGED_APP_WRITE_RIGHTS, managedAppWriteRoleOf } from "./managed-server.app-user.ts";
+import { assertCanRead, messageOf, pause, rowsOf } from "./organization-copy.replicas.ts";
 import { quoted } from "./organization-copy.sql.ts";
 import { type MoveFence, moveNamesOf, type MoveWay } from "./organization-move.fence.ts";
 import {
-  messageOf,
   MoveServerNotClosedError,
   type OrganizationMoveServer,
-  pause,
-  rowsOf,
 } from "./organization-move.server.ts";
 
 const POLL_MS = 100;
 /** Rights that change nothing, which the user itself may hold. */
 const READ_RIGHTS = ["SELECT", "SHOW", "SHOW DATABASES", "SHOW TABLES", "SHOW COLUMNS", "dictGet"];
+/** What the fence asks each replica, some of it only once writes wait. */
+const READ_BY_THE_FENCE = [
+  "system.roles",
+  "system.role_grants",
+  "system.grants",
+  "system.processes",
+];
 /** New connections a refused write is tried on: the service spreads them over its nodes. */
 const REFUSALS = 6;
 
@@ -82,6 +87,12 @@ export class RoleFence implements MoveFence {
 
   async assertReady(): Promise<void> {
     const { server, app, user } = this.options;
+    for (const from of READ_BY_THE_FENCE) {
+      await assertCanRead({
+        what: from,
+        read: () => server.countPerReplica({ from, counted: "0", params: {} }),
+      });
+    }
     await this.assertOneRole();
     const rights = await rowsOf<{ right: string }>({
       client: server.client,

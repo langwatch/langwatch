@@ -235,6 +235,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the driver compares both servers
     Then the partition of that row differs, and that replica is named
 
+  # A service may keep a system table from its administrator. Found in the middle of a move, that
+  # would hold writes for nothing, or make a wait run to its end.
+  @integration @unit
+  Scenario: A move that may not read what it needs changes nothing
+    Given a server whose administrator may not read one of the system tables a move reads
+    When the driver plans or starts a move
+    Then it stops before anything is copied, recorded or created, and names that table
+
   @integration
   Scenario: A move is refused while inserts are answered before their rows are stored
     Given an insert of the last hour that did not wait for its flush
@@ -266,6 +274,15 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When a process of an earlier release starts to serve
     Then the flip is refused and names that process
     And no label is recorded for "org_1"
+
+  # Every table made or dropped goes through the cluster's own queue, one after the other, while
+  # writes wait. A rollup's gain is added straight to its table, and the comparison proves it.
+  @integration @unit
+  Scenario: The last copy of a move makes, renames and drops no table
+    Given a rollup of "org_1" that gained rows after the last delta
+    When the driver copies the rest while writes wait
+    Then the staged server holds the gain once
+    And the driver sent inserts alone for it
 
   @integration
   Scenario: The switch records the label and opens the writes in one step

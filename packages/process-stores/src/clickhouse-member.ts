@@ -621,17 +621,22 @@ function clientRoutesOf({
   };
 }
 
-/** The host name of each server, by the target a statement names: never the URL, with its login. */
+/**
+ * The host name of each server, by the target a statement names: never the URL, with its login.
+ * An organization is its own target only while its route is served, so a staged one names it too.
+ */
 function serverAddressesOf({
   sharedUrl,
+  staged,
   routes,
 }: {
   sharedUrl: string | undefined;
+  staged: readonly ClickHousePrivateRoute[];
   routes: readonly ClickHousePrivateRoute[];
 }): ReadonlyMap<string, string> {
   const endpoints = [
     ...(sharedUrl === undefined ? [] : [{ target: SHARED_CLICKHOUSE_TARGET, url: sharedUrl }]),
-    ...routes.map(({ organizationId, url }) => ({ target: organizationId, url })),
+    ...[...staged, ...routes].map(({ organizationId, url }) => ({ target: organizationId, url })),
   ];
   return new Map(
     endpoints.flatMap(({ target, url }) =>
@@ -831,7 +836,7 @@ export function buildClickHouse(options: {
     tracer: new QueryTracer({
       tracer: clickHouseStatementTracer({ fastShare: config.fastStatementTraceShare }),
     }),
-    serverAddresses: serverAddressesOf({ sharedUrl, routes }),
+    serverAddresses: serverAddressesOf({ sharedUrl, staged: config.stagedRoutes ?? [], routes }),
     retries: new RetryPolicy({
       transientMessageFragments: CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS,
       onRetry: ({ request, attempt, maxAttempts, delayMs, error, level }) =>

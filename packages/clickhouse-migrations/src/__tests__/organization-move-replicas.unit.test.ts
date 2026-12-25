@@ -11,6 +11,7 @@ import { text } from "node:stream/consumers";
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { untilEveryReplicaServes } from "../organization-copy.replicas.ts";
 import { differencesOf } from "../organization-move.contents.ts";
 import { OrganizationMoveServer } from "../organization-move.server.ts";
 
@@ -122,6 +123,45 @@ describe("given a shared server of three replicas", () => {
     });
   });
 
+  describe("when a move is about to start", () => {
+    const answering = lines([{ table: "event_log", written: 7, read: 8, answered: 3 }]);
+    const refused = { status: 500, code: "497", body: "Not enough privileges" };
+
+    beforeEach(() => {
+      answers.push(["AS kept", lines([{ kept: 100 }])], ["AS answered", answering]);
+    });
+
+    /** @scenario "A move that may not read what it needs changes nothing" */
+    it("goes on where every read is answered", async () => {
+      await expect(server.assertReadable()).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A move that may not read what it needs changes nothing" */
+    it.each([
+      "system.databases",
+      "system.parts",
+      "system.mutations",
+      "system.merge_tree_settings",
+      "system.replicas",
+      "system.replication_queue",
+    ])("is refused %s and says so", async (table) => {
+      answers = [[table, refused], ...answers];
+
+      await expect(server.assertReadable()).rejects.toThrow(
+        /^A move reads .*system\..* and cannot: Not enough privileges/,
+      );
+    });
+
+    /** @scenario "A move that may not read what it needs changes nothing" */
+    it("names a table whose replicas say nothing about it", async () => {
+      answers = [["AS answered", lines([])], ...answers];
+
+      await expect(server.assertReadable()).rejects.toThrow(
+        "not each of 3 replicas answers for event_log",
+      );
+    });
+  });
+
   describe("when the driver waits for the rows of two tables", () => {
     /** Each answer in turn, the last one again and again. */
     const inTurn = (...each: object[][]) => {
@@ -173,12 +213,55 @@ describe("given a shared server of three replicas", () => {
     });
 
     /** @scenario "The driver waits until every replica has the rows written before it asked" */
+    it("waits for the first rows of a table, whose log says 0 as an empty one does", async () => {
+      const first = (read: number) => [{ table: "stored_spans", written: 0, read, answered: 3 }];
+      answers.push(
+        ["system.replicas", inTurn(first(0), first(0), first(1))],
+        ["system.parts", lines([{ table: "stored_spans" }])],
+      );
+
+      await server.settle({ tables: ["stored_spans"] });
+
+      expect(asked("log_pointer")).toBe(3);
+    });
+
+    /** @scenario "The driver waits until every replica has the rows written before it asked" */
     it("does not wait for a table that nothing was ever written to", async () => {
       const empty = { table: "stored_spans", written: 0, read: 0, answered: 3 };
       answers.push(["system.replicas", inTurn([...log(42).slice(0, 1), empty])]);
 
       await expect(settle(300)).resolves.toBeUndefined();
     });
+  });
+});
+
+describe("given a table just made on a server of three replicas", () => {
+  const servedBy = (...each: number[]) => {
+    const asked: string[] = [];
+    const query = async ({ query }: { query: string }) => {
+      asked.push(query);
+      return { json: async () => [{ serving: each[Math.min(asked.length, each.length) - 1] }] };
+    };
+    const server = { client: { query } as never, database: "own", cluster: "default", replicas: 3 };
+    return {
+      asked,
+      wait: () => untilEveryReplicaServes({ server, table: "helper", withinMs: 300 }),
+    };
+  };
+
+  /** @scenario "A new helper table is written only once every replica serves it" */
+  it("waits until every replica serves it", async () => {
+    const { asked, wait } = servedBy(1, 3);
+
+    await wait();
+
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toContain("NOT is_readonly AND active_replicas >= ");
+  });
+
+  /** @scenario "A new helper table is written only once every replica serves it" */
+  it("stops and says how many do", async () => {
+    await expect(servedBy(2).wait()).rejects.toThrow("2 of 3 replicas serve the new table helper");
   });
 });
 

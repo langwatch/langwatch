@@ -5,6 +5,7 @@
  */
 import { type Instant, Temporal } from "@langwatch/time";
 
+import { messageOf, pause } from "./organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import { isOwnMutation } from "./organization-copy.sql.ts";
 import {
@@ -14,12 +15,7 @@ import {
   type SourceContents,
 } from "./organization-move.contents.ts";
 import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
-import {
-  messageOf,
-  type MoveMutation,
-  type OrganizationMoveServer,
-  pause,
-} from "./organization-move.server.ts";
+import { type MoveMutation, type OrganizationMoveServer } from "./organization-move.server.ts";
 
 export type MoveDirection = "out" | "back";
 
@@ -219,6 +215,7 @@ export class OrganizationMove {
       this.say("Already switched: looking for late rows and leftovers");
       return { heldForMs: 0, late: await this.finish({ isWatched: false }) };
     }
+    await this.assertReadable();
     await this.options.fences.source.assertReady();
     await this.options.fences.target.assertReady();
     await this.undo({ note: "Opened again by a new run of the move" });
@@ -251,10 +248,22 @@ export class OrganizationMove {
   /** How long the hold would take now, measured with reads only: nothing is written. */
   async estimate(): Promise<MoveEstimate> {
     const { ledger } = this.options;
+    await this.assertReadable();
     const { copiedSince, direction } = await ledger.read();
     const recent = (await ledger.now()).subtract({ milliseconds: SHORT_DELTA_MS });
     const isCopied = copiedSince !== null && direction === this.options.direction;
     return this.estimateFrom({ since: recent, readsTarget: isCopied });
+  }
+
+  /** Whatever a server does not let the move read stops it here, before anything is changed. */
+  private async assertReadable(): Promise<void> {
+    const { source, target } = this.options;
+    for (const [side, server] of Object.entries({ old: source, new: target })) {
+      await server.assertReadable().catch((error: unknown) => {
+        const reason = `the ${side} server: ${messageOf(error)}`;
+        throw new OrganizationMoveStoppedError(reason, { cause: error });
+      });
+    }
   }
 
   private isSwitched({ recordedLabel }: MoveRecord): boolean {

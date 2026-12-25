@@ -320,8 +320,17 @@ Feature: Moving an organization's ClickHouse data to its own server
   Scenario: Every replica of a managed server catches up before the copy reads it
     Given a managed server of three replicas, where the one that answers lags
     When the copy writes a helper table and then reads it
-    Then it waits for every replica first
+    Then it waits for every replica first, with a question and no statement in the cluster's queue
     And a table whose first count is short is counted again after every replica caught up
+
+  # A replica makes a new table after the one that was asked. An insert that needs two of them is
+  # refused until then (Code 285), or waits for a replica that never counts itself in.
+  @unit @integration
+  Scenario: A new helper table is written only once every replica serves it
+    Given a managed server of three replicas
+    When the copy creates a helper table
+    Then it writes no row to it before each replica says that it serves the table
+    And a replica that never does stops the copy, which says how many do
 
   @integration
   Scenario: Shared fills a managed server with only the organization's rows

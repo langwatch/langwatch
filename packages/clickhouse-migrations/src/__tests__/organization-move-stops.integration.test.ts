@@ -145,6 +145,20 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     expect(await harness.tracesOn(harness.own)).toEqual([]);
   }, 180_000);
 
+  /** @scenario "A move that may not read what it needs changes nothing" */
+  it("stops before the copy where a system table is refused, and names it", async () => {
+    const ownAs = await harness.administratorWithout({ table: "system.replication_queue" });
+    const driver = await harness.driver({ direction: "out", ownAs });
+
+    const refusal =
+      /the new server: A move reads .*system\.replication_queue and cannot: .*privileges/;
+    await expect(driver.estimate()).rejects.toThrow(refusal);
+    await expect(driver.run()).rejects.toThrow(refusal);
+    expect(await harness.ledger.read()).toMatchObject({ number: 0, copiedSince: null });
+    expect(await harness.tracesOn(harness.own)).toEqual([]);
+    expect(await harness.moveDatabases()).toEqual([]);
+  }, 180_000);
+
   /** @scenario "A dry run says how long writes would wait" */
   it("estimates the hold and writes nothing", async () => {
     const estimate = await (await harness.driver({ direction: "out" })).estimate();
