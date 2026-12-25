@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.5.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.4.0...typescript-sdk@v3.5.0) (2026-12-25)
+
+
+### Features
+
+* **evaluation:** a guardrail runs any evaluator and passes only what it judged ([#11128](https://github.com/langwatch/langwatch/issues/11128)) ([9fb8446](https://github.com/langwatch/langwatch/commit/9fb8446d9c5c0d7494aa3b4f8490e28d47a10c60))
+
+
+### Bug Fixes
+
+* **evaluation:** keep the report order helper out of the app router type graph ([#11230](https://github.com/langwatch/langwatch/issues/11230)) ([e4c2cbc](https://github.com/langwatch/langwatch/commit/e4c2cbc0194f6d8c369406d831cac1a33b8345b8))
+* **redaction:** keep media links that end in a file name ([#11140](https://github.com/langwatch/langwatch/issues/11140)) ([7e8c9cb](https://github.com/langwatch/langwatch/commit/7e8c9cb8e550a0038a1db1f19e2f5a91b11d9aa7))
+* **sdk-typescript:** say which servers read a guardrail's threadId ([#11219](https://github.com/langwatch/langwatch/issues/11219)) ([4b36fb1](https://github.com/langwatch/langwatch/commit/4b36fb199a9d85c0d1344b9b7e6c6b6500739c02))
+* **security:** fix CVE-2026-145650, CVE-2026-133245, CVE-2026-134164 (pnpm, parse5, probe-image-size) ([#11188](https://github.com/langwatch/langwatch/issues/11188)) ([82e2200](https://github.com/langwatch/langwatch/commit/82e2200a3e1deb2cb7b158d678c6e293813beb41))
+
+
+### Miscellaneous
+
+* **langy:** more commands ask first in a shared folder ([8b84ef9](https://github.com/langwatch/langwatch/commit/8b84ef9f8467fba17d814b7bf8918e925b1e22ca))
+
 ## [3.4.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.3.0...typescript-sdk@v3.4.0) (2026-12-25)
 
 
