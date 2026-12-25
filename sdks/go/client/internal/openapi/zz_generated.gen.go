@@ -3879,6 +3879,177 @@ func (e GetApiGatewayV1EndUsersByIdSpend500JSONResponseBodyFault) Valid() bool {
 	}
 }
 
+// Defines values for GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated.
+const (
+	GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreatedN0 GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated = 0
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated enum.
+func (e GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreatedN0:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject.
+const (
+	GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObjectModel GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject = "model"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject enum.
+func (e GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObjectModel:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy.
+const (
+	GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedByLangwatch GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy = "langwatch"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy enum.
+func (e GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedByLangwatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage.
+const (
+	GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverageFalse GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage = false
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage enum.
+func (e GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverageFalse:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels200JSONResponseBodyObject.
+const (
+	GetApiGatewayV1LangwatchModels200JSONResponseBodyObjectList GetApiGatewayV1LangwatchModels200JSONResponseBodyObject = "list"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels200JSONResponseBodyObject enum.
+func (e GetApiGatewayV1LangwatchModels200JSONResponseBodyObject) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels200JSONResponseBodyObjectList:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels400JSONResponseBodyFault.
+const (
+	GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultCustomer         GetApiGatewayV1LangwatchModels400JSONResponseBodyFault = "customer"
+	GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultPlatform         GetApiGatewayV1LangwatchModels400JSONResponseBodyFault = "platform"
+	GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultPresumedPlatform GetApiGatewayV1LangwatchModels400JSONResponseBodyFault = "presumed_platform"
+	GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultProvider         GetApiGatewayV1LangwatchModels400JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels400JSONResponseBodyFault enum.
+func (e GetApiGatewayV1LangwatchModels400JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels400JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels401JSONResponseBodyFault.
+const (
+	GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultCustomer         GetApiGatewayV1LangwatchModels401JSONResponseBodyFault = "customer"
+	GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultPlatform         GetApiGatewayV1LangwatchModels401JSONResponseBodyFault = "platform"
+	GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultPresumedPlatform GetApiGatewayV1LangwatchModels401JSONResponseBodyFault = "presumed_platform"
+	GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultProvider         GetApiGatewayV1LangwatchModels401JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels401JSONResponseBodyFault enum.
+func (e GetApiGatewayV1LangwatchModels401JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels401JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels403JSONResponseBodyFault.
+const (
+	GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultCustomer         GetApiGatewayV1LangwatchModels403JSONResponseBodyFault = "customer"
+	GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultPlatform         GetApiGatewayV1LangwatchModels403JSONResponseBodyFault = "platform"
+	GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultPresumedPlatform GetApiGatewayV1LangwatchModels403JSONResponseBodyFault = "presumed_platform"
+	GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultProvider         GetApiGatewayV1LangwatchModels403JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels403JSONResponseBodyFault enum.
+func (e GetApiGatewayV1LangwatchModels403JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels403JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiGatewayV1LangwatchModels500JSONResponseBodyFault.
+const (
+	GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultCustomer         GetApiGatewayV1LangwatchModels500JSONResponseBodyFault = "customer"
+	GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultPlatform         GetApiGatewayV1LangwatchModels500JSONResponseBodyFault = "platform"
+	GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultPresumedPlatform GetApiGatewayV1LangwatchModels500JSONResponseBodyFault = "presumed_platform"
+	GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultProvider         GetApiGatewayV1LangwatchModels500JSONResponseBodyFault = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetApiGatewayV1LangwatchModels500JSONResponseBodyFault enum.
+func (e GetApiGatewayV1LangwatchModels500JSONResponseBodyFault) Valid() bool {
+	switch e {
+	case GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultCustomer:
+		return true
+	case GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultPresumedPlatform:
+		return true
+	case GetApiGatewayV1LangwatchModels500JSONResponseBodyFaultProvider:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiGatewayV1Providers400JSONResponseBodyFault.
 const (
 	GetApiGatewayV1Providers400JSONResponseBodyFaultCustomer         GetApiGatewayV1Providers400JSONResponseBodyFault = "customer"
@@ -23213,31 +23384,31 @@ func (e GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentPosture) Valid
 
 // Defines values for GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource.
 const (
-	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceArd           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "ard"
-	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceAws           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "aws"
-	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceCopilotStudio GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "copilot_studio"
-	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceDatabricks    GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "databricks"
-	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceGcp           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "gcp"
-	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceLangwatch     GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "langwatch"
-	GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceTraffic       GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "traffic"
+	Ard           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "ard"
+	Aws           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "aws"
+	CopilotStudio GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "copilot_studio"
+	Databricks    GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "databricks"
+	Gcp           GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "gcp"
+	Langwatch     GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "langwatch"
+	Traffic       GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource = "traffic"
 )
 
 // Valid indicates whether the value is a known member of the GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource enum.
 func (e GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSource) Valid() bool {
 	switch e {
-	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceArd:
+	case Ard:
 		return true
-	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceAws:
+	case Aws:
 		return true
-	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceCopilotStudio:
+	case CopilotStudio:
 		return true
-	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceDatabricks:
+	case Databricks:
 		return true
-	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceGcp:
+	case Gcp:
 		return true
-	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceLangwatch:
+	case Langwatch:
 		return true
-	case GetApiGovernanceRegistryEvents200JSONResponseBodyDataAgentSourceTraffic:
+	case Traffic:
 		return true
 	default:
 		return false
@@ -52731,6 +52902,58 @@ type GetApiGatewayV1EndUsersByIdSpend403JSONResponseBodyFault string
 
 // GetApiGatewayV1EndUsersByIdSpend500JSONResponseBodyFault defines parameters for GetApiGatewayV1EndUsersByIdSpend.
 type GetApiGatewayV1EndUsersByIdSpend500JSONResponseBodyFault string
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated float32
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject string
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy string
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 struct {
+	InputPer1mTokensUsd  float32 `json:"input_per_1m_tokens_usd"`
+	IsAverage            bool    `json:"is_average"`
+	OutputPer1mTokensUsd float32 `json:"output_per_1m_tokens_usd"`
+	PricingVersion       *string `json:"pricing_version,omitempty"`
+	Tiers                *[]struct {
+		BelowInputTokens    *float32 `json:"below_input_tokens,omitempty"`
+		ChargedFrom         *string  `json:"charged_from,omitempty"`
+		InputPer1mTokensUsd float32  `json:"input_per_1m_tokens_usd"`
+		PricingVersion      *string  `json:"pricing_version,omitempty"`
+	} `json:"tiers,omitempty"`
+}
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1 defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1 struct {
+	IsAverage          GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage `json:"is_average"`
+	Per1mCharactersUsd float32                                                                `json:"per_1m_characters_usd"`
+}
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1IsAverage bool
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing struct {
+	union json.RawMessage
+}
+
+// GetApiGatewayV1LangwatchModels200JSONResponseBodyObject defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels200JSONResponseBodyObject string
+
+// GetApiGatewayV1LangwatchModels400JSONResponseBodyFault defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels400JSONResponseBodyFault string
+
+// GetApiGatewayV1LangwatchModels401JSONResponseBodyFault defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels401JSONResponseBodyFault string
+
+// GetApiGatewayV1LangwatchModels403JSONResponseBodyFault defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels403JSONResponseBodyFault string
+
+// GetApiGatewayV1LangwatchModels500JSONResponseBodyFault defines parameters for GetApiGatewayV1LangwatchModels.
+type GetApiGatewayV1LangwatchModels500JSONResponseBodyFault string
 
 // GetApiGatewayV1Providers400JSONResponseBodyFault defines parameters for GetApiGatewayV1Providers.
 type GetApiGatewayV1Providers400JSONResponseBodyFault string
@@ -98911,6 +99134,68 @@ func (t PatchApiGatewayV1BudgetsByIdJSONBody_LimitUsd) MarshalJSON() ([]byte, er
 }
 
 func (t *PatchApiGatewayV1BudgetsByIdJSONBody_LimitUsd) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 returns the union data inside the GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing as a GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0
+func (t GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) AsGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0() (GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0, error) {
+	var body GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 overwrites any union data inside the GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing as the provided GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0
+func (t *GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) FromGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0(v GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0 performs a merge with any union data inside the GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing, using the provided GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0
+func (t *GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) MergeGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0(v GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1 returns the union data inside the GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing as a GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1
+func (t GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) AsGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1() (GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1, error) {
+	var body GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1 overwrites any union data inside the GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing as the provided GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1
+func (t *GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) FromGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1(v GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1 performs a merge with any union data inside the GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing, using the provided GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1
+func (t *GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) MergeGetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1(v GetApiGatewayV1LangwatchModels200JSONResponseBodyDataPricing1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -159281,6 +159566,9 @@ type ClientInterface interface {
 	// GetApiGatewayV1EndUsersByIdSpend request
 	GetApiGatewayV1EndUsersByIdSpend(ctx context.Context, id string, params *GetApiGatewayV1EndUsersByIdSpendParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiGatewayV1LangwatchModels request
+	GetApiGatewayV1LangwatchModels(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiGatewayV1Providers request
 	GetApiGatewayV1Providers(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -161314,6 +161602,18 @@ func (c *Client) PatchApiGatewayV1CacheRulesById(ctx context.Context, id string,
 
 func (c *Client) GetApiGatewayV1EndUsersByIdSpend(ctx context.Context, id string, params *GetApiGatewayV1EndUsersByIdSpendParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiGatewayV1EndUsersByIdSpendRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiGatewayV1LangwatchModels(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiGatewayV1LangwatchModelsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -170043,6 +170343,33 @@ func NewGetApiGatewayV1EndUsersByIdSpendRequest(server string, id string, params
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiGatewayV1LangwatchModelsRequest generates requests for GetApiGatewayV1LangwatchModels
+func NewGetApiGatewayV1LangwatchModelsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/gateway/v1/langwatch-models")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -190893,6 +191220,9 @@ type ClientWithResponsesInterface interface {
 	// GetApiGatewayV1EndUsersByIdSpendWithResponse request
 	GetApiGatewayV1EndUsersByIdSpendWithResponse(ctx context.Context, id string, params *GetApiGatewayV1EndUsersByIdSpendParams, reqEditors ...RequestEditorFn) (*GetApiGatewayV1EndUsersByIdSpendResponse, error)
 
+	// GetApiGatewayV1LangwatchModelsWithResponse request
+	GetApiGatewayV1LangwatchModelsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiGatewayV1LangwatchModelsResponse, error)
+
 	// GetApiGatewayV1ProvidersWithResponse request
 	GetApiGatewayV1ProvidersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiGatewayV1ProvidersResponse, error)
 
@@ -194527,6 +194857,121 @@ func (r GetApiGatewayV1EndUsersByIdSpendResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiGatewayV1EndUsersByIdSpendResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiGatewayV1LangwatchModelsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Data []struct {
+			Created GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated   `json:"created"`
+			Id      string                                                         `json:"id"`
+			Object  GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject    `json:"object"`
+			OwnedBy GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy   `json:"owned_by"`
+			Pricing GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing `json:"pricing"`
+		} `json:"data"`
+		Object GetApiGatewayV1LangwatchModels200JSONResponseBodyObject `json:"object"`
+	}
+	JSON400 *struct {
+		Code      string                                                  `json:"code"`
+		DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+		Fault     *GetApiGatewayV1LangwatchModels400JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                  `json:"message"`
+		Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+		Retryable bool                                                    `json:"retryable"`
+		SpanId    *string                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                               `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON401 *struct {
+		Code      string                                                  `json:"code"`
+		DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+		Fault     *GetApiGatewayV1LangwatchModels401JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                  `json:"message"`
+		Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+		Retryable bool                                                    `json:"retryable"`
+		SpanId    *string                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                               `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON403 *struct {
+		Code      string                                                  `json:"code"`
+		DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+		Fault     *GetApiGatewayV1LangwatchModels403JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                  `json:"message"`
+		Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+		Retryable bool                                                    `json:"retryable"`
+		SpanId    *string                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                               `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+	JSON500 *struct {
+		Code      string                                                  `json:"code"`
+		DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+		Fault     *GetApiGatewayV1LangwatchModels500JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                  `json:"message"`
+		Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+		Retryable bool                                                    `json:"retryable"`
+		SpanId    *string                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                               `json:"tips,omitempty"`
+		Trace     *struct {
+			LogsUrl  *string `json:"logsUrl,omitempty"`
+			SpanId   *string `json:"spanId,omitempty"`
+			TraceId  *string `json:"traceId,omitempty"`
+			TraceUrl *string `json:"traceUrl,omitempty"`
+		} `json:"trace,omitempty"`
+		TraceId *string `json:"trace_id,omitempty"`
+		Type    string  `json:"type"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiGatewayV1LangwatchModelsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiGatewayV1LangwatchModelsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiGatewayV1LangwatchModelsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -226541,6 +226986,15 @@ func (c *ClientWithResponses) GetApiGatewayV1EndUsersByIdSpendWithResponse(ctx c
 	return ParseGetApiGatewayV1EndUsersByIdSpendResponse(rsp)
 }
 
+// GetApiGatewayV1LangwatchModelsWithResponse request returning *GetApiGatewayV1LangwatchModelsResponse
+func (c *ClientWithResponses) GetApiGatewayV1LangwatchModelsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiGatewayV1LangwatchModelsResponse, error) {
+	rsp, err := c.GetApiGatewayV1LangwatchModels(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiGatewayV1LangwatchModelsResponse(rsp)
+}
+
 // GetApiGatewayV1ProvidersWithResponse request returning *GetApiGatewayV1ProvidersResponse
 func (c *ClientWithResponses) GetApiGatewayV1ProvidersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiGatewayV1ProvidersResponse, error) {
 	rsp, err := c.GetApiGatewayV1Providers(ctx, reqEditors...)
@@ -234332,6 +234786,141 @@ func ParseGetApiGatewayV1EndUsersByIdSpendResponse(rsp *http.Response) (*GetApiG
 			Retryable bool                                                      `json:"retryable"`
 			SpanId    *string                                                   `json:"span_id,omitempty"`
 			Tips      *[]string                                                 `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiGatewayV1LangwatchModelsResponse parses an HTTP response from a GetApiGatewayV1LangwatchModelsWithResponse call
+func ParseGetApiGatewayV1LangwatchModelsResponse(rsp *http.Response) (*GetApiGatewayV1LangwatchModelsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiGatewayV1LangwatchModelsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Data []struct {
+				Created GetApiGatewayV1LangwatchModels200JSONResponseBodyDataCreated   `json:"created"`
+				Id      string                                                         `json:"id"`
+				Object  GetApiGatewayV1LangwatchModels200JSONResponseBodyDataObject    `json:"object"`
+				OwnedBy GetApiGatewayV1LangwatchModels200JSONResponseBodyDataOwnedBy   `json:"owned_by"`
+				Pricing GetApiGatewayV1LangwatchModels200JSONResponseBody_Data_Pricing `json:"pricing"`
+			} `json:"data"`
+			Object GetApiGatewayV1LangwatchModels200JSONResponseBodyObject `json:"object"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Code      string                                                  `json:"code"`
+			DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+			Fault     *GetApiGatewayV1LangwatchModels400JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                  `json:"message"`
+			Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+			Retryable bool                                                    `json:"retryable"`
+			SpanId    *string                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                               `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Code      string                                                  `json:"code"`
+			DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+			Fault     *GetApiGatewayV1LangwatchModels401JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                  `json:"message"`
+			Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+			Retryable bool                                                    `json:"retryable"`
+			SpanId    *string                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                               `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Code      string                                                  `json:"code"`
+			DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+			Fault     *GetApiGatewayV1LangwatchModels403JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                  `json:"message"`
+			Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+			Retryable bool                                                    `json:"retryable"`
+			SpanId    *string                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                               `json:"tips,omitempty"`
+			Trace     *struct {
+				LogsUrl  *string `json:"logsUrl,omitempty"`
+				SpanId   *string `json:"spanId,omitempty"`
+				TraceId  *string `json:"traceId,omitempty"`
+				TraceUrl *string `json:"traceUrl,omitempty"`
+			} `json:"trace,omitempty"`
+			TraceId *string `json:"trace_id,omitempty"`
+			Type    string  `json:"type"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Code      string                                                  `json:"code"`
+			DocsUrl   *string                                                 `json:"docs_url,omitempty"`
+			Fault     *GetApiGatewayV1LangwatchModels500JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                  `json:"message"`
+			Meta      *map[string]interface{}                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                          `json:"reasons,omitempty"`
+			Retryable bool                                                    `json:"retryable"`
+			SpanId    *string                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                               `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`

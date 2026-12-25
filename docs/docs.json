@@ -1904,6 +1904,13 @@
             ]
           },
           {
+            "group": "Gateway: LangWatch Models",
+            "pages": [
+              "api-reference/gateway-langwatch-models/overview",
+              "api-reference/gateway-langwatch-models/list-the-langwatch-models-and-their-prices"
+            ]
+          },
+          {
             "group": "Gateway: Cache Rules",
             "pages": [
               "api-reference/gateway-cache-rules/overview",
