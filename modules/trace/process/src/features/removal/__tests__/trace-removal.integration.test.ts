@@ -418,6 +418,61 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
       });
     });
 
+    describe("when the store is asked which marks are old enough", () => {
+      /** @scenario Traces recorded as deleted late are erased once every process knows of it */
+      it("names a mark from the moment it was written, not before", async () => {
+        const traceId = trace("aged");
+        const writtenAt = Date.now();
+        await removals.insertRows({
+          tenantId: SUPPORT,
+          rows: [
+            {
+              tenantId: SUPPORT,
+              traceId,
+              state: "deleted",
+              occurredAt: writtenAt - 60_000,
+              removedAt: writtenAt - 60_000,
+              removedByUserId: ANA,
+              eraseAt: null,
+              requestId: "traceerasure_aged",
+              updatedAt: writtenAt,
+            },
+          ],
+        });
+        const markedBy = async (at: number) => [
+          ...(await removals.findErasedTraceIds({
+            tenantId: SUPPORT,
+            traceIds: [traceId],
+            markedBy: at,
+          })),
+        ];
+
+        expect(await markedBy(writtenAt - 1)).toEqual([]);
+        expect(await markedBy(writtenAt)).toEqual([traceId]);
+        expect(await markedBy(writtenAt + 1)).toEqual([traceId]);
+      });
+    });
+
+    describe("when more traces are erased at once than one event delete takes", () => {
+      /** @scenario Over a thousand traces are erased in one call */
+      it("erases the rows and events of every one of them", async () => {
+        const traceIds = await seeded("bulk", EVENT_LOG_ERASURE_MAX_AGGREGATES + 1);
+        const [kept] = await seeded("bulk-kept");
+        const events = { tenantId: SUPPORT, aggregateType: "trace", aggregateIds: traceIds };
+        expect(await summariesLeft(traceIds)).toBe(traceIds.length);
+        expect(await storage.countEvents(events)).toBe(traceIds.length);
+
+        await ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)).eraseTraces({
+          tenantId: SUPPORT,
+          traceIds,
+        });
+
+        expect(await summariesLeft(traceIds)).toBe(0);
+        expect(await storage.countEvents(events)).toBe(0);
+        expect(await summariesLeft([kept ?? ""])).toBe(1);
+      });
+    });
+
     describe("when the erasure job runs for a marked request", () => {
       /** @scenario The background job erases the trace's rows from storage */
       /** @scenario The erasure moves through its statuses in order */

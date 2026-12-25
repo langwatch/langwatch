@@ -12,6 +12,7 @@ import {
 import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it } from "vitest";
 
+import { NO_ERASURES_TTL_MS } from "../../features/removal/services/trace-erased-ingest.service.ts";
 import {
   ERASED_CLEANUP_ATTEMPTS,
   ERASED_RECHECK_AFTER_MS,
@@ -85,6 +86,11 @@ async function cachedStore() {
     durable,
     storage,
     cached: () => [...keyspace.strings.keys()],
+    /** Deletes a trace long enough after its last write for the process to look it up again. */
+    deleteLater: async (traceId: string) => {
+      now += NO_ERASURES_TTL_MS;
+      await markDeleted(traceId);
+    },
     /** The next writes take long enough for a deletion to overtake them, and one does. */
     deleteDuringWrites: (traceId: string) => {
       meanwhile = async () => {
@@ -153,6 +159,25 @@ describe("erasedTraceFoldStore", () => {
       const kept = ["sales/trace-gone", "triage/trace-kept"];
       expect(durable.toSorted()).toEqual(kept);
       expect(cached().toSorted()).toEqual(kept.map((key) => `fold:test:${key.replace("/", ":")}`));
+    });
+  });
+
+  describe("given a deleted trace whose state is still cached from before", () => {
+    /** @scenario A late write of a deleted trace drops the state an earlier write cached */
+    it("drops it on the next write, also when its rows cannot be erased", async () => {
+      const { guarded, storage, cached, deleteLater } = await cachedStore();
+      const context = at({ traceId: "trace-cached" });
+      await guarded.store({ spans: 1 }, context);
+      expect(cached()).toEqual(["fold:test:triage:trace-cached"]);
+      storage.seedRows({ tenantId: TRIAGE, traceId: "trace-cached", rows: 1 });
+      await deleteLater("trace-cached");
+      storage.failNext();
+
+      await expect(guarded.store({ spans: 2 }, context)).rejects.toThrow(
+        "did not answer the delete",
+      );
+
+      expect(cached()).toEqual([]);
     });
   });
 

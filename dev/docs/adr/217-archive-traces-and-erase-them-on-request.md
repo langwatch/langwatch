@@ -165,8 +165,10 @@ attempt stopped between the erase and the rebuild.
     `deleted` row's `UpdatedAt` is therefore the time it was written. After 70 seconds the 30 of
     memory and the 30 of an unchecked write are over, with 10 to spare for the row's own insert. The
     erase first runs 90 seconds after the request marks the traces, and is retried until then.
-    A fold state that such a write cached in Redis is dropped with its row. Counts and deletes take at
-    most 1,000 traces per pass, the most one event-log erase names.
+    When a write of 30 seconds or more turns out to be of an erased trace, the fold state it cached in
+    Redis is dropped with its row. A later write of an erased trace drops the cached state too. Any
+    other cached state of an erased trace expires after 5 minutes by default. Counts and deletes take
+    at most 1,000 traces per pass, the most one event-log erase names.
     ClickHouse answers a single trace summary's insert before it flushes the row, 200 ms later by
     default. Waiting for the flush took one local insert from 3 to 70 ms, so ingest does not wait. The
     erase after a slow write waits 2 seconds for the row instead.

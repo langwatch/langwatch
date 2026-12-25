@@ -427,6 +427,18 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the cached summary is dropped with it, also when that erase fails
 
   @unit
+  Scenario: A late write of a deleted trace drops the state an earlier write cached
+    Given a trace's summary is cached and the trace is then deleted forever
+    When a late write of its summary arrives
+    Then the cached summary is dropped, also when erasing the trace's rows fails
+
+  @integration
+  Scenario: Over a thousand traces are erased in one call
+    Given more traces than one delete of events may name
+    When the worker erases them together
+    Then no row or event of any of them is left
+
+  @unit
   Scenario: The erasure waits until every trace reads as deleted
     Given traces were deleted forever, and one is not recorded as deleted yet
     When the worker starts to delete their rows

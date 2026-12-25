@@ -256,6 +256,8 @@ describe("TraceErasedWriteService", () => {
       await counting.promise;
       over.storage.seedRows({ tenantId: TENANT, traceId: "trace-2", rows: 1 });
       const second = over.write({ traceIds: ["trace-2"] });
+      // The second write looks its trace up first; this lets it ask before the count is released.
+      await new Promise((resolve) => setImmediate(resolve));
       return { ...over, first, second, release: held.resolve };
     }
 
