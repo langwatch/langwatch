@@ -180,6 +180,7 @@ export class AutomationMicrobatchRunService {
     subject: TriggerQuerySubject;
     triggers: readonly MicrobatchTrigger[];
     batch: readonly QueuedTriggerMatch[];
+    startedAt: number;
     tickAt: number;
     retryAt: number;
     callerOf: () => Promise<LangWatchQLRunCaller>;
@@ -230,6 +231,7 @@ export class AutomationMicrobatchRunService {
     projectId: string;
     microbatch: MicrobatchTrigger;
     entries: readonly QueuedTriggerMatch[];
+    startedAt: number;
     tickAt: number;
     callerOf: () => Promise<LangWatchQLRunCaller>;
   }): Promise<TriggerPassOutcome> {
@@ -292,6 +294,7 @@ export class AutomationMicrobatchRunService {
   private async reportRefusal(input: {
     projectId: string;
     microbatch: MicrobatchTrigger;
+    startedAt: number;
     tickAt: number;
     callerOf: () => Promise<LangWatchQLRunCaller>;
     failure: unknown;
@@ -304,6 +307,7 @@ export class AutomationMicrobatchRunService {
         trigger: refusedTriggerOf(input.microbatch),
         gates: refusal.gates,
         at: input.tickAt,
+        readAt: input.startedAt,
       });
     }
     return { isPolicyUnreadable: refusal.kind === "unverified" };
@@ -314,6 +318,7 @@ export class AutomationMicrobatchRunService {
     projectId: string;
     microbatch: MicrobatchTrigger;
     entries: readonly QueuedTriggerMatch[];
+    startedAt: number;
     tickAt: number;
     callerOf: () => Promise<LangWatchQLRunCaller>;
     size: number;

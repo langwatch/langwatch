@@ -1497,15 +1497,22 @@ export class AnalyticsModule
 
   /**
    * Judged with the project's own protections, less the cost its saver may not see. The tools gate
-   * is included: this is no background run.
+   * is included, unless it is judged as a background run.
    */
   async describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>,
+    input: Readonly<{
+      projectId: string;
+      sql: string;
+      saver?: LangWatchQLStatementSaver;
+      isBackgroundRun?: boolean;
+    }>,
   ): Promise<LangWatchQLStatementDescription> {
-    const { projectId, sql, saver } = input;
-    const protections = saver
-      ? await this.#protections.resolveSavedStatementProtections({ projectId, saver })
-      : await this.resolveProjectProtections({ projectId });
+    const { projectId, sql, saver, isBackgroundRun = false } = input;
+    const protections = await this.#protections.resolveSavedStatementProtections({
+      projectId,
+      saver,
+      isBackgroundRun,
+    });
     const isInstantEvalsEnabled =
       statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({

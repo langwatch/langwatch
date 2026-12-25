@@ -4,6 +4,7 @@
  * See specs/background/queue-drain-send-gate.feature.
  */
 import { QueueStagingClosedError, TenantBacklogFullError } from "@langwatch/group-queue";
+import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -309,6 +310,33 @@ describe("a command sent after the queue drain has finished", () => {
       ]);
 
       expect(await rows(handoffStore)).toHaveLength(2);
+    });
+  });
+
+  describe("when a refused batch is recorded and re-sent", () => {
+    /** @scenario "A refused batch of commands is counted once per command" */
+    it("counts each command, recorded and redriven alike", async () => {
+      const meter = createRecordingMeterProvider();
+      meter.install();
+      try {
+        const queue = sharedQueue();
+        queue.sendBatch.mockRejectedValue(drainFinished());
+        const { sender, drain } = processWith({
+          queue,
+          handoffStore: InMemoryProcessStore.createForTesting(),
+        });
+        await sender.sendBatch([
+          { tenantId, aggregateId: "a" },
+          { tenantId, aggregateId: "b" },
+        ]);
+        await drain(Date.now() + 1_000);
+
+        const lane = { lane_kind: "command", lane_name: COMMAND };
+        expect(meter.valueOf("es_handoff_total", { ...lane, outcome: "recorded" })).toBe(2);
+        expect(meter.valueOf("es_handoff_total", { ...lane, outcome: "redriven" })).toBe(2);
+      } finally {
+        meter.uninstall();
+      }
     });
   });
 

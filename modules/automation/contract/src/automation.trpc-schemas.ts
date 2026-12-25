@@ -350,6 +350,8 @@ const PREVIEW_MATCH_TEXT_MAX = 2_000;
 /** The email built from the matches given, or from the example data without them. */
 const automationApiPreviewMatchedEmailInputSchemaDefinition = z.object({
   ...automationApiPreviewEmailInputSchemaDefinition.shape,
+  /** The automation's configured message, which a delivery puts after the matches. */
+  message: z.string().nullable().optional(),
   matches: z
     .array(
       z.object({
