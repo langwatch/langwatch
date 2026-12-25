@@ -716,6 +716,8 @@ export const prismaModelFieldCatalogue = {
     "heldSince",
     "heldUntil",
     "writeDatabase",
+    "writeRole",
+    "returnRole",
     "direction",
     "note",
     "copiedSince",

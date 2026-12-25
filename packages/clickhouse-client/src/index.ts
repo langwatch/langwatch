@@ -104,7 +104,6 @@ export {
 } from "./organizationMoveErrors.ts";
 export {
   isMoveFenceRefusal,
-  MANAGED_APP_WRITE_RIGHTS,
   MOVE_NAME_PREFIX,
   moveNameOf,
 } from "./organizationMoveFence.ts";

@@ -9,17 +9,6 @@ export function moveNameOf({ label, number }: { label: string; number: number })
   return `${MOVE_NAME_PREFIX}${label.replaceAll(/\W/g, "_")}_${number}`;
 }
 
-/**
- * What the platform's own user of a managed server may change, all through its default role: the
- * user itself only reads, so taking the role's rights away closes the server for it.
- */
-export const MANAGED_APP_WRITE_RIGHTS = [
-  "INSERT",
-  "ALTER UPDATE",
-  "ALTER DELETE",
-  "OPTIMIZE",
-] as const;
-
 /** UNKNOWN_TABLE, UNKNOWN_DATABASE, TABLE_IS_DROPPED, UNKNOWN_ROLE, SET_NON_GRANTED_ROLE. */
 const DROPPED_CODES: ReadonlySet<string> = new Set(["60", "81", "218", "511", "512"]);
 const ACCESS_DENIED = "497";

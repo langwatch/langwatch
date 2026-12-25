@@ -391,6 +391,8 @@ export interface LwqlPrismaRows {
     readonly heldSince: "DateTime?";
     readonly heldUntil: "DateTime?";
     readonly writeDatabase: "String?";
+    readonly writeRole: "String?";
+    readonly returnRole: "String?";
     readonly direction: "String?";
     readonly note: "String?";
     readonly copiedSince: "DateTime?";

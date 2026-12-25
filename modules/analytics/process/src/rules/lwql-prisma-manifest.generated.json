@@ -4091,13 +4091,31 @@
           "documentation": "The database of aliases its writes go through; null while no move is prepared."
         },
         {
+          "name": "writeRole",
+          "columnName": "writeRole",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "On a managed server, which has no alias tables: the role its writes name instead."
+        },
+        {
+          "name": "returnRole",
+          "columnName": "returnRole",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The role its writes name once a hold ran out, while the user's default role is closed."
+        },
+        {
           "name": "direction",
           "columnName": "direction",
           "type": "String",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "out | back while a move runs; null once it has ended or was undone."
+          "documentation": "out | back: the way `copiedSince` was copied, kept when a move is undone; null once switched."
         },
         {
           "name": "note",
@@ -4115,7 +4133,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "When the full copy the move builds on began."
+          "documentation": "Every row written before this is on the other server; null until a full copy ended."
         },
         {
           "name": "createdAt",

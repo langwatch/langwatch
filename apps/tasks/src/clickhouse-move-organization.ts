@@ -6,11 +6,14 @@ import process from "node:process";
 
 import type { ClickHouseClient } from "@clickhouse/client";
 import {
+  AliasFence,
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
   describeEstimate,
   findManagedCopyTarget,
+  migrateClickHouseEndpoint,
   type MoveCopyRequest,
+  type MoveFence,
   type MoveStep,
   type MoveTiming,
   OrganizationMove,
@@ -18,6 +21,7 @@ import {
   type OrganizationMoveEndpoints,
   OrganizationMoveServer,
   resolveOrganizationMoveEndpoints,
+  RoleFence,
 } from "@langwatch/clickhouse-migrations";
 import {
   OrganizationMoveLedger,
@@ -56,6 +60,8 @@ interface Side {
   readonly server: OrganizationMoveServer;
   /** The same server for statements that keep to the read limits. */
   readonly limited: ClickHouseClient;
+  /** What closes this server for the organization's writes. */
+  readonly fence: MoveFence;
 }
 
 /** The task, with the timing and the steps a test may change. */
@@ -104,6 +110,15 @@ async function moveUnderLease({
     sharedPassword,
   });
   const tenantIds = await tenantIdsOf({ database: databaseOf(input), organizationId });
+  if (parsed.action === "run" && direction === "out") {
+    // The same schema as shared, and the app's own user of a managed server.
+    await migrateClickHouseEndpoint({
+      url: endpoints.staged.url,
+      appUrl: endpoints.staged.appUrl,
+      source: environment,
+      serverKind: endpoints.isStagedManaged ? "managed" : "self-run",
+    });
+  }
   const clients: ClickHouseClient[] = [];
   const open = (options: { url: string; password?: string | undefined; isLimited: boolean }) => {
     const limits = options.isLimited ? parsed : { maxThreads: 0, maxReadMibPerSecond: 0 };
@@ -112,7 +127,13 @@ async function moveUnderLease({
     return client;
   };
   try {
-    const { source, target } = await sidesOf({ endpoints, open, sharedPassword, environment });
+    const { source, target } = await sidesOf({
+      endpoints,
+      label,
+      open,
+      sharedPassword,
+      environment,
+    });
     await assertDistinctCopyServers({
       source: source.server.client,
       target: target.server.client,
@@ -131,6 +152,7 @@ async function moveUnderLease({
       tenantIds,
       source: source.server,
       target: target.server,
+      fences: { source: source.fence, target: target.fence },
       contents: await OrganizationMoveContents.open({
         source: source.server,
         target: target.server,
@@ -174,11 +196,13 @@ class LateRowsError extends Error {
 
 async function sidesOf({
   endpoints,
+  label,
   open,
   sharedPassword,
   environment,
 }: {
   endpoints: OrganizationMoveEndpoints;
+  label: string;
   open: (options: {
     url: string;
     password?: string | undefined;
@@ -192,17 +216,33 @@ async function sidesOf({
   const cluster = isStagedManaged
     ? (await findManagedCopyTarget({ client: own })).targetCluster
     : undefined;
+  const stagedServer = await OrganizationMoveServer.open({
+    client: own,
+    database: staged.database,
+    cluster,
+  });
   const stagedSide = {
-    server: await OrganizationMoveServer.open({ client: own, database: staged.database, cluster }),
+    server: stagedServer,
     limited: open({ url: staged.url, isLimited: true }),
+    fence:
+      staged.appUrl === undefined
+        ? AliasFence.create({ server: stagedServer, label })
+        : RoleFence.create({
+            server: stagedServer,
+            app: open({ url: staged.appUrl, isLimited: false }),
+            user: decodeURIComponent(new URL(staged.appUrl).username),
+            label,
+          }),
   };
+  const sharedServer = await OrganizationMoveServer.open({
+    client: open({ url: shared.url, password: sharedPassword, isLimited: false }),
+    database: shared.database,
+    cluster: environment.CLICKHOUSE_CLUSTER,
+  });
   const sharedSide = {
-    server: await OrganizationMoveServer.open({
-      client: open({ url: shared.url, password: sharedPassword, isLimited: false }),
-      database: shared.database,
-      cluster: environment.CLICKHOUSE_CLUSTER,
-    }),
+    server: sharedServer,
     limited: open({ url: shared.url, password: sharedPassword, isLimited: true }),
+    fence: AliasFence.create({ server: sharedServer, label }),
   };
   return direction === "out"
     ? { source: sharedSide, target: stagedSide }

@@ -4,6 +4,7 @@
  * never their values. Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import {
+  ADMIN_ROUTE_ENV_PREFIX,
   administeredRouteOf,
   parseRetiredRoutingTable,
   parseRoutingTable,
@@ -308,7 +309,12 @@ export interface OrganizationMoveEndpoints {
   readonly direction: "out" | "back";
   readonly shared: { readonly url: string; readonly database: string };
   /** The organization's staged server, which every process holds the route of. */
-  readonly staged: { readonly url: string; readonly database: string };
+  readonly staged: {
+    readonly url: string;
+    readonly database: string;
+    /** A managed server's own URL of the app, whose rights the move takes and gives back. */
+    readonly appUrl?: string;
+  };
   readonly isStagedManaged: boolean;
   readonly access: CopySourceAccess;
 }
@@ -335,6 +341,11 @@ export function resolveOrganizationMoveEndpoints({
     );
   }
   const isStagedManaged = out.targetKind === "managed";
+  if (isStagedManaged && out.targetAppUrl === undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `${ADMIN_ROUTE_ENV_PREFIX}${label}__${organizationId} is not set: a move closes the managed server for the app's own user, so the app must not be its administrator`,
+    );
+  }
   const staged = new URL(out.targetUrl);
   // Shared dials a managed server either way, and a self-run one to take its rows back.
   const access =
@@ -344,7 +355,11 @@ export function resolveOrganizationMoveEndpoints({
   return {
     direction,
     shared: { url: out.sourceUrl, database: out.sourceDatabase },
-    staged: { url: out.targetUrl, database: out.targetDatabase },
+    staged: {
+      url: out.targetUrl,
+      database: out.targetDatabase,
+      ...(out.targetAppUrl === undefined ? {} : { appUrl: out.targetAppUrl }),
+    },
     isStagedManaged,
     access,
   };

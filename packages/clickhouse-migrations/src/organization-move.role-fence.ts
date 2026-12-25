@@ -7,11 +7,11 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import {
   isMoveFenceRefusal,
-  MANAGED_APP_WRITE_RIGHTS,
   MOVE_NAME_PREFIX,
   moveNameOf,
 } from "@langwatch/clickhouse-client";
 
+import { MANAGED_APP_WRITE_RIGHTS, managedAppWriteRoleOf } from "./managed-server.app-user.ts";
 import { quoted } from "./organization-copy.sql.ts";
 import { type MoveFence, moveNamesOf, type MoveWay } from "./organization-move.fence.ts";
 import {
@@ -51,8 +51,8 @@ export class RoleFence implements MoveFence {
     },
   ) {}
 
-  /** Reads the user's roles; `server` is reached as the administrator, `app` as the user itself. */
-  static async open({
+  /** `server` is reached as the administrator, `app` as the user itself. */
+  static create({
     server,
     app,
     user,
@@ -62,7 +62,13 @@ export class RoleFence implements MoveFence {
     app: ClickHouseClient;
     user: string;
     label: string;
-  }): Promise<RoleFence> {
+  }): RoleFence {
+    return new RoleFence({ server, app, user, label, writer: managedAppWriteRoleOf({ user }) });
+  }
+
+  /** Every right to write must be on the one role the move takes them from. */
+  private async assertOneRole(): Promise<void> {
+    const { server, user, writer } = this.options;
     const roles = await rowsOf<{ name: string; isDefault: number }>({
       client: server.client,
       query: `SELECT granted_role_name AS name, granted_role_is_default AS isDefault
@@ -70,18 +76,18 @@ export class RoleFence implements MoveFence {
       params: { user },
     });
     const own = roles.filter(({ name }) => !name.startsWith(MOVE_NAME_PREFIX));
-    const [writer, ...others] = own;
-    if (writer === undefined || others.length > 0 || writer.isDefault !== 1) {
+    const [only, ...others] = own;
+    if (only?.name !== writer || others.length > 0 || only.isDefault !== 1) {
       throw new MoveRightsError({
         user,
-        reason: `it needs exactly one role, its default one, and has ${own.map(({ name }) => name).join(", ") || "none"}`,
+        reason: `it needs exactly one role, ${writer}, as its default one, and has ${own.map(({ name }) => name).join(", ") || "none"}`,
       });
     }
-    return new RoleFence({ server, app, user, label, writer: writer.name });
   }
 
   async assertReady(): Promise<void> {
     const { server, app, user } = this.options;
+    await this.assertOneRole();
     const rights = await rowsOf<{ right: string }>({
       client: server.client,
       query: `SELECT DISTINCT toString(access_type) AS right FROM system.grants
