@@ -364,8 +364,9 @@ function judgeSaveOf({
 }) {
   const adopted = judge.engine === "specialised" ? (judge.saved ?? undefined) : undefined;
   const keepsEvaluator = keepsEvaluatorOf({ judge, origin });
-  // A judge replacing an evaluator this editor does not write starts from none of its settings.
-  const written = keepsEvaluator ? origin : undefined;
+  // A judge replacing another evaluator starts from none of its settings. One set up before
+  // evaluators were saved has no evaluator to replace: its first one keeps its settings.
+  const written = keepsEvaluator || origin?.evaluatorId === undefined ? origin : undefined;
   const evaluatorId = written?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: written?.base, evaluatorId });
   if (!origin) {

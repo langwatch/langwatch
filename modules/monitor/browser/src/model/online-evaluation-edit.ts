@@ -132,8 +132,23 @@ function unqueriedOpeningOf(monitor: SavedMonitor): Opening | undefined {
     },
     preconditions: conditions ?? [],
     hasOwnInputs: true,
-    notes: [...(end.change ? [end.change] : []), ...(conditions ? [] : [UNREADABLE_CONDITIONS])],
+    notes: [
+      ...(end.change ? [end.change] : []),
+      ...conversationNotesOf(monitor),
+      ...(conditions ? [] : [UNREADABLE_CONDITIONS]),
+    ],
   };
+}
+
+const END_BY_TIME =
+  "Once you save here, a conversation ends at its latest trace by time, not at the last one received. An end that arrives a few minutes late is not judged.";
+const SAMPLED_BY_CONVERSATION =
+  "Once you save here, the sample is taken by conversation, not by trace, so other conversations are judged than today.";
+
+/** What a save changes for any conversation-level evaluation, whatever its idle time (ADR-274). */
+function conversationNotesOf({ level, sample }: SavedMonitor): string[] {
+  if (level === "trace") return [];
+  return [END_BY_TIME, ...(sample < 1 ? [SAMPLED_BY_CONVERSATION] : [])];
 }
 
 const MAX_IDLE_SECONDS = 7 * 24 * 60 * 60;

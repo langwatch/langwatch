@@ -31,7 +31,15 @@ Feature: The editor opens every online evaluation, however old
   Scenario: An idle time in whole minutes becomes the quiet minutes
     Given a conversation-level evaluation that judges after 5 minutes without a new trace
     When it is opened
-    Then its conversations end after 5 quiet minutes and nothing is said to change
+    Then its conversations end after 5 quiet minutes
+    And it says before a save that a conversation ends at its latest trace by time, and that a late end is not judged
+
+  @unit
+  Scenario: A sampled conversation evaluation says a save samples it another way
+    Given a conversation-level evaluation without a query that judges a fifth of what it matches
+    When it is opened
+    Then it says before a save that the sample is taken by conversation, so other conversations are judged
+    And a trace-level one says nothing of its sample
 
   @integration
   Scenario: The editor says before a save when it changes when conversations are judged
@@ -58,6 +66,12 @@ Feature: The editor opens every online evaluation, however old
     When each is opened
     Then the first and the last leave How to judge to pick and say why
     And the second shows its judge and says a save creates its evaluator
+
+  @integration
+  Scenario: The first evaluator of an older evaluation keeps its stored settings
+    Given an evaluation set up before evaluators were saved, with a setting the form does not show
+    When the member saves it
+    Then the evaluator created holds that setting
 
   @integration
   Scenario: A guardrail is said to be edited on its evaluator

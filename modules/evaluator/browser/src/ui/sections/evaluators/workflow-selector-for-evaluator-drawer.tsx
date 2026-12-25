@@ -23,6 +23,8 @@ export type WorkflowSelectorForEvaluatorDrawerProps = {
   open?: boolean;
   onClose?: () => void;
   onSave?: (evaluator: { id: string; name: string; workflowId: string }) => void;
+  /** Takes over once the evaluator is created: the studio is not opened, so its opener stays. */
+  onCreated?: (evaluator: { id: string; name: string; workflowId: string }) => void;
   /** Name for the new evaluator (optional, prompts if not provided) */
   evaluatorName?: string;
 };
@@ -51,6 +53,7 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
     props.onSave ??
     flowCallbacks?.onSave ??
     (complexProps.onSave as WorkflowSelectorForEvaluatorDrawerProps["onSave"]);
+  const onCreated = props.onCreated ?? flowCallbacks?.onCreated;
   const isOpen = props.open !== false && props.open !== undefined;
 
   const [defaultIcon] = useState(getRandomWorkflowIcon());
@@ -118,13 +121,19 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
         // stubs, so registering a third would record nothing either.
 
         // Create evaluator linked to the new workflow
-        await createEvaluatorMutation.mutateAsync({
+        const evaluator = await createEvaluatorMutation.mutateAsync({
           projectId: project.id,
           name: data.name.trim(),
           type: "workflow",
           config: {},
           workflowId: createdWorkflow.workflow.id,
         });
+
+        if (onCreated) {
+          const workflowId = createdWorkflow.workflow.id;
+          onCreated({ id: evaluator.id, name: evaluator.name, workflowId });
+          return;
+        }
 
         // Close drawer and navigate to workflow studio
         onClose();
@@ -138,7 +147,16 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
         });
       }
     },
-    [project, defaultIcon, createWorkflowMutation, createEvaluatorMutation, onClose, router, form],
+    [
+      project,
+      defaultIcon,
+      createWorkflowMutation,
+      createEvaluatorMutation,
+      onCreated,
+      onClose,
+      router,
+      form,
+    ],
   );
 
   return (
@@ -152,7 +170,7 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
       footer={{
         cancel: { onClick: onClose },
         primaryAction: {
-          label: "Create & Open Editor",
+          label: onCreated ? "Create evaluator" : "Create & Open Editor",
           onClick: () => {
             if (isSaving) return;
             void handleSubmit(onSubmit)();
@@ -164,8 +182,9 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
     >
       <VStack gap={4} align="stretch">
         <Text color="fg.muted" fontSize="sm">
-          Create a new workflow to use as a custom evaluator. You&apos;ll be taken to the workflow
-          editor to configure the evaluation logic.
+          {onCreated
+            ? "Create a new workflow to use as a custom evaluator. Once it is created, open its workflow to configure the evaluation logic."
+            : "Create a new workflow to use as a custom evaluator. You'll be taken to the workflow editor to configure the evaluation logic."}
         </Text>
 
         <FormServerError form={form} />

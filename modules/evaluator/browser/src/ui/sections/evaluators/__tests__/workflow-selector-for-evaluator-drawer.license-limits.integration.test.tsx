@@ -4,6 +4,7 @@
  * be over its plan's limit. This proves the drawer's half: which limit
  * it hits first, and that it adds nothing atop an answered refusal.
  * @see specs/licensing/enforcement-resources.feature
+ * @see modules/monitor/specs/online-evaluation-editor-saved-evaluator.feature
  */
 import "@testing-library/jest-dom/vitest";
 import { markHandledGlobally } from "@langwatch/browser-host/errors";
@@ -17,6 +18,7 @@ const calls = vi.hoisted(() => ({
   createEvaluator: vi.fn(),
   push: vi.fn(),
 }));
+const flow = vi.hoisted(() => ({ callbacks: {} as Record<string, unknown> }));
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({
@@ -27,7 +29,7 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
     goBack: vi.fn(),
   }),
   getComplexProps: () => ({}),
-  getFlowCallbacks: () => ({}),
+  getFlowCallbacks: () => flow.callbacks,
 }));
 
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
@@ -168,6 +170,29 @@ describe("creating a workflow evaluator", () => {
       expect(calls.createWorkflow).toHaveBeenCalled();
       expect(calls.push).toHaveBeenCalledWith("/project-1/studio/workflow-1");
       expect(toasts).toEqual([]);
+    });
+  });
+
+  describe("given the screen that opened it takes over once it is created", () => {
+    /** @scenario "A workflow evaluator created from the editor does not leave it" */
+    it("hands the evaluator over and does not open the studio", async () => {
+      const onCreated = vi.fn();
+      flow.callbacks = { onCreated };
+      renderDrawer();
+      fireEvent.change(screen.getByPlaceholderText("Enter evaluator name"), {
+        target: { value: "Answer relevance" },
+      });
+      fireEvent.click(screen.getAllByRole("button", { name: "Create evaluator" }).at(-1)!);
+
+      await waitFor(() =>
+        expect(onCreated).toHaveBeenCalledWith({
+          id: "evaluator-1",
+          name: "Answer relevance",
+          workflowId: "workflow-1",
+        }),
+      );
+      expect(calls.push).not.toHaveBeenCalled();
+      flow.callbacks = {};
     });
   });
 

@@ -16,7 +16,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { SearchInput } from "@langwatch/design-system/search-input";
 import { ExternalLink, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { refreshEvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
@@ -35,25 +35,40 @@ import type { UsesVersion } from "./version-history-dialog.tsx";
 
 const CREATE_FAILED = "Couldn't load the new evaluator";
 
-/** Opens the create steps over the editor and picks the evaluator they save. */
+/**
+ * Opens the create steps over the editor and picks the evaluator they save, unless the member
+ * picked something else, or another way to judge, while it was read.
+ */
 function useCreateEvaluator({
   projectId,
+  pickedId,
   onPick,
 }: {
   projectId: string;
+  pickedId: string | undefined;
   onPick: (saved: SavedEvaluator) => void;
 }): () => void {
   const host = useMonitorHost();
   const utils = monitorApi.useUtils();
+  // What the form holds by the time the evaluator is read; null once another way to judge is on.
+  const current = useRef<{ pickedId: string | undefined; onPick: typeof onPick } | null>(null);
+  useEffect(() => {
+    current.current = { pickedId, onPick };
+    return () => {
+      current.current = null;
+    };
+  });
   const pickCreated = async (id: string) => {
     void utils.evaluators.getAll.invalidate({ projectId });
     refreshEvaluatorsLeft({ allowance: utils.evaluators.getCreationAllowance });
-    try {
-      const row = await utils.evaluators.getById.fetch({ projectId, id });
-      if (row) onPick(savedEvaluatorOf(row));
-    } catch (error) {
-      host.failed({ error, fallbackTitle: CREATE_FAILED });
-    }
+    const before = current.current?.pickedId;
+    const row = await utils.evaluators.getById
+      .fetch({ projectId, id })
+      .catch((error: unknown) => ({ error }));
+    const form = current.current;
+    if (!form || form.pickedId !== before) return;
+    if (row && !("error" in row)) form.onPick(savedEvaluatorOf(row));
+    else host.failed({ error: row?.error, fallbackTitle: CREATE_FAILED });
   };
   return () => host.createEvaluator({ onCreated: (id) => void pickCreated(id) });
 }
@@ -230,7 +245,7 @@ export function SavedEvaluatorJudge({
     { enabled: !saved || saved.fields !== undefined, refetchOnWindowFocus: true },
   );
   const pick = (next: SavedEvaluator | null) => onChange({ ...judge, saved: next });
-  const create = useCreateEvaluator({ projectId, onPick: pick });
+  const create = useCreateEvaluator({ projectId, pickedId: saved?.id, onPick: pick });
 
   const listed = saved?.fields ? query.data?.find((row) => row.id === saved.id) : undefined;
   const latest = listed && savedEvaluatorOf(listed);

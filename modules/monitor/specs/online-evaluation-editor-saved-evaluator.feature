@@ -50,7 +50,19 @@ Feature: An online evaluation runs an evaluator the project already has
     Given Specialised model with no evaluator picked
     When the member picks Create an evaluator and saves one
     Then the editor shows it picked, with the rest of the form as it was
-    And a new evaluator that cannot be read is said to have failed to load
+    And a new evaluator that cannot be read, or is gone, is said to have failed to load
+
+  @integration
+  Scenario: A workflow evaluator created from the editor does not leave it
+    Given the steps to create an evaluator opened from the editor
+    When the member creates a workflow evaluator
+    Then the steps close and the editor picks it, without opening the studio
+
+  @integration
+  Scenario: What the member changes while a new evaluator is read stays
+    Given an evaluator just created from the editor and still being read
+    When the member picks another way to judge
+    Then the evaluator read afterwards does not replace it
 
   @integration
   Scenario: The list says when it is empty or could not be read

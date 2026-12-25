@@ -157,6 +157,41 @@ describe("given Specialised model on a new evaluation", () => {
     expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Safe answers");
   });
 
+  /** @scenario "An evaluator created from the editor comes back picked" */
+  it("says an evaluator whose read is refused failed to load", async () => {
+    const { host } = await openNew();
+    await user().click(screen.getByTestId("create-evaluator"));
+    store.evaluators = undefined;
+    act(() => host.finishCreatingEvaluator?.(WORKFLOW.id));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(host.failures[0]).toMatchObject({ error: expect.any(Error) });
+  });
+
+  /** @scenario "What the member changes while a new evaluator is read stays" */
+  it.each([
+    {
+      change: () => user().click(screen.getByTestId("engine-code")),
+      shown: () => expect(screen.queryByTestId("saved-evaluator-body")).toBeNull(),
+    },
+    {
+      change: () => pick(SAFETY.id),
+      shown: () =>
+        expect(screen.getByTestId("saved-evaluator")).toHaveTextContent("Unsafe content"),
+    },
+  ])("keeps what was picked while the new evaluator was read", async ({ change, shown }) => {
+    let finishRead = () => {};
+    store.evaluatorRead = new Promise((resolve) => (finishRead = resolve));
+    const { host } = await openNew();
+    await user().click(screen.getByTestId("create-evaluator"));
+    act(() => host.finishCreatingEvaluator?.(WORKFLOW.id));
+    await change();
+    shown();
+    finishRead();
+    await pause();
+    shown();
+    expect(host.failures).toEqual([]);
+  });
+
   /** @scenario "The list says when it is empty or could not be read" */
   it("says there is no evaluator to pick, or that they could not be loaded", async () => {
     store.evaluators = [];
@@ -304,6 +339,23 @@ describe("given an evaluation set up before online evaluations had a query", () 
       evaluatorId: "evaluator_saved",
     });
     expect(wrote("evaluators.update")).toEqual([]);
+  });
+
+  /** @scenario "The first evaluator of an older evaluation keeps its stored settings" */
+  it("creates its first evaluator with the settings it was stored with", async () => {
+    await openSaved(
+      older({
+        evaluatorId: null,
+        evaluator: null,
+        checkType: "presidio/pii_detection",
+        parameters: { entities: { email_address: true }, language: "nl" },
+      }),
+    );
+    await save();
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { settings: { entities: { email_address: true }, language: "nl" } },
+    });
   });
 
   /** @scenario "The editor says before a save when it changes when conversations are judged" */

@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 
+const END_BY_TIME =
+  "Once you save here, a conversation ends at its latest trace by time, not at the last one received. An end that arrives a few minutes late is not judged.";
 const CONDITIONS = [{ field: "metadata.labels", rule: "contains", value: "vip" }];
 
 function originOf(
@@ -41,22 +43,37 @@ function originOf(
 describe("editReadingOf an evaluation without a query", () => {
   /** @scenario "An evaluation without a query opens on the query of its level" */
   it.each([
-    { level: "trace", threadIdleTimeout: null, query: MONITOR_MOVED_QUERY },
-    { level: "thread", threadIdleTimeout: 300, query: MONITOR_MOVED_CONVERSATION_QUERY },
+    { level: "trace", threadIdleTimeout: null, query: MONITOR_MOVED_QUERY, notes: [] },
+    {
+      level: "thread",
+      threadIdleTimeout: 300,
+      query: MONITOR_MOVED_CONVERSATION_QUERY,
+      notes: [END_BY_TIME],
+    },
   ])("opens a $level one on every item, with its conditions and mappings", (one) => {
-    const { query, ...saved } = one;
+    const { query, notes, ...saved } = one;
     const origin = originOf(saved);
     expect(origin.monitor).toMatchObject({ query, preconditionsAfterQuery: true });
     expect(origin.preconditions).toEqual(CONDITIONS);
     expect(origin.hasOwnInputs).toBe(true);
-    expect(origin.notes).toEqual([]);
+    expect(origin.notes).toEqual(notes);
   });
 
   /** @scenario "An idle time in whole minutes becomes the quiet minutes" */
   it("ends a conversation after the quiet minutes it waited", () => {
     const origin = originOf({ level: "thread", threadIdleTimeout: 300 });
     expect(origin.monitor.endRule).toMatchObject({ quietMinutes: 5 });
-    expect(origin.notes).toEqual([]);
+    expect(origin.notes).toEqual([END_BY_TIME]);
+  });
+
+  /** @scenario "A sampled conversation evaluation says a save samples it another way" */
+  it("says other conversations are judged when only some of them are", () => {
+    const sampled = originOf({ level: "thread", threadIdleTimeout: 300, sample: 0.2 });
+    expect(sampled.notes).toEqual([
+      END_BY_TIME,
+      "Once you save here, the sample is taken by conversation, not by trace, so other conversations are judged than today.",
+    ]);
+    expect(originOf({ level: "trace", sample: 0.2 }).notes).toEqual([]);
   });
 
   /** @scenario "An idle time the editor cannot hold is rounded up and said" */
@@ -65,6 +82,7 @@ describe("editReadingOf an evaluation without a query", () => {
     expect(short.monitor.endRule).toMatchObject({ quietMinutes: 2 });
     expect(short.notes).toEqual([
       "Today it judges a conversation after 90 seconds without a new trace. Once you save here, it waits 2 minutes, as this editor counts whole minutes up to a week.",
+      END_BY_TIME,
     ]);
     const long = originOf({ level: "thread", threadIdleTimeout: 1_000_000 });
     expect(long.monitor.endRule).toMatchObject({ quietMinutes: 10_080 });

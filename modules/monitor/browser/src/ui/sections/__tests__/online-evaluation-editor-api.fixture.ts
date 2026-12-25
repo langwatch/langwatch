@@ -11,6 +11,8 @@ export const store = {
   saved: undefined as unknown,
   /** The project's evaluators; undefined when they fail to load. */
   evaluators: [] as readonly EvaluatorRow[] | undefined,
+  /** Settles before an evaluator is read, for a read the test holds back. */
+  evaluatorRead: Promise.resolve() as Promise<void>,
   /** Each evaluator's versions and labels. */
   versions: {} as Record<string, unknown>,
 };
@@ -20,6 +22,7 @@ export function resetStore(): void {
   store.saved = undefined;
   store.evaluators = [];
   store.versions = {};
+  store.evaluatorRead = Promise.resolve();
 }
 
 export function wrote(procedure: string): Record<string, unknown>[] {
@@ -64,9 +67,10 @@ export function monitorApiModule() {
             getAll: invalidate,
             getCreationAllowance: invalidate,
             getById: {
-              fetch: ({ id }: { id: string }) => {
-                const row = store.evaluators?.find((one) => one.id === id);
-                return row ? Promise.resolve(row) : Promise.reject(new Error("read_failed"));
+              fetch: async ({ id }: { id: string }) => {
+                await store.evaluatorRead;
+                if (!store.evaluators) throw new Error("read_failed");
+                return store.evaluators.find((one) => one.id === id) ?? null;
               },
             },
           },

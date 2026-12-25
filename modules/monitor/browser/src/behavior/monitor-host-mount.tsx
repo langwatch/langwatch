@@ -30,12 +30,8 @@ import {
   type MonitorSuccessNotice,
 } from "../model/monitor-host.ts";
 
-/** The drawers a new evaluator is saved in, whichever kind the member picks. */
-const EVALUATOR_CREATE_DRAWERS = [
-  "evaluatorEditor",
-  "codeEvaluatorEditor",
-  "workflowSelectorForEvaluator",
-];
+/** The drawers a new evaluator is written and saved in. */
+const EVALUATOR_CREATE_DRAWERS = ["evaluatorEditor", "codeEvaluatorEditor"];
 
 class HostServiceMonitorHost extends MonitorHostApi {
   private readonly hostScope: MonitorScope;
@@ -130,6 +126,8 @@ class HostServiceMonitorHost extends MonitorHostApi {
     };
     this.drawer.openDrawer("evaluatorCategorySelector", undefined, { resetStack: true });
     for (const drawer of EVALUATOR_CREATE_DRAWERS) setFlowCallbacks(drawer, { onSave });
+    // A workflow's opens the studio once saved, unless its opener takes over.
+    setFlowCallbacks("workflowSelectorForEvaluator", { onCreated: onSave });
   }
 
   succeeded(notice: MonitorSuccessNotice): void {
