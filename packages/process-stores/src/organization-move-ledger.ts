@@ -88,6 +88,7 @@ export class OrganizationMoveLedger {
       prisma: OrganizationMoveClient;
       organizationId: string;
       label: string;
+      rosterTable: string;
     },
   ) {}
 
@@ -96,6 +97,8 @@ export class OrganizationMoveLedger {
     organizationId: string;
     /** The label of the staged route the organization moves to or back from. */
     label: string;
+    /** The serving roster's qualified, quoted name: it is in the upgrade ledger's own schema. */
+    rosterTable: string;
   }): OrganizationMoveLedger {
     return new OrganizationMoveLedger(options);
   }
@@ -223,7 +226,7 @@ export class OrganizationMoveLedger {
     label: string | null;
     goneAfterMs: number;
   }): Promise<{ heldForMs: number; notFollowing: readonly MoveFollower[] }> {
-    const { organizationId } = this.options;
+    const { organizationId, rosterTable } = this.options;
     return this.options.prisma.$transaction(async (client) => {
       const rows = await client.$queryRaw<unknown[]>(Prisma.sql`
         SELECT (EXTRACT(EPOCH FROM (${DATABASE_CLOCK} - "heldSince")) * 1000)::double precision
@@ -237,6 +240,7 @@ export class OrganizationMoveLedger {
       const { heldForMs } = z.object({ heldForMs: z.number() }).parse(rows[0]);
       const followers = await followersOf({
         client,
+        rosterTable,
         organizationId,
         number: preparedNumber,
         goneAfterMs,
@@ -277,8 +281,8 @@ export class OrganizationMoveLedger {
     number: number;
     goneAfterMs: number;
   }): Promise<readonly MoveFollower[]> {
-    const { prisma: client, organizationId } = this.options;
-    return followersOf({ client, organizationId, number, goneAfterMs });
+    const { prisma: client, organizationId, rosterTable } = this.options;
+    return followersOf({ client, rosterTable, organizationId, number, goneAfterMs });
   }
 
   private lost({ number }: { number: number }): OrganizationMoveLostError {
@@ -313,11 +317,13 @@ function after({ ms }: { ms: number }) {
  */
 async function followersOf({
   client,
+  rosterTable,
   organizationId,
   number,
   goneAfterMs,
 }: {
   client: OrganizationMoveRows;
+  rosterTable: string;
   organizationId: string;
   number: number;
   goneAfterMs: number;
@@ -327,7 +333,7 @@ async function followersOf({
            COALESCE(r."number" >= ${number} AND r."earlierWrites" = 0, FALSE) AS "isFollowing",
            (EXTRACT(EPOCH FROM (${DATABASE_CLOCK} - s."heartbeat_at")) * 1000)::double precision
              AS "silentForMs"
-    FROM "_langwatch_serving_roster" s
+    FROM ${Prisma.raw(rosterTable)} s
     LEFT JOIN "ClickHouseServerMoveReport" r
       ON r."processId" = s."process_id" AND r."organizationId" = ${organizationId}
     WHERE s."heartbeat_at" >= ${DATABASE_CLOCK}

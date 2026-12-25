@@ -27,6 +27,7 @@ import {
   OrganizationMoveLedger,
   type OrganizationMoveClient,
 } from "@langwatch/process-stores/organization-move-ledger";
+import { ledgerTables, type UpgradePostgres } from "@langwatch/upgrade";
 
 import { readLimitSettingsOf } from "./clickhouse-copy-organization.arguments.ts";
 import {
@@ -46,6 +47,8 @@ export interface MoveOrganizationInput extends CopyOrganizationInput {
     readonly database?:
       | (NonNullable<CopyOrganizationInput["connections"]["database"]> & {
           readonly client: OrganizationMoveClient;
+          /** Where the upgrade ledger, and the roster of serving processes in it, are found. */
+          readonly sql: UpgradePostgres;
           /** The upgrade lease: migrations and a move change the same tables, so one runs. */
           readonly hold: (run: () => Promise<void>) => Promise<void>;
         })
@@ -144,6 +147,7 @@ async function moveUnderLease({
       prisma: database.client,
       organizationId,
       label,
+      rosterTable: (await ledgerTables({ postgres: database.sql })).roster,
     });
     const move = OrganizationMove.create({
       ledger,
