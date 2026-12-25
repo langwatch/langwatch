@@ -113,6 +113,7 @@ export class GovernanceTraceFactsService {
     summaries: readonly GovernanceTraceSummary[];
   }): Promise<{ written: number }> {
     const ocsfRows: GovernanceOcsfEvent[] = [];
+    const kpiRows: GovernanceKpiContribution[] = [];
     for (const summary of summaries) {
       const rows = governanceTraceRows({ tenantId, summary });
       if (rows.kind === "skipped") {
@@ -124,9 +125,10 @@ export class GovernanceTraceFactsService {
         }
         continue;
       }
-      await this.kpis.insertContribution(rows.kpi);
+      kpiRows.push(rows.kpi);
       ocsfRows.push(rows.ocsf);
     }
+    await this.kpis.insertContributions(kpiRows);
     await this.ocsf.insertEvents(ocsfRows);
     return { written: ocsfRows.length };
   }

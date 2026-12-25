@@ -42,12 +42,16 @@ const WRITTEN_COLUMNS = [
   "_retention_days",
 ];
 
+function repositoryOverMember() {
+  const insert = vi.fn<LangyAnalyticsClickHouseMember["insert"]>(async () => undefined);
+  return { insert, repository: LangyAnalyticsEventClickHouseRepository.overMember({ insert }) };
+}
+
 describe("LangyAnalyticsEventClickHouseRepository over the process's own ClickHouse", () => {
   describe("when the analytics projection appends a row", () => {
     /** @scenario "Langy analytics rows land on this process's own ClickHouse" */
     it("writes the langy analytics table under the declared column names, stamped with the deployment's retention", async () => {
-      const insert = vi.fn<LangyAnalyticsClickHouseMember["insert"]>(async () => undefined);
-      const repository = LangyAnalyticsEventClickHouseRepository.overMember({ insert });
+      const { insert, repository } = repositoryOverMember();
 
       await repository.insert(record, 45);
 
@@ -65,6 +69,17 @@ describe("LangyAnalyticsEventClickHouseRepository over the process's own ClickHo
         DurationMs: "1235",
         _retention_days: 45,
       });
+    });
+
+    /** @scenario "Every single-row projection write waits for its flush" */
+    it("checks a single append and a batch both wait for the flush", async () => {
+      const { insert, repository } = repositoryOverMember();
+
+      await repository.insertBatch([record], 45);
+      await repository.insert(record, 45);
+
+      const waits = insert.mock.calls.map(([request]) => request.settings?.wait_for_async_insert);
+      expect(waits).toEqual([1, 1]);
     });
   });
 });

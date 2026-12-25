@@ -106,8 +106,8 @@ function validateBatch(records: LangyAnalyticsEventRecord[]): ValidatedBatch {
 }
 
 /** Event-grain Langy analytics to ClickHouse. Wire format (table name, columns, async settings,
- * one-tenant guard) is literal in tests, not schema-derived. `wait_for_async_insert` differs
- * between entry points: single appends (projection writes) vs batches (bulk flushes). */
+ * one-tenant guard) is literal in tests, not schema-derived. Every insert waits for its flush,
+ * so a flush the server refuses fails the write and the queue repeats it. */
 export class LangyAnalyticsEventClickHouseRepository extends LangyAnalyticsEventRepository {
   static create(
     resolveClient: LangyAnalyticsClickHouseClientResolver,
@@ -137,17 +137,16 @@ export class LangyAnalyticsEventClickHouseRepository extends LangyAnalyticsEvent
   }
 
   async insert(record: LangyAnalyticsEventRecord, retentionDays: number): Promise<void> {
-    await this.insertRecords([record], retentionDays, false);
+    await this.insertRecords([record], retentionDays);
   }
 
   async insertBatch(records: LangyAnalyticsEventRecord[], retentionDays: number): Promise<void> {
-    await this.insertRecords(records, retentionDays, true);
+    await this.insertRecords(records, retentionDays);
   }
 
   private async insertRecords(
     records: LangyAnalyticsEventRecord[],
     retentionDays: number,
-    waitForInsert: boolean,
   ): Promise<void> {
     const batch = validateBatch(records);
     if (batch.kind === "empty") return;
@@ -161,7 +160,7 @@ export class LangyAnalyticsEventClickHouseRepository extends LangyAnalyticsEvent
         format: "JSONEachRow",
         clickhouse_settings: {
           async_insert: 1,
-          wait_for_async_insert: waitForInsert ? 1 : 0,
+          wait_for_async_insert: 1,
         },
       });
     } catch (error) {

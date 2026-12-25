@@ -15,7 +15,7 @@ import type {
  * ClickHouseAnomalySpendRepository — reads and writes the
  * `governance_kpis` fold projection.
  *
- * Writes: `insertContribution` inserts ONE row keyed by (TenantId,
+ * Writes: `insertContributions` inserts rows keyed by (TenantId,
  * SourceId, HourBucket, TraceId) so subscriber replays of the same trace
  * collapse at merge time. Replays are not the only source of multiple live
  * versions, though: the writer is level-triggered and re-states a trace's
@@ -46,42 +46,46 @@ export class ClickHouseAnomalySpendRepository
     return new ClickHouseAnomalySpendRepository(resolveClient);
   }
 
-  async insertContribution(row: GovernanceKpiContribution): Promise<void> {
-    if (!row.tenantId || !row.sourceId || !row.traceId) {
+  async insertContributions(rows: readonly GovernanceKpiContribution[]): Promise<void> {
+    const [first] = rows;
+    if (first === undefined) return;
+    if (rows.some((row) => !row.tenantId || !row.sourceId || !row.traceId)) {
       throw new Error(
-        "ClickHouseAnomalySpendRepository.insertContribution: tenantId / sourceId / traceId are required",
+        "ClickHouseAnomalySpendRepository.insertContributions: tenantId / sourceId / traceId are required",
       );
     }
+    if (rows.some((row) => row.tenantId !== first.tenantId)) {
+      throw new Error("ClickHouseAnomalySpendRepository.insertContributions: one tenant per write");
+    }
     try {
-      const client = await this.resolveClient(row.tenantId);
+      const client = await this.resolveClient(first.tenantId);
       await client.insert({
         table: TABLE_NAME,
-        values: [
-          {
-            TenantId: row.tenantId,
-            SourceId: row.sourceId,
-            SourceType: row.sourceType,
-            HourBucket: toDate(row.hourBucket),
-            TraceId: row.traceId,
-            SpendUsd: row.spendUsd,
-            PromptTokens: row.promptTokens,
-            CompletionTokens: row.completionTokens,
-            LastEventOccurredAt: toDate(row.lastEventOccurredAt),
-          },
-        ],
+        values: rows.map((row) => ({
+          TenantId: row.tenantId,
+          SourceId: row.sourceId,
+          SourceType: row.sourceType,
+          HourBucket: toDate(row.hourBucket),
+          TraceId: row.traceId,
+          SpendUsd: row.spendUsd,
+          PromptTokens: row.promptTokens,
+          CompletionTokens: row.completionTokens,
+          LastEventOccurredAt: toDate(row.lastEventOccurredAt),
+        })),
         format: "JSONEachRow",
-        clickhouse_settings: { async_insert: 1, wait_for_async_insert: 0 },
+        clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
       });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.error(
         {
-          tenantId: row.tenantId,
-          sourceId: row.sourceId,
-          traceId: row.traceId,
+          tenantId: first.tenantId,
+          sourceId: first.sourceId,
+          traceId: first.traceId,
+          rows: rows.length,
           error: errorMessage,
         },
-        "Failed to insert governance_kpis contribution",
+        "Failed to insert governance_kpis contributions",
       );
       throw error;
     }

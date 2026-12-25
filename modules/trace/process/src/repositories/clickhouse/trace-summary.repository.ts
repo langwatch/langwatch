@@ -232,6 +232,17 @@ function logSummaryReadFailure({
   );
 }
 
+/**
+ * An insert waits for its flush, so a flush the server refuses fails the write and the queue
+ * repeats it. Repeating is safe, and so is async deduplication off: the table keeps one row per
+ * trace. With it off, inserts that wait for a slot share one statement (ADR-187).
+ */
+const SUMMARY_INSERT_SETTINGS = {
+  async_insert: 1,
+  wait_for_async_insert: 1,
+  async_insert_deduplicate: 0,
+} as const;
+
 export class TraceSummaryClickHouseRepository implements TraceSummaryRepository {
   /** Writes resolve the tenant's own client; reads go through the proof's fence (ADR-177). */
   private constructor(
@@ -268,7 +279,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         table: TABLE_NAME,
         values: [record],
         format: "JSONEachRow",
-        clickhouse_settings: { async_insert: 1, wait_for_async_insert: 0 },
+        clickhouse_settings: SUMMARY_INSERT_SETTINGS,
       });
     } catch (error) {
       logger.warn(
@@ -305,7 +316,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
         table: TABLE_NAME,
         values: records,
         format: "JSONEachRow",
-        clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
+        clickhouse_settings: SUMMARY_INSERT_SETTINGS,
       });
     } catch (error) {
       logger.warn(

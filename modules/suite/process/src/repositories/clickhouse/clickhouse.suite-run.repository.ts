@@ -178,7 +178,7 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
             this.options.defaultRetentionDays(),
           ),
         ],
-        settings: { async_insert: 1, wait_for_async_insert: 0 },
+        settings: { async_insert: 1, wait_for_async_insert: 1 },
       });
     } catch (error) {
       throw this.storeError({
