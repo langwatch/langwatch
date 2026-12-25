@@ -230,6 +230,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       assignLabel: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      getCreationAllowance: { useQuery: () => ({ data: undefined }) },
       listVersions: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
     },
     monitors: {

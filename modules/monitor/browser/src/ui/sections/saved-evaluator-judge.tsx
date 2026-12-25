@@ -19,6 +19,7 @@ import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { refreshEvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { JudgeDraft } from "../../model/online-evaluation-judge.ts";
 import {
@@ -46,6 +47,7 @@ function useCreateEvaluator({
   const utils = monitorApi.useUtils();
   const pickCreated = async (id: string) => {
     void utils.evaluators.getAll.invalidate({ projectId });
+    refreshEvaluatorsLeft({ allowance: utils.evaluators.getCreationAllowance });
     try {
       const row = await utils.evaluators.getById.fetch({ projectId, id });
       if (row) onPick(savedEvaluatorOf(row));

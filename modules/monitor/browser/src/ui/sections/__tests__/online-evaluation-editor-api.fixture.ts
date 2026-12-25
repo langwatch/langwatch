@@ -62,6 +62,7 @@ export function monitorApiModule() {
           evaluators: {
             listVersions: invalidate,
             getAll: invalidate,
+            getCreationAllowance: invalidate,
             getById: {
               fetch: ({ id }: { id: string }) => {
                 const row = store.evaluators?.find((one) => one.id === id);
@@ -97,6 +98,7 @@ export function monitorApiModule() {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: ({ evaluatorId }: { evaluatorId: string }) =>
                 answered(
@@ -136,6 +138,7 @@ export function monitorApiModule() {
             })),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
+                if (String(input.query).includes("media_refs")) return answered(undefined);
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
                 return answered(
                   options.enabled

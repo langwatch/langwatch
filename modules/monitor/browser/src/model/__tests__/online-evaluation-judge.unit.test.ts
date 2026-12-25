@@ -300,6 +300,22 @@ describe("given a saved evaluator", () => {
     ).toBe("read_only");
   });
 
+  /** @scenario "A saved judge switched to a score starts on 1 to 5" */
+  it("gives a saved pass or fail judge the default range, and a score judge without one 0 to 1", () => {
+    const rangeOf = (evaluatorType: string) => {
+      const reading = judgeOfEvaluator({
+        id: "evaluator_1",
+        type: "evaluator",
+        config: { evaluatorType, settings: { model: "openai/gpt-5-mini", prompt: "Judge it." } },
+      });
+      if (reading.kind !== "editable") throw new Error(`${evaluatorType} is not editable`);
+      return [reading.judge.scoreMin, reading.judge.scoreMax];
+    };
+    expect(rangeOf("langevals/llm_boolean")).toEqual([1, 5]);
+    expect(rangeOf("langevals/llm_category")).toEqual([1, 5]);
+    expect(rangeOf("langevals/llm_score")).toEqual([0, 1]);
+  });
+
   it("shows settings it cannot read as read only rather than rewriting them", () => {
     const reading = judgeOfEvaluator({
       id: "evaluator_1",

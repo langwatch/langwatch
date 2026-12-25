@@ -157,7 +157,14 @@ Feature: Fold projections read back their own state
   Scenario: a fold whose last copy wins folds the newest copy sent under one key
     Given a fold that declares its last copy wins
     When two events carrying one idempotency key arrive in one batch or one after the other
-    Then the state holds what the newest of them says
+    Then both are folded in the order the log accepted them, so the newest has the last word
+    And a fold that declares nothing keeps the first
+
+  @unit
+  Scenario: a rebuild folds the same copies as the live fold did
+    Given two events carrying one idempotency key in the event log
+    When an aggregate is rebuilt from the log
+    Then a fold whose last copy wins folds both in the order the log accepted them
     And a fold that declares nothing keeps the first
 
   Scenario: a redelivered batch after a committed write does not double-count
