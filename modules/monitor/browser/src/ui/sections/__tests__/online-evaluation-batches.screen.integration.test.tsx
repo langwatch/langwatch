@@ -40,6 +40,7 @@ type BatchesClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationBatches: Query;
     listOnlineEvaluationTopics: Query;
   };
@@ -75,6 +76,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         evaluations: createApiFixture<BatchesClient["evaluations"]>(
           {
+            listOnlineEvaluationSummaries: { useQuery: () => ({ data: undefined }) },
             listOnlineEvaluationTopics: {
               useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
             },
