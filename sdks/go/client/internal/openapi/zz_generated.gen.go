@@ -215989,10 +215989,13 @@ type GetApiMonitorsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *[]struct {
-		// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+		// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 		AutoPausedAt *string `json:"autoPausedAt"`
 
-		// AutoPausedReason Why the monitor paused itself.
+		// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+		AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
 		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
@@ -216070,10 +216073,13 @@ type PostApiMonitorsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON201      *struct {
-		// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+		// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 		AutoPausedAt *string `json:"autoPausedAt"`
 
-		// AutoPausedReason Why the monitor paused itself.
+		// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+		AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
 		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
@@ -216370,10 +216376,13 @@ type GetApiMonitorsByIdResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+		// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 		AutoPausedAt *string `json:"autoPausedAt"`
 
-		// AutoPausedReason Why the monitor paused itself.
+		// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+		AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
 		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
@@ -216455,10 +216464,13 @@ type PatchApiMonitorsByIdResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+		// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 		AutoPausedAt *string `json:"autoPausedAt"`
 
-		// AutoPausedReason Why the monitor paused itself.
+		// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+		AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+		// AutoPausedReason Why the monitor paused itself, in words.
 		AutoPausedReason *string `json:"autoPausedReason"`
 
 		// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
@@ -258135,10 +258147,13 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest []struct {
-			// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+			// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 			AutoPausedAt *string `json:"autoPausedAt"`
 
-			// AutoPausedReason Why the monitor paused itself.
+			// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+			AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
 			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
@@ -258212,10 +258227,13 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
 		var dest struct {
-			// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+			// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 			AutoPausedAt *string `json:"autoPausedAt"`
 
-			// AutoPausedReason Why the monitor paused itself.
+			// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+			AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
 			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
@@ -258496,10 +258514,13 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+			// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 			AutoPausedAt *string `json:"autoPausedAt"`
 
-			// AutoPausedReason Why the monitor paused itself.
+			// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+			AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
 			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.
@@ -258583,10 +258604,13 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			// AutoPausedAt When the monitor paused itself because its evaluations mostly failed.
+			// AutoPausedAt When the monitor paused itself, because its evaluations mostly failed or because the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when it did not pause itself.
 			AutoPausedAt *string `json:"autoPausedAt"`
 
-			// AutoPausedReason Why the monitor paused itself.
+			// AutoPausedCause The code of why the monitor paused itself: monitor_query_refused when the privacy settings hide what its query reads, else the code of its most common error, such as evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
+			AutoPausedCause *string `json:"autoPausedCause,omitempty"`
+
+			// AutoPausedReason Why the monitor paused itself, in words.
 			AutoPausedReason *string `json:"autoPausedReason"`
 
 			// CappedUntil While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.

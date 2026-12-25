@@ -55,6 +55,8 @@ type UpgradeTenantRow = OpsUpgradeTenantPage["items"][number];
 
 export type PlatformPeerState = {
   mirrorProjectId: string | null;
+  /** Why the monitor every project holds paused itself; null for a high error rate. */
+  monitorPausedCause: string | null;
   parkedTenants: number;
   /** Steps the ledger holds beside the failed, the waiting and the done one. */
   upgradeSteps: OpsUpgradeStep[];
@@ -263,6 +265,7 @@ function piiLedger(): GatewayPiiRedactionSpendDay[] {
 export function platformPeerState(): PlatformPeerState {
   return {
     mirrorProjectId: "project_langy_mirror",
+    monitorPausedCause: null,
     parkedTenants: 3,
     upgradeSteps: [],
     upgradeTenants: [],
@@ -643,10 +646,12 @@ export const platformPeers = {
   mirror: (state: PlatformPeerState): Pick<LangyApi, "getMirrorSettings"> => ({
     getMirrorSettings: () => ({ projectId: state.mirrorProjectId }),
   }),
-  monitors: (): MonitorApi =>
+  monitors: (state: PlatformPeerState): MonitorApi =>
     createApiFixture<MonitorApi>({
       getAllByIds: async ({ projectId, monitorIds }) =>
-        [monitor({ projectId })].filter((found) => monitorIds.includes(found.id)),
+        [monitor({ projectId, autoPausedCause: state.monitorPausedCause })].filter((found) =>
+          monitorIds.includes(found.id),
+        ),
     }),
   dataRetention: (): DataRetentionApi =>
     createApiFixture<DataRetentionApi>({

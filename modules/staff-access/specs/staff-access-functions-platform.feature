@@ -113,7 +113,7 @@ Feature: Platform ops functions
 
   @integration
   Scenario: upgrade.steps names the tenants a step held, parked or skipped
-    Given a tenant step that parked and held tenants, and a sweep whose checkpoint skipped some
+    Given a tenant step that parked and held tenants, and a sweep whose checkpoint skipped some and kept rows of others
     When the agent calls "upgrade.steps"
     Then each named tenant carries its id, its organization, its state and its row counts
     And a parked tenant carries its error, cleaned as a step's is

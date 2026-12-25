@@ -22,7 +22,7 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
-import { nowEpochMs } from "@langwatch/time";
+import { nowEpochMs, toEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
@@ -53,6 +53,7 @@ import {
   matchReadingOf,
   isResultWindowValue,
   linkedWindowOf,
+  momentOf,
   resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -495,6 +496,17 @@ function quietWordsOf({
   return quietSinceWordsOf({ ...monitor, lastRunAt, now, timeZone });
 }
 
+/** From when a paused evaluation judged nothing, as its notice says it; nothing when not stored. */
+function stoppedAtPropOf({
+  autoPausedAt,
+  timeZone,
+}: {
+  autoPausedAt: Parameters<typeof toEpochMs>[0] | null | undefined;
+  timeZone: string;
+}): { stoppedAt?: string } {
+  return autoPausedAt ? { stoppedAt: momentOf({ at: toEpochMs(autoPausedAt), timeZone }) } : {};
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -630,6 +642,7 @@ export default function OnlineEvaluationDetailsScreen() {
               reason={data.autoPausedReason}
               cause={data.autoPausedCause}
               plan={pausePlan}
+              {...stoppedAtPropOf({ autoPausedAt: data.autoPausedAt, timeZone })}
               canManage={canManage}
               onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
               onNavigate={(to) => host.navigate(to)}

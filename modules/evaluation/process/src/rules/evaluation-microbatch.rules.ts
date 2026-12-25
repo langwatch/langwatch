@@ -237,6 +237,35 @@ export function microbatchPassSplit({
   return { kind: "none" };
 }
 
+/** The entry kept for the next tick: a wait counts a wait, a retry counts a tick. */
+export function nextEntryOf({
+  entry,
+  fate,
+}: {
+  entry: MicrobatchQueuedTrace;
+  fate: "retry" | "wait";
+}): MicrobatchQueuedTrace {
+  return fate === "wait"
+    ? { ...entry, waits: (entry.waits ?? 0) + 1 }
+    : { ...entry, ticks: entry.ticks + 1 };
+}
+
+/**
+ * When a kept trace is due again: by the next tick, and after the run's own start, so its later
+ * passes skip it. A run a tick or more late has the runs behind it follow within seconds, so its
+ * traces wait one tick from its start.
+ */
+export function microbatchRetryAt({
+  tickAt,
+  startedAt,
+}: {
+  tickAt: number;
+  startedAt: number;
+}): number {
+  if (startedAt - tickAt >= MICROBATCH_TICK_MS) return startedAt + MICROBATCH_TICK_MS;
+  return Math.max(tickAt + MICROBATCH_TICK_MS / 2, startedAt + 1);
+}
+
 /** The window a pass reads: from the latest a trace may arrive before the earliest queued one. */
 export function microbatchWindowOf(
   traces: readonly Readonly<{ data: Pick<ExecuteEvaluationCommandData, "occurredAt"> }>[],

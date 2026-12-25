@@ -238,8 +238,11 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
                     tenantId: z.string(),
                     /** Null when the tenant is an organization, a user, or a gone project. */
                     organizationId: z.string().nullable(),
-                    /** "check-owed": rows written whose erasure check has not run yet. */
-                    state: z.enum(["held", "parked", "skipped", "current", "check-owed"]),
+                    /**
+                     * "check-owed": rows written whose erasure check has not run yet. "kept": rows
+                     * a sweep left as they were, such as rows past their retention.
+                     */
+                    state: z.enum(["held", "parked", "skipped", "current", "check-owed", "kept"]),
                     heldFor: z.enum(["proof", "pending", "person"]).nullable(),
                     updatedAt: isoTime.nullable(),
                     counts: countsByCode,
