@@ -54,7 +54,7 @@ const LATE_TRACE_COUNT_MAX_SECONDS = 2;
 const lateArrivalRowsSchema = z.array(z.looseObject({ TraceId: chString, WindowEndMs: chNumber }));
 /** How far before a window was read a summary may be dated and still be written after it. */
 const SUMMARY_WRITE_LAG_MS = 5 * 60 * 1000;
-/** Goose 00152's column, read as NULL while the target lacks it (NO-HOLDS). */
+/** Goose 00154's column, read as NULL while the target lacks it (NO-HOLDS). */
 const FIRST_ARRIVAL_COLUMN = { FirstSpanArrivedAtMs: "CAST(NULL AS Nullable(UInt64))" } as const;
 const traceHeadlineRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TraceName: chString, DurationMs: chNumber.nullable() }),
