@@ -1,7 +1,8 @@
 import type { Named } from "@langwatch/module";
-// Generated from langevals (see services/langevals/scripts/generate_evaluators_ts.py).
-// Zod-first: the schemas below are the source of truth and the TypeScript types
-// are inferred with z.infer. Do not edit by hand.
+/**
+ * The evaluator types LangWatch accepts besides its native ones, with their settings and
+ * defaults. Edited by hand. A type the Python service still runs keeps the same fields there.
+ */
 import { z } from "zod";
 
 export const evaluatorTypesSchema = z.string();
@@ -685,27 +686,25 @@ const evaluatorsSchemaDefinition = z.object({
           "The maximum number of tokens allowed for evaluation, a too high number can be costly. Entries above this amount will be skipped.",
         )
         .default(2048),
-      rubrics: z
-        .array(z.object({ description: z.string() }))
-        .default([
-          { description: "The response is incorrect, irrelevant." },
-          {
-            description:
-              "The response partially answers the question but includes significant errors, omissions, or irrelevant information.",
-          },
-          {
-            description:
-              "The response partially answers the question but includes minor errors, omissions, or irrelevant information.",
-          },
-          {
-            description:
-              "The response fully answers the question and includes minor errors, omissions, or irrelevant information.",
-          },
-          {
-            description:
-              "The response fully answers the question and includes no errors, omissions, or irrelevant information.",
-          },
-        ]),
+      rubrics: z.array(z.object({ description: z.string() })).default([
+        { description: "The response is incorrect, irrelevant." },
+        {
+          description:
+            "The response partially answers the question but includes significant errors, omissions, or irrelevant information.",
+        },
+        {
+          description:
+            "The response partially answers the question but includes minor errors, omissions, or irrelevant information.",
+        },
+        {
+          description:
+            "The response fully answers the question and includes minor errors, omissions, or irrelevant information.",
+        },
+        {
+          description:
+            "The response fully answers the question and includes no errors, omissions, or irrelevant information.",
+        },
+      ]),
     }),
   }),
   "ragas/sql_query_equivalence": z.object({

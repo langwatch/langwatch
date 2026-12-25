@@ -30,7 +30,6 @@ import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import type { AutoPausedPlan } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { isEditableInEditor } from "../../model/online-evaluation-edit.ts";
 import { onlineEvaluationListState } from "../../model/online-evaluation-list-state.ts";
 import type { OnlineEvaluationSummaryRow } from "../../model/online-evaluation-results-words.ts";
 import {
@@ -147,7 +146,7 @@ function MonitorTable({ editorOn, summaries, legacy, onOpen, ...shared }: Monito
 
 /**
  * An experiment's evaluation is edited in its workbench. Any other opens in the editor when it is
- * on and writes that evaluation in full, else in the drawer.
+ * on, else in the drawer.
  */
 function openEdit({
   host,
@@ -230,8 +229,7 @@ export default function OnlineEvaluationsScreen() {
     const experimentSlug = monitor.experimentId
       ? experimentSlugs.get(monitor.experimentId)
       : undefined;
-    const inEditor = editorOn && isEditableInEditor(monitor);
-    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn: inEditor });
+    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn });
   };
 
   const listState = onlineEvaluationListState({
