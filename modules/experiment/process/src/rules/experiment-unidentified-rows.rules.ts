@@ -224,10 +224,7 @@ function rowsToLookUp({
 }
 
 /** The stored rows that share the part fewest of them have, or all when no part is shared. */
-const fewestSharing = ({
-  sharing,
-  all,
-}: Readonly<{ sharing: readonly Rows[]; all: Rows }>): Rows =>
+const fewestSharing = ({ sharing, all }: Readonly<{ sharing: readonly Rows[]; all: Rows }>): Rows =>
   sharing.reduce((fewest, rows) => (rows.length < fewest.length ? rows : fewest), all);
 
 /** Whether a row sent is a copy of a likely row that says anything else than the one it is over. */

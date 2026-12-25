@@ -90,11 +90,13 @@ function factsOf({
   row: { sent, isVerdict },
   texts,
 }: Readonly<{ row: CompleteRow; texts: RowTexts }>): Fact[] {
-  const facts = texts.cellsOf({ row: sent, isVerdict }).flatMap((cell) =>
-    [...cell.read(sent)]
-      .filter(([, text]) => text !== ANY_TEXT && text !== EMPTY_LIST)
-      .map(([place, text]) => ({ cell, place, text })),
-  );
+  const facts = texts
+    .cellsOf({ row: sent, isVerdict })
+    .flatMap((cell) =>
+      [...cell.read(sent)]
+        .filter(([, text]) => text !== ANY_TEXT && text !== EMPTY_LIST)
+        .map(([place, text]) => ({ cell, place, text })),
+    );
   const isLast = ({ place }: Fact): boolean => place === DETAILS;
   return [...facts.filter((fact) => !isLast(fact)), ...facts.filter(isLast)];
 }
