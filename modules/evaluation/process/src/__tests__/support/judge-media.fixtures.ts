@@ -167,7 +167,6 @@ export function project({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => keepsVerdicts }),
     }),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media,
