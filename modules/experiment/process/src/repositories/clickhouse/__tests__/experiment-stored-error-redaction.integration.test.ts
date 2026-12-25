@@ -27,6 +27,8 @@ import {
   startMigratedClickHouse,
 } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import { ExperimentStoredErrorRedactionService } from "../../../services/experiment-stored-error-redaction.service.ts";
+import { MemoryExperimentWorkflowVersionRepository } from "../../memory/memory.experiment.repositories.ts";
+import { ClickHouseExperimentRunRepository } from "../clickhouse.experiment-run.repository.ts";
 import { ClickHouseExperimentStoredErrorRepository } from "../clickhouse.experiment-stored-error.repository.ts";
 
 const TENANT = `${randomUUID()}-stored-error-redaction`;
@@ -518,8 +520,8 @@ describe("given a leaked result past its retention that ClickHouse has not delet
       format: "JSONEachRow",
       values: [
         stored("a_before", 400),
-        { ...stored("a_expired", 49), TraceId: "trace_expired" },
-        { ...stored("b_retained", 400), TraceId: "trace_retained" },
+        { ...stored("a_expired", 49), RowIndex: 1, TraceId: "trace_expired" },
+        { ...stored("b_retained", 400), RowIndex: 2, TraceId: "trace_retained" },
       ],
       clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
     });
@@ -610,6 +612,55 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     } finally {
       await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
     }
+  });
+
+  /** @scenario "A run with an expired result the stored-error cleanup kept still opens and lists" */
+  it("opens the run with the kept result among the others, and lists it", async () => {
+    const finished = time(-100 * 24 * 60 * 60 * 1000);
+    await client.insert({
+      table: "experiment_runs",
+      format: "JSONEachRow",
+      values: [
+        {
+          TenantId: RETENTION_TENANT,
+          RunId: "run_1",
+          ExperimentId: "experiment_1",
+          Total: 3,
+          Progress: 3,
+          Targets: "[]",
+          CreatedAt: finished,
+          UpdatedAt: finished,
+        },
+      ],
+      clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+    });
+    await redact({});
+    const reads = ClickHouseExperimentRunRepository.create({
+      workflowVersions: MemoryExperimentWorkflowVersionRepository.create(),
+      resolveClient: async () => ({
+        query: (input) =>
+          client.query({
+            query: input.query.replace(/\{\{idBound:[^}]*\}\}/g, ""),
+            query_params: input.query_params,
+            format: "JSONEachRow",
+          }) as never,
+      }),
+      tupleParam: (values) => ClickHouseExperimentRunRepository.tupleParam(values),
+      telemetry: ClickHouseExperimentRunRepository.loggedTelemetry(),
+    });
+    const experiment = { projectId: RETENTION_TENANT, experimentId: "experiment_1" };
+
+    const opened = await reads.findRun({ ...experiment, runId: "run_1" });
+    const listed = await reads.listPage({ ...experiment, page: 1, pageSize: 10 });
+
+    expect(new Map(opened?.dataset.map((cell) => [cell.index, cell.error]))).toEqual(
+      new Map([
+        [0, REDACTED],
+        [1, LEAKED],
+        [2, REDACTED],
+      ]),
+    );
+    expect(listed.runs.map((listedRun) => listedRun.runId)).toEqual(["run_1"]);
   });
 
   /** @scenario "The stored-error cleanup finishes from a checkpoint stopped at an expired result" */

@@ -228,6 +228,12 @@ Feature: Evaluation service boundary
     And the other run reads "[redacted]" in place of the key
 
   @integration
+  Scenario: A run the stored-error cleanup kept still opens and lists
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet
+    When the background step "evaluation:redact-stored-evaluator-errors" has finished and kept it
+    Then the run opens by its id and is listed on its trace, with the error text as it was stored
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked evaluation run with every column filled
     When the background step "evaluation:redact-stored-evaluator-errors" runs

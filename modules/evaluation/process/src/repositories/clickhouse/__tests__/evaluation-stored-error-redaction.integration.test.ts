@@ -14,6 +14,7 @@ import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/t
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
 import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
@@ -21,6 +22,8 @@ import {
 import { EvaluationStoredErrorRedactionService } from "../../../services/evaluation-stored-error-redaction.service.ts";
 import { ClickHouseEvaluationStoredErrorRepository } from "../clickhouse.evaluation-stored-error.repository.ts";
 import { EvaluationRunClickHouseErasureRepository } from "../evaluation-run-erasure.repository.ts";
+import { EvaluationRunClickHouseReadRepository } from "../evaluation-run-read.repository.ts";
+import { authorizedClickHouseFor } from "./support/authorized-clickhouse.support.ts";
 
 const TENANT = `${randomUUID()}-stored-error-redaction`;
 const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcdEFGH1234wxyz"}.`;
@@ -453,8 +456,16 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
       table: "evaluation_runs",
       format: "JSONEachRow",
       values: [
-        stored("a_expired", { ScheduledAt: daysAgo(10), UpdatedAt: daysAgo(100) }),
-        stored("b_retained", { ScheduledAt: daysAgo(100), UpdatedAt: daysAgo(10) }),
+        stored("a_expired", {
+          ScheduledAt: daysAgo(10),
+          UpdatedAt: daysAgo(100),
+          TraceId: "trace_1",
+        }),
+        stored("b_retained", {
+          ScheduledAt: daysAgo(100),
+          UpdatedAt: daysAgo(10),
+          TraceId: "trace_1",
+        }),
         // In the expired run's part, which ClickHouse would drop at once without it.
         stored("c_timeout", {
           ScheduledAt: daysAgo(10),
@@ -516,6 +527,31 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     ]);
     expect(report.rowsRewritten).toBe(1);
     expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+  });
+
+  /** @scenario "A run the stored-error cleanup kept still opens and lists" */
+  it("opens the kept run by its id, and lists it on its trace", async () => {
+    await redact(vendorQueryClient({ vendor: client, indexes: [] }));
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    const reads = EvaluationRunClickHouseReadRepository.create({
+      clickhouse: authorizedClickHouseFor(client),
+    });
+    const authorization = ownProof({ projectId: RETENTION_TENANT });
+
+    const opened = await reads.getByEvaluationId({
+      authorization,
+      evaluationId: "a_expired",
+      retention: { findRetentionDays: async () => [49], getPlatformDefaultRetentionDays: () => 49 },
+    });
+    const onTrace = await reads.findTraceEvaluations({ authorization, traceIds: ["trace_1"] });
+
+    expect(opened).toMatchObject({ evaluationId: "a_expired", status: "error", error: LEAKED });
+    expect(new Map(onTrace.map((listed) => [listed.evaluationId, listed.error]))).toEqual(
+      new Map([
+        ["a_expired", LEAKED],
+        ["b_retained", "Error code: 401 - Incorrect API key provided: [redacted]"],
+      ]),
+    );
   });
 
   /** @scenario "The stored-error cleanup passes a run already past its retention" */

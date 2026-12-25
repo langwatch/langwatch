@@ -19,6 +19,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SimulationStoredErrorRedactionService } from "../../../services/simulation-stored-error-redaction.service.ts";
 import { ClickHouseSimulationStoredErrorRepository } from "../clickhouse.simulation-stored-error.repository.ts";
+import { SimulationClickHouseRepository } from "../simulation-clickhouse.repository.ts";
+import { scenarioClickHouseOver } from "./simulation-clickhouse-rows.fixture.ts";
 
 const TENANT = `${randomUUID()}-stored-error-redaction`;
 const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcdEFGH1234wxyz"}.`;
@@ -418,6 +420,7 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
 
   const stored = (key: string, retentionDays: number) => ({
     ...run(key, {
+      Verdict: "failure",
       Error: LEAKED,
       StartedAt: time(-100 * DAY_MS),
       _retention_days: retentionDays,
@@ -520,6 +523,28 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     ]);
     expect(report.rowsRewritten).toBe(1);
     expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+  });
+
+  /** @scenario "A run the stored-error cleanup kept still opens and lists" */
+  it("opens the kept run by its id, and lists it in its set", async () => {
+    await redact(vendorQueryClient({ vendor: client, indexes: [] }));
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    const reads = SimulationClickHouseRepository.create(scenarioClickHouseOver(client));
+
+    const opened = await reads.findScenarioRunData({
+      projectId: RETENTION_TENANT,
+      scenarioRunId: "a_expired",
+    });
+    const listed = await reads.listRunDataForScenarioSet({
+      projectId: RETENTION_TENANT,
+      scenarioSetId: "set_1",
+    });
+
+    expect(opened).toMatchObject({ scenarioRunId: "a_expired", results: { error: LEAKED } });
+    expect(listed.runs.map((listedRun) => listedRun.scenarioRunId).toSorted()).toEqual([
+      "a_expired",
+      "b_retained",
+    ]);
   });
 
   /** @scenario "The stored-error cleanup passes a run already past its retention" */
