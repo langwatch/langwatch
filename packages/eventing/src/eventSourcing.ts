@@ -20,6 +20,7 @@ import type {
   StaticPipelineDefinition,
 } from "./pipeline/staticBuilder.types.ts";
 import type { PipelineWithCommandHandlers, RegisteredPipeline } from "./pipeline/types.ts";
+import type { OutboxDatabasePressureOptions } from "./process-manager/outbox/databasePressureGate.ts";
 import type {
   DispatchableMessage,
   IntentHandler,
@@ -48,9 +49,13 @@ import {
   ValidationError,
 } from "./services/errorHandling.ts";
 import {
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_COMMAND_INTENT,
+} from "./services/handoff/commandHandoff.ts";
+import {
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
-  handoffPayloadSchema,
+  handoffPipelineSchema,
 } from "./services/handoff/failedHandoff.ts";
 import { JOB_ROUTING_FIELD, type JobTenants, readJobRouting } from "./services/queues/jobLane.ts";
 import type { JobRegistryEntry } from "./services/queues/queueManager.ts";
@@ -96,6 +101,8 @@ export interface EventSourcingOptions {
    * Process manager mode: "run" (default, requires ProcessStore) or "producer-only".
    */
   processManagerMode?: "run" | "producer-only";
+  /** The gate over this process's outboxes; absent or `off` leaves them unbounded (ADR-279). */
+  outboxDatabasePressure?: OutboxDatabasePressureOptions;
   /**
    * Which half of a pipeline the process installing modules on this runtime
    * runs. Absent lets the role decide (api produces, worker consumes), which
@@ -178,6 +185,7 @@ export class EventSourcing {
   private readonly _warnWhenProjectionsRunInline: boolean;
   private readonly _processStore?: ProcessStore;
   private readonly _processManagerMode: "run" | "producer-only";
+  private readonly _outboxDatabasePressure?: OutboxDatabasePressureOptions;
   private readonly _participation?: EventingParticipation;
   private readonly _maintenance?: () => readonly StaticPipelineDefinition<never>[];
   private readonly _readHints?: EventSourcingOptions["readHints"];
@@ -209,6 +217,7 @@ export class EventSourcing {
     this._warnWhenProjectionsRunInline = options.warnWhenProjectionsRunInline ?? false;
     this._processStore = options.processStore;
     this._processManagerMode = options.processManagerMode ?? "run";
+    this._outboxDatabasePressure = options.outboxDatabasePressure;
     this._participation = options.participation;
     this._maintenance = options.maintenance;
     this._readHints = options.readHints;
@@ -268,6 +277,9 @@ export class EventSourcing {
         store: processStore,
         consumersEnabled: this._consumersEnabled,
         held: this._consumersHeld,
+        ...(this._outboxDatabasePressure === undefined
+          ? {}
+          : { databasePressure: this._outboxDatabasePressure }),
       });
     }
     return this._processRuntimeInstance;
@@ -651,8 +663,8 @@ export class EventSourcing {
   }
 
   /**
-   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox
-   * worker serves every pipeline, hosted when the first one registers.
+   * Routes each recorded hand-off row to its pipeline's re-drive. One outbox worker
+   * per hand-off outbox serves every pipeline, hosted when the first one registers.
    */
   private hostHandoffRedrive({
     pipelineName,
@@ -665,7 +677,7 @@ export class EventSourcing {
     this.handoffRedrives.set(pipelineName, redeliver);
     if (this.handoffRedrives.size > 1) return;
     const route: IntentHandler = async ({ message }) => {
-      const { pipeline } = handoffPayloadSchema.parse(message.payload);
+      const { pipeline } = handoffPipelineSchema.parse(message.payload);
       const redrive = this.handoffRedrives.get(pipeline);
       if (!redrive) {
         throw new DispatchError({
@@ -678,6 +690,10 @@ export class EventSourcing {
     this.processRuntime.hostOutbox({
       processName: HANDOFF_PROCESS_NAME,
       handlers: Object.fromEntries(handoffLaneKindSchema.options.map((kind) => [kind, route])),
+    });
+    this.processRuntime.hostOutbox({
+      processName: COMMAND_HANDOFF_PROCESS_NAME,
+      handlers: { [HANDOFF_COMMAND_INTENT]: route },
     });
   }
 

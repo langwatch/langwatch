@@ -49,6 +49,10 @@ import type {
   SeatRequestResolved,
   SeatRequestScope,
 } from "./features/seat-request/seat-request.ts";
+import type {
+  TeamAccessContacts,
+  TeamAccessRequestOutcome,
+} from "./features/seat-request/team-access.ts";
 import type { TeamWithProjects } from "./features/team/team.responses.ts";
 import type {
   CreateOrganizationTeamWithMembersInput,
@@ -107,6 +111,7 @@ import type {
   OrganizationApiUpdateTeamMemberRoleInput,
   OrganizationSeatCheckoutRedirect,
 } from "./organization.trpc-schemas.ts";
+import type { OverseerAccessStatus, RequestOverseerAccessInput } from "./organization.trpc.ts";
 import type {
   EnrichedAuditLog,
   GetOrganizationBillingProfileInput,
@@ -131,6 +136,7 @@ import type {
   PersonalWorkspaceInput,
   PersonalWorkspace,
   PersonalWorkspaceFeaturesInput,
+  PersonalProjectLooks,
 } from "./personal-workspace.ts";
 import type {
   PlusAddressChange,
@@ -160,6 +166,8 @@ export interface OrganizationCaller {
   readonly email?: string | null;
   /** The key a management-API call arrived on: its holdings bound what the call may grant. */
   readonly apiKeyId?: string | null;
+  /** The operator acting as this person, whom a recorded look names; null when nobody is. */
+  readonly impersonatorId?: string | null;
 }
 
 export type OrganizationRestMemberSummary = Readonly<{
@@ -692,6 +700,26 @@ export interface OrganizationApi {
   isSeatRequested(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   /** The caller's memberships they cannot use, with whom to contact (ruling R2). */
   getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships>;
+  /** Whom a member with no team asks: the support contact, then the active administrators. */
+  getTeamAccessContacts(input: Readonly<{ organizationId: string }>): Promise<TeamAccessContacts>;
+  /**
+   * Tells the administrators the caller waits for a team, mailed once a day at most. A project
+   * slug names the project link the caller could not open.
+   */
+  requestTeamAccess(
+    input: Readonly<{ organizationId: string; projectSlug?: string }>,
+    by: OrganizationCaller,
+  ): Promise<TeamAccessRequestOutcome>;
+  /** Whether the organization's admins have overseer access, or who asked for it and when. */
+  getOverseerAccess(input: Readonly<{ organizationId: string }>): Promise<OverseerAccessStatus>;
+  /**
+   * Stores the organization's one request for overseer access and tells LangWatch staff. It never
+   * turns access on; a repeat, or an ask while access is on, answers where things stand.
+   */
+  requestOverseerAccess(
+    input: RequestOverseerAccessInput,
+    by: OrganizationCaller,
+  ): Promise<OverseerAccessStatus>;
   isMember(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   memberOrganizationIds(
     input: Readonly<{ userId: string; organizationIds: string[] }>,
@@ -887,6 +915,8 @@ export interface OrganizationApi {
   listGroupsForMember(
     input: ListMemberOrganizationGroupsInput,
   ): Promise<OrganizationGroupSummary[]>;
+  /** Only the ids of a member's groups: one membership read, no access grants. */
+  listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]>;
   createGroup(
     input: Omit<CreateOrganizationGroupInput, "actor" | "caller">,
     by: OrganizationCaller,
@@ -1117,6 +1147,12 @@ export interface OrganizationApi {
     }>,
     by: OrganizationCaller,
   ): Promise<{ auditLogs: EnrichedAuditLog[]; totalCount: number }>;
+
+  /** Who looked inside the caller's own personal project (ADR-272); refused to anyone else. */
+  getPersonalProjectLooks(
+    input: Readonly<{ organizationId: string; projectId: string }>,
+    by: OrganizationCaller,
+  ): Promise<PersonalProjectLooks>;
 
   listTeamsWithProjects(
     input: Readonly<{ organizationId: string }>,

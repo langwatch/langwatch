@@ -33,7 +33,7 @@ export const STAFF_ACCESS_REQUEST_TTL_MS = 2 * 60 * 60 * 1000;
 export const STAFF_ACCESS_SESSION_TTL_MS = 60 * 60 * 1000;
 export const STAFF_ACCESS_REQUESTER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export const STAFF_ACCESS_CHALLENGE_TTL_MS = 5 * 60 * 1000;
-export const STAFF_ACCESS_REQUESTS_PER_HOUR = 5;
+export const STAFF_ACCESS_REQUESTS_PER_HOUR = 15;
 export const STAFF_ACCESS_RATE_WINDOW_MS = 60 * 60 * 1000;
 /** How far back the console lists sessions. */
 export const STAFF_ACCESS_RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;

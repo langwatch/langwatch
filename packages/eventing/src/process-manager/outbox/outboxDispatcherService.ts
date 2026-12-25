@@ -31,6 +31,7 @@ import type {
   OutboxMessageIdentity,
   ProcessStore,
 } from "../stores/processStore.types.ts";
+import { capacityRefusalOf, capacityWaitMs } from "./capacityWait.ts";
 import { runDeliveryMarkingProgress } from "./deliveryProgress.ts";
 
 /** What an intent handler receives: identity + payload, never store rows. */
@@ -89,12 +90,16 @@ export interface OutboxDispatcherServiceOptions {
   processNames?: readonly string[];
   /** Max in-flight leased messages; default 1 (sequential), else serialize by key. */
   concurrency?: number;
+  /** The process's database pressure gate: a refused message goes back un-attempted (ADR-279). */
+  admission?: { tryAcquire(): boolean; release(): void };
   /**
    * Wall clock for measuring elapsed time inside one drain (the lease budget
    * check) — distinct from runOnce's `now`, the batch's logical time for lease
    * and lag math. Injectable so fake-timer tests control both.
    */
   clock?: () => number;
+  /** A draw in `[0, 1)` for the jitter of a capacity wait; injectable for tests. */
+  random?: () => number;
   tracer?: Tracer;
   logger?: Logger;
 }
@@ -103,8 +108,10 @@ export interface DispatchReport {
   dispatched: string[];
   retried: string[];
   dead: string[];
-  /** Returned to the pool un-attempted: the batch ran out of lease budget. */
+  /** Returned to the pool un-attempted: out of lease budget, or refused by the gate. */
   released: string[];
+  /** Those of `released` the database pressure gate refused. */
+  refused: string[];
   /** Acknowledgements that matched no row — the lease lapsed mid-delivery. */
   fenced: string[];
 }
@@ -215,11 +222,13 @@ export class OutboxDispatcherService {
   private readonly handlers: Record<string, IntentHandler>;
   private readonly maxAttempts: number;
   private readonly retryDelayMs: (params: { attempt: number }) => number;
+  private readonly random: () => number;
   private readonly leaseDurationMs: number;
   private readonly leaseRenewalIntervalMs: number;
   private readonly maxSilenceMs: number;
   private readonly processNames: readonly string[] | undefined;
   private readonly concurrency: number;
+  private readonly admission: OutboxDispatcherServiceOptions["admission"];
   private readonly clock: () => number;
   private readonly leaseSafetyMarginMs: number;
   private readonly tracer: Tracer;
@@ -232,6 +241,7 @@ export class OutboxDispatcherService {
     this.handlers = options.handlers;
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     this.retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+    this.random = options.random ?? Math.random;
     this.leaseDurationMs = options.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS;
     this.leaseRenewalIntervalMs = Math.max(
       1,
@@ -240,6 +250,7 @@ export class OutboxDispatcherService {
     this.maxSilenceMs = options.maxSilenceMs ?? DEFAULT_MAX_SILENCE_MS;
     this.processNames = options.processNames;
     this.concurrency = Math.max(1, options.concurrency ?? 1);
+    this.admission = options.admission;
     this.clock = options.clock ?? Date.now;
     this.leaseSafetyMarginMs = this.leaseDurationMs * LEASE_SAFETY_MARGIN_FRACTION;
     this.tracer = options.tracer ?? trace.getTracer("langwatch.process-manager");
@@ -270,6 +281,7 @@ export class OutboxDispatcherService {
       retried: [],
       dead: [],
       released: [],
+      refused: [],
       fenced: [],
     };
     if (this.concurrency <= 1) {
@@ -321,11 +333,19 @@ export class OutboxDispatcherService {
 
     const elapsedMs = this.clock() - leaseStartedAt;
     if (this.leaseDurationMs - elapsedMs < this.leaseSafetyMarginMs) {
-      await this.releaseForLeaseBudget({ message, now, elapsedMs, report });
+      await this.releaseUnattempted({ message, now, elapsedMs, report, why: "lease budget" });
       return;
     }
 
-    await this.dispatchOne({ message, now, report });
+    if (this.admission && !this.admission.tryAcquire()) {
+      await this.releaseUnattempted({ message, now, elapsedMs, report, why: "database pressure" });
+      return;
+    }
+    try {
+      await this.dispatchOne({ message, now, leaseStartedAt, report });
+    } finally {
+      this.admission?.release();
+    }
   }
 
   /** Retire a message whose leases kept lapsing, without running its handler. */
@@ -414,12 +434,13 @@ export class OutboxDispatcherService {
     }
   }
 
-  /** Hand a batch tail back to the pool because the lease budget ran out. */
-  private async releaseForLeaseBudget(params: {
+  /** Back to the pool, un-attempted: the batch ran out of lease budget, or the gate had no room. */
+  private async releaseUnattempted(params: {
     message: LeasedOutboxMessageRecord;
     now: number;
     elapsedMs: number;
     report: DispatchReport;
+    why: "lease budget" | "database pressure";
   }): Promise<void> {
     const { message, now, elapsedMs, report } = params;
     const { applied } = await this.store.releaseLease({
@@ -446,14 +467,15 @@ export class OutboxDispatcherService {
       return;
     }
     report.released.push(message.messageKey);
+    if (params.why === "database pressure") report.refused.push(message.messageKey);
     incrementEsProcessOutboxTotal({
       processName: message.processName,
       intentType: message.intentType,
       status: "released",
     });
     this.logger.debug(
-      fields,
-      "Released a leased outbox message un-attempted; the batch ran out of " + "lease budget",
+      { ...fields, why: params.why },
+      "Released a leased outbox message un-attempted",
     );
   }
 
@@ -493,9 +515,10 @@ export class OutboxDispatcherService {
   private async dispatchOne(params: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    leaseStartedAt: number;
     report: DispatchReport;
   }): Promise<void> {
-    const { message, now, report } = params;
+    const { message, now, leaseStartedAt, report } = params;
     // Leasing already incremented `attempts`, so the leased record carries
     // this delivery's 1-based attempt number.
     const attempt = message.attempts;
@@ -523,6 +546,7 @@ export class OutboxDispatcherService {
         this.dispatchWithinSpan({
           message,
           now,
+          leaseStartedAt,
           report,
           attempt,
           identity,
@@ -534,6 +558,7 @@ export class OutboxDispatcherService {
   private async dispatchWithinSpan({
     message,
     now,
+    leaseStartedAt,
     report,
     attempt,
     identity,
@@ -541,6 +566,8 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    /** The drain's clock reading when `now` was taken, so a refusal's wait counts earlier work. */
+    leaseStartedAt: number;
     report: DispatchReport;
     attempt: number;
     identity: OutboxMessageIdentity;
@@ -550,10 +577,11 @@ export class OutboxDispatcherService {
     // Commit → first-dispatch delay (ADR-054): the substrate's direct
     // "is the outbox draining" signal. First attempt only — retries
     // re-enter with deliberate backoff, which is not queueing delay.
+    // A refunded capacity wait re-leases at attempt 1, so lag counts from when it last fell due.
     if (attempt === 1) {
       observeEsProcessOutboxDispatchLag({
         processName: message.processName,
-        lagMs: now - message.createdAt,
+        lagMs: now - Math.max(message.createdAt, message.nextAttemptAt),
       });
     }
     try {
@@ -620,6 +648,7 @@ export class OutboxDispatcherService {
       await this.handleDispatchFailure({
         message,
         now,
+        failedAt: now + Math.max(0, this.clock() - leaseStartedAt),
         report,
         attempt,
         identity,
@@ -801,6 +830,7 @@ export class OutboxDispatcherService {
   private async handleDispatchFailure({
     message,
     now,
+    failedAt,
     report,
     attempt,
     identity,
@@ -810,6 +840,8 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
+    /** When the handler failed, on the drain's logical clock: a capacity wait starts here. */
+    failedAt: number;
     report: DispatchReport;
     attempt: number;
     identity: OutboxMessageIdentity;
@@ -823,14 +855,26 @@ export class OutboxDispatcherService {
       message: errorMessage,
     });
     span.setStatus({ code: SpanStatusCode.ERROR });
-    const dead = attempt >= this.maxAttempts || isOutboxRetryRefused(error);
-    const retryDelayMs = Math.max(this.retryDelayMs({ attempt }), retryAfterMsOf(error) ?? 0);
+    // A refusal for want of capacity (a full tenant backlog, ClickHouse out of statement slots or
+    // memory, a receiver's rate limit) is a wait, not a failed delivery: it spends no attempt and
+    // comes back after a jittered wait (specs/outbox-capacity-waits.feature).
+    const refusal = capacityRefusalOf(error);
+    const capacityWait = refusal !== undefined;
+    const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));
+    const retryDelayMs = Math.max(
+      this.retryDelayMs({ attempt }),
+      retryAfterMsOf(error) ?? 0,
+      refusal === undefined
+        ? 0
+        : capacityWaitMs({ refusal, ageMs: failedAt - message.createdAt, random: this.random }),
+    );
     const { applied } = await this.store.markFailed({
       identity,
       leaseToken: message.leaseToken,
       now,
-      nextAttemptAt: now + retryDelayMs,
+      nextAttemptAt: (capacityWait ? failedAt : now) + retryDelayMs,
       dead,
+      refundAttempt: capacityWait,
     });
     if (!applied) {
       this.countFenced({
@@ -847,6 +891,8 @@ export class OutboxDispatcherService {
       intentType: message.intentType,
       status: dead ? "dead" : "retried",
     });
+    // A capacity wait is no failed delivery: its history row would grow with every look.
+    if (capacityWait) return;
     const attemptRetryAfterMs = retryAfterMsOf(error);
     const attemptDiagnostic = toAttemptDiagnostic(error);
     await this.recordAttemptBestEffort({

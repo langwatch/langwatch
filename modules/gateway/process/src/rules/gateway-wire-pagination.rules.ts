@@ -94,6 +94,11 @@ export function decodeCreatedAtIdCursor(encoded: string): { createdAt: Instant; 
 /** Marks a cursor as sealed, so an unsealed keyset cursor is refused before decryption. */
 const SEALED_CURSOR_MARK = "sealed.";
 
+/** Whether a wire cursor claims the sealed form, rather than the plain keyset form. */
+export function isSealedCursor(encoded: string): boolean {
+  return encoded.startsWith(SEALED_CURSOR_MARK);
+}
+
 /** The wire cursor for a sealed one. */
 export function encodeSealedCursor(sealed: string): string {
   return SEALED_CURSOR_MARK + Buffer.from(sealed, "utf8").toString("base64url");
@@ -101,7 +106,7 @@ export function encodeSealedCursor(sealed: string): string {
 
 /** The sealed value a wire cursor carries; refused unless it is exactly the sealed form. */
 export function decodeSealedCursor(encoded: string): string {
-  if (!encoded.startsWith(SEALED_CURSOR_MARK)) throw new GatewayInvalidCursorError();
+  if (!isSealedCursor(encoded)) throw new GatewayInvalidCursorError();
   const body = encoded.slice(SEALED_CURSOR_MARK.length);
   const bytes = Buffer.from(body, "base64url");
   // base64url decoding skips stray characters, so only the exact encoding counts as unaltered.

@@ -1,5 +1,6 @@
 export {
   buildConversationMarkdownChunks,
+  conversationSaidText,
   type ConversationMarkdownChunk,
   joinConversationMarkdown,
 } from "./conversation-markdown.ts";

@@ -7,7 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { GatewayRequestCredential } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
-import type { ProcessEncryption } from "@langwatch/process-stores";
+import type { ProcessEncryption, RateLimiter } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 /**
@@ -85,12 +85,14 @@ async function mount() {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories: LiveGatewayRepositories.create({
       prisma,
       clickhouse: createApiFixture<ClickHouseQueryClient>({}),
       encryption: reversible,
       redis: memoryRedisDouble(),
+      rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
       config: { foldCacheTtlSeconds: 300 },
     }),
     config: {
@@ -108,6 +110,7 @@ async function mount() {
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets: testSecrets,

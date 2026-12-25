@@ -19,7 +19,10 @@ export class PostgresInstantEvalJudgeRepositories {
 
   static create({
     prisma,
-  }: Readonly<{ prisma: PrismaClient }>): Omit<InstantEvalJudgeRepositories, "rateLimits"> {
+  }: Readonly<{ prisma: PrismaClient }>): Omit<
+    InstantEvalJudgeRepositories,
+    "rateLimits" | "holds"
+  > {
     return {
       ...ownedRepositories.create({ prisma }),
       projects: PrismaInstantEvalJudgeProjectRepository.create({ prisma }),

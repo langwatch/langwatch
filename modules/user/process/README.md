@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:65`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:69`; nothing else in this package is public.
 
 #### `findById`
 
@@ -152,6 +152,14 @@ The accounts behind one address, matched the way sign-in matches it, as ids, met
 
 ```typescript
 findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]>;
+```
+
+#### `listEmailVerifications`
+
+A page of active accounts' address confirmation, by last change then id: strictly after `after`, changed at or before `upTo` (epoch ms), `userIds` narrowing it. Ties page by id, so a walk skips nobody. `limit` is clamped to 1..500.
+
+```typescript
+listEmailVerifications(input: UserEmailVerificationsInput): Promise<UserEmailVerification[]>;
 ```
 
 #### `create`
@@ -304,6 +312,14 @@ findAuth0DatabaseAccount(input: { userId: string; }): Promise<{ providerAccountI
 
 ```typescript
 listLinkedAccounts(input: { userId: string }): Promise<UserLinkedAccount[]>;
+```
+
+#### `findHeldBackSignInMethods`
+
+Mounted sign-in providers a release flag holds back, so Settings offers none of them.
+
+```typescript
+findHeldBackSignInMethods(): Promise<string[]>;
 ```
 
 #### `unlinkAccount`
@@ -543,7 +559,7 @@ type Response = unknown;
 
 ### `user`
 
-Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:36`.
+Contract `../contract/src/user.trpc.ts:41`, router `src/transport/user.trpc.ts:40`.
 
 | Procedure                             | Kind     | Gate                                                                                                                                                           | Input                                         | Output                                  |
 | ------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | --------------------------------------- |
@@ -557,6 +573,7 @@ Contract `../contract/src/user.trpc.ts:40`, router `src/transport/user.trpc.ts:3
 | `user.getSsoStatus`                   | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSsoStatusSchema`                   |
 | `user.getAccountInfo`                 | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userAccountInfoSchema`                 |
 | `user.getLinkedAccounts`              | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiLinkedAccountsSchema`           |
+| `user.getHeldBackSignInMethods`       | query    | No permission: the same answer for every signed-in person on this deployment, no tenant's data                                                                 | `userApiEmptyInputSchema`                     | `userApiHeldBackSignInMethodsSchema`    |
 | `user.secureAccountNudge`             | query    | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userSecureAccountOfferSchema`          |
 | `user.dismissSecureAccountNudge`      | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiEmptyInputSchema`                     | `userApiSuccessSchema`                  |
 | `user.updateName`                     | mutation | No permission: operates on the session user's own account, so no tenant scope applies                                                                          | `userApiUpdateNameInputSchema`                | `userApiUpdatedNameSchema`              |
@@ -639,12 +656,19 @@ interface Output {
 
 // user.getLinkedAccounts
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userApiLinkedAccountsSchema, ../contract/src/user.responses.ts:59
+// Output: userApiLinkedAccountsSchema, ../contract/src/user.responses.ts:69
 type Output = {
   id: string;
   provider: string;
   providerAccountId: string;
 }[];
+
+// user.getHeldBackSignInMethods
+type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
+// Output: userApiHeldBackSignInMethodsSchema, ../contract/src/user.responses.ts:32
+interface Output {
+  heldBack: string[];
+}
 
 // user.secureAccountNudge
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
@@ -668,14 +692,14 @@ interface Output {
 interface Input {
   name: string;
 }
-// Output: userApiUpdatedNameSchema, ../contract/src/user.responses.ts:38
+// Output: userApiUpdatedNameSchema, ../contract/src/user.responses.ts:48
 interface Output {
   name: string;
 }
 
 // user.hasPassword
 type Input = z.infer<typeof userApiEmptyInputSchema>; // ../contract/src/user.schemas.ts:18
-// Output: userApiHasPasswordSchema, ../contract/src/user.responses.ts:30
+// Output: userApiHasPasswordSchema, ../contract/src/user.responses.ts:40
 interface Output {
   hasPassword: boolean;
 }
@@ -713,7 +737,7 @@ interface Input {
   period?: string;
   message?: string;
 }
-// Output: userApiBudgetIncreaseRequestedSchema, ../contract/src/user.responses.ts:69
+// Output: userApiBudgetIncreaseRequestedSchema, ../contract/src/user.responses.ts:79
 interface Output {
   ok: true;
   sentTo: string;
@@ -734,7 +758,7 @@ interface Output {
 interface Input {
   organizationId: string;
 }
-// Output: userApiHomePagePickerStateSchema, ../contract/src/user.responses.ts:82
+// Output: userApiHomePagePickerStateSchema, ../contract/src/user.responses.ts:92
 interface Output {
   lastHomePath: string | null;
   firstProjectSlug: string | null;
@@ -749,16 +773,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `user_lifecycle` (aggregate `user_account`)
 
-Declared at `src/eventing/user-lifecycle.pipeline.ts:57`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`.
+Declared at `src/eventing/user-lifecycle.pipeline.ts:63`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`.
 
 | Kind            | Name                    | Handles                                                                                                                                              | Declared at                                  |
 | --------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command         | `recordUserDeactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:68` |
-| command         | `recordUserReactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:69` |
-| command         | `recordUserRegistered`  | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:70` |
-| command         | `recordUserCreated`     | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:71` |
-| command         | `recordUserErased`      | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:72` |
-| process manager | `userLifecycleFacts`    | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:73` |
+| command         | `recordUserDeactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:74` |
+| command         | `recordUserReactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:75` |
+| command         | `recordUserRegistered`  | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:76` |
+| command         | `recordUserCreated`     | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:77` |
+| command         | `recordUserErased`      | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:78` |
+| process manager | `userLifecycleFacts`    | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:79` |
 
 ## Configuration
 

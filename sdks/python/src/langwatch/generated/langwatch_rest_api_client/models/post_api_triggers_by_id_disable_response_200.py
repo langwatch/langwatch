@@ -27,6 +27,9 @@ if TYPE_CHECKING:
     from ..models.post_api_triggers_by_id_disable_response_200_templates import (
         PostApiTriggersByIdDisableResponse200Templates,
     )
+    from ..models.post_api_triggers_by_id_disable_response_200_value_alert_type_0 import (
+        PostApiTriggersByIdDisableResponse200ValueAlertType0,
+    )
 
 
 T = TypeVar("T", bound="PostApiTriggersByIdDisableResponse200")
@@ -49,8 +52,15 @@ class PostApiTriggersByIdDisableResponse200:
             anything that is not one.
         report (None | PostApiTriggersByIdDisableResponse200ReportType0): What a report renders and when. Null for
             anything else.
+        value_alert (None | PostApiTriggersByIdDisableResponse200ValueAlertType0): The rule an alert on a query's value
+            fires by. Null for anything else.
         filters (PostApiTriggersByIdDisableResponse200Filters):
         filter_query (None | str):
+        query (None | str): The LangWatchQL statement this automation matches by.
+        monitor_id (None | str): The online evaluation it follows up on.
+        paused_with_evaluation (bool): True while the online evaluation it follows up on is paused, by hand, by its
+            error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap,
+            since it reports the window the cap stopped. Derived, never written.
         kind (PostApiTriggersByIdDisableResponse200Kind): What this automation is about: matching traces, a metric
             crossing a threshold, or a schedule.
         custom_graph_id (None | str):
@@ -72,8 +82,12 @@ class PostApiTriggersByIdDisableResponse200:
     action_params: PostApiTriggersByIdDisableResponse200ActionParams
     graph_alert: None | PostApiTriggersByIdDisableResponse200GraphAlertType0
     report: None | PostApiTriggersByIdDisableResponse200ReportType0
+    value_alert: None | PostApiTriggersByIdDisableResponse200ValueAlertType0
     filters: PostApiTriggersByIdDisableResponse200Filters
     filter_query: None | str
+    query: None | str
+    monitor_id: None | str
+    paused_with_evaluation: bool
     kind: PostApiTriggersByIdDisableResponse200Kind
     custom_graph_id: None | str
     notification_cadence: None | str
@@ -92,6 +106,9 @@ class PostApiTriggersByIdDisableResponse200:
         )
         from ..models.post_api_triggers_by_id_disable_response_200_report_type_0 import (
             PostApiTriggersByIdDisableResponse200ReportType0,
+        )
+        from ..models.post_api_triggers_by_id_disable_response_200_value_alert_type_0 import (
+            PostApiTriggersByIdDisableResponse200ValueAlertType0,
         )
 
         id = self.id
@@ -114,10 +131,24 @@ class PostApiTriggersByIdDisableResponse200:
         else:
             report = self.report
 
+        value_alert: dict[str, Any] | None
+        if isinstance(self.value_alert, PostApiTriggersByIdDisableResponse200ValueAlertType0):
+            value_alert = self.value_alert.to_dict()
+        else:
+            value_alert = self.value_alert
+
         filters = self.filters.to_dict()
 
         filter_query: None | str
         filter_query = self.filter_query
+
+        query: None | str
+        query = self.query
+
+        monitor_id: None | str
+        monitor_id = self.monitor_id
+
+        paused_with_evaluation = self.paused_with_evaluation
 
         kind = self.kind.value
 
@@ -159,8 +190,12 @@ class PostApiTriggersByIdDisableResponse200:
                 "actionParams": action_params,
                 "graphAlert": graph_alert,
                 "report": report,
+                "valueAlert": value_alert,
                 "filters": filters,
                 "filterQuery": filter_query,
+                "query": query,
+                "monitorId": monitor_id,
+                "pausedWithEvaluation": paused_with_evaluation,
                 "kind": kind,
                 "customGraphId": custom_graph_id,
                 "notificationCadence": notification_cadence,
@@ -193,6 +228,9 @@ class PostApiTriggersByIdDisableResponse200:
         )
         from ..models.post_api_triggers_by_id_disable_response_200_templates import (
             PostApiTriggersByIdDisableResponse200Templates,
+        )
+        from ..models.post_api_triggers_by_id_disable_response_200_value_alert_type_0 import (
+            PostApiTriggersByIdDisableResponse200ValueAlertType0,
         )
 
         d = dict(src_dict)
@@ -234,6 +272,21 @@ class PostApiTriggersByIdDisableResponse200:
 
         report = _parse_report(d.pop("report"))
 
+        def _parse_value_alert(data: object) -> None | PostApiTriggersByIdDisableResponse200ValueAlertType0:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                value_alert_type_0 = PostApiTriggersByIdDisableResponse200ValueAlertType0.from_dict(data)
+
+                return value_alert_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PostApiTriggersByIdDisableResponse200ValueAlertType0, data)
+
+        value_alert = _parse_value_alert(d.pop("valueAlert"))
+
         filters = PostApiTriggersByIdDisableResponse200Filters.from_dict(d.pop("filters"))
 
         def _parse_filter_query(data: object) -> None | str:
@@ -242,6 +295,22 @@ class PostApiTriggersByIdDisableResponse200:
             return cast(None | str, data)
 
         filter_query = _parse_filter_query(d.pop("filterQuery"))
+
+        def _parse_query(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        query = _parse_query(d.pop("query"))
+
+        def _parse_monitor_id(data: object) -> None | str:
+            if data is None:
+                return data
+            return cast(None | str, data)
+
+        monitor_id = _parse_monitor_id(d.pop("monitorId"))
+
+        paused_with_evaluation = d.pop("pausedWithEvaluation")
 
         kind = PostApiTriggersByIdDisableResponse200Kind(d.pop("kind"))
 
@@ -305,8 +374,12 @@ class PostApiTriggersByIdDisableResponse200:
             action_params=action_params,
             graph_alert=graph_alert,
             report=report,
+            value_alert=value_alert,
             filters=filters,
             filter_query=filter_query,
+            query=query,
+            monitor_id=monitor_id,
+            paused_with_evaluation=paused_with_evaluation,
             kind=kind,
             custom_graph_id=custom_graph_id,
             notification_cadence=notification_cadence,

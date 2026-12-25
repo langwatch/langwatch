@@ -440,6 +440,15 @@ Feature: Public REST API — /api/gateway/v1/*
     And `?scope_type=organization,team` excludes them
 
   @integration @rest @budgets
+  Scenario: A budget on a LangWatch API key's managed model key cannot be set
+    # The managed key is product-managed (ADR-270, issue #10846): its project,
+    # team and organisation budgets are the ones that cap a LangWatch API key.
+    Given the project's managed model key a LangWatch API key resolves to
+    When I create a virtual_key-scoped budget on it over REST
+    Then the call is refused with status 404 and code "virtual_key_not_found"
+    And no budget is stored
+
+  @integration @rest @budgets
   Scenario: The wire enums are lowercase only, with no casing tolerance
     # The surface used to accept `scope_type=Group` on the list filter, which
     # uppercased whatever arrived, while the create body's `kind` refused the
@@ -490,8 +499,17 @@ Feature: Public REST API — /api/gateway/v1/*
     Then the cursor is opaque and opens only on this list
     And following it returns the next page
     And the cursor altered by one character answers 400 with code "invalid_cursor"
-    And a cursor this list did not seal answers 400 with code "invalid_cursor"
+    And a sealed cursor this list did not seal answers 400 with code "invalid_cursor"
     And a cursor with a character outside base64url answers 400 with code "invalid_cursor"
+
+  @integration @rest
+  Scenario: A virtual key list's plain cursor from before sealing still resumes its walk
+    # Only for the release that starts sealing, so no walk under way breaks across the upgrade.
+    Given a `next_cursor` in the plain keyset form `/virtual-keys` handed out before sealing
+    When it is followed
+    Then the walk resumes from that position with only the keys the caller may see
+    And the page's own `next_cursor` is sealed
+    And a plain cursor that names no keyset answers 400 with code "invalid_cursor"
 
   @integration @rest
   Scenario: The page size is capped

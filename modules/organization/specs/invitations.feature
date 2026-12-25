@@ -156,6 +156,13 @@ Feature: Invitation acceptance and role recomputation
     Then it is refused as expired
     And asking for a fresh one tells the organization's admins with a link to the members settings
 
+  @unit
+  Scenario: An invitation code holding a control character is refused before any read
+    Given an invitation code containing a zero byte
+    When it is used to open, accept or ask again for an invitation
+    Then it is refused as a bad request
+    And no invitation is read
+
   # Main renders the invite landing for a visitor with no session; the shell must not
   # send that visitor to sign-in first (WEB-860).
   @unit

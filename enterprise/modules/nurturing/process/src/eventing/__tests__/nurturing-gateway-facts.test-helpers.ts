@@ -32,6 +32,7 @@ import {
 import { vi } from "vitest";
 
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
+import { MemoryPostHogChannel } from "../../channels/memory/memory.posthog.channel.ts";
 import { MemoryNurturingErasedUserRepository } from "../../repositories/memory/memory.nurturing-erased-user.repository.ts";
 import { MemoryNurturingVirtualKeyRepository } from "../../repositories/memory/memory.nurturing-gateway-key.repository.ts";
 import { MemoryNurturingMilestonesRepository } from "../../repositories/memory/memory.nurturing-milestones.repository.ts";
@@ -349,7 +350,13 @@ function recordingCustomerIo() {
 export async function gatewayFactsOver({
   claims = MemoryNurturingClaimRepository.create(),
   organizationId = ORGANIZATION_ID,
-}: Readonly<{ claims?: NurturingClaimRepository; organizationId?: string }> = {}) {
+  postHogOnly = false,
+}: Readonly<{
+  claims?: NurturingClaimRepository;
+  organizationId?: string;
+  /** A deploy with PostHog and no Customer.io key. */
+  postHogOnly?: boolean;
+}> = {}) {
   const customerIo = recordingCustomerIo();
   // One mark set for every copy and send, as the app composes them.
   const erasedUsers = MemoryNurturingErasedUserRepository.create();
@@ -377,8 +384,8 @@ export async function gatewayFactsOver({
   const delivery = NurturingDeliveryService.create({
     erasedUsers,
     claims,
-    customerIo: customerIo.service,
-    posthog: undefined,
+    customerIo: postHogOnly ? undefined : customerIo.service,
+    posthog: postHogOnly ? MemoryPostHogChannel.create() : undefined,
     users: createApiFixture<UserApi>({}),
     memberFacts,
     members,
@@ -406,6 +413,7 @@ export async function gatewayFactsOver({
   const pipeline = buildNurturingPipeline({
     deliver: (input) => delivery.deliver(input),
     organizationMembers: async () => [],
+    projectOrganization: async () => null,
     guidedTurnFailed: async () => undefined,
     usageReportReceived: async () => undefined,
     evaluationsCompleted: async () => undefined,

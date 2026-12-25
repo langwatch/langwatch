@@ -40,7 +40,9 @@ const CREATE_TABLE = `
     JudgedOn LowCardinality(Nullable(String)) DEFAULT NULL,
     Reason Nullable(String) DEFAULT NULL,
     ConversationId Nullable(String) DEFAULT NULL,
-    CostUsd Nullable(Float64) DEFAULT NULL
+    CostUsd Nullable(Float64) DEFAULT NULL,
+    JudgeInputTokens Nullable(UInt64) DEFAULT NULL,
+    JudgeCacheReadTokens Nullable(UInt64) DEFAULT NULL
   ) ENGINE = ReplacingMergeTree(UpdatedAt)
   PARTITION BY toYearWeek(ScheduledAt)
   ORDER BY (TenantId, EvaluationId)

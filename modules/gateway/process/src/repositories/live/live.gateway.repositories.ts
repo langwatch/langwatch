@@ -1,8 +1,10 @@
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { GatewayServerConfig } from "@langwatch/gateway-contract";
+import type { RateLimiter } from "@langwatch/process-stores";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import { GatewayBudgetClickHouseRepository } from "../clickhouse/clickhouse.gateway-budget.repository.ts";
+import { ClickHouseGatewayLangWatchModelsSpendRepository } from "../clickhouse/clickhouse.gateway-langwatch-models-spend.repository.ts";
 import {
   ClickHouseGatewayOpenAdmissionsSweepRepository,
   type GatewayClickHouseInstance,
@@ -19,6 +21,7 @@ import { PostgresGatewayRepositories } from "../prisma/prisma.gateway.repositori
 import { RedisGatewayAgentCacheEntryRepository } from "../redis/redis.gateway-agent-cache.repository.ts";
 import { RedisGatewayBudgetChangeDedupeRepository } from "../redis/redis.gateway-budget-change-dedupe.repository.ts";
 import { RedisGatewayInternalNonceRepository } from "../redis/redis.gateway-internal-nonce.repository.ts";
+import { RedisGatewayModelsOrgLimitRepository } from "../redis/redis.gateway-models-org-limit.repository.ts";
 import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spend-fold-cache.repository.ts";
 
 /**
@@ -48,13 +51,20 @@ const PAGE_CURSOR_KEY_PURPOSE = "gateway-page-cursor";
  * process's cipher seals tokens and agent-cache values at rest; cursors get a dedicated key.
  */
 export class LiveGatewayRepositories {
-  static readonly requires = ["prisma", "clickhouse", "encryption", "redis"] as const;
+  static readonly requires = [
+    "prisma",
+    "clickhouse",
+    "encryption",
+    "redis",
+    "rateLimiter",
+  ] as const;
 
   static create({
     prisma,
     clickhouse,
     encryption,
     redis,
+    rateLimiter,
     config,
   }: Readonly<{
     prisma: Parameters<typeof PostgresGatewayRepositories.create>[0]["prisma"];
@@ -62,6 +72,7 @@ export class LiveGatewayRepositories {
     clickhouse: ClickHouseQueryClient;
     encryption: GatewayDerivingCipher;
     redis: RedisConnection;
+    rateLimiter: RateLimiter;
     config: Pick<GatewayServerConfig, "foldCacheTtlSeconds">;
   }>): GatewayRepositories {
     // `Promise.resolve`: there is nothing to open, the routing client already exists.
@@ -80,6 +91,8 @@ export class LiveGatewayRepositories {
       piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(() =>
         Promise.resolve(everyClickHouseServer(clickhouse)),
       ),
+      langwatchModelsSpend:
+        ClickHouseGatewayLangWatchModelsSpendRepository.create(resolveClickHouse),
       agentCache: RedisGatewayAgentCacheEntryRepository.create({ redis, cipher: encryption }),
       spendFoldCache: RedisGatewaySpendFoldCacheRepository.create({
         redis,
@@ -88,6 +101,7 @@ export class LiveGatewayRepositories {
       budgetChangeDedupe: RedisGatewayBudgetChangeDedupeRepository.create(redis),
       internalNonces: RedisGatewayInternalNonceRepository.create(redis),
       cursorCipher: encryption.derive({ purpose: PAGE_CURSOR_KEY_PURPOSE }),
+      modelsOrgLimit: RedisGatewayModelsOrgLimitRepository.create({ limiter: rateLimiter }),
     };
   }
 }

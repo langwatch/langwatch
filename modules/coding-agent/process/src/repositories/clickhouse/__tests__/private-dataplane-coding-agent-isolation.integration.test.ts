@@ -23,12 +23,8 @@ import {
   type TenantDirectory,
   TenantGuard,
 } from "@langwatch/clickhouse-client";
-import {
-  migrateTestClickHouseOnce,
-  privateRouteOrgId,
-  startTestClickHouseEndpoints,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { privateRouteOrgId } from "@langwatch/clickhouse-client/testing";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { session } from "../../../__tests__/fixtures/coding-agent.fixture.ts";
@@ -123,40 +119,17 @@ let down: ReturnType<typeof routedMember>;
 
 describe("given one organization on a private ClickHouse instance and one on the shared instance", () => {
   beforeAll(async () => {
-    const [shared, isolated] = await startTestClickHouseEndpoints({
-      suite: "ch-coding-agent-isolation",
-      names: ["shared", "private"],
-      environment: process.env,
-    });
+    // Two databases, each a copy of one migrated schema; only its route reaches the private one.
+    const [shared, isolated] = await Promise.all(
+      ["shared", "private"].map((name) =>
+        startMigratedTestClickHouse({
+          suite: "ch-coding-agent-isolation",
+          name,
+          environment: process.env,
+        }),
+      ),
+    );
     if (!shared || !isolated) throw new Error("Two ClickHouse endpoints were not provisioned");
-
-    for (const endpoint of [shared, isolated]) {
-      await migrateTestClickHouseOnce({
-        url: endpoint.url,
-        migrate: async () => {
-          // CLICKHOUSE_CLUSTER switches every engine to its Replicated form,
-          // which needs a Keeper no test server has.
-          const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-          delete process.env.CLICKHOUSE_CLUSTER;
-          try {
-            await ClickHouseMigrateTask.createFromConfig({
-              config: {
-                buildTime: false,
-                sharedUrl: endpoint.url,
-                privateEndpoints: [],
-                settings: {
-                  coldStorageEnabled: false,
-                  hotDayOverrides: {},
-                  childEnvironment: { PATH: process.env.PATH, HOME: process.env.HOME },
-                },
-              },
-            }).execute();
-          } finally {
-            if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-          }
-        },
-      });
-    }
 
     routed = routedMember({ sharedUrl: shared.url, privateUrl: isolated.url });
     down = routedMember({ sharedUrl: shared.url, privateUrl: UNREACHABLE_URL });

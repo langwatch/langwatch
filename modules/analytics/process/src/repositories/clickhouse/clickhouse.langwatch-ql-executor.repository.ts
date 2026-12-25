@@ -29,11 +29,13 @@ import {
 } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
 import { isFlooredViewName } from "../../rules/lwql-dedup-floor.rules.ts";
 import { isTraceIdsViewName } from "../../rules/lwql-dedup-trace-ids.rules.ts";
+import { isWindowedViewName } from "../../rules/lwql-dedup-window.rules.ts";
 import {
   type LangWatchQLConnection,
   type LangWatchQLExecutionRequest,
   type LangWatchQLExecutionResult,
   LangWatchQLExecutorRepository,
+  type LangWatchQLTarget,
 } from "../langwatch-ql-executor.repository.ts";
 import {
   extractBadQueryParameter,
@@ -92,9 +94,6 @@ function namesAnAppFunction(sql: string): boolean {
   return lwqlAppFunctionNames().some((name) => new RegExp(`\\b${name}\\s*\\(`, "i").test(sql));
 }
 
-/** Which ClickHouse an executor dials: the shared one, or one organization's own. */
-export type LangWatchQLTarget = "shared" | "private";
-
 /**
  * On an organization's own ClickHouse, an unknown identity or a missing LangWatchQL object means
  * nobody provisioned it there yet: that organization's gap, not the deployment's.
@@ -104,12 +103,14 @@ function isPrivateTargetNotSetUp(error: unknown): boolean {
 }
 
 /**
- * The refusal names, as an unknown table function, a floored or trace-ids twin the statement
+ * The refusal names, as an unknown table function, a view's twin the statement
  * reads. Matched on the twin's own name: the rewrite keeps the caller's quoting of the database.
  */
 function namesMissingTwin({ error, sql }: { error: unknown; sql: string }): boolean {
   const twin = extractUnknownTableFunction(error)?.split(".").at(-1);
-  const isTwin = twin !== undefined && (isFlooredViewName(twin) || isTraceIdsViewName(twin));
+  const isTwin =
+    twin !== undefined &&
+    (isFlooredViewName(twin) || isTraceIdsViewName(twin) || isWindowedViewName(twin));
   return isTwin && sql.includes(`${twin}(`);
 }
 
@@ -272,7 +273,7 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
 
   private constructor(
     private readonly connection: LangWatchQLConnection,
-    private readonly target: LangWatchQLTarget,
+    override readonly target: LangWatchQLTarget,
     private readonly client: ClickHouseClient,
   ) {
     super();

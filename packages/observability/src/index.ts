@@ -22,6 +22,7 @@ export {
   type LoggerFactory,
   type LoggerFormat,
   type Logger,
+  NODE_LOG_SERIALIZERS,
   type ResolvedLoggerConfiguration,
 } from "./logger.ts";
 export {

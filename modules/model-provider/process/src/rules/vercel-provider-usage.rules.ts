@@ -12,33 +12,61 @@ export type ProviderStreamPart =
     : never;
 
 /** The token quantities a chat call reports, as the ledger names them. */
-type ChatCallQuantities = Required<
+export type ChatCallQuantities = Required<
   Pick<
     GatewayProviderUsage["usage"],
     | "input_tokens"
     | "output_tokens"
     | "cache_read_input_tokens"
     | "cache_creation_input_tokens"
+    | "cache_creation_1h_tokens"
     | "reasoning_tokens"
   >
 >;
 
+/**
+ * A call's prompt split into disjoint uncached, cache read and cache write counts. A split that
+ * does not add up (a negative remainder) counts the whole prompt as uncached.
+ */
+export function disjointInputTokensOf(input: {
+  total: number | undefined;
+  noCache: number | undefined;
+  cacheRead: number | undefined;
+  cacheWrite: number | undefined;
+}): { uncached: number; cacheRead: number; cacheWrite: number } {
+  const total = input.total ?? 0;
+  const cacheRead = input.cacheRead ?? 0;
+  const cacheWrite = input.cacheWrite ?? 0;
+  const uncached = input.noCache ?? total - cacheRead - cacheWrite;
+  if (uncached < 0) return { uncached: total, cacheRead: 0, cacheWrite: 0 };
+  return { uncached, cacheRead, cacheWrite };
+}
+
+/**
+ * The hour-long share of a call's cache writes, from the Anthropic usage breakdown
+ * (`cache_creation.ephemeral_1h_input_tokens`) the SDK keeps as the raw usage (ADR-249). Every
+ * route that can grant an hour reports the breakdown; without one, no write lasted an hour.
+ */
+export function hourCacheWritesOf(raw: unknown): number {
+  if (typeof raw !== "object" || raw === null || !("cache_creation" in raw)) return 0;
+  const breakdown = raw.cache_creation;
+  if (typeof breakdown !== "object" || breakdown === null) return 0;
+  const hour = "ephemeral_1h_input_tokens" in breakdown ? breakdown.ephemeral_1h_input_tokens : 0;
+  return typeof hour === "number" && hour > 0 ? hour : 0;
+}
+
 /** The ledger quantities of one answered call: input counts only the uncached prompt (ADR-193). */
 export function vercelSpendUsageOf(usage: ProviderCallUsage | undefined): ChatCallQuantities {
   if (!usage) return NO_QUANTITIES;
-  const cacheRead = usage.inputTokens.cacheRead ?? 0;
-  const cacheWrite = usage.inputTokens.cacheWrite ?? 0;
-  const total = usage.inputTokens.total ?? 0;
-  const uncached = usage.inputTokens.noCache ?? total - cacheRead - cacheWrite;
-  const isConsistent = uncached >= 0;
-  const quantities = {
-    input_tokens: isConsistent ? uncached : total,
+  const input = disjointInputTokensOf(usage.inputTokens);
+  return {
+    input_tokens: input.uncached,
     output_tokens: usage.outputTokens.total ?? 0,
-    cache_read_input_tokens: isConsistent ? cacheRead : 0,
-    cache_creation_input_tokens: isConsistent ? cacheWrite : 0,
+    cache_read_input_tokens: input.cacheRead,
+    cache_creation_input_tokens: input.cacheWrite,
+    cache_creation_1h_tokens: Math.min(input.cacheWrite, hourCacheWritesOf(usage.raw)),
     reasoning_tokens: usage.outputTokens.reasoning ?? 0,
   };
-  return quantities;
 }
 
 /** Whether the call billed anything; a zero answer writes no ledger row. */
@@ -51,5 +79,6 @@ const NO_QUANTITIES: ChatCallQuantities = {
   output_tokens: 0,
   cache_read_input_tokens: 0,
   cache_creation_input_tokens: 0,
+  cache_creation_1h_tokens: 0,
   reasoning_tokens: 0,
 };

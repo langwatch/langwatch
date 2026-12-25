@@ -6,6 +6,7 @@ import {
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
+  type TraceTopicAssignmentRow,
 } from "../../features/topic/repositories/trace-clustering-sample.repository.ts";
 import type { TraceClickHouseResolver } from "./clickhouse.trace-member-client.repository.ts";
 
@@ -26,6 +27,18 @@ const pageRowsSchema = z.array(
     OccurredAtMs: z.string(),
   }),
 );
+
+const assignedRowsSchema = z.array(
+  z.object({
+    TraceId: z.string(),
+    TopicId: z.string().nullable(),
+    SubTopicId: z.string().nullable(),
+    ConversationId: z.string().nullable(),
+    OccurredAtMs: z.string(),
+  }),
+);
+
+const presenceRowsSchema = z.array(z.object({ found: z.string() }));
 
 const labelWeekRowsSchema = z.array(
   z.object({
@@ -273,5 +286,129 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
       empty: parseInt(row.empty, 10),
       unlabelled: parseInt(row.unlabelled, 10),
     }));
+  }
+
+  async findAssignedRows(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+    searchAfter?: readonly [number, string];
+    limit: number;
+  }): Promise<TraceTopicAssignmentRow[]> {
+    // Over a tuple, so a label cleared to NULL in the latest version is read as cleared, as below
+    const having = [`ifNull(tupleElement(argMax(tuple(TopicId), UpdatedAt), 1), '') != ''`];
+    if (input.searchAfter) {
+      having.push(`(
+        toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) < {lastTs:UInt64}
+        OR (
+          toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) = {lastTs:UInt64}
+          AND TraceId > {lastTraceId:String}
+        )
+      )`);
+    }
+    const client = await this.resolveClient(input.tenantId);
+    // Keys first, then each paged trace's latest labels; the map column is read for the page only.
+    const result = await client.query({
+      query: `
+        WITH page AS (
+          SELECT TraceId
+          FROM trace_summaries
+          WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+            AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+            AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+          GROUP BY TenantId, TraceId
+          HAVING ${having.join(" AND ")}
+          ORDER BY argMax(OccurredAt, UpdatedAt) DESC, TraceId ASC
+          LIMIT {pageLimit:UInt32}
+        )
+        SELECT
+          TraceId,
+          tupleElement(__latest, 1) AS TopicId,
+          tupleElement(__latest, 2) AS SubTopicId,
+          nullIf(tupleElement(__latest, 3), '') AS ConversationId,
+          toString(tupleElement(__latest, 4)) AS OccurredAtMs
+        FROM (
+          SELECT
+            TraceId,
+            argMax(
+              tuple(
+                TopicId,
+                SubTopicId,
+                Attributes['gen_ai.conversation.id'],
+                toUnixTimestamp64Milli(OccurredAt)
+              ),
+              UpdatedAt
+            ) AS __latest
+          FROM trace_summaries
+          WHERE TenantId = {tenantId:String}
+            AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+            AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+            AND TraceId IN (SELECT TraceId FROM page)
+          GROUP BY TenantId, TraceId
+        )
+      `,
+      query_params: {
+        tenantId: input.tenantId,
+        windowStartMs: input.windowStartMs,
+        windowEndMs: input.windowEndMs,
+        pageLimit: input.limit,
+        ...(input.searchAfter
+          ? { lastTs: input.searchAfter[0], lastTraceId: input.searchAfter[1] }
+          : {}),
+      },
+      format: "JSONEachRow",
+    });
+
+    return assignedRowsSchema
+      .parse(await result.json())
+      .flatMap((row) =>
+        row.TopicId
+          ? [
+              {
+                traceId: row.TraceId,
+                conversationId: row.ConversationId,
+                topicId: row.TopicId,
+                subtopicId: row.SubTopicId,
+                occurredAtMs: parseInt(row.OccurredAtMs, 10),
+              },
+            ]
+          : [],
+      )
+      .toSorted((a, b) =>
+        a.occurredAtMs !== b.occurredAtMs
+          ? b.occurredAtMs - a.occurredAtMs
+          : Number(a.traceId > b.traceId) - Number(a.traceId < b.traceId),
+      );
+  }
+
+  async hasConversations(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+  }): Promise<boolean> {
+    const client = await this.resolveClient(input.tenantId);
+    const result = await client.query({
+      query: `
+        SELECT toString(count()) AS found
+        FROM (
+          SELECT TraceId
+          FROM trace_summaries
+          WHERE TenantId = {tenantId:String}
+            AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+            AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+            AND Attributes['gen_ai.conversation.id'] != ''
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+          LIMIT 1
+        )
+      `,
+      query_params: {
+        tenantId: input.tenantId,
+        windowStartMs: input.windowStartMs,
+        windowEndMs: input.windowEndMs,
+      },
+      format: "JSONEachRow",
+    });
+    return parseInt(presenceRowsSchema.parse(await result.json())[0]?.found ?? "0", 10) > 0;
   }
 }

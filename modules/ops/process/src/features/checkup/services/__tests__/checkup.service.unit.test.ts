@@ -128,6 +128,8 @@ function healthyDeps(overrides: Partial<CheckupFacts> = {}): CheckupFacts {
       modelRequested: true,
       keys: { signUps: "valid", companies: "valid" },
     }),
+    langWatchJudge: async () => "available",
+    langWatchManagedModels: async () => "available",
     ...overrides,
   };
 }
@@ -1028,5 +1030,36 @@ describe("the sign-up screening keys row", () => {
     });
 
     expect(verdict.outcome).toBe("unchecked");
+  });
+});
+
+describe("the LangWatch models rows", () => {
+  /** @scenario "The LangWatch Instant Evals judge row says whether this organization can judge with LangWatch's model, and the one reason it cannot" */
+  it("names the judge row and reads instant-eval's answer for it when the page opens", async () => {
+    const { rows } = await CheckupService.create(
+      healthyDeps({ langWatchJudge: async () => "ask_operator" }),
+    ).cheap();
+    const row = rows.find((entry) => entry.id === "langwatch_judge");
+
+    expect(row?.name).toBe("LangWatch Instant Evals judge");
+    expect(rowOf(rows, "langwatch_judge")).toMatchObject({
+      outcome: "unchecked",
+      fix: "Ask whoever runs the install to set the Instant Evals judge to LangWatch.",
+    });
+  });
+
+  /** @scenario "The LangWatch managed models row says whether this organization can use LangWatch's managed models, and the one reason it cannot" */
+  it("names the managed models row and reads licensing's answer for it when the page opens", async () => {
+    const { rows } = await CheckupService.create(
+      healthyDeps({ langWatchManagedModels: async () => "switched_off" }),
+    ).cheap();
+    const row = rows.find((entry) => entry.id === "langwatch_managed_models");
+
+    expect(row?.name).toBe("LangWatch managed models");
+    expect(rowOf(rows, "langwatch_managed_models")).toMatchObject({
+      outcome: "unchecked",
+      fix: "An admin can switch them back on in Settings, Connect.",
+    });
+    expect(rowOf(rows, "langwatch_judge")).toMatchObject({ outcome: "verified" });
   });
 });

@@ -12,6 +12,7 @@ import {
   describeCron,
   type LangyAutomationRecord,
   mergeAutomation,
+  nextFiringLine,
   readAutomations,
 } from "../langy-automation-summary.ts";
 import {
@@ -144,5 +145,11 @@ describe("Slack connection refusal", () => {
         channel: "#support-alerts",
       }),
     ).toBe('Use the Slack connection "Support Slack" (id slack_1) and post in #support-alerts.');
+  });
+});
+
+describe("nextFiringLine", () => {
+  it("says a batch alert is checked when a batch settles, never on a timer", () => {
+    expect(nextFiringLine({ kind: "batch" })).toBe("Checks each time a batch settles");
   });
 });

@@ -1,6 +1,126 @@
 {
   "_comment": "Hand-curated model entries for direct-API providers that the upstream model-catalog source does not carry (Voyage AI's direct API today, others later). Merged into llmModels at module load — see loadModelCatalog.ts. The base llmModels.json is regenerated periodically and overwriting hand-added entries would silently drop these providers; the overlay file is never touched by the regen task. Add entries here when integrating a provider whose models aren't reachable via the upstream catalog. Audio entries here are the ones litellm's price registry cannot serve correctly: models it lacks (ElevenLabs flash/turbo, gpt-transcribe), models it prices without audio units (gpt-4o-mini-tts, the gpt-4o transcribe pair), and models where its rate lags a provider price change (eleven_multilingual_v2 still carries the pre-cut rate upstream). `loadModelCatalog.ts` is the authority for merge precedence: it applies the regenerated base `llmModels.json` first and this hand-curated overlay second, so an overlay entry wins when both catalogs contain the same key. Overlay entries are corrections and overrides, not fallback-only entries, and must be retired when the upstream catalog is corrected. Entries litellm carries correctly (tts-1, tts-1-hd, whisper-1, scribe_v1) were retired from the overlay and flow in via the weekly sync.",
   "models": {
+    "openai/gpt-5-nano": {
+      "id": "openai/gpt-5-nano",
+      "name": "OpenAI: GPT-5 Nano",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 5e-8,
+        "outputCostPerToken": 4e-7,
+        "inputCacheReadPerToken": 5e-9,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 400000,
+      "maxCompletionTokens": 360000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "The smallest and fastest GPT-5 model. OpenRouter sends a higher, rounded cache read price ($0.01 per million tokens). OpenAI's model page (https://developers.openai.com/api/docs/models/gpt-5-nano, checked 2026-12-23) lists $0.005, which this entry uses. Retire it once OpenRouter sends the same price.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "reasoning_effort",
+        "allowedValues": ["low", "medium", "high"],
+        "defaultValue": "medium",
+        "canDisable": false
+      },
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "openai/gpt-5-mini": {
+      "id": "openai/gpt-5-mini",
+      "name": "OpenAI: GPT-5 Mini",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 2.5e-7,
+        "outputCostPerToken": 0.000002,
+        "inputCacheReadPerToken": 2.5e-8,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 400000,
+      "maxCompletionTokens": 360000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "A compact GPT-5 for lighter reasoning tasks, with lower latency and cost. OpenRouter sends a higher, rounded cache read price ($0.03 per million tokens). OpenAI's model page (https://developers.openai.com/api/docs/models/gpt-5-mini, checked 2026-12-23) lists $0.025, which this entry uses. Retire it once OpenRouter sends the same price.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "reasoning_effort",
+        "allowedValues": ["low", "medium", "high"],
+        "defaultValue": "medium",
+        "canDisable": false
+      },
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "openai/gpt-4.1-nano": {
+      "id": "openai/gpt-4.1-nano",
+      "name": "OpenAI: GPT-4.1 Nano",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 1e-7,
+        "outputCostPerToken": 4e-7,
+        "inputCacheReadPerToken": 2.5e-8
+      },
+      "contextLength": 1047576,
+      "maxCompletionTokens": 942818,
+      "supportedParameters": [
+        "max_completion_tokens",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "The fastest and cheapest GPT-4.1 model, for tasks that need low latency. OpenRouter sends a higher, rounded cache read price ($0.03 per million tokens). OpenAI's model page (https://developers.openai.com/api/docs/models/gpt-4.1-nano, checked 2026-12-23) lists $0.025, which this entry uses. Retire it once OpenRouter sends the same price.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "voyage/voyage-3.5": {
       "id": "voyage/voyage-3.5",
       "name": "Voyage AI: Voyage 3.5",
@@ -682,6 +802,74 @@
       "mode": "chat",
       "description": "Delisted from the model catalog source on 2026-08-16 and absent from the second source, so these are the rates this catalog itself carried on 2026-07-27, kept so the model bills something rather than zero. No source can confirm them now. Retire this entry once the model is known to be gone, or correct it once a source carries it again.",
       "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "mistralai/mistral-5-nano": {
+      "id": "mistralai/mistral-5-nano",
+      "name": "Mistral: Mistral 5 Nano",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 1.155e-7,
+        "outputCostPerToken": 3.3e-7,
+        "inputCacheReadPerToken": 1.375e-8
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 262144,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Mistral's compact open-weight model for high-volume, latency-sensitive work. Priced at Mistral's EU endpoint rate, the list price plus 10 percent, because the AI gateway sends Mistral calls to api.eu.mistral.ai. List price on 2026-12-22 (docs.mistral.ai pricing): $0.105 input, $0.0125 cached input, $0.30 output per million.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "mistralai/mistral-5-flash": {
+      "id": "mistralai/mistral-5-flash",
+      "name": "Mistral: Mistral 5 Flash",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 2.31e-7,
+        "outputCostPerToken": 6.6e-7,
+        "inputCacheReadPerToken": 2.75e-8
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 262144,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Mistral's open-weight model balancing capability, speed and cost. Priced at Mistral's EU endpoint rate, the list price plus 10 percent, because the AI gateway sends Mistral calls to api.eu.mistral.ai. List price on 2026-12-22 (docs.mistral.ai pricing): $0.21 input, $0.025 cached input, $0.60 output per million.",
+      "supportsImageInput": true,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
       "supportsAudioOutput": false

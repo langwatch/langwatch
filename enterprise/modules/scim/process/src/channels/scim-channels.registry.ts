@@ -14,7 +14,11 @@ import { SlackScimSyncSummaryChannel } from "./slack/slack.scim-sync-summary.cha
  */
 export type ScimMembers = Pick<
   OrganizationApi,
-  "deleteMember" | "holdSeatOfDepartingMember" | "takeBackHeldSeat" | "openSeatRequestForAdmission"
+  | "deleteMember"
+  | "holdSeatOfDepartingMember"
+  | "takeBackHeldSeat"
+  | "openSeatRequestForAdmission"
+  | "getSettings"
 >;
 
 /** Every channel bound to a module that SCIM holds, as the container hands them to the class. */

@@ -36,6 +36,9 @@ function makeRepo(
     getVisibleById: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     findOwnership: vi.fn(async () => "missing" as const),
     findAllForUser: vi.fn(async () => []),
+    findVisibleTeamRowsByCreation: vi.fn(async () => []),
+    findRecentTeamConversationIds: vi.fn(async () => []),
+    findRunConversationIds: vi.fn(async () => []),
     findActiveOwnedIds: vi.fn(async () => []),
     getResumeState: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     hasAdmittedTurn: vi.fn(async () => false),
@@ -618,6 +621,7 @@ describe("LangyConversationService", () => {
       expect(findAllForUser).toHaveBeenCalledWith({
         projectId: "p1",
         userId: "alice",
+        teamRows: "none",
         limit: 3,
         cursor,
         query: "latency",
@@ -681,14 +685,14 @@ describe("LangyConversationService", () => {
     });
   });
 
-  describe("when recordUserMessage is called", () => {
-    it("dispatches one RecordMessage command carrying the owner and parts", async () => {
+  describe("when recordSystemNotice is called", () => {
+    it("dispatches one system RecordMessage command with the user and parts", async () => {
       const recordMessage = vi.fn(async () => {});
       const svc = LangyConversationService.create({
         commands: makeCommands({ recordMessage }),
         repository: makeRepo(),
       });
-      await svc.recordUserMessage({
+      await svc.recordSystemNotice({
         projectId: "p1",
         conversationId: "c1",
         userId: "alice",
@@ -701,7 +705,7 @@ describe("LangyConversationService", () => {
           tenantId: "p1",
           conversationId: "c1",
           userId: "alice",
-          role: "user",
+          role: "system",
           title: "hi",
         }),
       );

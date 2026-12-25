@@ -84,6 +84,25 @@ const fireLagFigures = {
   traceNotFound: z.number().int(),
 };
 
+const upgradeStepId = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z0-9:_./-]+$/);
+
+/** An upgrade failure explained without its row contents, statements or values. */
+const upgradeError = z
+  .object({
+    /** The error's own leading code, or "other". */
+    code: z.string(),
+    /** The codes the text names, as `clickhouse_241`, `prisma_P2028` or `postgres_40001`. */
+    databaseCodes: z.array(z.string()),
+    /** The error's wording; each word outside a closed list reads as an ellipsis. */
+    message: z.string(),
+    withheldWords: z.number().int(),
+  })
+  .strict();
+
 export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
   "releases.state": entry({
     title: "The release each service runs, the upgrade steps not finished and allowlisted settings",
@@ -139,12 +158,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     answers: "Which upgrade step keeps failing, with which error code, and on which tenants.",
     input: z
       .object({
-        stepId: z
-          .string()
-          .min(1)
-          .max(200)
-          .regex(/^[A-Za-z0-9:_./-]+$/)
-          .optional(),
+        stepId: upgradeStepId.optional(),
         ...pageInput,
       })
       .strict(),
@@ -162,6 +176,80 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
           lastAttemptAt: isoTime.nullable(),
           /** False when the scan stopped at 10,000 parked tenants: counts are floors. */
           tenantScanComplete: z.boolean(),
+        })
+        .strict(),
+    ),
+  }),
+  "upgrade.steps": entry({
+    title: "Every upgrade step with its error explained, its checkpoint counts and its tenants",
+    scope: "platform",
+    answers:
+      "Why an upgrade step fails or waits: its cleaned error message and database code, what its checkpoint counted, and which tenants it held, parked or skipped. Name a step to read 200 of its tenants a call.",
+    cleanedErrors: true,
+    input: z
+      .object({
+        stepId: upgradeStepId.optional(),
+        /** The step's state, as this function answers it: "failed", "running", "done" and so on. */
+        state: z
+          .string()
+          .regex(/^[a-z][a-z0-9_-]{0,39}$/)
+          .optional(),
+        /** Reads on in one step's tenants, or its failed targets; needs that step's id. */
+        tenantCursor: pageInput.cursor,
+        targetCursor: pageInput.cursor,
+        ...pageInput,
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          stepId: z.string(),
+          kind: z.string(),
+          mode: z.string(),
+          release: z.string().nullable(),
+          state: z.string(),
+          attempt: z.number().int(),
+          startedAt: isoTime.nullable(),
+          finishedAt: isoTime.nullable(),
+          updatedAt: isoTime.nullable(),
+          progress: z.object({ done: z.number().int(), total: z.number().int() }).nullable(),
+          /** The checkpoint report's own numbers, and the length of each list it holds. */
+          checkpointCounts: countsByCode,
+          waitingOnProcesses: z.number().int(),
+          error: upgradeError.nullable(),
+          failedTargets: staffAccessPageSchema(
+            z.object({ target: z.string(), error: upgradeError.nullable() }).strict(),
+          ),
+          tenants: z
+            .object({
+              held: z.number().int(),
+              parked: z.number().int(),
+              items: z.array(
+                z
+                  .object({
+                    tenantId: z.string(),
+                    /** Null when the tenant is an organization, a user, or a gone project. */
+                    organizationId: z.string().nullable(),
+                    /** "check-owed": rows written whose erasure check has not run yet. */
+                    state: z.enum(["held", "parked", "skipped", "current", "check-owed"]),
+                    heldFor: z.enum(["proof", "pending", "person"]).nullable(),
+                    updatedAt: isoTime.nullable(),
+                    counts: countsByCode,
+                    error: upgradeError.nullable(),
+                  })
+                  .strict(),
+              ),
+              /** Entries on every page: a tenant has one for each state it is in. */
+              total: z.number().int(),
+              truncated: z.boolean(),
+              nextCursor: z.string().nullable(),
+              /**
+               * False when a scan stopped at 10,000 tenant rows: counts are floors. When true, a
+               * tenant that moved while an upgrade ran may still be missed.
+               */
+              scanComplete: z.boolean(),
+            })
+            .strict(),
         })
         .strict(),
     ),
@@ -237,8 +325,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     title: "The TriggerSent prune's last runs and the sent-alert rows past 90 days still kept",
     scope: "platform",
     answers:
-      "Whether the daily TriggerSent prune runs: its last wake and next one, its runs of the " +
-      "last week by delivery state, and every sent-alert row with those past retention, split " +
+      "Whether the daily TriggerSent prune runs: its last wake and next one, its runs still in " +
+      "the outbox by delivery state (delivered runs are swept after 24 hours), and every sent-alert row with those past retention, split " +
       "into what the prune would delete now and what its rules keep (open or latest incidents).",
     input: z.object({}).strict(),
     output: z
@@ -339,6 +427,39 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         .strict(),
     ),
   }),
+  "models.shutdown_usage": entry({
+    title: "What is saved on a model its provider has shut down or is about to",
+    scope: "platform",
+    answers:
+      "How many evaluators, online evaluations, prompts, workflows and default model configs of " +
+      "live projects name a model already shut down or shut down within `withinDays` (30 by " +
+      "default), per model with its date, projects and organizations. Models nothing is saved " +
+      "on are left out.",
+    input: z
+      .object({ withinDays: z.number().int().min(0).max(365).optional(), ...pageInput })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          model: z.string(),
+          /** The provider's shutdown day, UTC, as YYYY-MM-DD. */
+          shutdownDate: z.string(),
+          isShutDown: z.boolean(),
+          evaluators: z.number().int(),
+          /** Online evaluations that run on settings of their own, not a saved evaluator's. */
+          monitorsOnOwnSettings: z.number().int(),
+          /** Prompts whose latest or a tagged version names the model. */
+          llmConfigs: z.number().int(),
+          /** Workflows whose latest, current, published or an evaluator's pinned version does. */
+          workflows: z.number().int(),
+          defaultConfigs: z.number().int(),
+          /** Projects with any of these but default configs, which an organization owns. */
+          projects: z.number().int(),
+          organizations: z.number().int(),
+        })
+        .strict(),
+    ),
+  }),
   "pii.redaction_fallbacks": entry({
     title: "Strict PII redaction fallbacks to Presidio per day and reason, beside model batches",
     scope: "platform",
@@ -385,7 +506,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       "the model's billed batches with their price and our estimated model cost (ledger, every " +
       "release), and the tallied batches per use with characters, model calls, held repeats, " +
       "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
-      "release 2026-12-09 on). Organizations page most estimated cost first.",
+      "release 2026-12-09 on). Organizations page most estimated cost first, each with who " +
+      "pays for its Strict checks: credits, the monthly bill, none, or unknown.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z
       .object({
@@ -414,6 +536,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               slug: z.string().nullable(),
               plan: z.string().nullable(),
               paid: z.boolean().nullable(),
+              /** Who pays for Strict checks now (ADR-250); "unknown" when billing could not say. */
+              payer: z.enum(["credits", "monthly_bill", "none", "unknown"]),
               ledger: piiLedgerFigures,
               traceMasking: piiTalliedFigures,
               evaluator: piiTalliedFigures,

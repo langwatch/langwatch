@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/langwatch/langwatch/pkg/claudemodel"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
@@ -96,7 +97,14 @@ func (e *Executor) Execute(ctx context.Context, req app.LLMRequest) (*app.LLMRes
 			Provider:   provider,
 		}
 	}
-	return parseChatCompletionResponse(resp.Body, durationMS)
+	out, err := parseChatCompletionResponse(resp.Body, durationMS)
+	if err != nil {
+		return nil, err
+	}
+	if wasAskedForTool(req) && !answersWithJSON(out) {
+		return nil, errNoStructuredAnswer
+	}
+	return out, nil
 }
 
 // ExecuteStream opens a streaming /v1/chat/completions request and returns
@@ -460,6 +468,13 @@ func addResponseFormat(body map[string]any, req app.LLMRequest, provider string)
 			existingTools, _ := body["tools"].([]app.Tool)
 			body["tools"] = append(existingTools, tool)
 			body["tool_choice"] = choice
+			// Opus and Sonnet 5.5 and later answer 400 to a forced tool: they
+			// are asked to call it instead.
+			if messages, ok := body["messages"].([]app.ChatMessage); ok && claudemodel.RefusesForcedTools(req.Model) {
+				body["tool_choice"] = "auto"
+				asked := app.ChatMessage{Role: "system", Content: askedToolInstruction}
+				body["messages"] = append([]app.ChatMessage{asked}, messages...)
+			}
 		} else {
 			// Schema malformed (no "json_schema.schema"). Fall back to
 			// the response_format pass-through so providers that DO
@@ -665,6 +680,7 @@ func parseChatCompletionResponse(body []byte, durationMS int64) (*app.LLMRespons
 				CachedTokens      int `json:"cached_tokens"`
 				CachedReadTokens  int `json:"cached_read_tokens"`
 				CachedWriteTokens int `json:"cached_write_tokens"`
+				CacheWriteTokens  int `json:"cache_write_tokens"`
 			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
@@ -676,14 +692,11 @@ func parseChatCompletionResponse(body []byte, durationMS int64) (*app.LLMRespons
 	}
 	choice := raw.Choices[0]
 
-	// The gateway emits cached_read_tokens and cached_write_tokens, plus
-	// cached_tokens (their sum). Plain OpenAI sends only cached_tokens (a read).
+	// The gateway names writes cached_write_tokens and OpenAI cache_write_tokens;
+	// cached_tokens counts the reads alone.
 	details := raw.Usage.PromptTokensDetails
-	cacheRead := max(details.CachedReadTokens, raw.Usage.CacheReadInputTokens)
-	cacheWrite := max(details.CachedWriteTokens, raw.Usage.CacheCreationInputTokens)
-	if cacheRead == 0 && cacheWrite == 0 {
-		cacheRead = details.CachedTokens
-	}
+	cacheRead := max(details.CachedReadTokens, details.CachedTokens, raw.Usage.CacheReadInputTokens)
+	cacheWrite := max(details.CachedWriteTokens, details.CacheWriteTokens, raw.Usage.CacheCreationInputTokens)
 
 	out := &app.LLMResponse{
 		ToolCalls: choice.Message.ToolCalls,
@@ -709,10 +722,10 @@ func parseChatCompletionResponse(body []byte, durationMS int64) (*app.LLMRespons
 	// extractSignatureOutputs sees the same JSON-shape payload it would
 	// have received from a provider that honored response_format
 	// natively — no engine-side branch needed.
-	if out.Content == "" {
-		if args, ok := liftStructuredOutputToolArgs(choice.Message.ToolCalls); ok {
-			out.Content = args
-		}
+	// A model asked to call the tool, not forced to, may write a line first:
+	// the arguments are the answer whenever they are there.
+	if args, ok := liftStructuredOutputToolArgs(choice.Message.ToolCalls); ok {
+		out.Content = args
 	}
 	out.Messages = []app.ChatMessage{{
 		Role:             choice.Message.Role,

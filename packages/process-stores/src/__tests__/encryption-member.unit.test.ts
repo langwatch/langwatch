@@ -58,8 +58,11 @@ const storesConfig: StoresConfig = {
   queueConcurrency: undefined,
   queueTenantCap: undefined,
   queueGlobalBudget: undefined,
+  queueTenantBacklogBound: undefined,
+  outboxDatabasePressure: { mode: "off", floorMs: 2 },
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
+  clickhouseShadowSampleRate: 0,
   clickhousePool: {
     override: undefined,
     replicas: undefined,
@@ -269,6 +272,16 @@ describe("given the encryption member", () => {
     });
 
     /** @scenario "A value in no known shape is refused without quoting it" */
+    it("refuses a hex tag written in upper case, which main never writes", () => {
+      const upperTag = `${tag}`.toUpperCase();
+      const stored = `${iv}:${body}:${upperTag}`;
+
+      expect(upperTag).not.toBe(tag);
+      expect(() => encryption.decrypt(stored)).toThrow(MalformedSealedValueError);
+      expect(() => encryption.decrypt(stored)).not.toThrow(stored);
+    });
+
+    /** @scenario "A value in no known shape is refused without quoting it" */
     it("refuses a base64url tag with a character outside the alphabet", () => {
       const [dotIv, dotTag, dotBody] = branchDotSeal(CREDENTIAL, key).split(".");
 
@@ -426,6 +439,7 @@ describe("when it derives a cipher for a purpose", () => {
   const PURPOSE = "page-cursor";
   const keyOf = (hex: string) => Buffer.from(hex, "hex");
 
+  /** @scenario "Members under the same key open each other's values for the same purpose" */
   it("opens values across members built from the same key and deriving the same purpose", () => {
     const key = hexKey();
     const one = aesEncryption(keyOf(key)).derive({ purpose: PURPOSE });
@@ -435,6 +449,7 @@ describe("when it derives a cipher for a purpose", () => {
     expect(one.decrypt(other.encrypt(CREDENTIAL))).toBe(CREDENTIAL);
   });
 
+  /** @scenario "A derived cipher and its parent do not open each other's values" */
   it("seals values its parent does not open", () => {
     const parent = aesEncryption(keyOf(hexKey()));
     const derived = parent.derive({ purpose: PURPOSE });
@@ -442,6 +457,7 @@ describe("when it derives a cipher for a purpose", () => {
     expect(() => parent.decrypt(derived.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
   });
 
+  /** @scenario "A derived cipher and its parent do not open each other's values" */
   it("does not open values its parent sealed", () => {
     const parent = aesEncryption(keyOf(hexKey()));
     const derived = parent.derive({ purpose: PURPOSE });
@@ -449,6 +465,7 @@ describe("when it derives a cipher for a purpose", () => {
     expect(() => derived.decrypt(parent.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
   });
 
+  /** @scenario "Ciphers derived for two purposes do not open each other's values" */
   it("keeps two purposes from opening each other's values", () => {
     const parent = aesEncryption(keyOf(hexKey()));
     const first = parent.derive({ purpose: "first-purpose" });
@@ -458,6 +475,7 @@ describe("when it derives a cipher for a purpose", () => {
     expect(() => first.decrypt(second.encrypt(CREDENTIAL))).toThrow("Failed to decrypt");
   });
 
+  /** @scenario "A derived cipher opens mid-rotation what the previous key derived for the same purpose" */
   it("opens, mid-rotation, a value the previous key's derived cipher sealed for the same purpose", () => {
     const previous = aesEncryption(keyOf(hexKey()));
     const rotating = rotatingEncryption({ current: aesEncryption(keyOf(hexKey())), previous });
@@ -466,6 +484,7 @@ describe("when it derives a cipher for a purpose", () => {
     expect(rotating.derive({ purpose: PURPOSE }).decrypt(sealed)).toBe(CREDENTIAL);
   });
 
+  /** @scenario "A cipher derived without a key refuses each use by name" */
   it("still refuses each use when the member has no key", async () => {
     const { encryption, close } = await encryptionFrom({});
     const derived = encryption.derive({ purpose: PURPOSE });

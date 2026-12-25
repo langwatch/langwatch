@@ -39,6 +39,8 @@ export type {
   RunExperimentOptions,
   RunWithResultsOptions,
   ExperimentRowResult,
+  ExperimentResultFeedback,
+  ExperimentFeedbackStatus,
   ExperimentRunWithResults,
 } from "./services/experiments";
 export {
@@ -116,6 +118,18 @@ export {
   SpendEventsApiError,
 } from "./services/spend-events/spend-events-api.service";
 export { WebhooksApiService, WebhooksApiError } from "./services/webhooks/webhooks-api.service";
+export {
+  ModelsApiService,
+  ModelsApiError,
+  type DecideParams,
+  type DecisionQuestion,
+  type DecisionResult,
+  type LangWatchModel,
+  type ModelPricing,
+  type PiiDetectResult,
+  type PiiEntity,
+  type PiiRedactResult,
+} from "./services/models/models-api.service";
 export { TeamsApiService, TeamsApiError } from "./services/teams/teams-api.service";
 export type {
   Team,
@@ -150,6 +164,7 @@ import { GatewayBudgetsApiService } from "./services/gateway-budgets/gateway-bud
 import { GraphsApiService } from "./services/graphs";
 import { InstantEvalsApiService } from "./services/instant-evals";
 import { ModelProvidersApiService } from "./services/model-providers/model-providers-api.service";
+import { ModelsApiService } from "./services/models/models-api.service";
 import { MonitorsApiService } from "./services/monitors";
 import { ProjectsApiService } from "./services/projects/projects-api.service";
 import { LocalPromptsService } from "./services/prompts/local-prompts.service";
@@ -226,6 +241,8 @@ export class LangWatch {
   readonly gatewayBudgets: GatewayBudgetsApiService;
   readonly spendEvents: SpendEventsApiService;
   readonly webhooks: WebhooksApiService;
+  /** LangWatch's own models on the AI gateway: the list with prices, Decisions and PII. */
+  readonly models: ModelsApiService;
 
   #teams?: TeamsApiService;
   #projects?: ProjectsApiService;
@@ -294,6 +311,7 @@ export class LangWatch {
     this.gatewayBudgets = new GatewayBudgetsApiService({ apiKey, endpoint });
     this.spendEvents = new SpendEventsApiService({ apiKey, endpoint });
     this.webhooks = new WebhooksApiService({ apiKey, endpoint });
+    this.models = new ModelsApiService({ apiKey, endpoint });
   }
 
   get apiClient(): LangwatchApiClient {

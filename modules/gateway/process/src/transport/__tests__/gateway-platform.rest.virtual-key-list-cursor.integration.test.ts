@@ -15,7 +15,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import { ResourceScope } from "@langwatch/process";
-import { aesEncryption, type ProcessEncryption } from "@langwatch/process-stores";
+import { aesEncryption, type ProcessEncryption, type RateLimiter } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -88,7 +88,7 @@ function nextCursorOf(page: { body: z.infer<typeof wire> }): string {
   return cursor;
 }
 
-/** A keyset cursor this list did not seal. */
+/** A keyset cursor in the plain form the list handed out before sealing. */
 function unsealedCursor(key: { id: string; createdAtMs: number }): string {
   return Buffer.from(`${key.createdAtMs}\x00${key.id}`, "utf8").toString("base64url");
 }
@@ -100,6 +100,7 @@ function liveCursorCipher({ encryption }: { encryption: ProcessEncryption }): Ga
     clickhouse: createApiFixture<ClickHouseQueryClient>({}),
     encryption,
     redis: memoryRedisDouble(),
+    rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
     config: { foldCacheTtlSeconds: 300 },
   }).cursorCipher;
 }
@@ -141,6 +142,7 @@ async function mountedKeyList({ cursorCipher }: { cursorCipher?: GatewayCipher }
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories,
     config: {
@@ -158,6 +160,7 @@ async function mountedKeyList({ cursorCipher }: { cursorCipher?: GatewayCipher }
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets,
@@ -313,12 +316,23 @@ describe("the virtual-key list's page cursor", () => {
     });
   });
 
-  describe("given a keyset cursor this list did not seal", () => {
-    /** @scenario A virtual key list's cursor is sealed and tied to its list */
-    it("refuses it as an invalid cursor", async () => {
+  describe("given a plain keyset cursor a server before sealing handed out", () => {
+    /** @scenario A virtual key list's plain cursor from before sealing still resumes its walk */
+    it("resumes the walk with only the caller's keys and hands out a sealed cursor", async () => {
       const { list } = await mountedKeyList();
 
       const answer = await list({ cursor: unsealedCursor(KEYS[2]) });
+
+      expect(answer.status).toBe(200);
+      expect(answer.body.data?.map((row) => row.id)).toEqual(["vk_a_older"]);
+      expect(nextCursorOf(answer)).toMatch(/^sealed\./);
+    });
+
+    /** @scenario A virtual key list's plain cursor from before sealing still resumes its walk */
+    it("refuses a plain cursor that names no keyset as an invalid cursor", async () => {
+      const { list } = await mountedKeyList();
+
+      const answer = await list({ cursor: Buffer.from("no-keyset").toString("base64url") });
 
       expect([answer.status, answer.body.code]).toEqual([400, "invalid_cursor"]);
     });

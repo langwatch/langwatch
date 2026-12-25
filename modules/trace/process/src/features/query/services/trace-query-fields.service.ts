@@ -10,6 +10,8 @@ import type {
 import { EVALUATOR_DEF, LABEL_DEF, MODEL_DEF } from "../rules/trace-query-custom-fields.rules.ts";
 import {
   evaluatorLabelRead,
+  evaluatorRunAtExpression,
+  evaluatorRunAtRead,
   evaluatorScoreRead,
   evaluatorStatusRead,
   evaluatorVerdictRead,
@@ -121,6 +123,7 @@ export class TraceQueryFieldsService {
         "evaluations",
         evaluatorLabelRead,
       ),
+      evaluatorRunAt: this.#evaluatorRunAt(),
       spanType: this.#crossCategoricalFacet("spanType", "spans", spanTypeRead),
       spanName: this.#crossCategoricalFacet("spanName", "spans", spanNameRead),
       spanStatus: this.#crossCategoricalFacet("spanStatus", "spans", spanStatusRead),
@@ -143,6 +146,19 @@ export class TraceQueryFieldsService {
       scenarioVerdict: META_FIELD_DEFS.scenarioVerdict,
       scenarioStatus: META_FIELD_DEFS.scenarioStatus,
     };
+  }
+
+  /** A link filter, not a facet to browse: no registry entry, so no sidebar section. */
+  #evaluatorRunAt(): FieldDef {
+    const timeColumn = this.getTimeColumn("evaluation_runs");
+    return crossTableRange({
+      table: "evaluation_runs",
+      timeColumn,
+      expression: evaluatorRunAtExpression(timeColumn),
+      read: evaluatorRunAtRead,
+      needs: "evaluations",
+      name: "evaluatorRunAt",
+    });
   }
 
   /** The registry facet `key` names, which must carry an SQL expression. */

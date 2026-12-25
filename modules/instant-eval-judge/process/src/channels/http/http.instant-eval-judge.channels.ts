@@ -3,9 +3,17 @@ import {
   type InstantEvalJudgeServerConfig,
   isLangWatchJudgeHost,
 } from "@langwatch/instant-eval-judge-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
-import type { ScopedSecrets } from "@langwatch/secrets";
+import {
+  anthropicApiKey,
+  geminiApiKey,
+  openAiApiKey,
+  type ScopedSecrets,
+  type SecretHandle,
+} from "@langwatch/secrets";
 
+import { instantEvalOpenAiOriginOf } from "../../rules/instant-eval-eu-endpoint.rules.ts";
 import { cloudClassifierKeyOf } from "../../rules/instant-eval-judge-cloud-key.rules.ts";
 import { classifierApiKey } from "../instant-eval-classifier.channel.ts";
 import { hostedDecisionsApiKey } from "../instant-eval-hosted-decisions.channel.ts";
@@ -17,6 +25,10 @@ import {
 } from "../instant-eval-llm-judge.channel.ts";
 import { HttpInstantEvalClassifierChannel } from "./http.instant-eval-classifier.channel.ts";
 import { HttpInstantEvalDecisionModelChannel } from "./http.instant-eval-decision-model.channel.ts";
+import {
+  type GatewayLegs,
+  HttpInstantEvalGatewayLegs,
+} from "./http.instant-eval-gateway-legs.channel.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "./http.instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "./http.instant-eval-llm-judge.channel.ts";
 
@@ -36,6 +48,14 @@ export class HttpInstantEvalJudgeChannels {
   }): Promise<InstantEvalJudgeChannels> {
     const isCloud = isLangWatchJudgeHost(config);
     const cloudKey = (apiKey: string | undefined) => cloudClassifierKeyOf({ isCloud, apiKey });
+    /** The router's own key when set, else the platform's key for the same provider. */
+    const routerKey = ({
+      own,
+      platform,
+    }: {
+      own: SecretHandle<string | undefined>;
+      platform: typeof openAiApiKey;
+    }) => secrets.into(own, (key) => (key ? cloudKey(key) : secrets.into(platform, cloudKey)));
     const classifier = await secrets.into(classifierApiKey, (secretKey) => {
       const key = cloudKey(secretKey);
       if (!key.available) return void 0;
@@ -46,22 +66,73 @@ export class HttpInstantEvalJudgeChannels {
       });
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
-    const hostedDecisions = await secrets.into(hostedDecisionsApiKey, (secretKey) => {
-      const key = cloudKey(secretKey);
-      return key.available
-        ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: key.apiKey })
-        : void 0;
+    const viaGateway = await HttpInstantEvalGatewayLegs.create({
+      config,
+      secrets,
+      cloudKey,
+      gateway: bound.spend,
+      logger: defaultLogger,
     });
-    const anthropic = await secrets.into(llmJudgeAnthropicApiKey, (k) => cloudKey(k));
-    const openAi = await secrets.into(llmJudgeOpenAiApiKey, (k) => cloudKey(k));
-    const gemini = await secrets.into(llmJudgeGeminiApiKey, (k) => cloudKey(k));
+    if (viaGateway.outcome === "gateway") {
+      return gatewayChannelsOf({
+        legs: viaGateway,
+        classifier,
+        decisionModels,
+        spend: bound.spend,
+      });
+    }
+    const openAiOrigin = directOpenAiOriginOf({ config, logger: defaultLogger });
+    const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
+    const hostedDecisions = decisionsKey.available
+      ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey, openAiOrigin })
+      : void 0;
+    const anthropic = await routerKey({ own: llmJudgeAnthropicApiKey, platform: anthropicApiKey });
+    const openAi = await routerKey({ own: llmJudgeOpenAiApiKey, platform: openAiApiKey });
+    const gemini = await routerKey({ own: llmJudgeGeminiApiKey, platform: geminiApiKey });
     const llmJudge = HttpInstantEvalLlmJudgeChannel.create({
       keys: {
         ...(anthropic.available ? { anthropic_messages: anthropic.apiKey } : {}),
         ...(openAi.available ? { openai_responses: openAi.apiKey } : {}),
         ...(gemini.available ? { gemini_generate_content: gemini.apiKey } : {}),
       },
+      openAiOrigin,
     });
     return { classifier, decisionModels, hostedDecisions, llmJudge, spend: bound.spend };
   }
+}
+
+const defaultLogger: Logger = createLogger("langwatch:instant-evals:gateway");
+
+/** The direct OpenAI origin; an unusable setting is logged and OpenAI's EU host is used. */
+function directOpenAiOriginOf({
+  config,
+  logger,
+}: {
+  config: Pick<InstantEvalJudgeServerConfig, "openAiBaseUrl">;
+  logger: Pick<Logger, "error">;
+}): string {
+  const { origin, refused } = instantEvalOpenAiOriginOf(config.openAiBaseUrl);
+  if (refused) {
+    logger.error(
+      { problem: refused },
+      "INSTANT_EVAL_OPENAI_BASE_URL is not an https URL; the OpenAI legs use OpenAI's EU host",
+    );
+  }
+  return origin;
+}
+
+/** The channels when an operator asked for the gateway, its legs open or held shut. */
+function gatewayChannelsOf({
+  legs: { hostedDecisions, llmJudge, keyCheck },
+  classifier,
+  decisionModels,
+  spend,
+}: {
+  legs: Extract<GatewayLegs, { outcome: "gateway" }>;
+  classifier: InstantEvalJudgeChannels["classifier"];
+  decisionModels: InstantEvalJudgeChannels["decisionModels"];
+  spend: InstantEvalJudgeChannels["spend"];
+}): InstantEvalJudgeChannels {
+  const channels = { classifier, decisionModels, hostedDecisions, llmJudge, spend };
+  return keyCheck ? { ...channels, gatewayKeyCheck: keyCheck } : channels;
 }

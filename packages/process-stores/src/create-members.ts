@@ -153,6 +153,17 @@ function prismaMember({
 
 function clickhouseConfigured(config: ProcessConfig): boolean {
   const clickhouse = config.clickhouse;
+  return (
+    Boolean(clickhouse?.url?.trim()) ||
+    (clickhouse?.privateRoutes?.length ?? 0) > 0 ||
+    Boolean(clickhouse?.readerUrl?.trim()) ||
+    (clickhouse?.readerPrivateRoutes?.length ?? 0) > 0
+  );
+}
+
+/** The system credential, shared or on an organisation's route: it may send skip-check reads. */
+function holdsSystemCredential(config: ProcessConfig): boolean {
+  const clickhouse = config.clickhouse;
   return Boolean(clickhouse?.url?.trim()) || (clickhouse?.privateRoutes?.length ?? 0) > 0;
 }
 
@@ -167,10 +178,10 @@ function clickhouseMember({
   if (!clickhouse || !clickhouseConfigured(config)) {
     throw new MemberNotConfiguredError(
       "clickhouse",
-      "set CLICKHOUSE_URL or a CLICKHOUSE_URL__<label>__<orgId> route",
+      "set CLICKHOUSE_URL, CLICKHOUSE_READER_URL or a CLICKHOUSE_URL__<label>__<orgId> route",
     );
   }
-  return buildClickHouse({ config: clickhouse, directory: tenantDirectory() });
+  return buildClickHouse({ config: clickhouse, directory: tenantDirectory(), role: config.role });
 }
 
 function objectStorageMember({
@@ -240,6 +251,9 @@ function eventingMember({
         : { ...eventing, groupQueue: { ...eventing.groupQueue, storage } },
     processName: config.processName,
     prisma,
+    ...(config.database?.url.trim()
+      ? { probeDatabase: { config: config.database, logger: read("logger") } }
+      : {}),
     ...(privateTenants === undefined ? {} : { privateTenants }),
     ...(eventing.participation === undefined ? {} : { participation: eventing.participation }),
     ...(eventing.groupQueue === undefined ? {} : { redis: read("redis") }),
@@ -248,21 +262,28 @@ function eventingMember({
       : eventLogMembers({
           clickhouse: read("clickhouse"),
           organizationOf: (tenantId: string) => tenantDirectory().organizationForTenant(tenantId),
+          indexed: eventing.store.kind !== "producer-only" || holdsSystemCredential(config),
         })),
   });
 }
 
-/** The event log a role reads, and its aggregate index's readiness from the index's marker row. */
+/**
+ * The event log a role reads, and for a draining role its aggregate index's readiness from the
+ * marker row. An api on the reader alone checks none: the check skips the tenant check, which it
+ * never sends (ADR-272 Decided 3). An api holding the system credential keeps main's bound.
+ */
 function eventLogMembers({
   clickhouse,
   organizationOf,
+  indexed,
 }: {
   clickhouse: ClickHouseQueryClient;
   organizationOf: (tenantId: string) => Promise<string | null>;
+  indexed: boolean;
 }) {
   return {
     eventLog: { clickhouse, organizationOf },
-    eventLogIndexReadiness: eventLogIdIndexReadiness({ clickhouse }),
+    ...(indexed ? { eventLogIndexReadiness: eventLogIdIndexReadiness({ clickhouse }) } : {}),
   };
 }
 

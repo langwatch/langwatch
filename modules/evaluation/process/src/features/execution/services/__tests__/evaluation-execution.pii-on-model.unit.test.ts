@@ -28,7 +28,7 @@ const PRESIDIO_RESULT: SingleEvaluationResult = {
   status: "processed",
   score: 1,
   passed: false,
-  details: "PII detected: PHONE_NUMBER (likelihood: 0.75)",
+  details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75)",
   raw_response: { results: [], anonymized: "call <PHONE_NUMBER>" },
 };
 
@@ -70,9 +70,16 @@ async function executionOver({
       },
     }),
     workflowExecutor: { run: unused("workflowExecutor.run") },
-    judges: { judge: unused("judges.judge") },
+    judges: {
+      judge: unused("judges.judge"),
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
+    },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
@@ -85,6 +92,25 @@ async function executionOver({
 const DATA = { input: "call me +31612345678", output: "or mail ana@example.com" };
 
 describe("given the PII evaluator on the PII model", () => {
+  describe("when an online evaluation runs it", () => {
+    /** @scenario "A judge call's spend row names the online evaluation it was made for" */
+    it("names the evaluation on the call's priced spend", async () => {
+      const onlineEvaluation = { id: "monitor-1", name: "Tone of voice" };
+      const run = await executionOver();
+
+      await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+        settings: {},
+        idempotencyKey: "evaluation-1",
+        onlineEvaluation,
+      });
+
+      expect(await run.priced()).toEqual([expect.objectContaining({ onlineEvaluation })]);
+    });
+  });
+
   describe("when the model finds a phone number and an email address", () => {
     /** @scenario "A model answer is shaped as the Presidio evaluator's result" */
     it("fails with a score of 2, names each finding and never calls langevals", async () => {
@@ -102,7 +128,7 @@ describe("given the PII evaluator on the PII model", () => {
         status: "processed",
         score: 2,
         passed: false,
-        details: "PII detected: PHONE_NUMBER (likelihood: 0.75), EMAIL_ADDRESS (likelihood: 1)",
+        details: "PII detected: [PHONE_NUMBER] (likelihood: 0.75), [EMAIL_ADDRESS] (likelihood: 1)",
         raw_response: {
           results: [
             { entity_type: "PHONE_NUMBER", score: 0.75, start: 8, end: 20 },
@@ -110,6 +136,7 @@ describe("given the PII evaluator on the PII model", () => {
           ],
           anonymized: "call me <PHONE_NUMBER>\n\nor mail <EMAIL_ADDRESS>",
         },
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
       });
       expect(run.langevalsCalls).toEqual([]);
       expect(await run.priced()).toHaveLength(1);
@@ -125,6 +152,50 @@ describe("given the PII evaluator on the PII model", () => {
             "ip_address",
             "phone_number",
             "medical_license",
+            "in_aadhaar",
+            "br_cpf",
+            "ar_cuit",
+            "br_pis",
+            "ca_sin",
+            "cl_rut",
+            "mx_curp",
+            "mx_rfc",
+            "es_nif",
+            "es_nie",
+            "pt_cc",
+            "fr_nir",
+            "fr_nif",
+            "nl_bsn",
+            "be_nrn",
+            "pl_pesel",
+            "pl_nip",
+            "se_personnummer",
+            "no_fnr",
+            "fi_personal_identity_code",
+            "is_kennitala",
+            "ee_lt_personal_code",
+            "lv_personal_code",
+            "cz_sk_birth_number",
+            "ro_cnp",
+            "si_emso",
+            "rs_jmbg",
+            "it_fiscal_code",
+            "ie_pps",
+            "uk_nino",
+            "ch_ahv",
+            "cn_ric",
+            "hk_hkid",
+            "tw_national_id",
+            "jp_my_number",
+            "kr_rrn",
+            "my_nric",
+            "th_tnin",
+            "pk_cnic",
+            "lk_nic",
+            "tr_tckn",
+            "ae_emirates_id",
+            "za_id",
+            "ru_snils",
           ],
           minThreshold: 0.5,
         },
@@ -145,6 +216,168 @@ describe("given the PII evaluator on the PII model", () => {
       expect(run.modelCalls()[0]).toMatchObject({ minThreshold: 0.8 });
       expect(run.modelCalls()[0]?.entities).toContain("email_address");
       expect(run.modelCalls()[0]?.entities).not.toContain("phone_number");
+    });
+  });
+
+  describe("when the check is billed by the PII model meter", () => {
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it("carries the metered price as its cost on a paid organization", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      const [fact] = await run.priced();
+      expect(fact).toMatchObject({ characters: 45, priceNanoUsd: 45 * 500 });
+      expect(result).toMatchObject({
+        cost: { currency: "USD", amount: expect.closeTo(45 * 0.0000005, 12) },
+      });
+    });
+
+    /** @scenario "A PII evaluation's cost is what the PII model meter bills for it" */
+    it.each([
+      ["on the free list", { freeListed: true }],
+      ["self-hosted", { selfHosted: true }],
+    ])("carries a cost of 0 %s", async (_name, organization) => {
+      const run = await executionOver(organization);
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+      });
+
+      expect(result).toMatchObject({ cost: { currency: "USD", amount: 0 } });
+    });
+  });
+
+  /** The entity switches the evaluator editor saved before the CPF switch existed. */
+  const OLD_SAVED_ENTITIES = {
+    credit_card: true,
+    crypto: true,
+    email_address: true,
+    iban_code: true,
+    ip_address: true,
+    location: false,
+    person: false,
+    phone_number: true,
+    medical_license: true,
+    us_bank_number: false,
+    us_driver_license: false,
+    us_itin: false,
+    us_passport: false,
+    us_ssn: false,
+    uk_nhs: false,
+    sg_nric_fin: false,
+    au_abn: false,
+    au_acn: false,
+    au_tfn: false,
+    au_medicare: false,
+    in_pan: false,
+    in_aadhaar: false,
+    in_vehicle_registration: false,
+    in_voter: false,
+    in_passport: false,
+  };
+
+  describe("when the text holds an Aadhaar number and a CPF the model does not know", () => {
+    const IDS = { input: "Aadhaar 2345 6789 0124", output: "CPF 123.456.789-09" };
+
+    /** @scenario "A check on default settings flags an Aadhaar number and a CPF" */
+    it("fails on default settings, naming both", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: {},
+      });
+
+      expect(result).toMatchObject({
+        status: "processed",
+        score: 2,
+        passed: false,
+        details: "PII detected: [IN_AADHAAR] (likelihood: 1), [BR_CPF] (likelihood: 1)",
+      });
+    });
+
+    /** @scenario "A check saved before the CPF switch existed finds Aadhaar numbers and CPFs" */
+    it("reads an old check's Aadhaar switch as on when it has no CPF switch", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: OLD_SAVED_ENTITIES, min_threshold: 0.5 },
+      });
+
+      expect(result).toMatchObject({
+        score: 2,
+        passed: false,
+        details: "PII detected: [IN_AADHAAR] (likelihood: 1), [BR_CPF] (likelihood: 1)",
+      });
+    });
+
+    /** @scenario "A check saved with the CPF switch keeps its own Aadhaar choice" */
+    it("keeps an Aadhaar switch off that was saved beside a CPF switch", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: { ...OLD_SAVED_ENTITIES, br_cpf: true } },
+      });
+
+      expect(result).toMatchObject({
+        score: 1,
+        passed: false,
+        details: "PII detected: [BR_CPF] (likelihood: 1)",
+      });
+    });
+  });
+
+  describe("when the text holds national ID numbers of other countries", () => {
+    const IDS = { input: "DNI 69631780Q", output: "NINO SX 08 50 75 D" };
+
+    /** @scenario "A saved check finds national ID numbers it never named" */
+    it("finds both on a check saved before they had switches", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: OLD_SAVED_ENTITIES, min_threshold: 0.5 },
+      });
+
+      expect(result).toMatchObject({
+        score: 2,
+        passed: false,
+        details: "PII detected: [ES_NIF] (likelihood: 1), [UK_NINO] (likelihood: 1)",
+      });
+    });
+
+    /** @scenario "A saved check that turned one national ID off keeps it off" */
+    it("keeps a national ID the check turned off out of its findings", async () => {
+      const run = await executionOver();
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: IDS },
+        settings: { entities: { ...OLD_SAVED_ENTITIES, br_cpf: true, es_nif: false } },
+      });
+
+      expect(result).toMatchObject({
+        score: 1,
+        details: "PII detected: [UK_NINO] (likelihood: 1)",
+      });
     });
   });
 

@@ -44,13 +44,10 @@ function sealedParts(sealed: string): SealedParts {
   };
 }
 
-const HEX_BYTES = /^(?:[0-9a-f]{2})*$/i;
-
-/** Buffer.from drops a stray character, so only the exact encoding counts as unaltered. */
+/** Buffer.from skips stray characters and ignores case: only an exact re-encoding is unaltered. */
 function canonicalPart(part: string, encoding: "hex" | "base64url"): Buffer {
   const bytes = Buffer.from(part, encoding);
-  const canonical = encoding === "hex" ? HEX_BYTES.test(part) : bytes.toString(encoding) === part;
-  if (!canonical) {
+  if (bytes.toString(encoding) !== part) {
     throw new MalformedSealedValueError(
       `An encrypted value carries a part that is not ${encoding}.`,
     );

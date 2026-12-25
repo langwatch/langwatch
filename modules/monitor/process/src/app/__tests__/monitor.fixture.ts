@@ -3,14 +3,18 @@
  * real decisions and none of the datastores. An operation the test did not
  * stub refuses by name rather than answering undefined; ports are recording doubles.
  */
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   EvaluatorNotFoundError,
   evaluatorSchema,
   type Evaluator,
   type EvaluatorApi,
+  type EvaluatorField,
+  type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -67,14 +71,37 @@ export class FakeMonitorEvaluators {
     return this.#known.has(input.id) ? this.getById(input) : undefined;
   }
 
+  /** Evaluators that read named inputs: their type and the input fields they declare. */
+  readonly withInputs: Record<string, { type: "workflow" | "code"; fields: EvaluatorField[] }> = {};
+
+  async findByIdWithFields(input: {
+    id: string;
+    projectId: string;
+  }): Promise<EvaluatorWithFields | undefined> {
+    const row = await this.findById(input);
+    if (!row) return undefined;
+    const declared = this.withInputs[input.id];
+
+    return {
+      ...row,
+      ...(declared ? { type: declared.type } : {}),
+      fields: declared?.fields ?? [],
+      outputFields: [],
+    };
+  }
+
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
   readonly labelled: Record<string, Record<string, unknown>> = {};
 
   /** The workflow each evaluator holds at a deploy label, as `labelledWorkflows[id][label]`. */
   readonly labelledWorkflows: Record<string, Record<string, string>> = {};
 
+  /** Each version read asked for, as `[evaluatorId, label]`. */
+  readonly versionReads: [string, string | null][] = [];
+
   async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     const { label } = input;
+    this.versionReads.push([input.evaluator.id, label]);
     const config = label === null ? undefined : this.labelled[input.evaluator.id]?.[label];
     const workflowId =
       label === null ? undefined : this.labelledWorkflows[input.evaluator.id]?.[label];
@@ -94,13 +121,20 @@ export class FakeMonitorEvaluators {
   }
 }
 
-/** The operator's settings-recovery rollback switch, off until a test turns it on or breaks it. */
+/**
+ * The operator's settings-recovery rollback switch, off until a test turns it on or breaks it,
+ * and release_online_evaluations_editor, off until a test turns it on.
+ */
 export class FakeRecoverySwitch {
   recoveryDisabled = false;
+  onlineEvaluationsEditor = false;
   unreadable = false;
 
   async isEnabled(flagKey: string): Promise<boolean> {
     if (this.unreadable) throw new Error("flag store unreachable");
+    if (flagKey === "release_online_evaluations_editor") {
+      return this.onlineEvaluationsEditor;
+    }
 
     return flagKey === "ops_evaluator_settings_recovery_disabled" && this.recoveryDisabled;
   }
@@ -152,9 +186,14 @@ export function createMonitorTestApp(
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
+    /** Cloud, where the move holds a project until its editor flag is on; absent, self-hosted. */
+    isSaas?: boolean;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
+    /** Describes a statement; absent, every describe refuses by name. */
+    analytics?: AnalyticsApi;
+    modelProviders?: ModelProviderApi;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -164,7 +203,10 @@ export function createMonitorTestApp(
 
   return MonitorModule.create({
     repositories: input.repositories ?? createMonitorTestRepositories(),
-    config: { publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test" },
+    config: {
+      publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
+      isSaas: input.isSaas ?? false,
+    },
     dependencies: {
       permissions:
         input.permissions ?? createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
@@ -173,19 +215,29 @@ export function createMonitorTestApp(
         createApiFixture<EvaluatorApi>({
           getById: (scope) => evaluators.getById(scope),
           findById: (scope) => evaluators.findById(scope),
+          findByIdWithFields: (scope) => evaluators.findByIdWithFields(scope),
           atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
           archive: (scope) => evaluators.archive(scope),
           copy: (copy) => replication.copy(copy),
         }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
+        resolveEnabledState: async (flagKey) =>
+          recoverySwitch.isEnabled(flagKey).then(
+            (on) => (on ? "on" : "off"),
+            () => "unreadable",
+          ),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),
       }),
-      projects: input.projects ?? createApiFixture<ProjectApi>(),
+      projects:
+        input.projects ??
+        createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
+      analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
+      modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

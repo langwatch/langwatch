@@ -4,6 +4,13 @@ import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
 import { parseJsonStringArray } from "./trace-summary-attribute-values.ts";
 
+/** The instrumentation scope the REST collector stamps on every span it converts. */
+export const REST_COLLECTOR_INSTRUMENTATION_SCOPE = "langwatch.rest.collector";
+
+/** Marks an origin the REST fallback gave: a later span's legacy marker still replaces it. */
+export const ORIGIN_FALLBACK_ATTRIBUTE = "langwatch.reserved.origin_fallback";
+const REST_FALLBACK = "rest_collector";
+
 function toNonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : void 0;
 }
@@ -25,12 +32,18 @@ const LEGACY_ORIGIN_RULES: {
     origin: "simulation",
   },
   {
-    check: (s) => s.spanAttributes["metadata.platform"] === "optimization_studio",
+    // The REST collector writes a body's metadata on the resource as langwatch.metadata.*.
+    check: (s) =>
+      s.spanAttributes["metadata.platform"] === "optimization_studio" ||
+      s.resourceAttributes["langwatch.metadata.platform"] === "optimization_studio",
     origin: "workflow",
   },
   {
     check: (s) => {
-      const labels = s.spanAttributes[ATTR_KEYS.LANGWATCH_LABELS];
+      // The REST collector writes a body's labels on the resource, not the span.
+      const labels =
+        s.spanAttributes[ATTR_KEYS.LANGWATCH_LABELS] ??
+        s.resourceAttributes[ATTR_KEYS.LANGWATCH_LABELS];
       const labelsFromString = typeof labels === "string" ? parseJsonStringArray(labels) : [];
       const arr = Array.isArray(labels)
         ? labels.filter((label): label is string => typeof label === "string")
@@ -125,9 +138,9 @@ function resolveExplicitOrigin({
 }
 
 /**
- * Which origin a span with no explicit one implies. A root's legacy
- * marker overrides an earlier child's provisional origin; the sdk.name
- * heuristic is root-only since it's identical across all spans.
+ * Which origin a span with no explicit one implies. A root's legacy marker overrides an
+ * earlier child's provisional origin. A root from an SDK or posted to the REST collector,
+ * which takes a whole trace in one body, is an application trace without the deferred wait.
  */
 function deriveInferredOrigin({
   state,
@@ -139,22 +152,24 @@ function deriveInferredOrigin({
   span: NormalizedSpan;
   mergedAttributes: Record<string, string>;
   isRootSpan: boolean;
-}): string | undefined {
+}): Readonly<{ origin: string; restFallback: boolean }> | undefined {
   const inferred = inferTraceOriginFromLegacyMarkers(span);
-  if (isRootSpan && inferred) {
-    return inferred;
-  }
-
   const existingOrigin = state.attributes["langwatch.origin"];
-  if (inferred && !existingOrigin) {
-    return inferred;
+  const existingIsFallback = state.attributes[ORIGIN_FALLBACK_ATTRIBUTE] === REST_FALLBACK;
+  if (inferred && (isRootSpan || !existingOrigin || existingIsFallback)) {
+    return { origin: inferred, restFallback: false };
   }
 
   if (existingOrigin) {
-    return existingOrigin;
+    return { origin: existingOrigin, restFallback: existingIsFallback };
   }
 
-  return isRootSpan && mergedAttributes["sdk.name"] ? "application" : undefined;
+  if (isRootSpan && mergedAttributes["sdk.name"]) {
+    return { origin: "application", restFallback: false };
+  }
+
+  const fromRest = span.instrumentationScope?.name === REST_COLLECTOR_INSTRUMENTATION_SCOPE;
+  return isRootSpan && fromRest ? { origin: "application", restFallback: true } : undefined;
 }
 
 export function hoistTraceOrigin({
@@ -175,19 +190,24 @@ export function hoistTraceOrigin({
   const explicitOrigin = toNonEmptyString(spanOrigin) ?? toNonEmptyString(resourceOrigin);
 
   if (explicitOrigin) {
+    const evalChainChild = isEvalChainChild(span, isRootSpan);
+    const existingOrigin = state.attributes["langwatch.origin"];
     mergedAttributes["langwatch.origin"] = resolveExplicitOrigin({
       explicitOrigin,
-      existingOrigin: state.attributes["langwatch.origin"],
-      isEvalChainChild: isEvalChainChild(span, isRootSpan),
+      existingOrigin,
+      isEvalChainChild: evalChainChild,
     });
+    // An eval child pinned to the existing origin keeps its REST fallback marker too.
+    if (!(evalChainChild && existingOrigin)) delete mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE];
 
     return;
   }
 
   const inferred = deriveInferredOrigin({ state, span, mergedAttributes, isRootSpan });
-  if (inferred !== undefined) {
-    mergedAttributes["langwatch.origin"] = inferred;
-  }
+  if (inferred === undefined) return;
+  mergedAttributes["langwatch.origin"] = inferred.origin;
+  if (inferred.restFallback) mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE] = REST_FALLBACK;
+  else delete mergedAttributes[ORIGIN_FALLBACK_ATTRIBUTE];
 }
 
 export function hoistTraceOriginSource({

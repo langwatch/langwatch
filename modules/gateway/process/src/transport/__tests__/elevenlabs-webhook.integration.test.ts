@@ -25,7 +25,11 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { createApp } from "@langwatch/process";
-import { type ProcessEncryption, resolvedSecrets } from "@langwatch/process-stores";
+import {
+  type ProcessEncryption,
+  type RateLimiter,
+  resolvedSecrets,
+} from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -155,6 +159,7 @@ async function mountWebhook(): Promise<MountableRestApp> {
     prisma: database(),
     clickhouse: peer("analytical store"),
     redis: memoryRedisDouble(),
+    rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
   };
   const secretsChain = SecretsResolver.over(SecretsChain.start({ environment: {} }));
   const runtime = await createApp({
@@ -178,6 +183,7 @@ async function mountWebhook(): Promise<MountableRestApp> {
         allowedProxyHosts: [],
         configSealingPublicKey: undefined,
         internalStrict: false,
+        modelsOrgRpm: 0,
       },
     })
     // The live tier, over only the stores supplied here: real Postgres, no ClickHouse.
@@ -205,6 +211,7 @@ async function mountWebhook(): Promise<MountableRestApp> {
       licensing: peer("licensing"),
       "instant-eval-judge": peer("instant eval judge"),
       "data-privacy": peer("data privacy"),
+      billing: peer("billing"),
     })
     .boot();
   // The runtime hands out the API reference; it forwards every method of the installed

@@ -1,18 +1,12 @@
 import {
-  getStaticModelCostRates,
+  cacheUsageAttributesOf,
+  customRateAttributesOf,
+  modelCostRatesOf,
   type ModelCostRate,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
-import {
-  ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
-  ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
-} from "@opentelemetry/semantic-conventions/incubating";
 
-import {
-  customRateAttributesOf,
-  modelCostRatesOf,
-} from "../../../rules/experiment-model-cost.rules.ts";
 const logger = createLogger("langwatch:experiment:run-model-cost");
 
 /**
@@ -70,12 +64,7 @@ export class ExperimentRunModelCostService extends ExperimentModelCost {
     const priced = this.modelProviders.estimateCost({
       attrs: {
         ...customRates,
-        ...(cacheReadTokens > 0
-          ? { [ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]: cacheReadTokens }
-          : {}),
-        ...(cacheCreationTokens > 0
-          ? { [ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS]: cacheCreationTokens }
-          : {}),
+        ...cacheUsageAttributesOf({ cacheReadTokens, cacheWriteTokens: cacheCreationTokens }),
       },
       model,
       promptTokens: fresh < 0 ? inputTokens : fresh,
@@ -85,12 +74,9 @@ export class ExperimentRunModelCostService extends ExperimentModelCost {
     return priced > 0 ? priced : undefined;
   }
 
-  /** The project's custom cost rules ahead of the static catalogue, as main's getLLMModelCosts. */
+  /** The project's own cost rules; a caller prices what none matches from the catalogue. */
   async listFor({ projectId }: { projectId: string }): Promise<readonly ModelCostRate[]> {
-    return [
-      ...modelCostRatesOf(await this.modelProviders.listCosts({ projectId })),
-      ...getStaticModelCostRates(),
-    ];
+    return modelCostRatesOf(await this.modelProviders.listCosts({ projectId }));
   }
 
   /** An unreadable rule set prices from the catalogue alone: a cell never fails on it. */

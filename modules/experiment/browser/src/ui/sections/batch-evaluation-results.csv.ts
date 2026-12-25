@@ -9,6 +9,12 @@ import Parse from "papaparse";
 import { z } from "zod";
 
 import {
+  type FeedbackEntry,
+  type FeedbackIndex,
+  feedbackOfCell,
+  summariseFeedback,
+} from "../../model/result-feedback.ts";
+import {
   type BatchComparisonColumn,
   type BatchComparisonVerdict,
   type BatchEvaluationData,
@@ -132,10 +138,48 @@ const targetHeaders = (data: BatchEvaluationData, target: BatchTargetColumn): st
   ];
 };
 
+/** The verdicts people gave, by cell; absent when they could not be read. */
+type CsvFeedback = { feedback?: FeedbackIndex };
+
+/** One target's rating block, after every other column so readers by position are unaffected. */
+const ratingHeaders = (target: BatchTargetColumn): string[] => {
+  const targetName = target.displayName ?? target.name;
+  return [`${targetName}_thumbs_up`, `${targetName}_thumbs_down`, `${targetName}_feedback`];
+};
+
+/** One verdict as a reader of the export sees it: the thumb, who gave it and their comment. */
+const describeVerdict = (entry: FeedbackEntry): string => {
+  const author = entry.author?.name ? ` (${entry.author.name})` : "";
+  const comment = entry.comment ? `: ${entry.comment}` : "";
+  return `${entry.verdict}${author}${comment}`;
+};
+
+const ratingValues = ({
+  feedback,
+  row,
+  target,
+}: {
+  feedback: FeedbackIndex;
+  row: BatchResultRow;
+  target: BatchTargetColumn;
+}): string[] => {
+  const targetOutput = row.targets[target.id];
+  if (!targetOutput?.hasOwnResult) return ["", "", ""];
+  const entries = feedbackOfCell({
+    index: feedback,
+    cell: { rowIndex: row.index, targetId: target.id, traceId: targetOutput.traceId },
+  });
+  const { up, down } = summariseFeedback(entries);
+  return [String(up), String(down), entries.map(describeVerdict).join("; ")];
+};
+
 /**
  * Build CSV headers for the new layout
  */
-export const buildCsvHeaders = (data: BatchEvaluationData): string[] => {
+export const buildCsvHeaders = (
+  data: BatchEvaluationData,
+  { feedback }: CsvFeedback = {},
+): string[] => {
   // Row index first - useful for debugging and cross-referencing
   const headers: string[] = [
     "index",
@@ -153,6 +197,7 @@ export const buildCsvHeaders = (data: BatchEvaluationData): string[] => {
     headers.push(`${comparison.name}_candidates`);
     headers.push(`${comparison.name}_reasoning`);
   }
+  if (feedback) headers.push(...data.targetColumns.flatMap(ratingHeaders));
 
   // Normalize headers: lowercase, replace spaces with underscores
   return headers.map((h) => h.toLowerCase().replace(/\s+/g, "_"));
@@ -214,7 +259,11 @@ const targetValues = ({
 /**
  * Build CSV row data for a single row
  */
-const buildCsvRow = (row: BatchResultRow, data: BatchEvaluationData): string[] => {
+const buildCsvRow = (
+  row: BatchResultRow,
+  data: BatchEvaluationData,
+  { feedback }: CsvFeedback,
+): string[] => {
   const values: string[] = [];
 
   // Row index first
@@ -247,6 +296,12 @@ const buildCsvRow = (row: BatchResultRow, data: BatchEvaluationData): string[] =
     values.push(verdict.reasoning ?? "");
   }
 
+  if (feedback) {
+    for (const target of data.targetColumns) {
+      values.push(...ratingValues({ feedback, row, target }));
+    }
+  }
+
   return values;
 };
 
@@ -255,17 +310,21 @@ const buildCsvRow = (row: BatchResultRow, data: BatchEvaluationData): string[] =
  */
 export const buildCsvData = (
   data: BatchEvaluationData,
+  options: CsvFeedback = {},
 ): { headers: string[]; rows: string[][] } => {
-  const headers = buildCsvHeaders(data);
-  const rows = rowsInRun(data.rows).map((row) => buildCsvRow(row, data));
+  const headers = buildCsvHeaders(data, options);
+  const rows = rowsInRun(data.rows).map((row) => buildCsvRow(row, data, options));
   return { headers, rows };
 };
 
 /**
  * Generate CSV content string from BatchEvaluationData.
  */
-export const generateCsvContent = (data: BatchEvaluationData): string => {
-  const { headers, rows } = buildCsvData(data);
+export const generateCsvContent = (
+  data: BatchEvaluationData,
+  options: CsvFeedback = {},
+): string => {
+  const { headers, rows } = buildCsvData(data, options);
   return Parse.unparse({
     fields: headers.map(neutralizeFormula),
     data: neutralizeRows(rows),
@@ -275,8 +334,12 @@ export const generateCsvContent = (data: BatchEvaluationData): string => {
 /**
  * Download CSV file from BatchEvaluationData
  */
-export const downloadCsv = (data: BatchEvaluationData, experimentName: string): void => {
-  const csvContent = generateCsvContent(data);
+export const downloadCsv = (
+  data: BatchEvaluationData,
+  experimentName: string,
+  options: CsvFeedback = {},
+): void => {
+  const csvContent = generateCsvContent(data, options);
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
   const url = window.URL.createObjectURL(blob);
 

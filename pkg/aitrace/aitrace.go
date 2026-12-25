@@ -19,6 +19,9 @@ const (
 	ProviderXAI      ProviderID = "xai"
 	ProviderGroq     ProviderID = "groq"
 	ProviderCerebras ProviderID = "cerebras"
+	// ProviderMistral is Bifrost-native, but the gateway pins it to Mistral's
+	// EU endpoint so processing stays in the EU (see mistralEUBaseURL).
+	ProviderMistral ProviderID = "mistral"
 	// ProviderDeepSeek is not in Bifrost's ModelProvider enum. Its API is
 	// OpenAI-compatible, so the gateway routes it through Bifrost's vLLM
 	// (openai-compat) provider with DeepSeek's public endpoint as the
@@ -28,7 +31,7 @@ const (
 	// and is not in Bifrost's ModelProvider enum either. It takes the same
 	// vLLM (openai-compat) route as DeepSeek, defaulting to Doubleword's
 	// public endpoint. Its model ids carry the vendor's own slash
-	// ("deepseek-ai/DeepSeek-V4.1-Flash"), so only the first segment of
+	// ("deepseek-ai/DeepSeek-V4.1-Flash-1017"), so only the first segment of
 	// "doubleword/<model>" is the provider.
 	ProviderDoubleword ProviderID = "doubleword"
 	// ProviderVoyage is direct-API only. Bifrost has no Voyage ModelProvider

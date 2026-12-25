@@ -495,6 +495,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       caller,
     });
     const scopes = input.scopes ? scopesFromWire(input.scopes, projectId) : undefined;
+    const routingMode = input.routing_mode && toStoredEnum(input.routing_mode);
     await app.authorizeVirtualKeyUpdate({
       actor,
       organizationId,
@@ -502,6 +503,9 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       scopes,
       traceProjectId: input.trace_project_id,
       guardrailAttachments: input.config?.guardrailAttachments,
+      routingPolicyId: input.routing_policy_id,
+      routingMode,
+      config: input.config,
       setsProviderCredential: input.provider_credential !== undefined,
     });
     const updated = await app.updateVirtualKey({
@@ -513,7 +517,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       scopes,
       traceProjectId: input.trace_project_id,
       routingPolicyId: input.routing_policy_id,
-      routingMode: input.routing_mode && toStoredEnum(input.routing_mode),
+      routingMode,
       expiresAt: input.expires_at,
       budget: parseBudgetWire(app, input.budget),
       config: input.config,

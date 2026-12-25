@@ -86,12 +86,24 @@ function harness({
   result?: GatewayPricedSpendResult;
 } = {}) {
   const recorded: GatewayPricedSpend[] = [];
+  const keysAsked: { organizationId: string; ids: readonly string[] }[] = [];
+  const keys = [
+    { id: "vk-personal", principalUserId: "user-owner", purpose: "USER" as const },
+    { id: "vk-shared", principalUserId: null, purpose: "USER" as const },
+    { id: "vk-connect-licence-1", principalUserId: null, purpose: "CONNECT" as const },
+  ];
   const logger = { error: vi.fn() };
   const spend = GatewayInstantEvalJudgeSpendService.create({
     projects: { findWithTeam: async (id) => (id === PROJECT_ID ? project : null) },
     recordPricedSpend: async (input) => {
       recorded.push(input);
       return result;
+    },
+    keys: {
+      findByIdsInternal: async (input) => {
+        keysAsked.push(input);
+        return keys.filter((key) => input.ids.includes(key.id));
+      },
     },
     logger,
   });
@@ -118,7 +130,7 @@ function harness({
       ],
       { tenantId: createTenantId(data.tenantId) },
     );
-  return { eventing, append, recorded, logger, spend };
+  return { eventing, append, recorded, logger, spend, keysAsked };
 }
 
 /** The spend spine's own key for a confirm: the one its event store keeps once. */
@@ -217,6 +229,30 @@ describe("given gateway's Instant Evals judge spend pipeline beside the judge's 
     });
   });
 
+  describe("when the judge's fact carries the output tokens its answer reported", () => {
+    /** @scenario "A System One call's spend row keeps the output tokens its answer reports" */
+    it("writes them onto the ledger row's usage at the same price, once under a repeat", async () => {
+      const { eventing, append, recorded } = harness();
+      const fact = { ...pricedFact(), outputTokens: 7, billedAs: "model_call" as const };
+
+      await append(fact, "evt-output-1");
+      await append(fact, "evt-output-2");
+      await vi.waitFor(() => expect(recorded).toHaveLength(2));
+
+      expect(recorded[0]).toMatchObject({ outputTokens: 7, costNanoUsd: fact.priceNanoUsd });
+      const confirm = confirmSpendCommandDataSchema.parse(
+        pricedSpendCommandData(recorded[0] as GatewayPricedSpend),
+      );
+      expect(confirm).toMatchObject({
+        cost_nano_usd: fact.priceNanoUsd,
+        usage: { input_tokens: fact.inputTokens, output_tokens: 7 },
+      });
+      const [first, second] = await Promise.all(recorded.map(confirmKeyOf));
+      expect(second).toBe(first);
+      await eventing.close();
+    });
+  });
+
   describe("when a second priced event with a new event id carries the same request id", () => {
     it("sends the same confirm twice, which the spend spine keeps as one row", async () => {
       const { eventing, append, recorded } = harness();
@@ -231,6 +267,24 @@ describe("given gateway's Instant Evals judge spend pipeline beside the judge's 
       expect(second).toBe(first);
       await eventing.close();
     });
+  });
+});
+
+describe("when the fact names a personal virtual key", () => {
+  /** @scenario "A virtual key's call charges its owner's budgets too" */
+  it("names the key's owner on the row and the confirm, so their personal budgets are charged", async () => {
+    const { eventing, append, recorded, keysAsked } = harness();
+
+    await append({ ...pricedFact(), virtualKeyId: "vk-personal" }, "evt-priced-1");
+    await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+    expect(keysAsked).toEqual([{ organizationId: ORGANIZATION_ID, ids: ["vk-personal"] }]);
+    expect(recorded[0]).toEqual(
+      expect.objectContaining({ virtualKeyId: "vk-personal", principalUserId: "user-owner" }),
+    );
+    const data = pricedSpendCommandData(recorded[0] as GatewayPricedSpend);
+    expect(data).toEqual(expect.objectContaining({ principal_user_id: "user-owner" }));
+    await eventing.close();
   });
 });
 
@@ -261,5 +315,25 @@ describe("given a priced fact the gateway cannot place", () => {
         /spend pipeline/,
       );
     });
+  });
+});
+
+describe("given a paid model call made with a licence's managed key (ADR-271)", () => {
+  /** @scenario "A licence call is recorded as hosted Instant Evals spend on the contract" */
+  it("writes the row as instant_eval naming the key, so the contract budget is charged and credits never pay it", async () => {
+    const { eventing, append, recorded } = harness();
+
+    await append(
+      { ...pricedFact(), billedAs: "model_call", virtualKeyId: "vk-connect-licence-1" },
+      "evt-licence-1",
+    );
+    await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+    expect(recorded[0]).toMatchObject({
+      requestType: INSTANT_EVAL_REQUEST_TYPE,
+      virtualKeyId: "vk-connect-licence-1",
+      costNanoUsd: 100_000_000,
+    });
+    await eventing.close();
   });
 });

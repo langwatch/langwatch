@@ -34,7 +34,7 @@ load_dotenv()
 
 EXPERIMENT = "returns-agent-scenarios"
 MODEL = "openai/gpt-6-luna"
-REFLECTION_MODEL = "openai/gpt-5"
+REFLECTION_MODEL = "openai/gpt-6-sol"
 
 
 def instructions_of(program: dspy.Module) -> dict[str, str]:

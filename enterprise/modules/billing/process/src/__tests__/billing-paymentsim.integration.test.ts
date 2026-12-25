@@ -5,6 +5,7 @@
  * @see specs/setup/payment-simulator.feature
  * @see enterprise/modules/billing/specs/euro-usage-prices.feature
  * @see specs/licensing/role-change-seat.feature
+ * @see enterprise/modules/billing/specs/credits-auto-top-up.feature
  */
 import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -21,6 +22,7 @@ import {
   PII_REDACTION_REQUEST_TYPE,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
+  AUTO_TOP_UP_TERMS_VERSION,
   BILLING_REPORT_COMMAND_TYPES,
   type ReportUsageForMonthCommandData,
 } from "@langwatch/enterprise-billing-contract";
@@ -29,7 +31,7 @@ import { createTenantId, type Event, type EventSubscriberDefinition } from "@lan
 import { GATEWAY_SPEND_CONFIRMED_EVENT_TYPE } from "@langwatch/gateway-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { Temporal } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -52,11 +54,17 @@ import { MemoryBillingWebhookOrganizationRepository } from "../repositories/memo
 import { MemoryBillingWebhookSubscriptionRepository } from "../repositories/memory/memory.billing-webhook-subscription.repository.ts";
 import { MemoryBillingRepositories } from "../repositories/memory/memory.billing.repositories.ts";
 import { MemoryBillingStore } from "../repositories/memory/memory.billing.store.ts";
+import { MemoryCreditAutoTopUpRepository } from "../repositories/memory/memory.credit-auto-top-up.repository.ts";
+import { MemoryCreditPurchaseRepository } from "../repositories/memory/memory.credit-purchase.repository.ts";
 import { MemorySeatEventSubscriptionRepository } from "../repositories/memory/memory.seat-event-subscription.repository.ts";
 import { MemoryBillingSubscriptionRepository } from "../repositories/memory/memory.subscription.repository.ts";
 import { priceLineOf } from "../rules/price-line.rules.ts";
 import { SEAT_INVOICE_LIFETIME_SECONDS } from "../rules/seat-invoice.rules.ts";
 import { BillingErrorReporter } from "../services/billing-error-reporter.service.ts";
+import {
+  type AutoTopUpRecordInput,
+  CreditAutoTopUpService,
+} from "../services/credit-auto-top-up.service.ts";
 import { PiiRedactionSpendQueryService } from "../services/pii-redaction-spend-query.service.ts";
 import type { ResourceLimitAlertService } from "../services/resource-limit-alert.service.ts";
 import type { UsageWarningService } from "../services/usage-warning.service.ts";
@@ -191,6 +199,7 @@ describe.skipIf(!goPresent)(
     let buildDir = "";
     const store = MemoryBillingStore.create();
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
+    const creditPurchases = MemoryCreditPurchaseRepository.create(store);
 
     async function control(path: string, init: { method?: string; body?: unknown } = {}) {
       const response = await fetch(`${simBase}/_sim/api${path}`, {
@@ -272,6 +281,7 @@ describe.skipIf(!goPresent)(
         }),
         webhookOrganizations: MemoryBillingWebhookOrganizationRepository.create(store),
         seatEventSubscriptions: MemorySeatEventSubscriptionRepository.create(store),
+        creditPurchases,
       };
       const simPort = await freePort();
       simBase = `http://127.0.0.1:${simPort}`;
@@ -302,6 +312,8 @@ describe.skipIf(!goPresent)(
           notifier: { send: async () => {} },
           facts: { seatCheckoutsAbandoned: async () => {}, audited: async () => {} },
         },
+        // The release flag reads on for every organisation here; billing cannot ask it itself.
+        credits: { publicBaseUrl: "http://langwatch.test", released: async () => true },
         usageReporting: () =>
           createStripeUsageReporting({
             secretKey: SECRET_KEY,
@@ -312,6 +324,8 @@ describe.skipIf(!goPresent)(
         resourceLimitAlerts: createApiFixture<ResourceLimitAlertService>({}),
         webhook: {
           host: MemoryBillingWebhookHostChannel.create(),
+          // paymentsim reads its own writes at once, so no handler waits for it to settle.
+          stripeConsistencyDelayMs: 0,
           licenses: createApiFixture<LicensingApi>({
             getLicenseStatus: async () => ({ hasLicense: false, valid: false }),
           }),
@@ -521,6 +535,7 @@ describe.skipIf(!goPresent)(
           windowStarts.push(input.fromMs);
           return ledger.nanoUsd;
         },
+        findCreditSpendInWindow: async () => ({ outcome: "no_credits" }),
       });
       const reportDeps: Omit<ReportUsageForMonthCommandDeps, "selfDispatch"> = {
         organizations: reportOrganizations,
@@ -1242,6 +1257,183 @@ describe.skipIf(!goPresent)(
       expect(await seatLine()).toBe(2);
     }, 30_000);
 
+    /** A free organisation with a Stripe customer and no subscription. */
+    async function freeOrganization(name: string) {
+      const customer = (await stripe("/customers", { name })).id;
+      store.organizations.set(name, {
+        id: name,
+        name,
+        stripeCustomerId: customer,
+        pricingModel: null,
+        currency: null,
+        selfHostedCustomer: false,
+        teamIds: [],
+        signupData: {},
+      });
+      return { customer, organizationId: name };
+    }
+
+    /** The held events of one type that name the payment intent, oldest first. */
+    async function eventsFor(type: string, paymentIntent: string) {
+      const { events } = eventList.parse(await control(`/events?type=${type}`));
+      return events
+        .map(({ event }) => event)
+        .filter((event) => event.data.object.payment_intent === paymentIntent);
+    }
+
+    /** Buys credits through billing, pays the one-off checkout, and names what it made. */
+    async function paidCredits(organizationId: string, amountUsd: number) {
+      const { url } = await app.buyCredits({ organizationId, amountUsd, customerEmail: null });
+      // paymentsim answers its page under its own public address, which no test sets.
+      const checkoutSessionId = url.split("/").at(-1) ?? "";
+      await control(`/checkout/${checkoutSessionId}/complete`, { body: {} });
+      const session = z
+        .looseObject({
+          payment_intent: z.string(),
+          invoice: z.string(),
+          amount_subtotal: z.number(),
+        })
+        .parse(
+          await fetch(`${simBase}/v1/checkout/sessions/${checkoutSessionId}`, {
+            headers: { authorization: `Bearer ${SECRET_KEY}` },
+          }).then((answer) => answer.json()),
+        );
+      const [completed] = await eventsFor("checkout.session.completed", session.payment_intent);
+      if (!completed) throw new Error(`no checkout.session.completed for ${checkoutSessionId}`);
+      return { checkoutSessionId, completed: completed.id, ...session };
+    }
+
+    /** @scenario "An owner buys credits through a one-off checkout" */
+    it("opens a one-off checkout for $25 that leaves a paid invoice as the receipt", async () => {
+      const { customer, organizationId } = await freeOrganization("org-credits-buy");
+
+      const { invoice, amount_subtotal } = await paidCredits(organizationId, 25);
+
+      expect(amount_subtotal).toBe(2500);
+      const receipts = await app.listInvoices({ organizationId });
+      expect(receipts).toMatchObject([{ id: invoice, status: "paid", currency: "usd" }]);
+      expect((await eventsOf(customer, "checkout.session.completed")).length).toBe(1);
+    }, 30_000);
+
+    /** @scenario "The paid checkout webhook records one purchase" */
+    it("records one purchase for the organisation with its amount and charge", async () => {
+      const { organizationId } = await freeOrganization("org-credits-paid");
+      const { completed, checkoutSessionId, payment_intent } = await paidCredits(
+        organizationId,
+        10,
+      );
+
+      expect(await deliver([completed])).toEqual([200]);
+
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        {
+          amountUsdCents: 1000,
+          chargedAmountMinor: 1000,
+          chargedCurrency: "USD",
+          stripeCheckoutSessionId: checkoutSessionId,
+          stripePaymentIntentId: payment_intent,
+          state: "paid",
+        },
+      ]);
+    }, 30_000);
+
+    /** @scenario "A replayed webhook records nothing new" */
+    it("keeps one purchase when the same paid checkout is delivered again", async () => {
+      const { organizationId } = await freeOrganization("org-credits-replay");
+      const { completed } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+
+      expect(await deliver([completed, completed])).toEqual([200, 200]);
+
+      expect(await creditPurchases.findByOrganization({ organizationId })).toHaveLength(1);
+    }, 30_000);
+
+    it("stops a disputed purchase and restores it once the dispute is won", async () => {
+      const { organizationId } = await freeOrganization("org-credits-dispute");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+
+      const dispute = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: {} }),
+      );
+      const created = await eventsFor("charge.dispute.created", payment_intent);
+      expect(await deliver(created.map((event) => event.id))).toEqual([200]);
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        { state: "disputed" },
+      ]);
+
+      await control(`/disputes/${dispute.id}/close`, { body: { status: "won" } });
+      const closed = await eventsFor("charge.dispute.closed", payment_intent);
+      expect(await deliver(closed.map((event) => event.id))).toEqual([200]);
+      const [purchase] = await creditPurchases.findByOrganization({ organizationId });
+      expect(purchase?.state).toBe("kept");
+      expect(purchase?.keptAt).not.toBeNull();
+    }, 30_000);
+
+    /** @scenario "A second chargeback after a won dispute stops the purchase again on paymentsim" */
+    it("stops the purchase again when the same payment is disputed after a won dispute", async () => {
+      const { organizationId } = await freeOrganization("org-credits-second-dispute");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+      const first = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: {} }),
+      );
+      await control(`/disputes/${first.id}/close`, { body: { status: "won" } });
+      const firstEvents = [
+        ...(await eventsFor("charge.dispute.created", payment_intent)),
+        ...(await eventsFor("charge.dispute.closed", payment_intent)),
+      ].map((event) => event.id);
+      expect(await deliver(firstEvents)).toEqual([200, 200]);
+
+      const second = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: {} }),
+      );
+      expect(second.id).not.toBe(first.id);
+      const opened = (await eventsFor("charge.dispute.created", payment_intent))
+        .map((event) => event.id)
+        .filter((id) => !firstEvents.includes(id));
+      expect(await deliver([...opened, ...firstEvents])).toEqual([200, 200, 200]);
+
+      const [purchase] = await creditPurchases.findByOrganization({ organizationId });
+      expect(purchase?.state).toBe("disputed");
+      expect(purchase?.disputes.map(({ keptAt }) => keptAt === null)).toEqual([false, true]);
+    }, 30_000);
+
+    /** @scenario "A refund delivered before the paid checkout still stops the purchase on paymentsim" */
+    it("records a purchase refunded before its checkout landed as refunded", async () => {
+      const { organizationId } = await freeOrganization("org-credits-refund-first");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      await control(`/charges/${payment_intent}/refund`, { body: {} });
+      const refunded = await eventsFor("charge.refunded", payment_intent);
+
+      expect(await deliver(refunded.map((event) => event.id))).toEqual([200]);
+      expect(await deliver([completed])).toEqual([200]);
+
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        { state: "refunded_by_stripe" },
+      ]);
+    }, 30_000);
+
+    it("keeps paying through an inquiry that closes without a chargeback", async () => {
+      const { organizationId } = await freeOrganization("org-credits-inquiry");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+
+      const inquiry = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: { inquiry: true } }),
+      );
+      await control(`/disputes/${inquiry.id}/close`, { body: { status: "warning_closed" } });
+      const events = [
+        ...(await eventsFor("charge.dispute.created", payment_intent)),
+        ...(await eventsFor("charge.dispute.closed", payment_intent)),
+      ];
+
+      expect(await deliver(events.map((event) => event.id))).toEqual([200, 200]);
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        { state: "paid", disputedAt: null },
+      ]);
+    }, 30_000);
+
     /** @scenario "A failed renewal payment is recorded" */
     it("records the declined renewal on the subscription", async () => {
       const { customer, organizationId } = await pendingCheckout("org-renewal-declined");
@@ -1256,6 +1448,136 @@ describe.skipIf(!goPresent)(
 
       const recorded = await subscriptions.findLastNonCancelled(organizationId);
       expect(recorded?.lastPaymentFailedDate).not.toBeNull();
+    }, 30_000);
+
+    /** Auto top-up on over paymentsim: a Dutch card saved by a $25 checkout, balance at $4. */
+    async function autoTopUpOn({ organizationId }: { organizationId: string }) {
+      const { invoices, payments } = composeHttpBillingStripe({
+        secretKey: SECRET_KEY,
+        nodeEnvironment: "test",
+        apiBase: simBase,
+      });
+      const customer = (await stripe("/customers", { name: organizationId })).id;
+      const session = await stripe("/checkout/sessions", {
+        mode: "payment",
+        customer,
+        success_url: "http://langwatch.test/settings/subscription",
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": "2500",
+        "line_items[0][price_data][product_data][name]": "LangWatch credits",
+        "line_items[0][quantity]": "1",
+        "payment_intent_data[setup_future_usage]": "off_session",
+        "payment_method_types[0]": "card",
+        "automatic_tax[enabled]": "true",
+        "customer_update[address]": "auto",
+      });
+      await control(`/checkout/${session.id}/complete`, { body: { country: "NL" } });
+      const paid = z.object({ payment_intent: z.string() }).parse(
+        await fetch(`${simBase}/v1/checkout/sessions/${session.id}`, {
+          headers: { authorization: `Bearer ${SECRET_KEY}` },
+        }).then((answer) => answer.json()),
+      );
+      const recorded: AutoTopUpRecordInput[] = [];
+      const topUpStore = MemoryBillingStore.create();
+      const service = CreditAutoTopUpService.create({
+        agreements: MemoryCreditAutoTopUpRepository.create(topUpStore),
+        released: async () => true,
+        balance: async () => ({ balanceNanoUsd: 4 * 1_000_000_000 }),
+        invoices,
+        payments,
+        recordTopUp: async (input) => {
+          recorded.push(input);
+          return { reversal: "none" as const, purchasedAt: nowInstant() };
+        },
+        mail: async () => {},
+        publicBaseUrl: "http://langwatch.test",
+      });
+      await service.agreementPaid({
+        checkout: {
+          purpose: "langwatch_credits",
+          organizationId,
+          amountUsdCents: 2500,
+          chargedAmountMinor: 2500,
+          chargedCurrency: "USD",
+          returnTo: "billing",
+          purchasedByUserId: "user_ana",
+          autoTopUpThresholdUsdCents: 500,
+          autoTopUpMonthlyLimitUsdCents: 10_000,
+          autoTopUpTermsVersion: AUTO_TOP_UP_TERMS_VERSION,
+        },
+        checkoutSessionId: session.id,
+        paymentIntentId: paid.payment_intent,
+        customerId: customer,
+        agreedAt: nowInstant(),
+        shownTerms: null,
+      });
+
+      return { service, customer, recorded, topUpStore };
+    }
+
+    /** @scenario "A top-up invoice adds tax on top and grants the pre-tax amount" */
+    it("charges an auto top-up of $25 plus Dutch tax on a paid invoice and records $25 of credit", async () => {
+      const organizationId = "org_auto_top_up";
+      const { service, recorded } = await autoTopUpOn({ organizationId });
+
+      await service.check({ organizationId });
+
+      expect(recorded).toEqual([
+        expect.objectContaining({ organizationId, amountUsdCents: 2500, chargedAmountMinor: 2500 }),
+      ]);
+      const invoice = z
+        .object({
+          status: z.string(),
+          collection_method: z.string(),
+          subtotal: z.number(),
+          tax: z.number(),
+          total: z.number(),
+          automatic_tax: z.object({ enabled: z.boolean() }),
+        })
+        .parse(
+          await fetch(`${simBase}/v1/invoices/${recorded[0]?.stripeInvoiceId ?? ""}`, {
+            headers: { authorization: `Bearer ${SECRET_KEY}` },
+          }).then((answer) => answer.json()),
+        );
+      expect(invoice).toEqual({
+        status: "paid",
+        collection_method: "charge_automatically",
+        subtotal: 2500,
+        tax: 525,
+        total: 3025,
+        automatic_tax: { enabled: true },
+      });
+    }, 30_000);
+
+    /** @scenario "A top-up that cannot be charged as agreed turns auto top-up off without trying the card" */
+    it("voids a top-up Stripe would add a balance owed to, without trying the card", async () => {
+      const organizationId = "org_auto_top_up_balance";
+      const { service, customer, recorded, topUpStore } = await autoTopUpOn({ organizationId });
+      await stripe(`/customers/${customer}`, { balance: "700" });
+
+      await service.check({ organizationId });
+
+      expect(recorded).toEqual([]);
+      const [attempt] = topUpStore.autoTopUpAttempts;
+      expect(attempt).toMatchObject({ status: "declined", failureCode: "customer_balance_debit" });
+      const invoice = z
+        .object({ status: z.string(), amount_paid: z.number(), attempted: z.boolean() })
+        .parse(
+          await fetch(`${simBase}/v1/invoices/${attempt?.stripeInvoiceId ?? ""}`, {
+            headers: { authorization: `Bearer ${SECRET_KEY}` },
+          }).then((answer) => answer.json()),
+        );
+      expect(invoice).toEqual({ status: "void", amount_paid: 0, attempted: false });
+      expect(topUpStore.autoTopUpAgreements[0]).toMatchObject({
+        status: "ended",
+        endReason: "not_chargeable",
+      });
+      const owed = z.object({ balance: z.number() }).parse(
+        await fetch(`${simBase}/v1/customers/${customer}`, {
+          headers: { authorization: `Bearer ${SECRET_KEY}` },
+        }).then((answer) => answer.json()),
+      );
+      expect(owed.balance).toBe(700);
     }, 30_000);
   },
 );

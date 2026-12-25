@@ -2,6 +2,7 @@
  * @vitest-environment node
  * The PII model's answer for a piece it already checked, reused instead of a call (ADR-213 v3).
  * Spec: modules/data-privacy/specs/pii-piece-answer-reuse.feature
+ * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
 import { describe, expect, it } from "vitest";
 
@@ -34,7 +35,7 @@ class DownPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return Promise.reject(new Error("connection refused"));
   }
-  setValues(): Promise<number> {
+  mergeValues(): Promise<number> {
     return Promise.reject(new Error("connection refused"));
   }
 }
@@ -44,7 +45,7 @@ class HungPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return new Promise(() => undefined);
   }
-  setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
+  mergeValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
     return Promise.resolve(entries.length);
   }
 }
@@ -164,7 +165,7 @@ describe("given a span of 20,000 characters one process cleared in pieces", () =
   const planted = [email("ana@example.com")];
 
   describe("when another process redacts the same span", () => {
-    /** @scenario "A long span's repeated pieces are not sent again" */
+    /** @scenario "A long span sent again in another process is not sent to the model" */
     it("clears it the same way without calling the model", async () => {
       const shared = MemoryPiiPieceAnswerRepository.create();
       const one = setup({ planted, slots: undefined, pieceAnswers: shared });
@@ -178,10 +179,7 @@ describe("given a span of 20,000 characters one process cleared in pieces", () =
       expect(second).toEqual(first);
       expect(first[0]?.includes("[EMAIL_ADDRESS]")).toBe(true);
       expect(other.splitModel.calls).toHaveLength(0);
-      expect(other.usage.at(-1)).toMatchObject({
-        outcome: "ok",
-        heldCalls: one.splitModel.calls.length,
-      });
+      expect(other.usage.at(-1)).toMatchObject({ outcome: "held", held: 1 });
     });
   });
 });
@@ -219,8 +217,8 @@ class LateReadPieceAnswerRepository extends PiiPieceAnswerRepository {
     this.onRead();
     return this.kept.findValues(input);
   }
-  setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
-    return this.kept.setValues(input);
+  mergeValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
+    return this.kept.mergeValues(input);
   }
 }
 
@@ -281,7 +279,8 @@ describe("given the Redis connection is reconnecting", () => {
       const redis: PiiPieceAnswerRedis = {
         status: "reconnecting",
         get: () => Promise.resolve(null),
-        set: () => Promise.resolve("OK"),
+        evalsha: () => Promise.resolve(1),
+        eval: () => Promise.resolve(1),
       };
       const process = setup({ pieceAnswers: RedisPiiPieceAnswerRepository.create({ redis }) });
       const text = filler(8_000).trim();

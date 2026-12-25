@@ -16,7 +16,7 @@ import {
   type OrganizationApi,
 } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
-import type { ProcessEncryption } from "@langwatch/process-stores";
+import type { ProcessEncryption, RateLimiter } from "@langwatch/process-stores";
 import type { ProjectApi, ProjectWithTeam } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -212,12 +212,14 @@ async function mountAsLegacyProjectKey() {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories: LiveGatewayRepositories.create({
       prisma,
       clickhouse: createApiFixture<ClickHouseQueryClient>({}),
       encryption: reversible,
       redis: memoryRedisDouble(),
+      rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
       config: { foldCacheTtlSeconds: 300 },
     }),
     config: {
@@ -235,6 +237,7 @@ async function mountAsLegacyProjectKey() {
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

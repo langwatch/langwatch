@@ -32,6 +32,9 @@
       "path": "../../workflow/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -59,16 +62,16 @@
       "path": "../../../packages/otlp/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/observability/tsconfig.build.json"
+      "path": "../../organization/contract/tsconfig.build.json"
     },
     {
-      "path": "../../monitor/contract/tsconfig.build.json"
+      "path": "../../../packages/observability/tsconfig.build.json"
     },
     {
       "path": "../../notification/contract/tsconfig.build.json"
     },
     {
-      "path": "../../organization/contract/tsconfig.build.json"
+      "path": "../../monitor/contract/tsconfig.build.json"
     },
     {
       "path": "../../model-provider/contract/tsconfig.build.json"
@@ -89,6 +92,9 @@
       "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/group-queue/tsconfig.build.json"
+    },
+    {
       "path": "../../gateway/contract/tsconfig.build.json"
     },
     {
@@ -105,6 +111,9 @@
     },
     {
       "path": "../contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../entitlement/contract/tsconfig.build.json"
     },
     {
       "path": "../../dataset/contract/tsconfig.build.json"
@@ -134,6 +143,9 @@
       "path": "../../analytics/contract/tsconfig.build.json"
     },
     {
+      "path": "../../trace/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
   ],
@@ -141,12 +153,17 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
+        "@langwatch/api-key-contract",
         "@langwatch/clickhouse-migrations",
         "@langwatch/data-privacy-process",
+        "@langwatch/enterprise-managed-provider-contract",
         "@langwatch/evaluator-process",
+        "@langwatch/model-provider-process",
         "@langwatch/module",
         "@langwatch/monitor-process",
-        "@langwatch/project-contract"
+        "@langwatch/project-contract",
+        "@langwatch/secret-contract",
+        "@langwatch/user-contract"
       ]
     }
   }

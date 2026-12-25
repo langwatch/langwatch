@@ -2,7 +2,7 @@
 title: Test Suites
 sidebarTitle: Test suites
 keywords: langwatch, agent testing, test suite, scenarios, default test suite, from code, labels, archive
-description: A test suite is a named group of scenarios you run together. It defines the fields a scenario may carry a value for and the evaluators that run after each scenario. The targets, the models and the repeat count are set on the run plan.
+description: A test suite is a named group of scenarios for one area of an agent. It defines the fields a scenario may carry a value for and the evaluators that run after each scenario. The targets, the models and the repeat count are set on the run plan.
 ---
 
 ## The rail
@@ -59,6 +59,8 @@ The evaluators attached to a suite run after every scenario run and report besid
 
 **Run suite**, in the rail menu or at the top of the table, opens the [run dialog](/agent-testing/run-plans#the-run-dialog). The run goes under the run plan named after the test suite and the agent, for example `Refunds checkout-prod`, so every run of the same test suite against the same agent joins one history on the Results tab.
 
+When scenarios can't each create their own [test data](/agent-testing/best-practices/test-data) and share records, set **Max parallel runs** to 1 so they run one at a time. The limit counts only runs started together, so wait for one start to finish before starting the next. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
+
 ## Move scenarios between test suites
 
 **Move to suite...** in the row menu of a scenario opens **Move to test suite**, which lists the test suites of the project. Select several rows and press **Move to suite** in the bar that appears to move them together. A scenario belongs to exactly one test suite.
@@ -74,7 +76,9 @@ The evaluators attached to a suite run after every scenario run and report besid
 
 ## Test suites and labels
 
-A test suite is the group you run before a release. A label is a tag on a scenario, and a scenario can have any number of them. A run plan can scope by labels across every test suite, for example every scenario labelled `smoke`, so use labels for a cut that crosses the test suites and a test suite for the group that ships together.
+A test suite groups the scenarios of one area of an agent, with the fields and evaluators they share, and a scenario belongs to exactly one test suite, the **Default** one when none is chosen.
+
+A label is a tag on a scenario, and a scenario can have any number of them. A run plan can scope by labels across every test suite, for example every scenario labelled `smoke`, so use labels for a cut that crosses the test suites. See [How to organise scenarios](/agent-testing/build-a-scenario-suite#how-to-organise-scenarios).
 
 ## From Code
 

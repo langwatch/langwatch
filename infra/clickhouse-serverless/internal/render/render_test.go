@@ -70,7 +70,7 @@ func testLogger() *zap.Logger {
 	return zap.NewNop()
 }
 
-// @scenario "Standalone mode writes no keeper-backed storage configuration"
+// @scenario "Standalone mode writes no keeper-backed storage configuration while SQL access storage is off"
 func TestRenderAll_CreatesExpectedFiles(t *testing.T) {
 	dir := t.TempDir()
 	input := testInput()
@@ -522,8 +522,8 @@ func TestRenderAll_LangWatchQLAccessPrerequisites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read custom-settings-prefixes.yaml: %v", err)
 	}
-	if !strings.Contains(string(prefixData), "custom_settings_prefixes: custom_") {
-		t.Error("custom-settings-prefixes.yaml should declare the custom_ prefix")
+	if !strings.Contains(string(prefixData), "custom_settings_prefixes: SQL_,custom_") {
+		t.Error("custom-settings-prefixes.yaml should declare the SQL_ and custom_ prefixes")
 	}
 
 	// The zz- name is load-bearing: users.d merges lexicographically and the
@@ -574,8 +574,8 @@ func TestRenderAll_AccessPrerequisitesPresentInBothModes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read custom-settings-prefixes.yaml: %v", err)
 			}
-			if !strings.Contains(string(prefixData), "custom_settings_prefixes: custom_") {
-				t.Error("custom-settings-prefixes.yaml should declare the custom_ prefix")
+			if !strings.Contains(string(prefixData), "custom_settings_prefixes: SQL_,custom_") {
+				t.Error("custom-settings-prefixes.yaml should declare the SQL_ and custom_ prefixes")
 			}
 
 			accessData, err := os.ReadFile(filepath.Join(dir, "users.d/zz-access-management.yaml"))
@@ -592,13 +592,10 @@ func TestRenderAll_AccessPrerequisitesPresentInBothModes(t *testing.T) {
 	}
 }
 
-// Design C (issue langwatch-saas#1168) deletes the keeper-backed access and
-// named-collection stores outright: a chart-managed server renders the
-// LangWatchQL access model as config rather than accepting SQL-created
-// entities into a replicated directory. renderUserDirectories and
-// renderNamedCollectionsStorage no longer exist, so neither file is ever
-// written — asserted for both modes by TestRenderAll_NoKeeperBackedAccessStores.
-// @scenario "No keeper-backed access or named-collection store is written in any mode"
+// The user-directories and named-collections-storage files are written only
+// with CLICKHOUSE_SQL_ACCESS_STORAGE on (ADR-259, see sqlaccess_test.go). With
+// it off, a chart-managed server writes neither, in either mode.
+// @scenario "No keeper-backed access or named-collection store is written while SQL access storage is off"
 func TestRenderAll_NoKeeperBackedAccessStores(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -615,14 +612,14 @@ func TestRenderAll_NoKeeperBackedAccessStores(t *testing.T) {
 				t.Fatalf("RenderAll: %v", err)
 			}
 
-			// No chart-written user_directories anywhere: the merge/precedence
-			// hazard (AC8) that file caused is deleted, not mitigated.
+			// With the flag off, no chart-written user_directories exists to
+			// merge with or override the server's default directories.
 			for _, f := range []string{
 				"config.d/user-directories.yaml",
 				"config.d/named-collections-storage.yaml",
 			} {
 				if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
-					t.Errorf("%s must never be written under Design C", f)
+					t.Errorf("%s must not be written while SQL access storage is off", f)
 				}
 			}
 		})

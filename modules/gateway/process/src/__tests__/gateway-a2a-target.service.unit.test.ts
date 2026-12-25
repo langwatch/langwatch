@@ -12,6 +12,7 @@ import {
   a2aTargetService as service,
   sealedA2aTargetRepository,
 } from "./support/a2a-target.fixture.ts";
+import { answerDnsFrom } from "./support/fake-dns.fixture.ts";
 
 const validationFailureSchema = z.object({
   issues: z.array(z.object({ path: z.array(z.unknown()), code: z.string() })),
@@ -25,6 +26,8 @@ async function issuesOf(write: Promise<unknown>): Promise<{ path: unknown[]; cod
   );
   return validationFailureSchema.parse(error).issues.map(({ path, code }) => ({ path, code }));
 }
+
+answerDnsFrom();
 
 describe("GatewayA2aTargetService", () => {
   /** @scenario "a project admin manages the project's own targets" */

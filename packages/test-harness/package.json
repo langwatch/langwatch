@@ -34,6 +34,10 @@
       "types": "./dist/integration-file-concurrency.d.ts",
       "default": "./src/integration-file-concurrency.ts"
     },
+    "./judge-census": {
+      "types": "./dist/judge-census/index.d.ts",
+      "default": "./src/judge-census/index.ts"
+    },
     "./nlpgo": {
       "types": "./dist/nlpgo.d.ts",
       "default": "./src/nlpgo.ts"
@@ -65,6 +69,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./clickhouse-app-reader": {
+      "types": "./dist/clickhouse-app-reader.d.ts",
+      "default": "./src/clickhouse-app-reader.ts"
+    },
+    "./clickhouse-server-lock": {
+      "types": "./dist/clickhouse-server-lock.d.ts",
+      "default": "./src/clickhouse-server-lock.ts"
     }
   },
   "scripts": {
@@ -77,6 +89,7 @@
     "@langwatch/api": "workspace:*",
     "@langwatch/authorization": "workspace:*",
     "@langwatch/clickhouse-client": "workspace:*",
+    "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/prisma-client": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",

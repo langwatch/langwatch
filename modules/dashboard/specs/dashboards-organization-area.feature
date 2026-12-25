@@ -272,7 +272,7 @@ Feature: Organization-wide Dashboards area
     Then Enter saves the name in place in its own project and says "Dashboard renamed", and Escape saves nothing
     And a board of a project where I may not edit offers no Rename
     When I duplicate a board
-    Then the copy, "<name> copy", is stored in my store project at the board's scope and opens
+    Then the copy, "<name> copy", is stored in my store project and opens
     # Evidence: the quoted delete, update and create answers, and screenshots of the toasts
 
   # Request from the dashboards team, 2026-11-26: "a better design and search / filtering setup
@@ -335,7 +335,7 @@ Feature: Organization-wide Dashboards area
   @integration @unimplemented
   Scenario: A library row's menu offers what I may do
     Given my Organization board homed in Gateway, owned by "Shop", where I hold analytics:update and analytics:delete
-    Then its menu offers Rename, Move to product…, Duplicate, "Add to sidebar" or "Remove from sidebar" (dashboards-v4.feature), and Delete
+    Then its menu offers Rename, Move to product…, Star on…, Duplicate, "Add to sidebar" or "Remove from sidebar" (dashboards-v4.feature), and Delete
     And Rename edits the name in place: Enter or leaving the field saves it and says "Dashboard renamed", Escape cancels
     And My dashboard offers "Move to product…", and shows "Delete" disabled, saying "Your default dashboard can't be deleted"
     And the server refuses a delete of My dashboard with "dashboard_default_not_deletable"
@@ -344,9 +344,17 @@ Feature: Organization-wide Dashboards area
 
   @integration
   Scenario: A copy from the library keeps the board's product and scope
-    When I duplicate an Organization board homed in Gateway
+    When I duplicate an Organization board homed in Gateway, owned by my store project
     Then the copy is homed in Gateway, at Organization, stored in my store project, and it opens at "/dashboards/<copy id>"
+    And its product and scope are the board's own now, also when it moved after the library listed it
     # Evidence: the quoted boards.createAtScope input and the address after the copy
+
+  @integration
+  Scenario: A copy from the library stored in another project is Only me
+    Given a Project or Organization board owned by "Shop", and another store project
+    When I duplicate it from the library
+    Then the copy is Only me, stored in my store project
+    # Evidence: the quoted boards.createAtScope input
 
   # Next PR: the copy stored in the board's own project, a Project copy opening at its project
   # address, Duplicate disabled without create rights, and the dashboard_last_in_product refusal.
@@ -355,7 +363,7 @@ Feature: Organization-wide Dashboards area
     When I duplicate my Organization board homed in Gateway, owned by "Shop" where I may create
     Then a toast says "Duplicated as "<name> copy"", and the copy is homed in Gateway, Organization, mine, stored in "Shop", and it opens
     When I duplicate an Organization board of "Ops" where I may not create
-    Then the copy is Organization, stored in my store project
+    Then the copy is Only me, stored in my store project
     When I duplicate an LLM Ops Project board of "Shop" where I may create
     Then the copy is Project, stored in "Shop", and it opens at "/shop/dashboards/<copy id>"
     And on a Project board of a project where I may not create, Duplicate is disabled, saying "You can't make dashboards in <project>."
@@ -397,6 +405,7 @@ Feature: Organization-wide Dashboards area
     # Evidence: the run's params with the flag on and off, and a screenshot of each header
 
   # Next PR: "All projects" at the organization level (ADR-002, decision 9; D1).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @unit @integration @q1-all-projects @unimplemented
   Scenario: "All projects" leaves out what I may not read
     Given "Acme" also has an archived project "Old", a project "Secret" I cannot read,
@@ -404,9 +413,10 @@ Feature: Organization-wide Dashboards area
     When an org-level board's widget that stores no projects runs
     Then {dashboard_context_projects:Array(String)} is bound to exactly "Lab", "Ops" and "Shop"
     And no row comes from "Old", "Secret" or the governance project
-    And my own personal project is included, and no other member's personal project is, even when an organization admin runs it
-    And the board's project chip does not offer another member's personal project to the organization admin
+    And my own personal project is included, and no other member's personal project is
+    And while overseer access is off for "Acme" the same holds for an organization admin, and the board's project chip offers them no other member's personal project
     And a LangWatchQL REST run with projects "all" by the same admin binds the same list
+    And with overseer access on that admin's run and chip include them, and each look is recorded (ADR-272)
     # Evidence: the run's params and a row count per project, for a member and for an organization admin
     # "Lab" is in: "all" is a data read under analytics:view; release_dashboards gates the area.
 
@@ -641,12 +651,33 @@ Feature: Organization-wide Dashboards area
     Then both boards are back where they were, with their widgets
     # Evidence: screenshots of the library and the Gateway sidebar before, during and after, and the quoted list answers
 
+  # The server never crosses organizations: the page asks each of mine on its own.
   @integration
   Scenario: A board of another organization is not found by id
     Given a board of another organization
-    When I open "/dashboards/<id>" or "/shop/dashboards/<id>" in "Acme", or resolve its id
-    Then the answer and the page are the same as for a board that does not exist
-    # Evidence: the quoted resolve answer, and a screenshot
+    When I resolve its id in "Acme"
+    Then the answer is the same as for a board that does not exist
+    # Evidence: the quoted resolve answer
+
+  @integration
+  Scenario: A board of an organization I am not a member of reads as not available
+    Given a board of an organization I am not a member of
+    When I open "/dashboards/<id>" in "Acme"
+    Then I see "This dashboard was deleted or isn't shared with you." and a "Back to Dashboards" button
+    And the page names no organization and offers no switch
+    And the same holds when a board of an organization I belong to cannot be opened there, or asking it fails
+    And the same holds when asking it again fails after it had answered, or reading my organizations fails
+    # Evidence: a screenshot, and the resolve reads: one per organization I belong to
+
+  @integration
+  Scenario: A board of another organization I belong to offers to switch and open it
+    Given I am a member of "Acme" and "Beta", and a board of "Beta" I may open there
+    When I open "/dashboards/<id>" in "Acme"
+    Then I see "This dashboard is in Beta." and a "Switch to Beta and open" button
+    When I click "Switch to Beta and open"
+    Then "Beta" becomes my organization and "/dashboards/<id>" opens again, its query kept
+    And a link opened at "/gateway/dashboards/<id>" opens again at that address, in Gateway
+    # Evidence: screenshots before and after the switch
 
   # The board runs in the project it opens in (`InProject`): that project's grants and events.
   @integration
@@ -775,15 +806,31 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots of the library and the four sections
 
   # ---- Move (D3; B12, S3; E16) ----
-  # "Move to product…" is retired by ADR-003, Revisions R8: "Star on…" replaces it and no
-  # menu changes a board's home (dashboards-v4.feature, item 7). The move procedure stays.
+  # The library row offers "Move to product…" beside "Star on…" (ADR-003 R11).
+  @integration
+  Scenario: Move an Organization board to Gateway
+    Given an Organization board homed in LLM Ops that I may edit
+    When I choose "Move to product…" in its library menu
+    Then the dialog reads "Pick the product whose sidebar lists "<name>". Old links keep opening it." and offers Cancel, which changes nothing
+    When I pick Gateway and confirm
+    Then a toast says "Moved "<name>" to Gateway" with "Open"
+    And it leaves the LLM Ops sidebar and shows in the Gateway sidebar without a page reload, in the same tab
+    And its id, its address and its scope are unchanged
+    And if the server refuses, the dialog stays open with Gateway picked, an error says why it was refused (or "Couldn't move the dashboard" when the server gives no reason), and no "Moved" toast shows
+    # Evidence: screenshots of the toast and both sidebars, and the quoted board before and after
+
   @unit @integration
   Scenario: Only the author can move a Project board out of LLM Ops
     Given a Project board in "Shop"
-    When its author sends "boards.move" to Coding agents
-    Then it is Only me, homed in Coding agents, and still owned by "Shop" in "Acme"
-    And the server refuses such a move from another member who may edit in "Shop" with "dashboard_scope_author_only", and the board is unchanged
-    # Evidence: the quoted move answer and the refusal
+    When its author moves it to Coding agents
+    Then the dialog warns "Coding agents has no projects, so only you will see it until you share it."
+    And after the move it is Only me, homed in Coding agents, and still owned by "Shop" in "Acme"
+    When another member who may edit in "Shop" opens "Move to product…" on it
+    Then the products outside LLM Ops are disabled and the dialog says "Only its author can move a Project board out of LLM Ops."
+    And hovering a disabled product says "Only its author can move a Project board out of LLM Ops."
+    And the server refuses such a move from them with "dashboard_scope_author_only", and the board is unchanged
+    # Evidence: screenshots of both dialogs and the hover, the quoted move answer and the refusal
+    # Setting a board's scope is its author's call (setScope); a move that would change it is too.
 
   @unit @integration
   Scenario: Moving a board changes its home only
@@ -801,6 +848,30 @@ Feature: Organization-wide Dashboards area
     And a move named from "Ops" for a "Shop" Organization board is refused with "dashboard_read_only_here"
     And a move of another member's Only me board is refused with "dashboard_not_found"
     # Evidence: the quoted refusals, and the board before and after
+
+  @integration
+  Scenario: Move marks the current product, and is disabled on a board I cannot change
+    Given boards I may edit, and an Organization board owned by a project I hold no role in, not even view
+    Then "Move" is disabled while the picked product is the board's current one, marked "Current"
+    And that Organization board shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
+    # Evidence: a screenshot of the dialog with Current picked, and of the hover
+
+  # "Moving a board changes its home only" holds the other edge case: an Organization board
+  # moved back into LLM Ops.
+  @integration @unimplemented
+  Scenario: Move edge cases
+    Given boards I may edit
+    Then moving an Only me board into LLM Ops keeps it Only me, not Project
+    And moving an Only me board out of LLM Ops shows no sharing note and keeps it Only me
+    And moving My dashboard to Gateway lists it in the Gateway section, and "/shop/dashboards" still opens it
+    And a move of my personal board sent by another member is answered as "not found"
+    # Evidence: a screenshot per case, and the quoted board after each move
+
+  @integration
+  Scenario: Move needs edit rights in the owning project
+    Given I may only view dashboards in "Shop"
+    Then the library shows "Move to product…" on "Shop" boards disabled, saying "You can view this dashboard but not change it."
+    # Evidence: a screenshot of the hover
 
   # ---- Chart menu (E9) ----
   # Next PR: home products (ADR-002, decision 8).
@@ -855,12 +926,19 @@ Feature: Organization-wide Dashboards area
     Then a "⋮" button shows at the row's right end, and it stays while its menu is open
     And otherwise the row looks as it did, with no "⋮", the row of the board I have open included
     And clicking a row to open its board leaves no "⋮" once the mouse moves away
-    And its menu offers, by the library row's rules, Rename, Move to product…, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename, no Delete and a greyed-out Move where I may only view
-    And in Coding agents and LLM Ops it also offers "Remove from <that product>", as dashboards-v4.feature says
-    And opening the menu does not open the board
-    And Rename edits the name in place in the row, and Enter saves it in the project that owns the board
+    And in Coding agents and LLM Ops its menu also offers "Remove from <that product>", as dashboards-v4.feature says
     # Evidence: haven browser screenshots of a row at rest, hovered and with its menu open, and of
     # the open board's row at rest after a click, light and dark
+
+  @integration
+  Scenario: A sidebar row's menu follows the library row's rules
+    Given a board listed in a product's Dashboards section
+    When I open its row's "⋮" menu
+    Then it offers Rename, Star on…, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename and no Delete where I may only view
+    And it offers no "Move to product…"
+    And opening the menu does not open the board
+    And Rename edits the name in place in the row, and Enter saves it in the project that owns the board
+    # Evidence: haven browser screenshots of the menu for an editor and for a viewer
 
   # Request from the dashboards team, 2026-11-26: "we should be able to reorganize the order of
   # the dashboards on the sidebar by dragging". The order is each member's own, per organization
@@ -987,13 +1065,14 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots and the flag evaluation's target in the network panel
 
   # Next PR: home products (ADR-002, decision 8).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @integration @unimplemented
   Scenario: The public dashboards API is unchanged
     Given a Gateway-homed Organization board of "Shop" and my personal board
     Then "/api/v1/dashboards" (`board.rest.ts`) lists and reads the Gateway board for a "Shop" key exactly as before this change, before and after a move
     And "langwatch dashboards" (`sdks/typescript/src/cli/commands/dashboards/`) and the MCP dashboard tools answer as before
     And the personal board is in no API, CLI or MCP answer
-    And the one change is that "all" leaves out other members' personal projects, as in ""All projects" leaves out what I may not read"
+    And the one change is that "all" leaves out other members' personal projects, for an organization admin too while overseer access is off for "Acme", as in ""All projects" leaves out what I may not read"
     # Evidence: the quoted REST answers before and after a move, and the CLI output
 
   # ---- No project switcher on a board (owner, 2026-11-23; D1, D2) ----
