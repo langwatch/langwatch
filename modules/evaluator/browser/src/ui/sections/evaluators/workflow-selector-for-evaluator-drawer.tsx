@@ -56,7 +56,9 @@ export function WorkflowSelectorForEvaluatorDrawer(props: WorkflowSelectorForEva
     flowCallbacks?.onSave ??
     (complexProps.onSave as WorkflowSelectorForEvaluatorDrawerProps["onSave"]);
   const onCreated = props.onCreated ?? flowCallbacks?.onCreated;
-  const readInputs = props.readInputs ?? flowCallbacks?.readInputs;
+  const readInputs =
+    props.readInputs ??
+    (flowCallbacks?.readInputs as WorkflowSelectorForEvaluatorDrawerProps["readInputs"]);
   const isOpen = props.open !== false && props.open !== undefined;
 
   const [defaultIcon] = useState(getRandomWorkflowIcon());
