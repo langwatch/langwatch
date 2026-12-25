@@ -30,6 +30,8 @@ Feature: A board saved over a stored one keeps its complete results
     Given a stored board with outputs, costs, errors and verdicts
     When a save carries them without some or all of their texts, without costs, or without both
     Then the stored outputs, costs, errors and verdicts are unchanged
+    And so is a verdict sent without its cost when only the error beside its output changes
+    And so is one when only its output is cleared
 
   @unit
   Scenario: A page action saves over complete and incomplete results
@@ -46,7 +48,7 @@ Feature: A board saved over a stored one keeps its complete results
   @unit
   Scenario: A cleared cell is saved as cleared
     Given a stored board with results
-    When a save clears one cell, or sends no results
+    When a save clears one cell, removes one of two evaluators, or sends no results
     Then what was cleared is no longer stored
 
   @unit
@@ -54,6 +56,8 @@ Feature: A board saved over a stored one keeps its complete results
     Given a stored board with results
     When a save that holds the whole results deletes or reorders rows or columns
     Then every cell holds what was sent
+    And no verdict takes the cost or the message of the row that was at its place
+    And neither does one that moves without an output
 
   @unit
   Scenario: A cell run again does not take the earlier run's details
@@ -73,6 +77,7 @@ Feature: A board saved over a stored one keeps its complete results
     When a save holds "[REDACTED]" in that row for another run
     Then the save is accepted with the placeholders of that row empty
     And a cell that shows other values beside the placeholder is saved as sent
+    But a placeholder of the stored run leaves the row empty, whatever values are beside it
 
   @unit
   Scenario: A board is saved each time while a run's result is awaited
@@ -127,24 +132,30 @@ Feature: A board saved over a stored one keeps its complete results
     When a save holds incomplete rows that each look like a few changed ones, too many in total
     Then the save is refused before all of them are compared
     And so is one that compares large stored rows again and again, by a trace id or by their values
+    And every time that a pair of rows is read counts, so a few wide results may be too many
+    And so does what is read to look rows up, which stops as soon as the limit is passed
 
   @unit
   Scenario: A complete row is saved however many stored rows look like it
     Given a stored board without trace ids, with few different outputs and a verdict in each row
     When a save holds the whole results with one evaluator's verdicts cleared
     Then the save is accepted, as long as the whole save stays within its limit of comparisons
+    And 400 rows told apart by nine pass or fail evaluators are within it
 
   @unit
   Scenario: A small save cannot hold up the server
     Given a save under 100 KB with thousands of rows
     When it names thousands of evaluators without a verdict, or a very long field or evaluator
     Then it is settled without work for each row and evaluator, or for the long name in each value
+    And an evaluator with a number as its name takes one entry in each row
+    And a long text in many nested lists is read once, not once for each list
 
   @unit
   Scenario: An incomplete row that is stored at another place refuses the save
     Given stored rows of one column, with or without trace ids
     When a save deletes or reorders them, and its rows lack a text, a cost or an explanation
     Then the save is refused
+    And so is one whose rows have more fields than are looked up, in any order
 
   @unit
   Scenario: An incomplete column that is stored under another name refuses the save

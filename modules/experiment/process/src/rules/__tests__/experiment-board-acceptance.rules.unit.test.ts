@@ -354,6 +354,15 @@ describe("given a run's placeholder row that is not a stored result", () => {
     expect(asStored(result)).toEqual(resultsOf([FIRST, { verdict }]));
   });
 
+  /** @scenario "A run's placeholder over an empty cell is saved empty" */
+  it("leaves the cell empty for the stored run, whatever is beside the placeholder", () => {
+    const sent = [FIRST, { output: { a: PLACEHOLDER, n: 2 } }];
+
+    const result = savedOver({ stored: [FIRST, {}], sent });
+
+    expect(asStored(result)).toEqual(resultsOf([FIRST, {}]));
+  });
+
   /** @scenario "A board is saved each time while a run's result is awaited" */
   it.each([
     { name: "a stored result", held: HELD, kept: [FIRST, NEW] },

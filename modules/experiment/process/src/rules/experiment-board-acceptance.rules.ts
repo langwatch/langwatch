@@ -30,9 +30,11 @@ import {
 import {
   type ComparedColumn,
   comparedColumns,
+  holdsNoAnswer,
   rowsByTraceId,
   type SaveContext,
   saveContext,
+  textBesideOutput,
 } from "./experiment-save-context.rules.ts";
 import { holdsAmbiguousRow } from "./experiment-unidentified-rows.rules.ts";
 
@@ -78,26 +80,42 @@ function settledVerdicts({
   sent,
   stored,
   isSameRun,
+  isSameOutput,
 }: Readonly<{
   sent: ResultRow["verdicts"];
   stored: ResultRow["verdicts"];
   isSameRun: boolean;
+  /** Whether they judge the stored output, or one now cleared. Those of another are no copies. */
+  isSameOutput: boolean;
 }>): Settled<ResultRow["verdicts"]> | Refused {
-  const verdicts: Record<string, unknown> = {};
-  for (const [name, verdict] of Object.entries(sent)) {
-    const cell = { sent: verdict, stored: stored[name] };
-    const isCopied = isSameRun
-      ? isCellCopy({ ...cell, isVerdict: true }) || isAwaitedVerdict(cell)
+  const verdicts = new Map<string, unknown>();
+  for (const [name, verdict] of sent) {
+    const cell = { sent: verdict, stored: stored.get(name) };
+    const isCopied = isSameOutput
+      ? isCellCopy({ ...cell, isVerdict: true })
       : isDeepStrictEqual(cell.sent, cell.stored);
-    const settled = settledCell({ ...cell, isCopied });
+    const isAwaited = isSameRun && isAwaitedVerdict(cell);
+    const settled = settledCell({ ...cell, isCopied: isCopied || isAwaited });
     if (settled.kind === "refused") return REFUSED;
-    verdicts[name] = settled.value;
+    verdicts.set(name, settled.value);
   }
   return { kind: "settled", value: verdicts };
 }
 
+/** Whether a row was sent without its output, and is no other row without one that moved here. */
+const isOutputCleared = ({
+  sent,
+  save,
+}: Readonly<{ sent: ResultRow; save: SaveContext }>): boolean =>
+  holdsNoAnswer(sent) && !save.displacedWithoutOutput.has(textBesideOutput(sent));
+
 /** A row that differs from the stored one, cell by cell. Refused when any of its cells is. */
-function settledRow({ sent, stored, isVerdict }: ComparedRow): Settled<ResultRow> | Refused {
+function settledRow({
+  sent,
+  stored,
+  isVerdict,
+  save,
+}: ComparedRow & Readonly<{ save: SaveContext }>): Settled<ResultRow> | Refused {
   // Other metadata is another run's: only what that run recorded alike is the same cell.
   const isSameRun = isMetadataCopy({ sent: sent.metadata, stored: stored.metadata });
   const isOutputCopied = isSameRun
@@ -112,13 +130,19 @@ function settledRow({ sent, stored, isVerdict }: ComparedRow): Settled<ResultRow
   const error = settledCell({ sent: sent.error, stored: stored.error, isCopied: isErrorCopied });
   if (output.kind === "refused" || error.kind === "refused") return REFUSED;
 
-  const verdicts = settledVerdicts({ sent: sent.verdicts, stored: stored.verdicts, isSameRun });
+  // Without a trace id, what is beside another output may be of a row that moved here, and so may
+  // metadata beside another error. A verdict on the same output may still be an incomplete copy.
+  const isSameOutput = isSameRun && (isOutputCopied || isPresent(sent.metadata?.traceId));
+  const keepsMetadata = isSameOutput && (isErrorCopied || isPresent(sent.metadata?.traceId));
+  const metadata = keepsMetadata ? stored.metadata : sent.metadata;
+  const verdicts = settledVerdicts({
+    sent: sent.verdicts,
+    stored: stored.verdicts,
+    isSameRun,
+    isSameOutput: isSameOutput || (isSameRun && isOutputCleared({ sent, save })),
+  });
   if (verdicts.kind === "refused") return REFUSED;
 
-  // Without a trace id, metadata beside another output or error may be another run's.
-  const isResultCopied = isOutputCopied && isErrorCopied;
-  const keepsMetadata = isSameRun && (isResultCopied || isPresent(sent.metadata?.traceId));
-  const metadata = keepsMetadata ? stored.metadata : sent.metadata;
   return {
     kind: "settled",
     value: {
@@ -143,11 +167,10 @@ function rowWithoutPlaceholders({
   const error = isLeftOut({ value: row.error, isVerdict: false }) ? null : row.error;
   const isEmptied = output !== row.output || error !== row.error;
   const isLeftEmpty = isEmptied && !isPresent(output) && !isPresent(error);
-  const verdicts = Object.fromEntries(
-    Object.entries(row.verdicts).map(([name, value]) => [
-      name,
-      isLeftOut({ value, isVerdict: true }) ? null : value,
-    ]),
+  const verdicts = new Map(
+    [...row.verdicts].map(
+      ([name, value]) => [name, isLeftOut({ value, isVerdict: true }) ? null : value] as const,
+    ),
   );
   return { ...row, output, error, metadata: isLeftEmpty ? null : row.metadata, verdicts };
 }
@@ -169,13 +192,12 @@ function placedRow({
       ? (inColumn.get(lookupKey(traceId)) ?? save.byTraceId.get(lookupKey(traceId)))
       : undefined;
   if (elsewhere) {
-    if (!save.mayCompare({ row: sent, others: [elsewhere] })) return REFUSED;
-    const isIncomplete =
-      isRowCutShort({ sent, stored: elsewhere, isVerdict }) ||
-      rowLacksText({ sent, stored: elsewhere });
-    return isIncomplete ? REFUSED : { kind: "settled", value: sent };
+    const count = save.limit.counterFor({ sent, stored: elsewhere });
+    const compared = { sent, stored: elsewhere, isVerdict, count };
+    const isIncomplete = isRowCutShort(compared) || rowLacksText(compared);
+    return isIncomplete || save.limit.isPassed() ? REFUSED : { kind: "settled", value: sent };
   }
-  const row = settledRow({ sent, stored, isVerdict });
+  const row = settledRow({ sent, stored, isVerdict, save });
   if (row.kind === "settled") return row;
   const isNewer = save.isOtherRun || !!traceId;
   const isEmpty = isEmptyRow(stored);
@@ -249,9 +271,9 @@ export function acceptedBoard({
   const plain = plainColumns([sent, stored]);
   const columns = comparedColumns({ sent: rowsByColumn(results), held, plain });
   const save = saveContext({ held, columns, isNamedRun, isOtherRun });
-  const { displaced, mayCompare } = save;
+  const { displaced, limit } = save;
   // A save that names another run holds that run's changes, not moved rows.
-  if (!isOtherRun && holdsAmbiguousRow({ columns: [...columns.values()], displaced, mayCompare })) {
+  if (!isOtherRun && holdsAmbiguousRow({ columns: [...columns.values()], displaced, limit })) {
     return REFUSED;
   }
 

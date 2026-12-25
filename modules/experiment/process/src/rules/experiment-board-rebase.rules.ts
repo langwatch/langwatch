@@ -58,18 +58,18 @@ function rebasedRow({
     isRowCutShort({ sent: { ...own, metadata }, stored: read, isVerdict });
   const keepsStored = isUnchanged || (isReplaced && isIncomplete);
   // An evaluator that the save still holds has a verdict in this row only if either board does.
-  const inStored = Object.keys(stored.verdicts);
+  const inStored = [...stored.verdicts.keys()];
   const names = heldNames({
-    sent: [...Object.keys(sent.verdicts), ...inStored.filter((name) => sent.evaluators.has(name))],
+    sent: [...sent.verdicts.keys(), ...inStored.filter((name) => sent.evaluators.has(name))],
     read: read.evaluators,
     stored: inStored,
   });
   const verdicts = names.map((name) => {
-    const cell = { sent: sent.verdicts[name], stored: read.verdicts[name] };
+    const cell = { sent: sent.verdicts.get(name), stored: read.verdicts.get(name) };
     const isCopied = isCellCopy({ ...cell, isVerdict: true });
-    return [name, isCopied ? stored.verdicts[name] : cell.sent] as const;
+    return [name, isCopied ? stored.verdicts.get(name) : cell.sent] as const;
   });
-  return { ...(keepsStored ? stored : sent), verdicts: Object.fromEntries(verdicts) };
+  return { ...(keepsStored ? stored : sent), verdicts: new Map(verdicts) };
 }
 
 /** The board to save once another writer has stored over the one that was read. */

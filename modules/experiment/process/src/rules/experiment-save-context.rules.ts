@@ -4,7 +4,8 @@
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
 import { type ComparisonLimit, comparisonLimit } from "./experiment-comparison-limit.rules.ts";
-import { lookupKey } from "./experiment-lookup-key.rules.ts";
+import { isPresent } from "./experiment-incomplete-cells.rules.ts";
+import { asText, lookupKey } from "./experiment-lookup-key.rules.ts";
 import {
   EMPTY_ROW,
   isEmptyRow,
@@ -30,15 +31,29 @@ export type SaveContext = Readonly<{
   mayAnswer: boolean;
   /** The stored rows without a trace id that the save does not hold at their place. */
   displaced: readonly ResultRow[];
+  /** What those of them without an output or an error hold. */
+  displacedWithoutOutput: ReadonlySet<string>;
   /** By the lookup key of the trace id. */
   byTraceId: ReadonlyMap<string, ResultRow>;
-  mayCompare: ComparisonLimit;
+  limit: ComparisonLimit;
 }>;
 
 const traceKeyOf = ({ metadata }: ResultRow): string => lookupKey(metadata?.traceId ?? "");
 
 export const rowsByTraceId = (rows: readonly ResultRow[]): SaveContext["byTraceId"] =>
   new Map(rows.map((row) => [traceKeyOf(row), row] as const));
+
+/** Whether a row holds no output and no error, whatever its verdicts. */
+export const holdsNoAnswer = ({ output, error }: ResultRow): boolean =>
+  !isPresent(output) && !isPresent(error);
+
+/** The same text for rows with the same metadata and verdicts, whatever order these are in. */
+export const textBesideOutput = ({ metadata, verdicts }: ResultRow): string => {
+  const judged = [...verdicts]
+    .filter(([, verdict]) => isPresent(verdict))
+    .map((verdict) => asText({ value: verdict }));
+  return lookupKey(asText({ value: [metadata ?? {}, ...judged.toSorted()] }));
+};
 
 /** Each column sent beside the stored one of the same id. */
 export const comparedColumns = ({
@@ -85,11 +100,13 @@ export function saveContext({
   const isAnyGone = moved.some(
     (row) => !!row.metadata?.traceId && !sentTraceIds.has(traceKeyOf(row)),
   );
+  const displaced = moved.filter(({ metadata }) => !metadata?.traceId);
   return {
     isOtherRun,
     mayAnswer: isNamedRun && !isAnyGone,
-    displaced: moved.filter(({ metadata }) => !metadata?.traceId),
+    displaced,
+    displacedWithoutOutput: new Set(displaced.filter(holdsNoAnswer).map(textBesideOutput)),
     byTraceId: rowsByTraceId([...held.values()].flat()),
-    mayCompare: comparisonLimit(),
+    limit: comparisonLimit(),
   };
 }

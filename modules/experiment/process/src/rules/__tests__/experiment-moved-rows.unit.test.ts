@@ -8,6 +8,7 @@ import {
   boardWith,
   COST,
   EMPTY,
+  FAILURE,
   FIRST,
   NEW,
   PLACEHOLDER,
@@ -23,6 +24,8 @@ const SECOND_COSTLESS: Row = { ...SECOND, metadata: { duration: 80, traceId: "tr
 
 type Numbered = (row: number) => Row;
 type Copies = { name: string; whole: Numbered; cut: Numbered };
+type Leftover = { old: string; left: Record<string, unknown[]> };
+type HalfRunAgain = { copy: string; scoreOf: (row: number) => number; cut: Numbered };
 
 const judged = (row: number, lacking: Record<string, unknown> = {}): Row => ({
   output: `Answer ${row}`,
@@ -121,7 +124,7 @@ describe.each(IDENTITIES)("given stored rows $rows", ({ idOf }) => {
     });
 
     /** @scenario "An incomplete column that is stored under another name refuses the save" */
-    it.each([
+    it.each<Leftover>([
       { old: "gone", left: {} },
       { old: "left empty", left: { agent: [null, null] } },
     ])("refuses it under another column name, the old one $old", ({ left }) => {
@@ -294,6 +297,63 @@ describe("given complete rows without trace ids that differ in their cost only",
   });
 });
 
+describe("given rows without trace ids whose verdicts look like copies of each other", () => {
+  const passed = { status: "processed", passed: true, score: 1 };
+  const failed = { status: "error", domainError: FAILURE };
+  type Verdicts = { name: string; paris: Row["verdict"]; rome: Row["verdict"] };
+
+  /** @scenario "Complete results that move are saved as sent" */
+  it.each<Verdicts>([
+    { name: "one of them with a cost", paris: { ...passed, cost: COST }, rome: passed },
+    {
+      name: "both failed with one code",
+      paris: { ...failed, details: "Timed out" },
+      rome: { ...failed, details: "Refused" },
+    },
+  ])("saves each verdict with its own row when they swap, $name", ({ paris, rome }) => {
+    const stored: Row[] = [
+      { output: "Paris", verdict: paris },
+      { output: "Rome", verdict: rome },
+    ];
+    const sent = stored.toReversed();
+
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(sent));
+  });
+
+  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
+  it("keeps a verdict's cost when only the error beside its output changes", () => {
+    const costly: Row = { output: "Paris", verdict: { ...passed, cost: COST } };
+    const sent: Row[] = [{ output: "Paris", error: "Edited", verdict: passed }];
+
+    const result = savedOver({ stored: [costly], sent });
+
+    expect(asStored(result)).toEqual(resultsOf([{ ...costly, error: "Edited" }]));
+  });
+
+  /** @scenario "An incomplete copy of a stored cell keeps the stored cell" */
+  it("keeps a verdict's cost when only the output beside it is cleared", () => {
+    const costly = { ...passed, cost: COST };
+
+    const result = savedOver({
+      stored: [{ output: "Paris", verdict: costly }],
+      sent: [{ verdict: passed }],
+    });
+
+    expect(asStored(result)).toEqual(resultsOf([{ verdict: costly }]));
+  });
+
+  /** @scenario "Complete results that move are saved as sent" */
+  it("saves a verdict without an output as sent when it swaps with a row that has a cost", () => {
+    const stored: Row[] = [
+      { output: "Paris", verdict: { ...passed, cost: COST } },
+      { verdict: passed },
+    ];
+    const sent = stored.toReversed();
+
+    expect(asStored(savedOver({ stored, sent }))).toEqual(resultsOf(sent));
+  });
+});
+
 describe("given complete rows without trace ids and an evaluator the save changes", () => {
   const judgedRow = (row: number): Row => ({
     output: row % 2 === 0 ? "Yes" : "No",
@@ -426,7 +486,7 @@ describe("given a large board of distinct rows without metadata, half of them ru
   });
 
   /** @scenario "A large board is settled without comparing every row with every other" */
-  it.each<{ copy: string; scoreOf: (row: number) => number; cut: Numbered }>([
+  it.each<HalfRunAgain>([
     {
       copy: "without texts",
       scoreOf: (row) => row,
@@ -619,8 +679,11 @@ describe("given a save that compares large stored rows again and again", () => {
     const inJudge = (outputs: unknown[]) =>
       boardWith({ ...EMPTY, runId: "run-1", targetOutputs: { judge: outputs } });
     const savedWith = (valuesPerRow: number) => {
-      const list = Array.from({ length: valuesPerRow }, (_none, at) => at);
-      const looks = (row: number) => ({ list, across: row % 10, down: Math.floor(row / 10) % 10 });
+      const looks = (row: number) => ({
+        list: Array.from({ length: valuesPerRow }, (_none, at) => at),
+        across: row % 10,
+        down: Math.floor(row / 10) % 10,
+      });
       const stored = Array.from({ length: 1000 }, (_none, row) => ({ ...looks(row), row }));
       const sent = Array.from({ length: 100 }, (_none, row) => looks(row));
       return acceptedBoard({ sent: inJudge(sent), stored: inJudge(stored) });

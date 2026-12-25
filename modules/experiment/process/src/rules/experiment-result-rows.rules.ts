@@ -9,6 +9,7 @@ import type {
 } from "@langwatch/experiment-contract";
 
 import {
+  type CountValues,
   isCellCopy,
   isMetadataCopy,
   isPresent,
@@ -21,17 +22,29 @@ export type ResultRow = Readonly<{
   output: unknown;
   metadata: TargetRowMetadata | null | undefined;
   error: string | null | undefined;
-  /** Only those its evaluators have a place for in this row. */
-  verdicts: Readonly<Record<string, unknown>>;
+  /**
+   * Only those its evaluators have a place for in this row. No object: one with a number as a name
+   * takes room for every number below it, in each row.
+   */
+  verdicts: ReadonlyMap<string, unknown>;
   /** Every evaluator the column holds. One without a verdict here has an empty cell. */
   evaluators: ReadonlySet<string>;
 }>;
 
 /** A row as it was sent, beside a stored one. Its output may be a verdict itself. */
-export type ComparedRow = Readonly<{ sent: ResultRow; stored: ResultRow; isVerdict: boolean }>;
+export type ComparedRow = Readonly<{
+  sent: ResultRow;
+  stored: ResultRow;
+  isVerdict: boolean;
+  /** Told of every value read. Left out where a row is read once only. */
+  count?: CountValues;
+}>;
+
+/** The output, the metadata and the error: what a comparison reads in any row. */
+const CELLS_IN_ROW = 3;
 
 export const NO_VERDICTS: Pick<ResultRow, "verdicts" | "evaluators"> = {
-  verdicts: {},
+  verdicts: new Map(),
   evaluators: new Set(),
 };
 
@@ -41,7 +54,7 @@ export const isEmptyRow = ({ output, metadata, error, verdicts }: ResultRow): bo
   !isPresent(output) &&
   !isPresent(metadata) &&
   !isPresent(error) &&
-  !Object.values(verdicts).some(isPresent);
+  ![...verdicts.values()].some(isPresent);
 
 /** Columns known to hold no verdicts. Any other may, one the board no longer has included. */
 export function plainColumns(
@@ -83,18 +96,19 @@ export function rowsByColumn({
       const length = longest(
         [...lists, ...judged.map(([, list]) => list)].map((list) => list?.length ?? 0),
       );
-      const verdicts = Array.from({ length }, (): Record<string, unknown> => ({}));
+      const verdicts: Map<string, unknown>[] = [];
       for (const [name, list] of judged) {
         for (const [index, verdict] of list.entries()) {
-          const inRow = verdicts[index];
-          if (inRow) inRow[name] = verdict;
+          const inRow = verdicts[index] ?? new Map<string, unknown>();
+          inRow.set(name, verdict);
+          verdicts[index] = inRow;
         }
       }
-      const rows = verdicts.map((inRow, index) => ({
+      const rows = Array.from({ length }, (_none, index) => ({
         output: targetOutputs[id]?.[index],
         metadata: targetMetadata[id]?.[index],
         error: errors[id]?.[index],
-        verdicts: inRow,
+        verdicts: verdicts[index] ?? NO_VERDICTS.verdicts,
         evaluators,
       }));
       return [id, rows] as const;
@@ -133,7 +147,7 @@ function placeVerdicts({
   verdicts: ResultRow["verdicts"];
   isWhole: boolean;
 }): void {
-  for (const [name, verdict] of Object.entries(verdicts)) {
+  for (const [name, verdict] of verdicts) {
     const hasPlace = isWhole || index < (lengths.get(name) ?? 0);
     if (!hasPlace || !isPresent(verdict)) continue;
     const list = lists.get(name) ?? [];
@@ -219,45 +233,59 @@ export function resultsWithRows({
 }
 
 /** A copy of a cell that failed with a code only may hold a placeholder as its error. */
-export const isErrorCopy = ({ sent, stored }: Omit<ComparedRow, "isVerdict">): boolean =>
+export const isErrorCopy = ({ sent, stored }: Pick<ComparedRow, "sent" | "stored">): boolean =>
   isCellCopy({ sent: sent.error, stored: stored.error, isVerdict: false }) ||
   (!!stored.metadata?.domainError && sent.error === PLACEHOLDER_TEXT);
 
 /** Whether a row is the stored one, or an incomplete copy of it. */
-export const isRowCopy = ({ sent, stored, isVerdict }: ComparedRow): boolean =>
-  isMetadataCopy({ sent: sent.metadata, stored: stored.metadata }) &&
-  isCellCopy({ sent: sent.output, stored: stored.output, isVerdict }) &&
-  isErrorCopy({ sent, stored }) &&
-  Object.entries(sent.verdicts).every(([name, verdict]) =>
-    isCellCopy({ sent: verdict, stored: stored.verdicts[name], isVerdict: true }),
-  ) &&
-  Object.entries(stored.verdicts).every(
-    ([name, verdict]) =>
-      Object.hasOwn(sent.verdicts, name) || !sent.evaluators.has(name) || !isPresent(verdict),
+export function isRowCopy({ sent, stored, isVerdict, count }: ComparedRow): boolean {
+  count?.(CELLS_IN_ROW + sent.verdicts.size + stored.verdicts.size);
+  return (
+    isMetadataCopy({ sent: sent.metadata, stored: stored.metadata, count }) &&
+    isCellCopy({ sent: sent.output, stored: stored.output, isVerdict, count }) &&
+    isErrorCopy({ sent, stored }) &&
+    [...sent.verdicts].every(([name, verdict]) =>
+      isCellCopy({ sent: verdict, stored: stored.verdicts.get(name), isVerdict: true, count }),
+    ) &&
+    [...stored.verdicts].every(
+      ([name, verdict]) =>
+        sent.verdicts.has(name) || !sent.evaluators.has(name) || !isPresent(verdict),
+    )
   );
+}
 
 /** Whether any cell sent holds a placeholder where the stored row's holds none. */
-export const rowLacksText = ({ sent, stored }: Omit<ComparedRow, "isVerdict">): boolean =>
-  lacksText({ sent: sent.output, stored: stored.output }) ||
+export const rowLacksText = ({
+  sent,
+  stored,
+  count,
+}: Pick<ComparedRow, "sent" | "stored" | "count">): boolean =>
+  lacksText({ sent: sent.output, stored: stored.output, count }) ||
   lacksText({ sent: sent.error, stored: stored.error }) ||
-  Object.entries(sent.verdicts).some(([name, verdict]) =>
-    lacksText({ sent: verdict, stored: stored.verdicts[name] }),
+  [...sent.verdicts].some(([name, verdict]) =>
+    lacksText({ sent: verdict, stored: stored.verdicts.get(name), count }),
   );
 
 /** Whether any cell sent is a copy of the stored row's that lacks some of it. */
-export function isRowCutShort({ sent, stored, isVerdict }: ComparedRow): boolean {
-  type Pair = Omit<ComparedRow, "isVerdict">;
+export function isRowCutShort({ sent, stored, isVerdict, count }: ComparedRow): boolean {
+  type Pair = Pick<ComparedRow, "sent" | "stored">;
+  count?.(CELLS_IN_ROW + sent.verdicts.size);
   const copies: ((pair: Pair) => boolean)[] = [
     (pair) =>
-      isMetadataCopy({ sent: pair.sent.metadata ?? {}, stored: pair.stored.metadata ?? {} }),
-    (pair) => isCellCopy({ sent: pair.sent.output, stored: pair.stored.output, isVerdict }),
+      isMetadataCopy({
+        sent: pair.sent.metadata ?? {},
+        stored: pair.stored.metadata ?? {},
+        count,
+      }),
+    (pair) => isCellCopy({ sent: pair.sent.output, stored: pair.stored.output, isVerdict, count }),
     isErrorCopy,
-    ...Object.keys(sent.verdicts).map(
+    ...[...sent.verdicts.keys()].map(
       (name) => (pair: Pair) =>
         isCellCopy({
-          sent: pair.sent.verdicts[name],
-          stored: pair.stored.verdicts[name],
+          sent: pair.sent.verdicts.get(name),
+          stored: pair.stored.verdicts.get(name),
           isVerdict: true,
+          count,
         }),
     ),
   ];

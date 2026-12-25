@@ -3,14 +3,15 @@
  * Rows are looked up by what a copy still shows, so a large board stays quick to compare.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
-import type { ComparisonLimit } from "./experiment-comparison-limit.rules.ts";
+import { type ComparisonLimit, valuesInText } from "./experiment-comparison-limit.rules.ts";
 import {
+  type CountValues,
   isFields,
   isPresent,
   lacksText,
   PLACEHOLDER_TEXT,
 } from "./experiment-incomplete-cells.rules.ts";
-import { digestOf, lookupKey } from "./experiment-lookup-key.rules.ts";
+import { asText, digestOf, lookupKey } from "./experiment-lookup-key.rules.ts";
 import {
   type ComparedRow,
   EMPTY_ROW,
@@ -25,7 +26,7 @@ import type { ComparedColumn } from "./experiment-save-context.rules.ts";
 /** The most stored rows one incomplete row is compared with. Past it, the save is in doubt. */
 const MOST_COMPARED = 20;
 
-/** The most comparisons in one save, at up to some 20 microseconds each: about a second. */
+/** The most comparisons in one save, however small its rows. Large ones reach their own limit. */
 const MOST_COMPARED_IN_SAVE = 50_000;
 
 /** What a verdict still says without its text and costs. */
@@ -34,38 +35,33 @@ const VERDICT_FACTS = ["status", "passed", "score", "label"] as const;
 /** The longest place, or name of an evaluator, that is repeated in the key of each value in it. */
 const LONGEST_PLACE = 200;
 
-/** The same text for values that differ only in the order of their fields, or in empty ones. */
-const asText = (value: unknown): string =>
-  JSON.stringify(value, (_name, held: unknown) =>
-    isFields(held) && !Array.isArray(held)
-      ? Object.fromEntries(
-          Object.entries(held)
-            .filter(([, field]) => isPresent(field))
-            .toSorted(([one], [other]) => (one < other ? -1 : 1)),
-        )
-      : held,
-  );
+/** The most names looked up in one list, or in one group of fields. */
+const MOST_NAMES = 1000;
 
-type Shown = Readonly<{
-  place: string;
-  value: unknown;
+type Named = readonly [name: string, value: unknown];
+const byName = ([one]: Named, [other]: Named): number => (one < other ? -1 : 1);
+
+/** Which values of a row are looked up. */
+type Look = Readonly<{
   /** The place to name the values in it by. Undefined when none of them is looked up. */
   shortPlace: (place: string) => string | undefined;
-  visit: (part: string) => void;
+  namesIn: (value: Readonly<Record<string, unknown>>) => readonly string[];
 }>;
 
-/** Every value that a copy shows too, at any depth, by its place. */
-function eachShownValue({ place, value, shortPlace, visit }: Shown): void {
+type Shown = Look & Readonly<{ place: string; value: unknown; visit: (part: string) => void }>;
+
+/** The values that a copy shows too, at any depth, by their place. */
+function eachShownValue({ place, value, visit, ...look }: Shown): void {
   if (!isPresent(value) || value === PLACEHOLDER_TEXT) return;
   if (!isFields(value)) {
     visit(`${place}=${JSON.stringify(value)}`);
     return;
   }
-  const names = Object.keys(value);
-  const within = names.length > 0 ? shortPlace(place) : undefined;
+  const names = look.namesIn(value);
+  const within = names.length > 0 ? look.shortPlace(place) : undefined;
   if (within === undefined) return;
   for (const name of names) {
-    eachShownValue({ place: `${within}.${name}`, value: value[name], shortPlace, visit });
+    eachShownValue({ place: `${within}.${name}`, value: value[name], visit, ...look });
   }
 }
 
@@ -81,27 +77,30 @@ function eachPartOfVerdicts({
   verdicts,
   run,
   shortened,
-  shortPlace,
+  look,
   visit,
-}: Pick<Shown, "shortPlace" | "visit"> &
+  count,
+}: Pick<Shown, "visit"> &
   Readonly<{
+    look: Look;
+    count: CountValues;
     verdicts: ResultRow["verdicts"];
     /** What the row tells of its run, repeated in the key of each verdict. */
     run: readonly unknown[];
     shortened: (text: string) => string;
   }>): void {
-  for (const [name, value] of Object.entries(verdicts)) {
+  for (const [name, value] of verdicts) {
     if (!isPresent(value)) continue;
     const evaluator = shortened(name);
     const facts = isFields(value) ? VERDICT_FACTS.map((fact) => value[fact]) : value;
-    const judged = asText([...run, evaluator, facts]);
+    const judged = asText({ value: [...run, evaluator, facts], count });
     if (!judged.includes(PLACEHOLDER_TEXT)) visit(judged);
-    eachShownInVerdict({ place: `verdict ${evaluator}`, value, shortPlace, visit });
+    eachShownInVerdict({ place: `verdict ${evaluator}`, value, visit, ...look });
   }
 }
 
 /** Names rows, and what they show, by short keys. The digest of a long name is taken once. */
-function rowKeys() {
+function rowKeys({ count }: Readonly<{ count: CountValues }>) {
   const digests = new Map<string, string>();
   const shortened = (text: string): string => {
     if (text.length <= LONGEST_PLACE) return text;
@@ -112,19 +111,55 @@ function rowKeys() {
   const knownPlace = (place: string): string | undefined =>
     place.length <= LONGEST_PLACE ? place : digests.get(place);
 
-  const textOf = ({ output, metadata, error, verdicts }: ResultRow): string => {
-    const judged = Object.entries(verdicts).map(([name, value]) => [shortened(name), value]);
-    const row = { output, metadata: metadata ?? {}, error, verdicts: Object.fromEntries(judged) };
-    return lookupKey(asText(row));
+  // An output is in the text of its row and is looked up whole too, so its key is made once.
+  const outputKeys = new Map<ResultRow, string>();
+  const outputKeyOf = (row: ResultRow): string => {
+    const key = outputKeys.get(row) ?? lookupKey(asText({ value: row.output }));
+    outputKeys.set(row, key);
+    return key;
+  };
+
+  /** Not counted: it is made once for each row, which is reading the board once. */
+  const textOf = (row: ResultRow): string => {
+    const { metadata, error, verdicts } = row;
+    const judged = [...verdicts]
+      .filter(([, value]) => isPresent(value))
+      .map(([name, value]) => [shortened(name), value] as const)
+      .toSorted(byName);
+    const output = outputKeyOf(row);
+    return lookupKey(
+      asText({ value: { output, metadata: metadata ?? {}, error, verdicts: judged } }),
+    );
+  };
+
+  // Every stored row still shows each value looked up, wherever it is among its own names. Fewer
+  // look-ups only leave a row sent with more stored rows to be compared with.
+  const namesLookedUp = new Set<string>();
+  const countedNames = (value: Readonly<Record<string, unknown>>): string[] => {
+    const names = Object.keys(value);
+    count(names.length);
+    return names;
+  };
+  const lookAtSent: Look = {
+    shortPlace: shortened,
+    namesIn: (value) => {
+      const names = countedNames(value).slice(0, MOST_NAMES);
+      for (const name of names) namesLookedUp.add(name);
+      return names;
+    },
+  };
+  const lookAtStored: Look = {
+    shortPlace: knownPlace,
+    namesIn: (value) => countedNames(value).filter((name) => namesLookedUp.has(name)),
   };
 
   /**
    * What a copy of the row shows too: a stored row holds every part that a copy of it shows. A
    * verdict stands on its own, as a stored row may hold one of an evaluator the save does not.
-   * The rows sent go first: a stored row's values at long places that none of them has are skipped.
+   * The rows sent go first: a stored row's values that none of them looks up are skipped.
    */
   const eachPart = ({
-    row: { output, metadata, error, verdicts },
+    row,
     isVerdict,
     isStored = false,
     visit: visitKey,
@@ -134,18 +169,23 @@ function rowKeys() {
     isStored?: boolean;
     visit: (part: string) => void;
   }>): void => {
-    const shortPlace = isStored ? knownPlace : shortened;
-    const visit = (part: string): void => visitKey(lookupKey(part));
+    const { output, metadata, error, verdicts } = row;
+    const look = isStored ? lookAtStored : lookAtSent;
+    const visit = (part: string): void => {
+      count(valuesInText(part));
+      visitKey(lookupKey(part));
+    };
     const run = [metadata?.duration, isPresent(output)];
-    visit(asText(run));
+    visit(asText({ value: run }));
 
-    const isWhole = isFields(output) && !isVerdict && !lacksText({ sent: output, stored: null });
-    if (isWhole) visit(`output=${asText(output)}`);
+    const isWhole =
+      isFields(output) && !isVerdict && !lacksText({ sent: output, stored: null, count });
+    if (isWhole) visit(`output=${outputKeyOf(row)}`);
     const eachInOutput = isVerdict ? eachShownInVerdict : eachShownValue;
-    eachInOutput({ place: "output", value: output, shortPlace, visit });
-    eachShownValue({ place: "error", value: error, shortPlace, visit });
-    eachShownValue({ place: "cost", value: metadata?.cost, shortPlace, visit });
-    eachPartOfVerdicts({ verdicts, run, shortened, shortPlace, visit });
+    eachInOutput({ place: "output", value: output, visit, ...look });
+    eachShownValue({ place: "error", value: error, visit, ...look });
+    eachShownValue({ place: "cost", value: metadata?.cost, visit, ...look });
+    eachPartOfVerdicts({ verdicts, run, shortened, look, visit, count });
   };
 
   /** The same text for columns that hold the same evaluators. */
@@ -226,6 +266,36 @@ const fewestSharing = ({
 }: Readonly<{ sharing: readonly ResultRow[][]; all: ResultRow[] }>): ResultRow[] =>
   sharing.reduce((fewest, rows) => (rows.length < fewest.length ? rows : fewest), all);
 
+/** Whether a row sent is a copy of a likely row that says anything else than the one it is over. */
+function isCopyOfAnother({
+  search: { sent, isVerdict, hasEveryText, owns },
+  likely,
+  limit,
+}: Readonly<{ search: Search; likely: readonly ResultRow[]; limit: ComparisonLimit }>): boolean {
+  type Pair = Pick<ComparedRow, "sent" | "stored">;
+  const counted = (pair: Pair): ComparedRow => ({
+    ...pair,
+    isVerdict,
+    count: limit.counterFor(pair),
+  });
+  const isCopied = (pair: Pair): boolean => isRowCopy(counted(pair));
+
+  const copied = likely.filter((stored) => !limit.isPassed() && isCopied({ sent, stored }));
+  const isWhole =
+    hasEveryText &&
+    copied.some((stored) => !limit.isPassed() && !isRowCutShort(counted({ sent, stored })));
+  if (isWhole) return false;
+  if (limit.isPassed()) return true;
+  return owns.some((own) =>
+    copied.some(
+      (other) =>
+        limit.isPassed() ||
+        !isCopied({ sent: own, stored: other }) ||
+        !isCopied({ sent: other, stored: own }),
+    ),
+  );
+}
+
 /**
  * Whether a row sent without a trace id could be another stored row than the one at its place.
  * Each is compared with the stored rows that share the part of it that fewest of them have.
@@ -233,15 +303,15 @@ const fewestSharing = ({
 export function holdsAmbiguousRow({
   columns,
   displaced,
-  mayCompare,
+  limit,
 }: Readonly<{
   columns: readonly ComparedColumn[];
   /** The stored rows without a trace id that the save does not hold at their place. */
   displaced: readonly ResultRow[];
-  mayCompare: ComparisonLimit;
+  limit: ComparisonLimit;
 }>): boolean {
   if (displaced.length === 0) return false;
-  const keys = rowKeys();
+  const keys = rowKeys({ count: limit.count });
   const byText = new Map(displaced.map((row) => [keys.textOf(row), row] as const));
   const distinct = [...byText.values()];
   const searches = searchesIn({ columns, keys, isDisplaced: (text) => byText.has(text) });
@@ -249,7 +319,9 @@ export function holdsAmbiguousRow({
 
   // Only what a row sent shows is kept, so a large stored board takes little memory.
   const index = new Map<string, ResultRow[]>();
-  const lookups = searches.map((search) => {
+  const lookups: (Search & Readonly<{ sharing: ResultRow[][] }>)[] = [];
+  for (const search of searches) {
+    if (limit.isPassed()) return true;
     const sharing: ResultRow[][] = [];
     const visit = (part: string): void => {
       const rows = index.get(part) ?? [];
@@ -257,9 +329,10 @@ export function holdsAmbiguousRow({
       sharing.push(rows);
     };
     keys.eachPart({ row: search.sent, isVerdict: search.isVerdict, visit });
-    return { ...search, sharing };
-  });
+    lookups.push({ ...search, sharing });
+  }
   for (const row of distinct) {
+    if (limit.isPassed()) return true;
     // Read as a plain cell, an output shows all that it shows as a verdict, and more.
     const visit = (part: string): void => {
       index.get(part)?.push(row);
@@ -268,24 +341,10 @@ export function holdsAmbiguousRow({
   }
 
   let compared = 0;
-  return lookups.some(({ sent, isVerdict, hasEveryText, owns, sharing }) => {
+  return lookups.some(({ sharing, ...search }) => {
     const likely = fewestSharing({ sharing, all: distinct });
-    if (!hasEveryText && likely.length > MOST_COMPARED) return true;
+    if (!search.hasEveryText && likely.length > MOST_COMPARED) return true;
     compared += likely.length;
-    if (compared > MOST_COMPARED_IN_SAVE || !mayCompare({ row: sent, others: likely })) return true;
-
-    const copied = likely.filter((stored) => isRowCopy({ sent, stored, isVerdict }));
-    if (hasEveryText && copied.some((stored) => isWholeCopy({ sent, stored, isVerdict }))) {
-      return false;
-    }
-    return owns.some(
-      (own) =>
-        !mayCompare({ row: own, others: copied }) ||
-        copied.some(
-          (other) =>
-            !isRowCopy({ sent: own, stored: other, isVerdict }) ||
-            !isRowCopy({ sent: other, stored: own, isVerdict }),
-        ),
-    );
+    return compared > MOST_COMPARED_IN_SAVE || isCopyOfAnother({ search, likely, limit });
   });
 }

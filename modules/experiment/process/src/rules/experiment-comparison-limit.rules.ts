@@ -1,37 +1,46 @@
 /**
  * How much one save may compare with rows stored at another place. A small save can name one large
- * stored row many times, so its values are counted and not only the comparisons.
+ * stored row many times, so the values read are counted, every time that a pair of rows is read.
  * Spec: modules/experiment/specs/experiment-board-save.feature
  */
-import { isFields } from "./experiment-incomplete-cells.rules.ts";
-import type { ResultRow } from "./experiment-result-rows.rules.ts";
+import type { CountValues } from "./experiment-incomplete-cells.rules.ts";
+import type { ComparedRow, ResultRow } from "./experiment-result-rows.rules.ts";
 
-/** About a hundred values on each side of 50,000 comparisons. Past it, the save is in doubt. */
-const MOST_VALUES_COMPARED = 10_000_000;
+/** About a hundred for each of 50,000 comparisons. Past it, the save is in doubt. */
+const MOST_VALUES_READ = 5_000_000;
 
-/** Whether the save may still compare a row with each of the others. */
-export type ComparisonLimit = (
-  comparison: Readonly<{ row: ResultRow; others: readonly ResultRow[] }>,
-) => boolean;
+/** Characters counted as one value: 50 MB of long outputs takes a tenth of the limit. */
+const CHARACTERS_PER_VALUE = 100;
 
-const valuesIn = (value: unknown): number =>
-  isFields(value)
-    ? Object.values(value).reduce<number>((total, held) => total + valuesIn(held), 1)
-    : 1;
+/** How many values reading a text counts as. */
+export const valuesInText = (text: string): number => Math.ceil(text.length / CHARACTERS_PER_VALUE);
 
-/** The limit for one save. A row's first comparison is free: that is reading the board once. */
+/** What one save has read of the rows it compares. */
+export type ComparisonLimit = Readonly<{
+  /** The counter for values read to look rows up, after each row was read once for its text. */
+  count: CountValues;
+  /**
+   * The counter for one reading of a pair. None when neither row was read before: that is reading
+   * the board once.
+   */
+  counterFor: (pair: Pick<ComparedRow, "sent" | "stored">) => CountValues | undefined;
+  isPassed: () => boolean;
+}>;
+
+/** The limit for one save. */
 export function comparisonLimit(): ComparisonLimit {
-  const sizes = new Map<ResultRow, number>();
-  let left = MOST_VALUES_COMPARED;
-  const costOf = (row: ResultRow): number => {
-    const known = sizes.get(row);
-    const cost = known === 0 ? valuesIn(row) : (known ?? 0);
-    sizes.set(row, cost);
-    return cost;
+  const read = new Set<ResultRow>();
+  let left = MOST_VALUES_READ;
+  const count: CountValues = (values) => {
+    left -= values;
   };
-  return ({ row, others }) =>
-    others.every((other) => {
-      left -= costOf(row) + costOf(other);
-      return left >= 0;
-    });
+  return {
+    count,
+    counterFor: ({ sent, stored }) => {
+      const isFirst = !read.has(sent) && !read.has(stored);
+      read.add(sent).add(stored);
+      return isFirst ? undefined : count;
+    },
+    isPassed: () => left < 0,
+  };
 }
