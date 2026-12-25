@@ -64,7 +64,8 @@ function topLevelParts({ text }: { text: string }): string[] {
   const parts: string[] = [];
   let depth = 0;
   let from = 0;
-  for (const [index, letter] of [...text].entries()) {
+  for (let index = 0; index < text.length; index += 1) {
+    const letter = text[index];
     if (letter === "(") depth += 1;
     if (letter === ")") depth -= 1;
     if (letter === "," && depth === 0) {
