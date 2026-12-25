@@ -53,6 +53,8 @@ export type UpgradeGateStepQueue = Readonly<{
 export type UpgradeGate = Readonly<{
   admit: () => Promise<UpgradeGateVerdict>;
   release: () => Promise<void>;
+  /** After a stuck drain: the entry lapses once this process has surely exited; closes nothing. */
+  releaseSoon?: () => Promise<void>;
   backgroundSteps?: UpgradeGateBackgroundSteps;
   /** The console's Retry: the ledger's failed steps back to `pending` for the worker's run. */
   retryFailedSteps?: () => Promise<void>;
@@ -202,9 +204,6 @@ export function upgradeGateComponent({
   };
   return {
     name: `${server} upgrade gate`,
-    // The process exits right after, so its roster entry must go: left behind, it holds every
-    // step that waits for old writers until the entry goes stale, 10 minutes later.
-    stopsAfterStuckDrain: true,
     start: async () => {
       const startedAt = performance.now();
       logger.info(
@@ -277,6 +276,9 @@ export function upgradeGateComponent({
       await catchingUp?.stop();
       setLedgerCurrent({ current: false });
       if (admitted) await gate.release();
+    },
+    stopAfterStuckDrain: async () => {
+      if (admitted) await gate.releaseSoon?.();
     },
   };
 }

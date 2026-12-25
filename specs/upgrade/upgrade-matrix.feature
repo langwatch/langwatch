@@ -119,7 +119,7 @@ Feature: Every deployment upgrades to head with the api serving and nothing drop
 
   # An entry a process leaves behind counts as a live old writer for ten minutes, by design.
   @unit
-  Scenario: A cell waits out the roster entry a stopped process left behind
+  Scenario: A cell waits out a roster entry that is no longer written
     Given background steps still pending when the settle bound ends
     And a roster entry no process has written for more than a minute and less than ten
     When the cell judges whether head settled

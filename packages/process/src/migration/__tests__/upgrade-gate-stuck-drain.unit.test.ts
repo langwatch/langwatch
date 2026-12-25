@@ -7,7 +7,7 @@ import { upgradeGateComponent } from "../upgrade-gate.ts";
 describe("the upgrade gate of a worker whose drain outruns its budget", () => {
   describe("when the worker is terminating", () => {
     /** @scenario "A process that gives up on its drain still says it is leaving" */
-    it("removes its roster entry and leaves the stores alone", async () => {
+    it("lets its roster entry lapse and closes neither the gate nor the stores", async () => {
       const events: string[] = [];
       const logger = { info: vi.fn(), error: vi.fn() };
       const server = Server.create({
@@ -22,7 +22,8 @@ describe("the upgrade gate of a worker whose drain outruns its budget", () => {
             role: "worker",
             gate: {
               admit: async () => ({ admitted: true }),
-              release: async () => void events.push("roster entry removed"),
+              release: async () => void events.push("gate released"),
+              releaseSoon: async () => void events.push("roster entry lapses soon"),
             },
             logger,
           }),
@@ -36,9 +37,13 @@ describe("the upgrade gate of a worker whose drain outruns its budget", () => {
         });
       await server.listen();
 
-      await server.close();
-
-      expect(events).toEqual(["roster entry removed"]);
+      try {
+        await server.close();
+        expect(events).toEqual(["roster entry lapses soon"]);
+      } finally {
+        // A terminating server leaves its health door to process exit, which a test does not have.
+        await server["health"]?.stop();
+      }
     });
   });
 });

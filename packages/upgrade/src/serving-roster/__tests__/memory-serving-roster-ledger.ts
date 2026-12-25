@@ -66,6 +66,22 @@ export class MemoryServingRosterLedger implements ServingRosterLedger {
     this.rows.delete(processId);
   }
 
+  async lapseRosterEntry({
+    processId,
+    liveForMs,
+    staleAfterMs,
+  }: {
+    processId: string;
+    liveForMs: number;
+    staleAfterMs: number;
+  }): Promise<void> {
+    const row = this.rows.get(processId);
+    if (!row) return;
+    const lapsing = Date.now() - Math.max(0, staleAfterMs - liveForMs);
+    const heartbeatAt = new Date(Math.min(row.heartbeatAt.getTime(), lapsing));
+    this.rows.set(processId, { ...row, heartbeatAt });
+  }
+
   async pruneRoster({ deadForMs }: { deadForMs: number }): Promise<number> {
     if (this.prunesRefused) throw new Error("roster prune refused");
     const dead = [...this.rows.values()].filter(

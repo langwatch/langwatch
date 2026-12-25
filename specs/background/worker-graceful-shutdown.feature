@@ -258,9 +258,9 @@ Feature: Worker graceful shutdown does not sever in-flight ClickHouse work
   Scenario: A process that gives up on its drain still says it is leaving
     Given a terminating process whose drain outran its budget
     When the shutdown moves on
-    Then the serving roster entry is still removed
-    But the connections the drain still uses are left alone
-    So that an upgrade does not wait ten minutes for a process that has already exited
+    Then its serving roster entry is set to lapse in two minutes, not removed
+    And no connection is closed, because the drain still uses them
+    So that an upgrade step waits until its last write is over, but not the full ten minutes
 
   @unit @shutdown-ordering
   Scenario: A hung drain in a process that is not terminating still releases its handles

@@ -114,8 +114,8 @@ export type ServerComponent = Readonly<{
    * leaves it to process teardown instead of severing it.
    */
   drain?: boolean;
-  /** Stops even after a drain outran its budget; see `ShutdownPhase.runsAfterStuckDrain`. */
-  stopsAfterStuckDrain?: boolean;
+  /** Called in place of `stop` after a stuck drain; see `ShutdownPhase.runAfterStuckDrain`. */
+  stopAfterStuckDrain?: () => void | Promise<void>;
   timeoutMs?: number;
   /**
    * Resolves when what this component opened answers; `/readyz` waits on every one.
@@ -700,7 +700,9 @@ export class Server {
         name: component.name,
         run: () => component.stop(),
         ...(component.drain === true ? { drainPhase: true } : {}),
-        ...(component.stopsAfterStuckDrain === true ? { runsAfterStuckDrain: true } : {}),
+        ...(component.stopAfterStuckDrain === undefined
+          ? {}
+          : { runAfterStuckDrain: () => component.stopAfterStuckDrain?.() }),
         ...(component.timeoutMs === undefined ? {} : { timeoutMs: component.timeoutMs }),
       });
     }
