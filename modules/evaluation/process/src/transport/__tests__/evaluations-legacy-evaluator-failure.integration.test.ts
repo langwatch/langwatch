@@ -3,7 +3,11 @@
  * What the evaluate doors answer when the evaluator could not run: a named kind, a setup hint,
  * and the evaluator's message with no key text in it.
  */
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { EvaluatorExecutionError, type EvaluationApi } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
@@ -12,7 +16,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const loggerSpies = vi.hoisted(() => ({
   warn: vi.fn(),
@@ -42,6 +46,7 @@ function mountWith({
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -49,8 +54,12 @@ function mountWith({
     },
   });
   const app = runtime.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: ({ slug }) =>
           Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
         listCustomEvaluators: () => Promise.resolve([]),

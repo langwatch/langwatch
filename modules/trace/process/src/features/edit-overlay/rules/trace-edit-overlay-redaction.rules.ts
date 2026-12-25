@@ -23,6 +23,7 @@ import {
   isToolCallSpan,
 } from "../../read/rules/trace-read-redaction.rules.ts";
 import { hideToolTurns, type TextPlace } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
+import { withCostsHidden } from "./trace-edit-overlay-placeholder.rules.ts";
 
 /**
  * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
@@ -321,20 +322,27 @@ function redactTraceEdits({
 
 /**
  * The correction as this viewer may read it: content edits drop out when the viewer may not read
- * that category or the trace is past the visibility window, and surviving corrected `params`
- * still go through restricted-attribute rules. Structural edits always stay.
+ * that category or the trace is past the visibility window, surviving corrected `params` go through
+ * restricted-attribute rules and show costs as placeholders without cost rights. Structure stays.
  */
-export function redactPatchForViewer({
-  patch,
-  protections,
-  isWindowRedacted,
-  toolCalls,
-}: {
+export function redactPatchForViewer(input: PatchView): TraceEditOverlayPatch {
+  const readable = redactContent(input);
+  return input.protections.canSeeCosts === true ? readable : withCostsHidden(readable);
+}
+
+type PatchView = {
   patch: TraceEditOverlayPatch;
   protections: Protections;
   isWindowRedacted?: boolean;
   toolCalls?: TraceToolCallFacts;
-}): TraceEditOverlayPatch {
+};
+
+function redactContent({
+  patch,
+  protections,
+  isWindowRedacted,
+  toolCalls,
+}: PatchView): TraceEditOverlayPatch {
   const isDeniedByCategory = deniedCategoriesFor({
     protections,
     isWindowRedacted,

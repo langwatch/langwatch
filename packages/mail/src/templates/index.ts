@@ -1,5 +1,6 @@
 import { addressConfirmationEmailTemplate } from "./address-confirmation-email.tsx";
 import { automationLimitEmailTemplate } from "./automation-limit-email.tsx";
+import { automationQueryRefusedEmailTemplate } from "./automation-query-refused-email.tsx";
 import { billingFixedEmailTemplate } from "./billing-fixed-email.tsx";
 import { budgetIncreaseRequestEmailTemplate } from "./budget-increase-request-email.tsx";
 import { cliSignInNoticeEmailTemplate } from "./cli-sign-in-notice-email.tsx";
@@ -83,6 +84,7 @@ export const mailTemplates: readonly MailTemplate[] = [
   budgetIncreaseRequestEmailTemplate,
   usageLimitEmailTemplate,
   automationLimitEmailTemplate,
+  automationQueryRefusedEmailTemplate,
   monitorAutoPausedEmailTemplate,
   monitorQueryRefusedEmailTemplate,
   traceErasureCompletedEmailTemplate,

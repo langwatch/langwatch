@@ -55,6 +55,7 @@ export {
   sendAutomationLimitEmail,
   type AutomationLimitKind,
 } from "./templates/automation-limit-email.tsx";
+export { sendAutomationQueryRefusedEmail } from "./templates/automation-query-refused-email.tsx";
 export {
   sendConnectedStatementEmail,
   type ConnectedStatementEmailProps,

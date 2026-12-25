@@ -168,6 +168,19 @@ export function keyBudgetThresholdSignal({
 }
 
 /**
+ * The crossing's id as v3.37.0 named it, without the limit; an id already in that form is kept.
+ * Its 7-day claim still counts as warned. Remove once every pre-release claim has expired, 7 days
+ * after the release.
+ */
+export function preReleaseKeyBudgetSourceEventIdOf(
+  signal: Pick<KeyBudgetThresholdSignal, "sourceEventId" | "limitUsd">,
+): string {
+  const limit = `:${signal.limitUsd}`;
+  if (!signal.sourceEventId.endsWith(limit)) return signal.sourceEventId;
+  return signal.sourceEventId.slice(0, -limit.length);
+}
+
+/**
  * Gateway's top model and its share of spend as a whole percent, e.g. 62. Both or neither: the
  * mail names the model with its share, so one alone is left out like a fact that carries none.
  */

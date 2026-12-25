@@ -205,7 +205,10 @@ export interface ExecuteEvaluationCommandDeps {
   /** Asked before a judge call, for the monitor's daily cap and the budgets over it (ADR-275). */
   budgets?: Pick<OnlineEvaluationBudgetService, "check">;
   /** Asked around each backfilled trace, and told how it settled (ADR-277). */
-  backfills?: Pick<EvaluationBackfillProgressService, "admits" | "affords" | "settle">;
+  backfills?: Pick<
+    EvaluationBackfillProgressService,
+    "admits" | "affords" | "addUnrecordedSpend" | "settle"
+  >;
   /** Whether anything runs after a result, stamped on its reported event (ADR-254). */
   dependents?: Pick<EvaluationDependentPresenceService, "dependentsOf">;
 }

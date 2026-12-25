@@ -51,7 +51,13 @@ const GROUP_RULES: readonly GroupRule[] = [
   },
   {
     heading: "Alerts",
-    ids: ["upgrade-alert", "monitor-auto-paused", "monitor-query-refused", "trigger-digest"],
+    ids: [
+      "upgrade-alert",
+      "monitor-auto-paused",
+      "automation-query-refused",
+      "monitor-query-refused",
+      "trigger-digest",
+    ],
   },
 ];
 

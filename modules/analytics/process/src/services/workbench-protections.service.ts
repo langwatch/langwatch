@@ -3,6 +3,7 @@ import {
   type LangWatchQLCatalogueAccess,
   type LangWatchQLProtections,
   type LangWatchQLRunCaller,
+  type LangWatchQLStatementSaver,
 } from "@langwatch/analytics-contract";
 /**
  * What one caller may read of a project through LangWatchQL's catalogue: the tables and columns
@@ -222,6 +223,33 @@ export class WorkbenchProtectionsService {
       scope: await this.projectScope(input.projectId),
     });
     return this.publicProtections({ projectId: input.projectId, catalogue });
+  }
+
+  /**
+   * The project's own view, less the cost a saver may not see. The rest stays the project's, tools
+   * gate included, so whoever may save an automation needs no permission of its own for each view.
+   */
+  async resolveSavedStatementProtections({
+    projectId,
+    saver,
+  }: {
+    projectId: string;
+    saver: LangWatchQLStatementSaver;
+  }): Promise<LangWatchQLProtections> {
+    const [project, own] = await Promise.all([
+      this.resolveProjectProtections({ projectId }),
+      "userId" in saver
+        ? this.memberProtections({
+            userId: saver.userId,
+            projectId,
+            loaded: undefined,
+            recordsLook: false,
+          })
+        : this.resolveApiKeyProtections({ projectId, credential: saver.credential }),
+    ]);
+    if (own.canSeeCosts) return project;
+    const permissions = project.catalogue.permissions.filter((held) => held !== "cost:view");
+    return { ...project, canSeeCosts: false, catalogue: { permissions } };
   }
 
   /**

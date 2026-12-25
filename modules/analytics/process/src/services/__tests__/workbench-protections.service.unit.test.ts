@@ -20,6 +20,7 @@ import {
 import {
   authzGranting,
   EVERY_CATALOGUE_PERMISSION,
+  catalogueWithout,
   NO_CATALOGUE_PERMISSION,
   PROJECT_SCOPE,
 } from "./lwql-catalogue-access.fixture.ts";
@@ -946,6 +947,86 @@ describe("given a job judging a project's own rows", () => {
         contentCategories: { tools: { canSee: false } },
         isContentPolicyUnreadable: true,
       });
+    });
+  });
+});
+
+describe("given a statement someone saves for the project's jobs to run", () => {
+  const SAVERS = [
+    ["a member", { userId: "user-1" }],
+    ["an API key", { credential: API_KEY_CREDENTIAL }],
+  ] as const;
+
+  it.each(SAVERS)("reads no cost for %s who may not see it", async (_who, saver) => {
+    const { authz } = authzGranting({ grants: ({ permission }) => permission !== "cost:view" });
+    const { dataPrivacy } = dataPrivacyResolving(async () => PLATFORM_DEFAULT_DATA_PRIVACY);
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+      projectId: "project-1",
+      saver,
+    });
+
+    expect(resolved).toEqual({
+      canSeeCosts: false,
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      catalogue: catalogueWithout("cost:view"),
+      contentCategories: { tools: { canSee: true } },
+    });
+  });
+
+  /** @scenario "A key with no other permission saves a query that reads no cost" */
+  it.each(SAVERS)(
+    "takes nothing but cost away from %s who holds no other view",
+    async (_who, saver) => {
+      const { authz } = authzGranting({
+        grants: ({ permission }) => permission === "triggers:create",
+      });
+      const { dataPrivacy } = dataPrivacyResolving(async () => PLATFORM_DEFAULT_DATA_PRIVACY);
+
+      const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+        projectId: "project-1",
+        saver,
+      });
+
+      expect(resolved).toMatchObject({
+        canSeeCosts: false,
+        catalogue: catalogueWithout("cost:view"),
+      });
+    },
+  );
+
+  it.each(SAVERS)("keeps the project's own cut of the content for %s", async (_who, saver) => {
+    const { authz } = authzAnswering(true);
+    const { dataPrivacy } = dataPrivacyResolving(async () => bothRestrictedToAdmins());
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+      projectId: "project-1",
+      saver,
+    });
+
+    expect(resolved).toEqual({
+      canSeeCosts: true,
+      canSeeCapturedInput: false,
+      canSeeCapturedOutput: false,
+      catalogue: EVERY_CATALOGUE_PERMISSION,
+      contentCategories: { tools: { canSee: true } },
+    });
+  });
+
+  it.each(SAVERS)("hides the tool calls the project restricts from %s", async (_who, saver) => {
+    const { authz } = authzAnswering(true);
+    const { dataPrivacy } = dataPrivacyResolving(async () => toolsRestrictedToAdmins());
+
+    const resolved = await serviceOver({ authz, dataPrivacy }).resolveSavedStatementProtections({
+      projectId: "project-1",
+      saver,
+    });
+
+    expect(resolved).toMatchObject({
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: false } },
     });
   });
 });
