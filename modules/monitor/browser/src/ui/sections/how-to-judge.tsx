@@ -498,7 +498,7 @@ export function HowToJudgeSection({
                 paddingY={5}
                 data-testid="engine-empty"
               >
-                {engineError ?? "Pick how to judge. The body below follows the engine."}
+                {engineError ?? "Pick how to judge."}
               </Text>
             )}
             {(judge.engine === "llm_judge" || judge.engine === "decision") && (
