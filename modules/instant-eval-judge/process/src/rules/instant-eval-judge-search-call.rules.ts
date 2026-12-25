@@ -1,18 +1,21 @@
 /**
- * Whether a call of yes or no questions really routes with the search route, and the most its
- * sends can cost us. The caller sends the route only on `routed`, so a kept answer is never named
- * as a routed one when the deployed table sends every search slot to the hosted classifier.
+ * Whether a call really routes with the search route, and the most its sends can cost us. The
+ * caller sends the route only on `routed`, so a kept answer is never named as a routed one when
+ * the deployed table sends every search slot to the hosted classifier.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
 import {
+  GUARDRAIL_ROUTE,
   INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalJudgeEnabledFallbacksOf,
   SEARCH_ROUTE,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
   type InstantEvalRoutedSearchCall,
+  type InstantEvalRoutedSearchCallInput,
 } from "@langwatch/instant-eval-judge-contract";
 
 import {
@@ -20,6 +23,7 @@ import {
   instantEvalJudgeGateQuestionOf,
 } from "./instant-eval-judge-gate.rules.ts";
 import { instantEvalJudgeSendWorstCaseNanoUsd } from "./instant-eval-judge-route-cost.rules.ts";
+import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
 import {
   instantEvalJudgeRoutePlanOf,
   type InstantEvalJudgeRoutePlan,
@@ -32,31 +36,58 @@ export function instantEvalJudgeSearchCallOf({
   table,
   pricing,
   isCloud,
+  hasHostedClassifier = true,
   text,
   questions,
-}: {
+  coverage = "yes_no",
+  isGuardrail = false,
+  route = isGuardrail ? GUARDRAIL_ROUTE : SEARCH_ROUTE,
+}: InstantEvalRoutedSearchCallInput & {
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   isCloud: boolean;
-  text: string;
-  questions: readonly InstantEvalQuestion[];
+  /** False where the table names none: a call left unrouted there would have no answer. */
+  hasHostedClassifier?: boolean;
+  /** The route a call already carries, whose own mode and token count choose the backends. */
+  route?: InstantEvalJudgeRouteRequest;
 }): InstantEvalRoutedSearchCall {
   if (!isCloud) return UNROUTED;
-  if (questions.length === 0 || questions.length > INSTANT_EVAL_ROUTED_MAX_QUESTIONS) {
-    return UNROUTED;
+  const isEveryCall = coverage === "every_call" || !hasHostedClassifier;
+  if (!isEveryCall && (isGuardrail || !isSmallYesNoCall(questions))) return UNROUTED;
+  // No group where nothing is asked, or where the table routes no slot for a kind that is.
+  const groups = instantEvalJudgeKindGroupsOf({ questions, table });
+  if (groups.length === 0) return UNROUTED;
+  let ceilingNanoUsd = 0;
+  let isAnyReachingAnLlm = false;
+  for (const { kind, questions: asked } of groups) {
+    const plan = instantEvalJudgeRoutePlanOf({ route, text, questions: asked, table, kind });
+    isAnyReachingAnLlm ||= isReachingAnLlm({ legs: plan, table });
+    ceilingNanoUsd += instantEvalJudgeSearchCeilingNanoUsd({
+      plan,
+      table,
+      pricing,
+      text,
+      questions: asked,
+    });
   }
-  if (!questions.every((question) => question.kind === "boolean")) return UNROUTED;
-  const plan = instantEvalJudgeRoutePlanOf({ route: SEARCH_ROUTE, text, questions, table });
-  if (!isReachingAnLlm({ legs: plan, table })) return UNROUTED;
-  const ceilingNanoUsd = instantEvalJudgeSearchCeilingNanoUsd({
-    plan,
-    table,
-    pricing,
-    text,
-    questions,
-  });
-  if (!Number.isFinite(ceilingNanoUsd)) return UNROUTED;
-  return { outcome: "routed", ceilingNanoUsd };
+  // With no classifier the judge routes a call anyway, so one whose own backends are off is held
+  // as routed too: this text may be a probe whose length bucket is not the one the rows fall in.
+  const isRoutedAnyway = !hasHostedClassifier && (isGuardrail || isSearchReachingAnLlm({ table }));
+  const isKept = isAnyReachingAnLlm || isRoutedAnyway;
+  if (!isKept || !Number.isFinite(ceilingNanoUsd)) return UNROUTED;
+  return {
+    outcome: "routed",
+    ceilingNanoUsd,
+    ...(hasHostedClassifier ? {} : { isOnlyAnswer: true }),
+    ...(pricing.searchCeiling ? { runCeiling: pricing.searchCeiling } : {}),
+  };
+}
+
+function isSmallYesNoCall(questions: readonly InstantEvalQuestion[]): boolean {
+  return (
+    questions.length <= INSTANT_EVAL_ROUTED_MAX_QUESTIONS &&
+    questions.every((question) => question.kind === "boolean")
+  );
 }
 
 /**
