@@ -16,6 +16,7 @@ import {
   isServerBusyError,
   parseConnectionUrl,
   reconcileTTL,
+  clickHouseSettingsFor,
   resolveClickHouseMigrationTaskConfig,
   runMigrations,
 } from "@langwatch/clickhouse-migrations";
@@ -153,15 +154,27 @@ export function sqlReader({
   };
 }
 
-function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "environment">) {
+type MigrationTaskConfig = ReturnType<typeof resolveClickHouseMigrationTaskConfig>;
+
+/** Every ClickHouse server the upgrade migrates, each with the settings it is migrated by. */
+export function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "environment">): {
+  config: MigrationTaskConfig;
+  targets: { name: string; url: string; settings: MigrationTaskConfig["settings"] }[];
+} {
   const config = resolveClickHouseMigrationTaskConfig({ ...environment });
   if (config.buildTime) return { config, targets: [] };
-  const targets: { name: string; url: string }[] = [];
-  if (config.sharedUrl) targets.push({ name: "shared", url: config.sharedUrl });
+  const targets: ReturnType<typeof clickhouseTargets>["targets"] = [];
+  if (config.sharedUrl) {
+    targets.push({ name: "shared", url: config.sharedUrl, settings: config.settings });
+  }
   for (const endpoint of config.privateEndpoints) {
     if (targets.some((target) => target.url === endpoint.url)) continue;
     const name = `${PRIVATE_TARGET_PREFIX}${endpoint.organizationId ?? "unknown"}`;
-    targets.push({ name, url: endpoint.url });
+    const settings = clickHouseSettingsFor({
+      settings: config.settings,
+      serverKind: endpoint.serverKind,
+    });
+    targets.push({ name, url: endpoint.url, settings });
   }
   return { config, targets };
 }
@@ -255,7 +268,9 @@ export function clickHouseRunOptions({
   privateTarget = false,
 }: {
   url: string;
-  settings: Pick<GooseOptions, "clusterName" | "childEnvironment" | "waitSeconds"> | undefined;
+  settings:
+    | Pick<GooseOptions, "clusterName" | "managed" | "childEnvironment" | "waitSeconds">
+    | undefined;
   upTo: number | undefined;
   /** The upgrade lease's signal: losing the lease kills goose. */
   signal: AbortSignal | undefined;
@@ -268,6 +283,7 @@ export function clickHouseRunOptions({
   return {
     connectionUrl: url,
     clusterName: settings?.clusterName,
+    ...(settings?.managed === undefined ? {} : { managed: settings.managed }),
     childEnvironment: settings?.childEnvironment,
     waitSeconds,
     verbose: true,
@@ -291,8 +307,7 @@ async function migrateClickHouse({
   /** The only targets to migrate, as the runner's catch-up names them; absent: every target. */
   only?: ReadonlySet<string>;
 }): Promise<SchemaTargetReport[]> {
-  const { config, targets } = clickhouseTargets(inputs);
-  const settings = config.settings;
+  const { targets } = clickhouseTargets(inputs);
   const reports: SchemaTargetReport[] = [];
   const chosen = targets.filter(({ name }) => (only?.has(name) ?? true) && !skipTargets?.has(name));
   for (const target of chosen) {
@@ -301,7 +316,7 @@ async function migrateClickHouse({
       await runMigrations(
         clickHouseRunOptions({
           url: target.url,
-          settings,
+          settings: target.settings,
           upTo,
           signal,
           privateTarget: isPrivateTarget({ target: target.name }),
@@ -549,7 +564,7 @@ function stepSchemaTo({ inputs }: { inputs: ImageUpgradeInputs }): StepSchemaTo 
 
 /** Each ClickHouse target's TTL, then the module work the entry point hands in. */
 function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconciler[] {
-  const { config, targets } = clickhouseTargets(inputs);
+  const { targets } = clickhouseTargets(inputs);
   return [
     ...targets.map((target) => ({
       name: `clickhouse-ttl:${target.name}`,
@@ -557,9 +572,9 @@ function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconci
       run: () =>
         reconcileTTL({
           connectionUrl: target.url,
-          clusterName: config.settings?.clusterName,
-          coldStorageEnabled: config.settings?.coldStorageEnabled ?? false,
-          hotDayOverrides: config.settings?.hotDayOverrides ?? {},
+          clusterName: target.settings?.clusterName,
+          coldStorageEnabled: target.settings?.coldStorageEnabled ?? false,
+          hotDayOverrides: target.settings?.hotDayOverrides ?? {},
           verbose: true,
         }),
     })),

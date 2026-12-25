@@ -111,9 +111,10 @@ describe("given docs session keys minted by a browser session", () => {
     await kept.service.revokeAllBrowserSessions({ userId: "sam", exceptSessionId: "session-2" });
 
     expect(kept.memory.db.Session.map(({ id }) => id)).toEqual(["session-2"]);
-    expect(kept.revoked).toEqual([
-      { userId: "sam", browserSessionIds: expect.not.arrayContaining(["session-2"]) },
-    ]);
+    const revokedIds = kept.revoked.map((input) =>
+      "browserSessionIds" in input ? [...input.browserSessionIds].toSorted() : [],
+    );
+    expect(revokedIds).toEqual([["session-1", "session-3"]]);
   });
 
   it("keeps nothing of the member's when the excepted session is another person's", async () => {

@@ -6,6 +6,10 @@ import { isDispatchError } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import {
+  refuseHiddenTools,
+  TOOLS_RESTRICTED_PROJECT,
+} from "../../../../__tests__/fixtures/tools-restricted-project.fixture.ts";
 import { failingResultsPlan, tracesRowsPlan } from "../../../../__tests__/testing.ts";
 import { TriggerQueryRowsService } from "../trigger-query-rows.service.ts";
 
@@ -52,16 +56,14 @@ function serviceOver(input: {
   const service = TriggerQueryRowsService.create({
     analytics: createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-      resolveProjectProtections: async () => ({
-        catalogue: { permissions: [] },
-        canSeeCosts: true,
-        canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
-      }),
+      ...TOOLS_RESTRICTED_PROJECT,
       assertLangWatchQLWithinBounds: async () => {
         if (input.limited) throw new Error("past the per-minute limit");
       },
-      validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+      validateLangWatchQL: ({ protections }) => {
+        refuseHiddenTools(protections);
+        return { parameters: [], appFunctions: [] };
+      },
       hydrateLangWatchQLTextPage: async (hydration) => {
         reads.push(hydration);
         return { rows: input.rows, isComplete: !input.truncated };
@@ -101,6 +103,23 @@ describe("TriggerQueryRowsService", () => {
     expect(reads).toHaveLength(1);
     expect(reads[0]).toMatchObject({ sql: tracesTrigger.query, traceIds: ["trace-1"] });
     expect(rows).toEqual([{ TraceId: "trace-1", CapturedInput: "hi", TotalCost: 2.5 }]);
+  });
+
+  /** @scenario "A saved automation keeps writing its rows in a project that restricts tool calls" */
+  it("reads a statement that selects tool calls while the project restricts them", async () => {
+    const { service } = serviceOver({ rows: [{ TraceId: "trace-1", messages: "[]" }] });
+
+    const rows = await service.findSelectedRows({
+      trigger: {
+        query: "SELECT TraceId, llm_messages(TraceId) AS messages FROM traces WHERE TotalCost > 1",
+        matchPlan: tracesRowsPlan("TotalCost > 1"),
+      },
+      tenantId: "project-1",
+      traceId: "trace-1",
+      occurredAtMs: 100_000_000,
+    });
+
+    expect(rows).toEqual([{ TraceId: "trace-1", messages: "[]" }]);
   });
 
   /** @scenario "An evaluations query adds the evaluation's variables from its inputs" */
