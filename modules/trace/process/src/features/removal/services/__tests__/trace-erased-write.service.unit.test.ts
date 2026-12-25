@@ -243,22 +243,28 @@ describe("TraceErasedWriteService", () => {
       await over.markDeleted("trace-1");
       await over.markDeleted("trace-2");
       over.storage.seedRows({ tenantId: TENANT, traceId: "trace-1", rows: 1 });
-      const counting = Promise.withResolvers<void>();
-      const held = Promise.withResolvers<void>();
+      let countStarted = () => {};
+      const counting = new Promise<void>((resolve) => {
+        countStarted = resolve;
+      });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       const countRows = over.storage.countRows.bind(over.storage);
       over.storage.countRows = async (input) => {
         const counted = await countRows(input);
-        counting.resolve();
-        await held.promise;
+        countStarted();
+        await held;
         return counted;
       };
       const first = over.write({ traceIds: ["trace-1"] });
-      await counting.promise;
+      await counting;
       over.storage.seedRows({ tenantId: TENANT, traceId: "trace-2", rows: 1 });
       const second = over.write({ traceIds: ["trace-2"] });
       // The second write looks its trace up first; this lets it ask before the count is released.
       await new Promise((resolve) => setImmediate(resolve));
-      return { ...over, first, second, release: held.resolve };
+      return { ...over, first, second, release };
     }
 
     /** @scenario Late writes that ask during an erase get one of their own */
