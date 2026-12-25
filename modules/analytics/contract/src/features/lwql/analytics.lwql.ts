@@ -282,6 +282,8 @@ export type LangWatchQLProtections = Readonly<{
    */
   contentCategories?: LangWatchQLContentCategories | null;
   catalogue: LangWatchQLCatalogueAccess;
+  /** The privacy policy could not be read, so content is hidden for now, not by a rule. */
+  isContentPolicyUnreadable?: boolean;
 }>;
 
 /** Whether the caller may see the tool calls (arguments and results) a project captured. */

@@ -3,7 +3,11 @@
  * A PII guardrail that could not check its text never answers passed (ADR-213 v4).
  * @see ../../../../specs/pii-evaluator-on-model.feature
  */
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { PiiModelPlanRequiredError } from "@langwatch/data-privacy-contract";
 import type { EvaluationApi, RunEvaluatorInput } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
@@ -16,7 +20,7 @@ import {
   piiEvaluationErrorOf,
   piiEvaluationSkippedOf,
 } from "../../rules/pii-evaluation-on-model.rules.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const PII_GUARDRAIL_PATH = "/api/guardrails/presidio%2Fpii_detection/evaluate";
@@ -24,10 +28,17 @@ const EXACT_MATCH_GUARDRAIL_PATH = "/api/guardrails/langevals%2Fexact_match/eval
 
 type RunEvaluator = (input: RunEvaluatorInput) => Promise<SingleEvaluationResult>;
 
-function guardrailDoor({ runEvaluator }: { runEvaluator: RunEvaluator }) {
+function guardrailDoor({
+  runEvaluator,
+  failsClosed = false,
+}: {
+  runEvaluator: RunEvaluator;
+  failsClosed?: boolean;
+}) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -35,8 +46,12 @@ function guardrailDoor({ runEvaluator }: { runEvaluator: RunEvaluator }) {
     },
   });
   const app = runtime.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        guardrailCallsFailClosed: async () => failsClosed,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
@@ -106,6 +121,21 @@ describe("given a PII guardrail for an organization whose PII checks have no pay
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
     expect(body).toMatchObject({ status: "skipped", passed: true });
+    expect(String(body.details)).toContain("Settings, Data privacy");
+  });
+
+  /** @scenario "A PII guardrail with no payer does not pass where guardrails pass only what they judged" */
+  it("answers passed false with a code and the same reason under ADR-282", async () => {
+    const call = guardrailDoor({
+      runEvaluator: async () => piiEvaluationSkippedOf("price_not_accepted"),
+      failsClosed: true,
+    });
+
+    const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ status: "skipped", passed: false, code: expect.any(String) });
     expect(String(body.details)).toContain("Settings, Data privacy");
   });
 });

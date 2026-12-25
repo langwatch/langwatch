@@ -56358,6 +56358,10 @@
                           "type": "string",
                           "const": "skipped"
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
+                        },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
                           "type": "string"
@@ -56379,7 +56383,7 @@
                           ]
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a skip does not block",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
                           "type": "boolean"
                         }
                       },
@@ -56411,6 +56415,18 @@
                             "evaluator_error"
                           ]
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`",
+                          "type": "string"
+                        },
+                        "meta": {
+                          "description": "What the code needs to be acted on, such as the missing field",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
                         "hint": {
                           "description": "What to do about it",
                           "type": "string"
@@ -56420,7 +56436,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
                           "type": "boolean"
                         }
                       },
@@ -56467,6 +56483,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56501,6 +56521,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },
@@ -56537,6 +56561,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56572,6 +56600,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -56606,6 +56638,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },
@@ -56759,11 +56795,15 @@
                   },
                   "as_guardrail": {
                     "default": false,
-                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
+                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
                     "type": [
                       "boolean",
                       "null"
                     ]
+                  },
+                  "thread_id": {
+                    "description": "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -56784,7 +56824,8 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:create"
+            "evaluations:create",
+            "traces:view"
           ]
         },
         "parameters": [
@@ -56860,6 +56901,10 @@
                           "type": "string",
                           "const": "skipped"
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
+                        },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
                           "type": "string"
@@ -56881,7 +56926,7 @@
                           ]
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a skip does not block",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
                           "type": "boolean"
                         }
                       },
@@ -56913,6 +56958,18 @@
                             "evaluator_error"
                           ]
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`",
+                          "type": "string"
+                        },
+                        "meta": {
+                          "description": "What the code needs to be acted on, such as the missing field",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
                         "hint": {
                           "description": "What to do about it",
                           "type": "string"
@@ -56922,7 +56979,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
                           "type": "boolean"
                         }
                       },
@@ -56969,6 +57026,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57003,6 +57064,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },
@@ -57039,6 +57104,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57074,6 +57143,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57108,6 +57181,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },
@@ -57261,11 +57338,15 @@
                   },
                   "as_guardrail": {
                     "default": false,
-                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
+                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
                     "type": [
                       "boolean",
                       "null"
                     ]
+                  },
+                  "thread_id": {
+                    "description": "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -57286,7 +57367,8 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:create"
+            "evaluations:create",
+            "traces:view"
           ]
         },
         "parameters": [
@@ -57371,6 +57453,10 @@
                           "type": "string",
                           "const": "skipped"
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
+                        },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
                           "type": "string"
@@ -57392,7 +57478,7 @@
                           ]
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a skip does not block",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
                           "type": "boolean"
                         }
                       },
@@ -57424,6 +57510,18 @@
                             "evaluator_error"
                           ]
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`",
+                          "type": "string"
+                        },
+                        "meta": {
+                          "description": "What the code needs to be acted on, such as the missing field",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
                         "hint": {
                           "description": "What to do about it",
                           "type": "string"
@@ -57433,7 +57531,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
                           "type": "boolean"
                         }
                       },
@@ -57480,6 +57578,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57514,6 +57616,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },
@@ -57550,6 +57656,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57585,6 +57695,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -57619,6 +57733,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },
@@ -57712,7 +57830,7 @@
             }
           }
         },
-        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request it was guarding. PII detection is the exception: a check that failed answers `passed: false`. A PII check whose price was not accepted or cannot be charged is `skipped` with `passed: true`, and its text goes through unchecked, so read `status` as well; one refused because the plan is free answers `passed: false`, except where PII redaction is included: there it is `skipped` as well. Check `passed` and let the request through when it is true.",
+        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`. PII detection is the exception: a check that failed answers `passed: false`. A PII check whose price was not accepted or cannot be charged is `skipped` with `passed: true`, and its text goes through unchecked, so read `status` as well; one refused because the plan is free answers `passed: false`, except where PII redaction is included: there it is `skipped` as well.",
         "summary": "Run an evaluator as a guardrail",
         "tags": [
           "Evaluations"
@@ -57752,10 +57870,10 @@
                     ]
                   },
                   "data": {
+                    "description": "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
                     "type": "object",
                     "properties": {},
-                    "additionalProperties": {},
-                    "description": "What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them."
+                    "additionalProperties": {}
                   },
                   "settings": {
                     "anyOf": [
@@ -57772,16 +57890,17 @@
                   },
                   "as_guardrail": {
                     "default": false,
-                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The /api/guardrails path sets this for you.",
+                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
                     "type": [
                       "boolean",
                       "null"
                     ]
+                  },
+                  "thread_id": {
+                    "description": "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
+                    "type": "string"
                   }
-                },
-                "required": [
-                  "data"
-                ]
+                }
               }
             }
           }
@@ -57797,7 +57916,8 @@
             "project_api_key"
           ],
           "permissions": [
-            "evaluations:create"
+            "evaluations:create",
+            "traces:view"
           ]
         },
         "parameters": [
@@ -57809,6 +57929,555 @@
             },
             "required": true,
             "description": "Which evaluator to run. Either a built-in id (`ragas/faithfulness`), the slug of a monitor configured in this project, or `evaluators/{slug|id}` for a saved evaluator. `GET /api/evaluations/list` returns the built-in ids."
+          }
+        ]
+      }
+    },
+    "/api/v1/guardrails/{evaluator}/{subpath}/evaluate": {
+      "post": {
+        "operationId": "postApiGuardrailsByEvaluatorBySubpathEvaluate",
+        "responses": {
+          "200": {
+            "description": "The evaluator ran, declined, or failed. Branch on `status`; in guardrail mode `passed` is set on all three.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "processed"
+                        },
+                        "score": {
+                          "type": "number"
+                        },
+                        "passed": {
+                          "type": "boolean"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "string"
+                        },
+                        "cost": {
+                          "description": "What running the evaluator cost",
+                          "type": "object",
+                          "properties": {
+                            "currency": {
+                              "type": "string"
+                            },
+                            "amount": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "currency",
+                            "amount"
+                          ]
+                        },
+                        "raw_response": {
+                          "description": "The evaluator's own output, unprocessed"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "skipped"
+                        },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
+                        },
+                        "details": {
+                          "description": "Why the evaluator declined to score this input",
+                          "type": "string"
+                        },
+                        "cost": {
+                          "description": "What the attempt cost, when the evaluator spent money before declining to score",
+                          "type": "object",
+                          "properties": {
+                            "currency": {
+                              "type": "string"
+                            },
+                            "amount": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "currency",
+                            "amount"
+                          ]
+                        },
+                        "passed": {
+                          "description": "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "error"
+                        },
+                        "error_type": {
+                          "type": "string",
+                          "const": "EVALUATOR_ERROR",
+                          "description": "Constant: the evaluator's own type is not exposed"
+                        },
+                        "kind": {
+                          "description": "Why the evaluator could not run, as a stable code",
+                          "type": "string",
+                          "enum": [
+                            "evaluator_credential_invalid",
+                            "evaluator_timeout",
+                            "evaluator_rate_limited",
+                            "evaluator_content_filtered",
+                            "evaluator_provider_unavailable",
+                            "evaluator_error"
+                          ]
+                        },
+                        "code": {
+                          "description": "On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`",
+                          "type": "string"
+                        },
+                        "meta": {
+                          "description": "What the code needs to be acted on, such as the missing field",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "hint": {
+                          "description": "What to do about it",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "string",
+                          "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
+                        },
+                        "passed": {
+                          "description": "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "error_type",
+                        "details"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "For `Accept: text/event-stream`: one `result` event whose data is `{\"status\": <HTTP status>, \"body\": <the JSON answer>}`"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body was not valid JSON, failed validation, or omitted a field this evaluator requires",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The API key lacks evaluations:create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No evaluator answers to that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The request ended before the evaluator finished, because the caller left or a deploy cut it. Nothing was recorded; `kind` is `evaluation_request_aborted` and `retryable` is true, so send it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "The failure, as a sentence"
+                    },
+                    "kind": {
+                      "description": "Stable failure code, on the failures that carry one",
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "What the code needs to be acted on, such as the missing field",
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "retryable": {
+                      "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "trace_id": {
+                      "type": "string"
+                    },
+                    "span_id": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": "object",
+                      "properties": {
+                        "traceId": {
+                          "type": "string"
+                        },
+                        "spanId": {
+                          "type": "string"
+                        },
+                        "traceUrl": {
+                          "type": "string"
+                        },
+                        "logsUrl": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "tips": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "docs_url": {
+                      "type": "string"
+                    },
+                    "fault": {
+                      "type": "string",
+                      "enum": [
+                        "customer",
+                        "platform",
+                        "provider",
+                        "presumed_platform"
+                      ]
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "message",
+                    "retryable"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "description": "Run a saved evaluator (`evaluators/refund-policy`, or `evaluators/refund-policy:production` for the version a label points at) or a built-in one whose id has two segments (`presidio/pii_detection`) as a guardrail. Identical to the single-segment form in every other respect.",
+        "summary": "Run a saved or namespaced evaluator as a guardrail",
+        "tags": [
+          "Evaluations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "trace_id": {
+                    "description": "Attaches the result to a trace you already sent",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "evaluation_id": {
+                    "description": "Supply your own id to make the call idempotent",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "evaluator_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "description": "Overrides the name the result is recorded under",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "data": {
+                    "description": "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": {}
+                  },
+                  "settings": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": {}
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Per-call overrides of the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own defaults."
+                  },
+                  "as_guardrail": {
+                    "default": false,
+                    "description": "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "thread_id": {
+                    "description": "Guardrails only: the conversation this request belongs to. Its stored traces are read into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:create",
+            "traces:view"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evaluator",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "First segment of the evaluator id, such as `ragas`"
+          },
+          {
+            "in": "path",
+            "name": "subpath",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "description": "Second segment of the evaluator id, such as `faithfulness`"
           }
         ]
       }
@@ -64172,6 +64841,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -64206,6 +64879,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },
@@ -64679,6 +65356,10 @@
                           "type": "string",
                           "const": "skipped"
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because its evaluator skipped: the reason, or `evaluator_skipped`",
+                          "type": "string"
+                        },
                         "details": {
                           "description": "Why the evaluator declined to score this input",
                           "type": "string"
@@ -64700,7 +65381,7 @@
                           ]
                         },
                         "passed": {
-                          "description": "Always true in guardrail mode, so a skip does not block",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
                           "type": "boolean"
                         }
                       },
@@ -64732,6 +65413,18 @@
                             "evaluator_error"
                           ]
                         },
+                        "code": {
+                          "description": "On a guardrail that did not pass because nothing was judged: the exact reason, such as `engine_not_realtime`, `evaluator_missing_field` or `evaluator_timeout`",
+                          "type": "string"
+                        },
+                        "meta": {
+                          "description": "What the code needs to be acted on, such as the missing field",
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
                         "hint": {
                           "description": "What to do about it",
                           "type": "string"
@@ -64741,7 +65434,7 @@
                           "description": "The evaluator's message, with known provider key formats and the value after an api key, access key, secret, token or password label redacted"
                         },
                         "passed": {
-                          "description": "In guardrail mode, true so a failure does not block; false for PII detection, whose error never passes a text",
+                          "description": "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
                           "type": "boolean"
                         }
                       },
@@ -64822,6 +65515,10 @@
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
                       "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -64856,6 +65553,10 @@
                     },
                     "retryable": {
                       "description": "True when the same call can simply be sent again",
+                      "type": "boolean"
+                    },
+                    "passed": {
+                      "description": "False on a guardrail call that was cut before it ran",
                       "type": "boolean"
                     }
                   },

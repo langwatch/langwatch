@@ -306,6 +306,14 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the details say an admin can accept the price in Settings, Data privacy
 
     @integration
+    Scenario: A PII guardrail with no payer does not pass where guardrails pass only what they judged
+      Given a project with release_online_evaluations_editor on
+      And an organization whose PII checks have no payer
+      When the guardrails API checks a text with PII detection
+      Then the answer has passed false with a code
+      And the details say an admin can accept the price in Settings, Data privacy
+
+    @integration
     Scenario: Another evaluator's guardrail that errors still passes
       Given an exact match guardrail whose evaluator errors
       When the guardrails API runs it

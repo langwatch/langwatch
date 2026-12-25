@@ -76,9 +76,9 @@ organization.
   tells operators; `pii-acceptance-charge.service.ts` is the one place that decides it.
 
 - **Checks need a payer.** A financed organization's PII evaluators and guardrails are skipped with
-  a reason, so a guardrail lets the text through unchecked, and `/v1/pii` answers 402 `pii_checks_not_paid`, until an
-  admin accepts the price. On the free plan its evaluators and guardrails stay skipped after that too
-  (`plan_required`), so accepting never makes a guardrail block, while `/v1/pii` runs and is billed.
+  a reason, so a guardrail lets the text through unchecked (it does not pass where `release_online_evaluations_editor`
+  is on, ADR-282), and `/v1/pii` answers 402 `pii_checks_not_paid`, until an admin accepts the price. On the free plan its evaluators and guardrails stay skipped after that too
+  (`plan_required`), so accepting changes nothing for a guardrail, while `/v1/pii` runs and is billed.
   `release_pii_checks_need_payer` (off by default) asks every other Cloud
   organization for an accepted price that can be charged; `release_pii_checks_unpaid` exempts one
   organization from both rules: a financed one runs its checks and `/v1/pii` free with no accepted price, any other is priced and checked
