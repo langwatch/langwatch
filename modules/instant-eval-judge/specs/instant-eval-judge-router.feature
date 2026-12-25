@@ -314,7 +314,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And it carries what the paid legs spent, which the stopped batch bills
     And a send already in flight that answers after the stop is billed in it too
     And a judge call records that spend under a request id of its own, never the retry key
-    And so the redelivery that completes under the same key is billed too
+    And the redelivery under the same key is billed too, since its providers charge it again
 
   @unit
   Scenario: Nothing answered gives the last backend's skip reason
@@ -670,7 +670,20 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When an LLM call times out or loses its socket after it was sent, so no usage comes back
     Then the channel marks the skip as usage unread
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
-    And the customer is billed nothing for that call
+    And the customer is billed nothing for that call until its usage is known
+
+  @unit
+  Scenario: A send given up on is left to finish and its tokens are reported late
+    Given an LLM or Decisions call that passed its time limit, or whose caller stopped
+    When the provider's answer lands while the send is still open
+    Then its tokens are reported to the caller that gave up on it, once
+    And one that never lands is logged at error as unbilled
+
+  @unit
+  Scenario: An answer that reports no usage is billed from its size
+    Given an LLM or Decisions call answers 200 and reports no tokens
+    When the answer is read
+    Then its tokens are counted from the bytes sent and received, and logged at error
 
   @unit @regression
   Scenario: An LLM answer of the wrong shape is still billed for the tokens it reports

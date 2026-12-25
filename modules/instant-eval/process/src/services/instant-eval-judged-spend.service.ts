@@ -10,7 +10,7 @@ import {
   type InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
-import type { Instant } from "@langwatch/time";
+import { nowInstant, type Instant } from "@langwatch/time";
 
 import { instantEvalSpendRequestId } from "../rules/instant-eval-spend-outcome.rules.ts";
 
@@ -23,6 +23,8 @@ export interface InstantEvalJudgedSpend {
   readonly runId?: string;
   /** A routed page billed after its run finished, recorded under an id of its own. */
   readonly latePage?: number;
+  /** Spend the run's own row never counts, recorded under a fresh id beside it. */
+  readonly isBesideRun?: boolean;
   /** Input tokens the classifier billed for. */
   readonly inputTokens: number;
   /** Output tokens the classifications reported; absent or zero when none were. */
@@ -51,6 +53,38 @@ export class InstantEvalJudgedSpendService {
   }
 
   /**
+   * What a judgement was charged for outside its run's or query's own spend: a send given up on
+   * whose tokens came later, or a routed page judged before it failed. A failed write is logged.
+   */
+  async recordBeside({
+    projectId,
+    runId,
+    spent,
+  }: {
+    projectId: string;
+    runId?: string;
+    spent: Pick<InstantEvalJudgedSpend, "inputTokens" | "outputTokens" | "costNanoUsd"> &
+      Partial<Pick<InstantEvalJudgedSpend, "requests" | "routedInputTokens">>;
+  }): Promise<void> {
+    if (!spent.costNanoUsd) return;
+    try {
+      await this.recordSpend({
+        projectId,
+        ...(runId ? { runId, isBesideRun: true } : {}),
+        requests: 1,
+        routedInputTokens: spent.inputTokens,
+        ...spent,
+        occurredAt: nowInstant(),
+      });
+    } catch (error) {
+      logger.error(
+        { projectId, runId: runId ?? null, error, ...spent },
+        "Instant Eval spend beside its run or query could not be recorded",
+      );
+    }
+  }
+
+  /**
    * Raised when the judge cannot store it: for a run the finish intent retries onto the same
    * request id; for a query the caller logs and moves on, since the answer was already paid for.
    */
@@ -58,6 +92,7 @@ export class InstantEvalJudgedSpendService {
     projectId,
     runId,
     latePage,
+    isBesideRun,
     inputTokens,
     outputTokens,
     requests,
@@ -79,6 +114,7 @@ export class InstantEvalJudgedSpendService {
     const requestId = instantEvalSpendRequestId({
       ...(runId ? { runId } : {}),
       ...(latePage === undefined ? {} : { latePage }),
+      ...(isBesideRun ? { isBesideRun } : {}),
     });
     await this.peers.judges.recordSpend({
       organizationId,

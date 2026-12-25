@@ -10,6 +10,7 @@ import {
   instantEvalSkipped,
   isInstantEvalJudgeLlmKind,
   isInstantEvalSpendBillable,
+  type InstantEvalClassification,
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteGate,
@@ -74,6 +75,7 @@ type InstantEvalJudgeRouteRunInput = Readonly<{
   scenario?: InstantEvalJudgeScenarioLeg | undefined;
   /** A judged query's spend cap: each send holds its worst case first (ADR-190 decision 13). */
   costCeiling?: InstantEvalJudgeCostCeiling | undefined;
+  onLateSpend?: InstantEvalClassification["onLateSpend"];
 }>;
 
 /** One routed call's legs, the calls they paid for and what the routing reports. */
@@ -100,19 +102,15 @@ export class InstantEvalJudgeRouteRunService {
     this.signal = input.signal;
     this.logger = input.logger;
     this.scenario = input.scenario;
-    const { costCeiling, logger, scenario } = input;
+    const { costCeiling, logger } = input;
     this.tries = InstantEvalJudgeGuardrailTriesService.create({
       plan: input.plan,
       table: input.deps.table,
     });
     this.backends = InstantEvalJudgeBackendSendService.create({
       ...input.deps,
-      projectId: input.projectId,
-      plan: input.plan,
-      signal: input.signal,
-      logger,
+      ...input,
       flag: (flag) => this.flags.push(flag),
-      ...(scenario ? { scenario } : {}),
     });
     this.ceilingSend = costCeiling
       ? InstantEvalJudgeCeilingSendService.create({ costCeiling, logger })

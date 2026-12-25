@@ -580,7 +580,7 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       expect(recorded).toEqual([
         expect.objectContaining({
           model: "langwatch-judge-preview",
-          requestId: "instantevaljudge_run-1:verdict",
+          requestId: "minted-1",
           organizationId: ORGANIZATION_ID,
           projectId: PROJECT_ID,
           costNanoUsd,

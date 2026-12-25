@@ -43,6 +43,7 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
+  type InstantEvalLateSpend,
   type InstantEvalQuestion,
   type InstantEvalVerdict,
   isLangWatchJudgeHost,
@@ -708,6 +709,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       gatewayBudget,
       ownModels,
       routing,
+      spend: judgedSpend,
     });
     const finishes = InstantEvalFinishService.create({
       spend: judgedSpend,
@@ -985,6 +987,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     text: string;
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement> {
     return this.classifications.classify(input);
   }

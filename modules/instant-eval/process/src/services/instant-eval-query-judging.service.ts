@@ -55,7 +55,7 @@ export class InstantEvalQueryJudgingService {
       rows: Pick<InstantEvalJudgeRowsService, "judgeRows" | "sizeOf">;
       budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
       gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
-      spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
+      spend: Pick<InstantEvalJudgedSpendService, "recordSpend" | "recordBeside">;
       holdPricing: () => Promise<InstantEvalPricing>;
       queryTokenBudget: number;
       searchRouting: Pick<InstantEvalSearchRoutingService, "isQueryRouted" | "getQueryBounds">;
@@ -78,7 +78,7 @@ export class InstantEvalQueryJudgingService {
     rows: Pick<InstantEvalJudgeRowsService, "judgeRows" | "sizeOf">;
     budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
     gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
-    spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
+    spend: Pick<InstantEvalJudgedSpendService, "recordSpend" | "recordBeside">;
     /** The judge's hold rates: the dearest input rate a routed call could reach. */
     holdPricing: () => Promise<InstantEvalPricing>;
     /** Input tokens one query may send: the ceiling it is held at and refused past. */
@@ -131,6 +131,7 @@ export class InstantEvalQueryJudgingService {
         signal: signal ?? null,
         // An ask is named by its own query id, the id its hold already carries (ADR-189).
         source: source ?? { kind: "ask", id: reservationId },
+        onLateSpend: (spent) => void this.options.spend.recordBeside({ projectId, spent }),
         ...(routing.isRouted ? { route: SEARCH_ROUTE, costCeiling: routing.costCeiling } : {}),
       });
       // Recorded before a cancel is answered: what was judged was paid for.

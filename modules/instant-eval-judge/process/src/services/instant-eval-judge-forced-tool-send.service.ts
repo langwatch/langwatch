@@ -6,6 +6,7 @@
 
 import {
   isInstantEvalJudgeLlmKind,
+  type InstantEvalClassification,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   type InstantEvalScenarioJudgeTool,
@@ -18,6 +19,7 @@ import type {
   InstantEvalLlmToolCallAnswer,
 } from "../channels/instant-eval-llm-judge.channel.ts";
 import {
+  instantEvalJudgeLateSpendOf,
   instantEvalJudgeLlmCallWorstCaseNanoUsd,
   instantEvalJudgeSpendAfterCall,
 } from "../rules/instant-eval-judge-route-cost.rules.ts";
@@ -64,6 +66,7 @@ export class InstantEvalJudgeForcedToolSendService {
     spend,
     hold,
     signal,
+    onLateSpend,
   }: {
     backend: string;
     projectId: string;
@@ -74,6 +77,7 @@ export class InstantEvalJudgeForcedToolSendService {
     spend: InstantEvalJudgeSendSpend;
     hold: InstantEvalJudgeCallHoldService | undefined;
     signal?: AbortSignal | undefined;
+    onLateSpend: NonNullable<InstantEvalClassification["onLateSpend"]>;
   }): Promise<InstantEvalJudgeForcedToolSent> {
     const { table, pricing } = this.deps;
     const config = table.backends[backend];
@@ -84,6 +88,7 @@ export class InstantEvalJudgeForcedToolSendService {
       : 0;
     if (hold && !(await hold.hold(heldNanoUsd))) return { isSent: false };
     const costBefore = spend.costNanoUsd;
+    let isUsageUnread = false;
     try {
       await this.deps.limiter.acquire(
         instantEvalJudgeLlmCallPermitOf({ projectId, system, user }),
@@ -102,17 +107,21 @@ export class InstantEvalJudgeForcedToolSendService {
           user,
           tools,
           ...(forcedTool ? { forcedTool } : {}),
+          onLateUsage: (usage) =>
+            onLateSpend(instantEvalJudgeLateSpendOf({ backend, ...usage, pricing })),
         },
         ...(signal ? [signal] : []),
       );
       this.pay({ backend, spend, ...answer });
+      isUsageUnread = answer.outcome === "skipped" && answer.isUsageUnread === true;
       return { isSent: true, answer };
     } catch (error) {
       if (signal?.aborted) throw error;
       this.deps.logger.error({ error, backend }, "Instant Evals judge LLM tool call threw");
       return { isSent: true, answer: undefined };
     } finally {
-      hold?.settle({ heldNanoUsd, costNanoUsd: spend.costNanoUsd - costBefore });
+      const costNanoUsd = isUsageUnread ? heldNanoUsd : spend.costNanoUsd - costBefore;
+      hold?.settle({ heldNanoUsd, costNanoUsd });
     }
   }
 

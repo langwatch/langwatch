@@ -17,6 +17,7 @@ import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeChannel,
   InstantEvalLlmJudgeRequest,
+  InstantEvalLlmLateUsage,
 } from "../channels/instant-eval-llm-judge.channel.ts";
 import {
   instantEvalJudgeLegPermitOf,
@@ -47,6 +48,8 @@ type InstantEvalJudgeLlmLegInput = Readonly<{
   logger: Pick<Logger, "error">;
   /** Bills one answer's tokens into the run's spend; `isUsageUnread` when none came back. */
   paid: (spend: { inputTokens: number; outputTokens: number; isUsageUnread?: boolean }) => void;
+  /** Told the tokens of a send given up on, once they are known. */
+  onLateUsage?: InstantEvalLlmLateUsage | undefined;
 }>;
 
 export class InstantEvalJudgeLlmLegService {
@@ -92,7 +95,7 @@ export class InstantEvalJudgeLlmLegService {
     call: InstantEvalJudgeLlmCall;
     question: InstantEvalQuestion;
   }): Promise<InstantEvalLlmJudgeAnswer> {
-    const { llmJudge, limiter, projectId, job, text, signal } = this.input;
+    const { llmJudge, limiter, projectId, job, text, signal, onLateUsage } = this.input;
     try {
       const permit = instantEvalJudgeLegPermitOf({
         projectId,
@@ -102,7 +105,7 @@ export class InstantEvalJudgeLlmLegService {
       });
       await limiter.acquire(permit, signal);
       const answer = await llmJudge.judge(
-        { ...call, job, question, text },
+        { ...call, job, question, text, ...(onLateUsage ? { onLateUsage } : {}) },
         ...(signal ? [signal] : []),
       );
       const { inputTokens, outputTokens } = answer;

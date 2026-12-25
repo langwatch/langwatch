@@ -8,6 +8,8 @@
 import type {
   InstantEvalJudgeLlmKind,
   InstantEvalJudgeReasoningEffort,
+  InstantEvalClassification,
+  InstantEvalJudgeRoutePricing,
   InstantEvalJudgeRouteTable,
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
@@ -19,6 +21,7 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalJudgeLateSpendOf } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import type {
   InstantEvalJudgeLeg as Leg,
   InstantEvalJudgeRoutePlan,
@@ -47,10 +50,13 @@ type InstantEvalJudgeBackendSendInput = Readonly<{
   plan: InstantEvalJudgeRoutePlan;
   signal: AbortSignal | undefined;
   logger: Pick<Logger, "error">;
+  pricing: InstantEvalJudgeRoutePricing;
+  /** Told what a given-up LLM or Decisions send cost once known; absent, that send is cut off. */
+  onLateSpend?: InstantEvalClassification["onLateSpend"];
   /** Adds a routing flag to the run's. */
   flag: (flag: string) => void;
   /** A scenario criterion's run: its LLM legs read the judge's shared verdict call. */
-  scenario?: InstantEvalJudgeScenarioLeg;
+  scenario?: InstantEvalJudgeScenarioLeg | undefined;
 }>;
 
 export class InstantEvalJudgeBackendSendService {
@@ -58,6 +64,14 @@ export class InstantEvalJudgeBackendSendService {
 
   static create(input: InstantEvalJudgeBackendSendInput): InstantEvalJudgeBackendSendService {
     return new InstantEvalJudgeBackendSendService(input);
+  }
+
+  /** Prices a given-up send's tokens and reports them; undefined when the caller takes none. */
+  private get onLateUsage() {
+    const { onLateSpend, pricing } = this.input;
+    if (!onLateSpend) return undefined;
+    return (usage: Omit<InstantEvalJudgeSendSpend, "isUsageUnread">) =>
+      onLateSpend(instantEvalJudgeLateSpendOf({ ...usage, pricing }));
   }
 
   /**
@@ -96,6 +110,8 @@ export class InstantEvalJudgeBackendSendService {
     }
     const { table, classifier, hostedDecisions, limiter, projectId, plan, signal, flag } =
       this.input;
+    const { onLateUsage } = this;
+    const { logger } = this.input;
     const leg = InstantEvalJudgeDecisionLegService.create({
       table,
       classifier,
@@ -106,6 +122,8 @@ export class InstantEvalJudgeBackendSendService {
       signal,
       flag,
       paid,
+      onLateUsage,
+      logger,
     });
     const { kind, model } = config;
     return leg.ask({ backend, kind, model, timeoutMs, questions, text });
@@ -143,6 +161,7 @@ export class InstantEvalJudgeBackendSendService {
     const { scenario } = this.input;
     if (scenario) return this.readScenarioVerdict({ scenario, backend, call, questions, paid });
     const { llmJudge, limiter, projectId, plan, signal, logger } = this.input;
+    const { onLateUsage } = this;
     const leg = InstantEvalJudgeLlmLegService.create({
       llmJudge,
       limiter,
@@ -152,6 +171,7 @@ export class InstantEvalJudgeBackendSendService {
       signal,
       logger,
       paid: (spend) => paid({ backend, ...spend }),
+      ...(onLateUsage ? { onLateUsage: (usage) => onLateUsage({ backend, ...usage }) } : {}),
     });
     const { answers, reason, isTimedOut } = await leg.ask({ call, questions });
     if (answers.size === 0) {

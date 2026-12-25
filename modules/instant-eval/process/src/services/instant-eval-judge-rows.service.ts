@@ -127,6 +127,7 @@ export class InstantEvalJudgeRowsService {
     source,
     route,
     costCeiling,
+    onLateSpend,
   }: {
     projectId: string;
     rows: readonly Record<string, unknown>[];
@@ -137,6 +138,8 @@ export class InstantEvalJudgeRowsService {
     source?: EvalResultsSourceReference;
     route?: InstantEvalJudgeRouteRequest;
     costCeiling?: InstantEvalJudgeCostCeiling;
+    /** Told what a routed send cost when its usage came only after the batch gave it up. */
+    onLateSpend?: InstantEvalClassifyRequest["onLateSpend"];
   }): Promise<InstantEvalRowsJudgement> {
     const { limits } = this.judge;
     const asked = instantEvalJudgementUnits({ rows, questions, limits });
@@ -163,7 +166,11 @@ export class InstantEvalJudgeRowsService {
     const cells = new Map<number, Map<string, InstantEvalVerdict | null>>();
     const answered: EvalResultsJudgedUnit[] = [];
     const lost: unknown[] = [];
-    const routing = { ...(route ? { route } : {}), ...(costCeiling ? { costCeiling } : {}) };
+    const routing = {
+      ...(route ? { route } : {}),
+      ...(costCeiling ? { costCeiling } : {}),
+      ...(onLateSpend ? { onLateSpend } : {}),
+    };
     const isCancelled = await inParallel({
       items: units,
       limit: this.concurrency,
@@ -238,7 +245,7 @@ export class InstantEvalJudgeRowsService {
     usage: InstantEvalJudgeUsage;
     /** Where the reason a unit was lost is kept. */
     lost: unknown[];
-    routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling">;
+    routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling" | "onLateSpend">;
   }): Promise<InstantEvalJudgement | null> {
     const questions = unit.questions.map((question) => question.question);
     // A ceiling with no route bounds the classifier too: a send that cannot fit is skipped.

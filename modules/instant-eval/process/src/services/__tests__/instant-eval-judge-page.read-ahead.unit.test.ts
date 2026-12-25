@@ -140,6 +140,7 @@ async function pipeline({
   const readAhead = InstantEvalReadAheadService.create();
   const service = InstantEvalJudgePageService.create({
     routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
+    spend: { recordBeside: async () => undefined },
     context: InstantEvalRunContextService.create({
       runs,
       peers: {

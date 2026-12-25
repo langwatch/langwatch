@@ -67,10 +67,13 @@ export function instantEvalSpendRequestId({
   runId,
   batchId,
   latePage,
+  isBesideRun = false,
 }: {
   runId?: string;
   batchId?: string;
   latePage?: number;
+  /** A run's spend its own row never counts: a fresh id each time, beside the run's. */
+  isBesideRun?: boolean;
 }): string {
   if (!runId) {
     return batchId
@@ -78,6 +81,9 @@ export function instantEvalSpendRequestId({
       : generate(INSTANT_EVAL_QUERY_KSUID_RESOURCE).toString();
   }
   const runRequestId = `${RUN_REQUEST_ID_PREFIX}${runId}`;
+  if (isBesideRun) {
+    return `${runRequestId}_beside_${generate(INSTANT_EVAL_QUERY_KSUID_RESOURCE).toString()}`;
+  }
   return latePage === undefined ? runRequestId : `${runRequestId}_late_page_${latePage}`;
 }
 

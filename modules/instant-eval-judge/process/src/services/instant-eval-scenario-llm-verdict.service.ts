@@ -6,6 +6,7 @@
 
 import {
   INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
+  type InstantEvalClassification,
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
@@ -21,6 +22,7 @@ import type {
 } from "../channels/instant-eval-llm-judge.channel.ts";
 import {
   instantEvalJudgeCallCostOf,
+  instantEvalJudgeLateSpendOf,
   instantEvalJudgeLlmCallWorstCaseNanoUsd,
 } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeLlmCallPermitOf } from "../rules/instant-eval-judge-route.rules.ts";
@@ -50,6 +52,7 @@ type ScenarioLlmVerdictInput = Readonly<{
   costCeiling?: InstantEvalJudgeCostCeiling | undefined;
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
+  onLateSpend: NonNullable<InstantEvalClassification["onLateSpend"]>;
 }>;
 
 export class InstantEvalScenarioLlmVerdictService {
@@ -100,7 +103,7 @@ export class InstantEvalScenarioLlmVerdictService {
     const { system, user } = llmCall;
     const tools = llmCall.tools.filter((tool) => tool.name === INSTANT_EVAL_SCENARIO_VERDICT_TOOL);
     if (tools.length === 0) return { outcome: "failed", reason: "classifier_failed" };
-    const { costCeiling, table, pricing } = this.input;
+    const { costCeiling, table, pricing, onLateSpend } = this.input;
     const heldNanoUsd = costCeiling
       ? instantEvalJudgeLlmCallWorstCaseNanoUsd({ backend, table, pricing, system, user, tools })
       : 0;
@@ -111,13 +114,22 @@ export class InstantEvalScenarioLlmVerdictService {
     try {
       await limiter.acquire(instantEvalJudgeLlmCallPermitOf({ projectId, system, user }), signal);
       const answer = await llmJudge.call(
-        { ...call, system, user, tools, forcedTool: INSTANT_EVAL_SCENARIO_VERDICT_TOOL },
+        {
+          ...call,
+          system,
+          user,
+          tools,
+          forcedTool: INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
+          onLateUsage: (usage) =>
+            onLateSpend(instantEvalJudgeLateSpendOf({ backend, ...usage, pricing })),
+        },
         ...(signal ? [signal] : []),
       );
       const { inputTokens, outputTokens } = answer;
       paid({ inputTokens, outputTokens });
       const cost = instantEvalJudgeCallCostOf({ backend, pricing, inputTokens, outputTokens });
-      costNanoUsd = cost.outcome === "priced" ? cost.costNanoUsd : heldNanoUsd;
+      const isUsageUnread = answer.outcome === "skipped" && answer.isUsageUnread === true;
+      costNanoUsd = cost.outcome === "priced" && !isUsageUnread ? cost.costNanoUsd : heldNanoUsd;
       if (answer.outcome !== "answered") return { outcome: "failed", reason: answer.reason };
       const reading = findInstantEvalScenarioVerdictReading(answer.input);
       if (!reading) return { outcome: "failed", reason: "classifier_failed" };

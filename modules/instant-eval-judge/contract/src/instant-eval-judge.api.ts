@@ -185,7 +185,16 @@ export interface InstantEvalClassification {
    * back while the classifier's breaker is open, but its failed sends never open it.
    */
   readonly countsTowardBreaker?: boolean;
+  /** Told what a routed LLM send cost when its usage came only after the call gave it up. */
+  readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
 }
+
+/** What a send given up on, at its time limit or on the caller's stop, turned out to cost us. */
+export type InstantEvalLateSpend = Readonly<{
+  inputTokens: number;
+  outputTokens: number;
+  costNanoUsd: number;
+}>;
 
 /**
  * What a routed judged query may still spend, in our cost. Each send holds its worst case first

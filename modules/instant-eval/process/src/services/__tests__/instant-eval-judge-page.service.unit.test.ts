@@ -52,6 +52,7 @@ import type {
 import { EvalResultsRecallService } from "../eval-results-recall.service.ts";
 import type { InstantEvalTextSource } from "../instant-eval-estimate.service.ts";
 import { InstantEvalJudgePageService } from "../instant-eval-judge-page.service.ts";
+import type { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
 import type { InstantEvalRowSourceService } from "../instant-eval-row-source.service.ts";
 import { InstantEvalRunContextService } from "../instant-eval-run-context.service.ts";
 
@@ -243,6 +244,8 @@ async function judging({
   };
 }): Promise<{
   service: InstantEvalJudgePageService;
+  /** What was billed beside the run's own spend. */
+  beside: Parameters<InstantEvalJudgedSpendService["recordBeside"]>[0][];
   judge: ScriptedJudge;
   judgments: CapturedJudgments;
   texts: ScriptedTexts;
@@ -266,6 +269,7 @@ async function judging({
   const judge = new ScriptedJudge(answer);
   const judgments = new CapturedJudgments(onInsert);
   const texts = new ScriptedTexts(rows);
+  const beside: Parameters<InstantEvalJudgedSpendService["recordBeside"]>[0][] = [];
 
   return {
     service: InstantEvalJudgePageService.create({
@@ -292,7 +296,13 @@ async function judging({
       now,
       ...(results ? { results } : {}),
       routing,
+      spend: {
+        recordBeside: async (input) => {
+          beside.push(input);
+        },
+      },
     }),
+    beside,
     judge,
     judgments,
     texts,
@@ -702,6 +712,45 @@ describe("given a judge that loses more than half the page", () => {
 
       await expect(service.judgePage(INPUT)).rejects.toThrow(/lost \d+% of its judgements/);
       expect(judgments.written).toEqual([]);
+    });
+
+    /** @scenario "A routed page that was judged and then failed bills what it spent beside the run" */
+    it("bills the judgements it paid for beside the run", async () => {
+      const { service, beside } = await judging({
+        keyPage: { keys: [rowKey("t1"), rowKey("t2"), rowKey("t3")], hasMore: false },
+        rows: ["t1", "t2", "t3"].map((TraceId) => ({ TraceId, annoyed: `text of ${TraceId}` })),
+        answer: async ({ index }) => {
+          if (index === 0) return { ...judged(0.9), costNanoUsd: 5_000 };
+
+          throw new Error("the judge is down");
+        },
+      });
+
+      await expect(service.judgePage(INPUT)).rejects.toThrow(/lost \d+% of its judgements/);
+      expect(beside).toEqual([
+        {
+          projectId: PROJECT_ID,
+          runId: RUN_ID,
+          spent: expect.objectContaining({ inputTokens: 100, costNanoUsd: 5_000 }),
+        },
+      ]);
+    });
+
+    /** @scenario "A send given up on while judging a run or a query is billed beside it" */
+    it("bills a send given up on beside the run once its usage is known", async () => {
+      const spent = { inputTokens: 40, outputTokens: 2, costNanoUsd: 900 };
+      const { service, beside } = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: false },
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+        answer: async ({ request }) => {
+          request.onLateSpend?.(spent);
+          return judged(0.9);
+        },
+      });
+
+      await service.judgePage(INPUT);
+
+      expect(beside).toEqual([{ projectId: PROJECT_ID, runId: RUN_ID, spent }]);
     });
   });
 });

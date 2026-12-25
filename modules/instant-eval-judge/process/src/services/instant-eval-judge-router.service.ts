@@ -107,7 +107,7 @@ export class InstantEvalJudgeRouterService {
     input: RoutedClassification;
     groups: readonly { kind: InstantEvalQuestionKind; questions: readonly InstantEvalQuestion[] }[];
   }): Promise<InstantEvalJudgeKindPart>[] {
-    const { projectId, text, signal, route, scenario, costCeiling } = input;
+    const { projectId, text, signal, route, scenario, costCeiling, onLateSpend } = input;
     const { table } = this.deps;
     const plans = groups.map(({ kind, questions }) =>
       instantEvalJudgeRoutePlanOf({ route, text, questions, table, kind }),
@@ -121,6 +121,7 @@ export class InstantEvalJudgeRouterService {
         logger: this.logger,
         scenario,
         costCeiling,
+        onLateSpend,
       }),
     );
     const leads = instantEvalJudgeFirstSendLeadsOf({ plans, table });

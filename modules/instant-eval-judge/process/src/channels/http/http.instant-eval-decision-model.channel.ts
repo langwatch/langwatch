@@ -23,6 +23,7 @@ import {
   isKeyRefusal,
   parseDecisionResponse,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
+import { readInstantEvalLlmUsage } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
 import type {
   InstantEvalDecisionModelAnswer,
   InstantEvalDecisionModelChannel,
@@ -97,18 +98,12 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         signal,
       });
       if (sent.kind === "answered") {
-        const response = parseDecisionResponse({ wire: decisionModel.wire, body: sent.body });
-        if (!response)
-          return this.skip({
-            reason: "classifier_provider_unavailable",
-            model: decisionModel.model,
-          });
-        return {
-          verdicts: readClassifierVerdicts({ questions, response }),
-          ...billedTokensOf({ isBilledToLangWatch, response }),
-          ...ownKeyUsageOf({ isBilledToLangWatch, response }),
+        return this.readAnswer({
+          request: { questions, decisionModel, isBilledToLangWatch },
+          body,
+          answer: sent.body,
           isTextTruncated: prepared.isTruncated,
-        };
+        });
       }
       if (sent.kind === "failed" && sent.failure.kind === "final") {
         return this.skip({
@@ -122,6 +117,37 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
     return this.skip({ reason: lastReason, model: decisionModel.model });
+  }
+
+  /** The verdicts of a 200, or a skip where it holds none; its tokens are billed either way. */
+  private readAnswer({
+    request: { questions, decisionModel, isBilledToLangWatch },
+    body,
+    answer,
+    isTextTruncated,
+  }: {
+    request: Pick<
+      InstantEvalDecisionModelRequest,
+      "questions" | "decisionModel" | "isBilledToLangWatch"
+    >;
+    body: string;
+    answer: unknown;
+    isTextTruncated: boolean;
+  }): InstantEvalDecisionModelAnswer {
+    const response = parseDecisionResponse({ wire: decisionModel.wire, body: answer });
+    const billed = isBilledToLangWatch
+      ? this.billedTokensOf({ body, answer, response })
+      : { inputTokens: 0 };
+    if (!response) {
+      const { model } = decisionModel;
+      return { ...this.skip({ reason: "classifier_provider_unavailable", model }), ...billed };
+    }
+    return {
+      verdicts: readClassifierVerdicts({ questions, response }),
+      ...billed,
+      ...ownKeyUsageOf({ isBilledToLangWatch, response }),
+      isTextTruncated,
+    };
   }
 
   private async send({
@@ -199,6 +225,36 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     }
   }
 
+  /**
+   * What a send on LangWatch's key billed: every token the provider reports, input and output
+   * alike. An answer that reports none is counted from its bytes, since it was charged, and logged.
+   */
+  private billedTokensOf({
+    body,
+    answer,
+    response,
+  }: {
+    body: string;
+    answer: unknown;
+    response: { usage?: { input_tokens?: number; output_tokens?: number } | undefined } | undefined;
+  }): { inputTokens: number; outputTokens?: number } {
+    // A body cut off mid-read names nothing to count.
+    if (answer === undefined) return { inputTokens: 0 };
+    const { input_tokens: inputTokens = 0, output_tokens: outputTokens } = response?.usage ?? {};
+    if (inputTokens > 0 || outputTokens) {
+      return { inputTokens, ...(outputTokens === undefined ? {} : { outputTokens }) };
+    }
+    const read = readInstantEvalLlmUsage({ wire: "openai_responses", sent: body, answer });
+    const usage = { inputTokens: read.inputTokens, outputTokens: read.outputTokens };
+    if (read.isEstimated) {
+      this.settings.logger.error(
+        usage,
+        "Instant Evals decision answer reported no usage; it is billed from its size",
+      );
+    }
+    return usage;
+  }
+
   private skip({
     reason,
     model,
@@ -240,25 +296,6 @@ function gatewayTraceHeadersOf({
   return {
     traceparent: gatewayTrace.traceparent,
     "x-langwatch-metadata": JSON.stringify(gatewayTrace.metadata),
-  };
-}
-
-/**
- * An own model bills the organization, so LangWatch bills nothing for it (ADR-182). A send billed
- * to LangWatch carries every token the provider reports, input and output alike.
- */
-function billedTokensOf({
-  isBilledToLangWatch,
-  response,
-}: {
-  isBilledToLangWatch: boolean | undefined;
-  response: { usage?: { input_tokens?: number; output_tokens?: number } | undefined };
-}): { inputTokens: number; outputTokens?: number } {
-  if (!isBilledToLangWatch) return { inputTokens: 0 };
-  const outputTokens = response.usage?.output_tokens;
-  return {
-    inputTokens: response.usage?.input_tokens ?? 0,
-    ...(outputTokens === undefined ? {} : { outputTokens }),
   };
 }
 

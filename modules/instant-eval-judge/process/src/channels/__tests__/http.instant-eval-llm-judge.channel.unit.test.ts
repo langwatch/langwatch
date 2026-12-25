@@ -13,10 +13,11 @@ import type {
   InstantEvalScoreQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { MockAgent } from "undici";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
+import type { InstantEvalLlmLateUsage } from "../instant-eval-llm-judge.channel.ts";
 
 const QUESTION: InstantEvalBooleanQuestion = {
   id: "upset",
@@ -222,6 +223,44 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
       server.closeAllConnections();
       server.close();
     }
+  });
+
+  /** @scenario "A send given up on is left to finish and its tokens are reported late" */
+  it("reports the tokens of a call past its timeout once the answer lands", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, { usage: { input_tokens: 500, output_tokens: 900 } })
+      .delay(200);
+    const onLateUsage = vi.fn<InstantEvalLlmLateUsage>();
+
+    const answer = await llm().judge({
+      ...request("openai_responses"),
+      timeoutMs: 20,
+      onLateUsage,
+    });
+
+    expect(answer).toMatchObject({ outcome: "skipped", isUsageUnread: true });
+    expect(onLateUsage).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(onLateUsage).toHaveBeenCalledExactlyOnceWith({ inputTokens: 500, outputTokens: 900 }),
+    );
+  });
+
+  /** @scenario "An answer that reports no usage is billed from its size" */
+  it("counts an answer with no usage from the bytes sent and received", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, {
+        output: [{ type: "function_call", name: "evaluation", arguments: '{"result":true}' }],
+      });
+
+    const answer = await llm().judge(request("openai_responses"));
+
+    expect(answer).toMatchObject({ outcome: "answered", verdict: true });
+    expect(answer.inputTokens).toBeGreaterThan(100);
+    expect(answer.outputTokens).toBeGreaterThan(10);
   });
 
   /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */

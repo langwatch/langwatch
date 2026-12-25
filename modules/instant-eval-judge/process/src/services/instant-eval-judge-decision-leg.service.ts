@@ -10,6 +10,7 @@ import type {
   InstantEvalJudgement,
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
+import type { Logger } from "@langwatch/observability";
 
 import type {
   InstantEvalClassifierChannel,
@@ -23,6 +24,7 @@ import {
   type InstantEvalJudgeLeg as Leg,
   type InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
+import { LATE_USAGE_WAIT_MS } from "../rules/instant-eval-late-usage.rules.ts";
 import { InstantEvalJudgeLegDeadlineService } from "./instant-eval-judge-leg-deadline.service.ts";
 
 type InstantEvalJudgeDecisionLegInput = Readonly<{
@@ -37,6 +39,11 @@ type InstantEvalJudgeDecisionLegInput = Readonly<{
   flag: (flag: string) => void;
   /** Bills one send's tokens into the run's spend. */
   paid: (spend: { backend: string; inputTokens: number; outputTokens: number }) => void;
+  /** Told a given-up Decisions send's tokens once they are known; absent, that send is cut off. */
+  onLateUsage?:
+    | ((spend: { backend: string; inputTokens: number; outputTokens: number }) => void)
+    | undefined;
+  logger: Pick<Logger, "error">;
 }>;
 
 export class InstantEvalJudgeDecisionLegService {
@@ -96,7 +103,7 @@ export class InstantEvalJudgeDecisionLegService {
     text: string | undefined;
   }): Promise<Leg> {
     const text = ownText ?? this.textFor({ backend, kind });
-    const judgement = await this.call({ kind, model, text, questions, deadline });
+    const judgement = await this.call({ backend, kind, model, text, questions, deadline });
     if (!judgement) {
       this.input.flag(`${backend}_unavailable`);
       return { outcome: "failed", reason: "classifier_provider_unavailable" };
@@ -122,12 +129,14 @@ export class InstantEvalJudgeDecisionLegService {
    * Decisions) on the caller's stop alone, with the leg's clock paused meanwhile.
    */
   private async call({
+    backend,
     kind,
     model,
     text,
     questions,
     deadline,
   }: {
+    backend: string;
     kind: "jev" | "decisions";
     model: string | undefined;
     text: string;
@@ -144,7 +153,40 @@ export class InstantEvalJudgeDecisionLegService {
     await limiter.acquire(
       instantEvalJudgeLegPermitOf({ projectId, pool: "decisions", text, questions }),
     );
-    return hostedDecisions.classify({ text, questions, model }, signal);
+    const { onLateUsage } = this.input;
+    if (!onLateUsage) return hostedDecisions.classify({ text, questions, model }, signal);
+    signal.throwIfAborted();
+    const sending = hostedDecisions.classify(
+      { text, questions, model },
+      AbortSignal.timeout(LATE_USAGE_WAIT_MS),
+    );
+    try {
+      return await untilAborted({ answer: sending, signal });
+    } catch (error) {
+      if (signal.aborted) void this.tellLateUsage({ backend, sending, onLateUsage });
+      throw error;
+    }
+  }
+
+  /** A given-up send's tokens once its answer lands; one that never lands is logged unbilled. */
+  private async tellLateUsage({
+    backend,
+    sending,
+    onLateUsage,
+  }: {
+    backend: string;
+    sending: Promise<InstantEvalJudgement>;
+    onLateUsage: NonNullable<InstantEvalJudgeDecisionLegInput["onLateUsage"]>;
+  }): Promise<void> {
+    try {
+      const { inputTokens, outputTokens = 0 } = await sending;
+      if (inputTokens > 0 || outputTokens > 0) onLateUsage({ backend, inputTokens, outputTokens });
+    } catch (error) {
+      this.input.logger.error(
+        { backend, error },
+        "Instant Evals decision send given up on never reported its usage; any charge is unbilled",
+      );
+    }
   }
 
   /**
@@ -159,4 +201,21 @@ export class InstantEvalJudgeDecisionLegService {
     this.input.flag(`${inputView}_view_refused:${backend}`);
     return fullText;
   }
+}
+
+/** The answer, or the signal's reason once it fires first; the answer itself goes on. */
+function untilAborted<T>({
+  answer,
+  signal,
+}: {
+  answer: Promise<T>;
+  signal: AbortSignal;
+}): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    // A signal that fired while the send was starting raises no event any more.
+    if (signal.aborted) onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }

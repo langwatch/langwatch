@@ -105,7 +105,7 @@ Feature: A completion is answered in the caller's JSON schema
     Given a paid call with a request key
     When a schema that does not fit is answered on Judge
     Then one priced fact is recorded under "langwatch/judge-preview", billed as a model call
-    And the same request key sent twice records under the same spend id
+    And the same request key sent twice, charged twice by the provider, is two spend rows
 
   @unit
   Scenario: A capped organization's LLM completion holds its worst case before it sends

@@ -136,6 +136,7 @@ export class InstantEvalScenarioJudgeService {
       costCeiling: hold,
       table: this.deps.table,
       pricing: this.deps.pricing,
+      onLateSpend: this.lateSpendOf(payer),
     });
     const settled = await settledInBatches({
       items: criteria,
@@ -213,7 +214,7 @@ export class InstantEvalScenarioJudgeService {
     let isSent = false;
     try {
       for (const backend of candidates) {
-        const asked = await this.askDecision({ backend, call, spend, hold: payer.hold });
+        const asked = await this.askDecision({ backend, call, spend, payer });
         if (!asked.isSent) continue;
         isSent = true;
         if (asked.tool === undefined) continue;
@@ -260,12 +261,12 @@ export class InstantEvalScenarioJudgeService {
     backend,
     call,
     spend,
-    hold,
+    payer,
   }: {
     backend: string;
     call: InstantEvalScenarioJudgeCall;
     spend: Spend;
-    hold: InstantEvalJudgeCallHoldService | undefined;
+    payer: Payer;
   }): Promise<Readonly<{ isSent: false }> | Readonly<{ isSent: true; tool: string | undefined }>> {
     const { projectId, signal, llmCall } = call;
     const offered: readonly string[] = Object.values(INSTANT_EVAL_SCENARIO_DECISION_TOOLS);
@@ -277,14 +278,20 @@ export class InstantEvalScenarioJudgeService {
       user: llmCall.user,
       tools,
       spend,
-      hold,
+      hold: payer.hold,
       signal,
+      onLateSpend: this.lateSpendOf(payer),
     });
     if (!sent.isSent) return sent;
     return {
       isSent: true,
       tool: sent.answer?.outcome === "answered" ? sent.answer.tool : undefined,
     };
+  }
+
+  private lateSpendOf({ organizationId, projectId }: Payer) {
+    const model = INSTANT_EVAL_SCENARIO_JUDGE_SPEND_MODEL;
+    return this.deps.judge.lateSpendOf({ organizationId, projectId, model });
   }
 
   /** The judgement's one priced fact; nothing billed records nothing and costs nothing. */

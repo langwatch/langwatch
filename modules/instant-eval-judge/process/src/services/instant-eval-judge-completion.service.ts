@@ -182,11 +182,13 @@ export class InstantEvalJudgeCompletionService {
     let priceUsd: number | undefined;
     try {
       const spend: InstantEvalJudgeSendSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
-      const answer = await this.writeOn({ call, writers, spend, hold }).catch(async (error) => {
-        if (!call.signal?.aborted) throw error;
-        priceUsd = await this.recordStop({ call, organizationId, spend, hold });
-        throw new InstantEvalJudgeStoppedError({ ...spend, priceUsd, cause: error });
-      });
+      const answer = await this.writeOn({ call, organizationId, writers, spend, hold }).catch(
+        async (error) => {
+          if (!call.signal?.aborted) throw error;
+          priceUsd = await this.recordStop({ call, organizationId, spend, hold });
+          throw new InstantEvalJudgeStoppedError({ ...spend, priceUsd, cause: error });
+        },
+      );
       priceUsd = await this.record({ call, organizationId, spend, hold });
       if (answer.outcome === "unsent" && capped && priceUsd === 0) {
         const { hold: refusing, spentNanoUsd: spent } = capped;
@@ -212,11 +214,13 @@ export class InstantEvalJudgeCompletionService {
   /** The first writer that answers the tool; later ones are tried only when one gave nothing. */
   private async writeOn({
     call,
+    organizationId,
     writers,
     spend,
     hold,
   }: {
     call: InstantEvalJudgeCompletionCall;
+    organizationId: string;
     writers: readonly string[];
     spend: InstantEvalJudgeSendSpend;
     hold: InstantEvalJudgeCallHoldService | undefined;
@@ -225,12 +229,15 @@ export class InstantEvalJudgeCompletionService {
     | Readonly<{ outcome: "unanswered" | "unsent"; outputTokens: number }>
   > {
     const name = toolNameOf(call.schema.name);
+    const { projectId, spendModel, billedAs, virtualKeyId } = call;
+    const payer = { organizationId, projectId, spendModel, billedAs, virtualKeyId };
+    const onLateSpend = this.deps.judge.lateSpendOf({ ...payer, model: spendModel });
     let isSent = false;
     let outputTokens = 0;
     for (const backend of writers) {
       const sent = await this.send.send({
         backend,
-        projectId: call.projectId,
+        projectId,
         system: call.instructions,
         user: call.transcript,
         tools: [
@@ -244,6 +251,7 @@ export class InstantEvalJudgeCompletionService {
         spend,
         hold,
         signal: call.signal,
+        onLateSpend,
       });
       if (!sent.isSent) continue;
       isSent = true;
