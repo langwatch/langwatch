@@ -134,6 +134,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And it waits for the other one for five seconds, because a worker catches it up later
 
   @unit
+  Scenario: A managed server that accepts a connection and never answers does not stop a worker
+    Given a managed server that accepts connections and answers none
+    When a worker asks which servers it is the administrator of
+    Then it goes on within 10 seconds
+    And that server is left to the migration, which waits for it
+
+  @unit
   Scenario: A worker catches the other servers up without a managed server's administrator
     Given a worker without the administrator of a managed server
     When the worker runs the upgrade to catch another private server up

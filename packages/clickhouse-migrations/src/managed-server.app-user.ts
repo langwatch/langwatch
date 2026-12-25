@@ -392,10 +392,17 @@ export async function assertManagedServersAdministered({
   if (variables.length > 0) throw new AdministratorMissingError({ variables });
 }
 
+/** One server that does not answer holds up the start of a worker for no longer than this. */
+const ADMINISTRATOR_ASKED_WITHIN_MS = 5_000;
+
 async function createsTables({ url }: { url: string }): Promise<boolean> {
   const database = new URL(url).pathname.replace(/^\//, "") || "default";
   assertAccessIdentifier({ value: database, role: "database" });
-  const client = createClient({ url, log: { level: ClickHouseLogLevel.OFF } });
+  const client = createClient({
+    url,
+    request_timeout: ADMINISTRATOR_ASKED_WITHIN_MS,
+    log: { level: ClickHouseLogLevel.OFF },
+  });
   try {
     const { stream } = await client.exec({ query: `CHECK GRANT CREATE TABLE ON ${database}.*` });
     return (await text(stream)).trim() !== "0";

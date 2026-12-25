@@ -42,6 +42,58 @@ function isRead({ right }: { right: string }): boolean {
   return /^SELECT\b/.test(right);
 }
 
+interface Taking {
+  readonly query: string;
+  readonly each: ShownRight;
+}
+
+/**
+ * The statements that take one holder's excess, and the reads that stay: one that is wider than
+ * the user's own holds the read of the database inside it.
+ */
+function takingsOf({
+  excess,
+  isWanted,
+  holder: { name, isRole },
+  database,
+}: {
+  excess: readonly ShownRight[];
+  isWanted: (each: ShownRight) => boolean;
+  holder: { name: string; isRole: boolean };
+  database: string;
+}): { takings: Taking[]; left: string[] } {
+  const stays = (each: ShownRight) =>
+    !isRole && isRead(each) && coversDatabase({ scope: each.scope, database });
+  const takings = excess.flatMap((each) => {
+    const isKept = isWanted(each) || stays(each);
+    if (isKept && !each.isGrantable) return [];
+    const what = `${isKept ? "GRANT OPTION FOR " : ""}${each.right} ON ${each.scope}`;
+    return [{ query: `REVOKE ${what} FROM ${name}`, each }];
+  });
+  const left = excess.filter((each) => !isWanted(each)).filter(stays);
+  return { takings, left: left.map(({ right, scope }) => `${right} ON ${scope}`) };
+}
+
+/** Whether a right is gone; a read the administrator may not take stays, any other one throws. */
+async function isTaken({
+  client,
+  taking: { query, each },
+  refusal,
+}: {
+  client: Pick<ClickHouseClient, "command">;
+  taking: Taking;
+  refusal: unknown;
+}): Promise<boolean> {
+  try {
+    await client.command({ query });
+    return true;
+  } catch (error) {
+    if (!isAccessDenied(error)) throw error;
+    if (!isRead(each)) throw refusal;
+    return false;
+  }
+}
+
 /**
  * Takes each right the holder should not have, and answers the reads that stay: those the
  * administrator may not take, and those that hold the read of the database inside them. A right to
@@ -74,32 +126,18 @@ export async function takeOneByOne({
   const excess = shownRightsOf(grants).filter((each) => each.isGrantable || !isWanted(each));
   // One name can stand for several rights to write, the role's own among them.
   if (isRole && !excess.every(isRead)) throw refusal;
-  const statements: { query: string; right: ShownRight }[] = [];
-  const left: string[] = [];
-  for (const each of excess) {
-    const { right, scope, isGrantable } = each;
-    const isWider = !isRole && isRead(each) && coversDatabase({ scope, database });
-    const isKept = isWanted(each) || isWider;
-    const what = `${isKept ? "GRANT OPTION FOR " : ""}${right} ON ${scope}`;
-    if (!isKept || isGrantable)
-      statements.push({ query: `REVOKE ${what} FROM ${name}`, right: each });
-    if (isWider && !isWanted(each)) left.push(`${right} ON ${scope}`);
-  }
+  const { takings, left } = takingsOf({ excess, isWanted, holder: { name, isRole }, database });
   let sent = 0;
   // A right taken back on one table of the database is given again with the whole.
-  if (grants.some((grant) => grant.startsWith("REVOKE ") && grant.includes(` ON ${database}.`))) {
+  const isTableTaken = (grant: string) =>
+    grant.startsWith("REVOKE ") && grant.includes(` ON ${database}.`);
+  if (grants.some(isTableTaken)) {
     await client.command({ query: `GRANT ${wanted.join(", ")} ON ${database}.* TO ${name}` });
     sent += 1;
   }
-  for (const { query, right } of statements) {
-    try {
-      await client.command({ query });
-      sent += 1;
-    } catch (error) {
-      if (!isAccessDenied(error)) throw error;
-      if (!isRead(right)) throw refusal;
-      left.push(`${right.right} ON ${right.scope}`);
-    }
+  for (const taking of takings) {
+    if (await isTaken({ client, taking, refusal })) sent += 1;
+    else left.push(`${taking.each.right} ON ${taking.each.scope}`);
   }
   return { sent, left: [...new Set(left)] };
 }

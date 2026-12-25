@@ -376,18 +376,18 @@ describe("given the app's user the upgrade made on a managed server", () => {
       ["every right on the system tables", () => `GRANT ALL ON system.* TO ${user}`],
     ])("refuses no read of a system table while it takes %s", async (_drift, statement) => {
       await admin.command({ query: statement() });
-      let isDone = false;
-      const answers = new Set<unknown>();
-      const readers = APP_SYSTEM_TABLES.map(async (table) => {
-        while (!isDone) answers.add(await answerTo(`SELECT 1 FROM system.${table} LIMIT 0`));
+      let sent = 0;
+
+      const answers = await answersWhile({
+        answerTo,
+        statements: APP_SYSTEM_TABLES.map((table) => `SELECT 1 FROM system.${table} LIMIT 0`),
+        run: async () => {
+          sent = (await provision()).statements;
+        },
       });
 
-      const { statements } = await provision();
-      isDone = true;
-      await Promise.all(readers);
-
-      expect([...answers]).toEqual(["accepted"]);
-      expect(statements).toBe(1);
+      expect(answers).toEqual(["accepted"]);
+      expect(sent).toBe(1);
       expect(await accessOf()).toEqual(ownAccess());
     });
 
@@ -574,25 +574,24 @@ describe("given the app's user the upgrade made on a managed server", () => {
 
     /** @scenario "A new password does not stop the running app" */
     it("adds it beside the old one, and no later upgrade takes either away", async () => {
-      let isDone = false;
-      const answers = new Set<unknown>();
-      const reads = (async () => {
-        while (!isDone) answers.add(await answerTo("SELECT count() FROM spans"));
-      })();
+      const sent: { statements: number }[] = [];
+      let names: string[] = [];
 
-      const added = await provision();
-      const repeated = [await provision(), await provision()];
-      const names = await nameAt(appUrl);
-      // The route goes back to the password the app still runs with.
-      appUrl = running.toString();
-      repeated.push(await provision());
-      isDone = true;
-      await reads;
+      const answers = await answersWhile({
+        answerTo,
+        statements: ["SELECT count() FROM spans"],
+        run: async () => {
+          for (let round = 0; round < 3; round += 1) sent.push(await provision());
+          names = await nameAt(appUrl);
+          // The route goes back to the password the app still runs with.
+          appUrl = running.toString();
+          sent.push(await provision());
+        },
+      });
 
-      expect(added).toEqual({ statements: 1 });
-      expect(repeated).toEqual(Array.from({ length: 3 }, () => ({ statements: 0 })));
+      expect(sent.map(({ statements }) => statements)).toEqual([1, 0, 0, 0]);
       expect(names).toEqual([user]);
-      expect([...answers]).toEqual(["accepted"]);
+      expect(answers).toEqual(["accepted"]);
     });
 
     /** @scenario "A new password does not stop the running app" */
