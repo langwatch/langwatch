@@ -294,7 +294,16 @@ the folder.
   is a folder, or for a wildcard the shell expands in any word after the
   subcommand, as do `git diff --no-index`,
   `git add -f`, `git stash -a`, and `git show <rev>:<path>` of a secret file.
-  The message file of `git commit -F` is judged the same way. `printf` runs only
+  The message file of `git commit -F` is judged the same way. A path is read
+  both as written and as its links lead: it is refused when either reading
+  leaves the folder and asks when either one may hold secrets, so a link to a
+  secret file, one that cannot be followed or read, and a command that follows
+  links while it walks a folder (`tree -l`, `du -L`, `ls -RL`) ask. After `--`
+  every word but `-` is also a file name, on top of what it names as an option.
+  A command that prints no content (`ls`, `stat`) and a git step that keeps a
+  link as its text are judged by the link itself. After one plain `cd` into the
+  folder, by relative or full path, later words are read from there by the same
+  rules; after any other folder change, a later read that prints a file asks. `printf` runs only
   with a written format that prints, and `date` only when it reads.
 - **A command that ran without a card says which hooks it left out.** When a
   git subcommand in it can start a hook (`GIT_HOOK_RULES` in
