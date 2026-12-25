@@ -57,10 +57,8 @@ import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluatio
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
-import {
-  EvaluationJudgingService,
-  type EvaluationJudgeRouting,
-} from "./evaluation-judging.service.ts";
+import type { EvaluationJudgeRouting } from "./evaluation-judge-route.service.ts";
+import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import {
   EvaluationLanguageDetectionService,

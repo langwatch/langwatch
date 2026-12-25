@@ -3080,6 +3080,9 @@ importers:
       '@langwatch/instant-eval-judge-contract':
         specifier: workspace:*
         version: link:../../../../modules/instant-eval-judge/contract
+      '@langwatch/ksuid':
+        specifier: workspace:*
+        version: link:../../../../packages/ksuid
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../../packages/observability

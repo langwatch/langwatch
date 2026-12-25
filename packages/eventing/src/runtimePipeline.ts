@@ -60,6 +60,7 @@ export class EventSourcingPipeline<
       retentionPolicyResolver: definition.retentionPolicyResolver,
       prepareEventForProjection: definition.prepareEventForProjection,
       eventStoreGate: definition.eventStoreGate,
+      eventAdmission: definition.eventAdmission,
       warnWhenProjectionsRunInline: definition.warnWhenProjectionsRunInline,
     });
   }

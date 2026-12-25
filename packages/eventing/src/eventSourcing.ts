@@ -643,6 +643,7 @@ export class EventSourcing {
       warnWhenProjectionsRunInline: this._warnWhenProjectionsRunInline,
       prepareEventForProjection: definition.prepareEventForProjection,
       eventStoreGate: definition.eventStoreGate,
+      eventAdmission: definition.eventAdmission,
     });
 
     this.hostHandoffRedrive({

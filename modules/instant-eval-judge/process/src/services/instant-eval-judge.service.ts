@@ -66,7 +66,7 @@ type InstantEvalJudgeServiceDeps = Omit<InstantEvalJudgeClassifyDeps, "logger"> 
     now: () => Instant;
     /** The most a routed search call can cost us, in nano-USD; none when it does not route. */
     routedSearchCeilingNanoUsd?: (
-      input: Pick<InstantEvalClassification, "text" | "questions">,
+      input: Pick<InstantEvalClassification, "text" | "questions" | "route">,
     ) => number | undefined;
     /** The published rates; a test names its own so a price comes out round. */
     pricing?: InstantEvalPricing;
@@ -116,13 +116,16 @@ export class InstantEvalJudgeService {
     spendModel,
     virtualKeyId,
     onlineEvaluation,
-    ...call
+    ...asked
   }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
-    const { projectId, decisionModel } = call;
+    const { projectId, decisionModel } = asked;
     if (decisionModel) {
-      const judgement = await this.classifyOnce({ ...call, requestKey, onlineEvaluation });
+      const judgement = await this.classifyOnce({ ...asked, requestKey, onlineEvaluation });
       return { outcome: "judged", judgement, priceUsd: 0 };
     }
+    // Set before admission and the hold, so both read the route the call is really sent on.
+    const route = asked.route ?? this.deps.defaultRoute;
+    const call = route ? { ...asked, route } : asked;
     const admission = await this.admit({
       projectId,
       isRouted: call.route !== undefined,
