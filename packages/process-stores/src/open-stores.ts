@@ -165,6 +165,7 @@ function clickhouseConfigOf({
             : {}),
           poolSizing: config.clickhousePool,
           shadowSampleRate: config.clickhouseShadowSampleRate,
+          fastStatementTraceShare: config.clickhouseFastStatementTraceShare,
           ...(config.clickhouseStatementLaneReserveShare === undefined
             ? {}
             : { statementLaneReserveShare: config.clickhouseStatementLaneReserveShare }),

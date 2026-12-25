@@ -27,6 +27,7 @@ import type { TraceAnnotationScoresReadRepository } from "./trace-annotation-sco
 import type { TraceAnnotationsReadRepository } from "./trace-annotations.repository.ts";
 import type { TraceAttributeSpendRepository } from "./trace-attribute-spend.repository.ts";
 import type { TraceAttributedRollupRepository } from "./trace-attributed-rollup.repository.ts";
+import type { TraceCandidateRepository } from "./trace-candidate.repository.ts";
 import type { TraceDerivationSpanReaderRepository } from "./trace-derivation-span-reader.repository.ts";
 import type { TraceEvaluationAnalyticsRepository } from "./trace-evaluation-analytics.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "./trace-evaluation-runs.repository.ts";
@@ -80,6 +81,7 @@ export interface TraceRepositories {
   /** The span tree's summary rows, read under the route's proof (ADR-177). */
   readonly spanTree: TraceProjectedReadRepository;
   readonly existence: TraceExistenceRepository;
+  readonly candidates: TraceCandidateRepository;
   /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
   readonly braidReads: TraceBraidReadsRepository;
   readonly derivationSpans: TraceDerivationSpanReaderRepository;

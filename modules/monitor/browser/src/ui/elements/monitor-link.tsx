@@ -12,7 +12,8 @@ const Anchor = chakra("a");
 
 export type MonitorLinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   href: string;
-  children: ReactNode;
+  /** None when it is a card's opener, named by its aria-label. */
+  children?: ReactNode;
 };
 
 export function MonitorLink({ href, children, onClick, ...props }: MonitorLinkProps) {

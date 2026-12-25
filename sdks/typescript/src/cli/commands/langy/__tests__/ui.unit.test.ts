@@ -273,6 +273,12 @@ describe("the result of a file call", () => {
       "Added 3 lines, removed 1 line",
     ],
     [
+      "a search that left files out",
+      { ...envelope, tool: "local_grep", params: { pattern: "nope" } },
+      "No line matches nope.\n[2 files that may hold secrets were left out: a, b; reading one asks first]",
+      "No match, 2 left out",
+    ],
+    [
       "a search with no match",
       { ...envelope, tool: "local_grep", params: { pattern: "nope" } },
       "No line matches nope.",

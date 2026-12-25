@@ -293,11 +293,49 @@ describe("given a saved evaluator", () => {
     expect(reading.kind).toBe("read_only");
   });
 
+  /** @scenario "A saved judge keeps its reasons on fail through an edit" */
+  it("writes back the reasons a saved decision judge holds when its prompt changes", () => {
+    const reasons = { options: [{ name: "rude", description: "" }], askWhen: "fail" as const };
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt: "Is {{output}} rude?" },
+      },
+      engine: { kind: "decision", resultType: "pass_fail", reasons },
+    });
+    if (reading.kind !== "editable") throw new Error("the saved judge is not editable");
+
+    const write = judgeWriteOf({
+      judge: { ...reading.judge, prompt: "Is {{output}} impolite?" },
+      variables: VARIABLES,
+    });
+
+    expect(write.decisionAsks).toEqual({ reasons });
+  });
+
   it("shows a workflow evaluator read only", () => {
     expect(
       judgeOfEvaluator({ id: "evaluator_1", type: "workflow", config: {}, workflowId: "wf_1" })
         .kind,
     ).toBe("read_only");
+  });
+
+  /** @scenario "A saved judge switched to a score starts on 1 to 5" */
+  it("gives a saved pass or fail judge the default range, and a score judge without one 0 to 1", () => {
+    const rangeOf = (evaluatorType: string) => {
+      const reading = judgeOfEvaluator({
+        id: "evaluator_1",
+        type: "evaluator",
+        config: { evaluatorType, settings: { model: "openai/gpt-5-mini", prompt: "Judge it." } },
+      });
+      if (reading.kind !== "editable") throw new Error(`${evaluatorType} is not editable`);
+      return [reading.judge.scoreMin, reading.judge.scoreMax];
+    };
+    expect(rangeOf("langevals/llm_boolean")).toEqual([1, 5]);
+    expect(rangeOf("langevals/llm_category")).toEqual([1, 5]);
+    expect(rangeOf("langevals/llm_score")).toEqual([0, 1]);
   });
 
   it("shows settings it cannot read as read only rather than rewriting them", () => {

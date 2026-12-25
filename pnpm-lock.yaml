@@ -19881,6 +19881,9 @@ importers:
       '@langwatch/time':
         specifier: workspace:*
         version: link:../time
+      '@opentelemetry/api':
+        specifier: ~1.10.0
+        version: 1.10.0
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -19891,6 +19894,9 @@ importers:
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../vitest-config
+      '@opentelemetry/sdk-trace':
+        specifier: 'catalog:'
+        version: 3.1.1(@opentelemetry/api@1.10.0)
       '@types/node':
         specifier: ^26.0.1
         version: 26.2.0

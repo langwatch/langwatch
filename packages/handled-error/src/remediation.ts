@@ -1125,6 +1125,10 @@ const registry = {
     tips: ["List the templates with GET /api/evaluators/templates and send one of their ids"],
     docsPath: "/evaluations/evaluators/list",
   },
+  evaluator_templates_not_enabled: {
+    tips: ["Proposals come with the online evaluation editor; ask LangWatch to turn it on"],
+    docsPath: "/evaluations/evaluators/list",
+  },
   monitor_template_needs_span: {
     tips: [
       "The template named in meta.templateId reads one span: send its name in templates[].span",
