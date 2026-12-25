@@ -4,6 +4,7 @@
  * Spec: specs/private-dataplane/clickhouse-managed-server.feature
  */
 import { createHash } from "node:crypto";
+import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
@@ -182,6 +183,50 @@ async function stateOf({
     })),
     roles: roles.map(({ name, isDefault }) => ({ name, isDefault: Boolean(isDefault) })),
   };
+}
+
+/** A managed server's route cannot change the schema, and no administrator is set beside it. */
+export class AdministratorMissingError extends Error {
+  readonly code = "clickhouse_administrator_missing";
+
+  constructor({ variables }: { variables: readonly string[] }) {
+    super(
+      `Set ${variables.join(" and ")} where the upgrade runs: the organization's route signs in to its managed ClickHouse as a user that cannot create tables, or not at all. Nothing was migrated`,
+    );
+    this.name = "AdministratorMissingError";
+  }
+}
+
+/**
+ * Throws, before any server is migrated, where a managed server would be reached as the app's own
+ * user. A server that does not answer is left to the migration, which waits for it.
+ */
+export async function assertManagedServersAdministered({
+  endpoints,
+}: {
+  endpoints: readonly { readonly url: string; readonly adminVariable?: string }[];
+}): Promise<void> {
+  const missing = await Promise.all(
+    endpoints.map(async ({ url, adminVariable }) =>
+      adminVariable === undefined || (await createsTables({ url })) ? [] : [adminVariable],
+    ),
+  );
+  const variables = missing.flat();
+  if (variables.length > 0) throw new AdministratorMissingError({ variables });
+}
+
+async function createsTables({ url }: { url: string }): Promise<boolean> {
+  const database = new URL(url).pathname.replace(/^\//, "") || "default";
+  assertAccessIdentifier({ value: database, role: "database" });
+  const client = createClient({ url, log: { level: ClickHouseLogLevel.OFF } });
+  try {
+    const { stream } = await client.exec({ query: `CHECK GRANT CREATE TABLE ON ${database}.*` });
+    return (await text(stream)).trim() !== "0";
+  } catch (error) {
+    return !(error instanceof ClickHouseError && error.code === AUTHENTICATION_FAILED);
+  } finally {
+    await client.close();
+  }
 }
 
 /** Whether the app's URL signs in; false where the server refuses its password. */

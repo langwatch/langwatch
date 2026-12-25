@@ -16,6 +16,8 @@ export type {
   ClickHouseMigrationTaskConfig,
 } from "./clickhouse-migrate.task.ts";
 export {
+  AdministratorMissingError,
+  assertManagedServersAdministered,
   MANAGED_APP_WRITE_RIGHTS,
   managedAppWriteRoleOf,
   provisionManagedAppUser,

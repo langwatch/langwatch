@@ -92,6 +92,15 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then they stop with the name of the variable and without its value
     And no server is touched
 
+  # Holding that server alone would leave its organization served over an old schema.
+  @integration
+  Scenario: The upgrade stops when a managed server's administrator is not set
+    Given the route of a managed server names the app's own user and no administrator is set
+    When the migrate task or the upgrade runs
+    Then it stops with the name of the administrator's variable, whether or not that user exists yet
+    And no server is migrated
+    And a route that names the administrator itself is migrated as before
+
   @integration
   Scenario: The app's user of a managed server reads and writes rows and nothing more
     Given the upgrade made the app's user on a managed server

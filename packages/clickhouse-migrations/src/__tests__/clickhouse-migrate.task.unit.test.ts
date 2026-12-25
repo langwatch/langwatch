@@ -42,6 +42,7 @@ vi.mock("../ttl.reconciler.ts", async (importOriginal) => ({
 vi.mock("../managed-server.app-user.ts", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   provisionManagedAppUser: stubs.provisionManagedAppUser,
+  assertManagedServersAdministered: async () => undefined,
 }));
 
 import {

@@ -1,4 +1,5 @@
 import {
+  ADMIN_ROUTE_ENV_PREFIX,
   administeredRouteOf,
   ClickHouseSchemaLock,
   type ClickHouseServerKind,
@@ -6,9 +7,12 @@ import {
   parseRoutingTable,
   parseServerKinds,
   parseStagedRoutingTable,
+  PRIVATE_ROUTE_ENV_PREFIX,
+  privateRouteNameOf,
   type RoutingTable,
   serverKindOf,
   serverKindsWithoutRoute,
+  STAGED_ROUTE_ENV_PREFIX,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
@@ -19,7 +23,10 @@ import {
   runMigrations,
   waitForClickHouse,
 } from "./goose.migration-runner.ts";
-import { provisionManagedAppUser } from "./managed-server.app-user.ts";
+import {
+  assertManagedServersAdministered,
+  provisionManagedAppUser,
+} from "./managed-server.app-user.ts";
 import { HOT_DAYS_VARIABLES, reconcileTTL } from "./ttl.reconciler.ts";
 
 const logger = createLogger("langwatch:task:clickhouse-migrate");
@@ -30,6 +37,8 @@ export type ClickHouseMigrationEndpoint = {
   url: string;
   /** The app's own URL on a server with an administrator, whose user the task makes. */
   appUrl?: string;
+  /** The administrator's variable a managed server has none of: its route must be one itself. */
+  adminVariable?: string;
   /** From `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`; absent is a self-run server. */
   serverKind?: ClickHouseServerKind;
 };
@@ -200,6 +209,7 @@ export class ClickHouseMigrateTask extends Task {
 
   async execute(): Promise<void> {
     if (this.config.buildTime) return;
+    await assertManagedServersAdministered({ endpoints: this.config.privateEndpoints });
 
     // Wait for a booting ClickHouse before queueing on the lock, so a process
     // that is only waiting for the server never holds up the ones behind it.
@@ -284,7 +294,11 @@ export class ClickHouseMigrateTask extends Task {
 export function resolveClickHouseMigrationTaskConfig(
   source: Record<string, string | undefined>,
 ): ClickHouseMigrationTaskConfig {
-  const privateEndpoints = endpointsOf({ table: parseRoutingTable(source), source });
+  const privateEndpoints = endpointsOf({
+    table: parseRoutingTable(source),
+    prefix: PRIVATE_ROUTE_ENV_PREFIX,
+    source,
+  });
   // Most likely a typo, and the server it was meant for is then taken as self-run.
   for (const envVar of serverKindsWithoutRoute(source)) {
     logger.warn(
@@ -314,7 +328,11 @@ export function resolveClickHouseMigrationTaskConfig(
 export function resolveStagedClickHouseEndpoints(
   source: Record<string, string | undefined>,
 ): ClickHouseMigrationEndpoint[] {
-  return endpointsOf({ table: parseStagedRoutingTable(source), source });
+  return endpointsOf({
+    table: parseStagedRoutingTable(source),
+    prefix: STAGED_ROUTE_ENV_PREFIX,
+    source,
+  });
 }
 
 /**
@@ -356,9 +374,12 @@ export async function migrateClickHouseEndpoint({
  */
 function endpointsOf({
   table,
+  prefix,
   source,
 }: {
   table: RoutingTable;
+  /** What the family's variables start with. */
+  prefix: string;
   source: Record<string, string | undefined>;
 }): ClickHouseMigrationEndpoint[] {
   for (const skipped of table.skipped) {
@@ -377,7 +398,14 @@ function endpointsOf({
   return [...table.routes].map(([organizationId, route]) => {
     const serverKind = serverKindOf({ organizationId, parsed });
     const administered = administeredRouteOf({ organizationId, route, env: source });
-    return { organizationId, ...administered, ...(serverKind === "managed" ? { serverKind } : {}) };
+    if (serverKind !== "managed") return { organizationId, ...administered };
+    if (administered.appUrl !== undefined) return { organizationId, ...administered, serverKind };
+    const { label } = privateRouteNameOf({
+      prefix,
+      variable: table.variables?.get(organizationId) ?? `${prefix}<label>__${organizationId}`,
+    });
+    const adminVariable = `${ADMIN_ROUTE_ENV_PREFIX}${label}__${organizationId}`;
+    return { organizationId, ...administered, serverKind, adminVariable };
   });
 }
 
