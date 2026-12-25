@@ -55,8 +55,27 @@ function eachReadApart({ value, place, shortened, visit }: Visited): void {
   }
 }
 
+/** A row, and the only evaluators to read it with. */
+type RowWithin = Readonly<{ row: ResultRow; evaluators: ResultRow["evaluators"] }>;
+
+/** How the rows of one save are read. */
+export type RowTexts = Readonly<{
+  /** Every cell of a row that a copy may lack a part of, by a name that no other has. */
+  cellsOf: (of: Readonly<{ row: ResultRow; isVerdict: boolean }>) => Cell[];
+  outputText: (row: ResultRow) => string;
+  /**
+   * A row's text, and the evaluators that judged it, as if it had these evaluators only. `read` is
+   * how many values that took.
+   */
+  textWithin: (within: RowWithin) => Readonly<{ judges: string; text: string; read: number }>;
+  /** A row's text with all of its verdicts. */
+  textOf: (row: ResultRow) => string;
+}>;
+
 /** How to read the rows of one save. Long names are shortened. */
-export function rowTexts({ shortened }: Readonly<{ shortened: (text: string) => string }>) {
+export function rowTexts({
+  shortened,
+}: Readonly<{ shortened: (text: string) => string }>): RowTexts {
   const saidInFields = remembered((value: object): Said => {
     // A list is compared with a coded failure by its fields.
     const fields = Array.isArray(value) ? { ...value } : value;
@@ -92,14 +111,8 @@ export function rowTexts({ shortened }: Readonly<{ shortened: (text: string) => 
   const saidInVerdict = ({ name, row }: { name: string; row: ResultRow }): Said =>
     saidIn({ value: row.verdicts.get(name), textOf: () => verdictTexts(row).get(name) });
 
-  /**
-   * A row's text, and the evaluators that judged it, as if it had these evaluators only. Goes over
-   * its verdicts or over the evaluators, whichever are fewer.
-   */
-  const textWithin = ({
-    row,
-    evaluators,
-  }: Readonly<{ row: ResultRow; evaluators: ResultRow["evaluators"] }>) => {
+  // Goes over the row's verdicts or over the evaluators, whichever are fewer.
+  const textWithin = ({ row, evaluators }: RowWithin) => {
     const verdicts = verdictTexts(row);
     const [fewer, more] =
       evaluators.size < verdicts.size ? [evaluators, verdicts] : [verdicts, evaluators];
@@ -110,11 +123,9 @@ export function rowTexts({ shortened }: Readonly<{ shortened: (text: string) => 
     // Each verdict found is put in order and joined too.
     return { judges, text, read: fewer.size + 2 * names.length };
   };
-  /** A row's text with all of its verdicts. */
   const textOf = remembered(
     (row: ResultRow) => textWithin({ row, evaluators: row.evaluators }).text,
   );
-  /** Every cell of a row that a copy may lack a part of, by a name that no other has. */
   const cellsOf = ({
     row,
     isVerdict,
@@ -128,5 +139,3 @@ export function rowTexts({ shortened }: Readonly<{ shortened: (text: string) => 
   ];
   return { cellsOf, outputText, textWithin, textOf };
 }
-
-export type RowTexts = ReturnType<typeof rowTexts>;
