@@ -11,6 +11,7 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
+  isAuditEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionOptions,
@@ -91,6 +92,7 @@ export class EvaluationAnalyticsFoldProjection
     refoldOnOutOfOrder: false,
     readWindow: { widthMs: EVALUATION_ANALYTICS_READ_WINDOW_MS },
     coalesceMaxBatch: EVALUATION_ANALYTICS_COALESCE_MAX_BATCH,
+    enqueue: { filter: (event) => !isAuditEvaluationReport(event) },
   };
 
   constructor(deps: { store: FoldProjectionStore<EvaluationAnalyticsData> }) {
@@ -184,6 +186,8 @@ export class EvaluationAnalyticsFoldProjection
     event: EvaluationReportedEvent,
     state: EvaluationAnalyticsData,
   ): EvaluationAnalyticsData {
+    // A replay hands over what the enqueue filter declines; the store writes no row for it.
+    if (isAuditEvaluationReport(event)) return state;
     if (holdsLaterReport({ run: state, reportedAt: event.occurredAt })) return state;
     return {
       ...state,

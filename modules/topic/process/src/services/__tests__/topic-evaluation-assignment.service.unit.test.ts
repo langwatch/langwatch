@@ -239,6 +239,18 @@ describe("TopicEvaluationAssignmentService", () => {
     });
   });
 
+  describe("when an audit result names a topic", () => {
+    /** @scenario "An audit result assigns no topic" */
+    it("labels no trace", async () => {
+      const h = await harness();
+
+      await h.service.assign(result({ origin: "audit" }));
+
+      expect(h.assigned).toEqual([]);
+      expect(h.recorded).toEqual([]);
+    });
+  });
+
   describe("when the move created no evaluation for the project", () => {
     /** @scenario "A project the move has not created an evaluation for keeps its readers on the daily clustering" */
     it("labels no trace", async () => {

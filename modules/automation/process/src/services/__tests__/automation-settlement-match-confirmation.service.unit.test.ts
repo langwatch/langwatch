@@ -341,6 +341,77 @@ describe("AutomationSettlementMatchConfirmationService", () => {
     expect(filterEvaluator.traceFilterCalls).toHaveLength(1);
     expect(filterEvaluator.evaluationFilterCalls).toHaveLength(1);
   });
+
+  describe("given a trace whose only failed result is an audit", () => {
+    const settled = { projectId: "project-1", traceId: "trace-1", foldState: traceSummary() };
+    const run = (evaluationId: string, origin: EvaluationRunData["origin"]): EvaluationRunData => ({
+      evaluationId,
+      evaluatorId: "monitor-1",
+      evaluatorType: "langevals/llm_boolean",
+      evaluatorName: "Judge",
+      traceId: "trace-1",
+      isGuardrail: false,
+      status: "processed",
+      score: null,
+      passed: origin !== "audit",
+      label: null,
+      details: null,
+      inputs: null,
+      error: null,
+      errorDetails: null,
+      createdAt: 1,
+      updatedAt: 1,
+      LastEventOccurredAt: 1,
+      archivedAt: null,
+      scheduledAt: 1,
+      startedAt: 1,
+      completedAt: 1,
+      costId: null,
+      origin,
+    });
+    const results = [run("eval-online", "online"), run("eval-audit", "audit")];
+    const kept = [expect.objectContaining({ evaluationId: "eval-online" })];
+
+    /** @scenario "An automation another event started is not confirmed by an audit result" */
+    it("hands the legacy filters the ordinary result only", async () => {
+      const { service, evaluations, filterEvaluator } = createService();
+      evaluations.runs = results;
+
+      await service.confirms({
+        trigger: trigger({ filters: { "evaluations.passed": ["false"] } }),
+        ...settled,
+      });
+
+      expect(filterEvaluator.evaluationFilterCalls.map((call) => call.evaluations)).toEqual([kept]);
+    });
+
+    /** @scenario "An automation another event started is not confirmed by an audit result" */
+    it("hands a filter query and a statement's trace filter the ordinary result only", async () => {
+      const { service, evaluations, traces, filterEvaluator } = createService({
+        queryFlagOn: true,
+      });
+      evaluations.runs = results;
+      traces.classification = { evaluations: true, events: false, spans: false };
+
+      await service.confirms({
+        trigger: trigger({ filterQuery: "evaluation:failed" }),
+        ...settled,
+      });
+      await service.confirms({
+        trigger: trigger({
+          query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
+          matchPlan: tracesRowsPlan("evaluation:failed"),
+        }),
+        ...settled,
+      });
+
+      expect(filterEvaluator.filterQueryCalls.map((call) => call.evaluations)).toEqual([
+        kept,
+        kept,
+      ]);
+    });
+  });
+
   describe("given a grandfathered condition-less automation", () => {
     /** @scenario "Automations that predate the rule keep firing" */
     it("still confirms its matches at dispatch time", async () => {

@@ -14,6 +14,10 @@ import type {
   EvaluationScheduledEvent,
   EvaluationStartedEvent,
 } from "./evaluation.events.ts";
+import type { EvaluationOrigin } from "./evaluation.ts";
+
+/** A backfill judges history and an audit judges again what was judged: neither is news. */
+const UNREACTED_ORIGINS: ReadonlySet<string> = new Set<EvaluationOrigin>(["backfill", "audit"]);
 
 /**
  * Type guard for EvaluationScheduledEvent.
@@ -61,12 +65,29 @@ export function isEvaluationAttemptFailedEvent(
 }
 
 /**
- * A result written for history (origin `backfill`): it is stored and read like any result, due
- * at its trace's time, but nothing reacts to it, so no alert, automation, dependent run, bill or
- * usage signal follows.
+ * Whether nothing reacts to a result of this origin: no alert, automation, dependent run, topic,
+ * bill or usage signal follows it (specs/audit-results.feature).
  */
-export function isBackfillEvaluationReport(event: { type: string; data?: unknown }): boolean {
-  return reportedDataHas({ event, key: "origin", value: "backfill" });
+export function isUnreactedEvaluationOrigin(origin: string | null | undefined): boolean {
+  return typeof origin === "string" && UNREACTED_ORIGINS.has(origin);
+}
+
+/** A reported result nothing reacts to: it is stored, and that is all. */
+export function isUnreactedEvaluationReport(event: { type: string; data?: unknown }): boolean {
+  return [...UNREACTED_ORIGINS].some((value) => reportedDataHas({ event, key: "origin", value }));
+}
+
+/**
+ * Whether the result judges again what an online evaluation judged. A backfill counts in the
+ * charts as the trace's first result; an audit would count the trace twice.
+ */
+export function isAuditEvaluationOrigin(origin: string | null | undefined): boolean {
+  return origin === ("audit" satisfies EvaluationOrigin);
+}
+
+/** A reported audit result, which the charts and the trace's outcomes leave out. */
+export function isAuditEvaluationReport(event: { type: string; data?: unknown }): boolean {
+  return reportedDataHas({ event, key: "origin", value: "audit" satisfies EvaluationOrigin });
 }
 
 /**

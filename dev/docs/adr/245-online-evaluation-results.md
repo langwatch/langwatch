@@ -21,6 +21,10 @@
 - Since plan row 1.1, each run in `evaluation_runs` records `Origin` (online, backfill, audit),
   `EvaluatorVersion` and `CostUsd`, but only on runs of the online runtime and only while
   `release_online_evaluations_editor` is on.
+- Nothing reacts to a `backfill` or `audit` result, and an `audit` result also stays out of
+  `evaluation_analytics`, its rollup and the trace's evaluation outcomes
+  (`modules/evaluation/specs/audit-results.feature`). A release that writes `audit` ships one
+  release after these guards, because an older worker bills and alerts on it.
 - The online runtime files every run under the monitor's id: the trace trigger sends
   `executeEvaluation` with `evaluatorId: monitor.id` for trace-level and thread-level monitors
   alike, and the runtime loads the monitor by that id (a run under any other id finds no

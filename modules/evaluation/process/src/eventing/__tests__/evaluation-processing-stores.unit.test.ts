@@ -8,6 +8,7 @@ import { createTenantId, type ProjectionStoreContext } from "@langwatch/eventing
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { createEvaluationReportedEvent } from "../../__tests__/eventing/fixtures/evaluation-events.fixtures.ts";
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import type { EvaluationRunProjectionRepository } from "../../repositories/evaluation-run-projection.repository.ts";
@@ -74,6 +75,9 @@ function storesReading(defaultRetentionDays: () => number) {
       upsertEvaluationAnalytics: async (input) => {
         analytics.push(input);
       },
+      upsertEvaluationAnalyticsBatch: async (inputs) => {
+        analytics.push(...inputs);
+      },
       appendEvaluationAnalyticsRollup: async (input) => {
         rollups.push(input);
       },
@@ -123,12 +127,46 @@ describe("given evaluation's run fold store", () => {
   });
 });
 
+describe("given evaluation's analytics fold and a reported result", () => {
+  const folded = async (origin: "audit" | "backfill") => {
+    const { stores, analytics } = storesReading(() => 30);
+    const fold = EvaluationAnalyticsFoldProjection.create({
+      store: stores.evaluationAnalyticsStore,
+    });
+    const reported = createEvaluationReportedEvent({ tenantId: TENANT, occurredAt: 1_000 });
+    const event = { ...reported, data: { ...reported.data, origin } };
+    // What a replay does: it applies every event, the ones the live enqueue declines included.
+    const state = fold.apply(fold.init(), event);
+    await stores.evaluationAnalyticsStore.store(state, context);
+    await stores.evaluationAnalyticsStore.storeBatch?.([{ state, context }]);
+    return { queued: fold.options.enqueue?.filter?.(event), rows: analytics.map(({ row }) => row) };
+  };
+
+  describe("when the result is an audit", () => {
+    /** @scenario "An audit result writes no evaluation analytics row" */
+    it("queues no job, and a replay over it writes no row", async () => {
+      await expect(folded("audit")).resolves.toEqual({ queued: false, rows: [] });
+    });
+  });
+
+  describe("when the result is a backfill", () => {
+    /** @scenario "A backfill result still counts in the charts" */
+    it("queues its job and writes its row", async () => {
+      const { queued, rows } = await folded("backfill");
+
+      expect(queued).toBe(true);
+      expect(rows[0]).toMatchObject({ evaluationId: "eval-1", occurredAtMs: 1_000 });
+    });
+  });
+});
+
 describe("given evaluation's fold stores and a trace deleted forever", () => {
   const ofTrace = (traceId: string) => ({ ...run, traceId, label: "personal data" });
   const analyticsOf = (traceId: string) => ({
     ...EvaluationAnalyticsFoldProjection.create({
       store: { store: async () => {}, get: async () => ({ kind: "empty" }) },
     }).init(),
+    evaluationId: "evaluation-1",
     traceId,
     label: "personal data",
   });
