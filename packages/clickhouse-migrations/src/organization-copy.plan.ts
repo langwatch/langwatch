@@ -68,6 +68,8 @@ export type TableCopyPlan =
 const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
   ["goose_db_version", "goose's own history: the target's migrations write it"],
   ["lwql_api_key_tenant_map", "LangWatchQL provisioning writes it on each server"],
+  // A table of its own on a server with a pushed key map, a view elsewhere.
+  ["lwql_project_keys", "LangWatchQL provisioning writes it on each server"],
 ]);
 
 /** The tenant column, in the order looked for: a project or organization id. */

@@ -749,9 +749,35 @@ func computeExponent(value float64) decimal.Decimal {
 	}
 	// exp(x) = exp(x / y) ** y
 	d := decimal.NewFromFloat(value / 1000)
-	e, _ := d.ExpTaylor(25)
+	e := expTaylor(d, 25)
 	p := e.Pow(decimal.NewFromInt(1000))
 	return p
+}
+
+// Changed from upstream, see VENDORED.md: the steps of decimal's ExpTaylor, for a precision of zero
+// or more. That one keeps its factorials in a package variable that it grows without a lock.
+func expTaylor(d decimal.Decimal, precision int32) decimal.Decimal {
+	epsilon := decimal.New(1, -precision-1)
+	abs := d.Abs()
+	pow := abs
+	factorial := decimal.New(1, 0)
+	result := decimal.New(1, 0)
+
+	for i := int64(1); ; {
+		step := pow.DivRound(factorial, precision+1)
+		result = result.Add(step)
+		if step.Cmp(epsilon) < 0 {
+			break
+		}
+		pow = pow.Mul(abs)
+		i++
+		factorial = factorial.Mul(decimal.New(i, 0))
+	}
+
+	if d.Sign() < 0 {
+		result = decimal.New(1, 0).DivRound(result, precision+1)
+	}
+	return result.Round(precision)
 }
 
 func loadLanguageModels(
