@@ -4,6 +4,7 @@
  * @see specs/upgrade/stepping.feature
  */
 import { type ClickHouseClient, ClickHouseError } from "@clickhouse/client";
+import { Temporal, toDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -21,6 +22,7 @@ import {
   upcastStepsOf,
 } from "../image-upgrade.ts";
 import { upgradeOutcome } from "../upgrade-outcome.ts";
+import { isRolledOutSince } from "../upgrade-runner.ts";
 
 /** A ClickHouse client whose every query fails with the server error given. */
 function failingClient({ code, type }: { code: string; type: string }) {
@@ -343,6 +345,20 @@ describe("clickHouseRunOptions()", () => {
       new Set(["private:org_1"]),
     );
     expect(administeredTargetsOf({ environment: routes })).toEqual(new Set());
+  });
+
+  /** @scenario "A new password does not stop the running app" */
+  it("holds a rollout for ended an hour after an upgrade that succeeded", () => {
+    const now = Date.parse("2026-12-25T12:00:00Z");
+    const after = (minutes: number, outcome: "succeeded" | "failed" | null = "succeeded") => {
+      const endedAt = toDate(Temporal.Instant.fromEpochMilliseconds(now - minutes * 60_000));
+      const last = { kind: "upgrade", startedAt: endedAt, finishedAt: endedAt, outcome } as const;
+      return isRolledOutSince({ runs: [last], now });
+    };
+
+    expect([after(2), after(59), after(61)]).toEqual([false, false, true]);
+    expect([after(61, "failed"), after(61, null)]).toEqual([false, false]);
+    expect(isRolledOutSince({ runs: [], now })).toBe(false);
   });
 
   /** @scenario "A private ClickHouse target is waited for briefly before it is held" */

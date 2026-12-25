@@ -157,9 +157,17 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
 
   @integration
   Scenario: The app's user is brought back to its rights
-    Given the app's user was given more, may give its rights on, lost some, or has another password
+    Given the app's user was given more, may give its rights on, or lost some
     When the upgrade runs again
-    Then it has exactly its own rights and signs in with the route's password
+    Then it has exactly its own rights
+
+  @integration
+  Scenario: A new password does not stop the running app
+    Given the route names a new password for the app's user, and the running app has the old one
+    When the upgrade runs
+    Then both passwords sign in, and no read of the running app is refused
+    And an upgrade repeated after a failure, or within the hour, keeps both
+    And a later upgrade takes the old password away
 
   @integration
   Scenario: The app writes while its user is corrected

@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { generate } from "@langwatch/ksuid";
+import { nowInstant } from "@langwatch/time";
 
 import { BLOCKING_STEP_DEADLINE_MS, stepDeadline } from "../background/step-deadline.ts";
 import { duplicateStep, imageContractArchives, imagePrismaSql } from "../gate/image-tree.ts";
@@ -127,6 +128,27 @@ function lastRecordedUpgrade({ runs }: { runs: readonly UpgradeRun[] }): Upgrade
   return runs
     .filter((run) => run.kind === "upgrade" && run.outcome === "succeeded" && run.release)
     .toSorted((left, right) => right.startedAt.getTime() - left.startedAt.getTime())[0];
+}
+
+/** A rollout ends within this time of the upgrade before it. */
+const ROLLOUT_MS = 60 * 60_000;
+
+/**
+ * Whether every process has restarted since the upgrade before this one. A run repeated after a
+ * failure, or by the next process that starts, finds the processes of the release before it.
+ */
+export function isRolledOutSince({
+  runs,
+  now = nowInstant().epochMilliseconds,
+}: {
+  runs: readonly Pick<UpgradeRun, "kind" | "startedAt" | "finishedAt" | "outcome">[];
+  now?: number;
+}): boolean {
+  const last = runs
+    .filter((run) => run.kind === "upgrade")
+    .toSorted((left, right) => right.startedAt.getTime() - left.startedAt.getTime())[0];
+  if (last?.outcome !== "succeeded" || last.finishedAt === null) return false;
+  return now - last.finishedAt.getTime() > ROLLOUT_MS;
 }
 
 /** One ClickHouse target's status for an open step; only the first missing step is blamed. */
@@ -450,6 +472,7 @@ export class UpgradeRunnerService {
   private readonly shippedFolders: ReadonlySet<string>;
   private readonly archiver: ContractArchiveService;
   private resolved: { migration: string; attempt: number }[] = [];
+  private isRolledOut = false;
   private permit: RerunPermit = { firstInstall: false, retried: new Set() };
   private held: HeldTargets = new Map();
 
@@ -633,6 +656,7 @@ export class UpgradeRunnerService {
     const before = { steps: await this.ledger.findSteps(), runs: await this.ledger.findRuns() };
     const { installed, plan } = this.planFrom({ ...before, fresh });
     this.permit = permitOf({ plan, ...before });
+    this.isRolledOut = isRolledOutSince(before);
     const run = await this.ledger.startRun({ kind: "upgrade" });
     await this.runner.recordRunPlan({ runId: run.id, release: this.options.image.release, plan });
     this.narrate.planned({ runId: run.id, installed, plan });
@@ -1582,7 +1606,7 @@ export class UpgradeRunnerService {
         continue;
       }
       try {
-        await reconciler.run({ signal });
+        await reconciler.run({ signal, isRolledOut: this.isRolledOut });
       } catch (error) {
         this.narrate.warn(`reconciler ${reconciler.name} failed`, {
           phase: "reconcile",

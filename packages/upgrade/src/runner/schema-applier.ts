@@ -81,7 +81,11 @@ export interface UpgradeReconciler {
   readonly name: string;
   /** The ClickHouse target it reconciles, when one; skipped while the run holds that target. */
   readonly target?: string;
-  run(args: { signal: AbortSignal }): Promise<void>;
+  run(args: {
+    signal: AbortSignal;
+    /** Every process restarted since the upgrade before this one; see `isRolledOutSince`. */
+    isRolledOut?: boolean;
+  }): Promise<void>;
 }
 
 /** Where the runner reports progress; the caller adapts its own logger. */
