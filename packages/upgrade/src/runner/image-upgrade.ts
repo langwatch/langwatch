@@ -640,7 +640,7 @@ export function imageReconcilers({
       return {
         name: `clickhouse-app-user:${target}`,
         target,
-        run: async ({ isRolledOut }) => {
+        run: async ({ isRolledOut = false }: { isRolledOut?: boolean }) => {
           await provisionManagedAppUser({ adminUrl: url, appUrl, isRolledOut });
         },
       };
