@@ -1,7 +1,7 @@
 import {
   redactStoredErrorsOfProjects,
   type StoredErrorProjectSources,
-} from "@langwatch/evaluation-contract";
+} from "@langwatch/evaluation-contract/stored-error-project-redaction";
 import { createLogger } from "@langwatch/observability";
 import { Task } from "@langwatch/task";
 
