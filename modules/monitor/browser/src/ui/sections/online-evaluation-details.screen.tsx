@@ -24,11 +24,12 @@ import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { nowEpochMs, toEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useOnlineEvaluationBackfill } from "../../behavior/use-online-evaluation-backfill.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
@@ -37,6 +38,7 @@ import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useWeekSummary } from "../../behavior/use-week-summary.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { resultsRefreshMsOf } from "../../model/online-evaluation-backfill-words.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
   resultTracesHrefOf,
@@ -63,6 +65,7 @@ import {
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
@@ -264,10 +267,12 @@ function LatestResultsSection({
   window,
   timeZone,
   plan,
+  refreshMs,
 }: {
   projectId: string;
   monitorId: string;
   window: { start: number; end: number };
+  refreshMs: () => number | false;
   timeZone: string;
   plan: AutoPausedPlan;
 }) {
@@ -278,6 +283,7 @@ function LatestResultsSection({
     start: window.start,
     end: window.end,
     enabled: true,
+    refreshMs,
   });
   // A failed refetch keeps the rows it had: the alert sits above them.
   const failure = latest.isError ? (
@@ -435,6 +441,31 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
+/** What a member who manages the evaluation can do from its header. */
+function ManageActions({
+  backfill,
+  editTarget,
+  onEdit,
+  ...scope
+}: {
+  backfill: ReturnType<typeof useOnlineEvaluationBackfill>;
+  projectId: string;
+  monitorId: string;
+  timeZone: string;
+  editTarget: ComponentProps<typeof EditAction>["target"];
+  onEdit: () => void;
+}) {
+  const host = useMonitorHost();
+  // Its preview shows how many traces there are and what judging them costs.
+  const canBackfill = host.hasPermission("cost:view") && host.hasPermission("traces:view");
+  return (
+    <>
+      {canBackfill && <BackfillAction backfill={backfill} {...scope} />}
+      <EditAction target={editTarget} onEdit={onEdit} />
+    </>
+  );
+}
+
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
@@ -474,12 +505,22 @@ export default function OnlineEvaluationDetailsScreen() {
   const canViewCost = host.hasPermission("cost:view");
   const timeZone = host.timeZone();
 
+  const backfill = useOnlineEvaluationBackfill({
+    projectId: projectId ?? "",
+    monitorId: monitorId ?? "",
+    enabled: !!projectId && !!monitorId && editor === true,
+    onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
+  });
+
+  const refreshMs = () =>
+    resultsRefreshMsOf({ backfill: backfill.state.data?.backfill, nowMs: nowEpochMs() });
   const { monitor, results, window, pickWindow } = useOnlineEvaluationResults({
     projectId,
     monitorId,
     timeZone,
     enabled: editor === true,
     linked: linkedWindowOf(host.route().query),
+    refreshMs,
   });
 
   const week = useWeekSummary({ projectId, monitorId, enabled: editor === true });
@@ -555,8 +596,12 @@ export default function OnlineEvaluationDetailsScreen() {
                 onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
               />
               {canManage && (
-                <EditAction
-                  target={editTarget}
+                <ManageActions
+                  backfill={backfill}
+                  projectId={projectId}
+                  monitorId={monitorId}
+                  timeZone={timeZone}
+                  editTarget={editTarget}
                   onEdit={() =>
                     editMonitor({ host, projectSlug, target: editTarget, monitor: data })
                   }
@@ -594,6 +639,14 @@ export default function OnlineEvaluationDetailsScreen() {
               onNavigate={(to) => host.navigate(to)}
             />
           )}
+
+          <BackfillProgress
+            backfill={backfill}
+            projectId={projectId}
+            monitorId={monitorId}
+            timeZone={timeZone}
+            canManage={canManage}
+          />
 
           <HStack gap={3} flexWrap="wrap">
             <Spacer />
@@ -650,6 +703,7 @@ export default function OnlineEvaluationDetailsScreen() {
               afterChart={
                 clustering ? undefined : (
                   <LatestResultsSection
+                    refreshMs={refreshMs}
                     projectId={projectId}
                     monitorId={monitorId}
                     window={results.data.window}
