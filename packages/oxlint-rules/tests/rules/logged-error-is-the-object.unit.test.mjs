@@ -108,6 +108,41 @@ describe("given production code", () => {
     });
   });
 
+  describe("when a span is given the error's message", () => {
+    /** @scenario "An error's message on a span is refused" */
+    it("reports the attribute and the event, never the error's type", () => {
+      expect(
+        report([
+          'span.setAttribute("error.message", error.message);',
+          'input.otelSpanRef?.addEvent("failed", { "error.message": String(error) });',
+          'span.setAttribute("error.type", error.name);',
+          "row.setAttribute(error.message);",
+        ]),
+      ).toEqual([
+        ["spanErrorText", 1],
+        ["spanErrorText", 2],
+      ]);
+    });
+  });
+
+  describe("when a log field holds input nothing has read", () => {
+    /** @scenario "Input or an answer as it arrived is refused in a log line" */
+    it("reports the field, never its length", () => {
+      expect(
+        report([
+          'logger.warn({ raw }, "malformed");',
+          'logger.warn({ error, body: rawBody }, "malformed");',
+          'logger.info({ upstreamMessage: message }, "refused");',
+          'logger.warn({ rawLength: raw.length, upstream: "openai" }, "malformed");',
+        ]),
+      ).toEqual([
+        ["unreadText", 1],
+        ["unreadText", 2],
+        ["unreadText", 3],
+      ]);
+    });
+  });
+
   describe("when the message goes somewhere else than a log", () => {
     /** @scenario "A message outside a log call is not governed" */
     it("reports nothing", () => {

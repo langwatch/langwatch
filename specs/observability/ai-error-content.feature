@@ -232,6 +232,20 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And the child ends with exit code 1
 
   @unit
+  Scenario: Text that arrived from outside is logged by its length
+    Given a tracked event, a broadcast or a cancellation that cannot be read or sent
+    And a provider that refuses a credential check with a sentence
+    When the line about it is written
+    Then the line holds the ids, the codes and the length that are known
+    And the text itself is nowhere in the line
+
+  @unit
+  Scenario: A span the pipeline refused is noted by the error's type
+    Given a span whose hand-off fails with an error that quotes the marker
+    When the failure is noted on the request's own span
+    Then the note holds the error's type and never its message
+
+  @unit
   Scenario: A failed node's log line never holds what the node was given
     Given a workflow node whose failure quotes the marker
     When the node failure is recorded

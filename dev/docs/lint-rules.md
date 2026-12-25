@@ -728,6 +728,14 @@ Messages:
   - what: This log line holds an error's message as text.
   - fix: Pass the error itself: `logger.warn({ error }, "what failed")`.
   - why: The logger removes customer text only from an error object; a string goes out unchanged.
+- `spanErrorText`
+  - what: This span holds an error's message as text.
+  - fix: Set the error's type: `span.setAttribute("error.type", error.name)`.
+  - why: A span is stored and shown like a log line, and the message can quote customer text.
+- `unreadText`
+  - what: This log line holds input or a provider's answer as it arrived.
+  - fix: Log its length and the ids beside it: `{ projectId, length: raw.length }`.
+  - why: It is customer text, and the logger cannot see inside a string.
 
 ## `langwatch/module-classes`
 

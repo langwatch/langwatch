@@ -3,6 +3,7 @@ import { QueueStagingClosedError } from "@langwatch/group-queue";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createTestLogger } from "@langwatch/test-harness";
 import type { RecordSpanCommandData } from "@langwatch/trace-contract";
+import type { Span } from "@opentelemetry/api";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -129,6 +130,22 @@ describe("given shutdown closed queue staging while a request was still handing 
 });
 
 describe("given the hand-off fails for any other reason", () => {
+  /** @scenario "A span the pipeline refused is noted by the error's type" */
+  it("notes the failure on the request's span by the error's type", async () => {
+    const { service } = collecting(() => new TypeError("cannot read zq7marka"));
+    const addEvent = vi.fn();
+
+    await service.ingestNormalizedSpan({
+      ...spanInput("span-1"),
+      otelSpanRef: { addEvent } as unknown as Span,
+    });
+
+    expect(addEvent).toHaveBeenCalledWith("span_ingestion_error", {
+      "error.type": "TypeError",
+      "tenant.id": "project-1",
+    });
+  });
+
   /** @scenario "Spans the pipeline fails for any other reason are each logged as an error" */
   it("still logs each span at error", async () => {
     const { service, lines } = collecting(() => new Error("redis unreachable"));

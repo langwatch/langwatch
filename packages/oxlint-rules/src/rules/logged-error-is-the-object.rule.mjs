@@ -3,6 +3,10 @@ import { defineRule } from "../define-rule.mjs";
 // The logger removes customer text from an error it is given. It cannot see inside a string,
 // so `error.message` put into a log line by hand carries that text straight through.
 
+// Input that nothing has read yet, and a provider's answer, go out the same way.
+const UNREAD_TEXT = /^(?:raw|upstream)(?:Body|Input|Message|Payload|Response|Text)?$/;
+const SPAN_METHOD = /^(?:addEvent|setAttribute|setAttributes)$/;
+const SPAN_NAME = /(?:^s|S)pan(?:Ref)?$/;
 const LOG_METHOD = /^(?:fatal|error|warn|info|debug|trace)$/;
 // `logger`, `log`, `appLogger`, `request_log`; never `catalog` or `dialog`.
 const LOGGER_NAME = /(?:^|_)(?:log|logger|Log|Logger|LOG|LOGGER)$|[\da-z](?:Log|Logger)$/;
@@ -45,6 +49,22 @@ function isLogCall(node) {
   if (callee.type !== "MemberExpression" || callee.computed) return false;
 
   return LOG_METHOD.test(callee.property.name) && LOGGER_NAME.test(lastName(callee.object) ?? "");
+}
+
+/** A trace is stored and shown like a log line. */
+function isSpanCall(node) {
+  const callee = unwrap(node.callee);
+  if (callee.type !== "MemberExpression" || callee.computed) return false;
+
+  return SPAN_METHOD.test(callee.property.name) && SPAN_NAME.test(lastName(callee.object) ?? "");
+}
+
+/** `{ raw }`, `{ body: rawBody }` and `{ upstreamMessage: message }`, never `{ length: raw.length }`. */
+function holdsUnreadText({ field, value }) {
+  const name = lastName(value);
+  if (name === undefined || name === "length") return false;
+
+  return UNREAD_TEXT.test(name) || UNREAD_TEXT.test(field.key?.name ?? "");
 }
 
 function definitionOf({ context, identifier }) {
@@ -156,16 +176,29 @@ export const loggedErrorIsTheObjectRule = defineRule({
       why: "The logger removes customer text only from an error object; a string goes out unchanged.",
       fix: 'Pass the error itself: `logger.warn({ error }, "what failed")`.',
     },
+    spanErrorText: {
+      what: "This span holds an error's message as text.",
+      why: "A span is stored and shown like a log line, and the message can quote customer text.",
+      fix: 'Set the error\'s type: `span.setAttribute("error.type", error.name)`.',
+    },
+    unreadText: {
+      what: "This log line holds input or a provider's answer as it arrived.",
+      why: "It is customer text, and the logger cannot see inside a string.",
+      fix: "Log its length and the ids beside it: `{ projectId, length: raw.length }`.",
+    },
   },
   create(context) {
     return {
       CallExpression(node) {
-        if (!isLogCall(node)) return;
+        const isLog = isLogCall(node);
+        if (!isLog && !isSpanCall(node)) return;
 
         for (const field of node.arguments.flatMap(fieldsOf)) {
           const value = field.type === "Property" ? field.value : (field.argument ?? field);
           if (holdsErrorText({ context, node: value })) {
-            context.report({ node: field, messageId: "errorText" });
+            context.report({ node: field, messageId: isLog ? "errorText" : "spanErrorText" });
+          } else if (isLog && holdsUnreadText({ field, value })) {
+            context.report({ node: field, messageId: "unreadText" });
           }
         }
       },

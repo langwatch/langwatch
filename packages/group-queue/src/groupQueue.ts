@@ -2714,7 +2714,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   }): Promise<void> {
     const { groupId, stagedJobId, jobDataJson, payload, attempt, routingLabels } = job;
     span.setAttribute("error", true);
-    span.setAttribute("error.message", error.message);
+    span.setAttribute("error.type", error.name);
 
     if (!isRetryable) {
       recordNonRetryableJob({ labels: routingLabels, error });

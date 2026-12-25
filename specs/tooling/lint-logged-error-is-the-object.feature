@@ -43,6 +43,18 @@ Feature: The logged-error-is-the-object lint rule
     Then it reports nothing
 
   @unit
+  Scenario: An error's message on a span is refused
+    Given span attributes and span events that hold an error's message, and one that holds its name
+    When the logged-error-is-the-object rule runs over them
+    Then it reports spanErrorText on each that holds the message
+
+  @unit
+  Scenario: Input or an answer as it arrived is refused in a log line
+    Given log calls whose fields hold `raw`, `rawBody` or `upstreamMessage`, and one that holds a length
+    When the logged-error-is-the-object rule runs over them
+    Then it reports unreadText on each field that holds the text
+
+  @unit
   Scenario: A message outside a log call is not governed
     Given an error's message returned to a caller, and one passed to a `dialog`
     When the logged-error-is-the-object rule runs over them

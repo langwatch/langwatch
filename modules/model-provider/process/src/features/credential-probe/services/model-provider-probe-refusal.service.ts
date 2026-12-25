@@ -63,6 +63,11 @@ async function readUpstreamRefusal(
   };
 }
 
+/** A provider's code when it is one word; anything longer is a sentence. */
+function wordOf(value: string | undefined): string | undefined {
+  return value !== undefined && /^[\w.-]{1,64}$/.test(value) ? value : undefined;
+}
+
 /**
  * Google's verdict on the key itself, when it gave one.
  */
@@ -119,15 +124,14 @@ export async function handleHttpError({
 }): Promise<RankedFailure> {
   const { message, reason, code } = await readUpstreamRefusal(response, context.apiKey);
 
-  // The one place the provider's own words are kept. Redacted at the point of
-  // reading, because this is a log and the key is what it would otherwise
-  // quote back; the customer never sees this line either way.
+  // A provider's own sentence can quote the request, so the line keeps its codes and its length.
   logger.info(
     {
       provider: context.provider,
       status: response.status,
-      reason,
-      upstreamMessage: message,
+      reason: wordOf(reason),
+      code: wordOf(code),
+      messageLength: message?.length,
     },
     "provider refused a credential check",
   );
