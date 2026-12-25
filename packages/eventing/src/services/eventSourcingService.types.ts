@@ -14,6 +14,7 @@ import type {
 import type { EventSourcedQueueProcessor } from "../queues/index.ts";
 import type { ExecutionTarget, RetentionPolicyResolver } from "../runtime.types.ts";
 import type { EventStore } from "../stores/eventStore.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
 import type { SubscriberDispatchDefinition } from "../subscribers/subscriber.types.ts";
 import type { JobRegistryEntry } from "./queues/queueManager.ts";
@@ -70,6 +71,9 @@ export interface EventSourcingServiceOptions<
   logger?: ReturnType<typeof createLogger>;
   /** Optional application-owned transform used to keep projection queue payloads lean. */
   prepareEventForProjection?: (event: EventType) => EventType;
+
+  /** Which of a command's events may be stored; absent, all of them. */
+  eventStoreGate?: EventStoreGate<EventType> | undefined;
   /**
    * Global queue processor shared across all pipelines.
    */

@@ -165,6 +165,7 @@ export type {
   EventStoreEventReadInput,
   EventStoreReadContext,
 } from "./stores/eventStore.types.ts";
+export type { EventStoreGate } from "./stores/eventStoreGate.types.ts";
 export {
   type AggregateEventsReadInput,
   EVENT_READ_WINDOW_MS,
