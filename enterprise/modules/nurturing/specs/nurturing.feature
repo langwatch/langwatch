@@ -362,6 +362,14 @@ Feature: Nurturing sends the signals its owners record
     And once the read works, a person who is not held is sent the fact exactly once
 
   @unit
+  Scenario: A join whose second hold read fails is retried, not dropped
+    Given the first read of whether a joining person is held works
+    And a second read in the same delivery fails
+    When the join is delivered
+    Then the delivery fails so its job retries, and joined_organization is not used up
+    And the retry, once the read works, tracks joined_organization once
+
+  @unit
   Scenario: A failed hold read on a direct send sends nothing and is logged
     Given whether a person is held cannot be read
     When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a once-only send, a coding-agent send, a milestone or a self-hosted report

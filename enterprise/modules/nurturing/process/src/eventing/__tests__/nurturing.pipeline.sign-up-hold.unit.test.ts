@@ -690,3 +690,40 @@ describe("given the hold is settled as a claimed call's flag is marked", () => {
     expect(taken.has(flagMark)).toBe(false);
   });
 });
+
+describe("given a join whose first hold read works and whose second fails", () => {
+  const join = {
+    key: "invite_accepted:invite-1",
+    signal: {
+      kind: "invite_accepted" as const,
+      sourceEventId: "invite-1",
+      tenantId: "org-1",
+      occurredAt: Date.UTC(2026, 10, 10),
+      userId: "user-1",
+      organizationId: "org-1",
+      organizationName: "Acme",
+    },
+  };
+
+  /** @scenario A join whose second hold read fails is retried, not dropped */
+  it("fails the delivery, and the retry tracks joined_organization once", async () => {
+    let reads = 0;
+    const { delivery, sent } = nurturing({
+      findHeldSignUps: async () => {
+        reads += 1;
+        if (reads === 2) throw new Error("database unavailable");
+        return [];
+      },
+    });
+    const joinedOrganizations = () =>
+      sent()
+        .flatMap((body) => body.batch ?? [body])
+        .filter(({ event }: { event?: string }) => event === "joined_organization");
+
+    await expect(delivery.deliver(join)).rejects.toBeInstanceOf(NurturingHoldUnreadError);
+    await delivery.deliver(join);
+    await settle();
+
+    expect(joinedOrganizations()).toHaveLength(1);
+  });
+});
