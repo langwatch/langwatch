@@ -19,6 +19,13 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     And langevals is never called
 
   @unit
+  Scenario: A saved messages judge keeps its turns on the evaluate API and as a guardrail
+    Given an LLM judge saved with a system message, a user example, an assistant reply and a user message naming {{output}}
+    When it runs over the evaluate API and as a guardrail
+    Then the judge in the app reads the system instructions and the other turns in order with the output filled in
+    And a call that stays on langevals sends the joined prompt without the messages
+
+  @unit
   Scenario: The flag off or unreadable keeps an evaluate call on langevals
     Given a project with release_online_evaluations_editor off, or one whose flag read fails
     When an LLM judge is called over the evaluate API
