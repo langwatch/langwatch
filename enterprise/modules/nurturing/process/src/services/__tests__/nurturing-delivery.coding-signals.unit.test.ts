@@ -28,8 +28,15 @@ function customerIo() {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   let down: number | null = null;
   let replyLost = false;
+  let holdReadsToFail = 0;
   const service = NurturingService.create({
     users: peopleWithEmails(),
+    holds: {
+      findHeldSignUps: async () => {
+        if (holdReadsToFail-- > 0) throw new Error("hold store unavailable");
+        return [];
+      },
+    },
     channel: HttpCustomerIoChannel.create({
       config: { customerIoApiKey: "key", customerIoRegion: "us" },
       fetchFn: async (url: string | URL | Request, init?: RequestInit) => {
@@ -60,6 +67,9 @@ function customerIo() {
     /** While lost, Customer.io records a track but its reply times out. */
     setReplyLost: (value: boolean) => {
       replyLost = value;
+    },
+    failNextHoldRead: () => {
+      holdReadsToFail = 1;
     },
     identifies: () => callsOf("identify"),
     tracks: () => callsOf("track"),
@@ -792,6 +802,20 @@ describe("NurturingDeliveryService once-per-person sends", () => {
 
       await expect(deliver(delivery, signal)).rejects.toThrow("HTTP 503");
       cio.setDown(false);
+      await deliver(delivery, signal);
+      await settle();
+
+      expect(cio[type]()).toHaveLength(1);
+    });
+  });
+
+  describe.each(onceOnly)("when the first hold read for %s fails", (_kind, signal, type) => {
+    /** @scenario "A failed first hold read on a once-per-person send is sent by the retry" */
+    it("fails the delivery, and the same signal is sent by the retry", async () => {
+      const { delivery, cio } = deliveryOver(new ClockedClaims());
+      cio.failNextHoldRead();
+
+      await expect(deliver(delivery, signal)).rejects.toThrow("the sign-up hold could not be read");
       await deliver(delivery, signal);
       await settle();
 

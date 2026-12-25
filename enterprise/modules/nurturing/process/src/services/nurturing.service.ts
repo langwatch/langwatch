@@ -148,7 +148,7 @@ export class NurturingService {
 
   /**
    * As isHeld, but a failed hold read rejects and marks nothing, so the delivery retries. Only for
-   * a job that gives its claim back on a throw: signed_up, joins and claimed calls.
+   * a job that gives its claim back on a throw: signed_up, joins, claimed and once-only sends.
    */
   async isHeldOrThrow({
     userId,

@@ -93,6 +93,13 @@ Feature: App opens reach Customer.io on the opening user
     And the send is claimed once per person, so a later answer in another project sends nothing
 
   @unit
+  Scenario: A failed first hold read on a once-per-person send is sent by the retry
+    Given whether the person is held cannot be read before the once-per-person claim is taken
+    When the signal is delivered
+    Then the delivery fails and keeps no claim
+    And the queue's retry of the same signal sends it once
+
+  @unit
   Scenario: A failed once-per-person send is sent by the retry
     Given Customer.io refuses the first send of usage_page_viewed or saw_langy_first_message
     When the queue retries the delivery

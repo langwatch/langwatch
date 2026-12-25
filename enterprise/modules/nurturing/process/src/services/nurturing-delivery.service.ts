@@ -19,12 +19,7 @@ import {
   DELIVERED_WINDOW_SECONDS,
   deliveredWindowSecondsOf,
   deliveredLeaseOf,
-  UNCONFIRMED_WINDOW_SECONDS,
 } from "../rules/nurturing-delivered-window.rules.ts";
-import {
-  pickCustomerIoDebounce,
-  pickOncePerPersonClaim,
-} from "../rules/nurturing-delivery-debounce.rules.ts";
 import {
   fireExperimentRan,
   fireScenarioCreated,
@@ -67,6 +62,7 @@ import {
 import { NurturingClaimReleaseService } from "./nurturing-claim-release.service.ts";
 import { NurturingClaimedCallsDeliveryService } from "./nurturing-claimed-calls-delivery.service.ts";
 import { NurturingCustomerIoSenderService } from "./nurturing-customer-io-sender.service.ts";
+import { NurturingDeliveryDebounceService } from "./nurturing-delivery-debounce.service.ts";
 import { NurturingErasedPeopleService } from "./nurturing-erased-people.service.ts";
 import { NurturingFailureReportService } from "./nurturing-failure-report.service.ts";
 import type { NurturingGuidedOnboardingBackfillService } from "./nurturing-guided-onboarding-backfill.service.ts";
@@ -118,6 +114,7 @@ export class NurturingDeliveryService {
       claimedCalls: NurturingClaimedCallsDeliveryService | undefined;
       planSync: NurturingPlanSyncService;
       erasedPeople: NurturingErasedPeopleService;
+      debounce: NurturingDeliveryDebounceService;
       customerIoSender: NurturingCustomerIoSenderService | undefined;
       memberIdentify: NurturingMemberIdentifyService | undefined;
       preReleaseWarning: NurturingPreReleaseBudgetWarningService;
@@ -140,6 +137,7 @@ export class NurturingDeliveryService {
         members: deps.members,
       }),
       erasedPeople: NurturingErasedPeopleService.create(deps.erasedUsers),
+      debounce: NurturingDeliveryDebounceService.create({ claims, customerIo }),
       customerIoSender:
         customerIo && NurturingCustomerIoSenderService.create({ claims, customerIo }),
       memberIdentify: customerIo && NurturingMemberIdentifyService.create({ claims, customerIo }),
@@ -171,7 +169,8 @@ export class NurturingDeliveryService {
     if (await this.parts.preReleaseWarning.warned(signal)) return;
     if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
-    if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
+    if (await this.parts.debounce.within({ signal, deliveredClaim }))
+      return this.toPostHogSafely(signal);
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
     const sent = await this.toCustomerIo({ signal, deliveredClaim, windowSeconds: ttlSeconds });
     // Unconfirmed when nothing went, so the claim lapses and a later debit or redelivery retries.
@@ -201,7 +200,7 @@ export class NurturingDeliveryService {
     const subject = "userId" in signal ? signal.userId : null;
     const deliveredClaim = `nurturing:${key}`;
     if (!(await this.deps.claims.claim(deliveredClaim, DELIVERED_WINDOW_SECONDS))) return;
-    if (await this.withinCustomerIoDebounce(signal)) return;
+    if (await this.parts.debounce.within({ signal, deliveredClaim })) return;
     const memberBatch = await this.memberBatchOf({ signal, deliveredClaim });
     await this.parts.memberIdentify?.codingAgentMembers(signal);
     if (!memberBatch) return;
@@ -287,21 +286,6 @@ export class NurturingDeliveryService {
     } catch (error) {
       reportFailure(error);
     }
-  }
-
-  /** True when this signal's debounce window already sent for its tenant or person. */
-  private async withinCustomerIoDebounce(signal: NurturingSignal): Promise<boolean> {
-    const debounce = pickCustomerIoDebounce(signal);
-    if (!debounce) return false;
-    const userId = debounce.onceForUserId;
-    const path = `once-only ${signal.kind}`;
-    const organizationId = "organizationId" in signal ? signal.organizationId : undefined;
-    if (userId && (await this.deps.customerIo?.isHeld({ userId, organizationId, path }))) {
-      return true;
-    }
-    // A once-per-person claim is short until its send confirms it, so a lost release only delays it.
-    const seconds = pickOncePerPersonClaim(signal) ? UNCONFIRMED_WINDOW_SECONDS : debounce.seconds;
-    return !(await this.deps.claims.claim(debounce.claimKey, seconds));
   }
 
   /** Runs a rule's decision against the configured Customer.io sink, one call at a time. */

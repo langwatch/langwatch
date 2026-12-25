@@ -741,14 +741,84 @@ describe("given a read for an accepted sign-up fails", () => {
   });
 });
 
+describe.each([
+  { missing: "creation copy", recorded: copyAdmin, late: copyCreation },
+  { missing: "admin", recorded: copyCreation, late: copyAdmin },
+])("given the organization a held person signed up has no $missing", ({ recorded, late }) => {
+  /** @scenario "An Accept waits for the usage inputs of an organization the person signed up" */
+  it("fails with nothing sent, then sends the usage and signup_accepted once", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await recorded(repositories);
+    await onboard();
+
+    await expect(accept()).rejects.toThrow("could not read usage inputs");
+    expect(sent()).toEqual([]);
+    await late(repositories);
+    await accept();
+
+    expect(sent()).toContainEqual(
+      expect.objectContaining({ traits: expect.objectContaining({ project_count: 1 }) }),
+    );
+    expect(names(sent()).filter((name) => name === "signup_accepted")).toHaveLength(1);
+  });
+});
+
+describe("given an organization a held person only joined has no usage inputs", () => {
+  /** @scenario "An Accept does not wait for usage inputs of an organization the person only joined" */
+  it("sends signup_accepted, as such an organization may never have them", async () => {
+    const { accept, deliver, repositories, sent } = await world({
+      memberships: [{ ...membership, role: "MEMBER" }],
+    });
+    await repositories.placements.recordProject({
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+    await deliver({
+      type: INVITE_ACCEPTED_EVENT_TYPE,
+      data: {
+        tenantId: "user-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+        inviteId: "invite-1",
+        role: "MEMBER",
+      },
+    });
+
+    await accept();
+
+    expect(names(sent())).toContain("signup_accepted");
+  });
+});
+
 /** The last value a person was told for a trait, and where in the sends it was. */
 const lastTold = (calls: Call[], trait: string) => {
   const index = calls.findLastIndex((call) => call.traits && trait in call.traits);
   return { index, value: calls[index]?.traits[trait] };
 };
 
-/** One project of the organization, holding one prompt. */
+function copyCreation(repositories: Repositories) {
+  return repositories.organizationsCreated.recordOrganizationCreated({
+    organizationId: "org-1",
+    createdAt: Date.now(),
+  });
+}
+
+function copyAdmin(repositories: Repositories) {
+  return repositories.milestones.recordOrganization({
+    organizationId: "org-1",
+    adminUserId: "user-1",
+    seeded: false,
+  });
+}
+
+/** One project of the organization, holding one prompt, with the organization copied. */
 async function makePrompt(repositories: Repositories) {
+  await copyCreation(repositories);
+  await copyAdmin(repositories);
   await repositories.placements.recordProject({
     projectId: "project-1",
     organizationId: "org-1",

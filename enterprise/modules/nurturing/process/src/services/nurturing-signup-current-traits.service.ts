@@ -27,6 +27,7 @@ import {
   NurturingHeldBackService,
 } from "./nurturing-held-back.service.ts";
 import type { NurturingMemberFactsService } from "./nurturing-member-facts.service.ts";
+import type { UsageSyncOutcome } from "./nurturing-organization-usage.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
 type OnboardingVariant = Awaited<
@@ -45,7 +46,7 @@ export type SignupCurrentTraitsDependencies = Readonly<{
     projectId: string;
     customerIo: NurturingService;
     claims: NurturingClaimRepository;
-  }) => Promise<void>;
+  }) => Promise<UsageSyncOutcome>;
 }>;
 
 /** What billing has told of an organization's plan, as Customer.io's `plan`. */
@@ -82,11 +83,33 @@ export class NurturingSignupCurrentTraitsService {
     for (const { organizationId } of memberships) {
       await readFor({
         step: "usage inputs",
-        read: async () => {
-          const [projectId] = await this.dependencies.placements.findProjectIds({ organizationId });
-          if (projectId) await this.dependencies.syncUsage({ projectId, customerIo, claims });
-        },
+        read: () => this.sendUsage({ userId, organizationId, customerIo, claims }),
       });
+    }
+  }
+
+  /**
+   * Fails while an organization the person signed up lacks its copies, which lag their facts. One
+   * they only joined may predate the creation copy and never have it, so it is not waited for.
+   */
+  private async sendUsage({
+    userId,
+    organizationId,
+    customerIo,
+    claims,
+  }: Readonly<{
+    userId: string;
+    organizationId: string;
+    customerIo: NurturingService;
+    claims: NurturingClaimRepository;
+  }>): Promise<void> {
+    const [projectId] = await this.dependencies.placements.findProjectIds({ organizationId });
+    if (!projectId) return;
+    const outcome = await this.dependencies.syncUsage({ projectId, customerIo, claims });
+    if (outcome === "done") return;
+    const signUp = { kind: "signed_up", userId, organizationId } as const;
+    if (await NurturingHeldBackService.create(claims).isMarked(signUp)) {
+      throw new Error("the organization's usage inputs are not recorded yet");
     }
   }
 

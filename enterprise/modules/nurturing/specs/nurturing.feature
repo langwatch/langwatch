@@ -372,7 +372,7 @@ Feature: Nurturing sends the signals its owners record
   @unit
   Scenario: A failed hold read on a direct send sends nothing and is logged
     Given whether a person is held cannot be read
-    When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a once-only send, a coding-agent send, a milestone or a self-hosted report
+    When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a coding-agent send, a milestone or a self-hosted report
     Then nothing is sent to Customer.io for that call, and it is not retried
     And one error is logged naming the call, the person's id, the organization's id when known and the error's class, with no email, name, trait value or error message
     And the delivery does not fail because of it
@@ -501,6 +501,21 @@ Feature: Nurturing sends the signals its owners record
     Given a held sign-up whose organization has a project with usage
     When staff accept it
     Then the person's email is told as verified, the organization's plan as free and its usage as it stands
+
+  # The copies lag their facts, so the retry finds them.
+  @unit
+  Scenario: An Accept waits for the usage inputs of an organization the person signed up
+    Given a held sign-up whose own organization has a project but no creation copy or no admin yet
+    When staff accept it
+    Then Customer.io is sent nothing and the acceptance fails so it retries
+    And once both are recorded, the retry sends the usage and signup_accepted once
+
+  # An organization made before nurturing kept its creation copy never gets one.
+  @unit
+  Scenario: An Accept does not wait for usage inputs of an organization the person only joined
+    Given a held person who joined an organization with a project but no creation copy
+    When staff accept it
+    Then signup_accepted is sent without that organization's usage
 
   @unit
   Scenario: An Accept keeps a plan bought while the person waited

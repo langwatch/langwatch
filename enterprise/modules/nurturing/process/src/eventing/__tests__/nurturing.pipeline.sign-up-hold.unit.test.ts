@@ -395,12 +395,12 @@ describe("given whether a person is held cannot be read", () => {
     },
   });
 
-  /** @scenario A failed hold read on a direct send sends nothing and is logged */
-  it("drops a once-only send without claiming it or failing the delivery", async () => {
+  /** @scenario A one-time send dropped on a failed hold read is sent by a later fact */
+  it("fails a once-only send's delivery without claiming it", async () => {
     const claimed = new Set<string>();
     const { delivery, fetchFn } = nurturing({ findHeldSignUps: unreadable, claimed });
 
-    await expect(delivery.deliver(langySeen("e_1"))).resolves.toBeUndefined();
+    await expect(delivery.deliver(langySeen("e_1"))).rejects.toThrow("could not be read");
     await settle();
 
     expect(fetchFn).not.toHaveBeenCalled();
