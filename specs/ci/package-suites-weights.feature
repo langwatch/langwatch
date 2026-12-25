@@ -72,6 +72,20 @@ Feature: The package-suites weights are refreshed by a command
       When the weights are computed
       Then the parts' seconds are summed into one measurement of the script for that run
 
+    @unit
+    Scenario: Each part of a split script is measured on its own too
+      Given runs whose job logs hold every part of a split script
+      When the weights are computed
+      Then each part's weight is the median of its own seconds
+      And seconds measured under an older part count are left out
+
+    # The api and worker suites start builds that Nx answers from its cache.
+    @unit
+    Scenario: A cache replay named in a part's output does not mark the part as replayed
+      Given a part of a split script whose output holds the line Nx prints for a replay
+      When the job log is read
+      Then the part counts as run for real
+
   Rule: only complete, green runs are measured
 
     @unit
@@ -113,3 +127,9 @@ Feature: The package-suites weights are refreshed by a command
       Given a script the split register divides
       When the file is rendered
       Then the script's own seconds follow the packages as "<package>  <script>  <seconds>"
+
+    @unit
+    Scenario: Each part's weight has its own line
+      Given a measured part of a split script
+      When the file is rendered
+      Then the part follows the scripts as "<package>  <script>  <part>/<parts>  <seconds>"
