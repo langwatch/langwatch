@@ -289,14 +289,21 @@ export function batchRunDedupId(data: {
   return `batch:${data.monitorId}:${data.dueEndMs}:${data.occurredAt}`;
 }
 
-/** One batch item's job identity: the evaluation, the window and the trace. */
-export function batchItemJobId(data: {
-  tenantId: string;
-  evaluatorId: string;
-  traceId: string;
-  batch?: { periodEndMs: number } | undefined;
-}): string {
-  return `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
+/**
+ * One batch item's job identity: the evaluation, the window and the trace, and for one judged
+ * again after a spent cap refused it, the day of the retry.
+ */
+export function batchItemJobId(
+  data: {
+    tenantId: string;
+    evaluatorId: string;
+    traceId: string;
+    batch?: { periodEndMs: number } | undefined;
+  },
+  { retryDay }: { retryDay?: string } = {},
+): string {
+  const id = `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
+  return retryDay === undefined ? id : `${id}:retry:${retryDay}`;
 }
 
 /** The status a window ends with, from how its paging stopped and the items it may read. */

@@ -232,6 +232,30 @@ Feature: Online evaluations judge traces that arrive late
       Then the window's matched and sent grow by it once
 
     @unit
+    Scenario: A late trace whose run stops as it is sent counts once
+      Given late traces of a window, one of which the queue refuses
+      And another whose result is stored before the next run
+      When the evaluation's next run sends the one that was refused
+      Then the window's matched and sent grow by each of them once
+      And a trace the window could not count is not sent until it can
+
+    @unit
+    Scenario: A late trace a spent cap refused after it was sent is judged again
+      Given a late trace that was sent, and then skipped because the daily cap was spent
+      And its window's late traces were read to their end
+      When a run of the evaluation is due once the cap has room
+      Then the trace is judged again in its window, at most once a day
+      And the window's matched and sent stay as they were
+      And a trace the window's own run sent is not judged again
+
+    @integration
+    Scenario: The late items a spent cap refused are read from evaluation_runs
+      Given late items of a window, some refused by a spent cap or budget and one judged after that
+      When the refused ones among them are looked up
+      Then each is named by its trace, a conversation by the trace of its latest run
+      And the one judged after it was refused is not
+
+    @unit
     Scenario: A late trace is found behind many that are not sent
       Given a window with room for 2 more items
       And 5 traces stored since its last read that it judged already or its query leaves out
@@ -293,6 +317,21 @@ Feature: Online evaluations judge traces that arrive late
       When the evaluation's query is changed to read conversations
       Then the window still counts both traces
       And a late trace adds one item to it
+
+    @unit
+    Scenario: A window an older release recorded keeps counting traces
+      Given a window recorded without its unit, by a release that counted traces
+      And an evaluation whose query reads conversations
+      When a late trace of a conversation judged in that window is judged
+      Then the window's matched and sent grow by the trace
+
+    @unit
+    Scenario: A conversation and a trace with the same id count apart
+      Given a window that counts conversations
+      And a conversation and a trace without one that have the same id
+      When both are judged in the window
+      Then they count as two items
+      And a run whose conversation id is empty counts as its trace
 
     @integration
     Scenario: A late trace belongs to the window that holds its stored date

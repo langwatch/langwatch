@@ -101,8 +101,8 @@ type EvaluationBatchRunDeps = Readonly<{
   lateTraces: Pick<EvaluationBatchLateTracesService, "judge">;
   /** The models a topic clustering window calls, whose providers' budgets are asked. */
   models: Pick<EvaluationModelCascadeService, "findModelToCall">;
-  /** Sends executeEvaluation for one batch item, under its window's job id. */
-  dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
+  /** Sends executeEvaluation for one batch item, under its window's job id or its retry's. */
+  dispatch: (data: ExecuteEvaluationCommandData, retry?: { retryDay?: string }) => Promise<void>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 }>;
@@ -275,7 +275,8 @@ export class EvaluationBatchRunService {
       nowMs: this.now(),
       admit: () => this.admitted({ callerOf, progress }),
       isSpent: async () => batchCallsAModel(monitor) && (await this.isStopped(monitor)),
-      send: (item) => this.deps.dispatch(this.itemOf({ batch, ...item })),
+      send: ({ retryDay, ...item }) =>
+        this.deps.dispatch(this.itemOf({ batch, ...item }), { retryDay }),
     });
   }
 

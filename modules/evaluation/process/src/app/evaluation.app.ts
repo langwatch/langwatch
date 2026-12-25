@@ -700,7 +700,7 @@ export class EvaluationModule implements EvaluationApiContract {
             analytics: dependencies.analytics,
           }),
           models,
-          dispatch: (data) => commands.sendBatchItem(data),
+          dispatch: (data, retry) => commands.sendBatchItem(data, retry),
         }),
         monitors: dependencies.monitors,
         windows: repositories.batchWindows,

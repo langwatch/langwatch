@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import { batchItemKeyOf } from "../../../../rules/evaluation-batch-item.rules.ts";
 import type { BatchWindowStatus } from "../../../../rules/evaluation-batch.rules.ts";
 import { EvaluationBatchLateTracesService } from "../evaluation-batch-late-traces.service.ts";
 import { BatchWindowHaltedError } from "../evaluation-batch-page.service.ts";
@@ -40,6 +41,17 @@ const PROTECTIONS = {
   canSeeCapturedOutput: true,
 };
 
+const NO_COUNTS = {
+  judged: 0,
+  capped: 0,
+  skipped: 0,
+  failed: 0,
+  passed: 0,
+  withVerdict: 0,
+  scored: 0,
+  scoreSum: 0,
+};
+
 describe("a batch evaluation's late traces", () => {
   let windows: MemoryEvaluationBatchWindowRepository;
   let late: string[];
@@ -47,6 +59,9 @@ describe("a batch evaluation's late traces", () => {
   let arrivals: LateArrival[] | undefined;
   let alreadyJudged: ReadonlySet<string>;
   let judgedConversations: string[];
+  /** Traces whose latest result a spent cap refused, and the trace whose send fails. */
+  let refused: string[];
+  let unsendable: string | undefined;
   /** Traces the evaluation's query does not match. */
   let leftOut: string[];
   /** Each trace's conversation, and each conversation's latest trace. */
@@ -63,6 +78,7 @@ describe("a batch evaluation's late traces", () => {
   let queriesEndAfter: number;
   let failure: Error | undefined;
   let sentRows: Record<string, unknown>[];
+  let retryDays: string[];
   let sent: { traceId: string; periodEndMs: number }[];
 
   const analytics = createApiFixture<AnalyticsApi>({
@@ -111,6 +127,13 @@ describe("a batch evaluation's late traces", () => {
         findBatchTraceIds: async ({ traceIds }) => traceIds.filter((id) => alreadyJudged.has(id)),
         findBatchConversationIds: async ({ conversationIds }) =>
           conversationIds.filter((id) => judgedConversations.includes(id)),
+        findBatchCounts: async ({ periodEndsMs }) =>
+          periodEndsMs.map(() => ({ ...NO_COUNTS, capped: refused.length })),
+        findBatchCappedTraceIds: async ({ items, byConversation }) =>
+          refused.filter((traceId) => {
+            const conversationId = conversationsOf[traceId];
+            return items.includes(batchItemKeyOf({ traceId, conversationId, byConversation }));
+          }),
       },
     });
 
@@ -128,7 +151,9 @@ describe("a batch evaluation's late traces", () => {
         return { project: { id: PROJECT, lwqlKey: "batch-key" }, protections: PROTECTIONS };
       },
       isSpent: async () => isSpent || sent.length >= capAfter,
-      send: async ({ window, row }) => {
+      send: async ({ window, row, retryDay }) => {
+        if (row.TraceId === unsendable) throw new Error("queue unavailable");
+        if (retryDay) retryDays.push(retryDay);
         sent.push({ traceId: String(row.TraceId), periodEndMs: window.endMs });
         sentRows.push(row);
       },
@@ -170,6 +195,9 @@ describe("a batch evaluation's late traces", () => {
     arrivals = undefined;
     alreadyJudged = new Set();
     judgedConversations = [];
+    refused = [];
+    unsendable = undefined;
+    retryDays = [];
     leftOut = [];
     conversationsOf = {};
     latestOf = {};
@@ -237,6 +265,101 @@ describe("a batch evaluation's late traces", () => {
 
       expect(sent).toHaveLength(4);
       expect(await recorded()).toMatchObject({ matched: 3, sent: 3 });
+    });
+  });
+
+  describe("when the run stops while it sends the late traces", () => {
+    /** @scenario "A late trace whose run stops as it is sent counts once" */
+    it("counts a sent trace whose result arrives before the next run", async () => {
+      await record();
+      late = ["trace-1", "trace-2"];
+      unsendable = "trace-2";
+      await judge();
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
+
+      unsendable = undefined;
+      alreadyJudged = new Set(["trace-1"]);
+      await judge();
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1", "trace-2"]);
+      expect(await recorded()).toMatchObject({ matched: 3, sent: 3, lateReadAtMs: NOW });
+    });
+
+    /** @scenario "A late trace whose run stops as it is sent counts once" */
+    it("sends nothing it could not count", async () => {
+      await record();
+      vi.spyOn(windows, "addLateItems").mockRejectedValueOnce(new Error("database unavailable"));
+      await judge();
+      expect(sent).toEqual([]);
+
+      await judge();
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-late"]);
+      expect(await recorded()).toMatchObject({ matched: 2, sent: 2 });
+    });
+
+    /** @scenario "A late trace whose run stops as it is sent counts once" */
+    it("sends the rest of a window that its late traces filled", async () => {
+      await record({ count: 9_998 });
+      late = ["trace-1", "trace-2", "trace-3"];
+      unsendable = "trace-1";
+      await judge();
+      expect(await recorded()).toMatchObject({ sent: 10_000 });
+
+      unsendable = undefined;
+      await judge();
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1", "trace-2"]);
+      expect(await recorded()).toMatchObject({ sent: 10_000 });
+    });
+  });
+
+  describe("when a spent cap refused a late trace after it was sent", () => {
+    beforeEach(async () => {
+      await record();
+      late = ["trace-judged", "trace-refused"];
+      await judge();
+      sent = [];
+      alreadyJudged = new Set(late);
+      refused = ["trace-refused"];
+    });
+
+    /** @scenario "A late trace a spent cap refused after it was sent is judged again" */
+    it("sends it again under the day's job, its window read to its end or not", async () => {
+      const nowMs = NOW + 5 * DAY_MS;
+      await windows.markLateRead({
+        projectId: PROJECT,
+        monitorId: MONITOR,
+        periodEndsMs: [WINDOW_END],
+        readAtMs: nowMs,
+      });
+
+      await judge({ nowMs });
+
+      expect(sent).toEqual([{ traceId: "trace-refused", periodEndMs: WINDOW_END }]);
+      expect(retryDays).toEqual(["2026-12-24"]);
+      expect(await recorded()).toMatchObject({ matched: 3, sent: 3 });
+    });
+
+    /** @scenario "A late trace a spent cap refused after it was sent is judged again" */
+    it("waits while the cap is spent, and leaves it once it has a result", async () => {
+      isSpent = true;
+      await judge();
+      expect(sent).toEqual([]);
+
+      isSpent = false;
+      refused = [];
+      await judge();
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario "A late trace a spent cap refused after it was sent is judged again" */
+    it("leaves a refused trace that the window's own run sent", async () => {
+      refused = ["trace-of-the-window"];
+
+      await judge();
+
+      expect(sent).toEqual([]);
     });
   });
 
@@ -460,7 +583,7 @@ describe("a batch evaluation's late traces", () => {
   describe("when the evaluation is over conversations", () => {
     /** @scenario "A conversation is judged again only when its latest trace arrived late" */
     it("judges the conversation whose latest trace is late, not the one with a late middle", async () => {
-      await record();
+      await record({ byConversation: true });
       late = ["last-of-a", "middle-of-b"];
       conversationsOf = { "last-of-a": "a", "middle-of-b": "b" };
       latestOf = { a: "last-of-a", b: "last-of-b" };
@@ -478,7 +601,7 @@ describe("a batch evaluation's late traces", () => {
 
     /** @scenario "A conversation judged again in its window counts once, at its latest result" */
     it("judges a conversation of the window again without counting it again", async () => {
-      await record();
+      await record({ byConversation: true });
       late = ["last-of-a"];
       conversationsOf = { "last-of-a": "a" };
       latestOf = { a: "last-of-a" };
@@ -488,6 +611,47 @@ describe("a batch evaluation's late traces", () => {
 
       expect(sent.map(({ traceId }) => traceId)).toEqual(["last-of-a"]);
       expect(await recorded()).toMatchObject({ matched: 1, sent: 1 });
+    });
+
+    /** @scenario "A late trace a spent cap refused after it was sent is judged again" */
+    it("sends a conversation of the window again when its late turn was refused", async () => {
+      await record({ byConversation: true });
+      late = ["last-of-a"];
+      conversationsOf = { "last-of-a": "a" };
+      latestOf = { a: "last-of-a" };
+      judgedConversations = ["a"];
+      await judge({ byConversation: true });
+      alreadyJudged = new Set(late);
+      refused = ["last-of-a"];
+
+      await judge({ byConversation: true });
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["last-of-a", "last-of-a"]);
+      expect(await recorded()).toMatchObject({ matched: 1, sent: 1 });
+    });
+
+    /** @scenario "A conversation and a trace with the same id count apart" */
+    it("counts a trace named like a conversation as an item of its own", async () => {
+      await record({ byConversation: true });
+      late = ["same-id", "turn-1"];
+      conversationsOf = { "turn-1": "same-id" };
+
+      await judge();
+
+      expect(await recorded()).toMatchObject({ matched: 3, sent: 3 });
+    });
+
+    /** @scenario "A window an older release recorded keeps counting traces" */
+    it("adds a late trace to a window recorded without its unit", async () => {
+      await record();
+      late = ["last-of-a"];
+      conversationsOf = { "last-of-a": "a" };
+      latestOf = { a: "last-of-a" };
+      judgedConversations = ["a"];
+
+      await judge({ byConversation: true });
+
+      expect(await recorded()).toMatchObject({ matched: 2, sent: 2, byConversation: false });
     });
 
     /** @scenario "A window's items stay traces when its evaluation moves to conversations" */
@@ -524,8 +688,12 @@ describe("a batch evaluation's late traces", () => {
       await judge();
       await judge();
 
-      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
-      expect(asked).toHaveLength(1);
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1", "trace-1"]);
+      expect(await recorded()).toMatchObject({ sent: 10_000 });
+
+      alreadyJudged = new Set(["trace-1"]);
+      await judge();
+      expect(sent).toHaveLength(2);
     });
   });
 

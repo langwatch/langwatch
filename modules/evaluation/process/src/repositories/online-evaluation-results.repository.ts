@@ -88,6 +88,11 @@ export abstract class OnlineEvaluationResultsRepository {
   abstract findBatchConversationIds(
     input: OnlineEvaluationBatchConversationsQuery,
   ): Promise<string[]>;
+  /**
+   * The latest trace of each listed item (`batchItemKeyOf`) whose latest run in the window was
+   * skipped on a spent cap or budget.
+   */
+  abstract findBatchCappedTraceIds(input: OnlineEvaluationBatchCappedQuery): Promise<string[]>;
   /** How many of the topics' items each named evaluation has a verdict on; none-sharing omitted. */
   abstract findTopicOutcomeOverlap(
     input: OnlineEvaluationTopicOutcomeQuery,
@@ -209,6 +214,15 @@ export type OnlineEvaluationBatchConversationsQuery = {
   monitorId: string;
   periodEndMs: number;
   conversationIds: readonly string[];
+};
+
+export type OnlineEvaluationBatchCappedQuery = {
+  tenantId: string;
+  monitorId: string;
+  periodEndMs: number;
+  /** Whether the window counts a conversation once, else each trace once. */
+  byConversation: boolean;
+  items: readonly string[];
 };
 
 export type OnlineEvaluationBatchCountsQuery = {

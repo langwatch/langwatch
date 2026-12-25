@@ -1,9 +1,11 @@
 import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
 import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
+import { batchItemKeyOf } from "../../rules/evaluation-batch-item.rules.ts";
 import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
+  batchItemOutcomeOf,
 } from "../../rules/evaluation-batch.rules.ts";
 import {
   bucketStartOf,
@@ -16,6 +18,7 @@ import {
   type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchCappedQuery,
   type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
   type OnlineEvaluationBatchTracesQuery,
@@ -38,6 +41,20 @@ import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repo
 /** A run without an origin predates the column: online unless a guardrail, as in ClickHouse. */
 const isOnline = (run: EvaluationRunData): boolean =>
   run.origin === "online" || run.origin === "backfill" || (run.origin == null && !run.isGuardrail);
+
+/** What the run counts as in its batch window. */
+const itemOf = ({
+  run,
+  byConversation,
+}: {
+  run: EvaluationRunData;
+  byConversation: boolean;
+}): string =>
+  batchItemKeyOf({
+    traceId: run.traceId ?? run.evaluationId,
+    conversationId: run.conversationId,
+    byConversation,
+  });
 
 /** The ClickHouse read's twin over the memory runs, each stored at its latest revision. */
 export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationResultsRepository {
@@ -132,6 +149,22 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     return input.conversationIds.filter((id) => judged.has(id));
   }
 
+  async findBatchCappedTraceIds(input: OnlineEvaluationBatchCappedQuery): Promise<string[]> {
+    const listed = new Set(input.items);
+    const latest = new Map<string, EvaluationRunData>();
+    for (const run of this.runs.findTenantRuns({ tenantId: input.tenantId })) {
+      if (run.evaluatorId !== input.monitorId || run.batchPeriodEnd !== input.periodEndMs) continue;
+      const item = itemOf({ run, byConversation: input.byConversation });
+      const known = latest.get(item);
+      if (listed.has(item) && (!known || run.updatedAt >= known.updatedAt)) latest.set(item, run);
+    }
+    return [...latest.values()].flatMap((run) =>
+      run.traceId && batchItemOutcomeOf({ status: run.status, reason: run.reason }) === "capped"
+        ? [run.traceId]
+        : [],
+    );
+  }
+
   async findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
   ): Promise<(BatchWindowRunCounts | null)[]> {
@@ -144,10 +177,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
         run.batchPeriodEnd === periodEndMs
           ? [
               {
-                item:
-                  (countsConversations.has(periodEndMs) ? run.conversationId : null) ??
-                  run.traceId ??
-                  run.evaluationId,
+                item: itemOf({ run, byConversation: countsConversations.has(periodEndMs) }),
                 status: run.status,
                 reason: run.reason ?? null,
                 updatedAt: run.updatedAt,

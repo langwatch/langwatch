@@ -11,6 +11,31 @@ export type BatchItemRow = Readonly<{
   conversations: ReadonlyMap<string, string>;
 }>;
 
+/** The row's conversation, or its trace's when the row names none; undefined without either. */
+export function batchConversationOf({
+  row,
+  conversations,
+}: Pick<BatchItemRow, "row" | "conversations">): string | undefined {
+  const named = typeof row.ConversationId === "string" ? row.ConversationId : "";
+  return named || conversations.get(String(row.TraceId)) || undefined;
+}
+
+/**
+ * What a run or a row counts as in its window, as the ClickHouse counts name it: a conversation
+ * where the window counts them, else the trace. The kind is kept apart, as their ids may be equal.
+ */
+export function batchItemKeyOf({
+  traceId,
+  conversationId,
+  byConversation,
+}: {
+  traceId: string;
+  conversationId: string | null | undefined;
+  byConversation: boolean;
+}): string {
+  return byConversation && conversationId ? `conversation:${conversationId}` : `trace:${traceId}`;
+}
+
 /** The judge command for one row, with its window and its evaluator as saved. ADR-261 §8. */
 export function batchItemOf({
   monitor,
@@ -28,8 +53,7 @@ export function batchItemOf({
     nowMs: number;
   }>): ExecuteEvaluationCommandData {
   const traceId = String(row.TraceId);
-  const conversationId =
-    typeof row.ConversationId === "string" ? row.ConversationId : conversations.get(traceId);
+  const conversationId = batchConversationOf({ row, conversations });
   return {
     tenantId: monitor.projectId,
     traceId,

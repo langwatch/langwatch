@@ -316,10 +316,15 @@ export class PrismaEvaluationBatchWindowRepository
 
   async addLateItems({
     items,
+    uncounted = [],
     byConversation,
     ...key
-  }: BatchWindowKey & { items: readonly string[]; byConversation: boolean }): Promise<number> {
-    if (items.length === 0) return 0;
+  }: BatchWindowKey & {
+    items: readonly string[];
+    uncounted?: readonly string[];
+    byConversation: boolean;
+  }): Promise<number> {
+    if (items.length + uncounted.length === 0) return 0;
     const [added] = await this.database.$queryRaw<{ count: number }[]>`
       WITH held AS (
         SELECT "id", coalesce("lateItems", '{}') AS "items"
@@ -329,10 +334,13 @@ export class PrismaEvaluationBatchWindowRepository
           AND "periodEnd" = ${new Date(key.periodEndMs)}
         FOR UPDATE
       ), fresh AS (
-        SELECT held."id", held."items" || new."items" AS "items", cardinality(new."items") AS "count"
+        SELECT held."id", held."items" || new."items" AS "items", (
+          SELECT count(*)::int FROM unnest(new."items") AS item
+          WHERE NOT item = ANY(${[...uncounted]}::text[])
+        ) AS "count"
         FROM held, LATERAL (
           SELECT ARRAY(
-            SELECT DISTINCT item FROM unnest(${[...items]}::text[]) AS item
+            SELECT DISTINCT item FROM unnest(${[...items, ...uncounted]}::text[]) AS item
             WHERE NOT item = ANY(held."items")
           ) AS "items"
         ) AS new
@@ -346,6 +354,37 @@ export class PrismaEvaluationBatchWindowRepository
       RETURNING fresh."count" AS "count"
     `;
     return added?.count ?? 0;
+  }
+
+  async findLateItems(key: BatchWindowKey): Promise<string[]> {
+    const [row] = await this.prisma.onlineEvaluationBatchWindow.findMany({
+      where: whereOf(key),
+      select: { lateItems: true },
+      take: 1,
+    });
+    return row?.lateItems ?? [];
+  }
+
+  async findEndsWithLateItems({
+    projectId,
+    monitorId,
+    afterMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<number[]> {
+    const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
+      where: {
+        projectId,
+        monitorId,
+        periodEnd: { gt: new Date(afterMs) },
+        lateItems: { isEmpty: false },
+      },
+      orderBy: { periodEnd: "asc" },
+      select: { periodEnd: true },
+    });
+    return rows.map(({ periodEnd }) => periodEnd.getTime());
   }
 
   async findRecent({

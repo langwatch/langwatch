@@ -207,12 +207,17 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
 
   async addLateItems({
     items,
+    uncounted = [],
     byConversation,
     ...key
-  }: BatchWindowKey & { items: readonly string[]; byConversation: boolean }): Promise<number> {
+  }: BatchWindowKey & {
+    items: readonly string[];
+    uncounted?: readonly string[];
+    byConversation: boolean;
+  }): Promise<number> {
     const row = this.#rows.get(keyOf(key));
-    if (!row || items.length === 0) return 0;
-    const held = this.#lateItems.get(keyOf(key)) ?? new Set<string>();
+    if (!row || items.length + uncounted.length === 0) return 0;
+    const held = new Set([...(this.#lateItems.get(keyOf(key)) ?? []), ...uncounted]);
     const all = new Set([...held, ...items]);
     const count = all.size - held.size;
     this.#lateItems.set(keyOf(key), all);
@@ -223,6 +228,26 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       byConversation: row.byConversation ?? byConversation,
     });
     return count;
+  }
+
+  async findLateItems(key: BatchWindowKey): Promise<string[]> {
+    return [...(this.#lateItems.get(keyOf(key)) ?? [])];
+  }
+
+  async findEndsWithLateItems({
+    projectId,
+    monitorId,
+    afterMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<number[]> {
+    return [...this.#rows.entries()]
+      .filter(([, row]) => row.projectId === projectId && row.monitorId === monitorId)
+      .filter(([id, row]) => row.periodEndMs > afterMs && this.#lateItems.has(id))
+      .map(([, row]) => row.periodEndMs)
+      .toSorted((left, right) => left - right);
   }
 
   async findRecent({

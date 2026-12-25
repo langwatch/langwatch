@@ -18,6 +18,7 @@ import {
   type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchCappedQuery,
   type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
   type OnlineEvaluationBatchTracesQuery,
@@ -539,6 +540,31 @@ type ClickHouseTopicCountsRow = {
   PassedItems: number | string;
 };
 
+/** The latest trace of each listed item whose latest run in one window a spent limit skipped. */
+const batchCappedTracesSql = (late: string): string => `
+  SELECT tupleElement(Latest, 1) AS TraceId
+  FROM (
+    SELECT
+      if({byConversation:Bool} AND ifNull(ConversationId, '') != '',
+        concat('conversation:', ConversationId), concat('trace:', TraceId)) AS Item,
+      argMax(tuple(TraceId, Status, ifNull(Reason, '')), UpdatedAt) AS Latest
+    FROM (
+      SELECT
+        ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+        ${RUNS}.UpdatedAt AS UpdatedAt, ${late}
+      FROM ${TABLE_NAME} AS ${RUNS}
+      WHERE TenantId = {tenantId:String}
+        AND EvaluatorId = {monitorId:String}
+        AND ScheduledAt >= {earliestRun:DateTime64(3)}
+    )
+    WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+      AND Item IN {items:Array(String)}
+    GROUP BY Item
+  )
+  WHERE tupleElement(Latest, 2) = 'skipped'
+    AND has({capReasons:Array(String)}, tupleElement(Latest, 3))
+`;
+
 /** The listed traces with a run in one window, whichever its outcome. */
 const batchTracesSql = (late: string): string => `
   SELECT DISTINCT TraceId
@@ -815,6 +841,30 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       },
     });
     return rows.map((row) => row.Conversation);
+  }
+
+  async findBatchCappedTraceIds(input: OnlineEvaluationBatchCappedQuery): Promise<string[]> {
+    if (input.items.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchCappedTraceIds",
+    );
+    const rows = await this.read<{ TraceId: string | null }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchCappedTracesSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: BATCH_LATE_COLUMNS }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        items: [...input.items],
+        byConversation: input.byConversation,
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+        capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
+      },
+    });
+    return rows.flatMap(({ TraceId }) => (TraceId ? [TraceId] : []));
   }
 
   async findTopicOutcomeOverlap(

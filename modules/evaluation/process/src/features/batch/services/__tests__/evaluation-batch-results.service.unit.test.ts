@@ -168,6 +168,20 @@ describe("a batch evaluation's windows", () => {
     expect(batches.map((batch) => batch.judged)).toEqual([1, 2, 2]);
   });
 
+  /** @scenario "A conversation and a trace with the same id count apart" */
+  it("counts a trace without a conversation apart from a conversation with its id", async () => {
+    const { service, windows, settle } = harness({ query: "SELECT TraceId FROM conversations" });
+    await ran(windows, { endMs: END, byConversation: true, status: "judged", matched: 3, sent: 3 });
+    const run = { status: "processed" } as const;
+    await settle({ ...run, evaluationId: "eval-1", traceId: "turn-1", conversationId: "same-id" });
+    await settle({ ...run, evaluationId: "eval-2", traceId: "same-id" });
+    await settle({ ...run, evaluationId: "eval-3", traceId: "trace-3", conversationId: "" });
+
+    const { batches } = await list(service);
+
+    expect(batches[0]).toMatchObject({ judged: 3 });
+  });
+
   /** @scenario "A window none of whose runs carries it reads no judged items" */
   it("reads no items for a window no run carries, keeping what it matched and sent", async () => {
     const { service, windows } = harness();

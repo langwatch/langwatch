@@ -101,12 +101,25 @@ export interface EvaluationBatchWindowRepository {
   /** Records where a read of the window's late traces stopped part way, for the next run. */
   saveLateCursor(input: BatchWindowKey & { cursor: BatchLateCursor }): Promise<void>;
   /**
-   * Adds late items, traces or conversations, to what the window matched and sent; one already
-   * added counts once. Returns how many were new. Sets the unit of an older release's window.
+   * Adds late items to what the window matched and sent; one already added counts once, and
+   * `uncounted` ones, which the window counts already, are only kept. Returns how many were
+   * counted. Sets the unit of an older release's window.
    */
   addLateItems(
-    input: BatchWindowKey & { items: readonly string[]; byConversation: boolean },
+    input: BatchWindowKey & {
+      items: readonly string[];
+      uncounted?: readonly string[];
+      byConversation: boolean;
+    },
   ): Promise<number>;
+  /** The late items added to the window. */
+  findLateItems(input: BatchWindowKey): Promise<string[]>;
+  /** The ends of the evaluation's windows after `afterMs` that late items were added to. */
+  findEndsWithLateItems(input: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<number[]>;
   /** The evaluation's windows, newest first. */
   findRecent(input: {
     projectId: string;

@@ -38,6 +38,7 @@ const FIRST_END = Date.parse("2027-02-01T00:00:00.000Z");
 const SECOND_END = Date.parse("2027-02-02T00:00:00.000Z");
 const THIRD_END = Date.parse("2027-02-04T00:00:00.000Z");
 const FOURTH_END = Date.parse("2027-02-05T00:00:00.000Z");
+const FIFTH_END = Date.parse("2027-02-06T00:00:00.000Z");
 const EMPTY_END = Date.parse("2027-02-03T00:00:00.000Z");
 
 type Seed = {
@@ -229,6 +230,44 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
         conversationIds: ["a", "b"],
       }),
     ).toEqual(["a"]);
+  });
+
+  /** @scenario "The late items a spent cap refused are read from evaluation_runs" */
+  it("names the listed items whose latest run a spent cap refused, by their trace", async () => {
+    const run = { periodEndMs: FIFTH_END, status: "skipped", reason: "daily_cap_reached" } as const;
+    const judged = { periodEndMs: FIFTH_END, status: "processed", afterMs: HOUR_MS } as const;
+    await clickHouse.insert({
+      table: "evaluation_runs",
+      values: [
+        row({ ...run, traceId: "refused" }),
+        row({ ...run, traceId: "over-budget", reason: "budget_exceeded" }),
+        row({ ...run, traceId: "judged-after" }),
+        row({ ...judged, traceId: "judged-after" }),
+        row({ ...run, traceId: "left-out", reason: "no_input" }),
+        row({ ...run, traceId: "refused-turn", conversationId: "a", afterMs: 2 * HOUR_MS }),
+        row({ ...judged, traceId: "judged-turn", conversationId: "a" }),
+        row({ ...run, traceId: "not-listed" }),
+      ],
+      format: "JSONEachRow",
+    });
+    const cappedOf = async (byConversation: boolean, items: string[]) =>
+      (
+        await repositoryOver().findBatchCappedTraceIds({
+          ...{ tenantId, monitorId: MONITOR, periodEndMs: FIFTH_END, byConversation },
+          items,
+        })
+      ).toSorted();
+    const traces = ["refused", "over-budget", "judged-after", "left-out"].map(
+      (id) => `trace:${id}`,
+    );
+
+    expect(await cappedOf(false, traces)).toEqual(["over-budget", "refused"]);
+    expect(await cappedOf(true, ["conversation:a", "trace:refused"])).toEqual([
+      "refused",
+      "refused-turn",
+    ]);
+    expect(await cappedOf(false, ["conversation:a", "trace:judged-turn"])).toEqual([]);
+    expect(await cappedOf(false, [])).toEqual([]);
   });
 
   /** @scenario "The traces a window already has results for are read from evaluation_runs" */

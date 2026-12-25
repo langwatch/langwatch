@@ -276,6 +276,32 @@ function contractCases(backend: Backend): void {
   });
 
   /** @scenario "The memory and Postgres batch window stores add late items alike" */
+  it("names the late items a window holds, one it counted already kept without a count", async () => {
+    const monitor = `monitor-${randomUUID()}`;
+    for (const hours of [2, 1, 0]) await claim(END - hours * HOUR_MS, monitor);
+    const add = (periodEndMs: number, items: string[], uncounted: string[] = []) =>
+      backend
+        .repository()
+        .addLateItems({ ...keyOf(periodEndMs, monitor), items, uncounted, byConversation: true });
+
+    expect(await add(END - 2 * HOUR_MS, ["trace:1"])).toBe(1);
+    expect(await add(END, ["conversation:a"], ["conversation:b"])).toBe(1);
+    expect(await add(END, ["conversation:b"])).toBe(0);
+    expect(await add(END, [], ["conversation:a", "conversation:c"])).toBe(0);
+
+    const held = await backend.repository().findLateItems(keyOf(END, monitor));
+    expect(held.toSorted()).toEqual(["conversation:a", "conversation:b", "conversation:c"]);
+    expect(await backend.repository().findLateItems(keyOf(END - HOUR_MS, monitor))).toEqual([]);
+    const key = { projectId: backend.projectId, monitorId: monitor };
+    const endsAfter = (afterMs: number) =>
+      backend.repository().findEndsWithLateItems({ ...key, afterMs });
+    expect(await endsAfter(0)).toEqual([END - 2 * HOUR_MS, END]);
+    expect(await endsAfter(END - 2 * HOUR_MS)).toEqual([END]);
+    const [latest] = await backend.repository().findRecent({ ...key, limit: 1 });
+    expect(latest).toMatchObject({ matched: 1, sent: 1 });
+  });
+
+  /** @scenario "The memory and Postgres batch window stores add late items alike" */
   it("keeps where a full late read stopped until the window is marked read", async () => {
     const monitor = `monitor-${randomUUID()}`;
     await claim(END, monitor);
