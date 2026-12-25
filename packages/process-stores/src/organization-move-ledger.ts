@@ -3,6 +3,7 @@
  * move's number, so a driver that was replaced or came too late changes nothing.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { z } from "zod";
 
@@ -109,7 +110,7 @@ export class OrganizationMoveLedger {
              m."writeDatabase", m."writeRole", m."direction", m."copiedSince", m."note",
              o."privateClickHouseLabel" AS "recordedLabel"
       FROM "Organization" o
-      LEFT JOIN "ClickHouseServerMove" m ON m."organizationId" = o."id"
+      LEFT JOIN "ClickHouseServerMove" m ON m."organizationId" = ${this.options.organizationId}
       WHERE o."id" = ${this.options.organizationId}
     `);
     return recordSchema.parse(rows[0]);
@@ -118,7 +119,7 @@ export class OrganizationMoveLedger {
   /** The database's own time, which `copiedSince` and every deadline are compared with. */
   async now(): Promise<Date> {
     const rows = await this.options.prisma.$queryRaw<unknown[]>(
-      Prisma.sql`SELECT ${DATABASE_NOW} AS "now"`,
+      Prisma.sql`${OWN_ROW} SELECT ${DATABASE_NOW} AS "now"`,
     );
     return z.object({ now: z.date() }).parse(rows[0]).now;
   }
@@ -248,6 +249,7 @@ export class OrganizationMoveLedger {
       const notFollowing = unableToFollow({ followers });
       if (notFollowing.length > 0) return { heldForMs, notFollowing };
       await client.$executeRaw(Prisma.sql`
+        ${OWN_ROW}
         UPDATE "Organization" SET "privateClickHouseLabel" = ${label} WHERE "id" = ${organizationId}
       `);
       await client.$executeRaw(Prisma.sql`
@@ -303,6 +305,9 @@ function unableToFollow({
   const able = new Set(followers.filter(({ state }) => state === "follows").map(kindOf));
   return followers.filter((each) => each.state !== "follows" && !able.has(kindOf(each)));
 }
+
+/** The database's clock is no tenant's, and an organization's own row is found by its `id`. */
+const OWN_ROW = skipTenantCheck({ SKIP_TENANT_CHECK: true });
 
 /** The time a statement runs at, where a transaction's own `now()` is when it began. */
 const DATABASE_CLOCK = Prisma.sql`(clock_timestamp() AT TIME ZONE 'UTC')`;

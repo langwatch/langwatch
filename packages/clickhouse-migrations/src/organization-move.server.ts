@@ -278,14 +278,14 @@ export class OrganizationMoveServer {
     // A statement reaches each replica in its own time, so every one of them is asked.
     const mutations = await rowsOf<{ table: string; id: string; command: string }>({
       client: this.client,
-      query: `SELECT table, mutation_id AS id, any(command) AS command
-        FROM ${this.everywhere("system.mutations")}
-        WHERE database = {database:String} AND create_time >= toDateTime({since:UInt32})
-          AND NOT is_killed
-          AND (arrayExists(tenant -> position(command, tenant) > 0, {tenants:Array(String)})
-               OR match(command, '^\\(?(DELETE|UPDATE)')
-                  AND NOT match(command, '(TenantId|project_id)'))
-        GROUP BY table, id ORDER BY min(create_time), id`,
+      query: `SELECT m.table AS table, m.mutation_id AS id, any(m.command) AS command
+        FROM ${this.everywhere("system.mutations")} AS m
+        WHERE m.database = {database:String} AND m.create_time >= toDateTime({since:UInt32})
+          AND NOT m.is_killed
+          AND (arrayExists(tenant -> position(m.command, tenant) > 0, {tenants:Array(String)})
+               OR match(m.command, '^\\(?(DELETE|UPDATE)')
+                  AND NOT match(m.command, '(TenantId|project_id)'))
+        GROUP BY table, id ORDER BY min(m.create_time), id`,
       params,
     });
     const incomplete = await rowsOf<{ table: string }>({

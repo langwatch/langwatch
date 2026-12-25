@@ -53,7 +53,8 @@ async function readMoves({
            o."privateClickHouseLabel" AS "recordedLabel",
            COALESCE(m."phase" = 'held' AND m."heldUntil" < ${DATABASE_NOW}, FALSE) AS "isExpired"
     FROM "Organization" o
-    LEFT JOIN "ClickHouseServerMove" m ON m."organizationId" = o."id"
+    LEFT JOIN "ClickHouseServerMove" m
+      ON m."organizationId" = o."id" AND m."organizationId" IN (${Prisma.join([...organizationIds])})
     WHERE o."id" IN (${Prisma.join([...organizationIds])})
   `);
   return z.array(moveRowSchema).parse(rows);
