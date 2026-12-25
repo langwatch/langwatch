@@ -5850,6 +5850,7 @@
     "evaluators.getById",
     "evaluators.getBySlug",
     "evaluators.getCopies",
+    "evaluators.getCreationAllowance",
     "evaluators.getHistory",
     "evaluators.getRelatedEntities",
     "evaluators.getWorkflowFields",
