@@ -81996,6 +81996,7 @@ LangWatch is configured through environment variables. How you set them depends 
 | `BASE_HOST`                       | Public URL of the application, used in invite links, emails and the links the app hands out                                             | Yes      | -                             |
 | `NEXTAUTH_URL`                    | Public URL the sign-in layer checks every request origin and callback against. Must match the address users open                        | Yes      | - (Helm: same as `BASE_HOST`) |
 | `LANGWATCH_ENDPOINT`              | Address the app hands out as itself: callback URL for the NLP engine, Langy and scenario runs, and the endpoint shown in setup snippets | Yes      | -                             |
+| `LANGWATCH_API_URL`               | Not read by a self-hosted install, and the Helm chart does not set it. Only the development UI server (`pnpm dev`) reads it, as the address it sends `/api` requests to, so a Docker Compose `.env` copied from `.env.example` can keep or drop the line. The Langy agent's workers reach the app at `LANGY_WORKER_CALLBACK_URL`, which the Helm chart sets to the app's in-cluster Service when it deploys the agent, or at `BASE_HOST` when that is unset | No       | -                             |
 
 <Note>
   There is no in-process worker mode. The app and the background workers are always separate
@@ -82131,6 +82132,8 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `LANGWATCH_NLP_SERVICE`         | URL of the NLP service. Required                                                                                                                                                                                                                | - (Docker Compose: `http://langwatch_nlp:5561`, Helm: `http://<release>-langwatch-nlp:5561`) |
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
+| `LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY` | Ed25519 private key the app and the workers sign an organization's [private endpoint](/platform/private-endpoints) hostname bindings with, as base64 of the raw 32-byte seed. Set it together with `LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY`, or neither, and never give it to the NLP service. Unset, no bindings are sent, and a call to the NLP service for a project whose organization has bound a hostname is refused. Needed only with private endpoints, see below | - |
+| `LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY` | The matching Ed25519 public key, as base64 of the raw 32 bytes, read by the app, the workers and the NLP service. The NLP service honours bindings only when this key verifies them. A comma-separated list verifies with any of its keys, for rotation; a malformed entry stops the NLP service from starting. Unset, the NLP service refuses any request that carries bindings. Needed only with private endpoints, see below | - |
 | `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
 | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
@@ -82139,6 +82142,23 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 
 - **Docker Compose**: the app, the workers and `langwatch_nlp` all read `.env`, so one line covers every container. Generate a value with `openssl rand -hex 32`. The NLP service is not published on a host port, so only the compose network reaches it.
 - **Helm chart**: the chart generates the value into the app Secret and points the app, the workers and the NLP Deployment at the same key, so a default install needs no change. If you supply the app Secret yourself, add a `LANGWATCH_NLP_INTERNAL_SECRET` key to it (or rename the key with `langwatch_nlp.secrets.internalSecretKey`) and roll the three Deployments.
+
+### Private endpoint keys
+
+[Private endpoints](/platform/private-endpoints) are built for LangWatch Cloud: a self-hosted install reaches a private model gateway directly. Leave both keys unset unless an operator registers a private endpoint for an organization in Ops and that organization binds a hostname to it. An empty value counts as unset, so the blank lines `.env.example` ships are fine.
+
+Generate a pair:
+
+```bash
+openssl genpkey -algorithm ed25519 -outform DER -out pe.der
+tail -c 32 pe.der | base64                                                       # LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY
+openssl pkey -inform DER -in pe.der -pubout -outform DER | tail -c 32 | base64   # LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY
+```
+
+- **Docker Compose**: the app, the workers and `langwatch_nlp` all read `.env`, so set both lines there and restart the stack. `infra/compose.yml` blanks the signing key for `langwatch_nlp`.
+- **Helm chart**: the chart reads both from the app Secret under these exact key names, as optional keys, and never generates them. Add them to the Secret you supply (`secrets.existingSecret`, or the `langwatch-app-secrets` Secret you create with `autogen.enabled` off); the Secret the chart generates with autogen on has neither. The app and the workers get both keys; the NLP Deployment gets only the verify key.
+
+To rotate, add the new public key to the verify list, roll the app, the workers and the NLP service, then switch the signing key and roll the app and the workers. Drop the old public key an hour later, once every binding signed with the old key has expired.
 
 ## Object Storage (S3)
 
