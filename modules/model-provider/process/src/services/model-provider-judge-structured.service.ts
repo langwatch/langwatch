@@ -38,6 +38,7 @@ import {
   type JudgePromptCache,
   judgeTemperatureOptionOf,
   judgeUsageOf,
+  isTemperatureRefused,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
@@ -303,7 +304,13 @@ export class ModelProviderJudgeStructuredService {
       const system = systemFor({ system: input.system, wire });
       const call: JudgeCall = {
         model: handle,
-        ...judgePromptOf({ model, system, messages, ...cacheOption }),
+        ...judgePromptOf({
+          model,
+          system,
+          messages,
+          ...cacheOption,
+          reasoningEffort: input.reasoningEffort,
+        }),
         abortSignal: judgeAbortSignal(input),
         ...(input.maxRetries === undefined ? {} : { maxRetries: input.maxRetries }),
         ...judgeTemperatureOptionOf({
@@ -312,10 +319,7 @@ export class ModelProviderJudgeStructuredService {
           deterministic: input.deterministic,
         }),
       };
-      const answer =
-        wire === "json_schema"
-          ? await verdictByJson({ call, schema: input.schema })
-          : await this.verdictByToolElseJson({ call, schema: input.schema, wire, model });
+      const answer = await this.verdictOf({ call, schema: input.schema, wire, model });
       return { ...answer, hourWrites: hourCacheWritesOf(answer.usage?.raw) };
     });
     const { usage, costUsd } = pricedCallOf({
@@ -343,6 +347,33 @@ export class ModelProviderJudgeStructuredService {
     // The SDK parsed the verdict with the schema and types a generic one's as unknown.
     const object = verdict.object as z.infer<Schema>;
     return { object, model, usage, costUsd };
+  }
+
+  /** The verdict, asked once more at temperature 1 when the model takes no other. */
+  private async verdictOf(input: {
+    call: JudgeCall;
+    schema: z.ZodType;
+    wire: JudgeVerdictWire;
+    model: string;
+  }): Promise<JudgeAnswer> {
+    const answerTo = (call: JudgeCall) =>
+      input.wire === "json_schema"
+        ? verdictByJson({ call, schema: input.schema })
+        : this.verdictByToolElseJson({ ...input, call });
+    const { temperature } = input.call;
+    try {
+      return await answerTo(input.call);
+    } catch (error) {
+      if (temperature === undefined || temperature === 1 || !isTemperatureRefused(error)) {
+        throw error;
+      }
+      // The error itself carries the request, so the trace's text, and stays out of the log.
+      this.logger.info(
+        { model: input.model },
+        "The judge model takes only its default temperature; asking again with temperature 1",
+      );
+      return answerTo({ ...input.call, temperature: 1 });
+    }
   }
 
   /** By the verdict tool, or as JSON when the provider refuses tools on a model that reasons. */

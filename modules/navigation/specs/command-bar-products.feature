@@ -90,3 +90,94 @@ Feature: Quick Search reaches every product
     Given the organization's Dashboards library is off, or Dashboards is not reachable for me
     When I type "new dashboard" in Quick Search
     Then there is no "Create a dashboard"
+
+  # Seen in the running app, 2026-12-24: "money" offered only "Search in traces" and "Search in
+  # docs", though a dashboard of that name existed.
+  @integration
+  Scenario: Quick Search finds a dashboard by name
+    Given Dashboards is reachable for me
+    And I can open the dashboard "Where the money goes" of the project "Shop"
+    When I type "money" in Quick Search
+    Then I see "Where the money goes" with "Dashboard in Shop"
+    And choosing it opens "/shop/dashboards/<id>"
+
+  @integration
+  Scenario: Quick Search opens a dashboard in the organization's library
+    Given Dashboards is reachable for me and the organization's Dashboards library is on
+    When I choose the dashboard "Where the money goes" in Quick Search
+    Then it opens at "/dashboards/<id>", as the library opens it
+
+  @integration
+  Scenario: Quick Search lists a dashboard only once it knows where it opens
+    Given Dashboards is reachable for me
+    And whether the organization's Dashboards library is on is still being read
+    When I type "money" in Quick Search
+    Then no dashboard is listed, the other results are, and it says it is searching
+    And once the library is known to be on, the dashboard is listed and opens at "/dashboards/<id>"
+
+  @integration
+  Scenario: Quick Search tells two dashboards of one name apart
+    Given I can open several dashboards named "Where the money goes"
+    When I type "money" in Quick Search
+    Then each row names the project it belongs to, where I may read that project
+    And one only I see adds "(Only me)", and one shared with the organization "(Organization)"
+
+  @integration
+  Scenario: Quick Search names the author where project and scope are the same too
+    Given Olive and Sam each made a dashboard "Where the money goes" in "Demo", with the same scope
+    When I type "money" in Quick Search
+    Then those two rows add ", by Olive" and ", by Sam"
+    And a row that already reads apart names no author
+
+  @integration
+  Scenario: Quick Search offers no dashboard I cannot reach
+    Given "release_dashboards" is off for me, or I lack "analytics:view", or the project in view is closed to me or an aggregate
+    When I type a dashboard's name in Quick Search
+    Then no dashboard is listed
+    And the server is not asked for any
+
+  @integration
+  Scenario: Quick Search waits to know my access before it reads dashboards
+    Given my organization, project or release flags are still being read
+    When I type a dashboard's name in Quick Search
+    Then no dashboard is listed
+    And the server is not asked for any
+
+  @integration
+  Scenario: Typing in Quick Search asks the server for no new dashboard list
+    Given Quick Search is open and Dashboards is reachable for me
+    When I type "money" one letter at a time
+    Then the organization's dashboards are read as one list, never by what I typed
+
+  @integration
+  Scenario: Quick Search lists the closest dashboard names first, ten at most
+    Given I can open more than ten dashboards whose name holds "money"
+    When I type "money" in Quick Search
+    Then a dashboard named "Money" comes first, then names starting with it, then the rest
+    And at most ten dashboards are listed
+    And a listed one that reads the same as one left out still names its author
+
+  @integration
+  Scenario: Quick Search finds a dashboard with no project in view
+    Given no project is in view, and I hold "analytics:view" across the organization
+    When I type "money" in Quick Search
+    Then I see "Where the money goes", and choosing it opens it in its project
+
+  @integration
+  Scenario: Quick Search keeps its other results without the dashboard list
+    Given an evaluator "Money checker"
+    And the dashboard list is still being read, or could not be read
+    When I type "money" in Quick Search
+    Then I see "Money checker"
+
+  @integration
+  Scenario: Quick Search follows a dashboard's create, rename and delete at once
+    Given Quick Search has already read the organization's dashboards
+    When I create, rename or delete a dashboard from its project's Dashboards
+    Then the organization's dashboards are read again
+
+  @integration
+  Scenario: Recent tells two dashboards of one name apart
+    Given I opened two dashboards named "Where the money goes" from Quick Search
+    When I open Quick Search with nothing typed
+    Then each one under Recent still names its project

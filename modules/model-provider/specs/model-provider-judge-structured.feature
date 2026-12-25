@@ -117,6 +117,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And any other refusal is not asked again
 
   @unit
+  Scenario: A judge whose model takes only its default temperature is asked again at 1
+    Given an evaluator with a saved temperature and a model the catalogue does not know
+    When the provider refuses the temperature because the model takes only the default one
+    Then the call is sent once more with temperature 1 and its verdict is the answer
+    And any other refusal, or a refusal at temperature 1, is not asked again
+    And the log names the model and nothing of the request
+
+  @unit
   Scenario: An answer that is cut short or filtered is not asked for again
     Given a judge model that answers part of a verdict and stops at its output limit, or is stopped by the provider's content filter
     When the evaluation module asks for a verdict, by tool or by JSON
@@ -149,6 +157,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the chat completions call carries reasoning effort none, since those models refuse function tools with any other effort
     And a model without that reasoning entry, one on Bedrock or a gpt-oss model, carries no reasoning effort
     And an OpenAI judge asking for prompt caching still sends its prompt cache key
+
+  @unit
+  Scenario: An OpenAI judge that always reasons takes the effort the caller names
+    Given a judge model on OpenAI whose catalogue entry says reasoning cannot be turned off
+    When a caller asks for a verdict with a reasoning effort the entry lists
+    Then the call carries that effort
+    And an effort the entry does not list is left out
+    And a model that can turn reasoning off still gets effort none
 
   @unit
   Scenario: Media sent to an Azure deployment is left to the provider
