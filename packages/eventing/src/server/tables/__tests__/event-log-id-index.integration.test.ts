@@ -364,6 +364,36 @@ describe("the event log's aggregate index", () => {
     });
   });
 
+  describe("given aggregates whose events name their traces as a list", () => {
+    /** @scenario "A find by trace also finds an event that names the trace in a list" */
+    it("finds the aggregates whose list holds the trace", async () => {
+      const listing = { aggregateType: "listing-thing", occurredAtMs: daysAgo(3), index: 0 };
+      await clickhouse.insert({
+        tenantId,
+        table: "event_log",
+        rows: [
+          eventRow({ ...listing, aggregateId: "listed", payload: { traceIds: ["t-0", "t-1"] } }),
+          eventRow({ ...listing, aggregateId: "not-listed", payload: { traceIds: ["t-2"] } }),
+          eventRow({ ...listing, aggregateId: "no-list", payload: {} }),
+        ],
+      });
+      const repository = EventingClickHouseEventRepository.create({
+        resolveClient,
+        retention: createEventingRetentionConfiguration({ defaultRetentionDays: 49 }),
+        eventLogIndex: index(),
+      });
+
+      expect(
+        await repository.findAggregateIdsOfTraces({
+          tenantId,
+          aggregateType: "listing-thing",
+          traceIdPath: ["traceIds"],
+          traceIds: ["t-1"],
+        }),
+      ).toEqual(["listed"]);
+    });
+  });
+
   describe("given an aggregate with events last month and one with no occurred time", () => {
     /** @scenario "events with an unknown occurred time do not widen an aggregate's range" */
     it("answers a range covering last month only", async () => {

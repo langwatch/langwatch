@@ -230,13 +230,14 @@ describe("classifyEventLogRowRetention", () => {
   });
 
   /** @scenario "Customer telemetry event families remain policy-bound" */
-  it("ages the runs an erasure found with the experiments category", () => {
+  it.each([
+    ["experiment_trace_erasure", "lw.experiment.trace_runs_found", "experiments"],
+    ["coding_agent_trace_erasure", "lw.coding_agent.trace_sessions_found", "traces"],
+    ["scenario_trace_erasure", "lw.scenario.trace_runs_found", "scenarios"],
+  ])("ages what an erasure found on %s with its category", (aggregateType, eventType, category) => {
     expect(
-      classifyEventLogRowRetention({
-        AggregateType: "experiment_trace_erasure",
-        EventType: "lw.experiment.trace_runs_found",
-      }),
-    ).toBe("experiments");
+      classifyEventLogRowRetention({ AggregateType: aggregateType, EventType: eventType }),
+    ).toBe(category);
   });
 
   /** @scenario "A card's events expire from the event log with the cards, after 90 days" */

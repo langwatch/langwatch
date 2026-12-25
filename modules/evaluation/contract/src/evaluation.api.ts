@@ -82,7 +82,6 @@ import type {
 } from "./evaluation.responses.ts";
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
-import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
 import type {
   OnlineEvaluationBackfill,
   OnlineEvaluationBackfillPreview,
@@ -261,8 +260,6 @@ export interface EvaluationApi {
   }): boolean;
   /** One topic-clustering call to langevals, staging an oversized body; aborts with the signal. */
   requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
-  /** One Presidio batch through langevals: main's `/presidio/pii_detection/evaluate` call. */
-  detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 }
 
 export const EvaluationApi = moduleApi<EvaluationApi>()("evaluation");
