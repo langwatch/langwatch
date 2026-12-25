@@ -4,7 +4,9 @@ import { isBitcoinAddress } from "./bitcoinAddress.ts";
 import { isIdentifierShapedValue, MAX_IDENTIFIER_LENGTH } from "./identifierHoldout.ts";
 import {
   beyondDecoded,
+  CUT_REACH,
   type JsonReading,
+  MAX_SCAN_LENGTH,
   mergeRanges,
   rangeInView,
   sourceRange,
@@ -23,11 +25,8 @@ import { inOneGo, type ScanSteps } from "./scanSteps.ts";
  * the external analysis service. Names and locations need ML NER and stay at "strict".
  */
 
-/** A longer text is read in slices: the phone library needs seconds for a long list of numbers. */
-const LONG_TEXT_LENGTH = 250_000;
-const SLICE_LENGTH = 65_536;
-/** What a slice reads of the text on either side: far more than an identifier and its context. */
-const SLICE_REACH = 4_096;
+/** What a slice of a longer text holds: the phone library is slow on a long list of numbers. */
+const SLICE_LENGTH = 4 * CUT_REACH;
 const CONTEXT_WINDOW = 50;
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
@@ -1221,20 +1220,20 @@ function readingWithin(reading: JsonReading, range: ProtectedRange): JsonReading
 }
 
 /**
- * The text in slices, each with `SLICE_REACH` more on either side, so a value on a cut is read
+ * The text in slices, each with `CUT_REACH` more on either side, so a value on a cut is read
  * whole with the words around it. The slice it starts in reports it, once.
  */
 function* slicesOf(scan: TextScan): Generator<Slice> {
   const { decoded, written, unmasked, text } = scan;
   const cuts = mergeRanges([...scan.edits, ...scan.editsAsWritten]);
-  if (text.length <= LONG_TEXT_LENGTH) {
+  if (text.length <= MAX_SCAN_LENGTH) {
     yield { decoded, written, unmasked, cuts, owns: () => true };
     return;
   }
   for (let from = 0; from < text.length; from += SLICE_LENGTH) {
     const range = {
-      start: Math.max(0, from - SLICE_REACH),
-      end: Math.min(text.length, from + SLICE_LENGTH + SLICE_REACH),
+      start: Math.max(0, from - CUT_REACH),
+      end: Math.min(text.length, from + SLICE_LENGTH + CUT_REACH),
     };
     const within = (reading: JsonReading) => readingWithin(reading, range);
     yield {
