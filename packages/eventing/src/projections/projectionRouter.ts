@@ -15,6 +15,7 @@ import {
   incrementEsFoldProjectionTotal,
   incrementEsMapProjectionEnqueueTotal,
   incrementEsMapProjectionTotal,
+  incrementEsProjectionRebuildTotal,
   incrementEsProjectionTotal,
   incrementEsProjectionSubscriberCollapsedTotal,
   incrementEsProjectionSubscriberTotal,
@@ -1145,6 +1146,11 @@ export class ProjectionRouter<
     if (!this.aggregateHistory) throw laneNotRegistered({ kind: "state", lane: projectionName });
     const kept = await this.withoutReplaySkipped({ projectionName, events: [missed] });
     if (kept.length === 0) return;
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "state",
+      projectionName,
+      reason: "missed_handoff",
+    });
     const history = await this.aggregateHistory({
       tenantId: missed.tenantId,
       aggregateId: String(missed.aggregateId),
