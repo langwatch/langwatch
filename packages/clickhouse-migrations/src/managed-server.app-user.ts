@@ -17,7 +17,12 @@ import { MOVE_NAME_PREFIX } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import { assertAccessIdentifier } from "./access-model/access-identity.ts";
-import { ACCESS_DENIED, isAccessDenied, takeOneByOne } from "./managed-server.app-grants.ts";
+import {
+  ACCESS_DENIED,
+  isAccessDenied,
+  readsDatabaseByWildcard,
+  takeOneByOne,
+} from "./managed-server.app-grants.ts";
 
 const logger = createLogger("langwatch:clickhouse:managed-app-user");
 
@@ -106,6 +111,8 @@ interface ManagedAppUserState {
   readonly roles: readonly HeldRole[];
   /** Which holder has a right on every name that starts alike, as `org_*.*`. */
   readonly hasWildcard: { readonly user: boolean; readonly role: boolean };
+  /** Whether the user's read of its database is inside such a right. */
+  readonly isReadByWildcard: boolean;
 }
 
 /** The system tables the user reads by the rights it has, a wider one included. */
@@ -126,17 +133,20 @@ interface Holder {
   readonly wanted: readonly string[];
   readonly held: readonly HeldRight[];
   readonly hasWildcard: boolean;
+  /** Rights on the database held inside a wildcard one, which `system.grants` does not tell. */
+  readonly inWildcard: readonly string[];
 }
 
 /** What gives a holder the rights on the database it has neither there nor on every database. */
 function missingRightsOf({
-  holder: { name, wanted, held },
+  holder: { name, wanted, held, inWildcard },
   database,
 }: {
   holder: Holder;
   database: string;
 }): string[] {
   const isHeld = (right: string) =>
+    inWildcard.includes(right) ||
     held.some(
       (each) =>
         [right, "ALL"].includes(each.right) &&
@@ -208,7 +218,29 @@ function writeRoleStatements({
 /** A statement that takes rights; `replaces` where it gives a holder all it should have again. */
 interface Taking {
   readonly query: string;
+  /** The inserts that came with what it takes are stored before the next statement is sent. */
+  readonly isWaitedFor?: boolean;
   readonly replaces?: Pick<Holder, "name" | "isRole" | "wanted">;
+}
+
+/**
+ * What takes the user's other roles. A server refuses a buffered insert that came with a role the
+ * user no longer has, so the user first stops signing in with them.
+ */
+function otherRolesTaken({
+  user,
+  role,
+  others,
+}: {
+  user: string;
+  role: string;
+  others: readonly HeldRole[];
+}): Taking[] {
+  const signsIn = others.some(({ isDefault }) => isDefault);
+  return [
+    ...(signsIn ? [{ query: `ALTER USER ${user} DEFAULT ROLE ${role}`, isWaitedFor: true }] : []),
+    ...others.map(({ name }) => ({ query: `REVOKE ${quoted(name)} FROM ${user}` })),
+  ];
 }
 
 /** What only gives, and what may take a right that a running statement came with. */
@@ -252,6 +284,7 @@ function managedAppUserStatements({
     wanted: isRole ? MANAGED_APP_WRITE_RIGHTS : ["SELECT"],
     held: state.rights.filter((right) => right.isRole === isRole),
     hasWildcard: isRole ? state.hasWildcard.role : state.hasWildcard.user,
+    inWildcard: !isRole && state.isReadByWildcard ? ["SELECT"] : [],
   });
   const holders = [holderOf(true), holderOf(false)];
   const own = state.roles.filter(({ isRole }) => !isRole);
@@ -264,9 +297,7 @@ function managedAppUserStatements({
     ...holders.flatMap((holder) => missingRightsOf({ holder, database })),
     ...writeRoleStatements({ user, role, own }),
   ];
-  const others = own
-    .filter(({ name }) => name !== role && !name.startsWith(MOVE_NAME_PREFIX))
-    .map(({ name }) => `REVOKE ${quoted(name)} FROM ${user}`);
+  const others = own.filter(({ name }) => name !== role && !name.startsWith(MOVE_NAME_PREFIX));
   const taken: Taking[] = [
     ...holders
       .filter(({ name }) => !progress.left.has(name))
@@ -276,8 +307,8 @@ function managedAppUserStatements({
         ? [`REVOKE ADMIN OPTION FOR ${role} FROM ${user}`]
         : []),
       ...inside.map(({ name }) => `REVOKE ${quoted(name)} FROM ${role}`),
-      ...others,
     ].map((query) => ({ query })),
+    ...otherRolesTaken({ user, role, others }),
   ];
   const [writes, reads] = holders.map(({ held }) => held);
   const readsByRole =
@@ -294,9 +325,11 @@ function managedAppUserStatements({
 async function stateOf({
   client,
   user,
+  database,
 }: {
   client: Pick<ClickHouseClient, "query">;
   user: string;
+  database: string;
 }): Promise<ManagedAppUserState> {
   const role = managedAppWriteRoleOf({ user });
   const rows = async <Row>(query: string): Promise<Row[]> => {
@@ -324,22 +357,22 @@ async function stateOf({
       FROM system.role_grants WHERE user_name = {user:String} OR role_name = {role:String}
       ORDER BY name`,
   );
-  const hasWildcard = async (isThere: boolean | undefined, holder: string) => {
-    if (!isThere) return false;
+  const wildcardsOf = async (isThere: boolean | undefined, holder: string) => {
+    if (!isThere) return [];
     const result = await client.query({
       query: `SHOW GRANTS FOR ${holder}`,
       format: "JSONCompactEachRow",
     });
-    return (await result.json<string[]>()).some(([grant = ""]) => WILDCARD.test(grant));
+    return (await result.json<string[]>()).flat().filter((grant) => WILDCARD.test(grant));
   };
+  const ofUser = await wildcardsOf(known?.hasUser, user);
+  const ofRole = await wildcardsOf(known?.hasRole, role);
   return {
     hasUser: Boolean(known?.hasUser),
     hasRole: Boolean(known?.hasRole),
     signIns: known?.signIns ?? 0,
-    hasWildcard: {
-      user: await hasWildcard(known?.hasUser, user),
-      role: await hasWildcard(known?.hasRole, role),
-    },
+    hasWildcard: { user: ofUser.length > 0, role: ofRole.length > 0 },
+    isReadByWildcard: readsDatabaseByWildcard({ grants: ofUser, database }),
     rights: rights.map((each) => ({
       ...each,
       isRole: Boolean(each.isRole),
@@ -562,7 +595,10 @@ async function settled({
   if (sent > 0 && correction.taken.length > 0) await sleep(BUFFERED_INSERTS_MS);
   // The statement that replaces the user's rights has to name the reads that were just given.
   const { taken } = progress.reads.size > 0 ? await correctionNow() : correction;
-  for (const taking of taken) sent += await take({ run, taking });
+  for (const taking of taken) {
+    sent += await take({ run, taking });
+    if (taking.isWaitedFor) await sleep(BUFFERED_INSERTS_MS);
+  }
   const queries = new Set([...correction.given, ...taken.map(({ query }) => query)]);
   const isAskedAgain = (asked: Correction) =>
     [...asked.given, ...asked.taken.map(({ query }) => query)].some((query) => queries.has(query));
@@ -607,7 +643,7 @@ export async function provisionManagedAppUser({
   const progress: Progress = { reads: new Set(), left: new Map() };
   let signIns = 0;
   const correctionNow = async (): Promise<Correction> => {
-    const state = await stateOf({ client, user });
+    const state = await stateOf({ client, user, database });
     const route = { user, passwordSha256Hex, database };
     const correction = managedAppUserStatements({ ...route, state, progress });
     signIns = state.signIns;

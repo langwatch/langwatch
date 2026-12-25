@@ -70,6 +70,10 @@ async function limitedAdministrator({
   return limited.toString();
 }
 
+/** An insert that waits in the server's buffer for a second, as the app sends its own. */
+const BUFFERED =
+  "INSERT INTO spans SETTINGS async_insert = 1, wait_for_async_insert = 1, async_insert_use_adaptive_busy_timeout = 0, async_insert_busy_timeout_max_ms = 1000";
+
 /** Every answer the app gets to its statements while something else runs. */
 async function answersWhile({
   answerTo,
@@ -359,9 +363,7 @@ describe("given the app's user the upgrade made on a managed server", () => {
     it("refuses no insert while the write rights go from the user to its role", async () => {
       await admin.command({ query: `GRANT INSERT ON ${database}.* TO ${user}` });
       await admin.command({ query: `DROP ROLE ${role}` });
-      const buffered =
-        "INSERT INTO spans SETTINGS async_insert = 1, wait_for_async_insert = 1, async_insert_use_adaptive_busy_timeout = 0, async_insert_busy_timeout_max_ms = 1000";
-      const statements = ["a", "b", "c", "d"].map((id) => `${buffered} VALUES ('t', '${id}', 1)`);
+      const statements = ["a", "b", "c", "d"].map((id) => `${BUFFERED} VALUES ('t', '${id}', 1)`);
 
       const answers = await answersWhile({ answerTo, statements, run: provision });
 
@@ -422,7 +424,7 @@ describe("given the app's user the upgrade made on a managed server", () => {
       const statements = [
         "SELECT count() FROM spans",
         "SELECT count() FROM system.parts",
-        "INSERT INTO spans VALUES ('t', 'r', 1)",
+        ...["a", "b", "c", "d"].map((id) => `${BUFFERED} VALUES ('t', '${id}', 1)`),
       ];
 
       const answers = await answersWhile({ answerTo, statements, run: provision });
@@ -438,6 +440,10 @@ describe("given the app's user the upgrade made on a managed server", () => {
       [
         "a right to give its reads on",
         () => [`GRANT SELECT ON ${database}.* TO ${user} WITH GRANT OPTION`],
+      ],
+      [
+        "a right to give the reads of one table on",
+        () => [`GRANT SELECT ON ${database}.spans TO ${user} WITH GRANT OPTION`],
       ],
       [
         "two rights to write, and a table it cannot read",
@@ -471,6 +477,8 @@ describe("given the app's user the upgrade made on a managed server", () => {
     it.each([
       ["a read of every table", () => `SELECT ON *.*`, () => user],
       ["a read of names that start alike", () => `SELECT ON ${database}*.*`, () => user],
+      ["a read of names with a shorter start", () => "SELECT ON managed_app_*.*", () => user],
+      ["a read of every system table", () => "SELECT ON system.*", () => user],
       ["a read of a system table by its role", () => "SELECT ON system.parts", () => role],
     ])("leaves %s and names it in the log", async (_what, read, holder) => {
       const limited = await limitedAdminUrl();
@@ -489,6 +497,45 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await provisionManagedAppUser({ adminUrl: limited, appUrl })).toEqual({
         statements: 0,
       });
+    });
+
+    /** @scenario "A right the administrator lacks does not stop the correction of the others" */
+    it("keeps the system reads inside a wider one it may take", async () => {
+      const limited = await limitedAdminUrl();
+      await admin.command({
+        query: `GRANT SELECT ON system.* TO ${user}_admin WITH GRANT OPTION`,
+      });
+      for (const read of ["system.*", `${user}.elsewhere`]) {
+        await admin.command({ query: `GRANT SELECT ON ${read} TO ${user}` });
+      }
+
+      const answers = await answersWhile({
+        answerTo,
+        statements: APP_SYSTEM_TABLES.map((table) => `SELECT 1 FROM system.${table} LIMIT 0`),
+        run: () => provisionManagedAppUser({ adminUrl: limited, appUrl }),
+      });
+
+      expect(answers).toEqual(["accepted"]);
+      expect(warn.mock.calls.map(([fields]) => fields)).toEqual([
+        {
+          user,
+          reads: expect.arrayContaining(["SELECT ON system.*", `SELECT ON ${user}.elsewhere`]),
+        },
+      ]);
+    });
+
+    /** @scenario "A right the administrator lacks does not stop the correction of the others" */
+    it("takes no read before it stops at a right to write", async () => {
+      const limited = await limitedAdminUrl();
+      const read = `SELECT ON ${database}_other.*`;
+      await admin.command({ query: `GRANT ${read} TO ${user}` });
+      // The server lists rights by name, so this one comes after the read.
+      await admin.command({ query: `GRANT INSERT ON ${database}_z.elsewhere TO ${user}` });
+
+      await expect(provisionManagedAppUser({ adminUrl: limited, appUrl })).rejects.toMatchObject({
+        code: ACCESS_DENIED,
+      });
+      expect(await accessOf()).toContain(`${user} SELECT ${database}_other.*`);
     });
 
     /** @scenario "A right the administrator lacks does not stop the correction of the others" */
