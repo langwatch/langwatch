@@ -61,7 +61,7 @@ export class EvaluationTraceBacktestService {
   }: {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
-    /** Set by a background run, which stores every cost and hides them on read (ADR-281). */
+    /** Set by a background run, which stores every cost and hides them on read (ADR-284). */
     run?: BacktestRunHook;
   }): Promise<OnlineEvaluationTraceBacktestResult> {
     const { projectId, draft, window, limit, traceIds, conversationIds, monitorId } =

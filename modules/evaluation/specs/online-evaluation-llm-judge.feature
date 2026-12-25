@@ -69,6 +69,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then each judgeStructured request asks for a deterministic verdict
     And the model provider's own suite proves that runs at temperature 0 only where the model accepts one
 
+  # With the pass/fail wording, long content scored about 0.2 higher here than in langevals.
+  @unit
+  Scenario: A score judge asks in the words langevals asks in
+    Given a score judge with the range 1 to 5
+    When it judges a trace
+    Then the system turn and the verdict tool's fields use langevals llm_score's wording, so a judge moved off langevals keeps its scores
+    And the system turn and the task name the range
+
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
     Given a category judge with the categories "solved" and "unsolved"
@@ -150,6 +158,20 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a judge whose prompt alone fills its max tokens
     When it runs
     Then the run is skipped saying the prompt leaves no room, and no model is called
+
+  @unit
+  Scenario: A prompt variable never takes the room of the content
+    Given a judge whose prompt names a variable and content that together are over its max tokens
+    When it runs
+    Then the content keeps the room it needs, or half when it needs more
+    And a variable the prompt names twice counts twice
+    And variables that fit beside a long output are filled in while the output is cut
+
+  @unit
+  Scenario: A run with only variables too large to cut is skipped
+    Given a judge whose prompt leaves room for no useful part of its only variable
+    When it runs with no input, output or contexts
+    Then the run is skipped saying the max tokens leave no room, and no model is called
 
   @unit
   Scenario: Max tokens of 0 reads as the default budget

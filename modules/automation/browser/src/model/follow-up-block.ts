@@ -437,6 +437,23 @@ export function withoutScoreLine({
   return { ...state, failLine: stored?.failLine };
 }
 
+/** An edit of the shown state: a part the row fitted by itself and the member left stays as set. */
+export function withShownEdit({
+  asSet,
+  shown,
+  next,
+}: {
+  asSet: FollowUpBlockState;
+  shown: FollowUpBlockState;
+  next: FollowUpBlockState;
+}): FollowUpBlockState {
+  return {
+    ...next,
+    alert: next.alert === shown.alert ? asSet.alert : next.alert,
+    failLine: next.failLine === shown.failLine ? asSet.failLine : next.failLine,
+  };
+}
+
 /** Whether a ticked action acts on a fail, so what counts as one shows. */
 export function hasActionOnFail(state: FollowUpBlockState): boolean {
   const { alert, dataset, label, annotation } = state;

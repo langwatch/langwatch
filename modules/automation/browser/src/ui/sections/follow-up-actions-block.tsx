@@ -50,6 +50,7 @@ import {
   tickedAlertDelivery,
   withLiveFollowUps,
   withoutScoreLine,
+  withShownEdit,
   withStartingScoreLine,
   type FollowUpBlockState,
   type FollowUpIssues,
@@ -325,6 +326,7 @@ function tickedStateOf({
 function FollowUpChips({
   projectId,
   state,
+  stateAsSet,
   setState,
   slackConnections,
   datasets,
@@ -339,6 +341,8 @@ function FollowUpChips({
 }: {
   projectId: string;
   state: FollowUpBlockState;
+  /** Before the row fitted it to the level and the score, so a tick stores no fitted part. */
+  stateAsSet: FollowUpBlockState;
   setState: (state: FollowUpBlockState) => void;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
@@ -372,7 +376,7 @@ function FollowUpChips({
   // Shown only once Save was pressed, never while the member is still filling it in.
   const shownIssue = (kind: Kind) => (showIssues ? issues[kind] : undefined);
   const tick = (kind: Kind, on: boolean) => {
-    setState(tickedStateOf({ kind, on, state, slackConnections, canEmail }));
+    setState(tickedStateOf({ kind, on, state: stateAsSet, slackConnections, canEmail }));
     setOpen(on ? kind : undefined);
   };
   return (
@@ -592,18 +596,18 @@ export function FollowUpActionsBlock({
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
   const participants = useFollowUpParticipants();
+  const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   const [openedAnswers] = useState(answers);
   const [readAnswers, setReadAnswers] = useState(answers);
   if (answers !== readAnswers) {
     setReadAnswers(answers);
-    if (answers === undefined && stateAsSet) {
+    if (answers === undefined && stateAsSet && canEdit) {
       const saved = openedAnswers === undefined ? stored.data : undefined;
       const before = saved && parseFollowUpBlock({ triggers: saved, monitorId, email: undefined });
       setState(withoutScoreLine({ state: stateAsSet, stored: before }));
     }
   }
   const canEmail = host.hasEmailProvider();
-  const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
   // Without edit rights the row shows what is stored, never a level-fitted replacement.
   const scoreLine = startingScoreLineOf(scoreRange);
   const state =
@@ -680,7 +684,7 @@ export function FollowUpActionsBlock({
       </Alert.Root>
     );
   }
-  if (!state) {
+  if (!state || !stateAsSet) {
     return <Skeleton height="30px" width="420px" data-testid="follow-up-loading" />;
   }
   const slug = host.project()?.slug ?? "";
@@ -688,7 +692,8 @@ export function FollowUpActionsBlock({
     <FollowUpChips
       projectId={projectId}
       state={state}
-      setState={setState}
+      stateAsSet={stateAsSet}
+      setState={(next) => setState(withShownEdit({ asSet: stateAsSet, shown: state, next }))}
       slackConnections={slackConnections}
       datasets={datasets}
       datasetsLoaded={datasetsLoaded}

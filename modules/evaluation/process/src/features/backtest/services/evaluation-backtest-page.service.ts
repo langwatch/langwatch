@@ -45,7 +45,7 @@ type Page = Readonly<{
 /**
  * Judges one page of a background backtest through the same services a short backtest uses. Its
  * rows are stored as claimed before the first call, so a page delivered twice never calls, and
- * never pays, a second time (ADR-281).
+ * never pays, a second time (ADR-284).
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
 export class EvaluationBacktestPageService {

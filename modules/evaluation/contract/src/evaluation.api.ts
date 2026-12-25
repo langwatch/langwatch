@@ -127,7 +127,7 @@ export interface EvaluationApi {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult>;
-  /** Starts a backtest the worker judges a page at a time, and answers with its id (ADR-281). */
+  /** Starts a backtest the worker judges a page at a time, and answers with its id (ADR-284). */
   startOnlineEvaluationBacktestRun(options: {
     input: OnlineEvaluationBacktestRunStartInput;
     by: Readonly<{ id: string }>;

@@ -228,6 +228,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     prepareExecution: (...args) => app.prepareExecution(...args),
     prepareLangevalsExecution: (...args) => app.prepareLangevalsExecution(...args),
     prepareEvaluatorModelEnv: (...args) => app.prepareEvaluatorModelEnv(...args),
+    assertEvaluatorModelEnabled: (...args) => app.assertEvaluatorModelEnabled(...args),
     generateStructured: (...args) => app.generateStructured(...args),
     generateText: (...args) => app.generateText(...args),
     judgeStructured: (input) => app.judgeStructured(input),

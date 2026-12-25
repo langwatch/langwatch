@@ -58,12 +58,13 @@ import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import { openAiApiKey, Secret } from "@langwatch/secrets";
+import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
+import { languageDetectionEndpointOf } from "../channels/language-detection.channel.ts";
 import { EvaluationBacktestRunStore } from "../eventing/evaluation-backtest-run.store.ts";
 import {
   buildEvaluationBacktestPipeline,
@@ -465,6 +466,7 @@ export class EvaluationModule implements EvaluationApiContract {
   };
   static readonly secrets = {
     openAi: openAiApiKey,
+    nlpInternal: nlpInternalSecret,
     azureContentSafety: Secret.load("AZURE_CONTENT_SAFETY_KEY", { optional: true }),
   } as const;
 
@@ -752,6 +754,18 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         telemetry,
         spend: providerSpend,
+      }),
+      languageDetectionClient: LangevalsEvaluatorService.create({
+        langevals: channels.languageDetection,
+        staging,
+        config: {
+          endpoint:
+            config.nlpServiceUrl &&
+            languageDetectionEndpointOf({ nlpServiceUrl: config.nlpServiceUrl }),
+          maxRetries: LANGEVALS_MAX_RETRIES,
+          timeoutMs: LANGEVALS_TIMEOUT_MS,
+        },
+        telemetry,
       }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
@@ -1122,7 +1136,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#batch.clock.connect(commands);
   }
 
-  /** The pipeline `evaluation_backtest` registers: backtests of over 100 rows (ADR-281). */
+  /** The pipeline `evaluation_backtest` registers: backtests of over 100 rows (ADR-284). */
   backtestPipeline(): EvaluationBacktestPipeline {
     return this.#backgroundBacktests().pipeline;
   }

@@ -1,4 +1,4 @@
-# ADR-281: A long backtest runs in the background on its own pipeline
+# ADR-284: A long backtest runs in the background on its own pipeline
 
 **Date:** 2026-12-24
 

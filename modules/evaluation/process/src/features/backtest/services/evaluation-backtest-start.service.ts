@@ -36,7 +36,7 @@ type EvaluationBacktestStartDeps = Readonly<{
 }>;
 
 /**
- * Starts a background backtest (ADR-281): fixes what it judges, refuses what could not run or
+ * Starts a background backtest (ADR-284): fixes what it judges, refuses what could not run or
  * has no budget left, and records the start. No evaluator is called here.
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */

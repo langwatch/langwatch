@@ -1,5 +1,5 @@
 /**
- * A backtest the worker judges in the background (ADR-281), pure: when a run is one, what is asked
+ * A backtest the worker judges in the background (ADR-284), pure: when a run is one, what is asked
  * before it starts, and how its progress and its end read.
  * @see modules/monitor/specs/online-evaluation-editor-background-backtest.feature
  */

@@ -1672,9 +1672,7 @@ describe("given Test it", () => {
     await name("Tone");
     await save();
     await waitFor(() => expect(host.failures).toHaveLength(1));
-    expect(store.allowanceReads).toEqual([
-      { input: { projectId: "proj-1" }, filters: { refetchType: "all" } },
-    ]);
+    expect(store.allowanceReads).toEqual([{ input: undefined, filters: { refetchType: "all" } }]);
   });
 
   /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
@@ -2694,6 +2692,7 @@ describe("given a saved online evaluation", () => {
   });
 
   /** @scenario "A label move that fails keeps the save open and retries only the move" */
+  /** @scenario "Leaving the editor with unsaved changes asks first" */
   it("reports the failed move, then moves the label without a second version", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
     store.versions = {
@@ -2712,6 +2711,7 @@ describe("given a saved online evaluation", () => {
       "Couldn't move production to v3, so the new judge is not in use. Save again to finish.",
     );
     expect(host.successes).toEqual([]);
+    expect(store.hasUnsavedChanges()).toBe(true);
 
     // The dialog stays open on a failed move, so the retry is made in it. A click on the page's
     // own Save lands outside the dialog and starts closing it.
@@ -2720,6 +2720,7 @@ describe("given a saved online evaluation", () => {
     await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
     expect(wrote("evaluators.update")).toHaveLength(1);
     expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
+    expect(store.hasUnsavedChanges()).toBe(false);
   });
 
   describe("when a save changes the query's judge", () => {

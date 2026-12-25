@@ -213,7 +213,7 @@ export const TABLE_TTL_CONFIG: readonly TableTTLEntry[] = [
     envVar: "CLICKHOUSE_COLD_STORAGE_EVALUATION_ANALYTICS_ROLLUP_TTL_DAYS",
     hardcodedDefault: 49,
   },
-  // ADR-281: a background backtest's run and the rows it judged.
+  // ADR-284: a background backtest's run and the rows it judged.
   {
     table: "evaluation_backtests",
     ttlColumn: "CreatedAt",

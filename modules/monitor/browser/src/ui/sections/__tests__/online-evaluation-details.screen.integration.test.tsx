@@ -379,6 +379,34 @@ describe("given an online evaluation with results", () => {
       expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 11 Dec");
     });
 
+    describe("when a link names the window", () => {
+      const query = { startDate: "2026-12-07T23:00:00Z", endDate: "2026-12-14T23:00:00Z" };
+      const openOn = (day: string) => {
+        vi.useFakeTimers({ toFake: ["Date"], now: new Date(day) });
+        renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ query }));
+      };
+      afterEach(() => vi.useRealTimers());
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("says it over a window that reaches this week", () => {
+        openOn("2026-12-18T10:00:00Z");
+        expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 14 Dec");
+      });
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("goes by this week's last run over an older window, not by the window's", () => {
+        state.weekLastRunAt = Date.parse("2026-12-26T10:00:00Z");
+        openOn("2026-12-30T10:00:00Z");
+        expect(screen.getByTestId("results-quiet")).toHaveTextContent("No results since 26 Dec");
+      });
+
+      /** @scenario An evaluation whose traces stopped coming says since when */
+      it("names no day when the last run may lie between an older window and this week", () => {
+        openOn("2026-12-30T10:00:00Z");
+        expect(screen.queryByTestId("results-quiet")).toBeNull();
+      });
+    });
+
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */
     it("shows pass rate, runs and cost, marks v8 on the chart and gives each version a row", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());

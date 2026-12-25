@@ -2,7 +2,7 @@ Feature: A long backtest runs in the background from the editor
   Backtest judges up to 100 rows while the member waits. A longer one, up to 200 past traces or
   1,000 dataset rows, asks first with its cost, then runs in the background: its progress shows in
   the pane, it can be stopped, and it is found again after a reload. The run itself is specified in
-  modules/evaluation/specs/online-evaluation-backtest-run.feature (ADR-281).
+  modules/evaluation/specs/online-evaluation-backtest-run.feature (ADR-284).
 
   Background:
     Given a member who may manage evaluations, with the editor's Backtest tab open

@@ -1,5 +1,5 @@
 /**
- * A backtest above 100 rows, which the worker judges in the background (ADR-281): started here,
+ * A backtest above 100 rows, which the worker judges in the background (ADR-284): started here,
  * read on the clock while it runs, found again after a reload, and stopped.
  */
 import type {

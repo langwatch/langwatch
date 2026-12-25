@@ -22,6 +22,7 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { nowEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
 import type { ReactNode } from "react";
 import { LuPencil } from "react-icons/lu";
@@ -433,25 +434,34 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
  * Since when an evaluation that is on judged nothing, by the last run of this week or of the
- * window shown, so a shorter window says the same.
+ * window shown, so a shorter window says the same. A link may name a past window: it says how quiet
+ * the evaluation is today, by a last run from this week or a window that reaches it.
  */
 function quietWordsOf({
   monitor,
   results,
   weekLastRunAt,
+  isLinked,
   timeZone,
 }: {
   monitor: Readonly<{ enabled: boolean; level: string }> | undefined;
   results: OnlineEvaluationResults;
   weekLastRunAt: number | null | undefined;
+  isLinked: boolean;
   timeZone: string;
 }): string | null {
-  if (!monitor) return null;
-  const shown = results.versions.map((version) => version.lastRunAt);
+  // Before the week is read, a linked window cannot tell whether a later run followed it.
+  if (!monitor || (isLinked && weekLastRunAt === undefined)) return null;
+  const { end } = results.window;
+  const now = isLinked ? nowEpochMs() : end;
+  const isWindowRecent = now - end <= WEEK_MS;
+  const shown = isWindowRecent ? results.versions.map((version) => version.lastRunAt) : [];
   const lastRunAt = Math.max(weekLastRunAt ?? 0, ...shown);
-  return quietSinceWordsOf({ ...monitor, lastRunAt, now: results.window.end, timeZone });
+  return quietSinceWordsOf({ ...monitor, lastRunAt, now, timeZone });
 }
 
 export default function OnlineEvaluationDetailsScreen() {
@@ -624,16 +634,13 @@ export default function OnlineEvaluationDetailsScreen() {
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
-              quiet={
-                window
-                  ? quietWordsOf({
-                      monitor: data,
-                      results: results.data,
-                      weekLastRunAt: week?.lastRunAt,
-                      timeZone,
-                    })
-                  : null
-              }
+              quiet={quietWordsOf({
+                monitor: data,
+                results: results.data,
+                weekLastRunAt: week?.lastRunAt,
+                isLinked: window === null,
+                timeZone,
+              })}
               showsLabelShares={showsLabelSharesOf(data)}
               tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
               afterChart={

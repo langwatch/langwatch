@@ -82,7 +82,7 @@ export class EvaluationDraftBacktestService {
   }: {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
-    /** Set by a background run, which stores every cost and hides them on read (ADR-281). */
+    /** Set by a background run, which stores every cost and hides them on read (ADR-284). */
     run?: BacktestRunHook;
   }): Promise<OnlineEvaluationBacktestResult> {
     const input = onlineEvaluationBacktestInputSchema.parse(raw);

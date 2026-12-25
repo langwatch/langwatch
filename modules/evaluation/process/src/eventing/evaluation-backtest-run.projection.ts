@@ -1,4 +1,4 @@
-/** The background backtest's run row, folded from its events (ADR-281). */
+/** The background backtest's run row, folded from its events (ADR-284). */
 import type { StateProjectionDefinition, StateProjectionStore } from "@langwatch/eventing";
 
 import {

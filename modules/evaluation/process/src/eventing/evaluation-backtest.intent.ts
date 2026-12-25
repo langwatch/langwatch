@@ -1,4 +1,4 @@
-/** What a background backtest's process does: judge a page, record the ending (ADR-281). */
+/** What a background backtest's process does: judge a page, record the ending (ADR-284). */
 import { type IntentExecutor, isOutboxRetryRefused } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 

@@ -104,7 +104,7 @@ export class EvaluationDraftTestService {
     by: Readonly<{ id: string }>;
     /** The deadline of `startDeadline`, already running for the caller's own reads. */
     signal: AbortSignal;
-    /** Set by a background run (ADR-281). */
+    /** Set by a background run (ADR-284). */
     hook?: BacktestRunHook;
   }): Promise<OnlineEvaluationTestResult> {
     return this.run({ ...run, userId: by.id });

@@ -105,7 +105,7 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
 
   /**
    * Starts a backtest the worker judges in the background, on up to 200 past traces or 1,000
-   * dataset rows. Answers with its id before any row is judged (ADR-281).
+   * dataset rows. Answers with its id before any row is judged (ADR-284).
    */
   .mutation("startOnlineEvaluationBacktestRun")
   .withInput(onlineEvaluationBacktestRunStartInputSchema)

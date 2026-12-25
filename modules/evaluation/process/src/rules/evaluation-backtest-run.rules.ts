@@ -1,5 +1,5 @@
 /**
- * A background backtest's page arithmetic, folded state and the way it reads, pure (ADR-281).
+ * A background backtest's page arithmetic, folded state and the way it reads, pure (ADR-284).
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
 import type {

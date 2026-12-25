@@ -1,6 +1,6 @@
 /**
  * A background backtest's process: one page at a time, the next one only once the last is
- * recorded. Pure, and its state holds ids and counts only (ADR-281).
+ * recorded. Pure, and its state holds ids and counts only (ADR-284).
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
 import type {

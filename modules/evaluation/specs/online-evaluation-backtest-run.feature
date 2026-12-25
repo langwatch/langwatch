@@ -3,7 +3,7 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
   keeps its progress and verdicts, so it goes on with the page closed. It judges up to 200 past
   traces or 1,000 dataset rows. Nothing is reported as an online evaluation result, and every
   priced call is a test's cost. A backtest of 100 rows or fewer is answered by its own requests
-  (online-evaluation-backtest.feature). See ADR-281.
+  (online-evaluation-backtest.feature). See ADR-284.
 
   Background:
     Given a project with the online evaluations editor on

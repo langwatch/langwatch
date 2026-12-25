@@ -3,7 +3,7 @@
 
 -- ============================================================================
 -- evaluation_backtests and evaluation_backtest_rows: a background backtest of an
--- unsaved online evaluation, and the rows it judged (ADR-281).
+-- unsaved online evaluation, and the rows it judged (ADR-284).
 --
 -- evaluation_backtests holds one row per run: what it judges, fixed at the start,
 -- and its progress. Its state projection writes the whole row every time, so the

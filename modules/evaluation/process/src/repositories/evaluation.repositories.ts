@@ -44,7 +44,7 @@ export interface EvaluationRepositories {
   readonly storedErrors: EvaluationStoredErrorRepository;
   /** Runs left scheduled or in progress with no change, across tenants, for the stuck-run sweep. */
   readonly stuckRuns: EvaluationStuckRunRepository;
-  /** Background backtests: each run's folded row, and the rows it judged (ADR-281). */
+  /** Background backtests: each run's folded row, and the rows it judged (ADR-284). */
   readonly backtestRuns: EvaluationBacktestRunRepository;
   readonly backtestRows: EvaluationBacktestRowRepository;
   /** Whether evaluation_runs stores the size the storage meter sums, per ClickHouse target. */
