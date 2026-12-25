@@ -119,12 +119,12 @@ Feature: Landing
     Then I land on "/dashboards", not on my project's Dashboards area
 
   @integration
-  Scenario: The root address waits for the library's flags before landing on Dashboards
+  Scenario: The root address waits for the library's flag before landing on Dashboards
     Given the device remembers "dashboards" for my organization
-    And the organization's Dashboards flags have not answered yet
+    And the organization's Dashboards flag has not answered yet
     When I open "/"
-    Then I am sent nowhere while they load
-    And once both answer on, I am sent to "/dashboards", once
+    Then I am sent nowhere while it loads
+    And once it answers on, I am sent to "/dashboards", once
 
   @integration
   Scenario: The landing redirect navigates once per destination

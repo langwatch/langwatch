@@ -1,7 +1,7 @@
 /**
- * A board's header: title (badged on a From LangWatch board, with its scope on a stored one),
- * what peers lend it and one action, then the description, its data source and the period.
- * Clicking the title renames the board where the reader may, as clicking the description edits it.
+ * A board's header: title (badged on a From LangWatch board, with its scope on a stored one), what
+ * peers lend it and one action, then the description and the period. A click on the title or the
+ * description edits it where the reader may. It names no data source: widgets do (ADR-004).
  */
 
 import { type BoardHeaderActionProps, BoardHeaderActionToken } from "@langwatch/analytics-client";
@@ -26,7 +26,6 @@ export function BoardHeader({
   onDescribe,
   pointer,
   action,
-  project,
   periodControl,
 }: {
   name: string;
@@ -43,8 +42,6 @@ export function BoardHeader({
   pointer?: Omit<BoardHeaderActionProps, "boardName">;
   /** "Add a widget" on a board the reader may edit; null where there is nothing to offer. */
   action: ReactNode;
-  /** An Organization board's read-only "Data from <project>": whose data it shows. */
-  project?: ReactNode;
   periodControl: ReactNode;
 }) {
   return (
@@ -74,10 +71,7 @@ export function BoardHeader({
         <HStack flex="1 1 auto" minWidth={onDescribe ? `min(${TEXT_MIN_WIDTH}, 100%)` : 0}>
           <BoardDescription description={description} onDescribe={onDescribe} />
         </HStack>
-        <HStack columnGap={4} rowGap={2} minWidth={0} flexWrap="wrap">
-          {project}
-          {periodControl}
-        </HStack>
+        {periodControl}
       </HStack>
     </VStack>
   );

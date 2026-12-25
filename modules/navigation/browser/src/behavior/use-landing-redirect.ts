@@ -61,7 +61,7 @@ interface LandingInput {
    * last-visited substitution could land on a personal workspace.
    */
   projectHomeSlug: string | null;
-  /** Undefined while the organization's Dashboards flags load. */
+  /** Undefined while the organization's Dashboards flag loads. */
   hasOrganizationLibrary: boolean | undefined;
   isOrgless: boolean;
   /** Whether a reader with no organization is an administrator back from an SSO test sign-in. */
@@ -86,7 +86,7 @@ function productLandingDestination({
   hasOrganizationLibrary,
 }: LandingInput): string | null {
   if (!resolved.isReady || isReachableLoading) return null;
-  // A remembered Dashboards waits for the library's flags, so `/` never picks the wrong home;
+  // A remembered Dashboards waits for the library's flag, so `/` never picks the wrong home;
   // a pinned home needs no wait.
   const waitsForLibrary = rememberedProduct === "dashboards" && hasOrganizationLibrary === void 0;
   if (!resolved.isOverride && waitsForLibrary) return null;

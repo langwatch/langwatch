@@ -1,6 +1,6 @@
 /**
  * Reordering an area sidebar's Dashboards section in real Chromium: dnd-kit measures the rows
- * it sorts, and jsdom lays nothing out. The Dashboards sidebar's stars reorder the same way.
+ * it sorts, and jsdom lays nothing out. The Dashboards sidebar reorders the same way.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
@@ -24,10 +24,12 @@ const board = ({
   id,
   name,
   createdById = "someone",
+  homeProduct = "llm-ops",
 }: {
   id: string;
   name: string;
   createdById?: string;
+  homeProduct?: "llm-ops" | null;
 }) => ({
   id,
   name,
@@ -35,7 +37,7 @@ const board = ({
   createdById,
   ownerName: null,
   scope: "ORGANIZATION",
-  homeProduct: "llm-ops",
+  homeProduct,
   updatedAt: new Date("2026-11-01"),
   project: IN_VIEW,
   openProject: IN_VIEW,
@@ -127,8 +129,8 @@ describe("a product's Dashboards section, reordered", () => {
     );
     expect(screen.queryByRole("button", { name: "Reorder My dashboard" })).toBeNull();
 
-    const gamma = screen.getByRole("link", { name: "Gamma" });
-    const alpha = screen.getByRole("link", { name: "Alpha" }).getBoundingClientRect();
+    const gamma = screen.getByRole("link", { name: /^Gamma/ });
+    const alpha = screen.getByRole("link", { name: /^Alpha/ }).getBoundingClientRect();
     const from = gamma.getBoundingClientRect();
     const start = { x: from.left + 40, y: from.top + from.height / 2 };
     // Read once dispatch is over: a click left unprevented makes the browser follow the link.
@@ -288,32 +290,23 @@ describe("a product's Dashboards section, reordered", () => {
   });
 });
 
-describe("the Dashboards sidebar's starred boards", () => {
-  const starred = (id: string, name: string) => ({ ...board({ id, name }), isStarred: true });
-  // Listed by name, starred in another order: the star order is the one the sidebar shows.
-  const STARRED = [
-    starred("agent-health", "Agent health"),
-    starred("answer-quality", "Answer quality"),
-    starred("team-spend", "Team spend"),
+describe("the Dashboards sidebar's boards, reordered", () => {
+  const LISTED_THERE = [
+    board({ id: "agent-health", name: "Agent health", homeProduct: null }),
+    board({ id: "answer-quality", name: "Answer quality", homeProduct: null }),
+    board({ id: "team-spend", name: "Team spend", homeProduct: null }),
   ];
-  const STAR_ORDER = ["answer-quality", "agent-health", "team-spend"];
 
   /** Every write lands in `server`, so a second render reads what the first one stored. */
-  function renderStars(
-    server: { order: readonly string[]; calls: UiProcedureCall[] },
-    { listed = STARRED, starOrder = STAR_ORDER }: { listed?: unknown; starOrder?: string[] } = {},
-  ) {
+  function renderSidebar(server: { order: readonly string[]; calls: UiProcedureCall[] }) {
     const answer = (call: UiProcedureCall): Promise<unknown> => {
       server.calls.push(call);
-      if (call.path === "boards.listInOrganization") return Promise.resolve(listed);
+      if (call.path === "boards.listInOrganization") return Promise.resolve(LISTED_THERE);
       if (call.path === "boards.storeProjects") return Promise.resolve([IN_VIEW]);
       if (call.path === "boards.sidebarOrder") {
         return Promise.resolve({ dashboardIds: server.order });
       }
-      if (call.path === "boards.sidebarPlacements") {
-        const sidebar = { area: "dashboards" };
-        return Promise.resolve({ sidebars: [{ sidebar, addedIds: starOrder, removedIds: [] }] });
-      }
+      if (call.path === "boards.sidebarPlacements") return Promise.resolve({ sidebars: [] });
       if (call.path === "boards.reorderSidebar") {
         server.order = (call.input as { dashboardIds: readonly string[] }).dashboardIds;
         return Promise.resolve({ success: true });
@@ -332,22 +325,12 @@ describe("the Dashboards sidebar's starred boards", () => {
     return userEvent.setup();
   }
 
-  const starredNames = async () => {
-    const list = await screen.findByRole("list", { name: "Starred dashboards" });
-    return within(list)
-      .queryAllByRole("link")
-      .map((link) => link.textContent);
-  };
-
-  /** @scenario "Starred boards list oldest star first, and I can drag them" */
-  it("lists oldest star first, moves Team spend first for me, and keeps it after a reload", async () => {
-    const server: { order: readonly string[]; calls: UiProcedureCall[] } = {
-      order: [],
-      calls: [],
-    };
-    const user = renderStars(server);
+  /** @scenario "Drag a board to reorder a product's Dashboards section" */
+  it("moves Team spend first for me, saves it for Dashboards, and keeps it after a reload", async () => {
+    const server: { order: readonly string[]; calls: UiProcedureCall[] } = { order: [], calls: [] };
+    const user = renderSidebar(server);
     await waitFor(async () =>
-      expect(await starredNames()).toEqual(["Answer quality", "Agent health", "Team spend"]),
+      expect(await listed()).toEqual(["Agent health", "Answer quality", "Team spend"]),
     );
 
     screen.getByRole("button", { name: "Reorder Team spend" }).focus();
@@ -357,7 +340,7 @@ describe("the Dashboards sidebar's starred boards", () => {
     await user.keyboard(" ");
 
     await waitFor(async () =>
-      expect(await starredNames()).toEqual(["Team spend", "Answer quality", "Agent health"]),
+      expect(await listed()).toEqual(["Team spend", "Agent health", "Answer quality"]),
     );
     const saves = server.calls.filter((call) => call.path === "boards.reorderSidebar");
     // Keyed by the Dashboards area and the organization; the server adds the member.
@@ -365,63 +348,14 @@ describe("the Dashboards sidebar's starred boards", () => {
       {
         organizationId: "org-1",
         homeProduct: "dashboards",
-        dashboardIds: ["team-spend", "answer-quality", "agent-health"],
+        dashboardIds: ["team-spend", "agent-health", "answer-quality"],
       },
     ]);
 
     cleanup();
-    renderStars(server);
+    renderSidebar(server);
     await waitFor(async () =>
-      expect(await starredNames()).toEqual(["Team spend", "Answer quality", "Agent health"]),
+      expect(await listed()).toEqual(["Team spend", "Agent health", "Answer quality"]),
     );
-  });
-
-  /** @scenario "Starred boards list oldest star first, and I can drag them" */
-  it("drags my starred My dashboard like any star and saves an order that includes it", async () => {
-    const myDashboard = {
-      ...board({ id: "mine", name: "My dashboard", createdById: "user-1" }),
-      myDashboardOfUserId: "user-1",
-      isStarred: true,
-    };
-    const server: { order: readonly string[]; calls: UiProcedureCall[] } = {
-      order: [],
-      calls: [],
-    };
-    const user = renderStars(server, {
-      listed: [...STARRED.slice(0, 2), myDashboard],
-      starOrder: ["answer-quality", "agent-health", "mine"],
-    });
-    await waitFor(async () =>
-      expect(await starredNames()).toEqual(["Answer quality", "Agent health", "My dashboard"]),
-    );
-    expect(screen.getByRole("button", { name: "Reorder My dashboard" })).toBeVisible();
-
-    const mine = screen.getByRole("link", { name: "My dashboard" });
-    const first = screen.getByRole("link", { name: "Answer quality" }).getBoundingClientRect();
-    const from = mine.getBoundingClientRect();
-    const start = { x: from.left + 40, y: from.top + from.height / 2 };
-    await user.pointer([
-      { keys: "[MouseLeft>]", target: mine, coords: start },
-      { target: mine, coords: { x: start.x, y: start.y - 10 } },
-      { target: mine, coords: { x: start.x, y: first.top + 2 } },
-      { target: mine, coords: { x: start.x, y: first.top + 1 } },
-    ]);
-    await user.pointer({
-      keys: "[/MouseLeft]",
-      target: mine,
-      coords: { x: start.x, y: first.top + 1 },
-    });
-
-    await waitFor(async () =>
-      expect(await starredNames()).toEqual(["My dashboard", "Answer quality", "Agent health"]),
-    );
-    const saves = server.calls.filter((call) => call.path === "boards.reorderSidebar");
-    expect(saves.map((call) => call.input)).toEqual([
-      {
-        organizationId: "org-1",
-        homeProduct: "dashboards",
-        dashboardIds: ["mine", "answer-quality", "agent-health"],
-      },
-    ]);
   });
 });

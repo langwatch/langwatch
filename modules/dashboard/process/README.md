@@ -1289,6 +1289,8 @@ type Output = {
   id: string;
   name: string;
   slug: string;
+  isOwnPersonal?: true;
+  isOthersPersonal?: true;
 }[];
 
 // boards.getById
@@ -1353,6 +1355,8 @@ interface Output {
     id: string;
     name: string;
     slug: string;
+    isOwnPersonal?: true;
+    isOthersPersonal?: true;
   }[];
   gateway: boolean;
   governance: boolean;

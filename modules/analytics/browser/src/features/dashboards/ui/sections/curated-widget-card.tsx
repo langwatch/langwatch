@@ -7,6 +7,7 @@
 import { type BoardTemplateWidget, catalogueWidgetActions } from "@langwatch/analytics-catalogue";
 import { useState } from "react";
 
+import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { WidgetFace } from "../../../../model/dashboard-widget/widget-completeness.ts";
 import { curatedBoardTelemetryId } from "../../../dashboard-widget/model/widget-run-telemetry.ts";
 import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sections/dashboard-widget-frame.tsx";
@@ -14,7 +15,11 @@ import { useWidgetCsvExport } from "../../behavior/use-widget-csv-export.ts";
 import { useWidgetViewed } from "../../behavior/use-widget-viewed.ts";
 import { shownWidgetButtons } from "../../langy/model/board-langy.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
-import { widgetCardFooter, widgetCardSourcesLine } from "../../model/widget-sources.ts";
+import {
+  widgetCardFooter,
+  widgetCardSourcesLine,
+  widgetProjectsLine,
+} from "../../model/widget-sources.ts";
 import { AskLangyButton } from "../blocks/ask-langy-button.tsx";
 import { WidgetActionRow } from "../blocks/widget-action-row.tsx";
 import { WidgetCardShell, widgetBodyHeightPx } from "../blocks/widget-card-shell.tsx";
@@ -68,6 +73,7 @@ export function CuratedWidgetCard({
   onLimitFailureChange?: (limited: boolean) => void;
 }) {
   const { name, definition } = widget;
+  const inView = useAnalyticsHost().project();
   const [face, setFace] = useState<WidgetFace["kind"]>("chart");
   const [spanFloor, setSpanFloor] = useState("");
   const langyOnData = face === "no_access" ? undefined : langy;
@@ -81,7 +87,12 @@ export function CuratedWidgetCard({
   const [isViewOpen, setViewOpen] = useState(false);
   const footer = widgetCardFooter({
     sourcesLine: widgetCardSourcesLine(definition.queries),
-    projectsLine: "",
+    projectsLine: widgetProjectsLine({
+      queries: definition.queries,
+      reads: { projects: [projectId], isEverything: false },
+      known: inView ? [inView] : [],
+      readable: [],
+    }),
     spanFloor,
     limits: "",
   });

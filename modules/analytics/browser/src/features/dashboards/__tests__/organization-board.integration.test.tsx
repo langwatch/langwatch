@@ -6,8 +6,8 @@
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
-import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
-import { act, screen, within } from "@testing-library/react";
+import type { DashboardHomeProduct, DashboardProduct } from "@langwatch/dashboard-contract";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -45,7 +45,7 @@ const resolved = ({
   scope: "PRIVATE" | "PROJECT" | "ORGANIZATION";
   project: typeof SHOP | null;
   openProject?: typeof SHOP | null;
-  homeProduct?: DashboardHomeProduct;
+  homeProduct?: DashboardProduct;
 }) => ({
   id,
   name: "Everyone's board",
@@ -144,7 +144,7 @@ function renderBoard({
   /** What resolve answers in the organization in view. */
   answer: unknown;
   /** The home the project's list answers for the board. */
-  homeProduct?: DashboardHomeProduct;
+  homeProduct?: DashboardProduct;
   /** The project the LLM Ops top bar has in view; null for a member who never opened one. */
   projectInView?: AnalyticsHostProject | null;
   /** The projects the top bar can switch to, in place. */
@@ -215,6 +215,12 @@ const listReadProjects = (calls: readonly UiProcedureCall[]) => [
   ),
 ];
 
+/** The board, once drawn: its header names no source, as every widget says its own (ADR-004). */
+async function boardOpened() {
+  expect(await screen.findByRole("heading", { name: "Everyone's board" })).toBeInTheDocument();
+  expect(screen.queryByText(/^Data from/)).not.toBeInTheDocument();
+}
+
 const UNAVAILABLE = "This dashboard was deleted or isn't shared with you.";
 
 /** The organizations resolve was asked in, in order, once each. */
@@ -235,14 +241,16 @@ function expectNoOtherOrganization() {
 
 describe("a board opened at /dashboards/<id>", () => {
   describe("when it is a Project board of a project the member reads", () => {
-    /** @scenario "A Project board opens at its org-level address" */
+    /**
+     * @scenario "A Project board opens at its org-level address"
+     * @scenario "The dashboard header has no Data from"
+     */
     it("opens it there, in its project, without leaving Dashboards", async () => {
       const { host } = renderBoard({
         answer: resolved({ id: "board-org", scope: "PROJECT", project: SHOP }),
       });
 
-      expect(await screen.findByRole("heading", { name: "Everyone's board" })).toBeInTheDocument();
-      expect(await screen.findByLabelText(`Data from ${SHOP.name}`)).toBeVisible();
+      await boardOpened();
       expect(host.replacements).toEqual([]);
       expect(host.navigations).toEqual([]);
     });
@@ -502,10 +510,8 @@ describe("a board opened at /dashboards/<id>", () => {
         projectInView: null,
       });
 
-      const heading = await screen.findByRole("heading", { name: "Everyone's board" });
-      expect(heading).toBeInTheDocument();
+      await boardOpened();
       expect(listReadProjects(calls)).toEqual([SHOP.id]);
-      expect(await screen.findByLabelText(`Data from ${SHOP.name}`)).toBeVisible();
       expect(host.navigations).toEqual([]);
     });
   });
@@ -514,11 +520,10 @@ describe("a board opened at /dashboards/<id>", () => {
     const organizationBoard = resolved({ id: "board-org", scope: "ORGANIZATION", project: SHOP });
 
     /** @scenario "An LLM Ops Organization board reads the project in view, with no switcher on the board" */
-    it("reads the project in view, not its owner, and says so read-only", async () => {
+    it("reads the project in view, not its owner, with no switcher", async () => {
       const { calls } = renderBoard({ answer: organizationBoard, projectInView: inView(OPS) });
 
-      expect(await screen.findByLabelText(`Data from ${OPS.name}`)).toBeVisible();
-      expect(screen.getByRole("heading", { name: "Everyone's board" })).toBeInTheDocument();
+      await boardOpened();
       expect(listReadProjects(calls)).toEqual([OPS.id]);
       expect(screen.queryByRole("button", { name: /^Project:/ })).not.toBeInTheDocument();
     });
@@ -530,14 +535,143 @@ describe("a board opened at /dashboards/<id>", () => {
         projectInView: inView(OPS),
         switchTo: [inView(CHECKOUT)],
       });
-      await screen.findByLabelText(`Data from ${OPS.name}`);
+      await boardOpened();
 
       await user.click(screen.getByRole("button", { name: `Switch to ${CHECKOUT.name}` }));
 
-      expect(await screen.findByLabelText(`Data from ${CHECKOUT.name}`)).toBeVisible();
-      expect(screen.getByRole("heading", { name: "Everyone's board" })).toBeInTheDocument();
-      expect(listReadProjects(calls)).toEqual([OPS.id, CHECKOUT.id]);
+      await waitFor(() => expect(listReadProjects(calls)).toEqual([OPS.id, CHECKOUT.id]));
+      await boardOpened();
       expect(hosts.flatMap((host) => [...host.navigations, ...host.replacements])).toEqual([]);
+    });
+  });
+
+  describe.each<DashboardHomeProduct>(["llm-ops", "me"])(
+    "when it is a shared board homed in %s and stored in a personal project",
+    (homeProduct) => {
+      /** The project that stores the board, as the server names it to its owner. */
+      const MY_PERSONAL = { ...SHOP, name: "Ada's project", isOwnPersonal: true as const };
+      /** A colleague's, as the server names it to a reader with overseer access. */
+      const THEIR_PERSONAL = { ...SHOP, name: "Bo's project", isOthersPersonal: true as const };
+
+      /** @scenario "A shared board stored in my personal project keeps reading it" */
+      it("keeps reading my personal project, whatever the top bar has in view", async () => {
+        const { hosts, calls, user } = renderBoard({
+          answer: resolved({
+            id: "board-org",
+            scope: "ORGANIZATION",
+            project: MY_PERSONAL,
+            homeProduct,
+          }),
+          homeProduct,
+          projectInView: inView(OPS),
+          switchTo: [inView(CHECKOUT)],
+        });
+        await boardOpened();
+
+        await user.click(screen.getByRole("button", { name: `Switch to ${CHECKOUT.name}` }));
+
+        await boardOpened();
+        expect(listReadProjects(calls)).toEqual([MY_PERSONAL.id]);
+        expect(hosts.flatMap((host) => host.navigations)).toEqual([]);
+      });
+
+      /** @scenario "A shared board stored in a colleague's personal project reads the project in view" */
+      /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+      it("reads the project in view for a colleague, whom the server names no owner", async () => {
+        const { calls } = renderBoard({
+          answer: resolved({
+            id: "board-org",
+            scope: "ORGANIZATION",
+            project: null,
+            openProject: CHECKOUT,
+            homeProduct,
+          }),
+          homeProduct,
+          projectInView: inView(OPS),
+        });
+
+        await boardOpened();
+        expect(listReadProjects(calls)).toEqual([OPS.id]);
+      });
+
+      /** @scenario "A shared board stored in a colleague's personal project reads the project in view" */
+      /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+      it("reads the project in view for an overseer who may read the colleague's project", async () => {
+        const { calls } = renderBoard({
+          answer: resolved({
+            id: "board-org",
+            scope: "ORGANIZATION",
+            project: THEIR_PERSONAL,
+            homeProduct,
+          }),
+          homeProduct,
+          projectInView: inView(OPS),
+        });
+
+        await boardOpened();
+        expect(listReadProjects(calls)).toEqual([OPS.id]);
+        expect(screen.queryByText(new RegExp(THEIR_PERSONAL.name))).not.toBeInTheDocument();
+      });
+    },
+  );
+
+  describe("when it is an Organization board with no product", () => {
+    /** @scenario "A dashboard with no product is listed only under Dashboards" */
+    it("opens under Dashboards in the project that stores it, never the one in view", async () => {
+      const { host, calls } = renderBoard({
+        answer: resolved({
+          id: "board-org",
+          scope: "ORGANIZATION",
+          project: SHOP,
+          homeProduct: null,
+        }),
+        homeProduct: null,
+        projectInView: inView(OPS),
+      });
+
+      await boardOpened();
+      expect(listReadProjects(calls)).toEqual([SHOP.id]);
+      expect(screen.queryByText(/\bShop\b/)).not.toBeInTheDocument();
+      expect(host.navigations).toEqual([]);
+    });
+  });
+
+  describe("when it is a Coding agents Organization board stored in a shared project", () => {
+    /** @scenario "A shared Coding agents board stored in a shared project keeps reading it" */
+    it("reads the project that stores it, whatever project is in view", async () => {
+      const { calls } = renderBoard({
+        answer: resolved({
+          id: "board-org",
+          scope: "ORGANIZATION",
+          project: SHOP,
+          homeProduct: "me",
+        }),
+        homeProduct: "me",
+        projectInView: inView(OPS),
+      });
+
+      await boardOpened();
+      expect(listReadProjects(calls)).toEqual([SHOP.id]);
+    });
+  });
+
+  describe("when it is a Coding agents Organization board and no project is in view", () => {
+    /** @scenario "A shared Coding agents board stored in a colleague's personal project reads the project in view" */
+    it("reads the project the server opens it in", async () => {
+      const { calls } = renderBoard({
+        answer: resolved({
+          id: "board-org",
+          scope: "ORGANIZATION",
+          project: null,
+          openProject: SHOP,
+          homeProduct: "me",
+        }),
+        homeProduct: "me",
+        projectInView: null,
+      });
+
+      await boardOpened();
+      expect(listReadProjects(calls)).toEqual([SHOP.id]);
     });
   });
 
@@ -549,7 +683,7 @@ describe("a board opened at /dashboards/<id>", () => {
         projectInView: inView(OPS),
       });
 
-      expect(await screen.findByLabelText(`Data from ${SHOP.name}`)).toBeVisible();
+      await boardOpened();
       expect(listReadProjects(calls)).toEqual([SHOP.id]);
     });
   });
@@ -565,13 +699,7 @@ describe("a board opened at /dashboards/<id>", () => {
           projectInView: inView(OPS),
         });
 
-        expect(
-          await screen.findByRole("heading", { name: "Everyone's board" }),
-        ).toBeInTheDocument();
-        // Its Data from was never picked: no project is named (dashboards-v4.feature).
-        for (const project of [SHOP, OPS]) {
-          expect(screen.queryByLabelText(`Data from ${project.name}`)).not.toBeInTheDocument();
-        }
+        await boardOpened();
         expect(listReadProjects(calls)).toEqual([SHOP.id]);
       });
     },

@@ -92,6 +92,23 @@ describe("filterLibraryBoards", () => {
         { value: "gateway", label: "Gateway", count: 2 },
       ]);
     });
+
+    /** @scenario "A dashboard with no product is listed only under Dashboards" */
+    it("offers No product once a board has none, and never finds it by its storing project", () => {
+      const withNone = [...boards, board({ id: "mine", homeProduct: null, project: REFUNDS })];
+      const chips = libraryProductChips({
+        boards: withNone,
+        filters: NO_LIBRARY_FILTERS,
+        userId: ME,
+      });
+
+      expect(chips.slice(0, 2)).toEqual([
+        { value: "all", label: "All", count: 6 },
+        { value: "none", label: "No product", count: 1 },
+      ]);
+      expect(filtered(withNone, { product: "none" })).toEqual(["mine"]);
+      expect(filtered(withNone, { search: "refunds desk" })).toEqual([]);
+    });
   });
 });
 

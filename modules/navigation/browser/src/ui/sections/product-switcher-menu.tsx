@@ -2,9 +2,9 @@ import { Menu } from "@langwatch/design-system/menu";
 import type { ButtonProps } from "@langwatch/design-system/primitives";
 import { Box, Button, HStack, Portal, Text, VStack } from "@langwatch/design-system/primitives";
 import { Check, ChevronsUpDown, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
-import { useProductHome } from "../../behavior/use-product-home.ts";
+import { useHasOrganizationLibrary, useProductHome } from "../../behavior/use-product-home.ts";
 import { useReachableProducts } from "../../behavior/use-reachable-products.ts";
 import { writeDashboardsSidebarHint } from "../../model/dashboards-sidebar-hint.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
@@ -60,11 +60,80 @@ function SwitcherEntry({
   );
 }
 
-/** Product dropdown: reachable products with pitch. Marks current product. Tracking removed. */
+type MenuGroup = Readonly<{
+  id: string;
+  title?: (names: { organizationName: string | undefined }) => string;
+  has: (product: ProductDefinition) => boolean;
+}>;
+
+/**
+ * Whose work each product holds, so my coding agents never read as one of the team's apps.
+ * Dashboards leads with no title: it gathers from all of them.
+ */
+const MENU_GROUPS: readonly MenuGroup[] = [
+  { id: "dashboards", has: ({ id }) => id === "dashboards" },
+  { id: "personal", title: () => "Your work", has: ({ scopeKind }) => scopeKind === "personal" },
+  {
+    id: "project",
+    title: () => "Your team",
+    has: ({ id, scopeKind }) => scopeKind === "project" && id !== "dashboards",
+  },
+  {
+    id: "organization",
+    title: ({ organizationName }) =>
+      organizationName ? `All of ${organizationName}` : "Whole organization",
+    has: ({ scopeKind }) => scopeKind === "organization",
+  },
+];
+
+/** The menu until the organization's Dashboards is known to be on: one plain list. */
+const ONE_LIST: readonly MenuGroup[] = [{ id: "all", has: () => true }];
+
+function ProductItem({
+  product,
+  isActive,
+  isOpenable,
+  onOpen,
+}: {
+  product: ProductDefinition;
+  isActive: boolean;
+  isOpenable: boolean;
+  onOpen: () => void;
+}) {
+  return (
+    <Menu.Item
+      value={product.id}
+      disabled={!isActive && !isOpenable}
+      onClick={onOpen}
+      paddingY={2}
+      borderRadius="lg"
+      marginBottom="1px"
+    >
+      <SwitcherEntry
+        icon={product.icon}
+        label={product.label}
+        pitch={product.pitch}
+        trailing={
+          isActive && (
+            <Box marginLeft="auto" display="flex">
+              <Check size={13} aria-label="Current product" />
+            </Box>
+          )
+        }
+      />
+    </Menu.Item>
+  );
+}
+
+/**
+ * Product dropdown: reachable products with their pitch, grouped by whose work they hold where
+ * the organization's Dashboards is on.
+ */
 export function ProductSwitcherMenu({ activeProductId }: { activeProductId: ProductId }) {
   const host = useNavigationHost();
   const { reachableProducts } = useReachableProducts();
   const homeOf = useProductHome();
+  const isGrouped = useHasOrganizationLibrary();
 
   const active = productById(activeProductId);
   const ActiveIcon = active.icon;
@@ -92,33 +161,30 @@ export function ProductSwitcherMenu({ activeProductId }: { activeProductId: Prod
         </Button>
       </Menu.Trigger>
       <Portal>
-        <Menu.Content minWidth="280px" padding={1.5}>
-          {options.map((product) => {
-            const home = homeOf(product);
-            const isActive = product.id === activeProductId;
-            return (
-              <Menu.Item
+        <Menu.Content minWidth="280px" maxWidth={isGrouped ? "320px" : void 0} padding={1.5}>
+          {(isGrouped ? MENU_GROUPS : ONE_LIST).map((group) => {
+            const products = options.filter(group.has);
+            if (products.length === 0) return null;
+            const items = products.map((product) => (
+              <ProductItem
                 key={product.id}
-                value={product.id}
-                disabled={!isActive && !home}
-                onClick={() => openProduct(product)}
-                paddingY={2}
-                borderRadius="lg"
-                marginBottom="1px"
+                product={product}
+                isActive={product.id === activeProductId}
+                isOpenable={homeOf(product) !== null}
+                onOpen={() => openProduct(product)}
+              />
+            ));
+            const title = group.title?.({ organizationName: host.organization()?.name });
+            // An item group with no title is announced as a group with no name.
+            if (!title) return <Fragment key={group.id}>{items}</Fragment>;
+            return (
+              <Menu.ItemGroup
+                key={group.id}
+                title={title}
+                data-testid={`product-switcher-group-${group.id}`}
               >
-                <SwitcherEntry
-                  icon={product.icon}
-                  label={product.label}
-                  pitch={product.pitch}
-                  trailing={
-                    isActive && (
-                      <Box marginLeft="auto" display="flex">
-                        <Check size={13} aria-label="Current product" />
-                      </Box>
-                    )
-                  }
-                />
-              </Menu.Item>
+                {items}
+              </Menu.ItemGroup>
             );
           })}
           {/* The operator console, for operators only: not a product, so it sits apart. */}

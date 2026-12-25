@@ -40,6 +40,7 @@ import {
 import { routeWriteFailure } from "../model/widget-save-refusal.ts";
 import { CODE_SOURCE, catalogueSource } from "../model/widget-source.ts";
 import { withStoredSources } from "../model/widget-sources.ts";
+import { AS_WRITTEN, type ProjectsFor } from "./use-new-widget-project.ts";
 import { offerUndo, withdrawUndo } from "./widget-undo.ts";
 
 /** What a new widget is made from: its name, its stored parts and where it came from. */
@@ -135,10 +136,13 @@ function reportWriteFailure({
 
 export function useBoardWidgets({
   dashboardId,
+  projectsFor = AS_WRITTEN,
   isOwnedElsewhere = false,
   storedBoardId,
 }: {
   dashboardId: string;
+  /** The queries a widget from the catalogue stores; the editor's are stored as it shows them. */
+  projectsFor?: ProjectsFor;
   /** An Organization board another project owns: read by board, from where it is stored. */
   isOwnedElsewhere?: boolean;
   /** A new board's: stores it before its first widget, and answers the id it got. */
@@ -286,7 +290,13 @@ export function useBoardWidgets({
    * Resolves whether they landed, so the caller only seeds Langy on success.
    */
   const addQuestionWidgets = async (question: WidgetQuestion) => {
-    const picked = pickerWidgets(question.id);
+    const picked = pickerWidgets(question.id).map((widget) => ({
+      ...widget,
+      definition: {
+        ...widget.definition,
+        queries: projectsFor({ queries: widget.definition.queries }),
+      },
+    }));
     const slots = addedWidgetSlots({ placements, widgets: picked });
     const shown: BoardWidget[] = picked.map((widget, index) => {
       pendingCount.current += 1;

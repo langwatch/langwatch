@@ -97,6 +97,7 @@ function board(overrides: Partial<ListedBoard> & { id: string }): ListedBoard {
   return {
     name: "Where the money goes",
     scope: "PROJECT",
+    homeProduct: "llm-ops",
     project: DEMO,
     openProject: DEMO,
     ownerName: "Olive",
@@ -236,6 +237,18 @@ describe("dashboards in Quick Search", () => {
       ]) {
         expect(screen.getByText(description)).toBeInTheDocument();
       }
+    });
+
+    /** @scenario "Quick Search names no project for a dashboard with no product" */
+    it("never names the project that only stores a board with no product", () => {
+      server.state.boards.data = [
+        board({ id: "board_1", scope: "PRIVATE", homeProduct: null }),
+        board({ id: "board_2", scope: "ORGANIZATION", homeProduct: null, project: SHOP }),
+      ];
+      renderPalette({ query: "money" });
+
+      expect(screen.getByText("Dashboard (Only me)")).toBeInTheDocument();
+      expect(screen.getByText("Dashboard (Organization)")).toBeInTheDocument();
     });
 
     /** @scenario "Quick Search names the author where project and scope are the same too" */

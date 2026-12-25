@@ -5,11 +5,19 @@
  */
 
 import { LWQL_MAX_MEMBER_PROJECTS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import { isAggregateProjectKind } from "@langwatch/project-contract";
 
 /** A project the member may read, as the picker names it. */
 export interface PickableProject {
   readonly id: string;
   readonly name: string;
+  /** What kind of project it is; unset, an ordinary one. */
+  readonly kind?: string | undefined;
+}
+
+/** One combining others, which has no data of its own: named where stored, never offered. */
+export function isCombinedProject({ kind }: Pick<PickableProject, "kind">): boolean {
+  return isAggregateProjectKind(kind);
 }
 
 export interface QueryProjectsView {
@@ -21,7 +29,7 @@ export interface QueryProjectsView {
   }[];
   /** Where the named projects the member cannot read sit in the stored list; no name, no id. */
   readonly hiddenAt: readonly number[];
-  /** Readable projects not picked yet, in the order the organization lists them. */
+  /** Readable projects not picked yet, never a combined one, as the organization lists them. */
   readonly offered: readonly PickableProject[];
   /** While the query stores none, it reads the board's project. */
   readonly followsBoard: boolean;
@@ -30,12 +38,15 @@ export interface QueryProjectsView {
 export function queryProjectsView({
   picked,
   readable,
+  known = [],
 }: {
   picked: readonly string[] | null | undefined;
   readable: readonly PickableProject[];
+  /** Named without asking; the menu offers `readable` alone. */
+  known?: readonly PickableProject[];
 }): QueryProjectsView {
   const stored = picked ?? [];
-  const byId = new Map(readable.map((project) => [project.id, project]));
+  const byId = new Map([...known, ...readable].map((project) => [project.id, project]));
   const entries = stored.flatMap((id, index) => {
     const project = byId.get(id);
     return project ? [{ index, id, name: project.name }] : [];
@@ -49,7 +60,7 @@ export function queryProjectsView({
     offered:
       stored.length >= LWQL_MAX_MEMBER_PROJECTS
         ? []
-        : readable.filter((project) => !stored.includes(project.id)),
+        : readable.filter((project) => !stored.includes(project.id) && !isCombinedProject(project)),
     followsBoard: stored.length === 0,
   };
 }

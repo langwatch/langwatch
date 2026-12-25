@@ -217,7 +217,9 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
           id: string;
           name: string;
           scope: "PRIVATE" | "PROJECT" | "ORGANIZATION";
-          /** The owning project, named only where the reader may read it. */
+          /** Null for a board made at the top of Dashboards, which belongs to no product. */
+          homeProduct: BoardHomeProduct | null;
+          /** The storing project, where the reader may read it; internal with no product. */
           project: { name: string } | null;
           /** Where the board opens; null when no project the reader reads can show it. */
           openProject: { slug: string } | null;
@@ -234,10 +236,16 @@ export type NavigationApiMap = ContractApiMap<typeof identityTrpc> & {
       query: {
         input: { organizationId: string; dashboardId: string };
         output: {
-          homeProduct: BoardHomeProduct;
+          /** Null for a board made at the top of Dashboards, which belongs to no product. */
+          homeProduct: BoardHomeProduct | null;
           scope: string;
-          /** The owning project, named only where the reader may read it. */
-          project: { id: string; slug: string } | null;
+          /** The storing project, where the reader may read it; internal with no product. */
+          project: {
+            id: string;
+            slug: string;
+            isOwnPersonal?: true | undefined;
+            isOthersPersonal?: true | undefined;
+          } | null;
         };
       };
     };

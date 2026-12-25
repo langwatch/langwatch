@@ -3,7 +3,7 @@ import {
   DashboardNotFoundError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardDataFrom,
-  type DashboardHomeProduct,
+  type DashboardProduct,
   type DashboardScope,
   type DashboardSidebarPlacement,
   type DashboardStar,
@@ -71,7 +71,7 @@ export class MemoryBoardRepository implements BoardRepository {
     name: string;
     createdById?: string | null;
     scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
+    homeProduct?: DashboardProduct;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
     dataFrom?: DashboardDataFrom;
@@ -82,7 +82,8 @@ export class MemoryBoardRepository implements BoardRepository {
       description: null,
       createdById: input.createdById ?? null,
       scope: input.scope ?? "PROJECT",
-      homeProduct: input.homeProduct ?? DEFAULT_DASHBOARD_HOME_PRODUCT,
+      homeProduct:
+        input.homeProduct === undefined ? DEFAULT_DASHBOARD_HOME_PRODUCT : input.homeProduct,
       organizationId: input.organizationId ?? null,
       myDashboardOfUserId: input.myDashboardOfUserId ?? null,
       createdAt: this.#database.now(),

@@ -39,19 +39,21 @@ function sharingNote({ board, to }: { board: LibraryBoard; to: DashboardHomeProd
 
 export function MoveBoardDialog({
   board,
+  current,
   userId,
   isMoving,
   onMove,
   onClose,
 }: {
   board: LibraryBoard;
+  /** The product it is in now; one with none is never moved, it stays where it was made. */
+  current: DashboardHomeProduct;
   userId: string | undefined;
   isMoving: boolean;
   /** Moves the board; true once it moved, which closes the dialog. */
   onMove: (homeProduct: DashboardHomeProduct) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const current = board.homeProduct;
   const [target, setTarget] = useState<DashboardHomeProduct>(current);
   const viewer: DashboardViewer | undefined = userId === void 0 ? void 0 : { userId };
   const isAuthor = isDashboardAuthor({ board, viewer });

@@ -1,6 +1,6 @@
 /**
  * A board's scope beside its title, shaped as the prompt scope picker: an outline button with
- * an icon and the current value, opening the three choices with a tick on the current one. A
+ * an icon and the current value, opening the choices with a tick on the current one. A
  * reader who may not change it sees the same value as a badge that says why on hover.
  * @see modules/dashboard/specs/dashboards-v2.feature AC177, AC178
  */
@@ -11,17 +11,17 @@ import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/prim
 import { ChevronDown } from "lucide-react";
 
 import {
-  DASHBOARD_SCOPES,
   guestBadgeLabel,
   SCOPE_LABEL,
   SCOPE_MENU,
   scopeHint,
   scopeLockedTip,
   type ScopeNames,
+  scopesOffered,
 } from "../../model/board-scope.ts";
 import { SCOPE_ICON } from "../elements/scope-mark.tsx";
 
-/** The three choices, one of them ticked; the header's menu and the sidebar's share them. */
+/** The scopes a board can take, its own ticked; the header and sidebar menus share them. */
 export function ScopeChoices({
   scope,
   names,
@@ -31,12 +31,13 @@ export function ScopeChoices({
   names: ScopeNames;
   onPick: (scope: DashboardScope) => void;
 }) {
+  const choices = scopesOffered({ scope, names });
   return (
     <Menu.RadioItemGroup
       aria-label={SCOPE_MENU.title}
       value={scope}
       onValueChange={({ value }) => {
-        const picked = DASHBOARD_SCOPES.find((choice) => choice === value);
+        const picked = choices.find((choice) => choice === value);
         if (picked !== void 0 && picked !== scope) onPick(picked);
       }}
     >
@@ -48,7 +49,7 @@ export function ScopeChoices({
           {SCOPE_MENU.hint}
         </Text>
       </Box>
-      {DASHBOARD_SCOPES.map((choice) => {
+      {choices.map((choice) => {
         const Icon = SCOPE_ICON[choice];
         return (
           <Menu.RadioItem key={choice} value={choice} aria-label={SCOPE_LABEL[choice]}>

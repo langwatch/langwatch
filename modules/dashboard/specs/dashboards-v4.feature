@@ -11,50 +11,19 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # and drops the tag. Sections follow the build order, items 2 to 9 (item 1 is this spec).
   # The product owner's answers of 2026-12-09 (ADR-003, Revisions) changed some scenarios; each
   # changed one is @unimplemented again until a build commit binds it.
+  # ADR-004 (2026-12-23) replaced the star, the New dashboard dialog's lines and the Data from
+  # picker: dashboards-where-you-make-them.feature wins where the two differ. A star is now only
+  # stored: no screen shows or changes one.
   # A star on an area is my placement there: Add existing stars, Remove from <area> un-stars, and
   # a Dashboards star is a Dashboards placement. A placement is mine alone (ADR-003): it changes
   # no board, home product, scope or other member's sidebar.
-  # "Star on…" sits beside "Move to product…" on a library row (ADR-003, Revisions R11); a sidebar
-  # row offers "Star on…" and no "Move to product…". dashboards-organization-area.feature owns
-  # the move.
   # Scenarios in other files about what a board reads describe a board whose Data from was never
   # picked. Every scenario names its evidence; UI screenshots are taken in light and dark.
 
   Background:
     Given an organization "Acme" with projects "Shop" and "Ops", where release_dashboards is on
-    And "the organization's Dashboards area" and "Dashboards in every product" are on
     And I read both projects and may create and edit dashboards in both, unless a scenario says otherwise
     And "the colleague" is another member of "Acme" who reads "Shop" only
-
-  # ---- Item 2: the New dashboard dialog says where the board is saved and what it reads ----
-  # Owner, v3 review: remove "Lives in ... Move it from Dashboards" from the New dashboard dialog.
-  @integration
-  Scenario: The New dashboard dialog no longer says where a board lives or to move it
-    When I open New dashboard from the library, from Quick Search's "Create a dashboard", or from the "+" of any product's Dashboards section
-    Then no dialog shows "Lives in <product>." or "Move it from Dashboards.", whatever product is picked
-    # Evidence: a screenshot of the dialog from each entry point, light and dark
-
-  @integration
-  Scenario: A board made from Coding agents says where it is saved and what it reads
-    When I open New dashboard from the Coding agents sidebar's "+"
-    Then the dialog asks for a name and who can see it, with Only me picked
-    And one line reads "Saved in Coding agents, reading your coding agents. You stay here."
-    # Evidence: a screenshot of the dialog
-
-  @integration
-  Scenario: The saved line names the board's product and the source it will read
-    When I open New dashboard from any entry point
-    Then one line reads "Saved in <product>, reading <source>. You stay here."
-    And <product> is the dialog's product, and in the library it follows the Product choice
-    And <source> is what the new board's "Data from" shows once it opens
-    When I pick LLM Ops, then Project and "Ops", in the library's dialog
-    Then the line reads "Saved in LLM Ops, reading Ops. You stay here."
-    When the dialog's product is Gateway or Governance
-    Then the line reads "Saved in <product>, reading all data you can read. You stay here."
-    When the dialog's product is Coding agents and the board is stored in a project that is not my personal one
-    Then the line reads "Saved in Coding agents, reading <that project>. You stay here."
-    And once the board opens its header reads "Data from <that project>"
-    # Evidence: screenshots of the dialog for each product, each beside the opened board's Data from
 
   # ---- Item 3: a new board starts a new Langy chat ----
   # A new board is a new question, so the chat about the last one does not carry over.
@@ -84,111 +53,50 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     And the chat I had open, if any, is still in the history
     # Evidence: the create answer and a screenshot of the board, once with Langy off and once with the start refused
 
-  # ---- Item 4: a star puts a board in the Dashboards sidebar ----
-  # Owner, v3 review: "The Dashboards sidebar looks empty. A new board should land there." and
-  # "A star on each row of All dashboards puts it in or out of the sidebar."
+  # ---- Item 4: the stars that stay stored, though no screen shows them (ADR-004) ----
   @integration
-  Scenario: All dashboards has a star column that says what is in the Dashboards sidebar
-    Given I starred "Answer quality" and not "Agent health"
-    When I open "/dashboards"
-    Then the table's first column is a star, with a star in its header
-    And "Answer quality" shows a filled star and "Agent health" an outline star
-    And the Dashboards sidebar lists "Answer quality" under "All dashboards", with a star icon, and not "Agent health"
-    # Evidence: a screenshot of the library and its sidebar, light and dark
-
-  @integration
-  Scenario: Clicking a star adds the board to the Dashboards sidebar or takes it out
-    When I click the outline star of "Agent health"
-    Then its star fills, the Dashboards sidebar lists it at once with no reload, and a toast says "Added to the sidebar"
-    When I click its filled star
-    Then its star is an outline again, it leaves the Dashboards sidebar, and a toast says "Removed from the sidebar"
-    And All dashboards still lists it, unchanged
-    And the star is a button I can reach and press from the keyboard, whose name says whether the board is in the sidebar
-    # Evidence: screenshots after each click, and the board read before and after
-
-  @integration
-  Scenario: A library row's menu adds the board to the sidebar or removes it
-    When I open the "⋮" menu of a row with an outline star
-    Then it offers "Add to sidebar", which stars the board
-    When I open the "⋮" menu of a row with a filled star
-    Then it offers "Remove from sidebar", which takes the star off and says "Removed from the sidebar"
-    And neither deletes the board, and Delete stays its own entry, which asks first
-    # Evidence: screenshots of both menus and the toast
-
-  @integration
-  Scenario: Remove from sidebar in the Dashboards sidebar takes the star off and keeps the board
-    Given "Answer quality" is starred and listed in the Dashboards sidebar
-    When I open its row's "⋮" menu and choose "Remove from sidebar"
-    Then it leaves the Dashboards sidebar, its star on All dashboards is an outline, and the board is not deleted
-    # Evidence: screenshots of the sidebar and the library row after
-
-  @integration
-  Scenario: Starred boards list oldest star first, and I can drag them
-    Given I starred "Answer quality", then "Agent health", then "Team spend" on one area
+  Scenario: Boards I added list oldest first, and I can drag them
+    Given I added "Answer quality", then "Agent health", then "Team spend" to one product's sidebar
     When I open that area's sidebar
-    Then it lists them in that order, oldest star first
+    Then it lists them in that order, after that product's own boards
     When I drag "Team spend" above "Answer quality"
     Then the sidebar lists it first at once, and after a reload, for me only
-    And a board I star later goes after the others
+    And a board I add later goes after the others
     # Evidence: screenshots before and after the drag and after a reload, and as the colleague
 
   @integration
   Scenario: A board in the Dashboards sidebar opens in Dashboards
-    Given "Answer quality", homed in LLM Ops, is starred
+    Given "Answer quality" has no product
     When I click its row in the Dashboards sidebar
     Then it opens at its own address in the Dashboards chrome, its row marked as the page I am on
     And the product switcher stays on Dashboards
     # Evidence: a screenshot with the address bar, the switcher and the sidebar in frame
 
   @integration
-  Scenario: A board made in Dashboards is starred at once
-    Given nothing is starred, so the Dashboards sidebar lists only "All dashboards"
-    When I create a board with the library's "New dashboard"
-    Then it is stored, starred and listed in the Dashboards sidebar at once, marked as the page I am on
-    And it opens in the Dashboards chrome, whatever product it is homed in
-    And its row on All dashboards shows a filled star
-    # Evidence: screenshots of the sidebar, the board and the library row
-
-  @integration
   Scenario: Stars are mine alone
     Given I starred "Answer quality", an Organization board of "Shop", and the colleague starred nothing
-    Then the colleague's Dashboards sidebar does not list it, and their row shows an outline star
+    Then the colleague's list does not have it as starred
     And a star needs only that I may see the board: I can star a board I may only view
-    And a star never changes the board's home product, scope or name, or any product's Dashboards section
+    And a star never changes the board's product, scope or name, or any sidebar
     # Evidence: screenshots as each member, and the board read before and after
 
   # Where a star is stored is the build's choice (ADR-003, Revisions): kept in DashboardFavourite
   # beside the placements, or folded into DashboardSidebarPlacement with existing stars migrated.
   @unit @integration
   Scenario: A star is stored once per member, area and board
-    When I star a board owned by "Shop" from "/dashboards"
+    When my star on a board owned by "Shop" is stored
     Then one Dashboards placement holds my user id, "Acme", the board's id and that it is added
     And starring it again stores nothing new, and taking the star off removes or marks only that one
     And a star on a board I may not see is refused as not found, and nothing is stored
     And deleting the board removes every member's star on it
     # Evidence: the quoted star and unstar answers, and the rows on memory and Postgres
 
-  # Stars made before v4 were the pins of the LLM Ops sidebar with the area off; they carry over
-  # whichever storage the build picks.
   @integration
-  Scenario: Boards starred before v4 show in the Dashboards sidebar
-    Given I pinned boards in "Shop" and in "Ops" before this change, and starred a From LangWatch template
-    When I open "/dashboards"
-    Then the Dashboards sidebar lists those boards I may still see, and no template
-    # Evidence: a screenshot of the sidebar, and the star rows it read
-
-  @integration
-  Scenario: A star the server refuses goes back
-    When I click a star and the save fails
-    Then the star shows what it showed before, the sidebar is unchanged, and an error says the sidebar was not changed
-    # Evidence: a screenshot with the call blocked
-
-  @integration
-  Scenario: A starred board I can no longer see leaves the Dashboards sidebar
+  Scenario: A starred board I can no longer see leaves my stars
     Given I starred an Organization board of "Ops"
     When I lose read access to "Ops", or its author makes it Only me
-    Then the Dashboards sidebar no longer lists it
-    # Evidence: screenshots of the sidebar before and after
+    Then the placements read no longer names it
+    # Evidence: the quoted placements answer before and after
 
   # ---- Item 5: a board made from the Coding agents "+" stays in Coding agents ----
   # The chrome is in the address (ADR-003, Revisions R4): "/dashboards/<id>" is the Dashboards
@@ -204,10 +112,10 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   @integration
   Scenario: A board opens in the chrome of the sidebar I opened it from
-    Given "Team spend", an Organization board homed in LLM Ops, is starred on Coding agents
+    Given "Team spend", an Organization board made in LLM Ops, is added to Coding agents
     When I click it in the Coding agents sidebar
     Then it opens at "/coding-agents/dashboards/<its id>" in the Coding agents chrome
-    When I click it in the Dashboards sidebar, or on All dashboards
+    When I click it on All dashboards
     Then it opens at "/dashboards/<its id>" in the Dashboards chrome
     # Evidence: two screenshots with the address bar, the switcher and the sidebar in frame
 
@@ -235,7 +143,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   @integration
   Scenario: A board of another project opens at its own address from a project's sidebar
-    Given the "Shop" sidebar lists my Only me board of "Ops", and a Project board of "Ops" I starred on Shop
+    Given the "Shop" sidebar lists my Only me board of "Ops", and a Project board of "Ops" I added to Shop
     When I click either in the Shop sidebar
     Then it opens at "/dashboards/<its id>", since Shop's address cannot show another project's board
     And an Organization board of "Ops" and any board of Shop open at "/<shop>/dashboards/<its id>"
@@ -262,17 +170,17 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   Scenario: A refused Create keeps the dialog open and makes nothing
     When the server refuses the store, or the call fails
     Then the dialog stays open with what I entered and says why, and Create can be pressed again
-    And no board is listed, starred or opened, and no Langy chat is started
+    And no board is listed or opened, and no Langy chat is started
     # Evidence: a screenshot with the call refused, and the library after
 
-  # ---- Item 7: Star on, Add existing and Remove from <area> ----
+  # ---- Item 7: Add existing and Remove from <area> ----
   # Owner, v3 review: "Coding agents and LLM Ops: remove from the area without deleting." and
   # "Add existing should be the full table, not a short list." Revisions (ADR-003): every area
   # has Add existing, and starring on an area, adding to it and removing from it are one
   # placement, mine alone.
   @integration
-  Scenario: Every area's "+" offers New dashboard and Add existing
-    When I press "+" in any area's sidebar: Dashboards, Coding agents, LLM Ops, Gateway, Governance
+  Scenario: Every product's "+" offers New dashboard and Add existing
+    When I press "+" in a product's sidebar: Coding agents, LLM Ops, Gateway, Governance
     Then a menu offers "New dashboard", "Opens the New dashboard dialog", and "Add existing", "Pick a dashboard you can see"
     And "New dashboard" opens the New dashboard dialog for that product
     # Evidence: a screenshot of the menu in each area
@@ -282,9 +190,9 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When I choose "Add existing" from the Coding agents "+"
     Then a dialog "Add to Coding agents" opens with "Search dashboards" over a table of every board I may see in "Acme", as All dashboards lists them
     And in a project, "Add to <project>" lists and searches only that project's boards
-    And in Dashboards it leaves out a board in no project I read, which the library offers no star on
+    And it leaves out a board with no product, which only Dashboards lists
     And its columns are a tick, Name, Product, Shared with, Owner and Updated, and Name and Updated sort it
-    And it has no star column and no row menu
+    And it has no row menu
     And it is paged, saying "<first> to <last> of <total> dashboards" and "Page <n> of <pages>"
     And typing in the search narrows the whole list, not only the page shown
     And a board already in my Coding agents sidebar says "Already here" and its tick is disabled
@@ -295,7 +203,6 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Given "Agent health" is an Organization board homed in LLM Ops
     When I tick it in "Add to Coding agents" and press "Add 1 dashboard"
     Then my Coding agents sidebar lists it at once and a toast says "Added to Coding agents"
-    And it is starred on Coding agents for me, as "Star on…" shows
     And it is still homed in LLM Ops, at the same scope and address, and still in the LLM Ops sidebar
     And the colleague's Coding agents sidebar does not list it
     And with nothing ticked the add button is disabled, and Cancel adds nothing
@@ -303,9 +210,9 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   @integration
   Scenario: A sidebar row's menu offers Remove from its area, and no Shows in
-    When I open the "⋮" menu of a board in any area's sidebar
+    When I open the "⋮" menu of a board in a product's sidebar
     Then it offers "Remove from <that area>" after Duplicate and before Delete
-    And in the Dashboards sidebar it is "Remove from sidebar", as item 4 says
+    And in the Dashboards sidebar it offers no Remove: a board with no product is listed nowhere else
     And it offers no "Shows in…"
     And "Remove from <that product>" is offered on a board I may only view, since it changes only my sidebar
     # Evidence: screenshots of the menu as an editor and as a viewer, in both products
@@ -317,7 +224,6 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then it leaves my Coding agents sidebar at once and a toast says "Removed from Coding agents"
     And it is not deleted: All dashboards still lists it, with its home, scope and address unchanged
     And the colleague's Coding agents sidebar still lists it
-    And it is no longer starred on Coding agents for me, as "Star on…" shows
     And "Remove from <area>" does the same in every other area
     # Evidence: screenshots of the menu, my sidebar and the toast, All dashboards, and the colleague's sidebar
 
@@ -345,31 +251,13 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: the sidebar after each change
 
   @integration
-  Scenario: "Star on…" places a board on the areas that matter to it, for me only
-    When I open the "⋮" menu of a board in the library or in a sidebar
-    Then it offers "Star on…", and a sidebar row offers no "Move to product…"
-    And it lists Dashboards, Coding agents, Governance and Gateway, then by name the board's own project, the project in view and any project I starred it on, none of them personal
-    And it lists no other project of the organization
-    And a starred-on project I untick stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until I can no longer open that project, and is not listed the next time that submenu opens
-    And each is ticked where the board is in my sidebar of that area
-    When I tick Coding agents
-    Then my Coding agents sidebar lists the board at once, as Add existing would
-    When I untick it
-    Then it leaves my Coding agents sidebar, as "Remove from Coding agents" would
-    And ticking Dashboards is the same as its star on All dashboards
-    And Gateway and Governance are offered only where I may open them
-    And no tick changes the board's home product, scope, address or another member's sidebar
-    And "Star on…" is offered on a board I may only view
-    # Evidence: screenshots of the menu, the sidebars after each tick, and the board read after
-
-  @integration
   Scenario: I can remove My dashboard from my sidebar like any other board
     Given my "My dashboard" is in my LLM Ops sidebar for "Shop"
     When I choose "Remove from Shop" in its row's menu
     Then it leaves my sidebar and a toast says "Removed from Shop"
     And it is not deleted, and Delete on it stays disabled
     And opening "/Shop/dashboards" does not make a new "My dashboard"
-    And Add existing or "Star on…" brings it back
+    And Add existing brings it back
     # Evidence: screenshots of the menu, the sidebar after, and the library row
 
   # Storage (ADR-003, Revisions): DashboardSidebarPlacement, keyed by user, organization, area
@@ -391,173 +279,71 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then the board stays in the sidebar and an error says it was not removed
     # Evidence: screenshots with each call blocked
 
-  # ---- Item 8: Data from picks the board's source, and sharing warns ----
-  # Data from is one setting of the board, the same for everyone who opens it; each reader still
-  # reads it under their own permissions (ADR-003, decision 5).
-  @integration
-  Scenario: Data from is a picker grouped by product
-    Given a board I may edit
-    When I click its header's "Data from"
-    Then a menu opens with "Search projects and products" over the sources I may read, under each product's switcher icon and name:
-      | group         | source              | note                                           |
-      | Coding agents | Your coding agents  | Only yours. Other people's are never listed.   |
-      | LLM Ops       | the projects I read | my last-used project first, marked "Last used" |
-      | Gateway       | Gateway traffic     | Virtual keys you can see                       |
-      | Governance    | Governance          | AI tools, licences and spend                   |
-    And the LLM Ops group says how many projects I read, lists three, then "Type to search all <n> projects"
-    And the source the board reads now is ticked
-    # Evidence: screenshots of the open picker, light and dark
-
-  @integration
-  Scenario: Typing in Data from finds any project I read
-    Given I read 50 projects
-    When I type "sho" in the picker
-    Then it lists the projects I read whose name holds "sho", whatever the case, and the LLM Ops group says "<k> of 50"
-    And it never lists a project I cannot read or another member's personal project
-    # Evidence: a screenshot of the search, and the listed names against my readable projects
-
+  # ---- Item 8: what a saved Data from reads, and sharing warns ----
+  # No screen picks a Data from any more (ADR-004): these hold for the boards that have one saved,
+  # and for a change sent to the API. "Picks" below is that change.
   @integration
   Scenario: Picking a source makes the board read it
     Given a board reading "Shop", whose widgets name no projects
-    When I pick "Ops" in Data from
-    Then its header reads "Data from Ops", a toast says "Data from Ops", and its widgets read "Ops"
+    When its Data from is changed to "Ops"
+    Then its widgets read "Ops", and each says so
     And no card keeps what it showed from the earlier source
     And everyone who opens the board reads "Ops", each under their own permissions
     # Evidence: screenshots before and after, and the runs' params
 
-  # Revisions (ADR-003): Data from is the board's outer limit; a widget narrows inside it. If
-  # narrowing proves too hard, the fallback is the error of the second half of this scenario.
-  @integration
-  Scenario: A widget can narrow inside Data from, never reach past it
-    Given a board whose Data from is "All your data"
-    When a widget's query names "Ops" only
-    Then that widget reads "Ops" alone, and the others read the board's whole source
-    Given a board whose Data from is "Shop"
-    When a widget's query names "Ops"
-    Then that widget reads nothing and says its data is outside this board's Data from
-    # Evidence: the runs' params per widget, and a screenshot of the error card
-
-  @integration
-  Scenario: A widget outside Data from names the project it reads past
-    Given a board whose Data from is "Shop"
-    When a widget's query names "Ops", which I can read
-    Then the widget says "This widget names Ops, which isn't in this board's Data from, so it reads nothing."
-    And when it names more than three projects I can read, it names the first three and counts the rest
-    And every project it names past Data from shows on hover
-    # Evidence: a screenshot of the card
-
-  @integration
-  Scenario: A widget outside Data from never names a project I can't see
-    Given a board whose Data from is "Shop"
-    When a widget's query names "Ops", which I can read, and a project I can't read
-    Then the widget says it names "Ops and a project you can't see"
-    And neither the name nor the id of the project I can't read shows anywhere on the card
-    And while the projects I can read are still loading, it names no project at all
-    # Evidence: a screenshot of the card, viewed by a member who cannot read that project
-
-  @integration
-  Scenario: A widget naming projects under Gateway traffic says why it reads nothing
-    Given a board whose Data from is "Gateway traffic"
-    When a widget's query names any project
-    Then the widget says this board's Data from can't be narrowed to projects
-    # Evidence: a screenshot of the card
-
   @integration
   Scenario: Picking a source never changes who can see the board
     Given my Only me board
-    When I pick any source in Data from
+    When its Data from is changed to any source
     Then it stays Only me
     # Evidence: the board read before and after
 
   @integration
   Scenario: Coding agents offers only my own, to every member
     Given I am an organization admin
-    When I open Data from
-    Then Coding agents offers "Your coding agents" alone, and no other member's
+    Then the sources I may read name no other member's coding agents
     And a Data from change that names another member's coding agents is refused, and the board is unchanged
-    # Evidence: the picker as the admin, and the quoted refusal
+    # Evidence: the quoted sources as the admin, and the quoted refusal
 
   @integration
   Scenario: Gateway and Governance are offered only to a member who may open them
     Given I may open neither Gateway nor Governance in "Acme"
-    When I open Data from
-    Then it has no Gateway and no Governance group
+    Then the sources I may read have no Gateway and no Governance
     And a Data from change to either is refused, and the board is unchanged
-    # Evidence: the picker as that member, and the quoted refusals
+    # Evidence: the quoted sources as that member, and the quoted refusals
 
   # A combined project (an aggregate) reads its member projects and holds no data of its own, so
   # a board on one would show nothing. Reading the members' data is a separate decision.
   @integration
   Scenario: Data from never offers a combined project
     Given I read "All shops", which combines "Shop" and "Workshop"
-    When I open Data from
-    Then it offers "Shop" and "Workshop", and never "All shops"
+    Then the sources I may read name "Shop" and "Workshop", and never "All shops"
     And a Data from change to "All shops" is refused because it is a combined project, and the board is unchanged
     And a change to a combined project I cannot read is refused as any project I cannot read
-    # Evidence: the picker, and the quoted refusals
+    # Evidence: the quoted sources, and the quoted refusals
 
+  # No screen can change the saved source (ADR-004), so it says the same to an editor and a viewer.
   @unit @integration
   Scenario: A board already on a combined project says so in place of its charts
-    Given a board I may edit whose stored Data from is "All shops"
-    When I open it
-    Then in place of the charts it says "Pick one project" and "This dashboard is set to All shops, which combines several projects. Choose one in Data from."
+    Given a board whose stored Data from is "All shops"
+    When I open it, whether I may edit it or only view it
+    Then in place of the charts it says "This dashboard can't show a combined project" and "It reads All shops, which combines several projects. Open one of them and make a new dashboard there."
     And no widget runs, and nothing is said of the projects it combines
-    And it offers no "Add a widget" and opens no widget editor, while its Data from picker stays
-    When I press "Change data" and pick "Ops"
-    Then the notice goes, the widgets read "Ops", and "Add a widget" is back
+    And it offers no "Add a widget" and opens no widget editor
     And a board on an ordinary project, or on a project I cannot read, opens as before
-    # Evidence: screenshots before and after, and the runs' params
-
-  @integration
-  Scenario: A member who may only view a board on a combined project is told who can fix it
-    Given a board I may only view whose stored Data from is "All shops"
-    When I open it
-    Then it says "This dashboard can't show a combined project" and "This dashboard is set to All shops, which combines several projects. Someone who can edit it can choose one."
-    And it offers no control to change it, and no widget runs
-    # Evidence: a screenshot as that member
-
-  @integration
-  Scenario: A board on a combined project waits to know if Data from can be changed
-    Given a board I may edit whose stored Data from is "All shops"
-    When I open it before it is known whether the organization's Dashboards area is on
-    Then it shows neither "Pick one project" nor "This dashboard can't show a combined project"
-    When the area is known to be on
-    Then it says "Pick one project"
-
-  @integration
-  Scenario: A board on a combined project says when Data from can't be changed
-    Given a board I may edit whose stored Data from is "All shops"
-    And the organization's Dashboards area, which brings the Data from picker, is off
-    When I open it
-    Then it says "This dashboard can't show a combined project" and "This dashboard is set to All shops, which combines several projects. Changing Data from isn't available for your organization right now."
-    And it offers no "Change data"
+    # Evidence: a screenshot as an editor and as a viewer, and no run in the network log
 
   @integration
   Scenario: Only a member who may edit the board can change Data from
     Given a board I may only view
-    Then its header shows "Data from <source>" as text, with no picker
-    And a Data from change I send is refused with "permission_denied", and the board is unchanged
+    Then a Data from change I send is refused with "permission_denied", and the board is unchanged
     # Evidence: a screenshot of the header, and the quoted refusal
-
-  @integration
-  Scenario: A failed Data from change leaves the board as it was
-    When I pick a source and the save fails
-    Then the header and the widgets keep the old source, and an error says the change was not saved
-    # Evidence: a screenshot with the call blocked
 
   @integration
   Scenario: A board stored before Data from could be picked reads as before
     Given boards of every home product and scope, stored before this change
-    Then each reads what it read before, and its header names the same source as before
+    Then each reads what it read before
     # Evidence: the runs' params before and after the change, for each kind of board
-
-  @integration @unimplemented
-  Scenario: Langy changes Data from when asked
-    Given a board I may edit, with Langy open on it
-    When I ask Langy to use data from "Ops"
-    Then Langy answers that the board now reads from "Ops", and the header reads "Data from Ops"
-    And Langy follows the picker's rules: asked for a source I may not read, it says so and the board is unchanged
-    # Evidence: screenshots of the chat and the header, and the board read after
 
   # The Gateway traces sit in the organization's hidden governance project (ADR-002 decision 11).
   # Revisions (ADR-003): no security review; a member who may see Gateway may use it on a board.
@@ -576,7 +362,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When the colleague opens it
     Then a widget naming no projects reads the colleague's projects and their own personal project, named one by one
     And no run asks for "all", for my personal project, or for a project the colleague cannot read
-    And under "Gateway traffic" a widget naming projects runs nothing; under "Governance" it narrows inside them
+    And a widget naming projects reads those alone
     # Evidence: the runs' params as the colleague, an organization admin
 
   @integration
@@ -585,12 +371,10 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     When I pick Organization in its "Who can see it" control
     Then a dialog asks "Share with everyone in Acme?"
     And it says "The charts read your coding agents. Only you can read them."
-    And it warns "Other members see the layout with no data. Pick data they can read to show them the charts."
-    And it offers Cancel, "Change data" and "Share anyway"
+    And it warns "Other members see the layout with no data."
+    And it offers Cancel and "Share anyway"
     When I press Cancel
     Then the board stays Only me
-    When I press "Change data"
-    Then the board stays Only me and its Data from picker opens
     When I press "Share anyway"
     Then the board becomes Organization, and its Data from is unchanged
     # Evidence: screenshots of the dialog and of the board after each choice
@@ -604,10 +388,9 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
 
   @integration
   Scenario: A colleague who opens a board on my coding agents sees why it is empty
-    Given my Organization board whose Data from is "Your coding agents"
+    Given my Organization board whose Data from is "Your coding agents", its widgets naming no project
     When the colleague opens it
-    Then its header reads "Data from Its owner's coding agents"
-    And in place of the charts it says "You can't read this dashboard's data" and "It reads its owner's coding agents, which only they can read. Duplicate it to use your own."
+    Then in place of the charts it says "You can't read this dashboard's data" and "It reads its owner's coding agents, which only they can read. Duplicate it to use your own."
     And no widget shows any of my data, and no run of theirs reads my coding agents
     When they press "Duplicate with my data"
     Then an Only me copy is made for them, reading their own coding agents, and it opens
@@ -619,7 +402,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then the copy reads the Data from the board has now
     And a board on another member's coding agents gives a copy on my own coding agents
     And that copy is Only me, whatever the board's scope
-    And that copy's widgets name no projects, while any other copy's widgets keep the ones they name
+    And every copy's widgets keep the projects they name
     And a board never picked gives a copy that has none either, when stored in the project it was shown in
     When the server refuses me that Data from
     Then an error says "You can't read that data" and "You can't read the data chosen for this dashboard. Nothing was changed or copied."
@@ -677,27 +460,18 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   Scenario: Duplicating a board on a combined project makes no copy and says why
     Given a board whose stored Data from is the combined project "All shops"
     When I duplicate it
-    Then an error says "Pick one project first" and "A dashboard can't read a project that combines several projects. Pick one project first."
+    Then an error says "This dashboard can't be copied" and "It reads a project that combines several projects. Open one of them and make a new dashboard there."
     And the copy is refused before anything is written
     # Evidence: a screenshot of the error, and the library after
 
   # ---- Item 9: "All your data" ----
-  # It reads Gateway traces in the governance project, with no security review (ADR-003,
-  # Revisions): it includes Gateway for a member who may see Gateway.
-  @integration
-  Scenario: "All your data" is the first entry of Data from
-    When I open Data from on a board I may edit
-    Then its first entry is "All your data", "Your coding agents, every project you can read, Gateway, Governance"
-    # Evidence: a screenshot of the picker
-
   # Built: my projects and my own coding agents. Unbuilt: the Gateway read in the governance
   # project (dashboards-organization-area.feature), so no Gateway or Governance row is read yet.
   @integration @unimplemented
   Scenario: A board reading "All your data" mixes every source I can read
     Given my board whose Data from is "All your data"
     When I open it
-    Then its header reads "Data from All your data"
-    And its widgets read my coding agents, every project I can read, the Gateway traffic of the keys I can see, and Governance where I may open it
+    Then its widgets read my coding agents, every project I can read, the Gateway traffic of the keys I can see, and Governance where I may open it
     And no row comes from a project I cannot read, from another member's coding agents or personal project, or from a key I cannot see
     And reading more than 100 projects says so on the card, as an org-level board's "All projects" does
     # Evidence: the runs' params and a row count per source, for a member and for an organization admin

@@ -3,6 +3,8 @@
  * use: what the host knows of the member, their role in this project and the organization.
  */
 
+import type { DashboardProduct } from "@langwatch/dashboard-contract";
+
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import {
   boardAccess,
@@ -29,7 +31,12 @@ export function useBoardReader(): BoardReader & { organizationName: string; proj
 }
 
 /** What the member may do with one board here, and the names its scope is spoken with. */
-export function useBoardAccess(board: ScopedBoard & { ownerProject: { name: string } | null }): {
+export function useBoardAccess(
+  board: ScopedBoard & {
+    ownerProject: { name: string } | null;
+    homeProduct?: DashboardProduct | undefined;
+  },
+): {
   access: BoardAccess;
   names: ScopeNames;
 } {
@@ -43,6 +50,7 @@ export function useBoardAccess(board: ScopedBoard & { ownerProject: { name: stri
         board.ownerProject?.name ??
         (board.projectId === reader.projectId ? reader.projectName : "another project"),
       organization: reader.organizationName,
+      homeProduct: board.homeProduct,
     },
   };
 }

@@ -172,6 +172,7 @@ export function AddTemplateButton({
   isCreating,
   addedHref,
   inProject = true,
+  isWaiting = false,
   onCreate,
 }: {
   name: string;
@@ -180,6 +181,8 @@ export function AddTemplateButton({
   addedHref: string | undefined;
   /** False at the organization level, where the board is the member's own, in no project. */
   inProject?: boolean;
+  /** True until the project its widgets read is picked. */
+  isWaiting?: boolean;
   onCreate: () => void;
 }) {
   const host = useAnalyticsHost();
@@ -208,6 +211,7 @@ export function AddTemplateButton({
       variant="solid"
       colorPalette="accent"
       aria-label={inProject ? `Add ${name} to this project` : `Add ${name}`}
+      disabled={isWaiting}
       loading={isCreating}
       loadingText="Adding…"
       onClick={onCreate}

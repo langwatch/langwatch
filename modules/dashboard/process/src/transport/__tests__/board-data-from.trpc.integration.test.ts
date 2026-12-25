@@ -118,8 +118,6 @@ const ref = (dashboardId: string) => ({ projectId: SHOP, dashboardId });
 
 describe("a board's Data from", () => {
   describe("given a member who reads Shop and Ops and may open Gateway and Governance", () => {
-    /** @scenario "Data from is a picker grouped by product" */
-    /** @scenario "Typing in Data from finds any project I read" */
     it("offers the projects I read by name, and Gateway and Governance", async () => {
       const { as } = world();
 
@@ -129,7 +127,6 @@ describe("a board's Data from", () => {
       expect([sources.gateway, sources.governance]).toEqual([true, true]);
     });
 
-    /** @scenario "Typing in Data from finds any project I read" */
     it("never offers a project I cannot read, or anyone's personal project", async () => {
       const { as } = world();
 
@@ -196,7 +193,6 @@ describe("a board's Data from", () => {
       expect((await stored(mine.id))?.dataFrom).toEqual({ kind: "project", projectId: OPS });
     });
 
-    /** @scenario "Typing in Data from finds any project I read" */
     it("refuses a project I cannot read, and the board is unchanged", async () => {
       const { as, board, stored } = world();
       const mine = await board();

@@ -12,13 +12,23 @@ import {
   type LibraryBoard,
 } from "./organization-library.ts";
 
+/** What the product filter and its chips call a board with no product. */
+export const NO_PRODUCT = "none";
+
+/** What the product filter picks: a product, no product, or every board. */
+export type LibraryProductFilter = DashboardHomeProduct | typeof NO_PRODUCT | "all";
+
+/** Whether the product filter lists this board. */
+const isInProduct = ({ board, product }: { board: LibraryBoard; product: LibraryProductFilter }) =>
+  product === "all" || (board.homeProduct ?? NO_PRODUCT) === product;
+
 /** Whose boards the library lists: anyone's, or only the ones the member made. */
 export type LibraryOwnerFilter = "anyone" | "me";
 
 /** What the library's toolbar narrows the list to. */
 export type LibraryFilters = {
   readonly search: string;
-  readonly product: DashboardHomeProduct | "all";
+  readonly product: LibraryProductFilter;
   readonly owner: LibraryOwnerFilter;
   readonly sharing: DashboardScope | "any";
 };
@@ -61,7 +71,9 @@ export function hasLibraryFilters(filters: LibraryFilters): boolean {
 function matchesSearch({ board, search }: { board: LibraryBoard; search: string }): boolean {
   const needle = search.trim().toLocaleLowerCase();
   if (needle === "") return true;
-  const texts = [board.name, board.description, board.project?.name, board.ownerName];
+  // The project that only stores a board with no product is not a word anyone sees on its row.
+  const project = board.homeProduct === null ? void 0 : board.project?.name;
+  const texts = [board.name, board.description, project, board.ownerName];
   return texts.some((text) => text?.toLocaleLowerCase().includes(needle) === true);
 }
 
@@ -83,15 +95,15 @@ export function filterLibraryBoards({
   return boards.filter(
     (board) =>
       (!applies("search") || matchesSearch({ board, search: filters.search })) &&
-      (!applies("product") || filters.product === "all" || board.homeProduct === filters.product) &&
+      (!applies("product") || isInProduct({ board, product: filters.product })) &&
       (!applies("owner") || filters.owner === "anyone" || isMine(board)) &&
       (!applies("sharing") || filters.sharing === "any" || board.scope === filters.sharing),
   );
 }
 
-/** One product chip: "All", or a product that has a board, with how many it would list. */
+/** One product chip: "All", "No product" or a product that has a board, with how many it lists. */
 export type LibraryProductChip = {
-  readonly value: DashboardHomeProduct | "all";
+  readonly value: LibraryProductFilter;
   readonly label: string;
   readonly count: number;
 };
@@ -107,16 +119,16 @@ export function libraryProductChips({
   userId: string | undefined;
 }): LibraryProductChip[] {
   const narrowed = filterLibraryBoards({ boards, filters, userId, except: "product" });
-  const products = LIBRARY_PRODUCT_ORDER.filter(
+  const products = ([NO_PRODUCT, ...LIBRARY_PRODUCT_ORDER] as const).filter(
     (product) =>
-      product === filters.product || boards.some((board) => board.homeProduct === product),
+      product === filters.product || boards.some((board) => isInProduct({ board, product })),
   );
   return [
     { value: "all", label: "All", count: narrowed.length },
     ...products.map((product) => ({
       value: product,
-      label: HOME_PRODUCT_LABELS[product],
-      count: narrowed.filter((board) => board.homeProduct === product).length,
+      label: product === NO_PRODUCT ? "No product" : HOME_PRODUCT_LABELS[product],
+      count: narrowed.filter((board) => isInProduct({ board, product })).length,
     })),
   ];
 }

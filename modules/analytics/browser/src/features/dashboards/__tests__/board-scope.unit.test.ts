@@ -4,17 +4,15 @@
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 
+import { DASHBOARD_SCOPES } from "@langwatch/dashboard-contract";
 import { describe, expect, it } from "vitest";
 
 import {
   BOARD_UNAVAILABLE,
   boardAccess,
   type BoardReader,
-  DASHBOARD_SCOPES,
   fromOrganizationLabel,
   guestBadgeLabel,
-  PROJECT_CHIP,
-  projectMenuNote,
   SCOPE_LABEL,
   SCOPE_MENU,
   scopeChangedNote,
@@ -23,6 +21,7 @@ import {
   scopeHint,
   scopeLockedTip,
   scopeMarkTip,
+  scopesOffered,
 } from "../model/board-scope.ts";
 
 const NAMES = { project: "Checkout", organization: "Acme" };
@@ -137,6 +136,49 @@ describe("what a change of scope says", () => {
   });
 });
 
+describe("a board with no product", () => {
+  // The project that stores it, which no sentence may name.
+  const names = { ...NAMES, homeProduct: null };
+
+  /** @scenario "A dashboard with no product cannot be shared with a project" */
+  it("can be Only me or Organization, as one of a product without projects can", () => {
+    expect(scopesOffered({ scope: "PRIVATE", names })).toEqual(["PRIVATE", "ORGANIZATION"]);
+    expect(
+      scopesOffered({ scope: "PRIVATE", names: { ...NAMES, homeProduct: "gateway" } }),
+    ).toEqual(["PRIVATE", "ORGANIZATION"]);
+    expect(
+      scopesOffered({ scope: "PRIVATE", names: { ...NAMES, homeProduct: "llm-ops" } }),
+    ).toEqual(DASHBOARD_SCOPES);
+  });
+
+  /** @scenario "A sidebar says where a dashboard belongs and who can see it" */
+  it("never has the project that stores it named", () => {
+    const words = scopeConfirmWords({
+      board: "Weekly review",
+      from: "ORGANIZATION",
+      to: "PRIVATE",
+      names,
+      otherStars: 0,
+    });
+    const said = [
+      scopeHint({ scope: "ORGANIZATION", names }),
+      scopeLockedTip({ scope: "ORGANIZATION", lock: "guest", names }),
+      guestBadgeLabel(names),
+      words.message,
+      scopeChangedNote({ board: "Weekly review", to: "ORGANIZATION", names }),
+    ];
+
+    expect(said).toEqual([
+      "Everyone in Acme",
+      "Everyone in Acme can see this dashboard. It is read-only here. To change it, duplicate it from its menu in the sidebar and edit the copy.",
+      "Organization",
+      "Everyone else in Acme will no longer see it. Copies they made stay theirs.",
+      'Everyone in Acme can see "Weekly review" now',
+    ]);
+    expect(said.join(" ")).not.toContain(NAMES.project);
+  });
+});
+
 describe("what the sidebar says of a board's scope", () => {
   /** @scenario "AC181 Sidebar: scope marks and the organization's group" */
   it("marks an Only me board and an Organization board, and leaves a Project board bare", () => {
@@ -153,29 +195,6 @@ describe("what the sidebar says of a board's scope", () => {
   /** @scenario "AC181 Sidebar: scope marks and the organization's group" */
   it("names the group of other projects' boards after the organization", () => {
     expect(fromOrganizationLabel("Acme")).toBe("From Acme");
-  });
-});
-
-describe("what the Project chip says", () => {
-  /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-  it("says whose data the board shows, one project at a time, and tags the owner", () => {
-    expect(PROJECT_CHIP).toEqual({
-      name: "Project",
-      menuHint: "Whose data this dashboard shows. One project at a time.",
-      ownerTag: "owner",
-    });
-  });
-
-  /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-  it("keeps who can edit apart from whose data is shown", () => {
-    const note = (isHere: boolean, canOpenOwner: boolean) =>
-      projectMenuNote({ owner: "Checkout", isHere, canOpenOwner });
-
-    expect([note(true, true), note(false, true), note(false, false)]).toEqual([
-      "Checkout owns this dashboard, so it is edited here.",
-      "Checkout owns this dashboard. Choose it to edit the dashboard.",
-      "Checkout owns this dashboard. You do not have access to that project.",
-    ]);
   });
 });
 

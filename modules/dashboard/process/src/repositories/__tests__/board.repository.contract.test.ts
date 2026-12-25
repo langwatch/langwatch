@@ -242,6 +242,35 @@ function contractCases(backend: DashboardBackend): void {
       ).resolves.toMatchObject([{ id: created.id, name: "Renamed" }]);
     });
 
+    /** @scenario "A dashboard is stored with no product and read back with none" */
+    it("keeps a board with no product apart from one that names none", async () => {
+      const boards = backend.boards();
+      const made = await boards.createBoard({
+        id: id("dash"),
+        projectId: backend.projectId(),
+        name: "My week",
+        createdById: "author",
+        scope: "PRIVATE",
+        homeProduct: null,
+      });
+      const plain = await board("Plain");
+
+      const renamed = await boards.updateBoard({
+        projectId: backend.projectId(),
+        dashboardId: made.id,
+        data: { name: "My quarter" },
+      });
+      const listed = await boards.findBoards({ projectId: backend.projectId() });
+
+      expect([made.homeProduct, renamed.homeProduct]).toEqual([null, null]);
+      expect(new Map(listed.map((row) => [row.id, row.homeProduct]))).toEqual(
+        new Map([
+          [made.id, null],
+          [plain.id, "llm-ops"],
+        ]),
+      );
+    });
+
     /** @scenario "A board made before home products is homed in LLM Ops" */
     it("homes a board in LLM Ops unless one is named, and rehomes it on update", async () => {
       const boards = backend.boards();
@@ -660,7 +689,7 @@ function contractCases(backend: DashboardBackend): void {
       await expect(read([])).resolves.toEqual([]);
     });
 
-    /** @scenario "Starred boards list oldest star first, and I can drag them" */
+    /** @scenario "Boards I added list oldest first, and I can drag them" */
     it("reads the member's stars oldest first, across the projects named", async () => {
       const first = await board("First", backend.otherProjectId());
       const second = await board("Second");
@@ -764,7 +793,7 @@ function contractCases(backend: DashboardBackend): void {
       }
     });
 
-    /** @scenario "Starred boards list oldest star first, and I can drag them" */
+    /** @scenario "Boards I added list oldest first, and I can drag them" */
     it("reads the oldest placement first, a repeat keeping its place", async () => {
       const boards = backend.boards();
       const key = { userId: id("user"), organizationId: id("org") };

@@ -17,6 +17,17 @@ describe("given a member who reads A and B and not C", () => {
     expect(queryProjectsView({ picked: ["B"], readable: READABLE }).offered).toEqual([READABLE[0]]);
   });
 
+  /** @scenario "A widget is never put on a combined project" */
+  it("offers no combined project, and still names one the query was saved with", () => {
+    const readable = [...READABLE, { id: "all", name: "All shops", kind: "aggregate" }];
+
+    expect(queryProjectsView({ picked: null, readable }).offered).toEqual(READABLE);
+    const saved = queryProjectsView({ picked: ["all"], readable });
+    expect(saved.entries).toEqual([{ index: 0, id: "all", name: "All shops" }]);
+    expect(saved.hiddenAt).toEqual([]);
+    expect(saved.offered).toEqual(READABLE);
+  });
+
   /** @scenario "AC207 Project: the editor offers only the projects the member can read" */
   it("reads the board's project while the query stores none", () => {
     expect(queryProjectsView({ picked: null, readable: READABLE }).followsBoard).toBe(true);

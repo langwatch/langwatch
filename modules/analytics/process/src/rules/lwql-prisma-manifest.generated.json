@@ -10275,7 +10275,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "The product whose sidebar lists it: llm-ops, me, gateway or governance (ADR-002,\ndecision 8). Every board made before homes existed is llm-ops."
+          "documentation": "The product whose sidebar lists it: llm-ops, me, gateway or governance (ADR-002,\ndecision 8), or \"none\" for a board with no product (ADR-004). Every board made before\nhomes existed is llm-ops."
         },
         {
           "name": "myDashboardOfUserId",

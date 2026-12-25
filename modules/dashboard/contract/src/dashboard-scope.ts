@@ -9,6 +9,7 @@ import {
   MY_DASHBOARD_NAME,
   type Dashboard,
   type DashboardHomeProduct,
+  type DashboardProduct,
   type DashboardScope,
   type DashboardViewer,
 } from "./dashboard.ts";
@@ -134,12 +135,15 @@ export function dashboardScopeChangeAsksFirst({
   return loss.teammates && otherStars > 0;
 }
 
-/** Whether a board homed in `homeProduct` may be at `scope`: Project only in LLM Ops (ADR-002). */
+/**
+ * Whether a board in `homeProduct` may be at `scope`: Project only in LLM Ops (ADR-002), so never
+ * on a board with no product, which belongs to no project.
+ */
 export function homeAllowsScope({
   homeProduct,
   scope,
 }: {
-  homeProduct: DashboardHomeProduct;
+  homeProduct: DashboardProduct;
   scope: DashboardScope;
 }): boolean {
   return scope !== "PROJECT" || homeProduct === DEFAULT_DASHBOARD_HOME_PRODUCT;

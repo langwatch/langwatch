@@ -896,11 +896,20 @@ const presentations = {
   },
   dashboard_data_from_refused: {
     title: "You can't read that data",
-    titleFor: (error) => (strEq(error, "kind", "aggregate") ? "Pick one project first" : undefined),
-    describe: (error) =>
-      strEq(error, "kind", "aggregate")
-        ? "A dashboard can't read a project that combines several projects. Pick one project first."
-        : "You can't read the data chosen for this dashboard. Nothing was changed or copied.",
+    titleFor: (error) => {
+      if (strEq(error, "kind", "aggregate")) return "This dashboard can't be copied";
+      if (strEq(error, "kind", "aggregate-widget")) return "This widget can't be saved";
+      return undefined;
+    },
+    describe: (error) => {
+      if (strEq(error, "kind", "aggregate")) {
+        return "It reads a project that combines several projects. Open one of them and make a new dashboard there.";
+      }
+      if (strEq(error, "kind", "aggregate-widget")) {
+        return "It names a project that combines several projects. Pick the projects themselves instead.";
+      }
+      return "You can't read the data chosen for this dashboard. Nothing was changed or copied.";
+    },
   },
   dashboard_home_needs_org_scope: {
     title: "Only an LLM Ops dashboard can be shared with a project",

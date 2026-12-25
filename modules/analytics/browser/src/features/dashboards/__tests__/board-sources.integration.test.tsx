@@ -4,7 +4,7 @@
  * what the query stores, else application. Only the sandboxed frame is stood in for, since jsdom
  * cannot run it.
  * @see modules/dashboard/specs/dashboards-v2.feature AC200
- * @see modules/dashboard/specs/dashboards-v4.feature
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  * @see specs/lwql/query-errors.feature
  */
 
@@ -450,11 +450,11 @@ describe("given a stored widget whose query stores no sources", () => {
     openBoard();
     await screen.findByTestId("sandboxed-frame");
 
-    const footer = screen.queryByTestId("widget-card-footer");
+    const footer = screen.getByTestId("widget-card-footer").textContent;
     const drawer = await openEditor(user);
     const row = within(drawer).getByTestId("query-sources");
 
-    expect(footer).toBeNull();
+    expect(footer).toBe("Project: Test Project");
     expect(within(drawer).getByText("Parameters")).toBeTruthy();
     expect(within(drawer).queryByText(/declared by you/)).toBeNull();
     expect(within(drawer).queryByText("No parameters declared yet.")).toBeNull();
@@ -537,7 +537,9 @@ describe("given a member changes a query's sources in the editor", () => {
     expect(preview).toBe("No sources picked");
     expect(server.updates()[0]?.queries[0]?.sources).toEqual([]);
     await vi.waitFor(() => expect(screen.getByTestId("no-sources-picked")).toBeTruthy());
-    expect(screen.getByTestId("widget-card-footer").textContent).toBe("Pick at least one source.");
+    expect(screen.getByTestId("widget-card-footer").textContent).toBe(
+      "Project: Test Project · Pick at least one source.",
+    );
     expect(screen.queryByTestId("sandboxed-frame")).toBeNull();
   });
 });
@@ -555,7 +557,7 @@ describe("given a member saves only a query's sources and presses Undo", () => {
     await vi.waitFor(() => expect(server.updates()).toHaveLength(1));
     await vi.waitFor(() =>
       expect(screen.getByTestId("widget-card-footer").textContent).toBe(
-        "Counts: your app and Langy",
+        "Project: Test Project · Counts: your app and Langy",
       ),
     );
 
@@ -563,7 +565,9 @@ describe("given a member saves only a query's sources and presses Undo", () => {
     await vi.waitFor(() => expect(server.updates()).toHaveLength(2));
 
     expect(server.updates()[1]?.queries[0]?.sources).toBeNull();
-    await vi.waitFor(() => expect(screen.queryByTestId("widget-card-footer")).toBeNull());
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("widget-card-footer").textContent).toBe("Project: Test Project"),
+    );
   });
 
   /** @scenario "AC200k Sources: Undo puts a query's sources back, including back to none" */
@@ -598,7 +602,9 @@ describe("given a member who may not edit the board", () => {
     await user.click(await screen.findByRole("button", { name: "Actions for Traces" }));
     await screen.findByRole("menuitem", { name: "Copy widget id" });
 
-    expect(screen.getByTestId("widget-card-footer").textContent).toBe("Counts: your app and Langy");
+    expect(screen.getByTestId("widget-card-footer").textContent).toBe(
+      "Project: Test Project · Counts: your app and Langy",
+    );
     expect(screen.queryByRole("menuitem", { name: "Edit code" })).toBeNull();
   });
 });
@@ -840,15 +846,18 @@ describe("given a member who reads Alpha and Beta and not Gamma", () => {
     expect(again).toEqual(["Test Project", "Alpha"]);
   });
 
-  /** @scenario "A widget can narrow inside Data from, never reach past it" */
-  it("names the board's Data from, not the project in view, while none is picked", async () => {
+  /**
+   * @scenario "A Data from saved before it left the screen is still read"
+   * @scenario "The editor says when a query follows the dashboard's saved data"
+   */
+  it("names the project the board still reads, not the one in view, while none is picked", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     openBoard({ dataFrom: { kind: "project", projectId: "proj-a" } });
     await screen.findByTestId("sandboxed-frame");
     const drawer = await openEditor(user);
 
     await vi.waitFor(() =>
-      expect(projectsRow(drawer).textContent).toContain("Alpha (the board's Data from)"),
+      expect(projectsRow(drawer).textContent).toContain("Alpha (this dashboard's saved data)"),
     );
     expect(projectsRow(drawer).textContent).not.toContain("Test Project");
   });
@@ -907,37 +916,73 @@ describe("given a member changes a query's projects in the editor", () => {
   });
 });
 
-describe("given a card whose query names projects", () => {
-  /** @scenario "AC206 Project: a card reads the board's project unless its query names others" */
-  /** @scenario "A board in a project's own Dashboards names only other projects on its cards" */
-  it("names no project while the query stores none", async () => {
-    openBoard();
-    await screen.findByTestId("sandboxed-frame");
-
-    expect(screen.queryByTestId("widget-card-footer")).toBeNull();
-  });
-
-  /** @scenario "A widget's card names its projects only where they differ from the board's" */
-  it("names no project for a query storing the board's project alone", async () => {
-    const own = { ...GRAPH.queries[0]!, projects: [HOME_BOARD.projectId] };
-    openBoard({ widgets: [{ ...WIDGET, graph: { ...GRAPH, queries: [own] } }] });
-    await screen.findByTestId("sandboxed-frame");
-
-    expect(screen.queryByTestId("widget-card-footer")).toBeNull();
+describe("given a card, whose figures come from some project", () => {
+  const footer = () => screen.getByTestId("widget-card-footer").textContent;
+  const naming = (projects: string[]) => ({
+    ...WIDGET,
+    graph: { ...GRAPH, queries: [{ ...GRAPH.queries[0]!, projects }] },
   });
 
   /**
-   * @scenario "A widget's card names its projects only where they differ from the board's"
-   * @scenario "A board in a project's own Dashboards names only other projects on its cards"
+   * @scenario "AC206 Project: a card reads the board's project unless its query names others"
+   * @scenario "Every widget says which project its data comes from"
    */
+  it("names the board's own project, whether its query stores it or stores none", async () => {
+    for (const widget of [WIDGET, naming([HOME_BOARD.projectId])]) {
+      openBoard({ widgets: [widget] });
+      await screen.findByTestId("sandboxed-frame");
+
+      expect(footer()).toBe("Project: Test Project");
+      cleanup();
+    }
+  });
+
+  /** @scenario "Every widget says which project its data comes from" */
   it("names another project a query stores", async () => {
-    const other = { ...GRAPH.queries[0]!, projects: ["proj-a"] };
-    openBoard({ widgets: [{ ...WIDGET, graph: { ...GRAPH, queries: [other] } }] });
+    openBoard({ widgets: [naming(["proj-a"])] });
     await screen.findByTestId("sandboxed-frame");
 
-    await vi.waitFor(() =>
-      expect(screen.getByTestId("widget-card-footer").textContent).toBe("Project: Alpha"),
-    );
+    await vi.waitFor(() => expect(footer()).toBe("Project: Alpha"));
+  });
+
+  /** @scenario "A Data from saved before it left the screen is still read" */
+  it("runs over the project saved with the board, and says so", async () => {
+    const server = openBoard({ dataFrom: { kind: "project", projectId: "proj-a" } });
+    await vi.waitFor(() => expect(footer()).toBe("Project: Alpha"));
+
+    await frameRuns({ frame: await screen.findByTestId("sandboxed-frame"), queryName: "main" });
+
+    expect(server.runs()[0]?.projects).toEqual(["proj-a"]);
+    expect(screen.queryByText(/^Data from/)).toBeNull();
+  });
+
+  /** @scenario "A widget reads the projects it names, whatever was saved with the dashboard" */
+  it("runs over the project a query names, though the board saved another", async () => {
+    const server = openBoard({
+      dataFrom: { kind: "project", projectId: "proj-a" },
+      widgets: [naming(["proj-b"])],
+    });
+    await vi.waitFor(() => expect(footer()).toBe("Project: Beta"));
+
+    await frameRuns({ frame: await screen.findByTestId("sandboxed-frame"), queryName: "main" });
+
+    expect(server.runs()[0]?.projects).toEqual(["proj-b"]);
+  });
+
+  /** @scenario "Every widget says which project its data comes from" */
+  it("names the project in view on a From LangWatch board", async () => {
+    const host = new StubAnalyticsHost({
+      flags: FLAGS,
+      permissions: MEMBER,
+      project: PROJECT,
+      route: { params: { templateId: "release" }, query: {} },
+    });
+    renderDashboards({ element: <CuratedBoardScreen />, host, answer: boardServer().answer });
+    await screen.findByRole("heading", { name: "Ready to ship?" });
+
+    const footers = screen.getAllByTestId("widget-card-footer").map((each) => each.textContent);
+    expect(footers.length).toBeGreaterThan(0);
+    for (const said of footers) expect(said).toMatch(/^Project: Test Project/);
   });
 
   /** @scenario "AC207b Project: a query saved with picked projects reads only those projects, in the order picked" */

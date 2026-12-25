@@ -7,7 +7,7 @@
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import type {
   DashboardDataFrom,
-  DashboardHomeProduct,
+  DashboardProduct,
   DashboardProject,
   DashboardScope,
 } from "@langwatch/dashboard-contract";
@@ -26,8 +26,8 @@ export type SavedBoard = {
   /** Null for a board older than creators. */
   createdById: string | null;
   scope: DashboardScope;
-  /** The product whose sidebar lists it, which decides whose data it reads (ADR-002, D2). */
-  homeProduct: DashboardHomeProduct;
+  /** The product it was made in, which decides whose data it reads (ADR-002, D2); null in none. */
+  homeProduct: DashboardProduct;
   organizationId: string | null;
   /** The member whose own My dashboard it is; absent from an older server. */
   myDashboardOfUserId?: string | null;

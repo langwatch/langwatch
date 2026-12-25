@@ -14,7 +14,9 @@ export type ListedBoard = {
   id: string;
   name: string;
   scope: "PRIVATE" | "PROJECT" | "ORGANIZATION";
-  /** The owning project, named only where the person may read it. */
+  /** Null for a board made at the top of Dashboards, which belongs to no product. */
+  homeProduct: string | null;
+  /** The storing project, where the person may read it; no screen names it with no product. */
   project: { name: string } | null;
   /** Where the board opens; null when no project the person reads can show it. */
   openProject: { slug: string } | null;
@@ -29,9 +31,9 @@ const SCOPE_NOTES: Readonly<Record<ListedBoard["scope"], string>> = {
   ORGANIZATION: " (Organization)",
 };
 
-/** Project and scope, so two boards of one name read apart. */
-function boardDescription({ project, scope }: ListedBoard): string {
-  const place = project ? ` in ${project.name}` : "";
+/** Project and scope, so two boards of one name read apart; with no product, scope alone. */
+function boardDescription({ homeProduct, project, scope }: ListedBoard): string {
+  const place = project && homeProduct !== null ? ` in ${project.name}` : "";
   return `Dashboard${place}${SCOPE_NOTES[scope]}`;
 }
 

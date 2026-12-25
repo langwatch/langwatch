@@ -90,8 +90,8 @@ describe("the Dashboards library's move", () => {
       });
       const gateway = within(screen.getByTestId("Gateway sidebar"));
       const llmOps = within(screen.getByTestId("LLM Ops sidebar"));
-      expect(await llmOps.findByRole("link", { name: "Shared board" })).toBeVisible();
-      expect(gateway.queryByRole("link", { name: "Shared board" })).toBeNull();
+      expect(await llmOps.findByRole("link", { name: /^Shared board/ })).toBeVisible();
+      expect(gateway.queryByRole("link", { name: /^Shared board/ })).toBeNull();
       const readsBefore = calls.length;
 
       const library = within(await screen.findByRole("table"));
@@ -99,8 +99,8 @@ describe("the Dashboards library's move", () => {
       await user.click(dialog.getByRole("radio", { name: /Gateway/ }));
       await user.click(dialog.getByRole("button", { name: "Move" }));
 
-      expect(await gateway.findByRole("link", { name: "Shared board" })).toBeVisible();
-      await waitFor(() => expect(llmOps.queryByRole("link", { name: "Shared board" })).toBeNull());
+      expect(await gateway.findByRole("link", { name: /^Shared board/ })).toBeVisible();
+      await waitFor(() => expect(llmOps.queryByRole("link", { name: /^Shared board/ })).toBeNull());
       // The Dashboards sidebar's lists carry the home, so each is asked again, not kept stale.
       const rereads = () => calls.slice(readsBefore).map((call) => call.path);
       await waitFor(() =>

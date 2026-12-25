@@ -18,7 +18,6 @@ import {
 import { Menu } from "@langwatch/design-system/menu";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import {
-  Badge,
   Box,
   Button,
   chakra,
@@ -28,11 +27,16 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { Plus, Trash2, X } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 
 import { FieldTypeSelect } from "../../../../ui/sections/prompt/variables/variable-type/field-type-select.tsx";
 import { VariableTypeIcon } from "../../../../ui/sections/prompt/variables/variable-type/variable-type-icon.tsx";
-import type { QueryProjectsView } from "../../model/query-projects.ts";
+import {
+  BuiltInBadge,
+  type QueryProjectsVM,
+  QueryProjectsRow,
+  RemovablePill,
+} from "./query-projects-row.tsx";
 
 /** Structurally identical to prompt-web's own (unexported) `FieldTypeOption`. */
 type FieldTypeOption = { value: string; label: string };
@@ -84,15 +88,6 @@ export interface QuerySourcesVM {
   readonly disabledReason?: string;
 }
 
-/** A query's built-in `projects` row: the projects it reads, as removable pills (AC207). */
-export interface QueryProjectsVM {
-  readonly view: QueryProjectsView;
-  /** Named while the query stores none: the board's Data from, or its project. */
-  readonly follows: string;
-  readonly onAdd: (projectId: string) => void;
-  readonly onRemove: (index: number) => void;
-}
-
 export interface QueryParametersPanelProps {
   reserved: readonly (typeof RESERVED_PARAMETERS)[number][];
   /**
@@ -141,47 +136,6 @@ function DashboardContextRow({
       {/* Spacer matching the remove button's width so name/type columns line
           up with the editable rows below. */}
       <Box width="26px" flexShrink={0} />
-    </HStack>
-  );
-}
-
-function BuiltInBadge() {
-  return (
-    <Badge size="sm" colorPalette="gray" flexShrink={0}>
-      built-in
-    </Badge>
-  );
-}
-
-/** A removable pill: a label and the button that drops it. */
-function RemovablePill({ label, onRemove }: { label: string; onRemove: () => void }) {
-  return (
-    <HStack
-      as="span"
-      gap={1}
-      paddingLeft={2.5}
-      paddingRight={1}
-      borderRadius="full"
-      borderWidth="1px"
-      borderColor="colorPalette.emphasized"
-      background="colorPalette.subtle"
-      colorPalette="orange"
-      textStyle="monoSm"
-    >
-      {label}
-      <Button
-        size="2xs"
-        variant="ghost"
-        minWidth={0}
-        height="auto"
-        padding={0.5}
-        borderRadius="full"
-        color="fg.subtle"
-        aria-label={`Remove ${label}`}
-        onClick={onRemove}
-      >
-        <X size={11} />
-      </Button>
     </HStack>
   );
 }
@@ -264,83 +218,6 @@ function SourcesRow({ sources }: { sources: QuerySourcesVM }) {
             {disabledReason}
           </Text>
         )}
-      </HStack>
-      <BuiltInBadge />
-      <Box width="26px" flexShrink={0} />
-    </HStack>
-  );
-}
-
-function AddProjectMenu({
-  offered,
-  onAdd,
-}: {
-  offered: QueryProjectsView["offered"];
-  onAdd: (projectId: string) => void;
-}) {
-  return (
-    <Menu.Root positioning={{ placement: "bottom-start" }}>
-      <Menu.Trigger asChild>
-        <Button
-          size="2xs"
-          variant="ghost"
-          borderRadius="full"
-          borderWidth="1px"
-          borderStyle="dashed"
-          borderColor="border"
-          color="fg.muted"
-          paddingX={2.5}
-        >
-          <Plus size={11} /> Add project
-        </Button>
-      </Menu.Trigger>
-      <Menu.Content minWidth="176px">
-        {offered.map((project) => (
-          <Menu.Item
-            key={project.id}
-            value={project.id}
-            textStyle="monoSm"
-            onClick={() => onAdd(project.id)}
-          >
-            {project.name}
-          </Menu.Item>
-        ))}
-      </Menu.Content>
-    </Menu.Root>
-  );
-}
-
-/** `projects = [pills] + Add project`; what the board reads while none is stored (AC207). */
-function ProjectsRow({ projects }: { projects: QueryProjectsVM }) {
-  const { view, follows, onAdd, onRemove } = projects;
-  return (
-    <HStack gap={2} align="start" data-testid="query-projects">
-      <Box flexShrink={0} paddingTop={1}>
-        <VariableTypeIcon type="list[str]" size={14} />
-      </Box>
-      <Text textStyle="monoSm" color="fg.muted" flexShrink={0} paddingTop={0.5}>
-        projects
-      </Text>
-      <Text color="fg.subtle" fontSize="sm" flexShrink={0}>
-        =
-      </Text>
-      <HStack flex={1} minWidth={0} gap={1.5} wrap="wrap">
-        {view.followsBoard && (
-          <Text textStyle="caption" color="fg.muted" paddingTop={0.5}>
-            {follows}
-          </Text>
-        )}
-        {view.entries.map((entry) => (
-          <RemovablePill key={entry.id} label={entry.name} onRemove={() => onRemove(entry.index)} />
-        ))}
-        {view.hiddenAt.map((index) => (
-          <RemovablePill
-            key={`hidden-${index}`}
-            label="1 project you can't read"
-            onRemove={() => onRemove(index)}
-          />
-        ))}
-        {view.offered.length > 0 && <AddProjectMenu offered={view.offered} onAdd={onAdd} />}
       </HStack>
       <BuiltInBadge />
       <Box width="26px" flexShrink={0} />
@@ -464,7 +341,7 @@ export function QueryParametersPanel({
         </Text>
         <Stack gap={2}>
           {sources && <SourcesRow sources={sources} />}
-          {projects && <ProjectsRow projects={projects} />}
+          {projects && <QueryProjectsRow projects={projects} />}
           {rows.length === 0 && !sources && (
             <NoDataInfoBlock
               size="line"

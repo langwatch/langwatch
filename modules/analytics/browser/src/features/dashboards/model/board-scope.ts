@@ -9,11 +9,11 @@ import {
   DASHBOARD_SCOPES,
   dashboardScopeLock,
   dashboardScopeLoss,
+  type DashboardProduct,
   type DashboardScope,
   type DashboardScopeLock,
+  homeAllowsScope,
 } from "@langwatch/dashboard-contract";
-
-export { DASHBOARD_SCOPES };
 
 /** A board, as much of it as the scope rules and words read. */
 export interface ScopedBoard {
@@ -76,6 +76,22 @@ export function boardAccess({
 export interface ScopeNames {
   readonly project: string;
   readonly organization: string;
+  /** The product the board belongs to; null in none, where no sentence names a project. */
+  readonly homeProduct?: DashboardProduct | undefined;
+}
+
+/** The scopes a board can take: Project only where its product has projects (ADR-004). */
+export function scopesOffered({
+  scope,
+  names: { homeProduct },
+}: {
+  scope: DashboardScope;
+  names: ScopeNames;
+}): DashboardScope[] {
+  if (homeProduct === void 0) return [...DASHBOARD_SCOPES];
+  return DASHBOARD_SCOPES.filter(
+    (choice) => choice === scope || homeAllowsScope({ homeProduct, scope: choice }),
+  );
 }
 
 /** What the organization is called when its name has not arrived. */
@@ -94,6 +110,7 @@ export const SCOPE_MENU = { title: "Scope", hint: "Who can see this dashboard." 
 export function scopeHint({ scope, names }: { scope: DashboardScope; names: ScopeNames }): string {
   if (scope === "PRIVATE") return "Only you";
   if (scope === "PROJECT") return `Everyone in ${names.project}`;
+  if (names.homeProduct === null) return `Everyone in ${names.organization}`;
   return `Everyone in ${names.organization}, in each of their projects`;
 }
 
@@ -107,8 +124,11 @@ export function scopeLockedTip({
   lock: Exclude<DashboardScopeLock, "none">;
   names: ScopeNames;
 }): string {
+  if (lock === "guest" && names.homeProduct === null) {
+    return `Everyone in ${names.organization} can see this dashboard. It is read-only here. To change it, duplicate it from its menu in the sidebar and edit the copy.`;
+  }
   if (lock === "guest") {
-    return `${names.organization} dashboard, owned by ${names.project}. It is read-only here: only ${names.project} can edit it. It shows the data of the project in the Project chip. To change it, duplicate it from its menu in the sidebar and edit the copy.`;
+    return `${names.organization} dashboard, owned by ${names.project}. It is read-only here: only ${names.project} can edit it. To change it, duplicate it from its menu in the sidebar and edit the copy.`;
   }
   const seenBy = `${scopeHint({ scope, names })} can see this dashboard.`;
   if (lock === "no-permission") return `${seenBy} Your role cannot change that.`;
@@ -117,6 +137,7 @@ export function scopeLockedTip({
 
 /** The header badge on a board another project owns: who can edit it. */
 export function guestBadgeLabel(names: ScopeNames): string {
+  if (names.homeProduct === null) return SCOPE_LABEL.ORGANIZATION;
   return `${names.organization} · owned by ${names.project}`;
 }
 
@@ -150,6 +171,27 @@ export interface ScopeConfirmWords {
 
 const otherPeople = (count: number) => (count === 1 ? "1 other person" : `${count} other people`);
 
+/** Who stops seeing the board, one line each; with no product no project is named. */
+function scopeLossLines({
+  loss,
+  names: { homeProduct, organization, project },
+}: {
+  loss: ReturnType<typeof dashboardScopeLoss>;
+  names: ScopeNames;
+}): (string | false)[] {
+  if (homeProduct === null) {
+    return [
+      `Everyone else in ${organization} will no longer see it. Copies they made stay theirs.`,
+    ];
+  }
+  return [
+    loss.otherProjects &&
+      `People in the other projects of ${organization} will no longer see it. It leaves their "${fromOrganizationLabel(organization)}" list. Copies they made stay theirs.`,
+    loss.teammates &&
+      `It leaves the Dashboards list of everyone else in ${project}. Anyone who has it open is told it is not available the next time it loads.`,
+  ];
+}
+
 export function scopeConfirmWords({
   board,
   from,
@@ -163,12 +205,8 @@ export function scopeConfirmWords({
   names: ScopeNames;
   otherStars: number;
 }): ScopeConfirmWords {
-  const loss = dashboardScopeLoss({ from, to });
   const lines = [
-    loss.otherProjects &&
-      `People in the other projects of ${names.organization} will no longer see it. It leaves their "${fromOrganizationLabel(names.organization)}" list. Copies they made stay theirs.`,
-    loss.teammates &&
-      `It leaves the Dashboards list of everyone else in ${names.project}. Anyone who has it open is told it is not available the next time it loads.`,
+    ...scopeLossLines({ loss: dashboardScopeLoss({ from, to }), names }),
     otherStars > 0 &&
       `${otherPeople(otherStars)} pinned it. Their pins are kept, and come back if you widen the scope again.`,
   ];
@@ -194,6 +232,7 @@ export function scopeChangedNote({
 }): string {
   if (to === "PRIVATE") return `Only you can see "${board}" now`;
   if (to === "PROJECT") return `Everyone in ${names.project} can see "${board}" now`;
+  if (names.homeProduct === null) return `Everyone in ${names.organization} can see "${board}" now`;
   return `Everyone in ${names.organization} can see "${board}" now, each with their own project's data`;
 }
 
@@ -205,26 +244,3 @@ export const BOARD_UNAVAILABLE = {
   title: "This dashboard is not available",
   body: "It was deleted, or the person who made it set its scope to Only me. If you need it, ask them to set it to Project.",
 } as const;
-
-/** The Project chip on an Organization board: whose data the board shows. */
-export const PROJECT_CHIP = {
-  name: "Project",
-  menuHint: "Whose data this dashboard shows. One project at a time.",
-  ownerTag: "owner",
-} as const;
-
-/** Under the Project menu: who can edit, kept apart from whose data is shown. */
-export function projectMenuNote({
-  owner,
-  isHere,
-  canOpenOwner,
-}: {
-  owner: string;
-  isHere: boolean;
-  canOpenOwner: boolean;
-}): string {
-  if (isHere) return `${owner} owns this dashboard, so it is edited here.`;
-  return canOpenOwner
-    ? `${owner} owns this dashboard. Choose it to edit the dashboard.`
-    : `${owner} owns this dashboard. You do not have access to that project.`;
-}

@@ -67,21 +67,29 @@ export interface BoardSubject {
   readonly widgetNames: readonly string[];
   /** Set on a From LangWatch board: a live template, read-only and never stored. */
   readonly templateId?: string;
+  /** Which project a widget added here names; unset, it reads the one it is made in. */
+  readonly newWidgets?: NewWidgetProject | undefined;
 }
+
+/** "pick": the board gives a new widget no project it can read, so the person says which one. */
+type NewWidgetProject = "pick" | { readonly projectId: string };
 
 /** The open board as Langy's subject. */
 export function boardSubject({
   board,
   widgets,
+  newWidgets,
 }: {
   board: { id: string; name: string; templateId?: string };
   widgets: readonly { name: string }[];
+  newWidgets?: NewWidgetProject | undefined;
 }): BoardSubject {
   return {
     id: board.id,
     name: board.name,
     widgetNames: widgets.map(({ name }) => name),
     ...(board.templateId === void 0 ? {} : { templateId: board.templateId }),
+    ...(newWidgets === void 0 ? {} : { newWidgets }),
   };
 }
 
@@ -138,6 +146,18 @@ function boardKey(board: Pick<BoardSubject, "id">): string {
   return `dashboard:${board.id}`;
 }
 
+/** How the agent says which project a widget it adds here reads (ADR-004). */
+function newWidgetRule(project: NewWidgetProject | undefined): string[] {
+  if (project === void 0) return [];
+  if (project === "pick") {
+    return [
+      "a new widget here has no project to read: before adding a widget, ask which project it " +
+        "reads unless the question names one, and list that project's id in each query's projects",
+    ];
+  }
+  return [`list project ${project.projectId} in each query's projects on a widget you add`];
+}
+
 /** The board as the agent reads it: which one, what is on it, over when. */
 export function boardAskContext({
   board,
@@ -154,6 +174,8 @@ export function boardAskContext({
   return context({
     ref: [
       which,
+      // Before the widgets: a long list of them is cut at the end.
+      ...newWidgetRule(board.newWidgets),
       `widgets: ${widgets}`,
       `period: ${periodText(period)}, one bucket per ${grainText(period.granularitySeconds)}`,
     ].join("; "),

@@ -6,14 +6,14 @@ Feature: Organization-wide Dashboards area
   # it binds a test and drops the tag. The other tags name the level it binds at.
   # @q1-all-projects rests on product decision D1. A home product is a column on the board row,
   # not an event (ADR-002, decision 8 as built; see the scenario on boards made before homes).
-  # "The organization's Dashboards area" is the flag release_dashboards_organization_area (ADR-002,
-  # decision 6); "Dashboards in every product" is release_dashboards_in_every_product, which
-  # governs only the other products' sidebar sections. Both need release_dashboards.
+  # "The organization's Dashboards area" opens with release_dashboards for the organization
+  # (ADR-002, decision 6, amended 2026-11-25): it has no flag of its own.
+  # ADR-004 (2026-12-23): a dashboard belongs where it is made, the star left every screen, and each
+  # widget says its own project. dashboards-where-you-make-them.feature wins where the two differ.
   # Owner, 2026-11-23: "we can drop starred... If it's in the project + product, it goes on the
   # sidebar." Stars stay stored (column, repository, API); no screen in the area reads or writes them.
-  # v4 (ADR-003, dashboards-v4.feature) brings stars back as the Dashboards sidebar only, and the
-  # dialog's Create stores at once. A scenario here that v4 changes says "v4" and is @unimplemented
-  # until its build commit rebinds it.
+  # v4 (ADR-003, dashboards-v4.feature): the dialog's Create stores at once. A scenario here that v4
+  # changes says "v4" and is @unimplemented until its build commit rebinds it.
   # A "# Next PR" line marks a scenario this PR (S0: the library, the sidebars and the
   # org-level routes) leaves to the next: home products (decision 8, with their chrome, product
   # templates and moves) and every @q1-all-projects scenario. Each keeps @unimplemented.
@@ -24,69 +24,49 @@ Feature: Organization-wide Dashboards area
   Background:
     Given an organization "Acme" with projects "Shop" and "Ops", where release_dashboards is on
     And I read both projects unless a scenario says otherwise
-    And "the organization's Dashboards area" is on unless a scenario says otherwise
     And the expanded sidebar is 212px wide
 
-  # ---- Flag off: nothing new beyond PR 9698's rename and /me redirects (B8) ----
+  # ---- Organization read off: /dashboards reads as before the library (owner, 2026-12-10) ----
   @integration
-  Scenario: With the flag off, /dashboards forwards to my project as before
-    Given "the organization's Dashboards area" is off for "Acme"
+  Scenario: With the organization's Dashboards read off, /dashboards forwards to my project as before
+    Given release_dashboards is off for "Acme" as an organization
     When I open "/dashboards"
-    Then I land on my last-used project's address, as the base commit of PR 9698 does, and no library page is drawn
+    Then I land on my last-used project's address, as /dashboards did before the library existed, and no library page is drawn
+    And while my workspace is still loading, I see neither not-found nor the page
+    And with no project to forward to, I see the app's not-found page
+    And each holds whatever intent the organization chose at sign-up, or with none chosen
     # Evidence: the address after the forward
 
-  @integration @unimplemented
-  Scenario: With the flag off, the Dashboards area is as it was
-    Given "the organization's Dashboards area" is off
-    When I open "/dashboards", "/dashboards/<a board id>", "/dashboards/templates" or "/dashboards/curated/<id>"
-    Then I see the same page the base commit of PR 9698 shows for that address
-    And the Gateway, Governance and Coding agents sidebars are as the base commit draws them: the project's Dashboards section only where "Dashboards in every product" is on, and no "Starred dashboards" group
-    And the LLM Ops sidebar's Dashboards section lists my pins, at most 7, its "+" opens a new board stored on its first edit, and it has no "Browse templates"
-    And the Dashboards sidebar at "/shop/dashboards" is the one dashboards-v1 AC3 describes
-    And "/shop/dashboards" lands on my My dashboard of "Shop", as today
-    And switching project in the top bar on an Organization board at "/shop/dashboards/<id>" keeps the board open, re-read for the project switched to (D2)
-    And a not-available page shows AC183's text and no "Back to Dashboards"
-    And a board moved to Gateway while the flag was on is listed in LLM Ops again
-    And a Project board its author moved out while the flag was on lists in LLM Ops as Only me, for its author alone
-    And my personal boards are not shown anywhere, and none is deleted
-    And "Coding agents" replaces "Me", and "/me" addresses redirect to "/coding-agents"
-    # Evidence: one screenshot per address and sidebar above with the flag off, each paired
-    # with the base commit's screenshot of the same address
+  @integration
+  Scenario: A failed first read of the organization's Dashboards offers another try
+    Given nobody has told my browser yet whether "Acme" has Dashboards
+    When I open "/dashboards" or "/dashboards/<id>" and the read fails, its automatic retries spent
+    Then I see "Couldn't load Dashboards" with a "Try again" button at the same address
+    And I am forwarded nowhere and see no not-found page
+    And the product switcher and the sidebar stay around the message
+    And the message says what could not be checked, and never that LangWatch was notified
+    And drawing the menu around the message sends no read of its own
+    And the message stays while a later read runs
+    When a later read answers that Dashboards is on, whether I asked for it or not
+    Then the page opens
+    # Evidence: haven browser screenshots of the message and of the page after "Try again"
 
   @integration
-  Scenario: With the flag off, a board's title has no inline rename, as on main
-    Given "the organization's Dashboards area" is off for "Acme"
-    When I open a stored board in "Shop"
-    Then its title is drawn with no rename control
-    # Evidence: the rendered title with no button in it
+  Scenario: A failed refetch leaves the Dashboards page I have open
+    Given I have "/dashboards" open
+    When the organization's Dashboards read runs again and fails
+    Then the page stays mounted, and the product switcher and the sidebar keep Dashboards
+    # Evidence: the same page element before and after the failed read
 
   @integration
-  Scenario: With the flag off, an Organization board keeps the Project chip, as on main
-    Given "the organization's Dashboards area" is off for "Acme"
-    When I open an Organization board in "Shop"
-    Then the header shows the Project chip "Project: Shop" and no "Data from" label
-    # Evidence: the chip's aria-label in the rendered header
-
-  @integration
-  Scenario: An Organization board in a project reads its data from a label, not a chip
-    Given "the organization's Dashboards area" is on for "Acme"
-    When I open an Organization board in "Shop"
-    Then the header shows "Data from Shop" and no Project chip
-    # Evidence: the label's aria-label in the rendered header
-
-  @integration
-  Scenario: With the flag off, a From LangWatch board is read-only, as on main
-    Given "the organization's Dashboards area" is off for "Acme"
-    And I may create dashboards in "Shop"
-    When I open "/shop/dashboards/curated/<id>"
-    Then the board shows its widgets with no "Add a widget", no "Use this template", no title or description edit, and no widget edit, drag or delete
-    And no copy-on-change dialog can open
-    # Evidence: the quoted tRPC calls, with no dashboards or dashboardWidgets write
+  Scenario: A refused read of the organization's Dashboards counts as off
+    When the server refuses me the organization's Dashboards read
+    Then "/dashboards" forwards to my project, and "/dashboards/<id>" is the app's not-found page
+    # Evidence: the address after the forward, and the not-found page
 
   # ---- The Coding agents rename: page titles (draft AC4; S0) ----
   @integration @unimplemented
   Scenario: Every Coding agents page title says Coding agents
-    Given "the organization's Dashboards area" is on, and also when it is off
     When I open each page under "/coding-agents", and each old "/me" address that redirects there
     Then the browser tab's title names "Coding agents", never "Me"
     And the page header names "Coding agents", never "Me"
@@ -136,9 +116,7 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: A board in my personal project opens at my personal project's address
     Given I was last working in the project "Shop"
-    When I make a board in the Dashboards library and pick my personal project for it
-    Then the new board opens at "/<my personal project>/dashboards/<id>", not "/dashboards/<id>"
-    When I open "/dashboards/<id>" of a board stored in my personal project, from any link
+    When I open "/dashboards/<id>" of an Only me or Project board of a product, stored in my personal project, from any link
     Then the address moves to "/<my personal project>/dashboards/<id>", its query kept
     And the browser title, the top bar and the board's reads are about my personal project
     And "Shop" is still the project I last used
@@ -152,7 +130,7 @@ Feature: Organization-wide Dashboards area
     When I open "/dashboards/<id>" or "/dashboards/curated/<template id>"
     Then the LLM Ops sidebar shows, its links pointing at "Shop", and LLM Ops is highlighted
     And the top bar shows LLM Ops's project switcher on "Shop"; switching it keeps the board open and re-reads it
-    And the board's header reads "Data from Shop", read-only unless I may edit the board, and its widgets read "Shop" alone
+    And its widgets read "Shop" alone, and each says so
     When I have no last-used project
     Then the links point at the first project I read, by name, the board reads that project, and with none the Dashboards sidebar shows
     When I open a Gateway-homed Organization board at "/shop/dashboards/<id>"
@@ -163,16 +141,16 @@ Feature: Organization-wide Dashboards area
   Scenario: An LLM Ops Organization board with no project in view reads the project it opens in
     Given an Organization board homed in LLM Ops, and no project in view
     When I open "/dashboards/<id>"
-    Then the board opens at that address, its widgets read the project it opens in, and its header reads "Data from <that project>"
+    Then the board opens at that address, its widgets read the project it opens in, and each says so
     # Evidence: haven browser screenshot of the header, and the run's params
 
-  # v4 (item 8): an editor's Data from is a picker; this holds while no source is picked.
+  # This holds while no Data from was saved with the board.
   @integration @unimplemented
   Scenario: An LLM Ops Organization board reads the project in view, with no switcher on the board
-    Given an Organization board homed in LLM Ops, owned by "Shop", with no source picked in its Data from, and "Ops" in view
+    Given an Organization board homed in LLM Ops, owned by "Shop", with no Data from saved, and "Ops" in view
     When I open it
-    Then its widgets read "Ops", not its owner, and its header reads "Data from Ops"
-    And the board offers no project control besides the Data from picker, which only a member who may edit it gets
+    Then its widgets read "Ops", not its owner, and each says so
+    And the board offers no project control
     # Evidence: haven browser screenshot of the header, and the run's params
 
   @integration
@@ -182,11 +160,57 @@ Feature: Organization-wide Dashboards area
     Then the same board stays open at the same address, re-read for that project, and its header names it
     # Evidence: haven browser screenshots before and after the switch, and both runs' params
 
+  # ADR-003, R12: sharing a board kept in a personal project never switches its owner's data. Its
+  # address stays "/dashboards/<id>", since the personal project's address opens for its owner alone.
+  @integration
+  Scenario: A shared board stored in my personal project keeps reading it
+    Given an Organization board homed in LLM Ops, stored in my personal project, with no source picked in its Data from, and "Shop" in view
+    When I open it from the library, from a sidebar or at "/shop/dashboards/<id>"
+    Then its widgets read my personal project, and each says so
+    And one homed in Coding agents reads my personal project there too
+    And at "/dashboards/<id>" the address stays, and the top bar offers no project to switch to
+    # Evidence: haven browser screenshots of the header at both addresses, and the runs' params
+
+  @integration
+  Scenario: A shared board stored in a colleague's personal project reads the project in view
+    Given an Organization board homed in LLM Ops, stored in a colleague's personal project, with no source picked in its Data from, and "Shop" in view
+    When I open it
+    Then its widgets read "Shop", and each says so
+    And where I may not read the colleague's personal project, no answer names it
+    And where overseer access lets me read it, the board still reads "Shop"
+    # Evidence: the quoted resolve answer, and a haven browser screenshot of the header
+
+  @integration
+  Scenario: A shared Coding agents board stored in a colleague's personal project reads the project in view
+    Given an Organization board homed in Coding agents, stored in a colleague's personal project, with no source picked in its Data from, and "Shop" in view
+    When I open it
+    Then its widgets read "Shop", and each says so
+    And at "/dashboards/<id>" the top bar offers "Shop"'s project switcher
+    And where I may not read the colleague's personal project, no answer names it or says it is personal
+    And where overseer access lets me read it, the board still reads "Shop"
+    When no project is in view
+    Then it reads the project it opens in
+    # Evidence: the quoted resolve answers, and a haven browser screenshot of the header and top bar
+
+  @integration
+  Scenario: A shared Coding agents board stored in a shared project keeps reading it
+    Given an Organization board homed in Coding agents, stored in "Shop", which I read, with no source picked in its Data from, and "Ops" in view
+    When I open it at "/dashboards/<id>"
+    Then its widgets read "Shop", each says so, and the top bar offers no project to switch to
+    # Evidence: a haven browser screenshot of the header and top bar, and the runs' params
+
+  @integration
+  Scenario: Narrowing a shared board stored in my personal project keeps it open
+    Given an Organization board I made, stored in my personal project, open at "/shop/dashboards/<id>"
+    When I set who sees it to Only me or Project, and confirm
+    Then the address moves to "/<my personal project>/dashboards/<id>", its query kept, and the board stays open
+    # Evidence: the address and a haven browser screenshot after the change
+
   @integration
   Scenario: A Project board reads its own project, whatever project is in view
     Given a Project board of "Shop", and "Ops" in view
     When I open it
-    Then its widgets read "Shop" and its header reads "Data from Shop"
+    Then its widgets read "Shop", and each says so
     # Evidence: haven browser screenshot of the header, and the run's params
 
   @integration
@@ -197,11 +221,10 @@ Feature: Organization-wide Dashboards area
     # Evidence: haven browser screenshots of both boards' headers, and the run's params
 
   # Owner, 2026-11-23: "templates should only be llm ops, not also on the dashboards page".
-  # v4 (item 4): my starred boards follow "All dashboards".
   @integration @unimplemented
   Scenario: The Dashboards sidebar at org level
     When I open "/dashboards"
-    Then the Dashboards sidebar lists "All dashboards" (current), then my starred boards, and nothing else besides Quick Search
+    Then the Dashboards sidebar lists "All dashboards" (current), then the boards with no product, and nothing else besides Quick Search
     And it has no "Templates" entry: templates are offered only in LLM Ops
     # Evidence: haven browser screenshot of the sidebar
 
@@ -210,7 +233,7 @@ Feature: Organization-wide Dashboards area
     When I open "/dashboards/templates"
     Then the template gallery shows, with no project chip
     When I add a template
-    Then a board named after the template is made at once, with no dialog, Only me, homed in LLM Ops, stored in my store project
+    Then a board named after the template is made at once, with no dialog, Only me, with no product, reading the project I picked
     And a toast says "Created "<name>"" and the board opens
     When I add the same template again
     Then the new board's name has a number added, so no two share a name
@@ -248,8 +271,9 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: A board made in the library is made at its scope in one write
     When I press "New dashboard" in the library and create a board with a name and who can see it
-    Then it is stored in my store project at that scope, in one write, before it opens
-    And it opens at "/dashboards/<id>", whatever its scope, a Project board included (owner, 2026-11-23)
+    Then it is stored in my store project at that scope, with no product, in one write, before it opens
+    And my store project is my last-used project where I may create, else the first such project by name
+    And it opens at "/dashboards/<id>", whatever its scope
     And a seat that may create dashboards there but not update them is refused an Only me or Organization board, and nothing is written
     # Evidence: the quoted boards.create and boards.createAtScope answers, and the refusal
 
@@ -278,13 +302,12 @@ Feature: Organization-wide Dashboards area
   # Request from the dashboards team, 2026-11-26: "a better design and search / filtering setup
   # on the dashboards table". One table replaces the per-product groups; Product is a column and
   # a filter, so the folding groups and their "Show N more" are gone from the library.
-  # v4 (item 4): a star column comes first.
   @integration @unimplemented
   Scenario: The library lists every board I may see in one table
     Given boards homed in LLM Ops, Coding agents, Gateway and Governance
     When I open "/dashboards"
     Then the header reads "Dashboards" with "Every dashboard you can see, by product."
-    And one table lists them with a star column first (dashboards-v4.feature), then the columns Name, Product, Shared with, Owner and Updated
+    And one table lists them with the columns Name, Product, Shared with, Owner and Updated
     And the rows follow the rail's product order: Coding agents, LLM Ops, Gateway, Governance
     And within a product, boards with no project come first, then by project name, then by board name
     And a row shows the board's description under its name, when it has one
@@ -335,7 +358,7 @@ Feature: Organization-wide Dashboards area
   @integration @unimplemented
   Scenario: A library row's menu offers what I may do
     Given my Organization board homed in Gateway, owned by "Shop", where I hold analytics:update and analytics:delete
-    Then its menu offers Rename, Move to product…, Star on…, Duplicate, "Add to sidebar" or "Remove from sidebar" (dashboards-v4.feature), and Delete
+    Then its menu offers Rename, Move to product…, Duplicate and Delete
     And Rename edits the name in place: Enter or leaving the field saves it and says "Dashboard renamed", Escape cancels
     And My dashboard offers "Move to product…", and shows "Delete" disabled, saying "Your default dashboard can't be deleted"
     And the server refuses a delete of My dashboard with "dashboard_default_not_deletable"
@@ -400,9 +423,7 @@ Feature: Organization-wide Dashboards area
     Then the widget's run names the projects I read and my own personal project one by one, never
       "all", and its header names no project
     And a widget that stores its own projects among those asks for those projects instead
-    And with release_dashboards_organization_area off, the run asks for no projects, the header keeps
-      the Project chip and an empty board offers its templates, as before
-    # Evidence: the run's params with the flag on and off, and a screenshot of each header
+    # Evidence: the run's params, and a screenshot of the header
 
   # Next PR: "All projects" at the organization level (ADR-002, decision 9; D1).
   # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
@@ -414,9 +435,9 @@ Feature: Organization-wide Dashboards area
     Then {dashboard_context_projects:Array(String)} is bound to exactly "Lab", "Ops" and "Shop"
     And no row comes from "Old", "Secret" or the governance project
     And my own personal project is included, and no other member's personal project is
-    And while overseer access is off for "Acme" the same holds for an organization admin, and the board's project chip offers them no other member's personal project
+    And while overseer access is off for "Acme" the same holds for an organization admin
     And a LangWatchQL REST run with projects "all" by the same admin binds the same list
-    And with overseer access on that admin's run and chip include them, and each look is recorded (ADR-272)
+    And with overseer access on that admin's run includes them, and each look is recorded (ADR-272)
     # Evidence: the run's params and a row count per project, for a member and for an organization admin
     # "Lab" is in: "all" is a data read under analytics:view; release_dashboards gates the area.
 
@@ -453,37 +474,18 @@ Feature: Organization-wide Dashboards area
     Then its past traffic still counts, as on its Gateway Usage page
     When the key list cannot be read
     Then the chart shows "Couldn't load" with Retry and no figures
-    And with release_dashboards_organization_area off, no run reads the governance project
     And the same board in the project view of "Shop" reads no governance trace
     And a LangWatchQL REST run with projects "all" binds no governance project, as before
     # Evidence: screenshots, signed in as each member, of the board's chart for K1 next to K1's Gateway Usage page (same period, same figure); of the hostile "count() FROM traces" chart; of the keyless member's chart; of my chart with M1 and without P1; and of the admin's chart without P1 and M1. The run response for each, showing params.dashboard_context_projects without the governance id.
 
-  # Owner, 2026-11-25: the board says whose data it shows, so a card names its projects only
-  # where they differ from the board's.
-  @unit @integration
-  Scenario: A widget's card names its projects only where they differ from the board's
-    Given a board reading "Shop"
-    When a widget's query stores no projects, or stores "Shop" alone
-    Then its card line names no project
-    When a widget's query stores "Ops", or "Shop" then "Ops"
-    Then its card line reads "Project: Ops", or "Projects: Shop, Ops"
-    And on a Gateway or Governance board, which reads every project, a card names projects only where its query stores some
-    # Evidence: haven browser screenshots of a board in "/shop/dashboards" with no card project
-    # line, and of a board at "/dashboards/<id>" where only the widget reading "Ops" names it
-
-  @integration
-  Scenario: A board in a project's own Dashboards names only other projects on its cards
-    Given a board opened at "/shop/dashboards/<id>" whose widgets store no projects
-    Then no card line names "Shop"
-    When a widget there stores "Ops" in its query's projects
-    Then that card alone reads "Project: Ops"
-    # Evidence: a haven browser screenshot of the board's cards
+  # What each card says of its projects: "Every widget says which project its data comes from",
+  # dashboards-where-you-make-them.feature.
 
   @unit @integration @unimplemented
   Scenario: The project view of the same board is filtered to that project
     Given the same Organization board
-    When I pick "Shop" in its chip, or open "/shop/dashboards/<id>"
-    Then it is the same board and the run reads "Shop" alone, with no project on the card line
+    When I open "/shop/dashboards/<id>"
+    Then it is the same board and the run reads "Shop" alone, and each card says "Project: Shop"
     And a widget that stores its own projects reads those projects in both views
     # Evidence: the run's params in both views, and two screenshots
 
@@ -553,7 +555,7 @@ Feature: Organization-wide Dashboards area
   @integration @unimplemented
   Scenario: Earlier per-project My dashboards are kept
     Given I had a My dashboard in "Shop" and in "Ops" before this change
-    When I open Dashboards in "Shop" for the first time with the flag on
+    When I open Dashboards in "Shop" for the first time
     Then my personal My dashboard starts with the widgets of my "Shop" one
     And both earlier ones still exist, listed in the library's LLM Ops group as "My dashboard · Shop" and "My dashboard · Ops", Only me
     # Evidence: the list answer, and screenshots of the section
@@ -612,7 +614,7 @@ Feature: Organization-wide Dashboards area
   Scenario: A Project board opens at its org-level address
     Given a Project board owned by "Shop", and a member who reads "Shop"
     When they open "/dashboards/<id>"
-    Then the board opens there, the address unchanged, reading "Data from Shop" (owner, 2026-11-23)
+    Then the board opens there, the address unchanged, reading "Shop" (owner, 2026-11-23)
     # Evidence: the address bar, and a screenshot
 
   @integration
@@ -708,29 +710,6 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots as both members, and the quoted refusal
 
   # ---- Create (B4, B15; E14, E15) ----
-  # v4 (items 2 and 6): the saved line replaces "Lives in", and Create stores the board at once.
-  @integration @unimplemented
-  Scenario: Create from the library with a name, product and who can see it
-    When I press "New dashboard" in the library
-    Then a dialog asks for a name, a product, and who can see it
-    And the name is "Untitled dashboard N", N the lowest number no board in that product uses ("Untitled dashboard 2" when 1 exists)
-    And the visibility picked when the dialog opens is Organization for Gateway or Governance, Only me for Coding agents, and Project for LLM Ops
-    And Project is offered only for LLM Ops, as "Everyone in <project>", Organization as "Everyone in Acme", and Only me with "You can share it later"
-    And it says where the board is saved and what it reads, in the saved line of dashboards-v4.feature
-    And for Gateway and Governance, and for a Coding agents board shared beyond me, the dialog reads "Stored in <my store project>"
-    And my store project is my last-used project where I may create, or with none used yet the first such project by name
-    And with no project where I may create, no "New dashboard", "+", Duplicate, "Duplicate to edit" or template add is offered
-    When I create it
-    Then it is stored at once under the name I typed, homed in that product at the scope I picked, it opens at "/dashboards/<id>", and it is listed in that product's sidebar and in the library
-    # Evidence: screenshots of the dialog per product, the quoted create answer, and a screenshot as a member who never opened a project
-
-  # v4 (item 2): the saved line replaces "Lives in".
-  @integration
-  Scenario: A product's "+" fixes the product and says where the board lives
-    When I press "+" in the Gateway sidebar's Dashboards section
-    Then the dialog has no product choice, and its saved line starts "Saved in Gateway, reading"
-    # Evidence: screenshot of the dialog
-
   @integration
   Scenario: The create dialog refuses an empty name, and Cancel makes nothing
     When the name is empty or only spaces
@@ -739,34 +718,12 @@ Feature: Organization-wide Dashboards area
     Then no board is made and the library is unchanged
     # Evidence: screenshot of the disabled button, and the library before and after
 
-  # Owner, 2026-11-25: Project silently meant the last-used project, with no way to pick another.
-  # v4 (item 6): Create stores the board at once.
-  @integration
-  Scenario: In the library, a Project board's project is picked under Project
-    Given I may create dashboards in "Shop" and "Ops", and "Shop" is my last-used project
-    When I press "New dashboard" in the library and Project is picked
-    Then a project picker under Project shows "Shop" and offers "Ops" and "Shop"
-    When I pick "Ops"
-    Then Project reads "Everyone in Ops"
-    When I create it
-    Then it is stored in "Ops" at scope Project, and it opens
-    When I pick Organization or Only me instead
-    Then no project picker is shown
-    # Evidence: a haven browser screenshot of the dialog with the picker open, and the quoted create
-
   @integration
   Scenario: A board is never stored in another member's personal project
     Given I am an admin who may create dashboards in "Shop", in my own personal project and in another member's personal project
     When the places to store a new board are listed for me
     Then they offer "Shop" and my own personal project
     And they never offer the other member's personal project
-
-  @integration
-  Scenario: A product's "+" inside a project offers no project picker
-    Given I am in "Shop"
-    When I press "+" in the LLM Ops sidebar's Dashboards section
-    Then Project reads "Everyone in Shop" and no project picker is shown
-    # Evidence: a haven browser screenshot of the dialog
 
   @unit @integration
   Scenario: A board outside LLM Ops cannot be Project
@@ -806,7 +763,6 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots of the library and the four sections
 
   # ---- Move (D3; B12, S3; E16) ----
-  # The library row offers "Move to product…" beside "Star on…" (ADR-003 R11).
   @integration
   Scenario: Move an Organization board to Gateway
     Given an Organization board homed in LLM Ops that I may edit
@@ -890,14 +846,12 @@ Feature: Organization-wide Dashboards area
   # ---- Product sidebars (B11; G13 title rule; E7, E8, E10) ----
   # Owner, 2026-11-23, replacing the approved design's starred group: a board is in the sidebar
   # of its product when I can see it for the project in view, starred or not.
-  # v4 (ADR-003): the Dashboards sidebar lists starred boards under "All dashboards", with no group heading.
   @integration
   Scenario: No sidebar has a Starred dashboards group
-    Given "Dashboards in every product" and "the organization's Dashboards area" are on, and I starred boards before
+    Given I starred boards before
     When I am in LLM Ops, Gateway, Coding agents, Governance or the Dashboards sidebar
     Then there is no "Starred dashboards" group, and no project's pinned Dashboards section
     And a starred board is listed in its own product's Dashboards section like any other
-    And with "Dashboards in every product" off, Gateway, Coding agents and Governance show no Dashboards section
     # Evidence: screenshots of the five sidebars
 
   # v4 (item 7): my Add existing and Remove from <area> change what my section lists.
@@ -905,8 +859,8 @@ Feature: Organization-wide Dashboards area
   Scenario: Each product's sidebar lists its own boards
     Given boards homed in each product
     When I am in Coding agents, Gateway or Governance
-    Then the sidebar has a "Dashboards" section with that product's boards I may see, less those I removed and with those I added (dashboards-v4.feature), in my own order and the rest by name, 8 then "Show N more" and "Show less"
-    And its "+" opens the create dialog with that product fixed, in Coding agents through the "+" menu's "New dashboard"
+    Then the sidebar has a "Dashboards" section with that product's boards I may see, less those I removed and with those I added (dashboards-v4.feature), in my own order and the rest by name, five then "Show all N" and "Show less"
+    And its "+" opens the create dialog with that product, through the "+" menu's "New dashboard"
     And a board is listed only when its owning project has Dashboards on and I may read it, or it is my personal board
     And a member who can reach Dashboards in no project of "Acme" sees no section
     And the "+" shows when I hold analytics:create in at least one project, an organization admin's own grants included
@@ -934,7 +888,7 @@ Feature: Organization-wide Dashboards area
   Scenario: A sidebar row's menu follows the library row's rules
     Given a board listed in a product's Dashboards section
     When I open its row's "⋮" menu
-    Then it offers Rename, Star on…, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename and no Delete where I may only view
+    Then it offers Rename, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename and no Delete where I may only view
     And it offers no "Move to product…"
     And opening the menu does not open the board
     And Rename edits the name in place in the row, and Enter saves it in the project that owns the board
@@ -1002,7 +956,7 @@ Feature: Organization-wide Dashboards area
   # menu", and "why are dashboard menu items smaller and with less padding than other items?"
   @integration
   Scenario: The open board's sidebar row is marked as the page I am on
-    Given a board listed in a product's Dashboards section, or pinned in LLM Ops with the library off
+    Given a board listed in a product's Dashboards section
     When I open it at "/dashboards/<id>" or at "/shop/dashboards/<id>"
     Then its row, and no other, is marked as the current page, filled as "Agent Testing" is
     And every Dashboards row has the height, padding, text style and colours of the sidebar's own entries
@@ -1023,7 +977,7 @@ Feature: Organization-wide Dashboards area
     And the page I am on is scrolled into view
     # Evidence: screenshots at the top and the bottom of the scroll, light and dark
 
-  # G13: one title rule. PR 9698 at 4bdb2e57 showed "Dashboards · Demo projec" clipped.
+  # G13: one title rule: the title is "Dashboards" alone, in every product.
   # Next PR: home products (ADR-002, decision 8).
   @integration @unimplemented
   Scenario: Every product's Dashboards section has the same title, never clipped
@@ -1059,10 +1013,23 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: Dashboards off in every project
     Given release_dashboards is off for every project of "Acme"
-    When I open "/dashboards", "/dashboards/<id>" or "/dashboards/templates"
+    When I open "/dashboards/<id>" or "/dashboards/templates", or "/dashboards" with no project to forward to
     Then I see the app's not-found page, and the rail and the product switcher have no Dashboards entry
-    And on a page with no project the flags are evaluated for the organization
+    And on a page with no project the flag is evaluated for the organization
     # Evidence: screenshots and the flag evaluation's target in the network panel
+
+  # A project still reaches Dashboards on its own read of release_dashboards,
+  # so its sidebar keeps that project's boards when the organization's read answers off.
+  @integration
+  Scenario: A project-targeted rollout with the organization read off still lists that project's boards and a plus in the sidebar
+    Given release_dashboards is off for "Acme" as an organization but on for the project "Shop"
+    When I open "/shop/dashboards" or a board under it
+    Then the Dashboards sidebar lists "Shop"'s boards with the open one marked, and its "+" for a member who may create one
+    And it has no "All dashboards" entry, since the organization's area is shut
+    And the LLM Ops sidebar in "Shop" shows "Shop"'s own Dashboards section with its "+"
+    And a member who cannot reach Dashboards in "Shop" sees neither
+    And with the organization's read on, the sidebars are the library's and each product's instead
+    # Evidence: screenshots of both sidebars with the flag targeted at "Shop" alone
 
   # Next PR: home products (ADR-002, decision 8).
   # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
@@ -1079,9 +1046,8 @@ Feature: Organization-wide Dashboards area
   @integration @unimplemented
   Scenario: Dashboards has no project switcher, and a board says whose data it shows
     Given I open "/dashboards", "/dashboards/templates", or a board at "/dashboards/<id>" or "/shop/dashboards/<id>"
-    Then the library and Templates show no project chip, and no board's header offers a project to switch to: an editor's Data from picker (dashboards-v4.feature) changes the board's source, not the project in view
-    And an LLM Ops Organization board with no source picked reads "Data from <the project in view>", read-only to a member who may not edit it, and the LLM Ops top bar switches that project
-    And a Project board's header reads its own project, and a Gateway or Governance board's names none
+    Then the library and Templates show no project chip, and no board's header offers a project to switch to
+    And each widget says its project: the one in view on an LLM Ops Organization board, which the LLM Ops top bar switches, and its own on a Project board
     And "/shop/dashboards" and its boards draw LLM Ops chrome, with its project chip
     # Evidence: haven browser screenshots of each address, light and dark
 
@@ -1107,10 +1073,10 @@ Feature: Organization-wide Dashboards area
   @integration
   Scenario: A project still holding the dashboards slug keeps its deeper pages
     Given I read a project whose slug is still "dashboards", before "project:reslug-reserved-dashboards" has run
-    When I open one of its pages below the area's own addresses, such as "/dashboards/messages/<trace id>", with the area's flag on or off
+    When I open one of its pages below the area's own addresses, such as "/dashboards/messages/<trace id>"
     Then the page opens in LLM Ops with its project chip, as before this change, and not as a not-found page or the Dashboards area
     And a board of that project at "/dashboards/dashboards/<id>" stays a project board in that project's Dashboards area
-    # Evidence: the shell drawing the page with the flag off and on
+    # Evidence: the shell drawing the page
 
   # ---- A new board stays in the area it was made in ----
   # v4 (item 6): the dialog's Create stores at once, so these hold only where a new board still

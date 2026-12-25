@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import type { ProjectPick } from "../../behavior/use-new-widget-project.ts";
 import { useLangyAsk } from "../../langy/behavior/use-board-langy.ts";
 import {
   type BoardSubject,
@@ -52,6 +53,7 @@ import {
   TRUNK_PALETTES,
   TrunkChips,
 } from "../blocks/catalogue-filters.tsx";
+import { isPicked, ProjectPickField } from "../blocks/project-pick-field.tsx";
 
 const QUESTION_ICONS: Readonly<Record<WidgetQuestionIcon, LucideIcon>> = {
   activity: Activity,
@@ -78,6 +80,7 @@ export function BlockPickerDialog({
   allowBuildYourOwn = true,
   seedsLangyAfterAdd = true,
   startingAgentKind,
+  projectPick,
 }: {
   /** The board the picker opened on, attached as Langy's context. */
   board: BoardSubject;
@@ -93,6 +96,8 @@ export function BlockPickerDialog({
   seedsLangyAfterAdd?: boolean;
   /** The agent-type chip picked on open: a coding agents board opens on its coding widgets. */
   startingAgentKind?: AgentKind;
+  /** Set where the project the widget reads is picked before it is added. */
+  projectPick?: ProjectPick | undefined;
 }) {
   const langy = useLangyAsk();
   const analytics = useUiAnalytics();
@@ -111,6 +116,7 @@ export function BlockPickerDialog({
   const shown = filterCatalogue({ items: pool, filters });
   const typed = filters.search.trim();
   const hasMatches = shown.length > 0;
+  const canAdd = isPicked(projectPick);
 
   const addWidget = async (question: WidgetQuestion) => {
     // Closed at once: the board shows the widget while it is written. A refused write is
@@ -158,7 +164,13 @@ export function BlockPickerDialog({
           <HStack width="full" gap={2}>
             <Dialog.Title textStyle="cardTitle">Add a widget</Dialog.Title>
             {allowBuildYourOwn && (
-              <Button size="sm" variant="outline" marginStart="auto" onClick={onSkip}>
+              <Button
+                size="sm"
+                variant="outline"
+                marginStart="auto"
+                disabled={!canAdd}
+                onClick={onSkip}
+              >
                 {BUILD_IT_MYSELF}
               </Button>
             )}
@@ -166,6 +178,7 @@ export function BlockPickerDialog({
           </HStack>
         </Dialog.Header>
         <VStack gap={3} paddingX={5} paddingY={4} borderBottomWidth="1px">
+          {projectPick && <ProjectPickField pick={projectPick} />}
           {/* As wide as the bar on the board, so the modal's field reads as the bar clicked. */}
           <Box width="full" maxWidth="640px">
             <AskField
@@ -198,11 +211,16 @@ export function BlockPickerDialog({
                 <WidgetSection
                   key={section.id}
                   section={section}
+                  canAdd={canAdd}
                   onChoose={(question) => void addWidget(question)}
                 />
               ))
             ) : (
-              <RankedWidgets questions={shown} onChoose={(question) => void addWidget(question)} />
+              <RankedWidgets
+                questions={shown}
+                canAdd={canAdd}
+                onChoose={(question) => void addWidget(question)}
+              />
             )}
             {!hasMatches && (
               <VStack align="start" gap={2} paddingX={3}>
@@ -274,9 +292,11 @@ function SectionHeading({ section }: { section: PickerSection }) {
 
 function WidgetSection({
   section,
+  canAdd,
   onChoose,
 }: {
   section: PickerSection;
+  canAdd: boolean;
   onChoose: (question: PickerQuestion) => void;
 }) {
   return (
@@ -293,6 +313,7 @@ function WidgetSection({
           key={question.id}
           question={question}
           palette={TRUNK_PALETTES[section.trunk]}
+          canAdd={canAdd}
           onChoose={() => onChoose(question)}
         />
       ))}
@@ -303,9 +324,11 @@ function WidgetSection({
 /** "All": one list, most asked-about first, each row tagged with its branch. */
 function RankedWidgets({
   questions,
+  canAdd,
   onChoose,
 }: {
   questions: readonly PickerQuestion[];
+  canAdd: boolean;
   onChoose: (question: PickerQuestion) => void;
 }) {
   return (
@@ -316,6 +339,7 @@ function RankedWidgets({
           question={question}
           palette={TRUNK_PALETTES[question.trunk]}
           showsBranch
+          canAdd={canAdd}
           onChoose={() => onChoose(question)}
         />
       ))}
@@ -347,6 +371,7 @@ function PickerRow({
   question,
   palette,
   showsBranch = false,
+  canAdd,
   onChoose,
 }: {
   question: PickerQuestion;
@@ -354,6 +379,8 @@ function PickerRow({
   palette: string;
   /** Tags the row with its branch, in a list with no branch headings. */
   showsBranch?: boolean;
+  /** False until the project it reads is picked, on a dashboard with none. */
+  canAdd: boolean;
   onChoose: () => void;
 }) {
   const Icon = QUESTION_ICONS[question.icon];
@@ -369,6 +396,7 @@ function PickerRow({
       borderRadius="lg"
       fontWeight="normal"
       data-widget={question.id}
+      disabled={!canAdd}
       _hover={{ background: "bg.muted" }}
       onClick={onChoose}
     >

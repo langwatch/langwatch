@@ -14,9 +14,11 @@ import { useLangyAsk } from "../langy/behavior/use-board-langy.ts";
 import { boardPromptDraft, boardSubject } from "../langy/model/board-langy.ts";
 import { isUntitledBoardName, templateBoardName } from "../model/boards.ts";
 import { widgetAdded } from "../model/dashboard-usage-events.ts";
+import { refreshBoardLists } from "./refresh-board-lists.ts";
 import { placeTemplateWidgets } from "./use-board-from-template.ts";
 import type { UnsavedBoard } from "./use-board-header-edits.ts";
 import { useBoardPeriod } from "./use-board-period.ts";
+import type { ProjectsFor } from "./use-new-widget-project.ts";
 import type { SavedBoard } from "./use-saved-dashboards.ts";
 
 /** What the template changes on the board beside its widgets: its name and its description. */
@@ -42,8 +44,11 @@ export function useApplyTemplate({
   board,
   unsaved,
   takenNames,
+  projectsFor,
 }: {
   board: SavedBoard;
+  /** The queries its widgets store here, their project named where the board has none. */
+  projectsFor: ProjectsFor;
   unsaved: UnsavedBoard | undefined;
   /** The names of the boards beside it, so the template's name is numbered past them. */
   takenNames: readonly string[];
@@ -65,7 +70,13 @@ export function useApplyTemplate({
     edit: ReturnType<typeof boardEdit>;
   }) => {
     const { client } = utils;
-    const widgets = template.widgets;
+    const widgets = template.widgets.map((widget) => ({
+      ...widget,
+      definition: {
+        ...widget.definition,
+        queries: projectsFor({ queries: widget.definition.queries }),
+      },
+    }));
     if (unsaved) {
       const dashboardId = await unsaved.materialise({ ...edit, templateId: template.id });
       await placeTemplateWidgets({ client, projectId, dashboardId, widgets });
@@ -114,8 +125,7 @@ export function useApplyTemplate({
       // On every exit, so the board shows each write that landed before another try.
       await Promise.all([
         utils.dashboardWidgets.list.invalidate({ projectId }),
-        utils.boards.getAll.invalidate({ projectId }),
-        utils.boards.listInOrganization.invalidate(),
+        refreshBoardLists({ utils, projectId }),
       ]);
       setApplyingId(void 0);
     }
