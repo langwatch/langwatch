@@ -467,6 +467,12 @@ Feature: Nurturing sends the signals its owners record
     Then Customer.io receives the join and "joined_organization" once
 
   @unit
+  Scenario: An Accept keeps the person's sign-up date
+    Given a held sign-up that onboarded, or that the SSO domain match added
+    When staff accept it
+    Then every identify the Accept sends carries the date the person signed up, not the Accept's
+
+  @unit
   Scenario: An accepted sign-up has its current usage, plan and email-verified traits
     Given a held sign-up whose organization has a project with usage
     When staff accept it

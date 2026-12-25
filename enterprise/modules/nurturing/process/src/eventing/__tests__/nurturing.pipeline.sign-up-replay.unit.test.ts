@@ -4,6 +4,7 @@
  *
  * What an Accept sends for a held sign-up. @see enterprise/modules/nurturing/specs/nurturing.feature
  */
+import { SSO_AUTO_ADDED_EVENT_TYPE } from "@langwatch/auth-contract";
 import type { Event, EventSubscriberDefinition } from "@langwatch/eventing";
 import { createTenantId } from "@langwatch/eventing";
 import {
@@ -540,6 +541,47 @@ describe("given a held sign-up that accepted an invitation", () => {
     expect(names(sent()).filter((name) => name === "joined_via_invite")).toHaveLength(1);
     expect(names(sent()).filter((name) => name === "joined_organization")).toHaveLength(1);
     expect(names(sent()).at(-1)).toBe("signup_accepted");
+  });
+});
+
+/** Every createdAt the identifies carried, in Unix seconds. */
+const createdAtsOf = (calls: Call[]) =>
+  calls.flatMap((call) =>
+    call.type === "identify" && "createdAt" in call.traits ? [call.traits.createdAt] : [],
+  );
+
+describe("given a held sign-up, on Accept", () => {
+  /** @scenario An Accept keeps the person's sign-up date */
+  it("identifies an onboarded sign-up with the date it signed up, not the Accept's", async () => {
+    const { accept, onboard, sent } = await world({ memberships: [membership] });
+    await onboard();
+
+    await accept({ occurredAt: Date.UTC(2026, 11, 2) });
+
+    expect(names(sent())).toContain("signed_up");
+    expect(new Set(createdAtsOf(sent()))).toEqual(new Set([1]));
+  });
+
+  /** @scenario An Accept keeps the person's sign-up date */
+  it("identifies a person the SSO domain match added with the date they signed up", async () => {
+    const { accept, deliver, sent } = await world({
+      memberships: [{ ...membership, role: "MEMBER" }],
+    });
+    await deliver({
+      type: SSO_AUTO_ADDED_EVENT_TYPE,
+      data: {
+        tenantId: "org-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+        role: "MEMBER",
+        occurredAt: Date.UTC(2026, 11, 1),
+      },
+    });
+
+    await accept({ occurredAt: Date.UTC(2026, 11, 2) });
+
+    expect(names(sent())).toContain("joined_via_sso");
+    expect(new Set(createdAtsOf(sent()))).toEqual(new Set([1]));
   });
 });
 

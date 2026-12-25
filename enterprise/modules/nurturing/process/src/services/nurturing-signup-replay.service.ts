@@ -34,7 +34,7 @@ export type SignupReplayDependencies = Readonly<{
 type Accepted = Readonly<{
   userId: string;
   user: Readonly<{ email: string | null; name: string | null }>;
-  /** Epoch ms. */
+  /** When the person signed up, epoch ms. */
   createdAt: number;
   acceptedAt: number;
   /** Treats this person as accepted; everyone else stays gated. */
@@ -42,6 +42,20 @@ type Accepted = Readonly<{
   /** The Accept's claims: what it takes or clears counts only once everything is sent. */
   claims: NurturingClaimRepository;
 }>;
+
+/**
+ * The rules stamp `createdAt` with the moment they send, which on replay is the Accept's: the
+ * person's own sign-up date goes instead, as it did when the send was not held.
+ */
+function withSignUpDate({
+  calls,
+  accepted,
+}: Readonly<{ calls: CioBatchCall[]; accepted: Accepted }>): CioBatchCall[] {
+  const createdAt = unixSecondsOf(accepted.createdAt);
+  return calls.map((call) =>
+    call.type === "identify" ? { ...call, traits: { ...call.traits, createdAt } } : call,
+  );
+}
 
 /**
  * What a person's organizations were not told while they waited: their current traits and usage,
@@ -127,11 +141,11 @@ export class NurturingSignupReplayService {
       const signal = this.joinSignal({ accepted, membership, kind: send.kind });
       return signal.kind === "invite_accepted"
         ? fireInviteAccepted({ signal, traces })
-        : fireSsoAutoAdded({ signal, traces });
+        : withSignUpDate({ calls: fireSsoAutoAdded({ signal, traces }), accepted });
     }
     // Only the answers: the stored record has since gained onboarding's own state.
     const answers = nurturingSignUpDataSchema.strip().safeParse(membership.signUpData ?? {});
-    return fireSignup({
+    const calls = fireSignup({
       userId,
       email: user.email,
       name: user.name,
@@ -140,11 +154,8 @@ export class NurturingSignupReplayService {
       signUpData: answers.success ? answers.data : undefined,
       primaryIntent: membership.primaryIntent,
       traces,
-    }).map((call) => {
-      if (call.type !== "identify") return call;
-      const createdAt = unixSecondsOf(accepted.createdAt);
-      return { ...call, traits: { ...call.traits, createdAt } };
     });
+    return withSignUpDate({ calls, accepted });
   }
 
   /** Nurturing's copy of the creation time and the onboarding variant, as at creation. */
