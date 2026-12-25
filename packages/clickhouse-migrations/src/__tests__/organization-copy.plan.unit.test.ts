@@ -54,6 +54,7 @@ const catalogue: CopyCatalogueTable[] = [
   }),
   table({ name: "goose_db_version", engine: "MergeTree", columns: [column("version_id")] }),
   table({ name: "lwql_api_key_tenant_map", engine: "MergeTree" }),
+  table({ name: "lwql_project_keys", engine: "ReplicatedMergeTree" }),
   table({ name: "events", engine: "MergeTree", columns: [column("TenantId"), column("Id")] }),
 ];
 
@@ -114,9 +115,10 @@ describe("given a catalogue with tenant tables, a view and its target", () => {
     });
 
     /** @scenario "The copy plan reads each table's fate from the catalogue" */
-    it("skips goose's history and the LangWatchQL key map", () => {
+    it("skips goose's history and both LangWatchQL key maps", () => {
       expect(plans.get("goose_db_version")?.action).toBe("skip");
       expect(plans.get("lwql_api_key_tenant_map")?.action).toBe("skip");
+      expect(plans.get("lwql_project_keys")?.action).toBe("skip");
     });
 
     /** @scenario "The copy plan reads each table's fate from the catalogue" */

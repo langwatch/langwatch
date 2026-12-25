@@ -47,7 +47,7 @@ export type ValueAlertEvaluatorDeps = Readonly<{
   incidents: ValueAlertIncidentRepository;
   analytics: Pick<
     AnalyticsApi,
-    "executeLangWatchQL" | "resolveApiKeyRunCaller" | "resolveProjectProtections"
+    "executeLangWatchQL" | "resolveApiKeyRunCaller" | "resolveSavedBackgroundQueryProtections"
   >;
   /** Hides the group names a message may not show under the project's privacy rules. */
   traces: Pick<TraceApi, "hideRestrictedContent">;
@@ -238,7 +238,7 @@ export class ValueAlertEvaluatorService {
     try {
       const [project, protections] = await Promise.all([
         this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-        this.deps.analytics.resolveProjectProtections({ projectId }),
+        this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
       ]);
       return await this.deps.analytics.executeLangWatchQL({
         project,

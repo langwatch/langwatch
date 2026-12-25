@@ -479,8 +479,13 @@ export default function CliAuthScreen() {
 
   const userCode = userCodeOf(reading);
 
-  const lookup = useDeviceCodeLookup({ host, sessionStatus, userCode });
   const [action, setAction] = useState<ActionState>({ kind: "idle" });
+  const lookup = useDeviceCodeLookup({
+    host,
+    sessionStatus,
+    userCode,
+    isApproved: action.kind === "success",
+  });
   // Step one: the code check gates the rest of the page (org picker, access
   // selection, approve) rather than being one card among many — it's the
   // phishing check. Confirmed as a value, not a flag: step two only opens

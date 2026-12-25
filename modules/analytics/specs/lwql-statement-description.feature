@@ -1,7 +1,7 @@
 Feature: Describe a stored LangWatchQL statement
 
-  AnalyticsApi.describeLangWatchQLStatement judges a statement the way the project's own jobs run
-  it, with the project's protections, and describes it: the one view it reads, its WHERE split on
+  AnalyticsApi.describeLangWatchQLStatement judges a statement with the project's own protections,
+  tool calls included, and describes it: the one view it reads, its WHERE split on
   the top-level ANDs into conditions with their source text and structure, and its projection
   with the app function each alias calls. It only parses; nothing runs on ClickHouse. A refusal is
   an answer with issues, never a thrown error. See dev/docs/adr/235-online-evaluation-query.md.
