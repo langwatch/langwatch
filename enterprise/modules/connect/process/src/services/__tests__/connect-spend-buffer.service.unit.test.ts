@@ -157,6 +157,33 @@ describe("ConnectSpendBufferService", () => {
     expect(tried[2]?.batchId).not.toBe(tried[0]?.batchId);
   });
 
+  /** @scenario "Spend that could not be written is kept and written later" */
+  it("tries one batch per key and flush in an outage, then writes what added up as one", async () => {
+    const tried: Written[] = [];
+    let isRefusing = true;
+    const spend = buffer({
+      recordSpend: async (entry) => {
+        tried.push(entry);
+        if (isRefusing) throw new Error("the spend pipeline is not accepting writes");
+      },
+    });
+    const entry = { virtualKeyId: "vk", projectId: "p", inputTokens: 10, costUsd: 1, priceUsd: 2 };
+
+    for (let flushes = 0; flushes < 4; flushes += 1) {
+      spend.add(entry);
+      await spend.flush();
+    }
+    expect(tried).toHaveLength(4);
+    expect(new Set(tried.map((row) => row.batchId)).size).toBe(1);
+
+    isRefusing = false;
+    await spend.flush();
+    expect(tried.slice(4)).toMatchObject([
+      { inputTokens: 10, requests: 1 },
+      { inputTokens: 30, requests: 3 },
+    ]);
+  });
+
   it("writes before the interval once one key has made enough calls", async () => {
     const recorder = new RecordingRecorder();
     const spend = ConnectSpendBufferService.create({

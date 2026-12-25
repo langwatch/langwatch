@@ -46,8 +46,8 @@ export class ConnectSpendBufferService {
   }
 
   readonly #pending = new Map<string, Pending>();
-  /** Batches whose write failed, retried as they are: a failed write may still have landed. */
-  #unwritten: SpendBatch[] = [];
+  /** Per key, batches whose write failed, retried as they are: one may still have landed. */
+  readonly #unwritten = new Map<string, readonly SpendBatch[]>();
   readonly #flushIntervalMs: number;
   readonly #maxRequestsPerKey: number;
   readonly #now: () => Instant;
@@ -63,7 +63,7 @@ export class ConnectSpendBufferService {
     // A routed judgement can cost money with no input tokens reported.
     if (entry.inputTokens <= 0 && entry.priceUsd <= 0) return;
     const merged = this.#merge(entry);
-    if (merged.requests >= this.#maxRequestsPerKey) {
+    if (merged.requests % this.#maxRequestsPerKey === 0) {
       void this.flush();
       return;
     }
@@ -73,19 +73,40 @@ export class ConnectSpendBufferService {
   /** Writes everything pending. Safe to call at any time, and on shutdown. */
   async flush(): Promise<void> {
     this.#disarmTimer();
-    const occurredAt = this.#now();
-    const fresh = [...this.#pending.values()].map((pending) => ({
-      ...pending,
-      batchId: generate(HOSTED_SPEND_BATCH_KSUID_RESOURCE).toString(),
-      occurredAt,
-    }));
-    const batches = [...this.#unwritten, ...fresh];
-    this.#pending.clear();
-    this.#unwritten = [];
-    await Promise.all(batches.map((batch) => this.#write(batch)));
+    const keys = new Set([...this.#unwritten.keys(), ...this.#pending.keys()]);
+    await Promise.all([...keys].map((key) => this.#flushKey(key)));
   }
 
-  async #write(record: SpendBatch): Promise<void> {
+  /**
+   * A key's failed batch first. While it keeps failing, newer spend stays pending and adds up, so
+   * an outage costs one try per key and flush however long it lasts.
+   */
+  async #flushKey(key: string): Promise<void> {
+    const failed = this.#unwritten.get(key) ?? [];
+    this.#unwritten.delete(key);
+    for (const [at, batch] of failed.entries()) {
+      if (await this.#write(batch)) continue;
+      this.#keep({ key, batches: failed.slice(at) });
+      return;
+    }
+    const pending = this.#pending.get(key);
+    if (!pending) return;
+    this.#pending.delete(key);
+    const batch = {
+      ...pending,
+      batchId: generate(HOSTED_SPEND_BATCH_KSUID_RESOURCE).toString(),
+      occurredAt: this.#now(),
+    };
+    if (!(await this.#write(batch))) this.#keep({ key, batches: [batch] });
+  }
+
+  #keep({ key, batches }: { key: string; batches: readonly SpendBatch[] }): void {
+    this.#unwritten.set(key, [...batches, ...(this.#unwritten.get(key) ?? [])]);
+    this.#armTimer();
+  }
+
+  /** Whether the write was accepted. */
+  async #write(record: SpendBatch): Promise<boolean> {
     try {
       await this.collaborators.recorder.recordSpend({
         projectId: record.projectId,
@@ -97,6 +118,7 @@ export class ConnectSpendBufferService {
         occurredAt: record.occurredAt,
         batchId: record.batchId,
       });
+      return true;
     } catch (error) {
       // Kept for the next write rather than dropped: usage that was served and
       // not metered is revenue lost without a trace.
@@ -104,8 +126,7 @@ export class ConnectSpendBufferService {
         { virtualKeyId: record.virtualKeyId, error },
         "Hosted spend could not be recorded, keeping it for the next write",
       );
-      this.#unwritten.push(record);
-      this.#armTimer();
+      return false;
     }
   }
 

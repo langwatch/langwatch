@@ -84,7 +84,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a deployment with no hosted classifier key, whose route table never reaches it
     When a routed call is judged
     Then the router answers it from the backends it can reach
-    And a call with no route is still refused as not configured
+    And a call with no route is refused as not configured where the judge has no default route, as off Cloud
 
   @unit
   Scenario: A configured route table that names no hosted classifier never reaches it
