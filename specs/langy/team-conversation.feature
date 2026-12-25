@@ -415,6 +415,24 @@ Feature: Team and private Langy conversations
       And the panel stays on the page's new private chat, where the question is asked
 
     @integration
+    Scenario: A second new chat's first message landing first leaves the first one's late ids unopened
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat and sent its first message, still waiting for its id
+      When a page asks a question, and the private message's id then arrives before the team one's
+      Then the private conversation is noted as theirs and private, not opened
+      And the team conversation is noted as theirs and team, never opened over the page's chat
+      And the page's question is asked only in the page's new private chat, never in the team conversation
+
+    @integration
+    Scenario: A second new chat's failed first message never joins the first one's queue
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat, sent its first message and queued words behind it
+      When a page asks a question, the private message fails to send, and the team message's id then arrives
+      Then the private chat's message and its queued words show once as not sent
+      And none of them waits in the team conversation's queue or is sent anywhere
+      And the page's question is asked only in the page's new private chat, never in the team conversation
+
+    @integration
     Scenario: A failed Stop for the left first send leaves the open chat's Stop alone
       Given a team member's first message in a new team conversation is still waiting for its id
       And a page has written a draft for them and they pressed Stop on the page's chat
@@ -675,6 +693,18 @@ Feature: Team and private Langy conversations
       When the first message's id arrives and a page then writes a draft
       Then nothing waits for that first message any more
       And the next new team chat's first message is the one waiting for its id
+
+    @integration
+    Scenario: A first message that ends after New chat leaves nothing waiting, so the next team chat's first message keeps its protection
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new team chat from New chat
+      When that first message's request ends without its ids, and a page then writes a draft
+      Then nothing waits for that first message any more
+      When they start another new team chat, send its first message and a page writes a draft while it waits
+      And they press Stop on the page's chat before the id arrives
+      Then the page's chat shows none of the team chat's words
+      And the team chat's turn is stopped once its id arrives, and only that turn
+      And the page's draft, once sent, goes into a new private chat with nothing of it in the team chat
 
     @integration
     Scenario: A page's context never joins a chat whose first message is still sending
