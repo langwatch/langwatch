@@ -27,6 +27,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaytracer"
@@ -2271,7 +2272,8 @@ func writeError(logger *zap.Logger, w http.ResponseWriter, ctx context.Context, 
 	}
 	var e herr.E
 	if errors.As(err, &e) {
-		herr.WriteHTTP(w, domain.Remediate(withFault(e)))
+		answer := domain.Remediate(withFault(e))
+		herr.WriteHTTPRecorded(w, answer, logsafe.Handled(answer))
 		return
 	}
 	herr.WriteHTTP(w, domain.Remediate(withFault(herr.New(ctx, domain.ErrInternal, nil))))

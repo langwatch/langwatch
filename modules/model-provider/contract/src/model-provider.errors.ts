@@ -907,8 +907,7 @@ export class AiCallFailedError extends HandledError {
   readonly featureKey: string;
   readonly role: ModelRole;
   readonly featureDisplayName: string;
-  /** The provider's / SDK's own sentence. */
-  readonly originalErrorMessage: string;
+  readonly #originalErrorMessage: string;
   /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
   readonly model: string | undefined;
 
@@ -946,8 +945,16 @@ export class AiCallFailedError extends HandledError {
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;
-    this.originalErrorMessage = originalErrorMessage;
+    this.#originalErrorMessage = originalErrorMessage;
     this.model = model;
+  }
+
+  /**
+   * The provider's / SDK's own sentence. It can quote the request, so it is no field of the
+   * error: a logger writes every field.
+   */
+  get originalErrorMessage(): string {
+    return this.#originalErrorMessage;
   }
 
   /** Never `originalErrorMessage`: a provider's text can echo a key, and the key may be ours. */
