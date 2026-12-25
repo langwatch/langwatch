@@ -218,6 +218,7 @@ function harness({
         return { kind: "built", data, droppedCategories: [], systemInstructions: "" };
       },
     },
+    preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: protections,

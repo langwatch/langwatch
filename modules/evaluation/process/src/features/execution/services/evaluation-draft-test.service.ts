@@ -123,13 +123,23 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, schedule, limit, mapped, window: asked } = input;
+    const {
+      projectId,
+      level,
+      query,
+      schedule,
+      preconditions,
+      limit,
+      mapped,
+      window: asked,
+    } = input;
     const signal = AbortSignal.timeout(this.deadlineMs());
     const { window, cutToDays, traces, hasMore } = await this.reads.read({
       projectId,
       level,
       query,
       schedule,
+      ...(preconditions === undefined ? {} : { preconditions }),
       limit,
       mapped,
       ...(asked === undefined ? {} : { window: asked }),
@@ -168,6 +178,7 @@ export class EvaluationDraftTestService {
       level: draft.level,
       query: draft.query,
       schedule: draft.schedule,
+      ...(draft.preconditions === undefined ? {} : { preconditions: draft.preconditions }),
       limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
       mapped: draft.mappings === undefined ? undefined : { ...draft, mappings: draft.mappings },
       ...(named === undefined ? {} : { traceIds: named }),

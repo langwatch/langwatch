@@ -29,10 +29,12 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import { EvaluationDraftPreconditionService } from "../evaluation-draft-precondition.service.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -80,6 +82,24 @@ function inputOf(overrides: Partial<OnlineEvaluationTestInput["draft"]> = {}, li
   });
 }
 
+/** The traces' summaries, as the kept conditions read them. */
+function summariesOf(traces: Record<string, Record<string, unknown>>) {
+  return createApiFixture<TraceApi>({
+    findSummary: async ({ traceId }) =>
+      (traceId in traces
+        ? {
+            attributes: {},
+            models: [],
+            occurredAt: NOW,
+            totalDurationMs: 0,
+            containsErrorStatus: false,
+            computedInput: traces[traceId]?.input,
+            computedOutput: traces[traceId]?.output,
+          }
+        : null) as never,
+  });
+}
+
 /** A project whose last 7 days hold these traces, each with its row of variables. */
 function harness({
   traces = { "trace-a": { input: "hi", output: "hello" } },
@@ -102,7 +122,10 @@ function harness({
   mapped = {},
   droppedCategories = [],
   keptDays = 0,
+  canSeeContent = true,
 }: {
+  /** Whether the member may read the traces' captured input and output. */
+  canSeeContent?: boolean;
   /** How many days the project keeps traces; 0 keeps them for good. */
   keptDays?: number;
   /** What every trace lost at ingestion. */
@@ -134,7 +157,11 @@ function harness({
   const analytics = createApiFixture<AnalyticsApi>({
     resolveRunCaller: async () => ({
       project: { id: PROJECT_ID, lwqlKey: "key" },
-      protections: { catalogue: { permissions: [] } },
+      protections: {
+        canSeeCapturedInput: canSeeContent,
+        canSeeCapturedOutput: canSeeContent,
+        catalogue: { permissions: [] },
+      },
     }),
     describeLangWatchQLStatement: async () => ({
       valid: true,
@@ -217,6 +244,7 @@ function harness({
         return { kind: "built", data: { type: "default", data }, ...lost };
       },
     },
+    preconditions: EvaluationDraftPreconditionService.create({ traces: summariesOf(traces) }),
     costs: {
       recordEntry: async (entry) => {
         costs.push(entry);
@@ -1436,5 +1464,84 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       settle();
       await vi.waitFor(() => expect(costs.map((cost) => cost.amount)).toEqual([0.01]));
     });
+  });
+});
+
+describe("given a draft that kept conditions from its earlier setup", () => {
+  const traces = {
+    "trace-a": { input: "where is my order", output: "it left Portugal" },
+    "trace-b": { input: "order 12 please", output: "on its way" },
+    "trace-c": { input: "good morning", output: "hello" },
+  };
+  const preconditions: OnlineEvaluationTestInput["draft"]["preconditions"] = [
+    { field: "input", rule: "contains", value: "Order" },
+    { field: "output", rule: "not_contains", value: "Portugal" },
+  ];
+  const listedIds = (result: { traces: readonly { traceId: string }[] }) =>
+    result.traces.map((trace) => trace.traceId);
+
+  /** @scenario "Test it lists and judges only the traces the kept conditions let through" */
+  it("lists and judges only the matches that meet every condition", async () => {
+    const { service, runs } = harness({ traces });
+
+    const preview = await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+    const result = await service.test({ input: inputOf({ preconditions }), by: USER });
+
+    expect(listedIds(preview)).toEqual(["trace-b"]);
+    expect(preview.hasMore).toBe(false);
+    expect(listedIds(result)).toEqual(["trace-b"]);
+    expect(runs).toHaveLength(1);
+  });
+
+  /** @scenario "Test it lists and judges only the traces the kept conditions let through" */
+  it("leaves out a named trace that does not meet them", async () => {
+    const { service, runs } = harness({ traces });
+    const input = {
+      ...inputOf({ preconditions }, 1),
+      traceIds: ["trace-a", "trace-c", "trace-b"],
+    };
+
+    expect(listedIds(await service.test({ input, by: USER }))).toEqual(["trace-b"]);
+    expect(runs).toHaveLength(1);
+  });
+
+  /** @scenario "Test it looks past the first matches for traces that meet the conditions" */
+  it("reads further matches until enough of them meet the conditions", async () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 60 }, (_, index) => [
+        `trace-${String(index).padStart(3, "0")}`,
+        { input: index % 10 === 9 ? "my order" : "hello", output: "" },
+      ]),
+    );
+    const { service } = harness({ traces: many });
+
+    const preview = await service.preview({
+      input: { ...previewOf(3), preconditions },
+      by: USER,
+    });
+
+    expect(listedIds(preview)).toEqual(["trace-009", "trace-019", "trace-029"]);
+    expect(preview.hasMore).toBe(true);
+  });
+
+  /** @scenario "A batch is tested without the kept conditions, as it runs" */
+  it("judges every match at batch level", async () => {
+    const { service } = harness({ traces });
+
+    const result = await service.test({
+      input: inputOf({ level: "batch", preconditions }),
+      by: USER,
+    });
+
+    expect(listedIds(result)).toEqual(["trace-a", "trace-b", "trace-c"]);
+  });
+
+  /** @scenario "A condition on text the member may not read lists nothing it would reveal" */
+  it("checks hidden text as absent", async () => {
+    const { service } = harness({ traces, canSeeContent: false });
+
+    const preview = await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+
+    expect(preview.traces).toEqual([]);
   });
 });
