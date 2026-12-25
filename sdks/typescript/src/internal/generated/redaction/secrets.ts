@@ -5,6 +5,7 @@ import {
   mayHoldJson,
   mergeRanges,
   type ReplaceRule,
+  type ScanWindow,
   sourceRange,
   TextScan,
 } from "./jsonEscapes.ts";
@@ -483,6 +484,9 @@ function isBasicAuthPayload(value: string): boolean {
   return digit > 0 || (lower > 0 && upper > 0);
 }
 
+/** The label of a private key's opening and closing line, with the dashes after it. */
+const PEM_KEY_LABEL = "(?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----";
+
 /**
  * Built-in value patterns, matched only via `.replace` (never `.test`/`.exec`,
  * which carry `lastIndex` on a global regex). Order matters: precise vendor
@@ -492,8 +496,7 @@ const VALUE_RULES: ValueRule[] = [
   {
     id: "pem_private_key",
     description: "PEM private key block",
-    regex:
-      /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
+    regex: new RegExp(`-----BEGIN ${PEM_KEY_LABEL}[\\s\\S]*?-----END ${PEM_KEY_LABEL}`, "g"),
     keptLength: (match) =>
       QUOTED_KEY_LINES.test(match) ? match.length : keptLengthAtBoundary(match),
   },
@@ -879,26 +882,9 @@ function replacementFor(rule: ValueRule, args: string[]): string | null {
 }
 
 /**
- * Cuts oversized text into pieces on a newline boundary, so a credential isn't
- * split mid-token. Returning long text untouched was a hard bypass, not a
- * budget: an 885 KB input carrying a live key once went through unscanned.
- */
-function sliceForScan(text: string): string[] {
-  if (text.length <= MAX_SCAN_LENGTH) return [text];
-  const slices: string[] = [];
-  let start = 0;
-  while (start < text.length) {
-    const end = sliceEndAfter(text, start);
-    slices.push(text.slice(start, end));
-    start = end;
-  }
-  return slices;
-}
-
-/**
- * Where a slice may end WITHOUT splitting a credential — every cut lands on
- * whitespace, since a mid-token split matches no rule on either half. A PEM
- * block is the exception: an unterminated `-----BEGIN` pulls its `-----END` in.
+ * Where a slice may end: on whitespace, since a mid-token split matches no rule on either half.
+ * A PEM block is the exception: an unterminated `-----BEGIN` pulls its `-----END` in. What a
+ * cut still splits, such as a label from its value, `windowsAroundCuts` finds.
  */
 function sliceEndAfter(text: string, start: number): number {
   const target = Math.min(start + MAX_SCAN_LENGTH, text.length);
@@ -909,9 +895,8 @@ function sliceEndAfter(text: string, start: number): number {
   if (lastSpace > 0) {
     end = start + lastSpace;
   } else {
-    // The whole window is one unbroken run; look ahead for whitespace but cap
-    // it — past this the run is far longer than any credential, so cutting
-    // inside it cannot split one, and an unbounded payload can't skip scanning.
+    // The whole window is one unbroken run, such as compact JSON: look ahead for whitespace, but
+    // not without end, or the payload would not be cut at all.
     const lookahead = text.slice(target, target + SAFE_CUT_LOOKAHEAD);
     const next = lookahead.search(/\s/);
     end = next === -1 ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length) : target + next;
@@ -928,15 +913,17 @@ function sliceEndAfter(text: string, start: number): number {
   return end;
 }
 
-/**
- * How far past the budget a cut may hunt for whitespace. Comfortably longer
- * than any credential this file matches, so a run that outlasts it can be cut
- * without splitting one.
- */
+/** How far past the budget a cut may hunt for whitespace. */
 const SAFE_CUT_LOOKAHEAD = 4_096;
 
 const PEM_BEGIN = "-----BEGIN";
 const PEM_END = "-----END";
+
+/** How each kind of private key block starts, and what ends the part of it that is masked. */
+const KEY_BLOCKS = [
+  { opening: PEM_BEGIN, closing: new RegExp(`${PEM_END} ${PEM_KEY_LABEL}`, "g") },
+  { opening: "PuTTY-User-Key-File-", closing: /["'`]|\n\s*\n|$/g },
+];
 
 /**
  * Redacts secrets from one string: built-in rules, any custom patterns, then `laterRules`, a
@@ -957,23 +944,13 @@ export function redactSecretsInText({
   if (typeof text !== "string" || text.length === 0) {
     return { text, redactedCount: 0 };
   }
-  if (mayHoldJson(text) || laterRules.length > 0) {
+  if (mayHoldJson(text) || laterRules.length > 0 || text.length > MAX_SCAN_LENGTH) {
     const scan = new TextScan(text);
     const rules = secretRules({ customPatterns, skipRuleIds });
     const redactedCount = scan.replace([...rules, ...laterRules]);
     return { text: scan.redacted(), redactedCount };
   }
-  const skipped = toSkipSet(skipRuleIds);
-  if (text.length > MAX_SCAN_LENGTH) {
-    let total = 0;
-    const pieces = sliceForScan(text).map((slice) => {
-      const scanned = redactOneSlice(slice, customPatterns, skipped);
-      total += scanned.redactedCount;
-      return scanned.text;
-    });
-    return { text: pieces.join(""), redactedCount: total };
-  }
-  return redactOneSlice(text, customPatterns, skipped);
+  return redactShortText(text, customPatterns, toSkipSet(skipRuleIds));
 }
 
 /**
@@ -1009,14 +986,75 @@ export function secretRules({
   return [...builtIn, ...custom];
 }
 
-/** The slices of `sliceForScan` as ranges. */
-function scanWindows(view: string): { from: number; to: number }[] {
-  let from = 0;
-  return sliceForScan(view).map((slice) => {
-    const window = { from, to: from + slice.length };
-    from = window.to;
-    return window;
-  });
+/**
+ * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
+ * or a value and its label. Returning long text untouched was a hard bypass, not a budget: an
+ * 885 KB input carrying a live key once went through unscanned.
+ */
+function scanWindows(view: string): ScanWindow[] {
+  const slices: ScanWindow[] = [];
+  for (let from = 0; from < view.length;) {
+    const to = sliceEndAfter(view, from);
+    slices.push({ from, to });
+    from = to;
+  }
+  return [...slices, ...windowsAroundCuts({ view, slices })];
+}
+
+/**
+ * How far a window around a cut reaches to each side: longer than any credential and its label.
+ * A private key block gets as much as it needs.
+ */
+const CUT_REACH = 16_384;
+
+/** One window around each cut, unless one for an earlier key block covers it. */
+function windowsAroundCuts({
+  view,
+  slices,
+}: {
+  view: string;
+  slices: readonly ScanWindow[];
+}): ScanWindow[] {
+  const windows: ScanWindow[] = [];
+  const blockEnds = KEY_BLOCKS.map(({ closing }) => nextEndOf({ view, closing }));
+  for (const slice of slices.slice(0, -1)) {
+    const cut = slice.to;
+    let from = Math.max(0, cut - CUT_REACH);
+    let to = Math.min(view.length, cut + CUT_REACH);
+    const text = view.slice(slice.from, cut);
+    for (const [index, { opening }] of KEY_BLOCKS.entries()) {
+      const at = text.lastIndexOf(opening);
+      const end = at === -1 ? 0 : blockEnds[index]!(slice.from + at);
+      if (end <= cut) continue;
+      from = Math.min(from, slice.from + at);
+      to = Math.max(to, end);
+    }
+    const last = windows.at(-1);
+    if (last === undefined || to > last.to) windows.push({ from, to, seesBefore: true });
+  }
+  return windows;
+}
+
+/** Finds where the first `closing` at or after a position ends, 0 for none; positions only grow. */
+function nextEndOf({
+  view,
+  closing,
+}: {
+  view: string;
+  closing: RegExp;
+}): (position: number) => number {
+  let next = { start: -1, end: 0 };
+  return (position) => {
+    if (position > next.start) {
+      closing.lastIndex = position;
+      const match = closing.exec(view);
+      next =
+        match === null
+          ? { start: view.length, end: 0 }
+          : { start: match.index, end: match.index + match[0].length };
+    }
+    return next.end;
+  };
 }
 
 /** What a custom pattern's match becomes, or null when nothing of it is a value. */
@@ -1026,7 +1064,7 @@ function customReplacementFor(groups: string[]): string | null {
   return kept === 0 ? null : REPLACEMENT + full.slice(kept);
 }
 
-function redactOneSlice(
+function redactShortText(
   text: string,
   customPatterns: readonly RegExp[],
   skipped: ReadonlySet<string> | null,

@@ -37,6 +37,9 @@ const pemArmour = (edge: "BEGIN" | "END", label: string) =>
 const pemBlock = (label: string, body: string) =>
   `${pemArmour("BEGIN", label)}\n${body}\n${pemArmour("END", label)}`;
 
+// These scan megabytes, which takes longer than the default limit on a busy machine.
+const LARGE_TEXT = { timeout: 60_000 };
+
 describe("redactSecretsInText", () => {
   describe("given a built-in provider or cloud key", () => {
     // Provider keys use realistic base64url bodies (`_` and `-`, no inner word
@@ -189,6 +192,142 @@ describe("redactSecretsInText", () => {
       const { text, redactedCount } = redact(input);
       expect(text).not.toContain("MIIEvQIBADANBgkqh");
       expect(redactedCount).toBe(1);
+    });
+
+    // A short text is never cut, so what it becomes there is what a cut must not change.
+    const acrossCut = [
+      ...["", "RSA ", "EC ", "DSA ", "OPENSSH ", "ENCRYPTED "].map((kind) => ({
+        name: `a ${kind}private key`,
+        secret: pemBlock(`${kind}PRIVATE KEY`, "MIIEvQIBADANBgkqh\nMIIEvQIBADANBgkqh"),
+      })),
+      { name: "a PGP key", secret: pemBlock("PGP PRIVATE KEY BLOCK", "lQOYBGQxMIIEvQ\n\n=aB3d") },
+      {
+        name: "a PuTTY key",
+        secret: `PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n${BODY}\nPrivate-MAC: ${HEX}\n\n`,
+      },
+      { name: "a bearer token", secret: `Bearer ${BODY}` },
+      { name: "a bearer token on the next line", secret: `Bearer \n ${BODY}` },
+      { name: "basic credentials", secret: `Basic ${BODY}` },
+      { name: "an authorization scheme", secret: `Authorization: Token ${HEX}` },
+      { name: "a labelled password", secret: "password here now: tr0ub4dor-and-3-horses" },
+      { name: "a client key", secret: `client-key-data: ${BODY}` },
+    ];
+    const surroundings = [
+      { place: "a text of one line", wrap: (text: string) => text },
+      { place: "a JSON text", wrap: (text: string) => JSON.stringify({ content: text }) },
+    ];
+
+    /** @scenario "A label and its secret on two sides of a cut are read together" */
+    it.each(
+      acrossCut.flatMap((value) =>
+        surroundings.map((surrounding) => ({ ...value, ...surrounding })),
+      ),
+    )("masks $name across every cut in $place", ({ secret, wrap }) => {
+      const short = redact(wrap(`word ${secret} tail`)).text;
+      expect(short).toContain("[SECRET]");
+      const breaks = [...secret.matchAll(/\s|-----$/g)].map(({ index }) => index);
+      const differing = breaks.flatMap((at) =>
+        [-2, 0, 2].filter((offset) => {
+          const filler = "word ".repeat(Math.floor((SCAN_BUDGET - at + offset) / 5));
+          const { text } = redact(wrap(`${filler}${secret} tail`));
+          return text !== short.replace("word ", filler);
+        }),
+      );
+      expect(differing).toEqual([]);
+    });
+
+    /** @scenario "A label and its secret on two sides of a cut are read together" */
+    it("masks a value that a custom pattern finds by the label beside it", () => {
+      const value = "Zq7Lm2Xw9Rt4";
+      const custom = compileSecretPatterns([
+        String.raw`(?<=customer-key: )\w+`,
+        String.raw`\w+(?= is the customer key)`,
+      ]);
+      const image = "a".repeat(300_000);
+      const stored = [`customer-key: ${value}`, `${value} is the customer key`].map(
+        (words) =>
+          redact(JSON.stringify({ content: `the user sent ${words}`, image }), custom).text,
+      );
+      expect(stored).toEqual([
+        JSON.stringify({ content: "the user sent customer-key: [SECRET]", image }),
+        JSON.stringify({ content: "the user sent [SECRET] is the customer key", image }),
+      ]);
+    });
+
+    it("masks the password of a URL whose scheme is before the cut", () => {
+      const filler = "a,".repeat(125_000 + 2_048).slice("https".length);
+      const { text } = redact(`${filler}https://svc:tr0ub4dor@db.example.com`);
+      expect(text).toBe(`${filler}https://svc:[SECRET]@db.example.com`);
+    });
+
+    it("masks all of a token of thousands of characters after a cut", () => {
+      const token = BODY.repeat(300);
+      const filler = "word ".repeat(SCAN_BUDGET / 5 - 2);
+      expect(redact(`${filler}Bearer ${token} tail`).text).toBe(`${filler}Bearer [SECRET] tail`);
+    });
+
+    it.each([1_000, 5_000, 20_000])("masks a token at a second cut %i characters on", (gap) => {
+      const start = `${"word ".repeat(SCAN_BUDGET / 5 - 100)}${"a".repeat(gap)}`;
+      const image = "a".repeat(300_000);
+      const text = JSON.stringify({ content: `${start} Bearer ${BODY}`, image });
+      expect(redact(text).text).toBe(
+        JSON.stringify({ content: `${start} Bearer [SECRET]`, image }),
+      );
+    });
+
+    it(
+      "scans open PuTTY keys about as fast as other words when their rule is off",
+      LARGE_TEXT,
+      () => {
+        const cpuTime = (words: string) => {
+          const text = words.repeat(24_000_000 / words.length);
+          const before = process.cpuUsage();
+          redactSecretsInText({ text, skipRuleIds: ["putty_private_key"] });
+          return process.cpuUsage(before).user;
+        };
+        const plain = cpuTime("PuTTY-User-Key-Name-3: words here ");
+        expect(cpuTime("PuTTY-User-Key-File-3: words here ") / plain).toBeLessThan(2);
+      },
+    );
+
+    it("masks a key wherever the cut falls in a text without whitespace", () => {
+      const key = `ghp_${"aB3dEf7gHi2j".repeat(3)}`;
+      const start = '{"a":"","b":"'.length;
+      const survived = [2, 5, 20, 39].filter((at) => {
+        const filler = "a".repeat(SCAN_BUDGET + 4_096 - start - at);
+        const { text } = redact(`{"a":"${filler}","b":"${key}","c":"${"a".repeat(9_000)}"}`);
+        return text.includes(key);
+      });
+      expect(survived).toEqual([]);
+    });
+
+    it("scans many unfinished key blocks in time that grows with the text", LARGE_TEXT, () => {
+      const text = "-----BEGIN PRIVATE KEY----- words here ".repeat(50_000);
+      const before = process.cpuUsage();
+      expect(redact(text).text === text).toBe(true);
+      expect(process.cpuUsage(before).user / 1_000).toBeLessThan(6_000);
+    });
+
+    it("masks a key block that is longer than a slice", () => {
+      const lines = `${BODY}\n`.repeat(12_000);
+      for (const block of [
+        `PuTTY-User-Key-File-3: ssh-rsa\n${lines}\n`,
+        pemBlock("RSA PRIVATE KEY", lines),
+      ]) {
+        const { text } = redact(`${"word ".repeat(45_000)}${block} tail`);
+        expect(text.startsWith("word ".repeat(45_000) + "[SECRET]")).toBe(true);
+        expect(text.endsWith("tail")).toBe(true);
+        expect(text).not.toContain(BODY);
+      }
+    });
+
+    it("leaves a text without secrets as it is around a cut", () => {
+      const prose = "the bearer of the basic password reset token is a user \n ".repeat(12_000);
+      // The window around the cut starts inside a word here, where `sk-` starts no word.
+      const words = "ask-x ".repeat(90_000);
+      for (const text of [prose, words]) {
+        expect(redact(text, compileSecretPatterns(["sk-.*"])).text === text).toBe(true);
+      }
     });
   });
 
