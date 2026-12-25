@@ -39,6 +39,14 @@ Feature: The model catalogue keeps the prices traces depend on
       When its cost is looked up in the catalogue
       Then it resolves to anthropic/claude-mythos-5-2 at Anthropic's list price, cache reads and writes included
 
+  Rule: A quantised self-hosted build is priced as the model it was built from
+
+    @unit
+    Scenario: A self-hosted NVFP4 build of GLM-5.3 is priced as GLM-5.3
+      Given a span whose model is Inferact/GLM-5.3-NVFP4
+      When its cost is looked up in the catalogue
+      Then the -nvfp4 quantisation suffix is dropped from the name and it resolves to z-ai/glm-5.3
+
   Rule: A new Claude version is priced as itself, not as the older model its name starts with
 
     @unit

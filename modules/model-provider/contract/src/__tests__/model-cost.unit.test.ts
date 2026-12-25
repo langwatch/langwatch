@@ -333,6 +333,11 @@ describe("normalizeModelName", () => {
     it("strips -int8 suffix", () => {
       expect(normalizeModelName("gpt-4o-int8")).toBe("gpt-4o");
     });
+
+    /** @scenario A self-hosted NVFP4 build of GLM-5.3 is priced as GLM-5.3 */
+    it("strips -nvfp4 suffix", () => {
+      expect(normalizeModelName("Inferact/GLM-5.3-NVFP4")).toBe("inferact/glm-5.3");
+    });
   });
 
   describe("when given a normal model name", () => {
@@ -560,6 +565,13 @@ describe("matchModelCostWithFallbacks", () => {
     it("matches real minimax/minimax-m2.1 via minimaxai/ alias", () => {
       expect(matchModelCostWithFallbacks("minimaxai/minimax-m2.1", realCosts)?.model).toBe(
         "minimax/minimax-m2.1",
+      );
+    });
+
+    /** @scenario A self-hosted NVFP4 build of GLM-5.3 is priced as GLM-5.3 */
+    it("matches a self-hosted NVFP4 build of GLM-5.3 to z-ai/glm-5.3", () => {
+      expect(matchModelCostWithFallbacks("Inferact/GLM-5.3-NVFP4", realCosts)?.model).toBe(
+        "z-ai/glm-5.3",
       );
     });
 

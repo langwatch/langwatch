@@ -183,7 +183,7 @@ export const normalizeModelName = (model: string): string => {
       break;
     }
   }
-  for (const suffix of ["-fp8", "-gptq", "-awq", "-gguf", "-int4", "-int8"]) {
+  for (const suffix of ["-fp8", "-nvfp4", "-gptq", "-awq", "-gguf", "-int4", "-int8"]) {
     if (normalized.endsWith(suffix)) return normalized.slice(0, -suffix.length);
   }
   return normalized;
