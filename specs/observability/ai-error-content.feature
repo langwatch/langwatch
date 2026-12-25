@@ -16,7 +16,13 @@ Feature: A failed AI call leaves its facts in the log, never its content
   JSON, a schema, a query language, what ClickHouse says of a statement, a request refused with
   400, 404, 409 or 422, and an answer of a provider we could not use. What stays is the position,
   the rule and the path, without a part that is not one short word: a sender names the keys of a
-  record. A limit is not about an input, so it keeps its sentence.
+  record. A limit is not about an input, so it keeps its sentence. Of ClickHouse's errors only a
+  listed few about the server or a limit keep theirs.
+
+  It holds too for an error of a client that carries the request it sent: a failed Slack message
+  holds the text and the webhook's address. The status, the codes and the host stay. Any other
+  error keeps its sentence and its call sites, and of its own fields the numbers, the dates, the
+  codes and the ids: an object or a sentence hung on an error can be what a customer sent.
 
   The Go services follow the same rule through pkg/logsafe. An error of our own is logged by its
   code and the file and line that raised it, which name the message the caller read. What the
@@ -58,6 +64,27 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Then the line holds its type, its code and where the input broke
     And the marker is nowhere in the line
     And a refusal that is not about an input keeps its sentence
+
+  @unit
+  Scenario: A failed request of a client is logged without what it sent
+    Given an error of an HTTP, Slack, AWS or mail client that holds its request or its answer
+    When it is logged, plain or inside another error, or summarised for the request log
+    Then the line holds the names, the codes and the status
+    And neither the address, the body nor the answer is in the line
+
+  @unit
+  Scenario: An error of our own keeps its sentence and the codes among its fields
+    Given an error of ours with a code, a number, ids, a sentence and a payload in its fields
+    When it is logged under any field name
+    Then the line holds its sentence, the code, the number and the ids
+    And neither the other sentence nor the payload is in the line
+
+  @unit
+  Scenario: A failed Redis command is logged without what it wrote
+    Given a Redis command that fails and carries its arguments
+    When it is logged
+    Then the line holds the command's name and its key
+    And the value it wrote is not in the line
 
   @unit
   Scenario: A limit keeps the sentence that tells which one was reached
@@ -196,6 +223,13 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And the marker is nowhere in the line
     And the result the platform reads is unchanged
     And the line the child answers with is logged by its length
+
+  @integration
+  Scenario: A long reason for a failed run reaches the parent whole
+    Given a run that fails with a reason longer than a pipe holds at once
+    When the child process ends
+    Then the parent reads the whole result line
+    And the child ends with exit code 1
 
   @unit
   Scenario: A failed node's log line never holds what the node was given
