@@ -185,6 +185,18 @@ function googleOf({ row }: { row: SignUpRow }): SignUpGoogleAccount | null {
   return row.provider === "google" ? { hostedDomain: row.googleHostedDomain } : null;
 }
 
+/** A prompt with a Google part passes only on rows that were asked it. */
+export function assertGoogleRows({
+  rows,
+  prompt,
+}: {
+  rows: readonly SignUpRow[];
+  prompt: SignUpDecisionPrompt;
+}): void {
+  if (!prompt.googleSignIn || rows.some((row) => googleOf({ row }) !== null)) return;
+  throw new Error('The prompt holds "googleSignIn", but no row has "provider" google to ask it');
+}
+
 /** Two rows with one id would make the misses ambiguous, so they stop everything. */
 export function assertUniqueRowIds({ rows }: { rows: readonly SignUpRow[] }): void {
   const seen = new Set<string>();

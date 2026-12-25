@@ -231,7 +231,8 @@ file and in `run-plan.json` together, and let the next run confirm it.
 The words change without a deploy: staff save a new version of `screening/account-question` and
 move its `production` tag. Score the new version first with
 `SIGNUP_SCREENING_PROMPT_VERSION=<n> npm run eval`, beside the tagged one, and move the tag only
-when it meets every mark. A version that holds `googleSignIn` is tagged only after every pod runs
+when it meets every mark. A version that holds `googleSignIn` needs at least one row whose
+`provider` is `google`, or the run stops. It is tagged only after every pod runs
 code that reads it (ADR-223 v24): older code refuses such a prompt and gets no model answer. Move
 the tag back before a rollback.
 

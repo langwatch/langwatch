@@ -567,7 +567,7 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   `sign-in` line, ours and never typed: a Google account, or a Workspace account on the email's own
   domain when the profile says so. At a company and at an existing account's first gated door it is read
   from the account's linked sign-in methods, which keep no Workspace domain. That read has its own
-  half second before the model's two, so those doors wait up to 2.5 s; one that fails or runs late is
+  half second before the model's two, so the two waits together take up to 2.5 s; one that fails or runs late is
   reported and says nothing. What the line is worth stays in the versioned prompt, in an optional
   `googleSignIn` text added to the instructions only when the line is there, so every other sign-up is
   asked exactly as before: strong evidence on a company's own domain, weak on a free mailbox, never an

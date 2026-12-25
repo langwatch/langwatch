@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertUniqueRowIds, parseRow, promptFor, signUpTextOf } from "./rows.ts";
+import { assertGoogleRows, assertUniqueRowIds, parseRow, promptFor, signUpTextOf } from "./rows.ts";
 
 const row = {
   rowId: "row-1",
@@ -102,6 +102,24 @@ describe("parseRow", () => {
       expect(message).toMatch(/^record rec-1: /);
       expect(message).not.toContain(value);
     }
+  });
+});
+
+describe("assertGoogleRows", () => {
+  const plain = { instructions: "Decide.", options: [] };
+  const withGoogle = { ...plain, googleSignIn: "Weigh it." };
+  const other = parseRow({ value: row, where: "r" });
+  const google = parseRow({ value: { ...row, provider: "google" }, where: "r" });
+
+  it("stops a prompt with a Google part when no row would be asked it", () => {
+    expect(() => assertGoogleRows({ rows: [other], prompt: withGoogle })).toThrow(
+      'no row has "provider" google',
+    );
+  });
+
+  it("passes with a Google row, and a prompt without the part needs none", () => {
+    expect(() => assertGoogleRows({ rows: [other, google], prompt: withGoogle })).not.toThrow();
+    expect(() => assertGoogleRows({ rows: [other], prompt: plain })).not.toThrow();
   });
 });
 
