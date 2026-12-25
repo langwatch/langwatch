@@ -180,8 +180,6 @@ describe("given the coding-agent views provisioned over the shipped migrations",
     GitBranch: "main",
     ModelCalls: 4,
     CostUsd: 1.5,
-    // Keep forever: the rows carry fixed dates, which the default retention would expire.
-    _retention_days: 0,
   });
 
   const eventRow = ({
@@ -202,7 +200,6 @@ describe("given the coding-agent views provisioned over the shipped migrations",
     Agent: "claude_code",
     SessionKeySource: "agent",
     CostUsd: 0.02,
-    _retention_days: 0,
   });
 
   beforeAll(async () => {
