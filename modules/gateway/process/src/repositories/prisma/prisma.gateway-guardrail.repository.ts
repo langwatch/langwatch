@@ -11,6 +11,7 @@ import type { GatewayGuardrail, Prisma, PrismaClient } from "@langwatch/prisma-c
 import { nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
+import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
 import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
@@ -149,6 +150,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         direction: input.direction,
         failureMode: input.failureMode,
         updatedById: input.actorUserId,
+        updatedAt: editedAt({ readAt }),
       },
     });
     return toResource(row);

@@ -21,10 +21,13 @@ export type EditableGuardrail = Pick<
   | "variables"
   | "direction"
   | "failureMode"
->;
+> & {
+  /** As the wire carries it. */
+  updatedAt: string | Date;
+};
 
 /** What a filled-in form sends. */
-export type GuardrailWrite = Omit<EditableGuardrail, "id" | "variables"> & {
+export type GuardrailWrite = Omit<EditableGuardrail, "id" | "variables" | "updatedAt"> & {
   variables: GatewayGuardrailVariables;
 };
 

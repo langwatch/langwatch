@@ -19,6 +19,7 @@ import {
   decisionJudge,
   evaluatorsOf,
   guardrailEvaluatorsWith,
+  judgeAsking,
   llmJudge,
   type SeededEvaluator,
 } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
@@ -114,11 +115,6 @@ function checkerOf({
     });
   return { check, ran };
 }
-
-const judgeAsking = (prompt: string) => ({
-  type: "evaluator",
-  config: { ...decisionJudge.config, settings: { ...decisionJudge.config.settings, prompt } },
-});
 
 const FAILURE_MODES = [
   ["FAIL_CLOSED", "block"],

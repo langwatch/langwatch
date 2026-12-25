@@ -10,7 +10,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
  * Real Postgres; only the evaluator call is injected. Guards the old always-allow stub regressing.
  * Spec: specs/ai-gateway/guardrail-check-endpoint.feature
  */
-import { fromDate } from "@langwatch/time";
+import { fromDate, nowInstant, toDate } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -562,6 +562,34 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
       expect(results.find(({ status }) => status === "rejected")).toMatchObject({
         reason: { code: "gateway_guardrail_changed" },
       });
+    });
+  });
+
+  describe("when a guardrail edited in the same millisecond is edited again", () => {
+    it("leaves a later version", async () => {
+      const id = `gr-same-ms-${suffix}`;
+      await createGuardrail({
+        id,
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        direction: "PRE",
+        failureMode: "FAIL_CLOSED",
+      });
+      const readAt = nowInstant().add({ milliseconds: 60_000 });
+      await prisma.gatewayGuardrail.update({
+        where: { id, projectId: PROJECT_ID },
+        data: { updatedAt: toDate(readAt) },
+      });
+
+      const edited = await guardrails.update({
+        id,
+        projectId: PROJECT_ID,
+        actorUserId: USER_ID,
+        readAt,
+        name: "Renamed",
+      });
+
+      expect(edited.updatedAt.getTime()).toBe(readAt.epochMilliseconds + 1);
     });
   });
 

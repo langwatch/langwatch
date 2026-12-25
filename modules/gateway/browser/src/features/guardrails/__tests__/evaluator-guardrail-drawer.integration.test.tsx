@@ -105,6 +105,8 @@ const evaluator = (
   ...row,
 });
 
+const SEEN_AT = "2026-12-24T10:00:00.000Z";
+
 const hostWith = (guardrailsNameEvaluators: boolean) =>
   fakeGatewayHost({
     permissions: ["gatewayGuardrails:manage", "gatewayGuardrails:attach"],
@@ -321,9 +323,19 @@ describe("the guardrail drawer on evaluators", () => {
           usesMonitor: false,
           direction: "PRE",
           failureMode: "FAIL_CLOSED",
+          updatedAt: SEEN_AT,
         },
       ];
       const { user, onClose } = openDrawer({ guardrailId: "gr-1" });
+      await field("failure-mode");
+      // Read again with someone else's edit: the save still names the row the form was filled from.
+      state.guardrails = [
+        {
+          ...(state.guardrails[0] as object),
+          name: "Theirs",
+          updatedAt: "2026-12-24T11:00:00.000Z",
+        },
+      ];
 
       await user.selectOptions(await field("failure-mode"), "FAIL_OPEN");
       await user.click(await field("submit"));
@@ -332,6 +344,7 @@ describe("the guardrail drawer on evaluators", () => {
       expect(state.update).toHaveBeenCalledWith({
         id: "gr-1",
         projectId: "proj-1",
+        seenUpdatedAt: SEEN_AT,
         failureMode: "FAIL_OPEN",
       });
     });
@@ -349,6 +362,7 @@ describe("the guardrail drawer on evaluators", () => {
           usesMonitor: false,
           direction: "PRE",
           failureMode: "FAIL_CLOSED",
+          updatedAt: SEEN_AT,
         },
       ];
       const { user, onClose } = openDrawer({ guardrailId: "gr-1" });
@@ -360,6 +374,7 @@ describe("the guardrail drawer on evaluators", () => {
       expect(state.update).toHaveBeenCalledWith({
         id: "gr-1",
         projectId: "proj-1",
+        seenUpdatedAt: SEEN_AT,
         evaluatorId: "ev-code",
         evaluatorLabel: null,
         variables: { question: "input", answer: "input" },
@@ -408,6 +423,7 @@ describe("the guardrail drawer on evaluators", () => {
           usesMonitor: false,
           direction: "PRE",
           failureMode: "FAIL_CLOSED",
+          updatedAt: SEEN_AT,
         },
       ];
       const { user, onClose } = openDrawer({ guardrailId: "gr-1" });

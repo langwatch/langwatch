@@ -54,12 +54,12 @@ export function GuardrailVariablesFields({
         </Field.Root>
       ))}
       {fields.map(({ name, isOptional }) => (
-        <Field.Root key={name} required={!isOptional} invalid={!!problems[name]}>
+        <Field.Root key={name} required={!isOptional} invalid={Object.hasOwn(problems, name)}>
           <Field.Label fontFamily="mono">{name}</Field.Label>
           <NativeSelect.Root size="sm">
             <NativeSelect.Field
               data-testid={`gateway-guardrail-variable-${name}`}
-              value={variables[name] ?? ""}
+              value={Object.hasOwn(variables, name) ? variables[name] : ""}
               onChange={(event) =>
                 onMap({
                   name,
@@ -78,7 +78,7 @@ export function GuardrailVariablesFields({
               ))}
             </NativeSelect.Field>
           </NativeSelect.Root>
-          <Field.ErrorText>{problems[name]}</Field.ErrorText>
+          <Field.ErrorText>{Object.hasOwn(problems, name) ? problems[name] : null}</Field.ErrorText>
         </Field.Root>
       ))}
       {retired.map((name) => (

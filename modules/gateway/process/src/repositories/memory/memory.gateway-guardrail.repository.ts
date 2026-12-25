@@ -8,6 +8,7 @@ import {
 import { fromDate, nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
+import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
 import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
@@ -141,10 +142,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     if (row?.projectId !== target.projectId) {
       throw new MemoryGatewayRowNotFoundError("guardrail", target.id);
     }
-    // Two writes in one millisecond still leave two versions of the row.
-    const now = nowInstant();
-    const after = fromDate(row.updatedAt).add({ milliseconds: 1 });
-    const updatedAt = toDate(now.epochMilliseconds < after.epochMilliseconds ? after : now);
+    const updatedAt = editedAt({ readAt: fromDate(row.updatedAt) });
     const next = { ...row, ...changes, updatedAt };
     this.store.guardrails.set(row.id, next);
 

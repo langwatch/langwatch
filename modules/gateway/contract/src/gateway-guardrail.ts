@@ -94,6 +94,8 @@ const updateGatewayGuardrailInputSchemaDefinition = z.object({
   id: z.string(),
   projectId: z.string(),
   actorUserId: z.string(),
+  /** The `updatedAt` the editor saw; the edit is refused when the guardrail changed after it. */
+  seenUpdatedAt: z.date().optional(),
 });
 export interface UpdateGatewayGuardrailInputSchema extends Named<
   typeof updateGatewayGuardrailInputSchemaDefinition

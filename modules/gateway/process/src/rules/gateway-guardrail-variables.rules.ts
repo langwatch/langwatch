@@ -53,7 +53,10 @@ export function guardrailEvaluatorDataOf({
   checkType: string;
   variables: GatewayGuardrailVariables | null;
   call: CallText;
-}): { data: GuardrailEvaluatorData; mappings: { mapping: Record<string, { source: string }> } | null } {
+}): {
+  data: GuardrailEvaluatorData;
+  mappings: { mapping: Record<string, { source: string }> } | null;
+} {
   const mapped = variables ?? {};
   if (passesEvaluatorDataThrough(checkType)) {
     const read = new Set(Object.values(mapped));

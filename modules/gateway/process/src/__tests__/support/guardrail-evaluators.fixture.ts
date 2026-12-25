@@ -25,6 +25,13 @@ export const decisionJudge: EvaluatorVersion = {
     settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "is it polite?" },
   },
 };
+export const judgeAsking = (prompt: string): EvaluatorVersion => ({
+  type: "evaluator",
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt },
+  },
+});
 export const llmJudge: EvaluatorVersion = {
   type: "evaluator",
   config: {

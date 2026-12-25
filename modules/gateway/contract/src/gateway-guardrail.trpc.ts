@@ -41,6 +41,7 @@ const guardrailUpdateInputSchema = z.object({
   variables: gatewayGuardrailVariablesSchema.optional(),
   direction: gatewayGuardrailDirectionSchema.optional(),
   failureMode: gatewayGuardrailFailureModeSchema.optional(),
+  seenUpdatedAt: z.coerce.date().optional(),
 });
 
 const guardrailEvaluatorScopeSchema = z.object({

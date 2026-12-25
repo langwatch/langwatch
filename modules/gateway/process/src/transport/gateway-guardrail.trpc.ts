@@ -55,6 +55,7 @@ export const gatewayGuardrailTrpcTransport: TrpcRouterDeclaration<
       variables: input.variables,
       direction: input.direction,
       failureMode: input.failureMode,
+      seenUpdatedAt: input.seenUpdatedAt,
       actorUserId: actor.id,
     }),
   )

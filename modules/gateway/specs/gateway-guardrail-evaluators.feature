@@ -113,6 +113,18 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the second is refused with "gateway_guardrail_changed"
 
     @unit
+    Scenario: An edit names the guardrail its form was filled from
+      Given a drawer opened on a guardrail that someone else has edited since
+      When the drawer is saved
+      Then the edit is refused with "gateway_guardrail_changed" and the other edit stays
+
+    @unit
+    Scenario: Two edits in one millisecond leave two versions
+      Given a guardrail whose last edit is not older than the clock
+      When it is edited again
+      Then its new version is later than the one before
+
+    @unit
     Scenario: An edit that cannot be announced is not saved
       Given a guardrail that a key runs, and a change feed that cannot be written
       When the guardrail is edited or archived

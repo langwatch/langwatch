@@ -30,6 +30,7 @@ function useWriteGuardrail({
             ...changesOfGuardrail({ guardrail, write: input }),
             projectId,
             id: guardrail.id,
+            seenUpdatedAt: guardrail.updatedAt,
           })
         : await create.mutateAsync({ ...input, projectId });
       await utils.gatewayGuardrails.list.invalidate({ projectId });

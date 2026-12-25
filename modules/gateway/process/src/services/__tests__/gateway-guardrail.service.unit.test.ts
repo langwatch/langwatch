@@ -22,6 +22,7 @@ import {
   decisionJudge,
   evaluatorsOf,
   guardrailEvaluatorsWith,
+  judgeAsking,
   llmJudge,
   type SeededEvaluator,
   workflowEvaluator,
@@ -205,6 +206,23 @@ describe("GatewayGuardrailService", () => {
       });
     });
 
+    /** @scenario "The names in a decision judge's prompt are its variables" */
+    it("asks what each name in a decision judge's prompt reads", async () => {
+      const { create } = catalogueWith({
+        seeds: { judge: { versions: [judgeAsking("Does {{output}} break {{policy}}?")] } },
+      });
+      const variables = { output: "output" } as const;
+      const input = { evaluatorId: "judge", direction: "POST" } as const;
+
+      await expect(create({ ...input, variables })).rejects.toMatchObject({
+        code: "gateway_guardrail_variables_invalid",
+        meta: { fieldErrors: { policy: [expect.any(String)] } },
+      });
+      await expect(
+        create({ ...input, variables: { ...variables, policy: "input" } }),
+      ).resolves.toMatchObject({ variables: { output: "output", policy: "input" } });
+    });
+
     /** @scenario "The output cannot be read before the model call" */
     it("names the variable that reads the output before there is one", async () => {
       const { create } = catalogueWith({
@@ -328,6 +346,23 @@ describe("GatewayGuardrailService", () => {
 
       expect(results.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
       expect(results[1]).toMatchObject({ reason: { code: "gateway_guardrail_changed" } });
+    });
+
+    /** @scenario "An edit names the guardrail its form was filled from" */
+    it("refuses the edit of a form filled before someone else's edit", async () => {
+      const { create, edit, repositories } = catalogueWith({
+        seeds: { judge: { versions: [decisionJudge] } },
+      });
+      const { id, updatedAt: seenUpdatedAt } = await create({ evaluatorId: "judge" });
+
+      await edit({ id, seenUpdatedAt, failureMode: "FAIL_OPEN" });
+      await expect(
+        edit({ id, seenUpdatedAt, failureMode: "FAIL_CLOSED", name: "Renamed" }),
+      ).rejects.toMatchObject({ code: "gateway_guardrail_changed" });
+
+      await expect(
+        repositories.guardrails.findById({ id, projectId: PROJECT_ID }),
+      ).resolves.toMatchObject({ name: "Guardrail", failureMode: "FAIL_OPEN" });
     });
 
     /** @scenario "Editing or archiving a guardrail tells the gateway about the keys that run it" */

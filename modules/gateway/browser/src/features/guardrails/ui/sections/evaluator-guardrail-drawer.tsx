@@ -30,7 +30,7 @@ const FAILURES: readonly GatewayGuardrailFailureMode[] = ["FAIL_CLOSED", "FAIL_O
 /** A guardrail that names its evaluator and label itself (ADR-283). */
 export function EvaluatorGuardrailDrawer({
   projectId,
-  guardrail,
+  guardrail: current,
   virtualKeyId,
   onClose,
 }: {
@@ -42,6 +42,8 @@ export function EvaluatorGuardrailDrawer({
   onClose: () => void;
 }) {
   const formId = useId();
+  // As the form was filled from it: a list read again must not stand in for what the member saw.
+  const [guardrail] = useState(current);
   const [isAttempted, setIsAttempted] = useState(false);
   const form = useGuardrailForm({ projectId, guardrail });
   const { values, change, problems, version, variables } = form;

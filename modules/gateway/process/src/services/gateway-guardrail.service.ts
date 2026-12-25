@@ -1,5 +1,6 @@
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
+  GatewayGuardrailChangedError,
   GatewayGuardrailEvaluatorInvalidError,
   GatewayGuardrailNotFoundError,
   GatewayGuardrailProjectNotFoundError,
@@ -139,6 +140,9 @@ export class GatewayGuardrailService {
     });
     if (!existing) {
       throw new GatewayGuardrailNotFoundError();
+    }
+    if (input.seenUpdatedAt && input.seenUpdatedAt.getTime() !== existing.updatedAt.getTime()) {
+      throw new GatewayGuardrailChangedError();
     }
 
     const change = await this.changeOf({ input, existing });

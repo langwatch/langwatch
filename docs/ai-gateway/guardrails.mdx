@@ -34,7 +34,7 @@ An evaluation has a time limit, after which the failure mode decides:
 | Response     | 5 seconds        | 15 seconds                  |
 | Stream chunk | 50 milliseconds  | 50 milliseconds             |
 
-On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When the list of guardrails takes longer, the request is refused with the retryable `503` below. When the evaluator of one guardrail takes longer, the failure mode of that guardrail decides and the others still run.
+On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When the list of guardrails takes longer, the call is refused with the retryable `503` below. If every guardrail of that direction fails open, the call goes through instead. When the evaluator of one guardrail takes longer, the failure mode of that guardrail decides and the others still run.
 
 On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for prose or chat messages of up to 8,000 characters. JSON with tool definitions is slower: 5 to 7 seconds for 8,000 characters and 9 to 11 seconds for 16,000. A check can take several seconds more when many run at the same time.
 
@@ -122,7 +122,7 @@ A simpler setup is being rolled out gradually. When your project has it, the **N
 | Version                             | The [deploy label](/evaluations/experiments/versions-and-deploy-labels) whose version runs. Without a label, the latest version runs.                       |
 | When it runs                        | Before the model call, after it, or on each streamed chunk.                                                                                                 |
 | Variables                           | What each variable of the evaluator reads: the input or the output of the call. Only the input exists before the model call, only the output in a chunk.   |
-| If the evaluator is slow or fails   | Stop the request (fail closed) or let it through (fail open). A streamed chunk always goes through.                                                         |
+| If the evaluator is slow or fails   | Stop the request (fail closed) or let it through (fail open). A streamed chunk goes through when its check fails or is slow; a block still stops the stream.                                                         |
 
 Only evaluators that answer fast can run on the gateway:
 
