@@ -132,7 +132,7 @@ Then run the [post-install checklist](/ai-gateway/self-hosting/post-install-chec
 
 ## What the chart renders into the pod
 
-The chart passes these environment variables to the container. Every other key in the gateway `values.yaml` (`cache.*`, `bifrost.*`, `budget.*`, `startup.*`, `otel.auth*`, `otel.batchTimeout`, `otel.maxQueueSize`, `security.*Timeout`, `controlPlane.*Timeout`) does not reach the pod.
+The chart passes these environment variables to the container. Every other key in the gateway `values.yaml` (`cache.*`, `bifrost.*`, `guardrails.*`, `budget.*`, `startup.*`, `otel.auth*`, `otel.batchTimeout`, `otel.maxQueueSize`, `security.*Timeout`, `controlPlane.*Timeout`) does not reach the pod.
 
 | Env var                                                | Value source                                                         | Purpose                                        |
 | ------------------------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------------- |
