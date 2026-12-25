@@ -78,6 +78,7 @@ import type {
   GatewayKeyCaller,
   GatewayVirtualKeyCaller,
   gatewayRequestCredentialSchema,
+  LangwatchModelList,
 } from "./gateway-platform.schemas.ts";
 import type { GatewayDeploymentAddresses } from "./gateway.config.ts";
 import type {
@@ -1072,6 +1073,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayLangWatchModelsUsage>;
   /** One Models Playground run through the models door, paid-only (ADR-276). */
   runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
+  /** The LangWatch models offered on the gateway with their prices; none while they are off. */
+  listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {

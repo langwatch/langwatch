@@ -168,6 +168,7 @@ import {
   VirtualKeyNotFoundError,
   assertPreviousGatewaySecretsUsable,
   assertHostedEgressFence,
+  type LangwatchModelList,
   LangwatchModelsPlaygroundNotEnabledError,
   type PlaygroundRunInput,
   type PlaygroundRunResult,
@@ -1624,6 +1625,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #internalAnswers: GatewayInternalDoorService;
   #modelsDoor: LangwatchModelsDoorService | undefined;
   #modelsPlayground: LangwatchModelsPlaygroundService | undefined;
+  #langwatchModels: LangwatchModelsKeyService | undefined;
   #spendAnswers: GatewaySpendReconciliationService;
   #internalDoor: RestIdentity;
   #connectUpstream: GatewayConnectUpstreamService | undefined;
@@ -1693,6 +1695,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     });
     this.#modelsDoor = modelsDoor;
     this.#modelsPlayground = modelsPlayground;
+    this.#langwatchModels = langwatchModels;
     this.#spendAnswers = GatewaySpendReconciliationService.create({ collaborators: this });
     this.#internalDoor = internalDoor;
     this.#budgetOverviewDeps = budgetOverviewDeps;
@@ -2055,6 +2058,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult> {
     if (!this.#modelsPlayground) throw new LangwatchModelsPlaygroundNotEnabledError();
     return this.#modelsPlayground.run(input);
+  }
+
+  listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList> {
+    if (!this.#langwatchModels) return Promise.resolve({ object: "list", data: [] });
+    return this.#langwatchModels.listOffered(input);
   }
 
   getAgentCacheEntry(input: { projectId: string; name: string }): Promise<{
