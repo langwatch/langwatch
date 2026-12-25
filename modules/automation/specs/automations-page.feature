@@ -181,6 +181,12 @@ Feature: The Automations page lists every trigger as one statement
       Then a loading drawer shows, with nothing to type into
 
     @integration
+    Scenario: A link to a deleted automation says it is gone
+      Given an automation written as a query that was deleted since its link was sent
+      When the link opens its editor
+      Then the drawer says the automation no longer exists, and does not load on
+
+    @integration
     Scenario: The statement editor says from when a paused automation stopped
       Given an automation paused because its query reads trace output the privacy settings hide
       When it opens in the statement editor
