@@ -663,6 +663,16 @@ Feature: Team and private Langy conversations
       Then the private chat's words are not put back in the team conversation's composer
       And they do not wait in the team conversation's queue
 
+    @integration
+    Scenario: Words sent in a conversation come back there when its send fails after they left it and returned
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them
+      And they have sent a message with an image in another conversation, still waiting for its id
+      And a link took them to a third conversation and another brought them back
+      When that message fails to send
+      Then with an empty composer, its words and image come back in that conversation's composer
+      And with a draft typed there, they wait in that conversation's queue for Send now, the draft untouched
+
     @unit @integration
     Scenario: A new chat is recorded as the kind it was sent as
       Given a team member's first message in a new private chat is still waiting for its id

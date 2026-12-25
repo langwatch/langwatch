@@ -389,15 +389,28 @@ function handBackLeftFirstSend({
 /** What a send to an open conversation carried, kept for that send's own failure. */
 type ContinueWords = { text: string | null; images: readonly LangyDraftImage[] };
 
-/** A send to a conversation the panel left failed: its words wait there, held, for Send now. */
-function holdInOwnChat({
+/**
+ * A failed send to an open conversation gives its words back there: held for Send now in a chat
+ * the panel left, or, on screen, to the draft restore, which a leave and a return emptied.
+ */
+function giveContinueWordsBack({
+  destination,
   conversationId,
   words,
+  lastSentTextRef,
 }: {
-  conversationId: string;
+  destination: ReturnType<typeof failureDestination>;
+  conversationId: string | null;
   words: ContinueWords | null;
+  lastSentTextRef: RefObject<string | null>;
 }): void {
-  if (words?.text) holdUnsent({ text: words.text, conversationId, images: words.images });
+  if (!words?.text || !conversationId) return;
+  if (destination === "own chat") {
+    holdUnsent({ text: words.text, conversationId, images: words.images });
+  }
+  if (destination !== "open chat") return;
+  lastSentTextRef.current = words.text;
+  useLangyComposerImages.getState().holdAsLastSent(words.images);
 }
 
 /**
@@ -428,8 +441,8 @@ function takeSendFailure({
   // A first send that failed, stopped here first or not, is no longer waiting for its ids.
   if (destination !== "left first send" && ownFirstSend) store.abandonLeftFirstSend();
   // A stopped send may still have landed, so its words are not offered again.
-  if (destination === "own chat" && conversationId && !aborted) {
-    holdInOwnChat({ conversationId, words: continueWords });
+  if (!aborted) {
+    giveContinueWordsBack({ destination, conversationId, words: continueWords, lastSentTextRef });
   }
   if (destination === "left first send") return true;
   return (destination === "nowhere" || destination === "own chat") && !aborted;

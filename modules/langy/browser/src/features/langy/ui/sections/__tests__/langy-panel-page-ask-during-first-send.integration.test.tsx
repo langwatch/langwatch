@@ -262,6 +262,10 @@ import {
   type LangyRouteReading,
 } from "../../../../../model/langy-host.ts";
 import {
+  type LangyDraftImage,
+  useLangyComposerImages,
+} from "../../../../composer/behavior/langy-composer-images.store.ts";
+import {
   firstSendKey,
   isQueueHeld,
   useLangyMessageQueue,
@@ -905,6 +909,7 @@ beforeEach(() => {
   engine.setError(undefined);
   window.localStorage.clear();
   useLangyMessageQueue.setState({ messages: [], held: {}, behindLeftFirstSend: [], unsent: [] });
+  useLangyComposerImages.setState({ images: [], lastSent: [] });
   // A person arriving in the project with nothing chosen yet, as on a first open.
   useLangyStore.setState({
     isOpen: true,
@@ -1245,6 +1250,101 @@ describe("given a team member's first message in a new team chat is still sendin
 
       await waitFor(() => expect(useLangyStore.getState().draft).toBe(OTHER_QUESTION));
       expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+    });
+  });
+
+  describe("when they send in another chat and a link takes them away and back before it fails", () => {
+    const THIRD_CHAT = "conv-third";
+    const THIRD_CHAT_TITLE = "Latency review";
+    const IMAGE_QUESTION = "What does [▣ refunds.png] show?";
+    const IMAGE: LangyDraftImage = {
+      key: "refunds",
+      label: "[▣ refunds.png]",
+      fileName: "refunds.png",
+      mediaType: "image/png",
+      status: "ready",
+      attachment: {
+        objectId: "storedobject_refunds",
+        url: "/api/files/project-support/storedobject_refunds/refunds.png",
+        filename: "refunds.png",
+        mediaType: "image/png",
+        byteLength: 4,
+      },
+    };
+
+    /**
+     * A link opens the chat. Unlike a pick from Recent chats, which stops the send on screen, this
+     * move leaves the send going while a first send a page left waits.
+     */
+    async function openFromLink(conversationId: string) {
+      act(() => useLangyStore.getState().selectConversation(conversationId));
+      await waitFor(() =>
+        expect(useLangyStore.getState().activeConversationId).toBe(conversationId),
+      );
+    }
+
+    /** The other chat's send, with an image, waits for its ids while they leave it and return. */
+    async function sendWithImageThenLeaveAndReturn({
+      user,
+    }: {
+      user: ReturnType<typeof userEvent.setup>;
+    }) {
+      await sendOwnFirstMessageAndHold({ user });
+      seedPageDraft(createLangyAsk());
+      await openIdleOtherChat({ user });
+      server.listed = [
+        ...server.listed,
+        { ...server.listed[0]!, id: THIRD_CHAT, title: THIRD_CHAT_TITLE },
+      ];
+      server.history[THIRD_CHAT] = "a question from last week";
+      const failOtherSend = failNextContinue();
+      act(() => {
+        useLangyStore.getState().setDraft(IMAGE_QUESTION);
+        useLangyComposerImages.setState({ images: [IMAGE] });
+      });
+      await typeAndSend({ user, text: "" });
+      await waitFor(() =>
+        expect(requestsCarrying(IMAGE_QUESTION)).toEqual([
+          expect.objectContaining({ path: "continueConversation", conversationId: OTHER_CHAT }),
+        ]),
+      );
+      expect(useLangyComposerImages.getState().images).toEqual([]);
+
+      await openFromLink(THIRD_CHAT);
+      await openFromLink(OTHER_CHAT);
+      expect(engine.read()).toBe("submitted");
+      expect(useLangyStore.getState().draft).toBe("");
+      return failOtherSend;
+    }
+
+    /** @scenario "Words sent in a conversation come back there when its send fails after they left it and returned" */
+    it("gives the words and the image back in that chat's composer", async () => {
+      const user = userEvent.setup();
+      const failOtherSend = await sendWithImageThenLeaveAndReturn({ user });
+
+      await act(async () => failOtherSend());
+
+      await waitFor(() => expect(useLangyStore.getState().draft).toBe(IMAGE_QUESTION));
+      expect(useLangyComposerImages.getState().images).toEqual([IMAGE]);
+      expect(queued()).toEqual([]);
+      expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+    });
+
+    /** @scenario "Words sent in a conversation come back there when its send fails after they left it and returned" */
+    it("holds the words and the image there for Send now when they have typed a draft, which stays", async () => {
+      const user = userEvent.setup();
+      const failOtherSend = await sendWithImageThenLeaveAndReturn({ user });
+      await user.type(await screen.findByRole("textbox"), TYPED);
+      expect(useLangyStore.getState().draft).toBe(TYPED);
+
+      await act(async () => failOtherSend());
+
+      await waitFor(() => expect(queued()).toEqual([[OTHER_CHAT, IMAGE_QUESTION]]));
+      expect(useLangyMessageQueue.getState().messages[0]?.images).toEqual([IMAGE]);
+      expect(queueHeldFor(OTHER_CHAT)).toBe(true);
+      expect(await screen.findByRole("button", { name: "Send now" })).toBeInTheDocument();
+      expect(useLangyStore.getState().draft).toBe(TYPED);
+      expect(useLangyComposerImages.getState().images).toEqual([]);
     });
   });
 
