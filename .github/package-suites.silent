@@ -13,6 +13,7 @@ modules/evaluation/process/src/__tests__/provider-matrix/evaluation-provider-mat
 modules/evaluation/process/src/__tests__/provider-matrix/llm-judge-category-parity.integration.test.ts  # calls real model providers
 modules/evaluation/process/src/__tests__/provider-matrix/llm-judge-census-replay.integration.test.ts  # calls real model providers
 modules/evaluation/process/src/__tests__/provider-matrix/provider-matrix-capabilities.integration.test.ts  # calls real model providers
+modules/evaluation/process/src/__tests__/provider-matrix/provider-matrix-media.integration.test.ts  # calls real model providers
 modules/evaluation/process/src/__tests__/provider-matrix/provider-matrix-refusals.integration.test.ts  # calls real model providers
 modules/instant-eval-judge/process/src/__tests__/decision-model-census-replay.integration.test.ts  # calls real model providers
 modules/instant-eval-judge/process/src/__tests__/decision-model-provider-matrix.integration.test.ts  # calls real model providers

@@ -303,6 +303,9 @@
       "path": "../../modules/automation/contract/tsconfig.build.json"
     },
     {
+      "path": "../../modules/annotation/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/account-suspension/contract/tsconfig.build.json"
     }
   ],

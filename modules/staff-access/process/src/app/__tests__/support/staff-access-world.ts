@@ -352,7 +352,7 @@ export function staffAccessWorld({
   });
 
   const copy = copyCatalog();
-  const platformMonitors = platformPeers.monitors();
+  const platformMonitors = platformPeers.monitors(state.platform);
   const summaries = [ACME, GLOBEX, INITECH, ...extraOrganizations].map((organization) => ({
     ...organization,
     createdAt: Temporal.Instant.from("2025-01-01T00:00:00Z"),
@@ -509,7 +509,13 @@ export function staffAccessWorld({
     channels: { ...channels, tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl, prometheusQueryEndpoint: undefined, tempoQueryEndpoint: undefined },
+    config: {
+      publicBaseUrl,
+      prometheusQueryEndpoint: undefined,
+      tempoQueryEndpoint: undefined,
+      logReaderEndpoint: undefined,
+      logReaderTokenFile: undefined,
+    },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),

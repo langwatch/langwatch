@@ -24,6 +24,13 @@ Feature: Trace records the evaluations a collector body carries as a fact
     And its idempotency key names the trace, the evaluation and the request instant
 
   @unit
+  Scenario: Two reports of one evaluation in one collector body are two facts
+    Given a collector body that reports one evaluation twice
+    When the body is dispatched
+    Then the second report is timed a millisecond after the first
+    And each is recorded under an idempotency key of its own
+
+  @unit
   Scenario: Collector evaluations refuse by name where no pipeline is bound
     Given trace in a process that bound no trace_collector_evaluations commands
     When trace reports a collector evaluation

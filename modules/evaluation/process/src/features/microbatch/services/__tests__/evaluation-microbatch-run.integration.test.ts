@@ -302,6 +302,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
       }),
       analytics,
       traces,
+      lifecycle: { monitorQueryRefused: async () => undefined },
       dispatch: async (data) => {
         if (failSends > 0) {
           failSends -= 1;

@@ -4,7 +4,12 @@
  * @see modules/evaluation/specs/online-evaluation-microbatch.feature
  */
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
-import type { EventingCommands, EventingCommandSender, JsonValue } from "@langwatch/eventing";
+import {
+  createTenantId,
+  type EventingCommands,
+  type EventingCommandSender,
+  type JsonValue,
+} from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,11 +17,13 @@ import { EvaluationMicrobatchClockService } from "../../features/microbatch/serv
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import { microbatchRunDedupId, queuedTraceOf } from "../../rules/evaluation-microbatch.rules.ts";
 import { EvaluationCommandDispatcherService } from "../../services/evaluation-command-dispatcher.service.ts";
+import { RunOnlineEvaluationMicrobatchCommand } from "../evaluation-microbatch.commands.ts";
 import type { EvaluationMicrobatchPipeline } from "../evaluation-microbatch.pipeline.ts";
 import {
   EVALUATION_MICROBATCH_PIPELINE_NAME,
   EVALUATION_MICROBATCH_PROCESS_NAME,
   microbatchClockWake,
+  RUN_ONLINE_EVALUATION_MICROBATCH_COMMAND_TYPE,
   type RunOnlineEvaluationMicrobatchCommandData,
 } from "../evaluation-microbatch.process.ts";
 import type { EvaluationProcessingPipeline } from "../evaluation-processing-definition.pipeline.ts";
@@ -124,6 +131,23 @@ describe("the micro-batch pipeline", () => {
       { tenantId: "project-b", occurredAt: 120_000 },
     ]);
     expect(sent.map((one) => one.jobId)).toContain("microbatch:project-a:120000");
+  });
+});
+
+describe("the command that runs one project's tick", () => {
+  /** @scenario "A run is told the tick it is for" */
+  it("passes the scheduled time as the run's tick", async () => {
+    const runProject = vi.fn(async () => undefined);
+    const tickAt = Date.UTC(2026, 11, 24, 9, 15);
+
+    await RunOnlineEvaluationMicrobatchCommand.create({ runProject }).handle({
+      tenantId: createTenantId("project-a"),
+      aggregateId: "project-a",
+      type: RUN_ONLINE_EVALUATION_MICROBATCH_COMMAND_TYPE,
+      data: { tenantId: "project-a", occurredAt: tickAt },
+    });
+
+    expect(runProject).toHaveBeenCalledWith({ projectId: "project-a", tickAt });
   });
 });
 

@@ -146,8 +146,21 @@ const monitorRestResponseSchemaDefinition = z.object({
   autoPausedAt: z
     .string()
     .nullable()
-    .describe("When the monitor paused itself because its evaluations mostly failed."),
-  autoPausedReason: z.string().nullable().describe("Why the monitor paused itself."),
+    .describe(
+      "When the monitor paused itself, because its evaluations mostly failed or because the " +
+        "privacy settings hide what its query reads; for the second, from around when it stopped " +
+        "judging. Null when it did not pause itself.",
+    ),
+  autoPausedReason: z.string().nullable().describe("Why the monitor paused itself, in words."),
+  autoPausedCause: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "The code of why the monitor paused itself: monitor_query_refused when the privacy settings " +
+        "hide what its query reads, else the code of its most common error, such as " +
+        "evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.",
+    ),
   evaluatorLabel: z
     .string()
     .nullable()
