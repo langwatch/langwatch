@@ -1,6 +1,8 @@
 import {
   BatchAlertFlagUnreadableError,
   BatchAlertNotDeliveredError,
+  batchAlertMetricLabel,
+  batchAlertShownValues,
   isBatchAlertRule,
   parseValueAlertRule,
   type BatchAlertRule,
@@ -15,9 +17,7 @@ import type { TriggerRepository } from "../../../repositories/trigger.repository
 import type { ValueAlertIncidentRepository } from "../../../repositories/value-alert-incident.repository.ts";
 import {
   batchAlertGroupKey,
-  batchAlertMetricLabel,
   batchAlertPeriodLabel,
-  batchAlertShownValues,
   decideBatchAlert,
   isEarlierBatchWindow,
 } from "../../../rules/batch-alert.rules.ts";

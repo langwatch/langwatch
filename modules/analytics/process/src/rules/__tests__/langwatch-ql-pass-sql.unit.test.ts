@@ -407,6 +407,21 @@ describe("given a keys pass in spread order", () => {
       pass: { kind: "keys", keyColumns, limit: 501, order: "spread", ...(after ? { after } : {}) },
     });
 
+  describe("when the newest traces are asked for", () => {
+    it("orders by the row's time, takes each trace once and leaves out rows with none", () => {
+      const { sql, parameters } = langWatchQLPassSql({
+        sql: SQL,
+        pass: { kind: "newest", limit: 6 },
+      });
+
+      expect(sql).toBe(
+        `SELECT q.TraceId AS TraceId\nFROM (\n${SQL}\n) AS q\nWHERE q.TraceId != ''` +
+          "\nORDER BY q.lwql_row_time DESC, q.TraceId\nLIMIT 1 BY q.TraceId\nLIMIT 6",
+      );
+      expect(parameters).toEqual({});
+    });
+  });
+
   describe("when the first page is composed", () => {
     /** @scenario "A window pages its keys in a stable order spread over the whole window" */
     it("orders by the trace id's hash, then the id, and bounds the page", () => {

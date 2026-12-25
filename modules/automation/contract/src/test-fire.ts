@@ -29,6 +29,8 @@ export interface TestFireGraphAlert {
   operator?: string;
   threshold?: number;
   timePeriodMinutes?: number;
+  /** What the message calls a window that is no rolling period, such as a batch. */
+  periodLabel?: string;
 }
 
 export interface TestFireReport {
