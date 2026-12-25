@@ -64,7 +64,7 @@ func outcome(result *scenario.ScenarioResult, target targets.Agent, logger *zap.
 	if out.Success {
 		logger.Info("scenario passed")
 	} else {
-		logger.Warn("scenario failed", zap.String("reasoning", out.Reasoning))
+		logger.Warn("scenario failed", zap.Int("reasoningLength", len(out.Reasoning)))
 	}
 	if served, ok := target.(targets.Served); ok {
 		out.AgentInstance = served.ServedInstance()

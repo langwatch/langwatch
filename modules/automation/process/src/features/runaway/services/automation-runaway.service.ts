@@ -116,7 +116,7 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
       // mail a recipient one message they might have muted, not a reason
       // to leave a runaway automation uncontained and nobody told.
       this.logger.warn(
-        { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, triggerId, error },
         "Could not read the automation suppression list; notifying every recipient",
       );
 

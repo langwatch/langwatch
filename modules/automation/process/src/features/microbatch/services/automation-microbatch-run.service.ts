@@ -119,7 +119,7 @@ export class AutomationMicrobatchRunService {
       } catch (error) {
         if (!(error instanceof TriggerMicrobatchHaltedError)) throw error;
         logger.warn(
-          { projectId, error: error.message },
+          { projectId, error },
           "The project's trigger micro-batch stopped before it could read; its ids stay due",
         );
       }
@@ -262,7 +262,7 @@ export class AutomationMicrobatchRunService {
         projectId: input.projectId,
         triggerId: input.microbatch.trigger.id,
         ids: entries.length,
-        error: failure instanceof Error ? failure.message : failure,
+        error: failure,
       },
       isPolicyUnreadable
         ? "The privacy policy a trigger's query needs could not be read; its ids stay due"
@@ -409,7 +409,7 @@ export class AutomationMicrobatchRunService {
             projectId: input.projectId,
             triggerId: trigger.id,
             traceId,
-            error: error instanceof Error ? error.message : error,
+            error,
           },
           "A trigger micro-batch match could not be recorded; it is matched again next tick",
         );
@@ -436,7 +436,7 @@ export class AutomationMicrobatchRunService {
       return new Set(existing);
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : error },
+        { projectId, error },
         "Could not read which micro-batch traces are projected; they count one tick",
       );
       return new Set();
