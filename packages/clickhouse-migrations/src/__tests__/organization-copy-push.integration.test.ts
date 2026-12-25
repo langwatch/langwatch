@@ -98,11 +98,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
   let sourceDatabase = "";
   let targetDatabase = "";
   let login = { user: "", password: "" };
+  let serverUrl = "";
 
   const pushWith = ({
     window = {},
     live = false,
     address = "localhost:9000",
+    from = source,
     into = target,
     targetReplicas = 1,
     replaceExisting = false,
@@ -110,12 +112,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     window?: CopyWindow;
     live?: boolean;
     address?: string;
+    from?: ClickHouseClient;
     into?: ClickHouseClient;
     targetReplicas?: number;
     replaceExisting?: boolean;
   } = {}) =>
     ClickHouseOrganizationCopy.create({
-      source,
+      source: from,
       target: into,
       sourceDatabase,
       targetDatabase,
@@ -173,7 +176,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       user: decodeURIComponent(server.username) || "default",
       password: decodeURIComponent(server.password),
     };
-    admin = createClient({ url: server.toString() });
+    serverUrl = server.toString();
+    admin = createClient({ url: serverUrl });
     source = createClient({ url: sourceEndpoint.url });
     target = createClient({ url: targetEndpoint.url });
 
@@ -263,6 +267,29 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
 
       expect(verdictFor({ report, table: "event_log" })).toBe("match");
       expect(await weeks(target)).toEqual([{ rows: 150, weeks: 150 }]);
+    });
+  });
+
+  describe("when one table holds more than 300 MiB of the organization's rows", () => {
+    /** @scenario "A large insert of the copy takes a small part of the server's memory" */
+    it("copies every row with 768 MiB of memory for each statement", async () => {
+      const id = "toString(number)";
+      await source.command({
+        query:
+          "INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventPayload, EventOccurredAt, EventTimestamp) " +
+          `SELECT 'project_a', 'trace', ${id}, ${id}, 'big', ${id}, randomPrintableASCII(10000), at, at ` +
+          "FROM (SELECT number, toUnixTimestamp64Milli(now64(3)) AS at FROM numbers(40000))",
+      });
+      const limited = createClient({
+        url: serverUrl,
+        clickhouse_settings: { max_threads: 2, max_memory_usage: String(768 * 1024 * 1024) },
+      });
+
+      const report = await pushWith({ from: limited, into: limited, replaceExisting: true })
+        .copy()
+        .finally(() => limited.close());
+
+      expect(verdictFor({ report, table: "event_log" })).toBe("match");
     });
   });
 

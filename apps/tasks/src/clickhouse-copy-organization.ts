@@ -116,7 +116,7 @@ export async function sharedPasswordOf({ environment }: { environment: TaskInput
 }
 
 /**
- * A client for one server, whose statements all keep to the read limits. The password file's
+ * A client for one server, whose statements all keep to the limits. The password file's
  * password is used only where the URL carries none.
  */
 export function clientOf({

@@ -11,7 +11,7 @@ import {
 const USAGE =
   "clickhouse-move-organization --org <organizationId> --label <label> [--to staged|shared] " +
   "[--dry-run=false | --undo] [--gone-after-minutes <n>] [--max-threads <n>] " +
-  "[--max-read-mib-per-second <n>]";
+  "[--max-read-mib-per-second <n>] [--max-memory-mib <n>]";
 
 /** Past a process's liveness kill and past the longest statement, which may run for 10 minutes. */
 const LEAST_GONE_AFTER_MINUTES = 11;
@@ -50,6 +50,7 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
       "gone-after-minutes": { type: "string" },
       "max-threads": { type: "string" },
       "max-read-mib-per-second": { type: "string" },
+      "max-memory-mib": { type: "string" },
     },
     strict: true,
   });
@@ -80,6 +81,11 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
       value: values["max-read-mib-per-second"],
       flag: "--max-read-mib-per-second",
       fallback: READ_LIMIT_DEFAULTS.maxReadMibPerSecond,
+    }),
+    maxMemoryMib: limitOf({
+      value: values["max-memory-mib"],
+      flag: "--max-memory-mib",
+      fallback: READ_LIMIT_DEFAULTS.maxMemoryMib,
     }),
   };
 }

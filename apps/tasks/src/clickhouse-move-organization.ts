@@ -132,7 +132,8 @@ async function withServers({
   });
   const clients: ClickHouseClient[] = [];
   const open: OpenClient = ({ url, password, isLimited }) => {
-    const limits = isLimited ? parsed : { maxThreads: 0, maxReadMibPerSecond: 0 };
+    // What writes wait for reads at full speed, but keeps to the memory limit too.
+    const limits = isLimited ? parsed : { ...parsed, maxThreads: 0, maxReadMibPerSecond: 0 };
     const client = clientOf({ url, password, limits });
     clients.push(client);
     return client;

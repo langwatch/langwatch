@@ -54,6 +54,9 @@ import { type RepeatSettings, repeatSettingsOf } from "./organization-copy.serve
 import { sourceIdentityRefusal } from "./organization-copy.source-identity.ts";
 import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
 
+/** An insert's memory grows with its block, and customers' statements run beside the copy. */
+const COPY_BLOCK_BYTES = String(32 * 1024 * 1024);
+
 /**
  * Long copies keep the HTTP connection alive with progress headers and never time out. A block
  * may hold rows of every week the organization has, and the server's own limit is 100 (Code 252).
@@ -64,6 +67,8 @@ const COPY_SETTINGS = {
   http_headers_progress_interval_ms: "60000",
   max_execution_time: 0,
   max_partitions_per_insert_block: "0",
+  min_insert_block_size_bytes: COPY_BLOCK_BYTES,
+  min_insert_block_size_bytes_for_materialized_views: COPY_BLOCK_BYTES,
   connect_timeout_with_failover_secure_ms: 10_000,
 } as const;
 

@@ -42,8 +42,10 @@ Feature: Moving an organization's ClickHouse data to its own server
   the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
   full copy back refuses them unless --replace-existing deletes them first.
 
-  The copy runs one statement at a time, and every statement and count keeps to two limits on both
-  servers: --max-threads (2) and --max-read-mib-per-second (50 MiB/s from disk). 0 lifts a limit.
+  The copy runs one statement at a time, and every statement and count keeps to three limits on both
+  servers: --max-threads (2), --max-read-mib-per-second (50 MiB/s from disk) and --max-memory-mib
+  (1024). 0 lifts a limit. Inserts are written in blocks of 32 MiB, since a larger block takes more
+  memory than that and customers' statements run beside the copy.
   Raise them for the last deltas, where the time the organization is paused counts most.
 
   A rolling deploy runs old and new processes side by side, and each writes to the server its own
@@ -156,11 +158,18 @@ Feature: Moving an organization's ClickHouse data to its own server
     And a staged target replaces the organization's rows in it, while a live target refuses it
 
   @unit
-  Scenario: The copy reads the shared server slowly unless told otherwise
+  Scenario: The copy takes little of the shared server unless told otherwise
     When the copy's arguments name no limit
     Then every statement reads with 2 threads and at most 50 MiB a second from disk
-    And --max-threads and --max-read-mib-per-second change them, and 0 lifts one
+    And every statement takes at most 1 GiB of memory
+    And --max-threads, --max-read-mib-per-second and --max-memory-mib change them, and 0 lifts one
     And anything but a whole number is refused
+
+  @integration
+  Scenario: A large insert of the copy takes a small part of the server's memory
+    Given an organization with more than 300 MiB of events in one table
+    When the copy runs with 768 MiB of memory for each statement
+    Then every row is on the target
 
   # The tables are partitioned by week, and a server refuses a block of more than 100 partitions.
   @integration

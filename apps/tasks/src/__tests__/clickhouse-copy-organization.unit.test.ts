@@ -22,22 +22,32 @@ describe("given clickhouse-copy-organization with an organization and a label", 
         replaceExisting: false,
         maxThreads: 2,
         maxReadMibPerSecond: 50,
+        maxMemoryMib: 1024,
       });
     });
 
-    /** @scenario "The copy reads the shared server slowly unless told otherwise" */
-    it("limits threads and disk reads by default, takes other limits, and lifts one given 0", () => {
+    /** @scenario "The copy takes little of the shared server unless told otherwise" */
+    it("limits threads, disk reads and memory by default, takes other limits, and lifts one given 0", () => {
       const limits = (...flags: string[]) =>
         readLimitSettingsOf(
           parseCopyOrganizationArguments(["--org", "o", "--label", "a", ...flags]),
         );
 
-      expect(limits()).toEqual({ max_threads: 2, max_local_read_bandwidth: "52428800" });
-      expect(limits("--max-threads=8", "--max-read-mib-per-second=200")).toEqual({
+      expect(limits()).toEqual({
+        max_threads: 2,
+        max_local_read_bandwidth: "52428800",
+        max_memory_usage: "1073741824",
+      });
+      expect(
+        limits("--max-threads=8", "--max-read-mib-per-second=200", "--max-memory-mib=512"),
+      ).toEqual({
         max_threads: 8,
         max_local_read_bandwidth: "209715200",
+        max_memory_usage: "536870912",
       });
-      expect(limits("--max-threads=0", "--max-read-mib-per-second=0")).toEqual({});
+      expect(
+        limits("--max-threads=0", "--max-read-mib-per-second=0", "--max-memory-mib=0"),
+      ).toEqual({});
       expect(() => limits("--max-threads=fast")).toThrow(
         expect.objectContaining({ code: "limit_not_a_whole_number" }),
       );
