@@ -333,10 +333,12 @@ function isChatRecordIdToken({ token }: { token: string }): boolean {
 const PUBLIC_KEY_PREFIXES = new Set(["phc"]);
 
 /**
- * The tail of a stored media reference (`<projectId>/storedobject_<id>`, ending the token) is an
- * address, not key material, even when the project id has a key's shape. Only that exact shape.
+ * The tail of a stored media reference (`<projectId>/storedobject_<id>`, then at most one
+ * `/<file name>`, ending the token) is an address, not key material, even when the project id has
+ * a key's shape. Each run of the file name is letters only or digits only, which a key never is.
  */
-const STORED_OBJECT_PATH_TAIL_REGEX = /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}$/;
+const STORED_OBJECT_PATH_TAIL_REGEX =
+  /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}(?:\/(?:[A-Za-z]+|[0-9]+)(?:[_-](?:[A-Za-z]+|[0-9]+))*)?$/;
 
 /** Every prefix that announces something other than a credential. */
 function isNonCredentialPrefix(prefix: string): boolean {

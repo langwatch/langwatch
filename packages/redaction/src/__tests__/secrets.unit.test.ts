@@ -643,6 +643,66 @@ describe("redactSecretsInText, given text that only looks like secrets", () => {
 
       expect(redact(key)).toEqual({ text: "[SECRET]", redactedCount: 1 });
     });
+
+    describe("and the reference ends in a file name", () => {
+      const key = `zyq_${BODY.slice(0, 30)}`;
+      const slugReference = `/api/files/local-dev-project/${storedObjectId}`;
+
+      /** @scenario "A stored media reference with a file name survives secret redaction" */
+      it.each([
+        ["a slug project id", "local-dev-project", "reply.wav"],
+        ["a slug project id and no extension", "local-dev-project", "voice-turn-2"],
+        ["a nanoid project id", `${BODY.slice(0, 8)}_${BODY.slice(8, 20)}`, "IMG_1234.png"],
+        ["a prefixed project id", `project_000000${BODY.slice(0, 21)}`, "voice-turn-2.wav"],
+      ])("keeps the reference whole under %s", (_label, projectId, fileName) => {
+        const reference = `{"url":"/api/files/${projectId}/${storedObjectId}/${fileName}"}`;
+
+        expect(redact(reference)).toEqual({ text: reference, redactedCount: 0 });
+      });
+
+      /** @scenario "A stored media reference with a file name survives secret redaction" */
+      it.each([
+        [
+          "beside the reference",
+          `${slugReference}/reply.wav ${key}`,
+          `${slugReference}/reply.wav [SECRET]`,
+        ],
+        [
+          "as its query string",
+          `${slugReference}/reply.wav?${key}`,
+          `${slugReference}/reply.wav?[SECRET]`,
+        ],
+        [
+          "as a named query value",
+          `${slugReference}/reply.wav?token=${key}`,
+          `${slugReference}/reply.wav?token=[SECRET]`,
+        ],
+        [
+          "as the query string of a reference without a file name",
+          `${slugReference}?${key}`,
+          `${slugReference}?[SECRET]`,
+        ],
+        ["as the file name", `${slugReference}/${key}.wav`, "/api/files/[SECRET].wav"],
+        ["as the file name without an extension", `${slugReference}/${key}`, "/api/files/[SECRET]"],
+        [
+          "as the start of the file name",
+          `${slugReference}/${key}-reply.wav`,
+          "/api/files/[SECRET].wav",
+        ],
+        [
+          "as the end of the file name",
+          `${slugReference}/reply-${key}.wav`,
+          "/api/files/[SECRET].wav",
+        ],
+        [
+          "in lower case as the file name",
+          `${slugReference}/${key.toLowerCase()}.wav`,
+          "/api/files/[SECRET].wav",
+        ],
+      ])("still redacts a key-shaped value %s", (_label, text, expected) => {
+        expect(redact(text).text).toBe(expected);
+      });
+    });
   });
 
   /** @scenario "A qualified key name is still a credential" */
