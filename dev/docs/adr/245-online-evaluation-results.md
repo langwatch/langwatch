@@ -47,11 +47,13 @@
    viewer protections for the caller, and a caller without `cost:view` (a viewer, a lite member)
    reads every cost field, per day and per version, as null. Runs and results are unchanged.
    A third query, `listOnlineEvaluationLatestResults`, lists an evaluation's newest results with
-   each one's trace name, duration and details. Details and error text quote captured content, so
-   a caller who may not read captured content gets them as null, by the same viewer protections.
+   each one's trace name, duration and details. Details and error text quote captured content or
+   tool calls, so a caller who may not read captured content or tool calls gets them as null, by
+   the same viewer protections.
    For everyone else they are redacted for keys and cut at 200 characters. The trace's name stays,
    as the trace list shows it to every viewer. The Results tab's failure reasons and the list's
-   skip reason are left out for a caller who may not read captured content, for the same reason.
+   skip reason are left out for a caller who may not read captured content or tool calls, for the
+   same reason.
 2. **One statement for the whole list.** The list asks `MonitorApi.list` for the project's
    monitors and runs one statement over `evaluation_runs` for all of them, grouped by monitor and
    day. A project without monitors runs none. `cappedUntil` comes from the monitor row and is

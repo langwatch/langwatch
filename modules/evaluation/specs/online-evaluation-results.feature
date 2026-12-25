@@ -71,9 +71,9 @@ Feature: Online evaluation results in the list and the Results tab
       And the second carries its skip's text and no code
 
     @unit
-    Scenario: A caller who may not read captured content reads no skip reason
+    Scenario: A caller who may not read captured content or tool calls reads no skip reason
       Given an evaluation that skipped all its runs this week
-      And a caller whose captured content is hidden
+      And a caller whose captured content or tool calls are hidden
       When the list's summaries are read
       Then its skipped runs are counted and no reason is read
 
@@ -295,7 +295,7 @@ Feature: Online evaluation results in the list and the Results tab
     read the same once cut are one reason with their counts summed. The field is
     optional on the wire, so a browser of the previous release still reads it.
     The texts can quote what was judged, so a caller who may not read captured
-    content reads none.
+    content or tool calls reads none.
 
     @unit
     Scenario: A caller who may not read captured content reads no failure reasons
@@ -353,6 +353,14 @@ Feature: Online evaluation results in the list and the Results tab
       Then the two errors read as one reason counted twice
       And no reason shows the key text
 
+    @unit
+    Scenario: Failure reasons are withheld from a viewer who cannot read evaluator text
+      Given an evaluation whose errors and skip details quote a tool result
+      And a viewer who cannot see tool calls, or captured input, or captured output
+      When the Results tab reads the window
+      Then no failure reasons are answered, since they can quote what the viewer may not see
+      And the runs and results read as for anyone else
+
   Rule: The Results tab lists an evaluation's latest results
 
     evaluations.listOnlineEvaluationLatestResults reads one evaluation's newest
@@ -365,7 +373,7 @@ Feature: Online evaluation results in the list and the Results tab
     findTraceHeadlines for the listed traces only. A trace with no name reads
     no name, and a trace the trace module does not return reads neither. Details
     and error text quote what was judged, so a caller who may not read captured
-    content reads none; the verdict and the trace's name stay, as in the trace list.
+    content or tool calls reads none; the verdict and the trace's name stay, as in the trace list.
 
     @integration
     Scenario: The latest results read newest first, up to the limit
@@ -399,9 +407,9 @@ Feature: Online evaluation results in the list and the Results tab
       Then the key value is redacted and the details are cut at 200 characters
 
     @unit
-    Scenario: A caller who may not read captured content reads no details
+    Scenario: A caller who may not read captured content or tool calls reads no details
       Given a judged result and a result that failed with an error, both with text
-      And a caller whose captured content is hidden
+      And a caller whose captured content or tool calls are hidden
       When the caller reads the evaluation's latest results
       Then each result reads its status, verdict and trace name
       And neither reads its details or error text

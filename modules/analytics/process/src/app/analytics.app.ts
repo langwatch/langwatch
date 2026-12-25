@@ -172,6 +172,7 @@ import {
   parsePrivateReaderPasswords,
   privateReaderLookupOf,
 } from "../rules/lwql-private-reader.rules.ts";
+import { traceProtectionsOf } from "../rules/lwql-trace-protections.rules.ts";
 import { buildQueryReference } from "../rules/query-reference.rules.ts";
 import { AnalyticsTraceErasureService } from "../services/analytics-trace-erasure.service.ts";
 import { LoggingAnalyticsTripwireService } from "../services/analytics-tripwire.service.ts";
@@ -640,7 +641,11 @@ class TraceApiHydrationSource implements LangWatchQLTraceSource {
     traceIds,
     protections,
   }: LangWatchQLTraceReadInput): Promise<readonly Trace[]> {
-    return this.traces.readTracesWithSpans({ projectId, traceIds: [...traceIds], protections });
+    return this.traces.readTracesWithSpans({
+      projectId,
+      traceIds: [...traceIds],
+      protections: traceProtectionsOf({ protections }),
+    });
   }
 
   readThreadTraces({
@@ -652,7 +657,7 @@ class TraceApiHydrationSource implements LangWatchQLTraceSource {
     return this.traces.readThreadsTraces({
       projectId,
       threadIds: [...threadKeys],
-      protections,
+      protections: traceProtectionsOf({ protections }),
       maxTraces,
     });
   }
@@ -1489,7 +1494,7 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.validate(input);
   }
 
-  /** Judged with the project's own protections, as the job that runs the statement is. */
+  /** Judged with the project's own protections, tools gate included: this is no background run. */
   async describeLangWatchQLStatement(
     input: Readonly<{ projectId: string; sql: string }>,
   ): Promise<LangWatchQLStatementDescription> {
@@ -1692,6 +1697,13 @@ export class AnalyticsModule
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections> {
     return this.#protections.resolveProjectProtections({ projectId: input.projectId });
+  }
+
+  /** The project's own view without the tools gate, for a saved query's background run only. */
+  resolveSavedBackgroundQueryProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections> {
+    return this.#protections.resolveSavedBackgroundQueryProtections({ projectId: input.projectId });
   }
 
   /**

@@ -275,6 +275,19 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the inputs are the variables that read selects, in full
     And over conversations the read is bound to the item's conversation
 
+  @unit
+  Scenario: A saved batch evaluation keeps running in a project that restricts tool calls
+    Given a batch evaluation whose query selects tool calls, in a project that restricts them
+    When a window is due
+    Then its items are sent, as they are without the restriction
+
+  @unit
+  Scenario: Only a background job reads a batch item's tool calls again under a tools restriction
+    Given a batch item whose query selects tool calls, in a project that restricts them
+    When an automation's dataset row reads its inputs
+    Then the inputs are read again in full
+    And when a person opens the item, the preview is answered instead
+
   @integration
   Scenario: A window's items store previews and read their full inputs back over ClickHouse
     Given a window over traces whose inputs are 100 KiB each

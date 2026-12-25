@@ -212,7 +212,10 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       findRetentionDays: async () => [],
     },
     execution: { execute: async () => unavailable("evaluation executor") },
-    inputResolution: { resolveInputs: async (input) => input.inputs },
+    inputResolution: {
+      resolveInputs: async (input) => input.inputs,
+      resolveInputsForBackgroundJob: async (input) => input.inputs,
+    },
     environment: { read: () => ({}) },
     customEvaluators: { findAll: async () => [] },
     rescore: { runForTrace: async () => unavailable("trace evaluation runtime") },

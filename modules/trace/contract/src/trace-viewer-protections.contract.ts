@@ -16,8 +16,8 @@ export interface CategoryVisibility {
   /** Whether the viewer may read this category's content. */
   canSee: boolean;
   /**
-   * Audience label for `restrict` rules ("Admins" or "no one"), shown on
-   * placeholders and in-audience viewers. Null for plain capture.
+   * Audience label for `restrict` rules ("Admins" or "no one"; a `drop` rule reads "no one"),
+   * shown on placeholders and in-audience viewers. Null for plain capture.
    */
   restrictVisibleTo: string | null;
 }
@@ -125,3 +125,10 @@ export const isTraceWithheld = ({
  */
 export const canReadCapturedContent = (protections: Protections): boolean =>
   protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
+
+/**
+ * Whether this viewer may read an evaluation's inputs, details and error text: they can quote a
+ * tool call as well as the conversation. An absent tools entry reads as visible, as on span reads.
+ */
+export const canReadEvaluationContent = (protections: Protections): boolean =>
+  canReadCapturedContent(protections) && protections.contentCategories?.tools?.canSee !== false;

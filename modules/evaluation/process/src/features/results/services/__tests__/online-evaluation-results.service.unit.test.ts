@@ -21,7 +21,12 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import type { TraceApi, TraceHeadline, TraceHeadlinesInput } from "@langwatch/trace-contract";
+import type {
+  Protections,
+  TraceApi,
+  TraceHeadline,
+  TraceHeadlinesInput,
+} from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
@@ -41,6 +46,23 @@ const VIEWER = { id: "user-viewer" };
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
 const NOW_MS = NOW.epochMilliseconds;
 const WEEK_START = Date.parse("2026-12-07T00:00:00Z");
+
+const visibility = (canSee: boolean) => ({ canSee, restrictVisibleTo: canSee ? null : "Admins" });
+const SEES_CONTENT: Protections = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+const CONTENT_HIDDEN: Protections = { canSeeCapturedInput: false, canSeeCapturedOutput: false };
+const TOOLS_HIDDEN: Protections = {
+  ...SEES_CONTENT,
+  contentCategories: {
+    input: visibility(true),
+    output: visibility(true),
+    system: visibility(true),
+    tools: visibility(false),
+  },
+};
+const HIDDEN_CASES: [string, Protections][] = [
+  ["captured content", CONTENT_HIDDEN],
+  ["tool calls", TOOLS_HIDDEN],
+];
 
 let sequence = 0;
 
@@ -91,8 +113,8 @@ async function serviceOver({
   monitors,
   editorOn = true,
   canSeeCosts = true,
+  content = SEES_CONTENT,
   countLateTraces = async ({ since }) => since.map(() => 0),
-  canSeeContent = true,
   headlines = [],
 }: {
   runs: EvaluationRunData[];
@@ -102,8 +124,9 @@ async function serviceOver({
   /** "unreadable": the flag lookup itself fails. */
   editorOn?: boolean | "unreadable";
   canSeeCosts?: boolean;
+  /** What captured content the viewer may read. */
+  content?: Protections;
   countLateTraces?: TraceApi["countLateTraces"];
-  canSeeContent?: boolean;
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
@@ -121,11 +144,7 @@ async function serviceOver({
       },
     }),
     traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({
-        canSeeCosts,
-        canSeeCapturedInput: canSeeContent,
-        canSeeCapturedOutput: canSeeContent,
-      }),
+      resolveViewerProtections: async () => ({ ...content, canSeeCosts }),
       findTraceHeadlines: async (request) => {
         headlineRequests.push(request);
         return headlines.filter((headline) => request.traceIds.includes(headline.traceId));
@@ -275,8 +294,8 @@ describe("OnlineEvaluationResultsService", () => {
       expect(evaluations.map((summary) => summary.topSkipCode)).toEqual(["nothing_to_judge", null]);
     });
 
-    /** @scenario "A caller who may not read captured content reads no skip reason" */
-    it("keeps the skipped count and leaves the reason out for a caller whose content is hidden", async () => {
+    /** @scenario "A caller who may not read captured content or tool calls reads no skip reason" */
+    it.each(HIDDEN_CASES)("counts skips without the reason, %s hidden", async (_, content) => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "skipping" })],
         runs: [
@@ -287,7 +306,7 @@ describe("OnlineEvaluationResultsService", () => {
             reason: "evaluator_missing_field",
           }),
         ],
-        canSeeContent: false,
+        content,
       });
 
       const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
@@ -708,12 +727,55 @@ describe("OnlineEvaluationResultsService", () => {
       expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
     });
 
+    describe("given errors and skip details that quote a tool result", () => {
+      const runs = [
+        run({ evaluatorId: "judge", status: "error", error: "Bad tool result: acct 4471" }),
+        run({ evaluatorId: "judge", status: "skipped", details: "No order in acct 4471" }),
+        run({ evaluatorId: "judge", passed: true }),
+      ];
+      const resultsFor = async (content: Protections) => {
+        const { service } = await serviceOver({
+          monitors: [monitor({ id: "judge" })],
+          runs,
+          content,
+        });
+        return service.getResults({
+          projectId: PROJECT,
+          monitorId: "judge",
+          start: NOW_MS - DAY_MS,
+          end: NOW_MS,
+        });
+      };
+
+      describe.each([
+        ["tool calls", TOOLS_HIDDEN],
+        ["captured input", { ...SEES_CONTENT, canSeeCapturedInput: false }],
+        ["captured output", { ...SEES_CONTENT, canSeeCapturedOutput: false }],
+      ])("when a viewer who cannot see %s reads the tab", (_hidden, content) => {
+        /** @scenario "Failure reasons are withheld from a viewer who cannot read evaluator text" */
+        it("leaves the failure reasons out", async () => {
+          const results = await resultsFor(content);
+
+          expect(results).not.toHaveProperty("failureReasons");
+          expect(JSON.stringify(results)).not.toContain("acct 4471");
+        });
+
+        /** @scenario "Failure reasons are withheld from a viewer who cannot read evaluator text" */
+        it("answers everything else as it does a viewer who sees all content", async () => {
+          const full = await resultsFor(SEES_CONTENT);
+          const results = await resultsFor(content);
+
+          expect({ ...results, failureReasons: full.failureReasons }).toEqual(full);
+        });
+      });
+    });
+
     /** @scenario "A caller who may not read captured content reads no failure reasons" */
     it("leaves the reasons out, and keeps the counts, for a caller whose content is hidden", async () => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "judge" })],
         runs: [run({ evaluatorId: "judge", status: "error", error: "Could not parse: my card" })],
-        canSeeContent: false,
+        content: CONTENT_HIDDEN,
       });
 
       const results = await service.getResults({
@@ -861,8 +923,8 @@ describe("OnlineEvaluationResultsService", () => {
       expect(JSON.stringify(results)).not.toContain(fakeKey);
     });
 
-    /** @scenario "A caller who may not read captured content reads no details" */
-    it("reads verdicts and trace names, but no text, for a caller whose content is hidden", async () => {
+    /** @scenario "A caller who may not read captured content or tool calls reads no details" */
+    it.each(HIDDEN_CASES)("reads verdicts, not text, with %s hidden", async (_, content) => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "judge" })],
         runs: [
@@ -881,7 +943,7 @@ describe("OnlineEvaluationResultsService", () => {
           }),
         ],
         headlines: [{ traceId: "trace_named", name: "Reschedule", durationMs: 192_000 }],
-        canSeeContent: false,
+        content,
       });
 
       const { results } = await service.listLatestResults({
