@@ -57,6 +57,8 @@ export interface QueryRequest {
   idBound?: IdBoundOptions | undefined;
   /** The database of a move the statement runs in, set by the client and never by a caller. */
   writeDatabase?: string | undefined;
+  /** The role of a move the statement runs with, set by the client and never by a caller. */
+  writeRole?: string | undefined;
 }
 
 /**
@@ -97,6 +99,8 @@ export interface InsertRequest {
   settings?: Record<string, string | number> | undefined;
   /** The database of a move the rows go through, set by the client and never by a caller. */
   writeDatabase?: string | undefined;
+  /** The role of a move the rows are written with, set by the client and never by a caller. */
+  writeRole?: string | undefined;
   /** Cooperative cancellation. Policies should stop retrying when aborted. */
   signal?: AbortSignalLike | undefined;
 }

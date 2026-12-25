@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS "ClickHouseServerMove" (
     "heldSince" TIMESTAMP(3),
     "heldUntil" TIMESTAMP(3),
     "writeDatabase" TEXT,
+    "writeRole" TEXT,
+    "returnRole" TEXT,
     "direction" TEXT,
     "note" TEXT,
     "copiedSince" TIMESTAMP(3),

@@ -2,7 +2,7 @@ import {
   ClickHouseWritesHeldError,
   OrganizationMoveUnknownError,
 } from "./organizationMoveErrors.ts";
-import { isMoveFenceRefusal, namesDatabase } from "./organizationMoveFence.ts";
+import { isMoveFenceRefusal, isWriteDenied, namesDatabase } from "./organizationMoveFence.ts";
 import type { InsertRequest, QueryRequest } from "./query.ts";
 import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 
@@ -23,6 +23,8 @@ export interface OrganizationMoveState {
   readonly phase: OrganizationMovePhase;
   /** The database of aliases its writes go through; null writes to the server's own database. */
   readonly writeDatabase: string | null;
+  /** The role its writes name on a managed server; null writes with the user's default role. */
+  readonly writeRole: string | null;
   /** The label recorded on the organization; its staged server serves it when they are equal. */
   readonly recordedLabel: string | null;
 }
@@ -70,11 +72,13 @@ interface Followed {
   state: OrganizationMoveState | undefined;
   /** When the record was last read, by the clock that never steps. */
   readAt: number;
-  /** The move database the server itself refused, before Postgres told this process of it. */
-  closedDatabase: string | null;
+  /** The database or role the server itself refused, before Postgres told this process of it. */
+  closedName: string | null;
   /** Writes running now, by the number of the state each started under. */
   readonly running: Map<number, number>;
   readonly waiting: Set<() => void>;
+  /** Woken by the next read of the record, whatever it says. */
+  readonly readers: Set<() => void>;
   waitingRows: number;
 }
 
@@ -85,9 +89,9 @@ interface Followed {
  */
 export const MOVE_RECORD_TRUSTED_MS = 5 * 60_000;
 
-/** One write's admission: the database it runs in, and the call that ends it. */
+/** One write's admission: where it runs, under which state, and the call that ends it. */
 interface Admission {
-  readonly database: string | undefined;
+  readonly state: OrganizationMoveState;
   readonly end: () => void;
 }
 
@@ -110,9 +114,10 @@ export class OrganizationMoves {
         server,
         state: undefined,
         readAt: 0,
-        closedDatabase: null,
+        closedName: null,
         running: new Map(),
         waiting: new Set(),
+        readers: new Set(),
         waitingRows: 0,
       });
     }
@@ -157,6 +162,7 @@ export class OrganizationMoves {
         this.routes.delete(state.organizationId);
       }
       if (changed) for (const wake of [...entry.waiting]) wake();
+      for (const wake of [...entry.readers]) wake();
     }
   }
 
@@ -188,8 +194,8 @@ export class OrganizationMoves {
 
   /**
    * Runs one insert or command where the organization's writes may run now. A write that is held,
-   * or that the server refuses because its move database is gone, was not stored: it waits for the
-   * next state and runs again, or is refused as held in a worker.
+   * or that the server refuses because its move closed it, was not stored: it waits for the next
+   * state and runs again, or is refused as held in a worker.
    */
   async write<Request extends InsertRequest | QueryRequest>({
     request,
@@ -214,16 +220,39 @@ export class OrganizationMoves {
         continue;
       }
       try {
-        await run(throughDatabase({ request, database: admission.database, entry }));
+        await run(throughMove({ request, state: admission.state }));
         return;
       } catch (error) {
-        const { database } = admission;
-        if (database === undefined || !isMoveFenceRefusal({ error, database })) throw error;
-        entry.closedDatabase = database;
+        if (!(await this.isClosed({ entry, state: admission.state, error, deadline }))) throw error;
       } finally {
         admission.end();
       }
     }
+  }
+
+  /**
+   * Whether a failed write was refused by a move. A dropped database or role is named in the
+   * refusal; a denied right is not, so the record is read once more and must have moved on.
+   */
+  private async isClosed({
+    entry,
+    state,
+    error,
+    deadline,
+  }: {
+    entry: Followed;
+    state: OrganizationMoveState;
+    error: unknown;
+    deadline: number;
+  }): Promise<boolean> {
+    const name = state.writeDatabase ?? state.writeRole;
+    if (name !== null && isMoveFenceRefusal({ error, name })) {
+      entry.closedName = name;
+      return true;
+    }
+    if (!isWriteDenied({ error })) return false;
+    await woken({ by: entry.readers, withinMs: deadline - this.now() });
+    return entry.state !== undefined && entry.state.number > state.number;
   }
 
   private async waitForChange({
@@ -244,23 +273,30 @@ export class OrganizationMoves {
     }
     entry.waitingRows += rows;
     try {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(() => settle(), left);
-        const settle = () => {
-          clearTimeout(timer);
-          entry.waiting.delete(settle);
-          resolve();
-        };
-        entry.waiting.add(settle);
-      });
+      await woken({ by: entry.waiting, withinMs: left });
     } finally {
       entry.waitingRows -= rows;
     }
   }
 }
 
+/** Waits until a set's callers are woken, or for the given time. */
+function woken({ by, withinMs }: { by: Set<() => void>; withinMs: number }): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => settle(), Math.max(0, withinMs));
+    const settle = () => {
+      clearTimeout(timer);
+      by.delete(settle);
+      resolve();
+    };
+    by.add(settle);
+  });
+}
+
 function isUntrusted({ entry, now }: { entry: Followed; now: number }): boolean {
-  return entry.state?.writeDatabase === null && now - entry.readAt > MOVE_RECORD_TRUSTED_MS;
+  const { state, readAt } = entry;
+  const isDirect = state?.writeDatabase === null && state.writeRole === null;
+  return isDirect && now - readAt > MOVE_RECORD_TRUSTED_MS;
 }
 
 /** Admits a write under the current state, counted until it ends; undefined while it must wait. */
@@ -269,13 +305,12 @@ function admitted({ entry, now }: { entry: Followed; now: number }): Admission |
   if (state === undefined || state.phase === "held" || isUntrusted({ entry, now })) {
     return undefined;
   }
-  if (state.writeDatabase !== null && state.writeDatabase === entry.closedDatabase) {
-    return undefined;
-  }
+  const name = state.writeDatabase ?? state.writeRole;
+  if (name !== null && name === entry.closedName) return undefined;
   const { number } = state;
   running.set(number, (running.get(number) ?? 0) + 1);
   return {
-    database: state.writeDatabase ?? undefined,
+    state,
     end: () => {
       const left = (running.get(number) ?? 1) - 1;
       if (left === 0) running.delete(number);
@@ -309,30 +344,29 @@ function rowsOf(request: InsertRequest | QueryRequest): number {
   return "rows" in request ? request.rows.length : 0;
 }
 
-/** The server's flush answer is waited for: without it the fence could not take a row back. */
+/** A row the server only buffered when it answered is lost if a move closes before its flush. */
 const STORED_BEFORE_ANSWERED = { wait_for_async_insert: 1 } as const;
 
-function throughDatabase<Request extends InsertRequest | QueryRequest>({
+function throughMove<Request extends InsertRequest | QueryRequest>({
   request,
-  database,
-  entry,
+  state,
 }: {
   request: Request;
-  database: string | undefined;
-  entry: Followed;
+  state: OrganizationMoveState;
 }): Request {
-  if (database === undefined) return request;
+  const { writeDatabase, writeRole, organizationId } = state;
   const text = "sql" in request ? request.sql : request.table;
-  if (namesDatabase({ text })) {
+  if (writeDatabase !== null && namesDatabase({ text })) {
     throw new Error(
-      `A write of organisation "${entry.server.organizationId}" names its database itself while ` +
-        "the organisation moves between servers; it must use the connection's own database.",
+      `A write of organisation "${organizationId}" names its database itself while the ` +
+        "organisation moves between servers; it must use the connection's own database.",
     );
   }
-  if ("sql" in request) return { ...request, writeDatabase: database };
-  return {
+  const sent = {
     ...request,
-    writeDatabase: database,
-    settings: { ...request.settings, ...STORED_BEFORE_ANSWERED },
+    ...(writeDatabase === null ? {} : { writeDatabase }),
+    ...(writeRole === null ? {} : { writeRole }),
   };
+  if ("sql" in request) return sent;
+  return { ...sent, settings: { ...request.settings, ...STORED_BEFORE_ANSWERED } };
 }

@@ -66,7 +66,9 @@ export class OrganizationMoveWatch {
     try {
       const states = await records.read({ organizationIds: moves.organizationIds() });
       moves.follow({ states });
-      isMoving = states.some((state) => state.writeDatabase !== null || state.phase !== "open");
+      isMoving = states.some(
+        (state) => state.phase !== "open" || (state.writeDatabase ?? state.writeRole) !== null,
+      );
       await this.report();
       this.isFailing = false;
     } catch (error) {

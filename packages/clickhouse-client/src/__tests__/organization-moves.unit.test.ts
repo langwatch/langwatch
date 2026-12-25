@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ClickHouseWritesHeldError } from "../organizationMoveErrors.ts";
-import { moveDatabaseOf } from "../organizationMoveFence.ts";
+import { moveNameOf } from "../organizationMoveFence.ts";
 import {
   OrganizationMoves,
   type OrganizationMovesOptions,
@@ -15,7 +15,7 @@ import type { InsertRequest } from "../query.ts";
 
 const ORGANIZATION = "org_1";
 const STAGED_URL = "https://u:p@managed:8443/langwatch";
-const DATABASE = moveDatabaseOf({ label: "acme", number: 1 });
+const DATABASE = moveNameOf({ label: "acme", number: 1 });
 
 const organizationOf = async (tenantId: string) =>
   tenantId.startsWith("project_1") ? ORGANIZATION : "org_other";
@@ -37,6 +37,7 @@ function state(changes: Partial<OrganizationMoveState> = {}): OrganizationMoveSt
     number: 1,
     phase: "open",
     writeDatabase: DATABASE,
+    writeRole: null,
     recordedLabel: null,
     ...changes,
   };
@@ -62,6 +63,9 @@ function serverOf(answer: (request: InsertRequest) => Promise<void> = async () =
   };
   return { sent, run };
 }
+
+/** What reaches the server of a followed organization outside a move: its flush is waited for. */
+const stored = (request: InsertRequest) => ({ ...request, settings: { wait_for_async_insert: 1 } });
 
 function refusalOf(message: string, code = "81"): Error {
   return Object.assign(new Error(message), { code });
@@ -179,7 +183,7 @@ describe("given an organization that moves between servers", () => {
       await write;
 
       expect(sentWhileHeld).toBe(0);
-      expect(sent).toEqual([insertOf()]);
+      expect(sent).toEqual([stored(insertOf())]);
       expect(routes.get(ORGANIZATION)).toBe(STAGED_URL);
     });
 
@@ -283,7 +287,67 @@ describe("given an organization that moves between servers", () => {
       await Promise.all([first, second]);
 
       expect(refused).toBe(1);
-      expect(sent.slice(1)).toEqual([insertOf(), insertOf()]);
+      expect(sent.slice(1)).toEqual([stored(insertOf()), stored(insertOf())]);
+    });
+  });
+
+  describe("when it moves away from a managed server", () => {
+    const ROLE = moveNameOf({ label: "acme", number: 5 });
+    const RETURN_ROLE = `${ROLE}_return`;
+    const prepared = state({ number: 5, writeDatabase: null, writeRole: ROLE });
+    const direct = state({ number: 4, writeDatabase: null });
+
+    it("names the move's role on the write and waits for its flush", async () => {
+      const { moves } = movesOf();
+      moves.follow({ states: [prepared] });
+      const { sent, run } = serverOf();
+
+      await insertWith(moves, run);
+
+      expect(sent).toEqual([
+        expect.objectContaining({ writeRole: ROLE, settings: { wait_for_async_insert: 1 } }),
+      ]);
+    });
+
+    /** @scenario "A write that names no role is refused by the managed server and waits" */
+    it.each([
+      { following: direct, code: "497", message: "app: Not enough privileges" },
+      { following: prepared, code: "497", message: "app: Not enough privileges" },
+      { following: prepared, code: "511", message: `There is no role \`${ROLE}\`` },
+    ])("runs a write refused with $code once, after the record moved on", async (each) => {
+      const { moves } = movesOf();
+      moves.follow({ states: [each.following] });
+      const { sent, run } = serverOf((request) =>
+        request.writeRole === RETURN_ROLE
+          ? Promise.resolve()
+          : Promise.reject(refusalOf(each.message, each.code)),
+      );
+
+      const write = insertWith(moves, run);
+      await vi.advanceTimersByTimeAsync(250);
+      moves.follow({ states: [state({ number: 6, phase: "held", writeDatabase: null })] });
+      await vi.advanceTimersByTimeAsync(5_000);
+      moves.follow({ states: [state({ number: 7, writeDatabase: null, writeRole: RETURN_ROLE })] });
+      await write;
+
+      expect(sent.map(({ writeRole }) => writeRole)).toEqual([
+        each.following.writeRole ?? undefined,
+        RETURN_ROLE,
+      ]);
+    });
+
+    /** @scenario "A right that is missing for another reason stays an error" */
+    it("throws a denied right once the record is read again and has not changed", async () => {
+      const { moves } = movesOf({ whileHeld: "refuse" });
+      moves.follow({ states: [direct] });
+      const failure = refusalOf("app: Not enough privileges", "497");
+
+      const write = insertWith(moves, () => Promise.reject(failure));
+      const outcome = expect(write).rejects.toBe(failure);
+      await vi.advanceTimersByTimeAsync(250);
+      moves.follow({ states: [direct] });
+
+      await outcome;
     });
   });
 

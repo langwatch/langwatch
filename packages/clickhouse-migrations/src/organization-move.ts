@@ -3,8 +3,6 @@
  * any time at most one server accepts its writes, and a driver that dies leaves it on the old one.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
-import { MOVE_DATABASE_PREFIX, moveDatabaseOf } from "@langwatch/clickhouse-client";
-
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import {
   type ContentDifference,
@@ -12,6 +10,7 @@ import {
   type OrganizationMoveContents,
   type SourceContents,
 } from "./organization-move.contents.ts";
+import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
 import {
   messageOf,
   type MoveMutation,
@@ -25,11 +24,7 @@ export type MoveDirection = "out" | "back";
 export interface MoveLedger {
   read(): Promise<MoveRecord>;
   now(): Promise<Date>;
-  prepare(input: {
-    from: MoveRecord;
-    direction: MoveDirection;
-    writeDatabase: string;
-  }): Promise<number>;
+  prepare(input: { from: MoveRecord; direction: MoveDirection; way: MoveWay }): Promise<number>;
   recordCopied(input: { direction: MoveDirection; since: Date }): Promise<void>;
   hold(input: { number: number; forMs: number }): Promise<number>;
   renew(input: { number: number; forMs: number; maxMs: number }): Promise<void>;
@@ -47,6 +42,7 @@ export interface MoveRecord {
   readonly number: number;
   readonly phase: "open" | "held";
   readonly writeDatabase: string | null;
+  readonly writeRole: string | null;
   readonly direction: MoveDirection | null;
   readonly recordedLabel: string | null;
   readonly copiedSince: Date | null;
@@ -108,6 +104,10 @@ const HOLD_SHARE = 0.7;
 /** The drop and its proof on three replicas under load took 1.5 to 7.5 s in tests. */
 const CLOSE_EXPECTED_MS = 5_000;
 const MOST_HOLDS = 3;
+/** A process reports each 15 s. */
+const HEARD_OF_WITHIN_MS = 60_000;
+/** How long the replicas may take to agree on a new database, role or right. */
+const AGREE_WITHIN_MS = 60_000;
 
 /** The move stopped before the switch; the organization is served and written where it was. */
 export class OrganizationMoveStoppedError extends Error {
@@ -149,6 +149,7 @@ export interface OrganizationMoveOptions {
   readonly tenantIds: readonly string[];
   readonly source: OrganizationMoveServer;
   readonly target: OrganizationMoveServer;
+  readonly fences: { readonly source: MoveFence; readonly target: MoveFence };
   readonly contents: OrganizationMoveContents;
   readonly copyOf: (request: MoveCopyRequest) => MoveCopy;
   readonly say: (line: string) => void;
@@ -159,22 +160,31 @@ export interface OrganizationMoveOptions {
 
 export type MoveStep = "copied" | "prepared" | "held" | "closed" | "last copy" | "switched";
 
-/** What the deltas before the hold leave for it. */
-interface Prepared {
+/** The organization's writes go through `way` since the move's `number`. */
+interface Opened {
   readonly number: number;
-  readonly name: string;
+  readonly way: MoveWay;
+}
+
+/** What the deltas before the hold leave for it. */
+interface Prepared extends Opened {
   /** Rows written before this are on the target already. */
   readonly since: Date;
 }
 
 export class OrganizationMove {
   private readonly timing: MoveTiming;
+  private readonly goneAfterMs: number;
   private readonly say: (line: string) => void;
   /** What the source held at the last comparison of each partition; its writes stop there. */
   private readonly held = new Map<string, { rows: number; hash: string }>();
 
   private constructor(private readonly options: OrganizationMoveOptions) {
     this.timing = { ...MOVE_TIMING, ...options.timing };
+    // A server that refuses direct writes itself needs no wait for a process that only fell silent.
+    this.goneAfterMs = options.fences.source.refusesDirectWrites
+      ? Math.min(this.timing.goneAfterMs, HEARD_OF_WITHIN_MS)
+      : this.timing.goneAfterMs;
     this.say = options.say;
   }
 
@@ -193,6 +203,8 @@ export class OrganizationMove {
       this.say("Already switched: looking for late rows and leftovers");
       return { heldForMs: 0, late: await this.finish({ isWatched: false }) };
     }
+    await this.options.fences.source.assertReady();
+    await this.options.fences.target.assertReady();
     await this.undo({ note: "Opened again by a new run of the move" });
     await this.copyInFull({ record });
     const preparedAt = await this.prepare();
@@ -211,14 +223,13 @@ export class OrganizationMove {
 
   /** Opens the organization on the server that serves it, and drops what earlier runs left. */
   async undo({ note }: { note: string }): Promise<void> {
-    const { ledger, source, target } = this.options;
+    const { ledger, fences } = this.options;
+    const serving = this.isSwitched(await ledger.read()) ? fences.target : fences.source;
+    await serving.openDirect({ timeoutMs: AGREE_WITHIN_MS });
     await ledger.undo({ note });
     // A process that has not read this yet is refused, holds its write, and reads it within 1 s.
-    for (const server of [source, target]) {
-      for (const name of await server.databasesStartingWith({ prefix: MOVE_DATABASE_PREFIX })) {
-        if (name.startsWith(this.prefix())) await server.drop({ name, timeoutMs: 60_000 });
-      }
-    }
+    await fences.source.dropAll();
+    await fences.target.dropAll();
   }
 
   /** How long the hold would take now, measured with reads only: nothing is written. */
@@ -238,10 +249,6 @@ export class OrganizationMove {
     return this.options.direction === "out" ? this.options.label : null;
   }
 
-  private prefix(): string {
-    return moveDatabaseOf({ label: this.options.label, number: 0 }).slice(0, -1);
-  }
-
   /** The first copy, which takes the longest and holds nothing up; a later run builds on it. */
   private async copyInFull({ record }: { record: MoveRecord }): Promise<void> {
     const { ledger, direction, copyOf, source } = this.options;
@@ -254,22 +261,25 @@ export class OrganizationMove {
     await this.options.afterStep?.("copied");
   }
 
-  /** Sends the organization's writes through the move's database and waits until all follow. */
-  private async prepare(): Promise<{ number: number; name: string }> {
-    const { ledger, source, direction, label } = this.options;
+  /** Sends the organization's writes through the move's own way and waits until all follow. */
+  private async prepare(): Promise<Opened> {
+    const { ledger, fences, direction } = this.options;
     const from = await ledger.read();
-    const name = moveDatabaseOf({ label, number: from.number + 1 });
-    await source.openWrites({ name, timeoutMs: 60_000 });
-    const number = await ledger.prepare({ from, direction, writeDatabase: name });
+    const timeoutMs = AGREE_WITHIN_MS;
+    const way = await fences.source.open({ number: from.number + 1, timeoutMs });
+    const number = await ledger.prepare({ from, direction, way });
     try {
       await this.waitForFollowers({ number });
+      await fences.source.closeDirect({ timeoutMs });
+      // Closed for as long as the organization was not served there.
+      await fences.target.openDirect({ timeoutMs });
     } catch (error) {
       await this.undo({ note: messageOf(error) });
       throw error;
     }
-    this.say(`Prepared: every process writes through ${name}`);
+    this.say(`Prepared: every process writes through ${way.writeDatabase ?? way.writeRole}`);
     await this.options.afterStep?.("prepared");
-    return { number, name };
+    return { number, way };
   }
 
   /**
@@ -278,8 +288,9 @@ export class OrganizationMove {
    * does not follow never will, so the move stops and names it.
    */
   private async waitForFollowers({ number }: { number: number }): Promise<void> {
+    const { goneAfterMs } = this;
     const { ledger } = this.options;
-    const { goneAfterMs, followWithinMs } = this.timing;
+    const { followWithinMs } = this.timing;
     const behindSince = new Map<string, number>();
     let saidSilent = "";
     for (;;) {
@@ -314,7 +325,7 @@ export class OrganizationMove {
   private async switchWithin({
     preparedAt,
   }: {
-    preparedAt: { number: number; name: string };
+    preparedAt: Opened;
   }): Promise<{ heldForMs: number }> {
     let prepared = preparedAt;
     let replaced: readonly string[] = [];
@@ -457,9 +468,8 @@ export class OrganizationMove {
    * switches. A renewal that fails ends it, and any process then opens the organization again.
    */
   private async hold({ prepared }: { prepared: Prepared }): Promise<{ heldForMs: number }> {
-    const { ledger, source } = this.options;
-    const { holdForMs, maxHoldMs, goneAfterMs } = this.timing;
-    const { tenantIds } = this.options;
+    const { ledger, source, fences, tenantIds } = this.options;
+    const { holdForMs, maxHoldMs } = this.timing;
     const { mutations } = await source.mutationsSince({
       since: earlier(prepared.since),
       tenantIds,
@@ -471,7 +481,7 @@ export class OrganizationMove {
     const renewal = this.renewHold({ number });
     try {
       await this.options.afterStep?.("held");
-      await source.closeWrites({ name: prepared.name, timeoutMs: holdForMs });
+      await fences.source.close({ way: prepared.way, timeoutMs: holdForMs });
       renewal.assertHeld();
       await this.options.afterStep?.("closed");
       await this.takeOver({ since: prepared.since, withinMs: maxHoldMs });
@@ -481,7 +491,7 @@ export class OrganizationMove {
         number,
         preparedNumber: prepared.number,
         label: this.destinationLabel(),
-        goneAfterMs,
+        goneAfterMs: this.goneAfterMs,
       });
       if (notFollowing.length > 0) throw notFollowed(notFollowing);
       this.say(`Switched. Writes waited ${seconds(heldForMs)}`);
@@ -543,15 +553,13 @@ export class OrganizationMove {
    * run, then drops the helper tables. Late rows are named with their counts, never dropped.
    */
   private async finish({ isWatched }: { isWatched: boolean }): Promise<ContentDifference[]> {
-    const { source, copyOf } = this.options;
+    const { fences, copyOf } = this.options;
     const late = isWatched ? await this.watchLateRows() : [];
     if (late.length > 0) {
       this.say(`Rows on the old server only: ${describeDifferences(late)}`);
     }
     await copyOf({ kind: "delta", window: {} }).dropHelperTables();
-    for (const name of await source.databasesStartingWith({ prefix: this.prefix() })) {
-      await source.drop({ name, timeoutMs: 60_000 });
-    }
+    await fences.source.dropAll();
     return late;
   }
 

@@ -98,11 +98,15 @@ export { INSERT_FAILURE_MARK, isInsertFailure, markInsertFailure } from "./inser
 export type { RoutableStatementClient } from "./routingDriver.ts";
 export { PrivateTargetSchemaError, routingDriver } from "./routingDriver.ts";
 export type { PoolSizeSource, PoolSizingDecision, PoolSizingInput } from "./pool.ts";
-export { ClickHouseWritesHeldError, OrganizationMoveUnknownError } from "./organizationMoveErrors.ts";
+export {
+  ClickHouseWritesHeldError,
+  OrganizationMoveUnknownError,
+} from "./organizationMoveErrors.ts";
 export {
   isMoveFenceRefusal,
-  MOVE_DATABASE_PREFIX,
-  moveDatabaseOf,
+  MANAGED_APP_WRITE_RIGHTS,
+  MOVE_NAME_PREFIX,
+  moveNameOf,
 } from "./organizationMoveFence.ts";
 export type {
   OrganizationMovePhase,

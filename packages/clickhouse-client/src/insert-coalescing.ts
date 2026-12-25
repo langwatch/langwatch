@@ -55,6 +55,7 @@ export function coalesceKeyOf(request: InsertRequest): string | null {
     request.SKIP_TENANT_CHECK === true,
     request.table,
     request.writeDatabase ?? null,
+    request.writeRole ?? null,
     request.columns ?? null,
     sorted,
   ]);

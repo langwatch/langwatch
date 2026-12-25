@@ -194,16 +194,14 @@ export class OrganizationMoveServer {
         () => undefined,
         (error: unknown) => error,
       );
-    if (!isMoveFenceRefusal({ error: refusal, database: name })) {
+    if (!isMoveFenceRefusal({ error: refusal, name })) {
       throw new MoveServerNotClosedError(`a write to ${name} was not refused`);
     }
   }
 
   /** Stores what the servers' insert buffers hold, and lets this replica read every row. */
   async settle({ tables }: { tables: readonly string[] }): Promise<void> {
-    await this.client.command({
-      query: `SYSTEM FLUSH ASYNC INSERT QUEUE${this.onCluster()}`,
-    });
+    await this.flushInserts();
     if (this.replicas < 2) return;
     await eachAtOnce({
       items: tables,
@@ -214,6 +212,35 @@ export class OrganizationMoveServer {
         });
       },
     });
+  }
+
+  /** Stores what every replica's insert buffer holds. */
+  async flushInserts(): Promise<void> {
+    await this.client.command({ query: `SYSTEM FLUSH ASYNC INSERT QUEUE${this.onCluster()}` });
+  }
+
+  /**
+   * Throws where an insert of the last hour was answered before its rows were stored: closing the
+   * server refuses them at their flush, when no writer is left to send them again.
+   */
+  async assertAnswersAfterStoring(): Promise<void> {
+    await this.client.command({ query: `SYSTEM FLUSH LOGS${this.onCluster()}` });
+    const rows = await rowsOf<{ table: string; inserts: number }>({
+      client: this.client,
+      query: `SELECT arrayJoin(tables) AS table, toUInt32(count()) AS inserts
+        FROM ${this.everywhere("system.query_log")}
+        WHERE event_date >= yesterday() AND event_time >= now() - INTERVAL 1 HOUR
+          AND type = 'QueryFinish' AND query_kind = 'Insert'
+          AND has(databases, {database:String})
+          AND Settings['async_insert'] != '0' AND Settings['wait_for_async_insert'] = '0'
+        GROUP BY table ORDER BY table`,
+      params: { database: this.database },
+    });
+    if (rows.length > 0) {
+      throw new Error(
+        `Inserts into ${rows.map(({ table }) => table).join(", ")} are answered before they are stored (wait_for_async_insert = 0), so a move could lose them. Nothing was started`,
+      );
+    }
   }
 
   /**
@@ -322,12 +349,25 @@ export class OrganizationMoveServer {
   }
 
   private perReplica({ counted, from, name }: { counted: string; from: string; name: string }) {
+    return this.countPerReplica({ counted, from, params: { name } });
+  }
+
+  /** What each replica counts in its own system table; one that is away fails the statement. */
+  countPerReplica({
+    counted,
+    from,
+    params,
+  }: {
+    counted: string;
+    from: string;
+    params: Record<string, unknown>;
+  }): Promise<{ replica: string; found: number }[]> {
     return rowsOf<{ replica: string; found: number }>({
       client: this.client,
       query: `SELECT concat(hostName(), ':', toString(serverUUID())) AS replica,
           toUInt32(countIf(${counted})) AS found
         FROM ${this.everywhere(from)} GROUP BY replica ORDER BY replica`,
-      params: { name },
+      params,
     });
   }
 }

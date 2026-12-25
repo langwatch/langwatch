@@ -261,67 +261,76 @@ export function openStores(options: {
     secrets.into(storesOwner.secrets.clickhouse, (clickhouse) =>
       secrets.into(storesOwner.secrets.clickhouseRoutes, (routes) =>
         secrets.into(storesOwner.secrets.clickhouseStagedRoutes, (staged) =>
-        secrets.into(storesOwner.secrets.clickhouseRetiredRoutes, (retired) =>
-          secrets.into(storesOwner.secrets.clickhouseServerKinds, (serverKinds) =>
-            secrets.into(storesOwner.secrets.clickhouseReader, (readerUrl) =>
-              secrets.into(storesOwner.secrets.clickhouseReaderRoutes, (readerRoutes) =>
-                secrets.into(storesOwner.secrets.clickhouseEnforcingReader, (enforcingUrl) =>
-                  secrets.into(storesOwner.secrets.clickhouseWriter, (writerUrl) =>
-                    secrets.into(storesOwner.secrets.clickhouseWriterRoutes, (writerRoutes) =>
-                      secrets.into(storesOwner.secrets.redis, (redis) =>
-                        secrets.into(
-                          storesOwner.secrets.redisClusterEndpoints,
-                          (redisClusterEndpoints) =>
-                            secrets.into(storesOwner.secrets.encryption, (credentials) =>
-                              secrets.into(storesOwner.secrets.encryptionFallback, (session) =>
-                                secrets.into(storesOwner.secrets.encryptionPrevious, (previous) =>
-                                  withStorageSecrets(secrets, (storage) =>
-                                    buildProcessStores({
-                                      config: processConfigOf({
-                                        name,
-                                        role,
-                                        config,
-                                        pipelines,
-                                        urls: {
-                                          database,
-                                          clickhouse,
-                                          redis,
-                                          redisClusterEndpoints,
-                                        },
-                                        clickhouseRoutes: clickhouseRouteFamilyOf(routes, retired, {
-                                          serverKinds,
-                                        }),
-                                        stagedRoutes: clickhouseRouteFamilyOf(staged, new Map(), {
-                                          prefix: STAGED_ROUTE_ENV_PREFIX,
-                                          serverKinds,
-                                        }).routes,
-                                        clickhouseReader: {
-                                          url: readerUrl,
-                                          routes: clickhouseRouteFamilyOf(readerRoutes, new Map(), {
-                                            prefix: READER_ROUTE_ENV_PREFIX,
-                                            serverKinds,
-                                          }),
-                                          enforcingUrl,
-                                          writerUrl,
-                                          writerRoutes: clickhouseRouteFamilyOf(
-                                            writerRoutes,
-                                            new Map(),
+          secrets.into(storesOwner.secrets.clickhouseRetiredRoutes, (retired) =>
+            secrets.into(storesOwner.secrets.clickhouseServerKinds, (serverKinds) =>
+              secrets.into(storesOwner.secrets.clickhouseReader, (readerUrl) =>
+                secrets.into(storesOwner.secrets.clickhouseReaderRoutes, (readerRoutes) =>
+                  secrets.into(storesOwner.secrets.clickhouseEnforcingReader, (enforcingUrl) =>
+                    secrets.into(storesOwner.secrets.clickhouseWriter, (writerUrl) =>
+                      secrets.into(storesOwner.secrets.clickhouseWriterRoutes, (writerRoutes) =>
+                        secrets.into(storesOwner.secrets.redis, (redis) =>
+                          secrets.into(
+                            storesOwner.secrets.redisClusterEndpoints,
+                            (redisClusterEndpoints) =>
+                              secrets.into(storesOwner.secrets.encryption, (credentials) =>
+                                secrets.into(storesOwner.secrets.encryptionFallback, (session) =>
+                                  secrets.into(storesOwner.secrets.encryptionPrevious, (previous) =>
+                                    withStorageSecrets(secrets, (storage) =>
+                                      buildProcessStores({
+                                        config: processConfigOf({
+                                          name,
+                                          role,
+                                          config,
+                                          pipelines,
+                                          urls: {
+                                            database,
+                                            clickhouse,
+                                            redis,
+                                            redisClusterEndpoints,
+                                          },
+                                          clickhouseRoutes: clickhouseRouteFamilyOf(
+                                            routes,
+                                            retired,
                                             {
-                                              prefix: WRITER_ROUTE_ENV_PREFIX,
                                               serverKinds,
                                             },
                                           ),
-                                        },
-                                        encryption: credentials ?? session,
-                                        previousEncryption: previous,
-                                        storage,
-                                        production,
+                                          stagedRoutes: clickhouseRouteFamilyOf(staged, new Map(), {
+                                            prefix: STAGED_ROUTE_ENV_PREFIX,
+                                            serverKinds,
+                                          }).routes,
+                                          clickhouseReader: {
+                                            url: readerUrl,
+                                            routes: clickhouseRouteFamilyOf(
+                                              readerRoutes,
+                                              new Map(),
+                                              {
+                                                prefix: READER_ROUTE_ENV_PREFIX,
+                                                serverKinds,
+                                              },
+                                            ),
+                                            enforcingUrl,
+                                            writerUrl,
+                                            writerRoutes: clickhouseRouteFamilyOf(
+                                              writerRoutes,
+                                              new Map(),
+                                              {
+                                                prefix: WRITER_ROUTE_ENV_PREFIX,
+                                                serverKinds,
+                                              },
+                                            ),
+                                          },
+                                          encryption: credentials ?? session,
+                                          previousEncryption: previous,
+                                          storage,
+                                          production,
+                                        }),
                                       }),
-                                    }),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -329,7 +338,6 @@ export function openStores(options: {
                 ),
               ),
             ),
-          ),
           ),
         ),
       ),

@@ -15,6 +15,7 @@ export interface OrganizationMoveRecord {
   readonly number: number;
   readonly phase: "open" | "held";
   readonly writeDatabase: string | null;
+  readonly writeRole: string | null;
   readonly direction: OrganizationMoveDirection | null;
   readonly recordedLabel: string | null;
   /** When the copy the move builds on began; null where no full copy ended for its direction. */
@@ -38,6 +39,14 @@ export interface MoveFollower {
 /** A process that reports each 15 s and missed this much is silent; the driver waits it out. */
 const SILENT_AFTER_MS = 60_000;
 
+/** What the organization's writes go through while a move is prepared. */
+export interface OrganizationMoveWay {
+  readonly writeDatabase: string | null;
+  readonly writeRole: string | null;
+  /** The role its writes name once a hold ran out without its driver. */
+  readonly returnRole: string | null;
+}
+
 export type OrganizationMoveClient = OrganizationMoveRows & {
   $transaction<Result>(run: (client: OrganizationMoveRows) => Promise<Result>): Promise<Result>;
 };
@@ -46,6 +55,7 @@ const recordSchema = z.object({
   number: z.number().int(),
   phase: z.enum(["open", "held"]),
   writeDatabase: z.string().nullable(),
+  writeRole: z.string().nullable(),
   direction: z.enum(["out", "back"]).nullable(),
   recordedLabel: z.string().nullable(),
   copiedSince: z.date().nullable(),
@@ -93,7 +103,7 @@ export class OrganizationMoveLedger {
   async read(): Promise<OrganizationMoveRecord> {
     const rows = await this.options.prisma.$queryRaw<unknown[]>(Prisma.sql`
       SELECT COALESCE(m."number", 0) AS "number", COALESCE(m."phase", 'open') AS "phase",
-             m."writeDatabase", m."direction", m."copiedSince", m."note",
+             m."writeDatabase", m."writeRole", m."direction", m."copiedSince", m."note",
              o."privateClickHouseLabel" AS "recordedLabel"
       FROM "Organization" o
       LEFT JOIN "ClickHouseServerMove" m ON m."organizationId" = o."id"
@@ -110,15 +120,15 @@ export class OrganizationMoveLedger {
     return z.object({ now: z.date() }).parse(rows[0]).now;
   }
 
-  /** Sends the organization's writes through `writeDatabase` from the next number on. */
+  /** Sends the organization's writes through the move's own way from the next number on. */
   async prepare({
     from,
     direction,
-    writeDatabase,
+    way: { writeDatabase, writeRole, returnRole },
   }: {
     from: OrganizationMoveRecord;
     direction: OrganizationMoveDirection;
-    writeDatabase: string;
+    way: OrganizationMoveWay;
   }): Promise<number> {
     const { organizationId, label } = this.options;
     const number = from.number + 1;
@@ -126,13 +136,14 @@ export class OrganizationMoveLedger {
     const copiedSince = from.direction === direction ? from.copiedSince : null;
     const changed = await this.options.prisma.$executeRaw(Prisma.sql`
       INSERT INTO "ClickHouseServerMove"
-        ("organizationId", "label", "number", "phase", "writeDatabase", "direction", "copiedSince",
-         "createdAt", "updatedAt")
-      VALUES (${organizationId}, ${label}, ${number}, 'open', ${writeDatabase}, ${direction},
-              ${copiedSince}, ${DATABASE_NOW}, ${DATABASE_NOW})
+        ("organizationId", "label", "number", "phase", "writeDatabase", "writeRole", "returnRole",
+         "direction", "copiedSince", "createdAt", "updatedAt")
+      VALUES (${organizationId}, ${label}, ${number}, 'open', ${writeDatabase}, ${writeRole},
+              ${returnRole}, ${direction}, ${copiedSince}, ${DATABASE_NOW}, ${DATABASE_NOW})
       ON CONFLICT ("organizationId") DO UPDATE
       SET "label" = EXCLUDED."label", "number" = EXCLUDED."number", "phase" = 'open',
-          "writeDatabase" = EXCLUDED."writeDatabase", "direction" = EXCLUDED."direction",
+          "writeDatabase" = EXCLUDED."writeDatabase", "writeRole" = EXCLUDED."writeRole",
+          "returnRole" = EXCLUDED."returnRole", "direction" = EXCLUDED."direction",
           "copiedSince" = EXCLUDED."copiedSince", "heldSince" = NULL, "heldUntil" = NULL,
           "note" = NULL, "updatedAt" = ${DATABASE_NOW}
       WHERE "ClickHouseServerMove"."number" = ${from.number}
@@ -170,7 +181,7 @@ export class OrganizationMoveLedger {
       SET "number" = "number" + 1, "phase" = 'held', "heldSince" = ${DATABASE_NOW},
           "heldUntil" = ${after({ ms: forMs })}, "updatedAt" = ${DATABASE_NOW}
       WHERE "organizationId" = ${this.options.organizationId} AND "number" = ${number}
-        AND "phase" = 'open' AND "writeDatabase" IS NOT NULL
+        AND "phase" = 'open' AND COALESCE("writeDatabase", "returnRole") IS NOT NULL
     `);
     if (changed === 0) throw this.lost({ number });
     return number + 1;
@@ -237,8 +248,8 @@ export class OrganizationMoveLedger {
       `);
       await client.$executeRaw(Prisma.sql`
         UPDATE "ClickHouseServerMove"
-        SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "direction" = NULL,
-            "copiedSince" = NULL, "heldSince" = NULL, "heldUntil" = NULL, "note" = 'Switched',
+        SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "writeRole" = NULL,
+            "returnRole" = NULL, "direction" = NULL, "copiedSince" = NULL, "heldSince" = NULL, "heldUntil" = NULL, "note" = 'Switched',
             "updatedAt" = ${DATABASE_NOW}
         WHERE "organizationId" = ${organizationId}
       `);
@@ -250,10 +261,10 @@ export class OrganizationMoveLedger {
   async undo({ note }: { note: string }): Promise<boolean> {
     const changed = await this.options.prisma.$executeRaw(Prisma.sql`
       UPDATE "ClickHouseServerMove"
-      SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "heldSince" = NULL,
-          "heldUntil" = NULL, "note" = ${note}, "updatedAt" = ${DATABASE_NOW}
+      SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "writeRole" = NULL,
+          "returnRole" = NULL, "heldSince" = NULL, "heldUntil" = NULL, "note" = ${note}, "updatedAt" = ${DATABASE_NOW}
       WHERE "organizationId" = ${this.options.organizationId}
-        AND ("phase" = 'held' OR "writeDatabase" IS NOT NULL)
+        AND ("phase" = 'held' OR COALESCE("writeDatabase", "writeRole") IS NOT NULL)
     `);
     return changed > 0;
   }

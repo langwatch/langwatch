@@ -106,6 +106,7 @@ function insertParams(request: InsertRequest): Record<string, unknown> {
     ...(request.columns === undefined ? {} : { columns: [...request.columns] }),
     format: "JSONEachRow",
     clickhouse_settings: insertSettings(request.settings),
+    ...(request.writeRole === undefined ? {} : { role: request.writeRole }),
   };
 }
 
@@ -124,6 +125,10 @@ function queryParams(request: QueryRequest): Record<string, unknown> {
 
   if (request.signal !== undefined) {
     params.abort_signal = request.signal;
+  }
+
+  if (request.writeRole !== undefined) {
+    params.role = request.writeRole;
   }
 
   return params;

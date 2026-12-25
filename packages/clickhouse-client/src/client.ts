@@ -876,7 +876,7 @@ export class ClickHouseQueryClient {
       operation: "insert",
       params: { table: request.table },
       task: marked,
-      moveDatabase: request.writeDatabase,
+      moveName: request.writeDatabase ?? request.writeRole,
     });
   }
 
@@ -972,13 +972,13 @@ export class ClickHouseQueryClient {
     operation,
     params,
     task,
-    moveDatabase,
+    moveName,
   }: {
     operation: StatementOperation;
     params: Record<string, unknown>;
     task: () => Promise<T>;
-    /** The move's database a write runs in: its refusal once dropped is a wait, not a failure. */
-    moveDatabase?: string | undefined;
+    /** The move's database or role of a write: its refusal once dropped is a wait, not a failure. */
+    moveName?: string | undefined;
   }): Promise<T> {
     const reporter = this.reporter;
     if (reporter === undefined) return task();
@@ -993,7 +993,7 @@ export class ClickHouseQueryClient {
       reporter.outcome({ queryType, table, durationMs, outcome: "success" });
       return result;
     } catch (error) {
-      if (moveDatabase !== undefined && isMoveFenceRefusal({ error, database: moveDatabase })) {
+      if (moveName !== undefined && isMoveFenceRefusal({ error, name: moveName })) {
         throw error;
       }
       const durationMs = now() - start;

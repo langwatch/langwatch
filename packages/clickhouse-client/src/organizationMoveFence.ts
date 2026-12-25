@@ -1,27 +1,49 @@
-/** Every database a move writes through starts so: alerts and clean-up recognise it by name. */
-export const MOVE_DATABASE_PREFIX = "langwatch_move_";
-
-/** The database one opening of one move writes through; a number is never used twice. */
-export function moveDatabaseOf({ label, number }: { label: string; number: number }): string {
-  return `${MOVE_DATABASE_PREFIX}${label.replaceAll(/\W/g, "_")}_${number}`;
-}
-
-/** UNKNOWN_TABLE, UNKNOWN_DATABASE, TABLE_IS_DROPPED: how a server refuses a dropped database. */
-const DROPPED_CODES: ReadonlySet<unknown> = new Set(["60", "81", "218", 60, 81, 218]);
+/** Every database and role a move writes through starts so: alerts and clean-up know it by name. */
+export const MOVE_NAME_PREFIX = "langwatch_move_";
 
 /**
- * The server refused a write because the move's database is gone. Nothing of it was stored: the
- * drop waits for an insert that already runs, and a buffered one is refused at its flush.
+ * What one opening of one move writes through: a database of aliases on a self-run server, a role
+ * with the write rights on a managed one, which has no alias tables. A number is never used twice.
  */
-export function isMoveFenceRefusal({
-  error,
-  database,
-}: {
-  error: unknown;
-  database: string;
-}): boolean {
-  if (!(error instanceof Error) || !("code" in error)) return false;
-  return DROPPED_CODES.has(error.code) && error.message.includes(database);
+export function moveNameOf({ label, number }: { label: string; number: number }): string {
+  return `${MOVE_NAME_PREFIX}${label.replaceAll(/\W/g, "_")}_${number}`;
+}
+
+/**
+ * What the platform's own user of a managed server may change, all through its default role: the
+ * user itself only reads, so taking the role's rights away closes the server for it.
+ */
+export const MANAGED_APP_WRITE_RIGHTS = [
+  "INSERT",
+  "ALTER UPDATE",
+  "ALTER DELETE",
+  "OPTIMIZE",
+] as const;
+
+/** UNKNOWN_TABLE, UNKNOWN_DATABASE, TABLE_IS_DROPPED, UNKNOWN_ROLE, SET_NON_GRANTED_ROLE. */
+const DROPPED_CODES: ReadonlySet<string> = new Set(["60", "81", "218", "511", "512"]);
+const ACCESS_DENIED = "497";
+
+function codeOf(error: unknown): string | undefined {
+  return error instanceof Error && "code" in error ? String(error.code) : undefined;
+}
+
+/**
+ * The server refused a write because the database or the role of its move is gone. Nothing of it
+ * was stored: the driver waits for an insert that already runs, and a buffered one is refused.
+ */
+export function isMoveFenceRefusal({ error, name }: { error: unknown; name: string }): boolean {
+  const code = codeOf(error);
+  return code !== undefined && DROPPED_CODES.has(code) && String(error).includes(name);
+}
+
+/**
+ * The server refused the user the right to write. A managed server says so for a move's role taken
+ * from under a buffered insert, and for a write that names no role; a wrong grant says the same,
+ * so only a newer record of the move makes it a wait.
+ */
+export function isWriteDenied({ error }: { error: unknown }): boolean {
+  return codeOf(error) === ACCESS_DENIED;
 }
 
 const QUALIFIED_NAME = /\b(?:INTO|TABLE|UPDATE|FROM|JOIN)\s+(`?)(\w+)\1\s*\.\s*`?\w/gi;

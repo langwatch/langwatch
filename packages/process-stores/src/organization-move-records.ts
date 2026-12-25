@@ -30,6 +30,7 @@ const moveRowSchema = z.object({
   number: z.number().int(),
   phase: z.enum(["open", "held"]),
   writeDatabase: z.string().nullable(),
+  writeRole: z.string().nullable(),
   recordedLabel: z.string().nullable(),
   isExpired: z.boolean(),
 });
@@ -48,7 +49,7 @@ async function readMoves({
     SELECT o."id" AS "organizationId",
            COALESCE(m."number", 0) AS "number",
            COALESCE(m."phase", 'open') AS "phase",
-           m."writeDatabase" AS "writeDatabase",
+           m."writeDatabase" AS "writeDatabase", m."writeRole" AS "writeRole",
            o."privateClickHouseLabel" AS "recordedLabel",
            COALESCE(m."phase" = 'held' AND m."heldUntil" < ${DATABASE_NOW}, FALSE) AS "isExpired"
     FROM "Organization" o
@@ -59,8 +60,9 @@ async function readMoves({
 }
 
 /**
- * Opens an organization again on the server that serves it, once its hold ran out. The switch
- * needs the same row held and in time, so of the two exactly one happens.
+ * Opens an organization again on the server that serves it, once its hold ran out: on a managed
+ * one with the role kept for this. The switch needs the same row held and in time, so of the two
+ * exactly one happens.
  */
 async function reopenExpired({
   prisma,
@@ -71,7 +73,8 @@ async function reopenExpired({
 }): Promise<void> {
   const reopened = await prisma.$executeRaw(Prisma.sql`
     UPDATE "ClickHouseServerMove"
-    SET "phase" = 'open', "writeDatabase" = NULL, "number" = "number" + 1,
+    SET "phase" = 'open', "writeDatabase" = NULL, "writeRole" = "returnRole",
+        "returnRole" = NULL, "number" = "number" + 1,
         "heldSince" = NULL, "heldUntil" = NULL, "updatedAt" = ${DATABASE_NOW},
         "note" = 'The hold ran out before the switch: opened again where it was'
     WHERE "organizationId" = ${move.organizationId} AND "number" = ${move.number}

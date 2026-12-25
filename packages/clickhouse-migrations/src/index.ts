@@ -122,3 +122,5 @@ export {
   renderAppReaderUsersD,
 } from "./access-model/app-access-model.ts";
 export type { AppAccessModelInput, AppWriterInput } from "./access-model/app-access-model.ts";
+export { AliasFence, type MoveFence, type MoveWay } from "./organization-move.fence.ts";
+export { MoveRightsError, RoleFence } from "./organization-move.role-fence.ts";

@@ -1244,6 +1244,10 @@ model ClickHouseServerMove {
   heldUntil      DateTime?
   /// The database of aliases its writes go through; null while no move is prepared.
   writeDatabase  String?
+  /// On a managed server, which has no alias tables: the role its writes name instead.
+  writeRole      String?
+  /// The role its writes name once a hold ran out, while the user's default role is closed.
+  returnRole     String?
   /// out | back: the way `copiedSince` was copied, kept when a move is undone; null once switched.
   direction      String?
   /// Why the state last changed, for the operator who reads it.
