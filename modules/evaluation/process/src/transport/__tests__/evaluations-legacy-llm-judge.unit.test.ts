@@ -6,7 +6,11 @@
  */
 import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import { type EvaluationApi, evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationApi,
+  evaluatorFailureHintOf,
+  type SavedEvaluatorResolution,
+} from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
@@ -64,6 +68,7 @@ const JUDGES = [
 
 function projectWith({
   flag,
+  saved,
   verdict = async () => JUDGES[0].verdict,
   langevals = {
     status: "processed",
@@ -76,6 +81,7 @@ function projectWith({
   modelCheck = async () => {},
 }: {
   flag: () => Promise<boolean>;
+  saved?: SavedEvaluatorResolution;
   verdict?: (input: JudgeCall) => Promise<unknown>;
   langevals?: SingleEvaluationResult;
   /** The one check of the project's models both paths ask before a call. */
@@ -137,6 +143,7 @@ function projectWith({
   });
   const runner = EvaluationVerdictRunService.create({ execution });
   const app = createApiFixture<EvaluationApi>({
+    ...(saved ? { resolveSavedEvaluator: async () => saved } : {}),
     guardrailCallsFailClosed: () => flag().catch(() => false),
     findModelForFeature: async () => null,
     findMonitorBySlug: async () => null,
@@ -203,6 +210,70 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
         ]);
         expect(evaluate).not.toHaveBeenCalled();
       }
+    });
+
+    /** @scenario "A saved messages judge keeps its turns on the evaluate API and as a guardrail" */
+    it.each(
+      JUDGES.flatMap((judge) => ["evaluations", "guardrails"].map((door) => ({ ...judge, door }))),
+    )(
+      "preserves the roles of a saved $type judge through $door",
+      async ({ type, settings, verdict, door }) => {
+        const messages = [
+          { role: "system", content: "Judge politeness." },
+          { role: "user", content: "Good morning!" },
+          { role: "assistant", content: "Polite." },
+          { role: "user", content: "Judge {{output}}" },
+        ];
+        const prompt = messages.map(({ content }) => content).join("\n\n");
+        const saved = {
+          name: "Politeness",
+          checkType: type,
+          evaluatorId: "evaluator-1",
+          evaluatorVersion: 1,
+          settings: { ...settings, messages, prompt },
+        };
+        const slug = "evaluators/politeness";
+        const on = projectWith({ flag: ON, saved, verdict: async () => verdict });
+        const off = projectWith({ flag: OFF, saved });
+        const request = { data: { output: data.output } };
+
+        await on.call(slug, request, `${door}/${slug}`);
+        await off.call(slug, request, `${door}/${slug}`);
+
+        expect(on.judged[0]?.system).not.toContain("Good morning!");
+        expect(on.judged[0]?.system).toMatch(/^Judge politeness\./);
+        expect(on.judged[0]?.messages).toEqual([
+          { role: "user", content: [{ type: "text", text: "Good morning!" }] },
+          { role: "assistant", content: "Polite." },
+          { role: "user", content: [{ type: "text", text: `Judge ${data.output}` }] },
+        ]);
+        expect(on.evaluate).not.toHaveBeenCalled();
+        expect(off.judged).toEqual([]);
+        const fallback = off.evaluate.mock.calls[0]?.[0].settings;
+        expect(fallback).toMatchObject({ prompt });
+        expect(fallback).not.toHaveProperty("messages");
+      },
+    );
+
+    it("honours a prompt override instead of replaying saved turns", async () => {
+      const { call, judged } = projectWith({
+        flag: ON,
+        saved: {
+          name: "Politeness",
+          checkType: BOOLEAN.type,
+          evaluatorId: "evaluator-1",
+          evaluatorVersion: 1,
+          settings: {
+            ...BOOLEAN.settings,
+            messages: [{ role: "system", content: BOOLEAN.settings.prompt }],
+          },
+        },
+      });
+
+      await call("evaluators/politeness", { data, settings: { prompt: "Check grammar." } });
+
+      expect(judged[0]?.system).toContain("Check grammar.");
+      expect(judged[0]?.system).not.toContain(BOOLEAN.settings.prompt);
     });
 
     /** @scenario "Only an LLM judge call moves" */
