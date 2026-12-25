@@ -13,8 +13,10 @@ Feature: A failed AI call leaves its facts in the log, never its content
   puts a value of the request there is logged with it.
 
   The same rule holds for an error that could not read its input, because its text quotes it:
-  JSON, a schema, a query language, ClickHouse's own parser, a request refused with 400 or 422,
-  and an answer of a provider we could not use. What stays is the position, the path and the rule.
+  JSON, a schema, a query language, what ClickHouse says of a statement, a request refused with
+  400, 404, 409 or 422, and an answer of a provider we could not use. What stays is the position,
+  the rule and the path, without a part that is not one short word: a sender names the keys of a
+  record. A limit is not about an input, so it keeps its sentence.
 
   The Go services follow the same rule through pkg/logsafe. An error of our own is logged by its
   code and the file and line that raised it, which name the message the caller read. What the
@@ -58,6 +60,26 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And a refusal that is not about an input keeps its sentence
 
   @unit
+  Scenario: A limit keeps the sentence that tells which one was reached
+    Given a query refused because the server or the query ran out of memory or read too much
+    When it is logged
+    Then the line holds ClickHouse's sentence with the sizes
+
+  @unit
+  Scenario: An error of our own that quotes no input keeps its sentence
+    Given an error of ours that is marked as quoting no input and holds the refused value
+    When it is logged
+    Then the line holds its sentence and the name of the field
+    And the value is nowhere in the line
+
+  @unit
+  Scenario: The details of a handled error are kept when they are codes
+    Given a handled error with a status, a code, a sentence and lists in its details
+    When it is logged
+    Then the line holds the status, the code and the list of codes
+    And neither the sentence nor the list that holds one is in the line
+
+  @unit
   Scenario: Logging an error never throws
     Given an error whose fields cannot be read
     When the error is logged
@@ -77,6 +99,13 @@ Feature: A failed AI call leaves its facts in the log, never its content
   @unit
   Scenario: A span keeps the type of an AI error and not its message
     Given a span that recorded an AI SDK error
+    When the span ends
+    Then its exception and its status hold no marker
+    And the exception keeps its type and its call sites
+
+  @unit
+  Scenario: A span keeps no text of a wrapped or relayed error
+    Given a span that recorded an error around an AI SDK error, or one another service sent us
     When the span ends
     Then its exception and its status hold no marker
     And the exception keeps its type and its call sites

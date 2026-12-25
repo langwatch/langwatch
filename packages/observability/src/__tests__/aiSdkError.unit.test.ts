@@ -71,6 +71,11 @@ function handled(fields: { code: string; httpStatus: number } & Record<string, u
   return Object.assign(error, { meta: { lastQuery: MARKER, model: "gpt-6-luna", maxRows: 10 } });
 }
 
+/** ClickHouse's refusal as its client throws it: a code, a type and a sentence with the query. */
+function clickHouseError(type: string, code: string, said = `In scope SELECT '${MARKER}'`): Error {
+  return Object.assign(new Error(`${type}: ${said}`), { code, type });
+}
+
 function thrownBy(run: () => unknown): Error {
   try {
     run();
@@ -87,6 +92,7 @@ const SCHEMA_REFUSAL = {
   issues: [
     { code: "invalid_value", values: ["trace", "span"], path: ["kind"], message: MARKER },
     { code: "unrecognized_keys", keys: [MARKER], path: [], message: `Unrecognized: ${MARKER}` },
+    { code: "invalid_type", expected: "string", path: ["metadata", `said ${MARKER} to me`, 0] },
   ],
 };
 
@@ -97,9 +103,14 @@ const PARSER_ERRORS: [string, unknown][] = [
   ["a schema", Object.assign(new Error(SCHEMA_REFUSAL.message), SCHEMA_REFUSAL)],
   ["a schema that throws no Error", SCHEMA_REFUSAL],
   ["a query language", Object.assign(new Error(MARKER), { name: "ParseError", position: 4 })],
-  ["ClickHouse", Object.assign(new Error(MARKER), { code: "62", type: "SYNTAX_ERROR" })],
+  ["ClickHouse", clickHouseError("SYNTAX_ERROR", "62", `failed at position 45 ('${MARKER}')`)],
+  ["a value ClickHouse cannot read", clickHouseError("CANNOT_PARSE_TEXT", "6")],
+  ["a name ClickHouse does not know", clickHouseError("UNKNOWN_IDENTIFIER", "47")],
+  ["a type ClickHouse refuses", clickHouseError("ILLEGAL_TYPE_OF_ARGUMENT", "43")],
   ["a refused input", handled({ code: "lwql_unparseable", httpStatus: 400, fault: "customer" })],
   ["a refused field", handled({ code: "validation_error", httpStatus: 422, fault: "customer" })],
+  ["a name that is not there", handled({ code: "suite_not_found", httpStatus: 404 })],
+  ["a name that is taken", handled({ code: "duplicate_invite", httpStatus: 409 })],
   ["a model's query", handled({ code: "ai_query", httpStatus: 502, fault: "provider" })],
 ];
 
@@ -238,21 +249,34 @@ describe("logging an AI SDK error", () => {
 
   /** @scenario "An error that quotes the input it could not read is logged without it" */
   it("keeps where the input broke and which rule refused it", () => {
-    const [json, , schema, , query, clickhouse, , , model] = PARSER_ERRORS.map(
-      ([, error]) => logged((logger) => logger.warn({ error }, "refused")).parsed.error,
+    const facts = new Map(
+      PARSER_ERRORS.map(([name, error]) => [
+        name,
+        logged((logger) => logger.warn({ error }, "refused")).parsed.error,
+      ]),
     );
+    const model = facts.get("a model's query");
 
-    expect(json).toMatchObject({ type: "SyntaxError", position: 12 });
-    expect(schema).toMatchObject({
+    expect(facts.get("JSON")).toMatchObject({ type: "SyntaxError", position: 12 });
+    expect(facts.get("a schema")).toMatchObject({
       type: "ZodError",
-      issueCount: 2,
+      issueCount: 3,
       issues: [
         { path: "kind", code: "invalid_value", options: ["trace", "span"] },
         { path: "<root>", code: "unrecognized_keys" },
+        { path: "metadata.[withheld: 19 characters][0]", code: "invalid_type" },
       ],
     });
-    expect(query).toMatchObject({ type: "ParseError", position: 4 });
-    expect(clickhouse).toMatchObject({ code: "62", clickhouseType: "SYNTAX_ERROR" });
+    expect(facts.get("a query language")).toMatchObject({ type: "ParseError", position: 4 });
+    expect(facts.get("ClickHouse")).toMatchObject({
+      code: "62",
+      clickhouseType: "SYNTAX_ERROR",
+      position: 45,
+    });
+    expect(facts.get("a name ClickHouse does not know")).toMatchObject({
+      code: "47",
+      clickhouseType: "UNKNOWN_IDENTIFIER",
+    });
     expect(model).toMatchObject({
       code: "ai_query",
       httpStatus: 502,
@@ -273,6 +297,81 @@ describe("logging an AI SDK error", () => {
     expect(logged((logger) => logger.warn({ error }, "refused")).parsed.error.message).toBe(
       "Free limit of 50000 events reached",
     );
+  });
+
+  /** @scenario "A limit keeps the sentence that tells which one was reached" */
+  it.each(["query_memory_exceeded", "query_scan_limit_exceeded"])(
+    "keeps ClickHouse's sentence under %s",
+    (code) => {
+      const said = "Memory limit (total) exceeded: would use 58.01 GiB, maximum: 57.60 GiB";
+      const reason = Object.assign(new Error(said), { code: "241", type: "MEMORY_LIMIT_EXCEEDED" });
+      const error = Object.assign(new Error("The query needs more memory than it may use"), {
+        isHandled: true,
+        code,
+        httpStatus: 422,
+        fault: "customer",
+        reasons: [reason],
+      });
+
+      expect(logged((logger) => logger.warn({ error }, "refused")).line).toContain(said);
+    },
+  );
+
+  /** @scenario "An error of our own that quotes no input keeps its sentence" */
+  it("keeps the sentence and the field, and drops the value", () => {
+    class ValidationError extends Error {
+      override readonly name = "ValidationError";
+      readonly [Symbol.for("langwatch.own-sentence")] = true;
+      readonly field = "events";
+      readonly value = { said: MARKER };
+      readonly context = { value: MARKER };
+    }
+    const { line, parsed } = logged((logger) =>
+      logger.warn({ error: new ValidationError("The handler returned undefined") }, "refused"),
+    );
+
+    expect(parsed.error).toMatchObject({
+      type: "ValidationError",
+      message: "The handler returned undefined",
+      field: "events",
+    });
+    expect(line).not.toContain(MARKER);
+  });
+
+  /** @scenario "The details of a handled error are kept when they are codes" */
+  it("drops a sentence, and a list that holds one", () => {
+    const error = Object.assign(handled({ code: "refused", httpStatus: 502, fault: "provider" }), {
+      meta: {
+        status: 401,
+        kind: "quota",
+        reason: `said ${MARKER} to me`,
+        traceIds: ["trace-1", `said ${MARKER}`],
+        modelIds: ["a", "b"],
+      },
+    });
+
+    expect(logged((logger) => logger.warn({ error }, "refused")).parsed.error.meta).toEqual({
+      status: 401,
+      kind: "quota",
+      modelIds: ["a", "b"],
+    });
+  });
+
+  /** @scenario "Logging an error never throws" */
+  it.each(["name", "issues", "message"])("writes the line when %s cannot be read", (field) => {
+    const thrower = {
+      get: () => {
+        throw new Error(MARKER);
+      },
+    };
+    const error = Object.defineProperty(new Error("Failed"), field, thrower);
+    const plain = Object.defineProperty({ projectId: "project-1" }, field, thrower);
+
+    for (const given of [error, { error }, { other: error }, plain]) {
+      const { line } = logged((logger) => logger.error(given, "it failed"));
+      expect(line).toContain("it failed");
+      expect(line).not.toContain(MARKER);
+    }
   });
 
   /** @scenario "Logging an error never throws" */
@@ -406,6 +505,24 @@ describe("a span that recorded an AI SDK error", () => {
     expect(span.events[0]!.attributes).toMatchObject({
       "exception.type": "AI_APICallError",
       "exception.stacktrace": expect.stringMatching(/^\s+at /),
+    });
+  });
+
+  /** @scenario "A span keeps no text of a wrapped or relayed error" */
+  it.each([
+    ["a wrapper of an AI error", new Error(`Failed on ${MARKER}`, { cause: apiCallError() })],
+    ["an error another service sent us", relayed()],
+    ["a schema's refusal", Object.assign(new Error(MARKER), SCHEMA_REFUSAL)],
+  ])("drops the text of %s, and of the status beside it", (_name, error) => {
+    const span = exportedSpan((open) => {
+      open.recordException(error);
+      open.setStatus({ code: SpanStatusCode.ERROR, message: error.message });
+    });
+
+    expect(JSON.stringify([span.events, span.status])).not.toContain(MARKER);
+    expect(span.events[0]!.attributes).toMatchObject({
+      "exception.type": expect.stringMatching(/^(Error|missing_provider|ZodError)$/),
+      "exception.message": `[withheld: ${error.message.length} characters]`,
     });
   });
 
