@@ -479,28 +479,6 @@ describe("given a Decision model draft the cost strip prices", () => {
     range: { min: 1, max: 5 },
   } as const;
 
-  const drafts: { name: string; draft: Partial<JudgeDraft>; isYesNoOnly: boolean }[] = [
-    { name: "pass or fail alone", draft: {}, isYesNoOnly: true },
-    { name: "extra yes or no questions", draft: { questions: [yesNo] }, isYesNoOnly: true },
-    {
-      name: "a blank score question, which is not saved",
-      draft: { questions: [{ ...score, instructions: " " }] },
-      isYesNoOnly: true,
-    },
-    { name: "blank reasons, which are not saved", draft: { reasons: [" "] }, isYesNoOnly: true },
-    { name: "a score question", draft: { questions: [yesNo, score] }, isYesNoOnly: false },
-    { name: "a reason", draft: { reasons: ["rude"] }, isYesNoOnly: false },
-    { name: "a score check", draft: { resultType: "score" }, isYesNoOnly: false },
-    { name: "a category check", draft: { resultType: "category" }, isYesNoOnly: false },
-  ];
-  /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
-  it.each(drafts)("reads $name", ({ draft, isYesNoOnly }) => {
-    expect(estimateEngineOf({ ...DECISION, ...draft })).toMatchObject({
-      kind: "decision",
-      isYesNoOnly,
-    });
-  });
-
   /** @scenario "The estimate is told the kind of each question a save asks" */
   it.each([
     { name: "pass or fail alone", draft: {}, kinds: ["boolean"] },
@@ -510,6 +488,7 @@ describe("given a Decision model draft the cost strip prices", () => {
       draft: { resultType: "category" as const, questions: [score], reasons: ["rude"] },
       kinds: ["category", "score", "category"],
     },
+    { name: "a blank reason, which is not saved", draft: { reasons: [" "] }, kinds: ["boolean"] },
     {
       name: "a blank question, which is not saved",
       draft: { questions: [{ ...score, instructions: " " }] },
@@ -548,9 +527,9 @@ describe("given a Decision model draft the cost strip prices", () => {
     ]);
   });
 
-  /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
+  /** @scenario "The estimate is told the kind of each question a save asks" */
   it("says nothing of the kind for an LLM judge", () => {
-    expect(estimateEngineOf(LLM)).not.toHaveProperty("isYesNoOnly");
+    expect(estimateEngineOf(LLM)).not.toHaveProperty("questionKinds");
   });
 });
 

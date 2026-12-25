@@ -10,7 +10,6 @@ import {
   type InstantEvalQuestion,
   instantEvalCostUsd,
   instantEvalPriceUsd,
-  instantEvalRoutedAverageCostUsd,
 } from "@langwatch/instant-eval-judge-contract";
 import { pickServedModelMetadata } from "@langwatch/model-provider-contract";
 
@@ -62,7 +61,6 @@ export type EstimateCallPrice = Readonly<{
   basis:
     | "model_rate"
     | "decision_rate"
-    | "routed_decision_average"
     | "routed_judge_price"
     | "no_model_call"
     | "own_model"
@@ -92,7 +90,6 @@ export function priceEstimateCall({
   engine,
   textBytes,
   media = { images: 0, clips: 0 },
-  isRouted,
   isOwnModel = false,
   routedJudge,
   priceModelCall,
@@ -101,14 +98,12 @@ export function priceEstimateCall({
   textBytes: number;
   /** The images and clips the matched traces hold beside that text. */
   media?: EstimateMedia;
-  /** The judge would route this decision call (ADR-190 decision 14). */
-  isRouted: boolean;
   /**
    * The call runs on the organization's own decision model, which its provider bills, not us: it
    * is never priced at the hosted rate.
    */
   isOwnModel?: boolean;
-  /** The judge's own expected charge for a call on the `llm_judge` route (ADR-190 decision 3). */
+  /** The judge's own expected charge for a decision call it would route (ADR-190 decision 3). */
   routedJudge?: Readonly<{ priceUsd: number; judgedTokens: number }> | undefined;
   priceModelCall: PriceModelCall;
 }): EstimateCallPrice {
@@ -134,9 +129,7 @@ export function priceEstimateCall({
           tokensPerCall: routedJudge.judgedTokens,
         };
       }
-      return isRouted
-        ? priceRoutedDecisionCall({ engine, textBytes })
-        : priceDecisionCall({ engine, textBytes });
+      return priceDecisionCall({ engine, textBytes });
     case "llm_judge":
       return priceJudgeCall({ engine, textBytes: textBytes + promptBytes, media, priceModelCall });
     case "pii":
@@ -213,7 +206,10 @@ function priceJudgeCall({
     : { costPerCallUsd: priced, basis: "model_rate", tokensPerCall };
 }
 
-/** The text and questions a decision call is priced from, as large as the real ones. */
+/**
+ * The text and questions a decision call is priced from, as large as the real ones and of the
+ * kinds the check asks, since the judge routes and charges each kind on its own.
+ */
 export function estimatedDecisionCallOf({
   engine,
   textBytes,
@@ -224,46 +220,37 @@ export function estimatedDecisionCallOf({
   const instructions = engine.prompt ?? "";
   return {
     text: "x".repeat(Math.min(textBytes, DECISION_TEXT_BYTES_CAP)),
-    questions: Array.from({ length: engine.questions ?? 1 }, (_, index) => ({
-      id: `q${index}`,
-      kind: "boolean",
-      instructions,
-    })),
+    questions: Array.from({ length: engine.questions ?? 1 }, (_, at) =>
+      standInQuestionOf({ id: `q${at}`, kind: engine.questionKinds?.[at], instructions }),
+    ),
   };
 }
 
-/**
- * The same stand-ins with the kinds the check asks, for the judge's route plan: a kind the table
- * does not route is charged as the single call, and a routed kind takes its own slot.
- */
-export function estimatedJudgeCallOf(call: { engine: Engine; textBytes: number }): {
-  text: string;
-  questions: InstantEvalQuestion[];
-} {
-  const { text, questions } = estimatedDecisionCallOf(call);
-  const kinds = call.engine.questionKinds ?? [];
-  return {
-    text,
-    questions: questions.map((question, at): InstantEvalQuestion => {
-      const { id, instructions } = question;
-      switch (kinds[at]) {
-        case "score":
-          return { id, kind: "score", instructions, range: { min: 1, max: 5 } };
-        case "category":
-          return {
-            id,
-            kind: "category",
-            instructions,
-            options: [
-              { name: "a", description: "a" },
-              { name: "b", description: "b" },
-            ],
-          };
-        default:
-          return question;
-      }
-    }),
-  };
+function standInQuestionOf({
+  id,
+  kind = "boolean",
+  instructions,
+}: {
+  id: string;
+  kind: InstantEvalQuestion["kind"] | undefined;
+  instructions: string;
+}): InstantEvalQuestion {
+  switch (kind) {
+    case "boolean":
+      return { id, kind, instructions };
+    case "score":
+      return { id, kind, instructions, range: { min: 1, max: 5 } };
+    case "category":
+      return {
+        id,
+        kind,
+        instructions,
+        options: [
+          { name: "a", description: "a" },
+          { name: "b", description: "b" },
+        ],
+      };
+  }
 }
 
 function priceDecisionCall(call: { engine: Engine; textBytes: number }): EstimateCallPrice {
@@ -273,20 +260,5 @@ function priceDecisionCall(call: { engine: Engine; textBytes: number }): Estimat
     costPerCallUsd: instantEvalPriceUsd({ costUsd }),
     basis: "decision_rate",
     tokensPerCall: inputTokens,
-  };
-}
-
-/** The routed average over the text once per question, as a routed run's estimate counts it. */
-function priceRoutedDecisionCall(call: { engine: Engine; textBytes: number }): EstimateCallPrice {
-  const { text, questions } = estimatedDecisionCallOf(call);
-  const judgedTokens = questions.reduce(
-    (sum, question) => sum + estimateInstantEvalRequestTokens({ text, questions: [question] }),
-    0,
-  );
-  const costUsd = instantEvalRoutedAverageCostUsd({ judgedTokens });
-  return {
-    costPerCallUsd: instantEvalPriceUsd({ costUsd }),
-    basis: "routed_decision_average",
-    tokensPerCall: judgedTokens,
   };
 }

@@ -160,6 +160,17 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
       ).toMatchObject({ outcome: "routed", isOnlyAnswer: true });
     });
 
+    /** @scenario "A call with no route is estimated on the route it would be given" */
+    it("estimates a call with no route on the search route it is judged by", async () => {
+      const { app } = await boot({ table: tableWithoutClassifier() });
+      const call = { text, questions: [yesNo("q1", "The output answers the input")] };
+
+      const estimate = await app.routedJudgeEstimate(call);
+
+      expect(estimate).toMatchObject({ outcome: "estimated" });
+      expect(estimate).toEqual(await app.routedJudgeEstimate({ ...call, route: SEARCH_ROUTE }));
+    });
+
     /** @scenario "A configured route table that names no hosted classifier never reaches it" */
     it("logs each kind the table has no slot for at start, and none it has", async () => {
       const without = await boot({ table: tableWithoutClassifier() });

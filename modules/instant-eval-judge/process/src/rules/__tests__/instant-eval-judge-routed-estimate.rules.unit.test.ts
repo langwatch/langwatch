@@ -7,8 +7,11 @@
 import {
   estimateInstantEvalRequestTokens,
   estimateJudgedTextTokens,
+  GUARDRAIL_ROUTE,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalQuestion,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
@@ -41,19 +44,21 @@ const MARKUP = 1.3;
 
 function estimateOf({
   mode,
+  route = { job: "llm_judge", ...(mode ? { mode } : {}) },
   questions = [Q],
   isCloud = true,
   pricing = PRICING,
   table = syntheticRouteTable(),
 }: {
   mode?: "instant" | "balanced" | "accurate";
+  route?: InstantEvalJudgeRouteRequest;
   questions?: readonly InstantEvalQuestion[];
   isCloud?: boolean;
   pricing?: InstantEvalJudgeRoutePricing;
   table?: ReturnType<typeof syntheticRouteTable>;
 } = {}) {
   return instantEvalJudgeRoutedEstimateOf({
-    route: { job: "llm_judge", ...(mode ? { mode } : {}) },
+    route,
     table,
     pricing,
     isCloud,
@@ -127,16 +132,67 @@ describe("the routed judge call's expected price", () => {
   });
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
-  it.each([
-    ["no question", []],
-    ["21 questions", Array.from({ length: 21 }, (_, at) => ({ ...Q, id: `q${at}` }))],
-  ])("is unrouted for %s", (_, questions) => {
-    expect(estimateOf({ questions })).toEqual({ outcome: "unrouted" });
+  it("is unrouted for no question", () => {
+    expect(estimateOf({ questions: [] })).toEqual({ outcome: "unrouted" });
+  });
+
+  /** @scenario "A routed call is estimated from the deployed table and prices, whatever it asks" */
+  it("prices an LLM answer at the output tokens its backend's prices name", () => {
+    const { system, user, tool } = instantEvalLlmJudgePromptOf({
+      job: "llm_judge",
+      question: Q,
+      text: TEXT,
+    });
+    const inputTokens = estimateJudgedTextTokens({ text: system + user + JSON.stringify(tool) });
+    const llm = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 };
+    const pricing = {
+      ...PRICING,
+      backends: { ...PRICING.backends, "llm-b": { ...llm, expectedOutputTokens: 60 } },
+    };
+
+    expect(priceOf(estimateOf({ mode: "accurate", pricing }))).toBeCloseTo(
+      (Math.round((inputTokens * 1 + 60 * 5) * 1_000) * MARKUP) / 1e9,
+      12,
+    );
+  });
+
+  /** @scenario "A routed call is estimated from the deployed table and prices, whatever it asks" */
+  it("prices a search call by its own slot, and follows a change of price", () => {
+    const dearer: InstantEvalJudgeRoutePricing = {
+      ...PRICING,
+      backends: Object.fromEntries(
+        Object.entries(PRICING.backends).map(([name, price]) => [
+          name,
+          {
+            usdPerMillionInputTokens: price.usdPerMillionInputTokens * 2,
+            usdPerMillionOutputTokens: price.usdPerMillionOutputTokens * 2,
+          },
+        ]),
+      ),
+    };
+    const estimate = estimateOf({ route: SEARCH_ROUTE });
+
+    expect(priceOf(estimate)).toBeGreaterThan(0);
+    expect(priceOf(estimateOf({ route: SEARCH_ROUTE, pricing: dearer }))).toBeCloseTo(
+      priceOf(estimate) * 2,
+      8,
+    );
+  });
+
+  /** @scenario "A routed call is estimated from the deployed table and prices, whatever it asks" */
+  it("prices a guardrail as one send to its own backend", () => {
+    const table = { ...syntheticRouteTable(), guardrail: { backend: "decision-b" } };
+    const tokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [Q] });
+
+    const estimate = estimateOf({ route: GUARDRAIL_ROUTE, table });
+
+    expect(estimate).toMatchObject({ outcome: "estimated", judgedTokens: tokens });
+    expect(priceOf(estimate)).toBeCloseTo((Math.round(tokens * 0.05 * 1_000) * MARKUP) / 1e9, 12);
   });
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
-  it("takes 20 questions, the most a routed call carries", () => {
-    const questions = Array.from({ length: 20 }, (_, at) => ({ ...Q, id: `q${at}` }));
+  it("counts the text once per question past 20 questions too", () => {
+    const questions = Array.from({ length: 21 }, (_, at) => ({ ...Q, id: `q${at}` }));
     const tokens = questions.map((question) =>
       estimateInstantEvalRequestTokens({ text: TEXT, questions: [question] }),
     );

@@ -14,11 +14,12 @@ import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   estimateInstantEvalRequestTokens,
-  INSTANT_EVAL_ROUTED_AVERAGE_USD_PER_MILLION,
+  INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
   type InstantEvalJudgeApi,
   instantEvalCostUsd,
   instantEvalPriceUsd,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   DECISION_MODELS,
@@ -192,7 +193,8 @@ function serviceOf({
   flagsOn = [],
   decisionModel = { kind: "langwatch" },
   searchCall = async () => ({ outcome: "routed", ceilingNanoUsd: 1_000 }),
-  judgeEstimate = async () => ({ outcome: "estimated", priceUsd: 0.0042, judgedTokens: 321 }),
+  judgeEstimate = async ({ route }) =>
+    route ? { outcome: "estimated", priceUsd: 0.0042, judgedTokens: 321 } : { outcome: "unrouted" },
 }: {
   analytics?: ReturnType<typeof analyticsOf>;
   plan?: MonitorMatchPlan;
@@ -807,45 +809,69 @@ describe("OnlineEvaluationEstimateService", () => {
 
     describe("given the routed Instant flag is on", () => {
       const flagsOn: string[] = [INSTANT_EVALS_ROUTED_FLAG];
-      const yesNo = { kind: "decision", prompt: "Is it polite?", isYesNoOnly: true } as const;
+      const yesNo = { kind: "decision", prompt: "Is it polite?" } as const;
       const question = { id: "q0", kind: "boolean", instructions: "Is it polite?" } as const;
-      const oneQuestionTokens = estimateInstantEvalRequestTokens({
-        text: "x".repeat(4_000),
-        questions: [question],
-      });
-      const priceOf = ({ tokens, rate }: { tokens: number; rate: number }) =>
-        (tokens / 1_000_000) * rate * 1.3;
 
-      /** @scenario "With the routed Instant flag on a yes or no judge is priced at the routed average" */
-      it("prices a yes or no judge at the routed average, at the markup", async () => {
-        const { service, routedCalls } = serviceOf({ flagsOn });
+      /** @scenario "A draft the judge would route is priced at the judge's own expected charge" */
+      it("prices a yes or no judge at what the search route is expected to charge", async () => {
+        const { service, routedCalls, estimatedCalls } = serviceOf({ flagsOn });
+        const estimate = validOf(await service.estimate(inputOf({ engine: yesNo }), BY));
+        const call = { text: "x".repeat(4_000), questions: [question] };
+
+        expect(estimate.pricing).toMatchObject({ basis: "routed_judge_price", tokensPerCall: 321 });
+        expect(estimate.costPerCallUsd).toBeCloseTo(0.0042, 10);
+        expect(estimate.costPerDayUsd).toBeCloseTo(0.0042 * 200, 8);
+        expect(routedCalls).toEqual([call]);
+        expect(estimatedCalls).toEqual([{ route: SEARCH_ROUTE, ...call }]);
+      });
+
+      /** @scenario "The estimate asks the judge's route rule with the kinds the draft asks" */
+      it("routes a score, a category and a reason where every call routes", async () => {
+        const engine = {
+          ...yesNo,
+          questions: 3,
+          questionKinds: ["score", "boolean", "category"],
+        } satisfies OnlineEvaluationEstimateInput["engine"];
+        const { service, routedCalls, estimatedCalls } = serviceOf({
+          flagsOn: [INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG],
+        });
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+
+        expect(estimate.pricing.basis).toBe("routed_judge_price");
+        expect(routedCalls[0]?.coverage).toBe("every_call");
+        expect(routedCalls[0]?.questions.map(({ kind }) => kind)).toEqual(engine.questionKinds);
+        expect(estimatedCalls[0]?.questions).toEqual(routedCalls[0]?.questions);
+      });
+
+      /** @scenario "With no hosted classifier every hosted draft is priced as routed, flags off" */
+      it("prices a routed call with the flags off where the table is the only answer", async () => {
+        const { service, estimatedCalls } = serviceOf({
+          searchCall: async () => ({
+            outcome: "routed",
+            ceilingNanoUsd: 1_000,
+            isOnlyAnswer: true,
+          }),
+        });
         const estimate = validOf(await service.estimate(inputOf({ engine: yesNo }), BY));
 
-        expect(estimate.pricing.basis).toBe("routed_decision_average");
-        expect(estimate.pricing.tokensPerCall).toBe(oneQuestionTokens);
-        expect(estimate.costPerCallUsd).toBeCloseTo(
-          priceOf({ tokens: oneQuestionTokens, rate: INSTANT_EVAL_ROUTED_AVERAGE_USD_PER_MILLION }),
-          8,
-        );
-        expect(estimate.costPerDayUsd).toBeCloseTo((estimate.costPerCallUsd ?? 0) * 200, 8);
-        expect(routedCalls).toEqual([{ text: "x".repeat(4_000), questions: [question] }]);
+        expect(estimate.pricing.basis).toBe("routed_judge_price");
+        expect(estimatedCalls[0]?.route).toEqual(SEARCH_ROUTE);
       });
 
-      /** @scenario "A routed call counts the text once per question" */
-      it("counts the text once per question", async () => {
-        const { service } = serviceOf({ flagsOn });
-        const estimate = validOf(
-          await service.estimate(inputOf({ engine: { ...yesNo, questions: 3 } }), BY),
-        );
-
-        expect(estimate.pricing.tokensPerCall).toBe(3 * oneQuestionTokens);
-        expect(estimate.costPerCallUsd).toBeCloseTo(
-          priceOf({
-            tokens: 3 * oneQuestionTokens,
-            rate: INSTANT_EVAL_ROUTED_AVERAGE_USD_PER_MILLION,
+      /** @scenario "With no hosted classifier every hosted draft is priced as routed, flags off" */
+      it("asks the judge with no route when the route cannot be read", async () => {
+        const { service, estimatedCalls } = serviceOf({
+          searchCall: () => Promise.reject(new Error("leaf down")),
+          judgeEstimate: async () => ({
+            outcome: "estimated",
+            priceUsd: 0.0042,
+            judgedTokens: 321,
           }),
-          8,
-        );
+        });
+        const estimate = validOf(await service.estimate(inputOf({ engine: yesNo }), BY));
+
+        expect(estimatedCalls[0]).not.toHaveProperty("route");
+        expect(estimate.costPerCallUsd).toBeCloseTo(0.0042, 10);
       });
 
       /** @scenario "Turning the routed Instant flag on or off reprices a cached draft" */
@@ -863,9 +889,9 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(routed).toMatchObject({
           isCached: true,
           matched: before.matched,
-          pricing: { basis: "routed_decision_average" },
+          pricing: { basis: "routed_judge_price" },
         });
-        expect(routed.costPerCallUsd).toBeGreaterThan(before.costPerCallUsd ?? 0);
+        expect(routed.costPerCallUsd).toBeCloseTo(0.0042, 10);
         expect(after).toEqual({ ...before, isCached: true });
       });
 
@@ -880,11 +906,8 @@ describe("OnlineEvaluationEstimateService", () => {
       };
       const unroutedCalls: {
         name: string;
-        engine?: Partial<OnlineEvaluationEstimateInput["engine"]>;
-        setup?: Parameters<typeof serviceOf>[0];
+        setup: Parameters<typeof serviceOf>[0];
       }[] = [
-        { name: "asks a score, category or reason question", engine: { isYesNoOnly: false } },
-        { name: "does not say what it asks", engine: { isYesNoOnly: undefined } },
         {
           name: "is one the route table does not route",
           setup: { searchCall: async () => ({ outcome: "unrouted" }) },
@@ -899,22 +922,14 @@ describe("OnlineEvaluationEstimateService", () => {
         },
       ];
       /** @scenario "A decision call that would not be routed keeps the decision rate" */
-      it.each(unroutedCalls)(
-        "keeps the decision rate when the call $name",
-        async ({ engine, setup }) => {
-          const ask = async (options: Parameters<typeof serviceOf>[0]) =>
-            validOf(
-              await serviceOf(options).service.estimate(
-                inputOf({ engine: { ...yesNo, ...engine } }),
-                BY,
-              ),
-            );
-          const unrouted = await ask({ flagsOn: [] });
+      it.each(unroutedCalls)("keeps the decision rate when the call $name", async ({ setup }) => {
+        const ask = async (options: Parameters<typeof serviceOf>[0]) =>
+          validOf(await serviceOf(options).service.estimate(inputOf({ engine: yesNo }), BY));
+        const unrouted = await ask({ flagsOn: [] });
 
-          expect(unrouted.pricing.basis).toBe("decision_rate");
-          expect(await ask({ flagsOn, ...setup })).toEqual(unrouted);
-        },
-      );
+        expect(unrouted.pricing.basis).toBe("decision_rate");
+        expect(await ask({ flagsOn, ...setup })).toEqual(unrouted);
+      });
 
       /** @scenario "A decision call that would not be routed keeps the decision rate" */
       it("resolves the picked own model as the judge does, and a hosted pick by the project", async () => {
@@ -954,12 +969,11 @@ describe("OnlineEvaluationEstimateService", () => {
         kind: "decision",
         model: LANGWATCH_EVALS_MODEL_ID,
         prompt: "Is it polite?",
-        isYesNoOnly: true,
       } as const;
       const question = { id: "q0", kind: "boolean", instructions: "Is it polite?" } as const;
 
-      /** @scenario "A draft the judge router takes is priced at the judge's own expected charge" */
-      it("prices the call at what the judge says it would charge, not at an average", async () => {
+      /** @scenario "A draft the judge would route is priced at the judge's own expected charge" */
+      it("prices the call at what the judge says it would charge", async () => {
         const { service, estimatedCalls, routedCalls } = serviceOf({ flagsOn });
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 
@@ -975,7 +989,7 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(routedCalls).toEqual([]);
       });
 
-      /** @scenario "A draft the judge router takes is priced at the judge's own expected charge" */
+      /** @scenario "A draft the judge would route is priced at the judge's own expected charge" */
       it("hands the judge each question's kind, so it prices the slot the charge takes", async () => {
         const { service, estimatedCalls } = serviceOf({ flagsOn });
         const estimate = validOf(
@@ -983,7 +997,6 @@ describe("OnlineEvaluationEstimateService", () => {
             inputOf({
               engine: {
                 ...engine,
-                isYesNoOnly: false,
                 questions: 3,
                 questionKinds: ["score", "boolean", "category"],
               },
@@ -1013,7 +1026,7 @@ describe("OnlineEvaluationEstimateService", () => {
           judgeEstimate: () => Promise.reject(new Error("judge went away")),
         },
       ];
-      /** @scenario "A draft the judge router takes is priced at the judge's own expected charge" */
+      /** @scenario "A draft the judge would route is priced at the judge's own expected charge" */
       it.each(unreadable)(
         "keeps the decision rate when the judge $name",
         async ({ judgeEstimate }) => {
@@ -1060,12 +1073,8 @@ describe("OnlineEvaluationEstimateService", () => {
     it("keeps the decision rate for a yes or no judge while the routed Instant flag is off", async () => {
       const { service, routedCalls } = serviceOf();
       const engine = { kind: "decision", prompt: "Is it polite?", questions: 2 } as const;
-      const estimate = await service.estimate(
-        inputOf({ engine: { ...engine, isYesNoOnly: true } }),
-        BY,
-      );
+      const estimate = await service.estimate(inputOf({ engine }), BY);
 
-      expect(estimate).toEqual(await serviceOf().service.estimate(inputOf({ engine }), BY));
       expect(validOf(estimate).pricing.basis).toBe("decision_rate");
       expect(routedCalls).toEqual([]);
     });

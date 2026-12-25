@@ -21,7 +21,22 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the legs the plan sends first are priced at the route table's prices
     And a gate, a primary and a pair count, an escalation does not
     And the sum is priced with the charge's own rules, at the markup, in nano-USD
-    And an install off LangWatch Cloud, or a call of none or over 20 questions, is unrouted
+    And an install off LangWatch Cloud, a call with no question, or one with a kind the table skips, is unrouted
+
+  @unit
+  Scenario: A routed call is estimated from the deployed table and prices, whatever it asks
+    Given a search, LLM-judge or guardrail route and any number of questions of any kind
+    When its price is estimated
+    Then each kind is priced on its own slot, and a guardrail as one send to its own backend
+    And an LLM backend counts the prompt and the text once per question, plus an answer for each
+    And an answer counts the output tokens the backend's prices name, else a fixed allowance
+    And a new route table or price list changes the estimate with no code change
+
+  @unit
+  Scenario: A call with no route is estimated on the route it would be given
+    Given a route table that names no hosted classifier
+    When a call with no route is estimated
+    Then it is estimated on the search route, as it would be judged
 
   @unit
   Scenario: A call with no route keeps today's single classifier call

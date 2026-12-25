@@ -1,7 +1,7 @@
 /**
- * Which route one judge call sends, if any: a guardrail's own, `llm_judge` under the judge router
- * flag, else `search` on LangWatch Instant (preview) under its flags, or wherever the table names
- * no hosted classifier. The judge routes by it and the online evaluation cost estimate prices by it.
+ * Which route one judge call sends, if any: a guardrail's own, `llm_judge` under the judge
+ * router flag, else `search` under the Instant flags or where the table names no hosted
+ * classifier. The judge routes by it and the online evaluation cost estimate prices by it.
  * @see dev/docs/adr/190-instant-evals-routed-judgement-is-priced-from-summed-call-cost.md
  */
 import {

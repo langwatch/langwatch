@@ -85,9 +85,7 @@ function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimat
       : "this model has no known price";
   }
   let priced: string = PRICED_AS[kind];
-  if (estimate.pricing.basis === "routed_decision_average") {
-    priced = `priced at the ${HOSTED_NAME} average rate`;
-  } else if (estimate.pricing.basis === "routed_judge_price") {
+  if (estimate.pricing.basis === "routed_judge_price") {
     priced = `priced at the ${HOSTED_NAME} rate`;
   }
   // The price is per call; the size of a call lets it be set against a price per million tokens.

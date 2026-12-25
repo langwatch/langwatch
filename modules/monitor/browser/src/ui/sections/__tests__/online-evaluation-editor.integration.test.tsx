@@ -1241,13 +1241,13 @@ describe("given a new online evaluation", () => {
     );
   });
 
-  /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
-  it("asks the estimate for a Decision model with yes or no questions only", async () => {
+  /** @scenario "The estimate is told the kind of each question a save asks" */
+  it("asks the estimate for a Decision model with the kind of its verdict", async () => {
     renderNew();
     await pickEngine("decision");
     await waitFor(() =>
       expect(store.estimated.at(-1)).toMatchObject({
-        engine: { kind: "decision", isYesNoOnly: true },
+        engine: { kind: "decision", questionKinds: ["boolean"] },
       }),
     );
   });
@@ -1346,20 +1346,6 @@ describe("given a priced model", () => {
       },
     );
     expect(stripNote()).toHaveAttribute("title", stripNote().textContent ?? "");
-  });
-
-  /** @scenario "The cost strip says when a Decision model is priced at an average" */
-  it("names the average the same way", async () => {
-    store.estimate = estimateOf({
-      pricing: { basis: "routed_decision_average", tokensPerCall: 300, sizedFrom: "sample" },
-    });
-    renderNew();
-    await pickEngine("decision");
-    await pickModel(/LangWatch Instant/);
-    await waitFor(
-      () => expect(stripNote()).toHaveTextContent("priced at the Instant (preview) average rate"),
-      { timeout: 3000 },
-    );
   });
 
   /** @scenario "The cost strip prices no Decision model nobody picked" */
@@ -1467,7 +1453,7 @@ describe("given a priced model", () => {
     expect(strip()).toHaveTextContent("Not priced");
   });
 
-  /** @scenario "The cost strip says when a Decision model is priced at an average" */
+  /** @scenario "The cost strip says how a routed Decision model is priced" */
   it("says a picked model on the decision rate is priced as the Decision model", async () => {
     store.estimate = estimateOf({});
     renderNew();

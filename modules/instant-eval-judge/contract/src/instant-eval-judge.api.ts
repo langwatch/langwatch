@@ -76,9 +76,9 @@ export interface InstantEvalJudgeApi {
    */
   routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
   /**
-   * What a routed call is expected to be charged before it runs: the planned legs at the route
-   * table's prices, priced by the charge's own rules (ADR-190 decision 3), for a cost estimate
-   * that must match the charge. Unrouted off Cloud and for none or over 20 questions.
+   * What a call is expected to be charged before it runs: its planned legs at the route table's
+   * prices, by the charge's own rules (ADR-190 decision 3). A call with no route takes the one
+   * `judge` would give it. Unrouted off Cloud, with no question or for a kind the table skips.
    */
   routedJudgeEstimate(
     input: InstantEvalRoutedJudgeEstimateInput,
@@ -273,9 +273,9 @@ export type InstantEvalRoutedSearchCall =
       runCeiling?: InstantEvalSearchCeilingRates;
     }>;
 
-/** The route, text and questions of a call to be estimated. */
+/** The text and questions of a call to be estimated, and the route it would send, if any. */
 export interface InstantEvalRoutedJudgeEstimateInput {
-  readonly route: InstantEvalJudgeRouteRequest;
+  readonly route?: InstantEvalJudgeRouteRequest | undefined;
   readonly text: string;
   readonly questions: readonly InstantEvalQuestion[];
 }

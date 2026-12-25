@@ -195,19 +195,20 @@ Feature: Cost strip for a draft online evaluation
       Then each call is priced at the Instant Evals rate for the sampled text and the questions
 
     @unit
-    Scenario: With the routed Instant flag on a yes or no judge is priced at the routed average
-      Given the project's organization has release_instant_evals_routed on
-      And the draft asks LangWatch Instant only yes or no questions
-      And the judge module says the call would really be routed
+    Scenario: The estimate asks the judge's route rule with the kinds the draft asks
+      Given every Instant call of the project's organization is routed
+      And the draft asks a score, a yes or no question and a reason
       When the viewer asks for the estimate
-      Then each call is priced at the routed average for the sampled text, at the markup
-      And the answer says the price is an average
+      Then the judge's own route rule is asked with one question of each kind
+      And the call is priced as routed
 
     @unit
-    Scenario: A routed call counts the text once per question
-      Given a routed draft with three yes or no questions
-      When the viewer asks for the estimate
-      Then each call is priced for the sampled text three times
+    Scenario: With no hosted classifier every hosted draft is priced as routed, flags off
+      Given the deployed route table names no hosted classifier
+      And no routing flag is on
+      When the viewer asks for the estimate of a draft on LangWatch's decision model
+      Then the call is priced as routed
+      And a route that cannot be read is left to the judge, which gives the call the search route
 
     @unit
     Scenario: With the routed Instant flag off a yes or no judge keeps the decision rate
@@ -218,9 +219,8 @@ Feature: Cost strip for a draft online evaluation
     @unit
     Scenario: A decision call that would not be routed keeps the decision rate
       Given the project's organization has release_instant_evals_routed on
-      When the draft asks a score, category or reason question, or does not say what it asks
-      Or the judge module says the call is not routed
-      Or the judge router takes the draft's LangWatch Evals pick
+      And the hosted classifier answers calls that are not routed
+      When the judge module says the call is not routed
       Or the model or the route cannot be read
       Then the estimate is the same as with the flag off
 
@@ -241,13 +241,13 @@ Feature: Cost strip for a draft online evaluation
       And no route is asked for
 
     @unit
-    Scenario: A draft the judge router takes is priced at the judge's own expected charge
-      Given the project's organization has release_instant_evals_judge_router on
-      And the draft is on LangWatch Instant (preview) and runs on LangWatch's decision model
+    Scenario: A draft the judge would route is priced at the judge's own expected charge
+      Given the judge would send the draft's call on the search or the LLM-judge route
+      And the draft runs on LangWatch's decision model
       When the viewer asks for the estimate
       Then each call is priced at what the judge says it would charge for the sampled text
-      And the price is the one the charge's rules give, at the markup, not an average
-      And each question is sent with its kind, and a kind the judge does not route keeps the decision rate
+      And the price is the one the charge's rules give for the deployed table and prices, at the markup
+      And each question is sent with its kind, and a draft that names no kind asks yes or no questions
       And the answer says the price is the expected charge on LangWatch Instant (preview)
       And a judge that says unrouted or cannot be read leaves the decision rate
 

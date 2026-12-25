@@ -6,6 +6,7 @@ import {
   instantEvalJudgeConfig,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -157,6 +158,8 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #isCloud: boolean;
   /** A configured table can answer a routed search call on this install. */
   readonly #isRouterAnswering: boolean;
+  /** The route of a call that carries none: set only where no hosted classifier answers. */
+  readonly #defaultRoute: InstantEvalJudgeRouteRequest | undefined;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
   #spendOutbox: OutboxInstantEvalJudgeSpend | undefined;
   readonly #ownModelSpend: InstantEvalJudgeOwnModelSpendPipeline;
@@ -184,9 +187,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#classifier = classifier;
     this.#isRouterAnswering =
       isTableConfigured && this.#isCloud && isSearchReachingAnLlm({ table: routeTable });
-    // With no hosted classifier here, a call that carries no route takes the search route.
     const defaultRoute =
       classifier === undefined && this.#isRouterAnswering ? SEARCH_ROUTE : undefined;
+    this.#defaultRoute = defaultRoute;
     if (defaultRoute) InstantEvalJudgeModule.logUnroutedKinds({ setup, table: routeTable });
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
@@ -377,6 +380,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       pricing: this.#routePricing,
       isCloud: this.#isCloud,
       ...input,
+      route: input.route ?? this.#defaultRoute,
     });
   }
 

@@ -466,8 +466,6 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
      * editor keeps and a reason.
      */
     questions: z.number().int().min(1).max(DECISION_ASKS_MAX).optional(),
-    /** Every question a decision engine asks is yes or no; absent, it is not known to be. */
-    isYesNoOnly: z.boolean().optional(),
     /** The kind of each question a decision engine asks, verdict first; absent, yes or no. */
     questionKinds: z
       .array(z.enum(["boolean", "score", "category"]))
@@ -536,14 +534,12 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
       pricing: z
         .object({
           /**
-           * `routed_decision_average`: a routed search call's average, so one call can cost more.
-           * `routed_judge_price`: the LangWatch Judge's expected charge for the call's first legs.
+           * `routed_judge_price`: a routed call's expected charge for the legs it sends first.
            * `own_model`: the organization's own decision model, which its provider bills.
            */
           basis: z.enum([
             "model_rate",
             "decision_rate",
-            "routed_decision_average",
             "routed_judge_price",
             "own_model",
             "no_model_call",

@@ -676,11 +676,13 @@ export const INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE: InstantEvalJudgeRouteTable 
 /**
  * USD per million tokens; above `longContext.aboveInputTokens` the long rate applies. A long tier
  * that names no output rate keeps the base one, so its output tokens are never billed at zero.
+ * `expectedOutputTokens` is what one answer is measured to write: for estimates, never a charge.
  */
 const backendPriceSchema = z
   .object({
     usdPerMillionInputTokens: z.number().nonnegative(),
     usdPerMillionOutputTokens: z.number().nonnegative().default(0),
+    expectedOutputTokens: z.number().positive().optional(),
     longContext: z
       .object({
         aboveInputTokens: z.number().int().positive(),

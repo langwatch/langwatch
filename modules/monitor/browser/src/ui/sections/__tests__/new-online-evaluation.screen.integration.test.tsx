@@ -833,7 +833,7 @@ describe("given a project with the editor on", () => {
     });
   });
 
-  describe("when the Decision model was priced at the routed average", () => {
+  describe("when the Decision model was priced as a routed call", () => {
     /** @scenario "The cost strip names no engine before one is picked" */
     it("names no model while no engine is picked, whatever the basis", async () => {
       const { unmount } = renderEditor();
@@ -845,20 +845,6 @@ describe("given a project with the editor on", () => {
         { timeout: 3000 },
       );
       unmount();
-
-      state.estimate = {
-        ...ESTIMATE,
-        pricing: { ...ESTIMATE.pricing, basis: "routed_decision_average" },
-      };
-      const { unmount: unmountAverage } = renderEditor();
-      await waitFor(
-        () =>
-          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            /^Estimated on the last 7 days$/,
-          ),
-        { timeout: 3000 },
-      );
-      unmountAverage();
 
       state.estimate = {
         ...ESTIMATE,
@@ -877,12 +863,11 @@ describe("given a project with the editor on", () => {
 
   describe("when no engine is picked yet", () => {
     /** @scenario "A draft with no engine yet is priced as a yes or no Decision model" */
-    it("asks for a Decision model that asks only yes or no questions", async () => {
+    it("asks for a Decision model with no kind named, which reads as yes or no", async () => {
       renderEditor();
-      await waitFor(
-        () => expect(state.estimatedEngine).toEqual({ kind: "decision", isYesNoOnly: true }),
-        { timeout: 3000 },
-      );
+      await waitFor(() => expect(state.estimatedEngine).toEqual({ kind: "decision" }), {
+        timeout: 3000,
+      });
     });
   });
 

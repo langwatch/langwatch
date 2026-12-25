@@ -1090,15 +1090,6 @@ export function isSameJudge(a: JudgeWrite, b: JudgeWrite): boolean {
   );
 }
 
-/** Whether a decision model draft, as saved, asks only yes or no questions and no reason. */
-function isYesNoOnlyOf(judge: JudgeDraft): boolean {
-  return (
-    judge.resultType === "pass_fail" &&
-    reasonsOf(judge) === undefined &&
-    writtenQuestionsOf(judge).every((question) => question.kind === "boolean")
-  );
-}
-
 /** The kind of each question a save asks: the verdict, the written questions, then the reason. */
 function questionKindsOf(judge: JudgeDraft): ("boolean" | "score" | "category")[] {
   const verdict = { pass_fail: "boolean", score: "score", category: "category" } as const;
@@ -1121,7 +1112,6 @@ export function estimateEngineOf(judge: JudgeDraft):
       model?: string;
       prompt?: string;
       questions?: number;
-      isYesNoOnly?: boolean;
       questionKinds?: ("boolean" | "score" | "category")[];
     }>
   | undefined {
@@ -1137,7 +1127,6 @@ export function estimateEngineOf(judge: JudgeDraft):
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
         questions: Math.min(DECISION_ASKS_MAX, 1 + writtenQuestionsOf(judge).length + reasons),
-        isYesNoOnly: isYesNoOnlyOf(judge),
         questionKinds: questionKindsOf(judge),
       }
     : {

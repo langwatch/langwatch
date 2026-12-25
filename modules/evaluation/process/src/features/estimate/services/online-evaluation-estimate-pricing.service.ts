@@ -4,7 +4,10 @@
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
-import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import type {
+  InstantEvalJudgeApi,
+  InstantEvalJudgeRouteRequest,
+} from "@langwatch/instant-eval-judge-contract";
 import {
   customRateAttributesOf,
   inputAudioUsageAttributesOf,
@@ -18,7 +21,6 @@ import { instantEvalJudgePickOf } from "../../../rules/instant-eval-judge-dispat
 import type { EvaluationJudgeRouteChoiceService } from "../../../services/evaluation-judge-route-choice.service.ts";
 import {
   estimatedDecisionCallOf,
-  estimatedJudgeCallOf,
   priceEstimateCall,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
 import type { EstimateMedia } from "../rules/online-evaluation-estimate.rules.ts";
@@ -69,18 +71,17 @@ export class OnlineEvaluationEstimatePricingService {
       engine,
       textBytes,
       media,
-      isRouted: routed.job === "search",
-      isOwnModel: routed.job === "own",
-      routedJudge: routed.job === "llm_judge" ? routed.estimate : undefined,
+      isOwnModel: routed === "own_model",
+      routedJudge: routed === "own_model" ? undefined : routed,
       priceModelCall: (call) =>
         rates.readable ? this.#priceModelCall({ ...call, rates: rates.rates }) : null,
     });
   }
 
   /**
-   * The route the judge would send this draft's call on (ADR-190 decisions 10 and 14), and for
-   * the `llm_judge` route what it would charge. A read that fails answers no route, which keeps
-   * the single call's price.
+   * What the judge would charge this draft's call on the route it would send, or that the
+   * organization's own model runs it. Undefined for a call the single hosted classifier answers,
+   * and for an estimate that cannot be read: both keep the single call's price.
    */
   async #routedOf({
     input: { projectId, engine },
@@ -88,49 +89,56 @@ export class OnlineEvaluationEstimatePricingService {
   }: {
     input: OnlineEvaluationEstimateInput;
     textBytes: number;
-  }): Promise<
-    | Readonly<{ job: "search" }>
-    | Readonly<{ job: "own" }>
-    | Readonly<{
-        job: "llm_judge";
-        estimate: Readonly<{ priceUsd: number; judgedTokens: number }> | undefined;
-      }>
-    | Readonly<{ job?: undefined }>
-  > {
-    if (engine.kind !== "decision") return {};
-    const pick = engine.model === undefined ? {} : instantEvalJudgePickOf(engine.model);
+  }): Promise<"own_model" | Readonly<{ priceUsd: number; judgedTokens: number }> | undefined> {
+    if (engine.kind !== "decision") return undefined;
     const call = estimatedDecisionCallOf({ engine, textBytes });
+    const chosen = await this.#routeOf({ projectId, model: engine.model, call });
+    // The organization's own model is billed by its provider: never priced at our hosted rate.
+    if (chosen === "own_model") return chosen;
+    try {
+      // Asked with no route too: where no hosted classifier answers, the judge gives the call one.
+      const estimate = await this.deps.judges.routedJudgeEstimate({ ...chosen, ...call });
+      return estimate.outcome === "estimated" ? estimate : undefined;
+    } catch (error) {
+      logger.warn(
+        { projectId, error: error instanceof Error ? error.message : String(error) },
+        "Could not read what the estimated call would be charged; pricing the single call",
+      );
+      return undefined;
+    }
+  }
+
+  /** The route by the judge's own rule (ADR-190 decision 18); a read that fails sends none. */
+  async #routeOf({
+    projectId,
+    model,
+    call,
+  }: {
+    projectId: string;
+    model: string | undefined;
+    call: ReturnType<typeof estimatedDecisionCallOf>;
+  }): Promise<"own_model" | Readonly<{ route?: InstantEvalJudgeRouteRequest }>> {
+    const pick = model === undefined ? {} : instantEvalJudgePickOf(model);
     try {
       const resolved = await this.deps.modelProviders.resolveDecisionModel({
         projectId,
         ...(pick.decisionModel === undefined ? {} : { model: pick.decisionModel }),
       });
-      // The organization's own model is billed by its provider: never priced at our hosted rate.
-      if (resolved.kind !== "langwatch") return { job: "own" };
+      if (resolved.kind !== "langwatch") return "own_model";
       const route = await this.deps.routes.findRoute({
         projectId,
         organizationOf: () => this.deps.projects.findOrganizationId(projectId),
         resolved,
         isRoutable: pick.isRoutable ?? false,
+        // The online evaluation editor writes no guardrail: one is edited in its own drawer.
         isGuardrail: false,
         ...call,
       });
-      if (route?.job === "llm_judge") {
-        const estimate = await this.deps.judges.routedJudgeEstimate({
-          route,
-          ...estimatedJudgeCallOf({ engine, textBytes }),
-        });
-        return {
-          job: "llm_judge",
-          estimate: estimate.outcome === "estimated" ? estimate : undefined,
-        };
-      }
-      // The search route takes yes or no questions only; the draft says whether it asks only those.
-      return route?.job === "search" && engine.isYesNoOnly ? { job: "search" } : {};
+      return route ? { route } : {};
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read whether the estimated call is routed; pricing the single call",
+        "Could not read whether the estimated call is routed; estimating it with no route",
       );
       return {};
     }

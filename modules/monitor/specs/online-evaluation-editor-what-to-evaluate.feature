@@ -158,10 +158,9 @@ Feature: What to evaluate in the online evaluation editor
     And an estimate with no price shows "Not priced"
 
   @integration
-  Scenario: The cost strip says when a Decision model is priced at an average
-    When the estimate was priced at the routed average
-    Then the strip says it is priced at the Instant (preview) average rate
-    And an estimate priced at the expected charge of a routed check says it is priced at the Instant (preview) rate
+  Scenario: The cost strip says how a routed Decision model is priced
+    When the estimate was priced at the expected charge of a routed check
+    Then the strip says it is priced at the Instant (preview) rate
     And an estimate priced at the decision rate says it is priced as the Decision model
 
   @integration
@@ -216,7 +215,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A draft with no engine yet is priced as a yes or no Decision model
     When a statement parses before an engine is picked
-    Then the estimate is asked for a Decision model that asks only yes or no questions
+    Then the estimate is asked for a Decision model with no kind named, which is priced as one yes or no question
 
   @integration
   Scenario: The cost strip says when it cannot estimate

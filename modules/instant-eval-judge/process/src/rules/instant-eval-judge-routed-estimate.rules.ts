@@ -7,7 +7,6 @@
 import {
   estimateInstantEvalRequestTokens,
   estimateJudgedTextTokens,
-  INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalPriceUsd,
   instantEvalSpentCostUsd,
   isInstantEvalJudgeLlmKind,
@@ -30,7 +29,7 @@ import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.r
 import { instantEvalJudgeRoutePlanOf } from "./instant-eval-judge-route.rules.ts";
 import { instantEvalLlmJudgePromptOf } from "./instant-eval-llm-judge-wire.rules.ts";
 
-/** An LLM leg's answer is written, so it is priced; a decision leg reports no output tokens. */
+/** What an LLM leg's answer is taken to write where the prices name no measured number for it. */
 const LLM_OUTPUT_ALLOWANCE_TOKENS = 256;
 
 const UNROUTED: InstantEvalRoutedJudgeEstimate = { outcome: "unrouted" };
@@ -43,15 +42,15 @@ export function instantEvalJudgeRoutedEstimateOf({
   text,
   questions,
 }: {
-  route: InstantEvalJudgeRouteRequest;
+  /** Absent, the call takes the single hosted classifier. */
+  route: InstantEvalJudgeRouteRequest | undefined;
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   isCloud: boolean;
   text: string;
   questions: readonly InstantEvalQuestion[];
 }): InstantEvalRoutedJudgeEstimate {
-  if (!isCloud) return UNROUTED;
-  if (questions.length > INSTANT_EVAL_ROUTED_MAX_QUESTIONS) return UNROUTED;
+  if (!isCloud || route === undefined) return UNROUTED;
   // No questions, or a kind the table does not route, take the single classifier call.
   const groups = instantEvalJudgeKindGroupsOf({ questions, table });
   if (groups.length === 0) return UNROUTED;
@@ -59,6 +58,7 @@ export function instantEvalJudgeRoutedEstimateOf({
     sendsOfKind({
       plan: instantEvalJudgeRoutePlanOf({ route, text, questions: ofKind, table, kind }),
       table,
+      pricing,
       text,
       questions: ofKind,
     }),
@@ -86,11 +86,13 @@ type Send = { backend: string; inputTokens: number; outputTokens: number };
 function sendsOfKind({
   plan,
   table,
+  pricing,
   text,
   questions,
 }: {
   plan: ReturnType<typeof instantEvalJudgeRoutePlanOf>;
   table: InstantEvalJudgeRouteTable;
+  pricing: InstantEvalJudgeRoutePricing;
   text: string;
   questions: readonly InstantEvalQuestion[];
 }): Send[] {
@@ -113,7 +115,7 @@ function sendsOfKind({
   }
   for (const backend of [plan.primary, plan.pairWith]) {
     if (backend === undefined) continue;
-    sends.push(...sendsOf({ backend, plan, table, questions }));
+    sends.push(...sendsOf({ backend, plan, table, pricing, questions }));
   }
   return sends;
 }
@@ -123,11 +125,13 @@ function sendsOf({
   backend,
   plan,
   table,
+  pricing,
   questions,
 }: {
   backend: string;
   plan: ReturnType<typeof instantEvalJudgeRoutePlanOf>;
   table: InstantEvalJudgeRouteTable;
+  pricing: InstantEvalJudgeRoutePricing;
   questions: readonly InstantEvalQuestion[];
 }): Send[] {
   const kind = table.backends[backend]?.kind;
@@ -141,7 +145,8 @@ function sendsOf({
       return {
         backend,
         inputTokens: estimateJudgedTextTokens({ text: system + user + JSON.stringify(tool) }),
-        outputTokens: LLM_OUTPUT_ALLOWANCE_TOKENS,
+        outputTokens:
+          pricing.backends[backend]?.expectedOutputTokens ?? LLM_OUTPUT_ALLOWANCE_TOKENS,
       };
     });
   }
