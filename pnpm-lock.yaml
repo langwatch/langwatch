@@ -2562,6 +2562,9 @@ importers:
       '@langwatch/account-suspension-contract':
         specifier: workspace:*
         version: link:../../modules/account-suspension/contract
+      '@langwatch/annotation-contract':
+        specifier: workspace:*
+        version: link:../../modules/annotation/contract
       '@langwatch/automation-contract':
         specifier: workspace:*
         version: link:../../modules/automation/contract
