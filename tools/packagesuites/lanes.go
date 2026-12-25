@@ -119,8 +119,7 @@ func collectedBy(commands []vitestCommand, dir, file string) bool {
 	return slices.ContainsFunc(commands, func(command vitestCommand) bool { return command.collects(dir, file) })
 }
 
-// laneCommands is the vitest commands of every script of the package CI runs. The browser lane
-// is left out: its shared config collects *.browser.test files only.
+// laneCommands is the vitest commands of every script of the package CI runs.
 func laneCommands(dir string) ([]vitestCommand, error) {
 	scripts, err := manifestScripts(filepath.Join(dir, "package.json"))
 	if err != nil {
@@ -128,9 +127,6 @@ func laneCommands(dir string) ([]vitestCommand, error) {
 	}
 	var commands []vitestCommand
 	for _, script := range append(ScriptsFor(scripts), repoScanScript) {
-		if LaneOf(script) == laneBrowser {
-			continue
-		}
 		body, _ := scripts[script].(string)
 		commands = append(commands, vitestCommandsOf(body)...)
 	}

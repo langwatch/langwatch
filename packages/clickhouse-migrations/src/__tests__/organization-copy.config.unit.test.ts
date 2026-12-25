@@ -2,13 +2,19 @@
  * Where an organization copy reads and writes. Spec:
  * specs/private-dataplane/clickhouse-organization-copy.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
 } from "../organization-copy.config.ts";
-import { assertDistinctCopyServers } from "../organization-copy.servers.ts";
+import {
+  assertDistinctCopyServers,
+  findManagedCopyTarget,
+  RepeatedPushUnsafeError,
+  repeatSettingsOf,
+} from "../organization-copy.servers.ts";
+import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 
 const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
 
@@ -27,6 +33,7 @@ describe("given a staged route for the organization", () => {
         targetDatabase: "lw",
         targetVariable: "CLICKHOUSE_STAGED_URL__acme__org_1",
         targetStaged: true,
+        targetKind: "self-run",
         access: {
           address: "shared.internal:9440",
           secure: true,
@@ -236,6 +243,123 @@ describe("given an organization's server on another port of the shared server's 
       });
 
       expect(endpoints.sourceUrl).toBe("http://localhost:28123/langwatch");
+    });
+  });
+});
+
+describe("given an organization whose server is declared managed", () => {
+  const managed = { ...shared, CLICKHOUSE_SERVER_KIND__acme__org_1: "managed" };
+  const organization = { organizationId: "org_1", label: "acme" };
+  const staged = { ...managed, CLICKHOUSE_STAGED_URL__acme__org_1: "https://own:p%40ss@m:12/lw" };
+  const live = { ...managed, CLICKHOUSE_URL__acme__org_1: "https://own:p%40ss@m:12/lw" };
+
+  describe("when the copy resolves its endpoints", () => {
+    /** @scenario "A managed target is dialled by shared at the address the operator names" */
+    it("dials the managed server with its own credentials, never shared", () => {
+      const endpoints = resolveOrganizationCopyEndpoints({
+        source: { ...staged, CLICKHOUSE_COPY_TARGET_ADDRESS: "native.m:9440" },
+        ...organization,
+      });
+
+      expect(endpoints).toMatchObject({
+        targetKind: "managed",
+        access: { address: "native.m:9440", secure: true, user: "own", password: "p@ss" },
+      });
+    });
+
+    /** @scenario "A managed target is dialled by shared at the address the operator names" */
+    it("refuses a missing address and a URL that is not https", () => {
+      const resolve = (source: Record<string, string>) => () =>
+        resolveOrganizationCopyEndpoints({ source, ...organization });
+
+      expect(resolve(staged)).toThrow(/CLICKHOUSE_COPY_TARGET_ADDRESS is not set/);
+      expect(
+        resolve({
+          ...staged,
+          CLICKHOUSE_COPY_TARGET_ADDRESS: "native.m:9440",
+          CLICKHOUSE_STAGED_URL__acme__org_1: "http://own:pw@m:12/lw",
+        }),
+      ).toThrow(/not https/);
+    });
+  });
+
+  describe("when the copy back resolves its endpoints", () => {
+    /** @scenario "A managed target is dialled by shared at the address the operator names" */
+    it("asks for the managed server's native address instead of assuming its port", () => {
+      const resolve = (source: Record<string, string>) =>
+        resolveOrganizationCopyBackEndpoints({ source, ...organization });
+
+      expect(() => resolve(live)).toThrow(/CLICKHOUSE_COPY_SOURCE_ADDRESS is not set/);
+      expect(
+        resolve({ ...live, CLICKHOUSE_COPY_SOURCE_ADDRESS: "native.m:9440" }).access,
+      ).toMatchObject({ address: "native.m:9440", secure: true, user: "own" });
+    });
+  });
+});
+
+describe("given a managed server's own cluster", () => {
+  const reporting = (replicas: number) =>
+    ({ query: async () => ({ json: async () => [{ replicas }] }) }) as never;
+
+  describe("when the copy asks for its replicas", () => {
+    /** @scenario "The quorum of a managed target is counted from its replicas" */
+    it("answers the service's cluster and count, and refuses a server that reports none", async () => {
+      await expect(findManagedCopyTarget({ client: reporting(3) })).resolves.toEqual({
+        targetCluster: "default",
+        targetReplicas: 3,
+      });
+      await expect(findManagedCopyTarget({ client: reporting(0) })).rejects.toThrow(/no cluster/);
+    });
+  });
+});
+
+describe("given two servers that may not know deduplicate_insert", () => {
+  const server = (known: 0 | 1) =>
+    ({ query: async () => ({ json: async () => [{ known }] }) }) as never;
+  const older = { insert_deduplicate: 0 };
+  const newer = { insert_deduplicate: 0, deduplicate_insert: "disable" };
+
+  describe("when the copy asks how each takes a repeated insert", () => {
+    /** @scenario "Shared too old to repeat a push is refused" */
+    it("names the newer setting only where the server knows it", async () => {
+      await expect(
+        repeatSettingsOf({ source: server(1), target: server(1), push: true }),
+      ).resolves.toEqual({ source: newer, target: newer });
+      await expect(
+        repeatSettingsOf({ source: server(1), target: server(0), push: false }),
+      ).resolves.toEqual({ source: newer, target: older });
+    });
+
+    /** @scenario "Shared too old to repeat a push is refused" */
+    it("refuses a push the source cannot make repeatable, and no pull", async () => {
+      await expect(
+        repeatSettingsOf({ source: server(0), target: server(1), push: true }),
+      ).rejects.toBeInstanceOf(RepeatedPushUnsafeError);
+      await expect(
+        repeatSettingsOf({ source: server(0), target: server(1), push: false }),
+      ).resolves.toEqual({ source: older, target: newer });
+    });
+
+    /** @scenario "Shared too old to repeat a push is refused" */
+    it("refuses the plan and the copy itself, naming the version, before any write", async () => {
+      const command = vi.fn();
+      const answering = (known: 0 | 1) =>
+        ({ query: async () => ({ json: async () => [{ known }] }), command }) as never;
+      const copy = ClickHouseOrganizationCopy.create({
+        source: answering(0),
+        target: answering(1),
+        sourceDatabase: "shared",
+        targetDatabase: "own",
+        access: { address: "own.invalid:9440", secure: true, user: "u", password: "p" },
+        tenantIds: ["org_1"],
+        window: {},
+        push: true,
+        targetReplicas: 1,
+      });
+
+      await expect(copy.plan()).rejects.toThrow(/ClickHouse 26\.2 or newer/);
+      await expect(copy.copy()).rejects.toThrow(/ClickHouse 26\.2 or newer/);
+      expect(command).not.toHaveBeenCalled();
     });
   });
 });

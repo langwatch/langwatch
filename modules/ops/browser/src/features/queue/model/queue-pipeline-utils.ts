@@ -234,10 +234,11 @@ export function countGroupsByStatus(
   };
 }
 
-/** A search that is one `project_…` tenant prefix scopes the tenant controls to it. */
+/**
+ * A search that is one id scopes the tenant controls to it. Any id counts: an organization is a
+ * tenant too, and a project's id need not start with `project_`.
+ */
 export function tenantScopeOf(search: string): string | null {
-  const s = search.trim();
-  const isOneTenantPrefix = s !== "" && !s.includes("/") && !s.includes(" ");
-  if (!isOneTenantPrefix || !s.startsWith("project_")) return null;
-  return s;
+  const id = search.trim();
+  return /^[\w-]+$/.test(id) ? id : null;
 }
