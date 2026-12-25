@@ -27,7 +27,6 @@ import {
   fireTeamMemberInvited,
   fireWorkflowCreated,
 } from "../rules/nurturing-feature-adoption-service.rules.ts";
-import { preReleaseKeyBudgetSourceEventIdOf } from "../rules/nurturing-gateway-facts.rules.ts";
 import {
   fireGuidedOnboardingPaths,
   fireGuidedOnboardingProgress,
@@ -77,6 +76,7 @@ import {
 import { NurturingOwnCodingDeliveryService } from "./nurturing-own-coding-delivery.service.ts";
 import { NurturingPlanSyncService } from "./nurturing-plan-sync.service.ts";
 import { NurturingPostHogDeliveryService } from "./nurturing-posthog-delivery.service.ts";
+import { NurturingPreReleaseBudgetWarningService } from "./nurturing-pre-release-budget-warning.service.ts";
 import type { NurturingSignupAcceptedService } from "./nurturing-signup-accepted.service.ts";
 import type { NurturingService } from "./nurturing.service.ts";
 
@@ -116,6 +116,7 @@ export class NurturingDeliveryService {
       erasedPeople: NurturingErasedPeopleService;
       customerIoSender: NurturingCustomerIoSenderService | undefined;
       memberIdentify: NurturingMemberIdentifyService | undefined;
+      preReleaseWarning: NurturingPreReleaseBudgetWarningService;
     }>,
   ) {}
 
@@ -138,6 +139,7 @@ export class NurturingDeliveryService {
       customerIoSender:
         customerIo && NurturingCustomerIoSenderService.create({ claims, customerIo }),
       memberIdentify: customerIo && NurturingMemberIdentifyService.create({ claims, customerIo }),
+      preReleaseWarning: NurturingPreReleaseBudgetWarningService.create(claims),
     });
   }
 
@@ -162,7 +164,7 @@ export class NurturingDeliveryService {
     const ttlSeconds = window.kind === "never" ? null : window.seconds;
     const lease = deliveredLeaseOf(signal);
     const heldSeconds = lease.kind === "window" ? ttlSeconds : lease.seconds;
-    if (await this.warnedBeforeRelease(signal)) return;
+    if (await this.parts.preReleaseWarning.warned(signal)) return;
     if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
@@ -178,13 +180,6 @@ export class NurturingDeliveryService {
     await this.parts.ownCodingDelivery?.deliver(signal);
     await this.deps.guidedBackfill?.deliver(signal);
     if (memberBatch) this.parts.memberIdentify?.inBatches(memberBatch);
-  }
-
-  /** A budget warning whose v3.37.0 claim, keyed without the limit, still holds; only read. */
-  private async warnedBeforeRelease(signal: NurturingSignal): Promise<boolean> {
-    if (signal.kind !== "key_budget_threshold") return false;
-    const preReleaseId = preReleaseKeyBudgetSourceEventIdOf(signal);
-    return this.deps.claims.exists(`nurturing:${signal.kind}:${preReleaseId}`);
   }
 
   /**
