@@ -1038,6 +1038,31 @@ describe("given an online evaluation that paused itself", () => {
     expect(within(notice).queryByRole("button", { name: "Upgrade plan" })).toBeNull();
   });
 
+  /** @scenario "The online evaluation page says the privacy settings stopped it, and since when" */
+  it("says what the privacy settings hide, since when, and turns it back on", async () => {
+    state.monitor = monitor({
+      enabled: false,
+      autoPausedAt: new Date(DAY_ONE),
+      autoPausedCause: "monitor_query_refused",
+      autoPausedReason:
+        "This online evaluation reads trace output, which your privacy settings hide from online evaluations.",
+    });
+    const user = userEvent.setup();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const notice = screen.getByTestId("monitor-auto-paused-notice");
+    expect(notice).toHaveTextContent("Paused: your privacy settings hide what it reads");
+    expect(notice).toHaveTextContent(
+      /reads trace output, .* Traces from around \d+ \w+, \d\d:\d\d on were not judged\./,
+    );
+    expect(notice).toHaveTextContent("Change what it reads or the privacy rule");
+    await user.click(within(notice).getByRole("button", { name: "Turn back on" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "mon_judge", enabled: true }),
+    );
+  });
+
   it("shows no notice for an evaluation turned off by hand", () => {
     state.monitor = monitor({ enabled: false });
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());

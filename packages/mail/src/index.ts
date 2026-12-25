@@ -17,6 +17,7 @@ export { expressive } from "./templates/email-layout.tsx";
 export type { PlatformOperatorChangeEmailProps } from "./templates/platform-operator-change-email.tsx";
 export type { UpgradeAlertEmailProps } from "./templates/upgrade-alert-email.tsx";
 export type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
+export type { MonitorQueryRefusedEmailProps } from "./templates/monitor-query-refused-email.tsx";
 export type { StaffAccessNoticeEmailProps } from "./templates/staff-access-notice-email.tsx";
 export type { TraceErasureCompletedEmailProps } from "./templates/trace-erasure-completed-email.tsx";
 export type {

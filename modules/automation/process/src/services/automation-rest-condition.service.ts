@@ -24,7 +24,7 @@ import type { AutomationLogger } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
-import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
+import type { TriggerQueryPlanner, TriggerSwitchOnCheck } from "./trigger-query.service.ts";
 
 export interface AutomationRestConditionCollaborators {
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
@@ -41,6 +41,9 @@ export type QueryUpdate = Pick<
   UpdateTriggerCommand,
   "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery" | "queryMigration"
 >;
+
+/** The columns to write, and the stored query the write must still find, when one was checked. */
+export type CheckedQueryUpdate = Readonly<{ columns: QueryUpdate }> & TriggerSwitchOnCheck;
 
 /** The columns translate on write adds to a trace automation's save. */
 export type DerivedQuery = Pick<CreateTriggerCommand, "query" | "matchPlan" | "queryMigration">;
@@ -89,15 +92,15 @@ export class AutomationRestConditionService {
     }
   }
 
-  /** The query columns an update writes, and the check of a stored query it switches on. */
-  async queryUpdate(update: QueryUpdateArgs): Promise<QueryUpdate> {
+  /** The query columns an update writes, and the stored query it switches on, once checked. */
+  async queryUpdate(update: QueryUpdateArgs): Promise<CheckedQueryUpdate> {
     const { projectId, stored, saver } = update;
     const columns = await this.queryColumns(update);
     // A query this save plans was checked for the saver; a stored one is not yet.
-    if (update.input.active === true && columns.query === undefined) {
-      await this.deps.queries.assertMaySwitchOn({ projectId, triggerId: stored.id, saver });
-    }
-    return columns;
+    if (update.input.active !== true || columns.query !== undefined) return { columns };
+    const triggerId = stored.id;
+    const check = await this.deps.queries.assertMaySwitchOn({ projectId, triggerId, saver });
+    return { columns, ...check };
   }
 
   /**

@@ -11,7 +11,6 @@ import {
   instrumentationScopeSchema,
   resourceSchema,
   spanSchema,
-  type OtlpInstrumentationScope,
   type OtlpResource,
   type OtlpSpan,
 } from "@langwatch/otlp/trace-request";
@@ -84,11 +83,7 @@ type TraceSpanContentDropResult = {
 };
 
 export interface TraceSpanContentDrop {
-  drop(input: {
-    span: OtlpSpan;
-    instrumentationScope: OtlpInstrumentationScope | null;
-    projectId: string;
-  }): Promise<TraceSpanContentDropResult>;
+  drop(span: OtlpSpan, projectId: string): Promise<TraceSpanContentDropResult>;
 }
 
 /**
@@ -343,11 +338,7 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     const traceId = commandData.span.traceId;
     const spanId = commandData.span.spanId;
 
-    const dropResult = await this.options.contentDrop.drop({
-      span,
-      instrumentationScope: commandData.instrumentationScope,
-      projectId: command.tenantId,
-    });
+    const dropResult = await this.options.contentDrop.drop(span, command.tenantId);
     if (dropResult.droppedCount > 0) {
       this.logger.debug(
         {

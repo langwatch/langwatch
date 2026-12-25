@@ -91,6 +91,7 @@ async function queuedProject({ getStanding }: { getStanding: AuthzApi["getStandi
       }),
     }),
     traces: createApiFixture<TraceApi>({ findExistingTraceIds: async () => [] }),
+    lifecycle: { monitorQueryRefused: async () => undefined },
     dispatch: async (data) => {
       judged.push(data.traceId);
     },

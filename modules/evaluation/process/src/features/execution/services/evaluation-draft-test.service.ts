@@ -170,6 +170,7 @@ export class EvaluationDraftTestService {
       schedule: draft.schedule,
       limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
       mapped: draft.mappings === undefined ? undefined : { ...draft, mappings: draft.mappings },
+      mediaFor: draft.evaluatorType,
       ...(named === undefined ? {} : { traceIds: named }),
       ...(isTopics && traceIds !== undefined ? { sampleIncludes: traceIds } : {}),
       ...(conversationIds === undefined ? {} : { conversationIds }),

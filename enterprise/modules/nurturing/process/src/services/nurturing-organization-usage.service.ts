@@ -82,6 +82,9 @@ type MirroredCounts = { identifyCalls: number };
 /** Why a sync sent nothing, as counted and logged. */
 type SkipReason = "no_admin" | "not_placed" | "outside_counting_window";
 
+/** What a sync did: `incomplete` when the organization's creation copy or admin is missing. */
+export type UsageSyncOutcome = "done" | "incomplete";
+
 /** Set once a failure is counted with its own outcome, so the attempt does not count it again. */
 type AttemptState = { counted: boolean };
 
@@ -108,10 +111,10 @@ export class NurturingOrganizationUsageService {
   }
 
   /** The project's usage changed: its organization's traits go to Customer.io. */
-  async usageChanged({ projectId }: Readonly<{ projectId: string }>): Promise<void> {
-    await this.attempt(async (state) => {
+  async usageChanged({ projectId }: Readonly<{ projectId: string }>): Promise<UsageSyncOutcome> {
+    return this.attempt(async (state) => {
       const organization = await this.copiedOrganizationOf({ projectId });
-      if (organization) await this.syncOrganization(organization, state);
+      return organization ? this.syncOrganization(organization, state) : "incomplete";
     });
   }
 
@@ -133,10 +136,10 @@ export class NurturingOrganizationUsageService {
   }
 
   /** Counts every attempt once: a throw nothing counted yet is an `error`, and still rethrown. */
-  private async attempt(run: (state: AttemptState) => Promise<void>): Promise<void> {
+  private async attempt<Result>(run: (state: AttemptState) => Promise<Result>): Promise<Result> {
     const state: AttemptState = { counted: false };
     try {
-      await run(state);
+      return await run(state);
     } catch (error) {
       if (!state.counted) this.dependencies.syncs.inc({ outcome: "error" });
       throw error;
@@ -171,7 +174,7 @@ export class NurturingOrganizationUsageService {
   private async syncOrganization(
     { organizationId, organizationCreatedAt }: CopiedOrganization,
     state: AttemptState,
-  ): Promise<void> {
+  ): Promise<UsageSyncOutcome> {
     const { projectUsage, traceDays, evaluationDays, placements, milestones, sendBatch, clock } =
       this.dependencies;
     const now = clock.nowMs();
@@ -189,7 +192,7 @@ export class NurturingOrganizationUsageService {
     const adminUserId = organization?.adminUserId;
     if (!adminUserId) {
       this.skipped("no_admin");
-      return;
+      return "incomplete";
     }
     const [usage, evaluated, folded] = await Promise.all([
       projectUsage.findForProjects({ projectIds }),
@@ -220,8 +223,7 @@ export class NurturingOrganizationUsageService {
       throw error;
     }
     const mirrored: MirroredCounts = { identifyCalls: 0 };
-    // Outside the swallowing mirror: a failed read rejects, so the retry sends the events it
-    // would skip.
+    // Outside the swallowing mirror: a failed read rejects, so the retry skips no event.
     const userIds = await this.membersToMirrorOnto({ organizationId });
     const mirrorFailed = await this.tryMirrorOntoMembers({
       organizationId,
@@ -250,6 +252,7 @@ export class NurturingOrganizationUsageService {
       },
       "nurturing organization usage synced",
     );
+    return "done";
   }
 
   /**
