@@ -159,6 +159,8 @@ function claims() {
       seen.add(key);
       return true;
     }),
+    exists: vi.fn(async (key: string) => seen.has(key)),
+    release: vi.fn(async (key: string) => void seen.delete(key)),
   };
 }
 
@@ -1519,7 +1521,7 @@ describe("NurturingDeliveryService", () => {
     });
 
     /** @scenario "Customer.io failure during signup does not block onboarding" */
-    it("signed_up: returns normally and reports the failure", async () => {
+    it("signed_up: fails its own queued delivery, so the job retries it", async () => {
       const cio = customerIo(500);
       const delivery = NurturingDeliveryService.create({
         erasedUsers: MemoryNurturingErasedUserRepository.create(),
@@ -1543,9 +1545,7 @@ describe("NurturingDeliveryService", () => {
             organizationName: "Acme Corp",
           },
         }),
-      ).resolves.toBeUndefined();
-      await settle();
-      expect(cio.reported.length).toBeGreaterThan(0);
+      ).rejects.toThrow("HTTP 500");
     });
   });
 

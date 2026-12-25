@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryNurturingClaimRepository } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingClaimRepository } from "../../repositories/nurturing-claim.repository.ts";
+import { UNCONFIRMED_WINDOW_SECONDS } from "../../rules/nurturing-delivered-window.rules.ts";
 import {
   ADMIN_USER_ID,
   crossingFact,
@@ -319,6 +320,63 @@ describe("gateway's key facts in nurturing", () => {
       expect(sent).toHaveLength(1);
       expect(sent[0]).not.toHaveProperty("budget_period_end");
       expect(facts.logLines.findLine("warn", "names no period end")).toBeDefined();
+    });
+  });
+
+  describe("when the budget of a held holder's key crosses", () => {
+    /** @scenario "A held owner's budget warning is not sent and its claim is left to lapse" */
+    it("tracks nothing and leaves the delivered claim unconfirmed", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      const claim = vi.spyOn(claims, "claim");
+      const confirm = vi.spyOn(claims, "confirm");
+      const facts = await gatewayFactsOver({
+        claims,
+        holds: { findHeldSignUps: async () => ["user-holder"] },
+      });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+
+      await facts.deliverFact(crossed());
+
+      expect(facts.requests.join()).not.toContain("key_budget_threshold");
+      expect(claim).toHaveBeenCalledWith(
+        expect.stringMatching(/^nurturing:key_budget_threshold:[^:]/),
+        UNCONFIRMED_WINDOW_SECONDS,
+      );
+      expect(confirm).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the hold cannot be read as a budget crosses", () => {
+    /** @scenario "A budget warning is dropped, not retried, when the hold cannot be read" */
+    it("resolves with its claim given back, so only a later debit's figures are sent", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      const release = vi.spyOn(claims, "release");
+      let unreadable = false;
+      const facts = await gatewayFactsOver({
+        claims,
+        holds: {
+          findHeldSignUps: async () => {
+            if (unreadable) throw new Error("database unavailable");
+            return [];
+          },
+        },
+      });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+
+      unreadable = true;
+      await expect(facts.deliverFact(crossed())).resolves.toBeUndefined();
+      unreadable = false;
+
+      expect(thresholdProperties(facts.sent)).toEqual([]);
+      expect(release).toHaveBeenCalledWith(
+        expect.stringMatching(/^nurturing:key_budget_threshold:/),
+      );
+
+      await facts.deliverFact(crossed({ spent_usd: "90.000000", occurred_at: 6_000 }));
+
+      expect(thresholdProperties(facts.sent)).toEqual([expect.objectContaining({ key_spend: 90 })]);
     });
   });
 
@@ -725,6 +783,7 @@ describe("gateway's key facts in nurturing", () => {
           claimed.push(key);
           return memory.claim(key, ttlSeconds);
         },
+        exists: (key) => memory.exists(key),
         confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
         release: (key) => memory.release(key),
       };

@@ -19,6 +19,7 @@ import {
 import { z } from "zod";
 
 import { READER_ROUTE_ENV_PREFIX, WRITER_ROUTE_ENV_PREFIX } from "./clickhouse-routes.ts";
+import { DEFAULT_FAST_STATEMENT_TRACE_SHARE } from "./clickhouse-statement-spans.ts";
 
 /** Main's per-organisation S3 family prefix, parsed in object-storage-private-accounts.ts. */
 export const DATAPLANE_S3_ENV_PREFIX = "DATAPLANE_S3__";
@@ -116,6 +117,14 @@ export const storesOwner = {
     clickhouseStatementLaneReserveShare: c.env(
       "CLICKHOUSE_STATEMENT_LANE_RESERVE_SHARE",
       z.preprocess(readLaneReserveShare, z.number().optional()),
+    ),
+    /** Share of fast ClickHouse statements that get a span; very slow and failed ones always do. */
+    clickhouseFastStatementTraceShare: c.env(
+      "CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE",
+      z.preprocess(
+        blankAsUnset,
+        z.coerce.number().min(0).max(1).default(DEFAULT_FAST_STATEMENT_TRACE_SHARE),
+      ),
     ),
     redis: {
       /** Dev worktree isolation: each stack on one shared server keeps its own queue. */

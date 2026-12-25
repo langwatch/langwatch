@@ -22,6 +22,11 @@ export function useToggleMonitor({
       utils.monitors.getById.setData({ projectId: project, id }, (monitor) =>
         monitor ? { ...monitor, ...confirmed } : monitor,
       );
+      // Whether it can be backfilled depends on its status.
+      void utils.evaluations.getOnlineEvaluationBackfill.invalidate({
+        projectId: project,
+        monitorId: id,
+      });
     },
     onError,
   });

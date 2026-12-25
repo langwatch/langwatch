@@ -195,7 +195,15 @@ export {
   TenantGuard,
   TenantScopeError,
 } from "./tenantGuard.ts";
-export type { QueryErrorDescriptor, QueryOutcome, Span, TraceOptions, Tracer } from "./tracing.ts";
+export type {
+  QueryErrorDescriptor,
+  QueryOutcome,
+  Span,
+  StatementPlace,
+  TracedWrite,
+  TraceOptions,
+  Tracer,
+} from "./tracing.ts";
 export { describeQueryError, QueryTracer, SPAN_ATTRIBUTES } from "./tracing.ts";
 export type {
   RetentionDaysProvider,
