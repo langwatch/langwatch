@@ -149,6 +149,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "handBackUnroutable: function",
   "handleError: function",
   "hasPreviousRun: function",
+  "heldWriteIn: function",
   "isAnyMemoryLimitExceeded: function",
   "isAtOrBeforeCutoff: function",
   "isAtOrBeforeCutoffMarker: function",
