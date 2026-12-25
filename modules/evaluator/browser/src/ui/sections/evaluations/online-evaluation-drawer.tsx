@@ -66,6 +66,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 
 import { evaluatorApi } from "../../../behavior/evaluator-api.ts";
 import { useEvaluatorLabelOptions } from "../../../behavior/use-evaluator-label-options.ts";
+import { usePiiPriceAsk } from "../../../behavior/use-pii-price-ask.tsx";
 import { EvaluatorSelectionBox } from "../../elements/evaluations/evaluator-selection-box.tsx";
 import { StepRadio } from "../../elements/evaluations/step-button.tsx";
 import type { EvaluatorMappingsConfig } from "../evaluators/evaluator-editor-shared.tsx";
@@ -243,6 +244,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   const updateMutation = evaluatorApi.monitors.update.useMutation({
     onSuccess: () => finishSave(monitorId),
   });
+  const piiPrice = usePiiPriceAsk({ projectId: project?.id, saved: monitorQuery.data });
 
   // Compute all fields from the evaluator (pre-computed by API for both built-in and workflow)
 
@@ -410,8 +412,8 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
         threadIdleTimeout,
         evaluatorLabel,
       },
-      create: createMutation.mutate,
-      update: updateMutation.mutate,
+      create: (payload) => piiPrice.ask(payload, createMutation.mutate),
+      update: (payload) => piiPrice.ask(payload, updateMutation.mutate),
     });
     if (!sent) rejectSave();
   }, [
@@ -427,6 +429,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
     preconditions,
     updateMutation,
     createMutation,
+    piiPrice,
     level,
     threadIdleTimeout,
     evaluatorLabel,
@@ -449,6 +452,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
         onSave: handleSave,
       })}
     >
+      {piiPrice.question}
       <VStack gap={0} align="stretch">
         {/* Evaluation Level */}
         <HorizontalFormControl

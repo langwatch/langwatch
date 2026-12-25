@@ -3779,6 +3779,25 @@ describe("given PII detection", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
+  /** @scenario "Turning an evaluation into PII detection asks for the price, then for the version" */
+  it("asks the price of an edit before its version, and saves with the yes", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ enabled: true }) };
+    renderEdit();
+    await pickEngine("pii");
+    await save();
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent("Switch on PII detection?");
+    expect(screen.queryByTestId("save-version-dialog")).toBeNull();
+    await user().click(screen.getByTestId("pii-switch-on"));
+    await screen.findByTestId("save-version-dialog");
+    expect(store.writes).toEqual([]);
+    await user().click(screen.getByTestId("save-version"));
+
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ confirmsPiiPrice: true });
+  });
+
   /** @scenario "A deployment with no PII model says so and Save is refused" */
   it("says the model is not set up, how to set it up, and Save writes nothing", async () => {
     store.piiUnavailable = {

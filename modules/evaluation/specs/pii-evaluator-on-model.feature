@@ -306,6 +306,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the evaluator runs
 
     @integration
+    Scenario: A switched-off guardrail is judged by the evaluator it runs now
+      Given a switched-off guardrail whose evaluator was changed since, from PII detection to an LLM judge or the other way round
+      When the gateway asks whether it lets text through
+      Then it does only when the evaluator is PII detection now
+
+    @integration
     Scenario: Another evaluator called by its slug ignores its switched-off guardrails
       Given a saved evaluator that is not PII detection, whose only guardrail is switched off
       When the guardrails API is called with the evaluator's slug

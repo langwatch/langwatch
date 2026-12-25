@@ -38,9 +38,8 @@ export type SavedMonitor = Pick<
   | "evaluatorLabel"
   | "parameters"
 > & {
-  /** Times, read here only as set or not: they arrive as text over the wire. */
+  /** A time, read here only as set or not: it arrives as text over the wire. */
   autoPausedAt?: unknown;
-  piiPriceConfirmedAt?: unknown;
   evaluator: Readonly<{
     id: string;
     type: string;
@@ -65,8 +64,8 @@ export type EditOrigin = Readonly<{
 }>;
 
 /**
- * Whether saving asks for the PII price: a new one, one turned into it or one that paused starts
- * it, and one that is on may have no yes yet.
+ * Whether saving asks for the PII price: only a save that switches PII detection on does, which a
+ * new one, one turned into it and one that paused itself do. One that is on offers "Confirm price".
  */
 export function asksPiiPriceOnSave({
   judge,
@@ -77,9 +76,8 @@ export function asksPiiPriceOnSave({
 }): boolean {
   if (judge.engine !== "pii") return false;
   if (!origin) return true;
-  const { enabled, autoPausedAt, piiPriceConfirmedAt } = origin.monitor;
-  if (!enabled) return Boolean(autoPausedAt);
-  return origin.judge.engine !== "pii" || !piiPriceConfirmedAt;
+  const { enabled, autoPausedAt } = origin.monitor;
+  return enabled ? origin.judge.engine !== "pii" : Boolean(autoPausedAt);
 }
 
 /** What an edit needs beyond its origin: why How to judge is read-only, if it is. */

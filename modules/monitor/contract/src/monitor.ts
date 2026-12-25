@@ -367,6 +367,21 @@ export interface MonitorIdInputSchema extends Named<typeof monitorIdInputSchemaD
 export const monitorIdInputSchema: MonitorIdInputSchema = monitorIdInputSchemaDefinition;
 export type MonitorIdInput = z.infer<typeof monitorIdInputSchema>;
 
+/** The monitors that run one evaluator, all of them or those of one execution mode. */
+const monitorsOfEvaluatorInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    evaluatorId: z.string().min(1),
+    executionMode: monitorExecutionModeSchema.optional(),
+  })
+  .strict();
+export interface MonitorsOfEvaluatorInputSchema extends Named<
+  typeof monitorsOfEvaluatorInputSchemaDefinition
+> {}
+export const monitorsOfEvaluatorInputSchema: MonitorsOfEvaluatorInputSchema =
+  monitorsOfEvaluatorInputSchemaDefinition;
+export type MonitorsOfEvaluatorInput = z.infer<typeof monitorsOfEvaluatorInputSchema>;
+
 const monitorNameAvailabilityInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),

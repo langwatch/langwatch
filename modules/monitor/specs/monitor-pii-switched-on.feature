@@ -40,6 +40,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given a save that read PII detection while it was on
     When the move switches it off before that save writes
     Then the save is refused as out of date and starts again from the stored evaluation
+    And the evaluation stays off, also when the save says it is on
 
   # --- Switching it on ---
 
@@ -61,6 +62,20 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization without the paid plan or the licence
     When a member switches PII detection on, creates it, saves it on, or turns another evaluation into it
     Then the write is refused with "pii_model_plan_required" and nothing is written
+
+  @unit
+  Scenario: Publishing PII detection from an experiment needs the plan when that switches it on
+    Given an organization without the paid plan or the licence
+    When a member publishes an experiment's PII detection as an online evaluation
+    Then the write is refused with "pii_model_plan_required" and nothing is written
+    And publishing again over one that is already on keeps it on
+
+  @unit
+  Scenario: PII detection is switched on when the server cannot tell whether the plan includes it
+    Given a server that cannot read the plan, or a self-hosted server with no PII model set up
+    When a member switches PII detection on
+    Then it is on and records when, so a later move leaves it on
+    And a run that finds no plan, no licence or no model checks nothing and bills nothing
 
   @unit
   Scenario: PII detection can be switched on with the plan
@@ -87,6 +102,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization with the paid plan
     When a member confirms the price while switching PII detection on, creating it or saving it
     Then that evaluation or guardrail keeps when the yes was given, and no other one does
+
+  @unit
+  Scenario: A yes on PII detection that is already on counts as switching it on
+    Given PII detection that is on since before its price
+    When a save carries a yes to the price
+    Then it also records that it was switched on, so a later move leaves it on with its yes
 
   @unit
   Scenario: PII detection switched on without a yes has none saved
@@ -130,11 +151,11 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then the dialog says it needs a paid plan and offers no button to switch it on
 
   @integration
-  Scenario: The dialog waits until it knows PII detection can run
+  Scenario: The dialog waits until the server says whether PII detection can run
     Given PII detection that is off
-    When a member switches it on and whether it can run is still being read, or cannot be read
-    Then the dialog switches nothing on until the read answers
-    And a read that failed is said so, with a button to try again
+    When a member switches it on and the server has not answered yet, or the request failed
+    Then the dialog switches nothing on until the server answers
+    And a request that failed is said so, with a button to try again
 
   @integration
   Scenario: Saving a new PII evaluation shows its price first
@@ -142,3 +163,24 @@ Feature: PII detection runs only once someone switches it on with its price know
     When the member saves it
     Then a dialog shows the price and nothing is written yet
     And confirming saves the evaluation
+
+  @unit
+  Scenario: Saving an edit asks for the price only when it switches PII detection on
+    Given a saved evaluation open in the editor with PII detection as its judge
+    When the member saves it
+    Then the price is asked when it was on with another judge, or had paused itself
+    And it is not asked when PII detection was already on, with a yes or without, or when it is off
+
+  @integration
+  Scenario: Turning an evaluation into PII detection asks for the price, then for the version
+    Given an evaluation that is on with an LLM judge
+    When the member changes the judge to PII detection and saves
+    Then the price dialog comes first, and the version dialog after the yes
+    And the save carries the yes
+
+  @integration
+  Scenario: The previous drawer shows the price before it switches PII detection on
+    Given the drawer the editor opens for a guardrail, a specialised model or an evaluation without a query
+    When the member saves PII detection there and that switches it on
+    Then the same dialog shows the price and nothing is written until the yes
+    And saving PII detection that is already on asks nothing

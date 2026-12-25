@@ -13,6 +13,7 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
+  MonitorsOfEvaluatorInput,
   MonitorModelCount,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
@@ -27,6 +28,7 @@ export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]>;
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
   /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
   findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;

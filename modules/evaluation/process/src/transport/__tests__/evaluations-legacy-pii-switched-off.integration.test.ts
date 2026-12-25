@@ -41,12 +41,12 @@ async function piiGuardrail({
     config: { evaluatorType, settings: {} },
     caller: { type: "user", id: "user-1" },
   });
-  const monitors = monitorsOverMemory({ evaluators, seed: [] });
-  const guard = (input: { name: string; enabled: boolean }) =>
+  const monitors = monitorsOverMemory({ evaluators, seed: [], joined: [evaluator] });
+  const guard = (input: { name: string; enabled: boolean; checkType?: string }) =>
     monitors.create({
+      checkType: evaluatorType,
       ...input,
       projectId: PROJECT_ID,
-      checkType: evaluatorType,
       preconditions: [],
       parameters: {},
       mappings: {},
@@ -104,7 +104,10 @@ async function piiGuardrail({
     return (await response.json()) as Record<string, unknown>;
   };
 
-  return { call, guard, ran, byEvaluator: `evaluators/${evaluator.id}` };
+  const isSwitchedOff = () =>
+    lookup.isPiiGuardrailSwitchedOff({ projectId: PROJECT_ID, evaluatorId: evaluator.id });
+
+  return { call, guard, ran, isSwitchedOff, byEvaluator: `evaluators/${evaluator.id}` };
 }
 
 describe.each([
@@ -144,5 +147,18 @@ describe.each([
     await call(byEvaluator);
 
     expect(ran).toEqual([evaluatorType]);
+  });
+});
+
+describe("given a switched-off guardrail whose evaluator changed since", () => {
+  /** @scenario "A switched-off guardrail is judged by the evaluator it runs now" */
+  it.each([
+    { now: "langevals/llm_boolean", stored: PII_TYPE, letsThrough: false },
+    { now: PII_TYPE, stored: "langevals/llm_boolean", letsThrough: true },
+  ])("answers $letsThrough for $now stored as $stored", async ({ now, stored, letsThrough }) => {
+    const { guard, isSwitchedOff } = await piiGuardrail({ failsClosed: true, evaluatorType: now });
+    await guard({ name: "Changed", enabled: false, checkType: stored });
+
+    expect(await isSwitchedOff()).toBe(letsThrough);
   });
 });

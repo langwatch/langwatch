@@ -18,6 +18,7 @@ import {
   monitorExecutionModeSchema,
   monitorExperimentUpsertInputSchema,
   monitorIdInputSchema,
+  monitorsOfEvaluatorInputSchema,
   monitorMappingsInputSchema,
   monitorNameAvailabilityInputSchema,
   monitorPreconditionsSchema,
@@ -39,6 +40,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { UserApi } from "@langwatch/user-contract";
@@ -99,15 +101,8 @@ export class MonitorService {
     return this.withPeople(read);
   }
 
-  async findByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ id: string; name: string }[]> {
-    const monitors = await this.options.repository.findAll({ projectId: input.projectId });
-
-    return monitors
-      .filter((monitor) => monitor.evaluatorId === input.evaluatorId)
-      .map(({ id, name }) => ({ id, name }));
+  async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]> {
+    return this.options.repository.findByEvaluator(monitorsOfEvaluatorInputSchema.parse(input));
   }
 
   async listEnabledGuardrailMonitors(

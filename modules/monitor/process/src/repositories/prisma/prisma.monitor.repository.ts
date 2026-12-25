@@ -15,6 +15,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   MonitorNotFoundError,
   type MonitorEndRule,
   type MonitorMatchPlan,
@@ -189,6 +190,15 @@ export class PrismaMonitorRepository
     });
 
     return rows.map(mapMonitorWithEvaluator).toSorted(compareMonitorsForList);
+  }
+
+  async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
+    const { projectId, evaluatorId, executionMode } = input;
+    return this.prisma.monitor.findMany({
+      where: { projectId, evaluatorId, ...(executionMode ? { executionMode } : {}) },
+      select: { id: true, name: true },
+      orderBy: { id: "asc" },
+    });
   }
 
   async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {

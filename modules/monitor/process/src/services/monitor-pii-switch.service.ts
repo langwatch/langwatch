@@ -56,13 +56,15 @@ export class MonitorPiiSwitchService {
     return monitor && (await this.runsPii(monitor)) ? this.switchOn(input) : {};
   }
 
-  /** A save of PII detection that is already on switches nothing on, and may confirm its price. */
+  /** A save of PII detection that is on switches nothing on, unless it carries a yes. */
   async onUpdate(input: MonitorUpdateInput & { keepsCheckType?: true }): Promise<PiiSwitch> {
     const { projectId, evaluatorId } = input;
     if (input.enabled === false) return {};
     const existing = await this.deps.repository.findById(input);
     if (!existing || !(input.enabled ?? existing.enabled)) return {};
-    if (existing.enabled && (await this.runsPii(existing))) return confirmedOf(input);
+    if (existing.enabled && (await this.runsPii(existing))) {
+      return input.confirmsPiiPrice ? this.switchOn(input) : {};
+    }
     if (savesPiiDetectionNext({ input, existing })) return this.switchOn(input);
     const evaluator = evaluatorId
       ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
@@ -90,7 +92,10 @@ export class MonitorPiiSwitchService {
     return runsPiiDetection({ checkType, evaluator: version });
   }
 
-  /** Access that cannot be read lets the switch through: the run asks again and never bills. */
+  /**
+   * Access that cannot be read, or a server with no PII model, lets the switch through: the run
+   * asks again, and bills nothing without the plan or the model.
+   */
   private async switchOn(input: PriceAnswer & { projectId: string }): Promise<PiiSwitch> {
     const { projectId } = input;
     const access = await this.deps.privacy.getPiiEvaluationAccess({ projectId });

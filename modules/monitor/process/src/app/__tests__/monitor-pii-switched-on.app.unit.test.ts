@@ -5,9 +5,11 @@
  */
 import type { PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { MonitorCreateInput } from "@langwatch/monitor-contract";
-import { describe, expect, it } from "vitest";
+import { fromDate } from "@langwatch/time";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
+import { monitorRow } from "../../services/__tests__/monitor-move.fixture.ts";
 import {
   createMonitorTestApp,
   createMonitorTestRepositories,
@@ -235,5 +237,121 @@ describe("given an organization with the plan and the PII price", () => {
     });
     expect(guardrail?.piiPriceConfirmedAt).toBeInstanceOf(Date);
     expect(await confirmedAt(app, id)).toBeNull();
+  });
+});
+
+describe("given an experiment that judges with PII detection", () => {
+  const published = {
+    projectId: PROJECT_ID,
+    experimentId: "experiment-1",
+    name: "Personal data",
+    checkType: PII_TYPE,
+    slug: "personal-data",
+    preconditions: [],
+    parameters: {},
+    mappings: {},
+    sample: 1,
+    enabled: true,
+    executionMode: "ON_MESSAGE",
+  };
+
+  /** @scenario "Publishing PII detection from an experiment needs the plan when that switches it on" */
+  it("refuses to publish it without the plan, and writes nothing", async () => {
+    const { app } = appWithPlan(NOT_PAID);
+
+    await expect(app.upsertForExperiment(published)).rejects.toMatchObject(PLAN_REQUIRED);
+
+    expect(await app.list({ projectId: PROJECT_ID })).toEqual([]);
+  });
+
+  /** @scenario "Publishing PII detection from an experiment needs the plan when that switches it on" */
+  it("keeps one that is already on, also after the plan ended", async () => {
+    const { app, plan, isOn } = appWithPlan({ kind: "available" });
+    const { id } = await app.upsertForExperiment(published);
+    plan.access = NOT_PAID;
+
+    await app.upsertForExperiment({ ...published, name: "Names and emails" });
+
+    expect(await isOn(id)).toBe(true);
+  });
+});
+
+describe("given a server that cannot tell whether PII detection is paid for", () => {
+  /** @scenario "PII detection is switched on when the server cannot tell whether the plan includes it" */
+  it.each<PiiEvaluationAccess>([{ kind: "unknown" }, { kind: "not_configured" }])(
+    "switches it on and records when, with access $kind",
+    async (access) => {
+      const { app, isOn } = appWithPlan(access);
+      const { id } = await app.create(creation({ enabled: false }));
+
+      await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+      expect(await isOn(id)).toBe(true);
+      const { piiEnabledAt } = await app.getById({ id, projectId: PROJECT_ID });
+      expect(piiEnabledAt).toBeInstanceOf(Date);
+    },
+  );
+});
+
+describe("given PII detection that is on since before its price", () => {
+  /** An app over one stored row, on without a date, as the release before the price left it. */
+  async function appWithOldRow() {
+    const evaluators = new FakeMonitorEvaluators(["pii"], {
+      pii: { evaluatorType: PII_TYPE, settings: {} },
+    });
+    const pii = await evaluators.getById({ id: "pii", projectId: PROJECT_ID });
+    const row = monitorRow({
+      id: "monitor-old",
+      projectId: PROJECT_ID,
+      checkType: PII_TYPE,
+      evaluatorId: "pii",
+    });
+    const repository = MemoryMonitorRepository.create({ seed: [{ ...row, evaluator: pii }] });
+    const app = createMonitorTestApp({
+      evaluators,
+      repositories: createMonitorTestRepositories(repository),
+    });
+    const stored = () => app.getById({ id: row.id, projectId: PROJECT_ID });
+    return { app, repository, row, stored };
+  }
+
+  /** @scenario "A yes on PII detection that is already on counts as switching it on" */
+  it("records that it was switched on when a save carries the yes, and only then", async () => {
+    const { app, row, stored } = await appWithOldRow();
+
+    await app.update({ ...creation(), mappings: {}, id: row.id });
+    expect((await stored()).piiEnabledAt ?? null).toBeNull();
+    await app.update({ ...creation(), mappings: {}, id: row.id, confirmsPiiPrice: true });
+
+    const { piiEnabledAt, piiPriceConfirmedAt } = await stored();
+    expect(piiEnabledAt).toBeInstanceOf(Date);
+    expect(piiPriceConfirmedAt).toBeInstanceOf(Date);
+  });
+
+  /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
+  it("stays off when the move switches it off before a save that says on writes", async () => {
+    const { app, repository, row, stored } = await appWithOldRow();
+    const write = repository.update.bind(repository);
+    const update = vi.spyOn(repository, "update").mockImplementationOnce(async (input) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await repository.recordMove({
+        id: row.id,
+        projectId: PROJECT_ID,
+        revision: fromDate(row.updatedAt),
+        readCheckType: PII_TYPE,
+        checkType: PII_TYPE,
+        switchOff: true,
+      });
+      return write(input);
+    });
+
+    await app.update({
+      ...creation({ enabled: true, name: "Names and emails" }),
+      mappings: {},
+      id: row.id,
+    });
+
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(await stored()).toMatchObject({ enabled: false, name: "Names and emails" });
   });
 });

@@ -190,7 +190,7 @@ export class MonitorSaveService {
     } catch (error) {
       if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
       return this.save({
-        input: given,
+        input: retriedInput({ given, read: existing }),
         isFullSave,
         namesPreconditions,
         kept,
@@ -198,6 +198,17 @@ export class MonitorSaveService {
       });
     }
   }
+}
+
+/** What a stale save sends again: one that was on when read keeps the switch as stored now. */
+function retriedInput({
+  given,
+  read,
+}: {
+  given: MonitorUpdateInput;
+  read: Monitor;
+}): MonitorUpdateInput {
+  return read.enabled && given.enabled ? { ...given, enabled: undefined } : given;
 }
 
 /** The write as it lands: one that keeps the check type is judged by the stored one. */

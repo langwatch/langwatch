@@ -37,6 +37,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   type MonitorModelCount,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
@@ -263,10 +264,7 @@ export class MonitorModule implements MonitorApi {
     return this.#templates.findSpanNames(input);
   }
 
-  findByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ id: string; name: string }[]> {
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]> {
     return this.#monitors.findByEvaluator(input);
   }
 

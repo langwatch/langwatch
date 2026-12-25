@@ -558,18 +558,15 @@ function SaveIssues({ form }: { form: ReturnType<typeof useOnlineEvaluationForm>
   );
 }
 
-/** Whether Save would go through and needs a yes to the PII price first, and what it asks. */
-function priceQuestionOf({
+/** Whether Save would go through and needs a yes to the PII price first. */
+function asksPrice({
   form,
   origin,
 }: {
   form: Pick<ReturnType<typeof useOnlineEvaluationForm>, "canSave" | "judge">;
   origin: EditOrigin | undefined;
-}): { isPii: boolean; isOn: boolean } {
-  return {
-    isPii: form.canSave && asksPiiPriceOnSave({ judge: form.judge, origin }),
-    isOn: origin?.judge.engine === "pii" && origin.monitor.enabled,
-  };
+}): boolean {
+  return form.canSave && asksPiiPriceOnSave({ judge: form.judge, origin });
 }
 
 export function OnlineEvaluationEditor({
@@ -660,7 +657,7 @@ export function OnlineEvaluationEditor({
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
   const piiPrice = usePiiPriceConfirm();
-  const onSave = () => piiPrice.ask({ ...priceQuestionOf({ form, origin }), run: save });
+  const onSave = () => piiPrice.ask({ isPii: asksPrice({ form, origin }), run: save });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>

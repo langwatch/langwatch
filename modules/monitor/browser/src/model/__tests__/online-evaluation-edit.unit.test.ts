@@ -1,0 +1,73 @@
+/**
+ * When saving an evaluation asks for the price of PII detection.
+ * @see modules/monitor/specs/monitor-pii-switched-on.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  asksPiiPriceOnSave,
+  type EditOrigin,
+  type SavedMonitor,
+} from "../online-evaluation-edit.ts";
+import { DEFAULT_JUDGE, type JudgeDraft } from "../online-evaluation-judge.ts";
+
+const PII: JudgeDraft = { ...DEFAULT_JUDGE, engine: "pii" };
+const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge" };
+
+function originOf({
+  judge,
+  ...state
+}: Pick<SavedMonitor, "enabled" | "autoPausedAt"> & { judge: JudgeDraft }): EditOrigin {
+  const monitor = {
+    id: "monitor_1",
+    name: "Personal data",
+    checkType: "presidio/pii_detection",
+    query: "SELECT TraceId FROM traces",
+    endRule: null,
+    schedule: null,
+    level: "trace",
+    executionMode: "ON_MESSAGE",
+    evaluatorId: "evaluator_1",
+    evaluator: { id: "evaluator_1", type: "evaluator", config: {} },
+    preconditions: [],
+    mappings: null,
+    sample: 1,
+    dailyCapUsd: null,
+    evaluatorLabel: null,
+    parameters: {},
+    ...state,
+  } as SavedMonitor;
+  return {
+    monitor,
+    evaluatorId: "evaluator_1",
+    judge,
+    base: { type: "evaluator", config: {} },
+    preconditions: [],
+    isJudgeReadOnly: false,
+  };
+}
+
+const PAUSED = "2026-12-26T10:00:00.000Z";
+
+describe("asksPiiPriceOnSave", () => {
+  /** @scenario "Saving an edit asks for the price only when it switches PII detection on" */
+  it.each([
+    { save: "a new one", origin: undefined, asks: true },
+    { save: "one on with another judge", origin: { judge: LLM, enabled: true }, asks: true },
+    {
+      save: "one that paused itself",
+      origin: { judge: PII, enabled: false, autoPausedAt: PAUSED },
+      asks: true,
+    },
+    { save: "one already on", origin: { judge: PII, enabled: true }, asks: false },
+    { save: "one that is off", origin: { judge: PII, enabled: false }, asks: false },
+    { save: "one off with another judge", origin: { judge: LLM, enabled: false }, asks: false },
+  ])("answers $asks for $save", ({ origin, asks }) => {
+    expect(asksPiiPriceOnSave({ judge: PII, origin: origin && originOf(origin) })).toBe(asks);
+  });
+
+  /** @scenario "Saving an edit asks for the price only when it switches PII detection on" */
+  it("asks nothing for a judge that is not PII detection", () => {
+    expect(asksPiiPriceOnSave({ judge: LLM, origin: undefined })).toBe(false);
+  });
+});

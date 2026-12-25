@@ -28,6 +28,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   type MonitorModelCount,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
@@ -99,6 +100,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
       .filter((row) => row.projectId === input.projectId)
       .toSorted(compareMonitorsForList)
       .map((row) => this.#withEvaluator(row));
+  }
+
+  async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
+    const { projectId, evaluatorId, executionMode } = input;
+    return this.#rows
+      .filter((row) => row.projectId === projectId && row.evaluatorId === evaluatorId)
+      .filter((row) => !executionMode || row.executionMode === executionMode)
+      .map(({ id, name }) => ({ id, name }))
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1));
   }
 
   async findBatchSchedules(input: {

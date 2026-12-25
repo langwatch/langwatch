@@ -869,7 +869,7 @@ describe("given PII detection that is switched off", () => {
     });
   });
 
-  /** @scenario "The dialog waits until it knows PII detection can run" */
+  /** @scenario "The dialog waits until the server says whether PII detection can run" */
   it("keeps the button busy while the plan is read, so a click switches nothing on", async () => {
     state.piiRead = "loading";
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -880,7 +880,7 @@ describe("given PII detection that is switched off", () => {
     expect(calls.toggle).not.toHaveBeenCalled();
   });
 
-  /** @scenario "The dialog waits until it knows PII detection can run" */
+  /** @scenario "The dialog waits until the server says whether PII detection can run" */
   it("says the read failed and offers to try again, with no button to switch it on", async () => {
     state.piiRead = "error";
     const user = userEvent.setup({ pointerEventsCheck: 0 });
