@@ -27,6 +27,7 @@ import {
   fireTeamMemberInvited,
   fireWorkflowCreated,
 } from "../rules/nurturing-feature-adoption-service.rules.ts";
+import { preReleaseKeyBudgetSourceEventIdOf } from "../rules/nurturing-gateway-facts.rules.ts";
 import {
   fireGuidedOnboardingPaths,
   fireGuidedOnboardingProgress,
@@ -161,6 +162,7 @@ export class NurturingDeliveryService {
     const ttlSeconds = window.kind === "never" ? null : window.seconds;
     const lease = deliveredLeaseOf(signal);
     const heldSeconds = lease.kind === "window" ? ttlSeconds : lease.seconds;
+    if (await this.warnedBeforeRelease(signal)) return;
     if (!(await this.deps.claims.claim(deliveredClaim, heldSeconds))) return;
     this.sendCustomerIoCalls(fireEvaluationCompany(signal));
     if (await this.withinCustomerIoDebounce(signal)) return this.toPostHogSafely(signal);
@@ -176,6 +178,13 @@ export class NurturingDeliveryService {
     await this.parts.ownCodingDelivery?.deliver(signal);
     await this.deps.guidedBackfill?.deliver(signal);
     if (memberBatch) this.parts.memberIdentify?.inBatches(memberBatch);
+  }
+
+  /** A budget warning whose v3.37.0 claim, keyed without the limit, still holds; only read. */
+  private async warnedBeforeRelease(signal: NurturingSignal): Promise<boolean> {
+    if (signal.kind !== "key_budget_threshold") return false;
+    const preReleaseId = preReleaseKeyBudgetSourceEventIdOf(signal);
+    return this.deps.claims.exists(`nurturing:${signal.kind}:${preReleaseId}`);
   }
 
   /**
