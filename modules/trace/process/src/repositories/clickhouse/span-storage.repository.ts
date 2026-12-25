@@ -86,6 +86,7 @@ import {
   MAX_EVENT_NAMES_PER_TRACE,
   MAX_LIGHT_SPAN_READ_ROWS,
   MAX_STORED_TRACE_SPAN_ROWS,
+  MAX_TRACE_VIEW_SPAN_ROWS,
   type SingleSpanParams,
   type StoredTraceSpan,
 } from "../span-storage.repository.ts";
@@ -957,7 +958,9 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
     TraceViewRead): Promise<OwnedSpan[]> {
     // Hard ceiling, applied unconditionally: a leaked trace_id with a huge span
     // count can never load the pipeline through this path, regardless of caller.
-    const effectiveLimit = SpanStorageRepository.clampSpanReadLimit(limit);
+    const effectiveLimit = SpanStorageRepository.clampSpanReadLimit(limit, {
+      max: MAX_TRACE_VIEW_SPAN_ROWS,
+    });
     const braided = readsOwnersSpans({ authorization, reads });
 
     try {
@@ -1015,7 +1018,9 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
   } & OccurredAtHint &
     TraceViewRead): Promise<NormalizedSpan[]> {
     // Hard ceiling so even a leaked trace_id can never load the pipeline.
-    const effectiveLimit = SpanStorageRepository.clampSpanReadLimit(limit);
+    const effectiveLimit = SpanStorageRepository.clampSpanReadLimit(limit, {
+      max: MAX_TRACE_VIEW_SPAN_ROWS,
+    });
     const braided = readsOwnersSpans({ authorization, reads });
 
     // The ±window hint prunes partitions on the happy path; the empty-result

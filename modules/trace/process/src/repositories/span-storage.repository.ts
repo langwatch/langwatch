@@ -24,6 +24,10 @@ export const MAX_LIGHT_SPAN_READ_ROWS = 10_000;
 // Per-trace ceiling for findStoredSpansByTraceId: the prompt playground's span ceiling
 export const MAX_STORED_TRACE_SPAN_ROWS = 1000;
 
+// Per-trace ceiling for the full span reads behind the trace views (langwatch/tasks#325):
+// 5,000 spans of 20 KB is ~100 MB of JSON; 10,000 doubled it past what one drawer open should cost
+export const MAX_TRACE_VIEW_SPAN_ROWS = 5000;
+
 /** A trace's span with attributes as stored (strings, never parsed back: "0042" stays "0042"). */
 export interface StoredTraceSpan {
   spanId: string;
@@ -128,7 +132,7 @@ export abstract class SpanStorageRepository {
   abstract insertSpan(span: SpanInsertData): Promise<void>;
   abstract insertSpans(spans: SpanInsertData[]): Promise<void>;
   /**
-   * Full spans for a trace. Bounded by `MAX_DERIVATION_SPANS` (hard ceiling,
+   * Full spans for a trace. Bounded by `MAX_TRACE_VIEW_SPAN_ROWS` (hard ceiling,
    * always applied) so no caller can make this read unbounded on a leaked
    * trace_id. `limit` may only lower the bound.
    */
@@ -141,8 +145,8 @@ export abstract class SpanStorageRepository {
       TraceViewRead,
   ): Promise<OwnedSpan[]>;
   /**
-   * Normalized spans for a trace, for read-time derivations (trace events +
-   * scenario role cost/latency), bounded by MAX_DERIVATION_SPANS. Property-
+   * Normalized spans for a trace, for the trace views and the read-time
+   * derivations, bounded by MAX_TRACE_VIEW_SPAN_ROWS. Property-
    * typed so a test mock can be asserted on without an unbound extraction.
    */
   abstract findNormalizedSpansByTraceId: (

@@ -190,6 +190,7 @@ describe.skipIf(!clickHouseConfigured)(
         const spans = await repo.findNormalizedSpansByTraceId({
           authorization: ownProof({ projectId: tenantId }),
           traceId,
+          limit: READ_LIMIT,
         });
 
         expect(spans).toHaveLength(READ_LIMIT);
