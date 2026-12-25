@@ -58,6 +58,7 @@ import {
 } from "../../../../rules/trace-evaluation-mapping.rules.ts";
 import { mapEventAttrsToEvent } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
 import { type EventSpanRow } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
+import { MAX_SPANS_PER_TRACE } from "../../../../rules/trace-span-read-limits.rules.ts";
 import {
   newestThreadTracesWithinBudget,
   type ThreadTraceRow,
@@ -218,13 +219,6 @@ function aggregateTopicCounts(rows: TopicCountRow[]): TopicCountsResult {
  * IDs in span names) flooding the response.
  */
 const DISTINCT_FIELD_NAMES_LIMIT = 10_000;
-
-/**
- * Upper bound on spans returned per trace by the spans-join read path — high enough not to
- * truncate a real agentic trace while still bounding a pathologically large one's payload. A
- * trace that reaches this many spans is logged as a potential truncation.
- */
-const MAX_SPANS_PER_TRACE = 10_000;
 
 /** Caps the joined span read's own memory instead of drawing on the server's total budget. */
 const JOINED_SPAN_READ_SETTINGS = {
@@ -1948,6 +1942,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   async findSpanForPromptStudio({
     projectId,
     spanId,
+    protections,
   }: {
     projectId: string;
     spanId: string;
@@ -1993,7 +1988,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           });
 
           const rows = promptStudioSpanRowsSchema.parse(await queryResult.json());
-          return derivePromptStudioSpan({ rows, spanId }) ?? null;
+          return derivePromptStudioSpan({ rows, spanId, protections }) ?? null;
         } catch (error) {
           if (HandledError.isHandled(error)) throw error;
           this.logger.warn(

@@ -1,4 +1,4 @@
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
 import { readsConversationsView, type MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -15,13 +15,13 @@ const logger = createLogger("langwatch:evaluation:batch-item-inputs");
 
 type InputResolution = Pick<EvaluationInputsOffloadService, "resolveInputs">;
 
-/** Stored inputs as readers resolve them; `throw` makes a failed batch read retryable. */
+type StoredInputs = Readonly<{ tenantId: string; inputs: Record<string, unknown> }>;
+
 export type StoredInputsResolution = {
-  resolveInputs(input: {
-    tenantId: string;
-    inputs: Record<string, unknown>;
-    onReadFailure?: "preview" | "throw";
-  }): Promise<Record<string, unknown>>;
+  /** Stored inputs for a person's read; a batch item that cannot be read shows its preview. */
+  resolveInputs(input: StoredInputs): Promise<Record<string, unknown>>;
+  /** Stored inputs for a saved automation's background job; a failed read throws, to be retried. */
+  resolveInputsForBackgroundJob(input: StoredInputs): Promise<Record<string, unknown>>;
 };
 
 type EvaluationBatchItemInputsDeps = Readonly<{
@@ -32,6 +32,7 @@ type EvaluationBatchItemInputsDeps = Readonly<{
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
     | "resolveProjectProtections"
+    | "resolveSavedBackgroundQueryProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "hydrateLangWatchQLTextPage"
@@ -56,40 +57,55 @@ export class EvaluationBatchItemInputsService implements StoredInputsResolution 
     this.pages = EvaluationBatchPageService.create(deps);
   }
 
-  async resolveInputs(input: {
-    tenantId: string;
-    inputs: Record<string, unknown>;
-    onReadFailure?: "preview" | "throw";
-  }): Promise<Record<string, unknown>> {
-    const stored = storedInputsKindOf(input.inputs);
-    if (stored.kind === "other") {
-      return this.deps.stored.resolveInputs({ tenantId: input.tenantId, inputs: input.inputs });
-    }
+  async resolveInputs({ tenantId, inputs }: StoredInputs): Promise<Record<string, unknown>> {
+    const stored = storedInputsKindOf(inputs);
+    if (stored.kind === "other") return this.deps.stored.resolveInputs({ tenantId, inputs });
     const { source } = stored;
     try {
-      return (await this.readAgain({ tenantId: input.tenantId, source })) ?? input.inputs;
+      const read = await this.readAgain({
+        tenantId,
+        source,
+        protectionsOf: () => this.deps.analytics.resolveProjectProtections({ projectId: tenantId }),
+      });
+      return read ?? inputs;
     } catch (error) {
-      if (input.onReadFailure === "throw") throw error;
       logger.warn(
         {
-          tenantId: input.tenantId,
+          tenantId,
           monitorId: source.monitorId,
           traceId: source.traceId,
           error,
         },
         "A batch item's inputs could not be read again; returning its preview",
       );
-      return input.inputs;
+      return inputs;
     }
+  }
+
+  async resolveInputsForBackgroundJob({
+    tenantId,
+    inputs,
+  }: StoredInputs): Promise<Record<string, unknown>> {
+    const stored = storedInputsKindOf(inputs);
+    if (stored.kind === "other") return this.deps.stored.resolveInputs({ tenantId, inputs });
+    const read = await this.readAgain({
+      tenantId,
+      source: stored.source,
+      protectionsOf: () =>
+        this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId: tenantId }),
+    });
+    return read ?? inputs;
   }
 
   /** The item's variables as its evaluation's page pass reads them now; undefined when gone. */
   private async readAgain({
     tenantId,
     source,
+    protectionsOf,
   }: {
     tenantId: string;
     source: BatchItemInputsSource;
+    protectionsOf: () => Promise<LangWatchQLProtections>;
   }): Promise<Record<string, unknown> | undefined> {
     const monitor = await this.deps.monitors.findById({
       projectId: tenantId,
@@ -103,7 +119,7 @@ export class EvaluationBatchItemInputsService implements StoredInputsResolution 
     if (byConversation && source.conversationId === null) return undefined;
     const [project, protections] = await Promise.all([
       this.deps.analytics.resolveApiKeyRunCaller({ projectId: tenantId }),
-      this.deps.analytics.resolveProjectProtections({ projectId: tenantId }),
+      protectionsOf(),
     ]);
     const passCaller = { project, protections, isInstantEvalsEnabled: false as const };
     const calls = this.deps.analytics.validateLangWatchQL({

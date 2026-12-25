@@ -221,7 +221,12 @@ func TestCheck_LongTextsAtTheSameTime(t *testing.T) {
 	for _, result := range got {
 		assert.Equal(t, verdictOf(alone), verdictOf(result))
 		assert.Equal(t, alone.Details, result.Details)
-		assert.InDelta(t, alone.RawResponse.Output[0].confidence, result.RawResponse.Output[0].confidence, 1e-9)
+		require.NotNil(t, result.RawResponse)
+		require.Len(t, result.RawResponse.Output, len(alone.RawResponse.Output))
+		for i, want := range alone.RawResponse.Output {
+			assert.Equal(t, want.code, result.RawResponse.Output[i].code)
+			assert.InDelta(t, want.confidence, result.RawResponse.Output[i].confidence, 1e-9, want.code)
+		}
 	}
 }
 
