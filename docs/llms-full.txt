@@ -74549,12 +74549,12 @@ The command bar is available on every page after you sign in. It does not open o
 | Type | Result |
 |------|--------|
 | Any text | Pages and settings whose name matches: Trace Explorer, Experiments, Prompts, Datasets, Workflows, Members, Roles, Audit Log and every other page you can open |
-| A name, 2 characters or more | Prompts, agents, datasets, workflows and evaluators with that name. Every search also offers **Search "..." in traces** and **Search "..." in docs** with the same text |
+| A name, 2 characters or more | Prompts, agents, datasets, workflows, evaluators and dashboards with that name. Every search also offers **Search "..." in traces** and **Search "..." in docs** with the same text |
 | An entity id | A **Jump to ID** entry, for example **Open trace**, that opens the entity. See the id list below |
 | A project, team or organization name, or `switch project` | The projects you can switch to. Your own project is excluded |
 | `New` | Create an agent, an evaluation, a prompt, a dataset, an automation or a scenario, or invite a teammate |
 | `Light`, `Dark`, `System` | Switch the theme |
-| An empty bar | Your last 5 opened traces, workflows, datasets, prompts and agents from the last 30 days, grouped by day, and the **Ask Langy** entry. The recent items show only while the bar is empty |
+| An empty bar | The last 5 items you opened in the last 30 days, grouped by day, and the **Ask Langy** entry. Items are traces, workflows, datasets, prompts, agents and evaluators, plus dashboards you opened from the command bar. The recent items show only while the bar is empty |
 
 Support entries (Documentation, Discord, Report a Bug, Feature Request, Status Page) are also there.
 
