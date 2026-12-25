@@ -21,7 +21,6 @@
 * **evaluation:** regex preconditions on list fields match as before ([#10921](https://github.com/langwatch/langwatch/issues/10921)) ([530c336](https://github.com/langwatch/langwatch/commit/530c336218c50e0cffe3ac058e4e141b36c3c4af))
 * **evaluators:** model-free evaluators need no default model, taken workflow versions and unusable preconditions are refused ([#10891](https://github.com/langwatch/langwatch/issues/10891)) ([fa4f654](https://github.com/langwatch/langwatch/commit/fa4f65432f6389c271a098cce63ca3a7cd6c9e3a))
 * **model-provider:** stop offering models their provider shut down ([#10959](https://github.com/langwatch/langwatch/issues/10959)) ([720b0d4](https://github.com/langwatch/langwatch/commit/720b0d435e391091154e883407cf1a4948472be2))
-* **online-evaluations:** follow up on the review of the CLI and MCP tools ([6a681eb](https://github.com/langwatch/langwatch/commit/6a681ebfe7b591bccdaea2b3a78883aaf30438c6))
 * **online-evaluations:** judge conversations after a query update, and other CLI and MCP review follow-ups ([#11070](https://github.com/langwatch/langwatch/issues/11070)) ([6a681eb](https://github.com/langwatch/langwatch/commit/6a681ebfe7b591bccdaea2b3a78883aaf30438c6))
 * **online-evaluations:** read estimates from an older server in the Python client, CLI and MCP tools ([#11082](https://github.com/langwatch/langwatch/issues/11082)) ([0eab4c0](https://github.com/langwatch/langwatch/commit/0eab4c0b8036b6769befdf61fe57de16954e387c))
 * **sdk-typescript:** record a PII guardrail whose request failed as not passed ([#10934](https://github.com/langwatch/langwatch/issues/10934)) ([74874dc](https://github.com/langwatch/langwatch/commit/74874dcd76d5e401cc8ddcfec8aeac8fd1ae9e2d))
@@ -29,7 +28,6 @@
 * **security:** fix CVE-2026-154431, GHSA-2RR7-3R8J-J22F and 18 more (hono, nodemailer, websockets, glob) ([#10889](https://github.com/langwatch/langwatch/issues/10889)) ([719fbaa](https://github.com/langwatch/langwatch/commit/719fbaaac5ce96f700ce09d2188a0b4c940c5a05))
 * **security:** fix CVE-2026-156956, GHSA-4FQ2-59RH-C7CW, GHSA-RWC4-66FR-575M and 18 more (curl image, bowser, tar, pprofile) ([#10913](https://github.com/langwatch/langwatch/issues/10913)) ([9d10000](https://github.com/langwatch/langwatch/commit/9d1000069642da799a1247c927805ae009d8ca37))
 * **security:** fix GHSA-25QV-J4H4-X525, GHSA-8862-65X6-997W, GHSA-MW99-GMF7-9H45 and 2 more (ws, hono) ([#11041](https://github.com/langwatch/langwatch/issues/11041)) ([6056c41](https://github.com/langwatch/langwatch/commit/6056c41dbe875e19170d5cca22b65faba72a7a9e))
-* **security:** fix hono, nodemailer, websockets and glob advisories ([719fbaa](https://github.com/langwatch/langwatch/commit/719fbaaac5ce96f700ce09d2188a0b4c940c5a05))
 * **trace:** hide tool-call arguments and results when tools content is restricted ([#10499](https://github.com/langwatch/langwatch/issues/10499)) ([d01140b](https://github.com/langwatch/langwatch/commit/d01140bc30a0a262e7a4df668e925206421e32f0))
 
 
