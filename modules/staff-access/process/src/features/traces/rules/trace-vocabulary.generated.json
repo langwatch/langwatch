@@ -996,6 +996,7 @@
     "PersonalWorkspaceBoundaryError",
     "PersonalWorkspaceNotManagedHereError",
     "PersonalWorkspacePendingError",
+    "PiiCheckStoppedError",
     "PiiChecksNotPaidError",
     "PiiCreditsRequiredError",
     "PiiFinancingAcceptanceRequiredError",
