@@ -117,7 +117,7 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 
 ### Conversations
 
-An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
+An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
 
 `thread_id` needs a Python SDK released after 25 December 2026. With an older one, call the REST route.
 
@@ -146,9 +146,11 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 
 | Code                      | What happened                                                                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluator_missing_field` | A variable the evaluator reads was not sent. `details` names it.                                                                    |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call sent nothing it reads. `details` names one.                                |
 | `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
-| `evaluator_skipped`       | The evaluator skipped the content. `details` says why.                                                                              |
+| `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
+| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail or score, such as only a label.                                                        |
+| `permission_denied`       | The call sent a `thread_id` and the API key has no `traces:view`.                                                                     |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 

@@ -16,7 +16,6 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorTypes,
   judgeTextOf,
-  PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
   type SingleEvaluationResult,
@@ -111,7 +110,7 @@ function takesTurns(checkType: string): boolean {
   return fields.includes(GUARDRAIL_CONVERSATION_VARIABLE);
 }
 
-/** Whether a call that names a thread needs it read: a value the caller sends always wins. */
+/** Whether the evaluator reads the thread the call names: a value the caller sends always wins. */
 export function readsStoredConversation({
   checkType,
   sent,
@@ -124,7 +123,8 @@ export function readsStoredConversation({
   if (sent[GUARDRAIL_CONVERSATION_VARIABLE] != null) return false;
 
   return (
-    !passesEvaluatorDataThrough(checkType) ||
+    LLM_JUDGES.has(checkType) ||
+    takesTurns(checkType) ||
     requiredFields.includes(GUARDRAIL_CONVERSATION_VARIABLE)
   );
 }
@@ -144,10 +144,17 @@ export function withStoredConversation({
   return { ...sent, [GUARDRAIL_CONVERSATION_VARIABLE]: value };
 }
 
+/** The fields of a built-in evaluator that needs one of them, whichever the call sends. */
+function anyOfFieldsOf(checkType: string): readonly string[] {
+  const definition = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+
+  return definition?.requiredFields.length === 0 ? definition.optionalFields : [];
+}
+
 /**
  * The variables the evaluator reads that the call did not send: a declared or required field, a
- * name in the judge's prompt, or any content at all for a judge and PII detection. An empty
- * conversation counts as sent only beside other content: the thread's first message.
+ * name in the judge's prompt, or any content at all for an evaluator that requires no field. An
+ * empty conversation counts as sent only beside other content: the thread's first message.
  */
 export function findMissingGuardrailVariables({
   checkType,
@@ -173,11 +180,13 @@ export function findMissingGuardrailVariables({
   const named = isJudge ? promptVariablesOf(judgeTextOf(settings)) : [];
   const missing = [...new Set([...requiredFields, ...named])].filter((name) => !has(name));
   if (missing.length > 0) return missing;
-  if (checkType === PII_DETECTION_EVALUATOR && isBlank(sent.input) && isBlank(sent.output)) {
-    return ["input"];
-  }
+  if (!isJudge) {
+    const fields = anyOfFieldsOf(checkType);
+    if (fields.some((name) => !isBlank(sent[name]))) return [];
 
-  if (!isJudge || content.length > 0) return [];
+    return fields.includes("input") ? ["input"] : fields.slice(0, 1);
+  }
+  if (content.length > 0) return [];
 
   return [
     sent[GUARDRAIL_CONVERSATION_VARIABLE] == null ? "input" : GUARDRAIL_CONVERSATION_VARIABLE,
@@ -268,6 +277,23 @@ export const GUARDRAIL_TIMED_OUT = `The evaluator did not answer within ${GUARDR
 /** Why a guardrail did not pass when its evaluator skipped and gave no reason. */
 export const GUARDRAIL_SKIPPED =
   "The evaluator skipped this content, so the guardrail did not pass.";
+
+/** Why a guardrail does not judge a conversation it cannot read in full. */
+export const GUARDRAIL_CONTENT_HIDDEN =
+  "The conversation holds content this API key may not see, so the guardrail did not pass. Use a key that sees it, or send the conversation in the call.";
+
+/** Why a guardrail did not pass when its evaluator answered neither pass, fail nor score. */
+export const GUARDRAIL_NO_VERDICT =
+  "The evaluator answered no pass, fail or score, so the guardrail did not pass.";
+
+/** Whether a finished evaluator said nothing a guardrail can act on, such as only a label. */
+export function hasNoVerdict(result: SingleEvaluationResult): boolean {
+  return (
+    result.status === "processed" &&
+    typeof result.passed !== "boolean" &&
+    !Number.isFinite(result.score)
+  );
+}
 
 /** The result of an evaluator stopped at its deadline. */
 export function guardrailTimeoutResult(): SingleEvaluationResult & {

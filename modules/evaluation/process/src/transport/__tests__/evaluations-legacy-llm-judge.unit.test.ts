@@ -524,6 +524,10 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
           const after = await projectWith({ flag: ON, ...answers }).call(type, request);
 
           expect(before.body).toMatchObject({ status: "processed", details: REASONING });
+          if (as_guardrail && langevals.passed === null && langevals.score === null) {
+            expect(after.body).toMatchObject({ code: "evaluator_no_verdict", passed: false });
+            continue;
+          }
           expect(after).toStrictEqual(before);
           expect(JSON.stringify(after.body)).toBe(JSON.stringify(before.body));
         }

@@ -408,6 +408,21 @@ describe("given a public route whose handler resolves its own key", () => {
   });
 });
 
+describe("given a route whose handler asks the permission a body field needs", () => {
+  it('accepts askFieldPermission from askedBy "handler" and reports it otherwise', () => {
+    expect(
+      located(
+        '  .post("/widgets/read", "readWidget")',
+        '  .withPermissionWhenPresent({ field: "id", permission: "widget:view", askedBy: "handler" })',
+        "  .handle(async ({ app, askFieldPermission }) => app.readWidget(askFieldPermission))",
+        '  .post("/widgets/own", "ownWidget")',
+        '  .withPermissionWhenPresent({ field: "id", permission: "widget:view" })',
+        "  .handle(async ({ app, askFieldPermission }) => app.ownWidget(askFieldPermission))",
+      ),
+    ).toEqual([["rawContextField", "askFieldPermission", 8, 24]]);
+  });
+});
+
 describe("given a handler taking a producer its route did not declare", () => {
   /** @scenario "A handler taking a producer its own route did not declare is reported at the field" */
   it("reports raw without withRawBody, request on a bytes route and files without withMultipart", () => {

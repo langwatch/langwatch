@@ -62,6 +62,13 @@ Feature: Any evaluation answers as a guardrail
     Then it answers passed false with code "evaluator_missing_field"
 
   @integration
+  Scenario: An evaluator that requires no field does not pass with nothing to read
+    Given a built-in evaluator whose fields are all optional
+    When a guardrail call sends no variables, a misspelled one, blank text or only thread_id
+    Then it answers passed false with code "evaluator_missing_field"
+    And the evaluator is not run
+
+  @integration
   Scenario: thread_id fills the conversation from stored traces
     Given an LLM judge whose prompt names {{conversation}}
     And a thread "th_41c9" with stored traces
@@ -113,15 +120,46 @@ Feature: Any evaluation answers as a guardrail
   Scenario: Tool calls the key may not see stay out of the conversation
     Given a project that hides tool calls from the API key
     And a thread whose stored turn holds the user's question and a tool result
+    When the traces of that thread are read for that key
+    Then the question is in what was read
+    And the tool result is not
+
+  @unit
+  Scenario: A conversation with content the key may not see is not read for a judge
+    Given a project that hides tool calls from the API key
+    And a thread whose stored turn holds the user's question and a tool result
     When its conversation is read for that key
-    Then the question is in the turn
-    And the tool result is in no part of what the evaluator reads
+    Then the answer is that it is hidden, with no part of the thread
+
+  @unit
+  Scenario: A key that may not see tool calls still reads a thread without any
+    Given a project that hides tool calls from the API key
+    When it reads the conversation of a thread with no tool call
+    Then it gets the turns
+
+  @integration
+  Scenario: A guardrail does not judge a conversation its key cannot read in full
+    Given a thread with content hidden from the API key
+    When a guardrail call sends its thread_id
+    Then it answers passed false with code "evaluator_skipped" and says why
+    And the evaluator is not run
 
   @integration
   Scenario: Reading a stored conversation asks for traces:view
     Given an API key without traces:view
-    When a guardrail call sends thread_id
-    Then it answers 403 and no evaluator runs
+    When a guardrail call sends thread_id to an evaluator that reads the conversation
+    Then it answers passed false with code "permission_denied" and no evaluator runs
+
+  @integration
+  Scenario: A thread_id that is not read asks for no permission
+    Given an API key without traces:view
+    When a call sends thread_id with the flag off, beside its own conversation, or to an evaluator that reads none
+    Then the evaluator runs as it would without thread_id
+
+  @integration
+  Scenario: A thread_id that is not a conversation id does not pass
+    When a guardrail call sends a number or blank text as thread_id
+    Then it answers passed false with code "validation_error"
 
   @integration
   Scenario: A saved evaluator and its label are addressed in the path
@@ -150,6 +188,18 @@ Feature: Any evaluation answers as a guardrail
     Given an evaluator that answers an error, throws, or skips
     When a guardrail call runs it
     Then it answers 200 with passed false, a code and the reason
+
+  @integration
+  Scenario: A guardrail whose evaluator gave no verdict does not pass
+    Given an evaluator that answers only a label, with no pass, fail or score
+    When a guardrail call runs it
+    Then it answers passed false with code "evaluator_no_verdict"
+    And with the flag off it answers passed true as before
+
+  @integration
+  Scenario: A guardrail whose evaluator answered only a score passes
+    When a guardrail call runs an evaluator that answers a score and no pass or fail
+    Then it answers passed true with the score
 
   @integration
   Scenario: A guardrail that names no evaluator does not pass

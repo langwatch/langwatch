@@ -16,7 +16,10 @@ type NotesApi = { update(input: { id: string; tags?: string[] }): Promise<{ id: 
 
 const NotesApi = moduleApi<NotesApi>()("prompt");
 
-function notesRouter() {
+/** What the handler does with a permission left to it: nothing, or ask for one field. */
+type Asked = Readonly<{ askedBy: "door" | "handler"; asks?: string }>;
+
+function notesRouter({ askedBy, asks }: Asked) {
   return defineRestRouter(NotesApi)
     .withNamespace("notes")
     .withVersion("2026-11-13")
@@ -27,12 +30,15 @@ function notesRouter() {
     .withParams(z.object({ id: z.string() }))
     .withInput(z.object({ text: z.string(), tags: z.array(z.string()).optional() }))
     .withPermission("prompts:update")
-    .withPermissionWhenPresent({ field: "tags", permission: "prompts:manage" })
+    .withPermissionWhenPresent({ field: "tags", permission: "prompts:manage", askedBy })
     .withOutput(z.object({ id: z.string() }))
-    .handle(({ app, input }) => app.update({ id: input.id, tags: input.tags }));
+    .handle(async ({ app, input, askFieldPermission }) => {
+      if (asks) await askFieldPermission(asks);
+      return app.update({ id: input.id, tags: input.tags });
+    });
 }
 
-function mount() {
+function mount(asked: Asked = { askedBy: "door" }) {
   const authorize = vi.fn<NonNullable<RestIdentity["authorize"]>>(({ permission }) => ({
     permitted: permission !== "prompts:manage",
     organizationRole: null,
@@ -49,7 +55,7 @@ function mount() {
     identity: door,
     authorization: authorizationPort,
     audit: { record: () => {} },
-  }).mount(notesRouter().build().router(), {
+  }).mount(notesRouter(asked).build().router(), {
     app: () => ({ update }),
     credential: "project",
     onError: createErrorHandler(),
@@ -95,6 +101,52 @@ describe("withPermissionWhenPresent", () => {
           target: { tier: "project", id: "project_1" },
         }),
       );
+    });
+  });
+
+  describe("given a permission left to the handler", () => {
+    const TAGGED = { text: "hi", tags: ["production"] };
+
+    /** @scenario A field permission left to the handler is asked only when the handler uses the field */
+    it("asks nothing while the handler does not use the field", async () => {
+      const { send, update, authorize } = mount({ askedBy: "handler" });
+
+      const response = await send(TAGGED);
+
+      expect(response.status).toBe(200);
+      expect(update).toHaveBeenCalledOnce();
+      expect(authorize).not.toHaveBeenCalled();
+    });
+
+    /** @scenario A field permission left to the handler is asked only when the handler uses the field */
+    it("refuses as the door does once the handler asks", async () => {
+      const { send, update, authorize } = mount({ askedBy: "handler", asks: "tags" });
+
+      const response = await send(TAGGED);
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "permission_denied" });
+      expect(update).not.toHaveBeenCalled();
+      expect(authorize).toHaveBeenCalledWith(
+        expect.objectContaining({
+          permission: "prompts:manage",
+          target: { tier: "project", id: "project_1" },
+        }),
+      );
+    });
+
+    /** @scenario A handler asks only a field permission its route declared for it */
+    it.each([
+      { askedBy: "handler", asks: "text" },
+      { askedBy: "door", asks: "tags" },
+    ] as const)("fails for $asks when the permission is asked by the $askedBy", async (asked) => {
+      const { send, update, authorize } = mount(asked);
+
+      const response = await send({ text: "hi" });
+
+      expect(response.status).toBe(500);
+      expect(update).not.toHaveBeenCalled();
+      expect(authorize).not.toHaveBeenCalled();
     });
   });
 

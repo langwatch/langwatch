@@ -1,10 +1,18 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type {
   GuardrailConversation,
   GuardrailConversationInput,
+  GuardrailConversationReading,
 } from "@langwatch/evaluation-contract";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import { extractReadableText } from "@langwatch/trace-contract/transcript";
 
+import {
+  mayHideContent,
+  type ReadProtections,
+  withContentShown,
+} from "../../../rules/evaluation-read-protections.rules.ts";
 import {
   EVALUATION_THREAD_READ_MAX_BYTES,
   evaluationRenderBudget,
@@ -43,17 +51,35 @@ export class EvaluationGuardrailCallService {
     return this.deps.flag.isOn(projectId);
   }
 
-  /** The thread's stored turns, oldest first, with what the calling key may not read left out. */
+  /** The thread's conversation; hidden when the calling key may not see all of it. */
   async readConversation({
+    principal,
+    ...thread
+  }: GuardrailConversationInput): Promise<GuardrailConversationReading> {
+    const protections = await this.deps.traces.resolveApiKeyProtections({
+      projectId: thread.projectId,
+      principal,
+    });
+    const [visible, whole] = await Promise.all([
+      this.conversationOf({ ...thread, protections }),
+      mayHideContent(protections)
+        ? this.conversationOf({ ...thread, protections: withContentShown(protections) })
+        : undefined,
+    ]);
+    if (whole && !isDeepStrictEqual(visible, whole)) return { kind: "hidden" };
+
+    return { kind: "read", ...visible };
+  }
+
+  /** The thread's stored turns, oldest first, as a reader with these protections sees them. */
+  private async conversationOf({
     projectId,
     threadId,
     settings,
-    principal,
-  }: GuardrailConversationInput): Promise<GuardrailConversation> {
-    const protections = await this.deps.traces.resolveApiKeyProtections({
-      projectId,
-      principal,
-    });
+    protections,
+  }: Omit<GuardrailConversationInput, "principal"> & {
+    protections: ReadProtections;
+  }): Promise<GuardrailConversation> {
     const traces = await this.deps.traces.readThreadsTraces({
       projectId,
       threadIds: [threadId],

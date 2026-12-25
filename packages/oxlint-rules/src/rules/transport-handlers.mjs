@@ -214,6 +214,9 @@ function fieldsProducedBy(link) {
   if (name === "withPermission") return declaresPermissionTarget(link) ? ["target"] : [];
   if (name === "withCredential") return declaresKey(link) ? ["key"] : [];
   if (name === "withAccess") return declaresPublicRoute(link) ? ["recordKey"] : [];
+  if (name === "withPermissionWhenPresent") {
+    return declaresHandlerAsk(link) ? ["askFieldPermission"] : [];
+  }
   if (name !== "withResponse") return PRODUCED_BY_DECLARATION.get(name) ?? [];
   const [kind] = link.arguments;
   const readsRequest = kind?.type === "Literal" && REQUEST_READING_KINDS.has(kind.value);
@@ -240,6 +243,21 @@ function declaresPublicRoute(link) {
   const [access] = link.arguments;
 
   return access?.type === "CallExpression" && access.callee?.name === "publicRoute";
+}
+
+/** `.withPermissionWhenPresent({ askedBy: "handler" })` hands the handler the door's own ask. */
+function declaresHandlerAsk(link) {
+  const [options] = link.arguments;
+
+  return (
+    options?.type === "ObjectExpression" &&
+    options.properties.some(
+      (property) =>
+        (property.key?.name === "askedBy" || property.key?.value === "askedBy") &&
+        property.value?.type === "Literal" &&
+        property.value.value === "handler",
+    )
+  );
 }
 
 /** `.withPermission(perm, { at })` hands the handler the target its door authorised. */

@@ -66,3 +66,8 @@ export type GuardrailConversation = Readonly<{
   transcript: string;
   turns: readonly Readonly<{ input?: string; output?: string }>[];
 }>;
+
+/** The conversation, or that it holds content the call's key may not see, so it is not judged. */
+export type GuardrailConversationReading =
+  | (GuardrailConversation & Readonly<{ kind: "read" }>)
+  | Readonly<{ kind: "hidden" }>;
