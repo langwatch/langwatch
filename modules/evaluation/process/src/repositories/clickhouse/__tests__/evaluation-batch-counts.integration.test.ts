@@ -253,7 +253,10 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
     const cappedOf = async (byConversation: boolean, items: string[]) =>
       (
         await repositoryOver().findBatchCappedTraceIds({
-          ...{ tenantId, monitorId: MONITOR, periodEndMs: FIFTH_END, byConversation },
+          tenantId,
+          monitorId: MONITOR,
+          periodEndMs: FIFTH_END,
+          byConversation,
           items,
         })
       ).toSorted();

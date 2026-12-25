@@ -13,7 +13,11 @@ import {
   type EvaluationBatchWindowRepository,
 } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
-import { batchConversationOf, batchItemKeyOf } from "../../../rules/evaluation-batch-item.rules.ts";
+import {
+  batchConversationOf,
+  batchCountsConversations,
+  batchItemKeyOf,
+} from "../../../rules/evaluation-batch-item.rules.ts";
 import {
   BATCH_KEYS_PER_PASS,
   BATCH_MAX_ITEMS,
@@ -29,6 +33,7 @@ import {
   EvaluationBatchPageService,
   type PassCaller,
 } from "./evaluation-batch-page.service.ts";
+import { EvaluationBatchRefusedTracesService } from "./evaluation-batch-refused-traces.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-late-traces");
 
@@ -37,9 +42,6 @@ const READ_STATUSES: readonly BatchWindowStatus[] = ["judged", "capped", "limite
 
 /** The most traces one run's read returns, judged ones and ones the query leaves out included. */
 const LATE_ARRIVALS_PER_READ = 100_000;
-
-/** The most of a window's late items one read of its refused ones names. */
-const LATE_ITEMS_PER_READ = 1_000;
 
 /** How long a window waits for a run that can judge its late traces: a monthly one's next two. */
 const LATE_RETRY_MS = 70 * 24 * 60 * 60 * 1000;
@@ -123,9 +125,6 @@ function windowsOf({
     }));
 }
 
-/** A window's unit: traces when an older release recorded it, whatever its evaluation reads now. */
-const countsConversations = (window: BatchWindowRecord): boolean => window.byConversation === true;
-
 /**
  * Judges the traces that arrived after their window ran, in that window. Each due run goes on from
  * where the last one finished that window, so traces a spent cap or a failed read left out, or a
@@ -138,9 +137,11 @@ export class EvaluationBatchLateTracesService {
   }
 
   private readonly pages: EvaluationBatchPageService;
+  private readonly refused: EvaluationBatchRefusedTracesService;
 
   private constructor(private readonly deps: EvaluationBatchLateTracesDeps) {
     this.pages = EvaluationBatchPageService.create(deps);
+    this.refused = EvaluationBatchRefusedTracesService.create(deps);
   }
 
   /**
@@ -271,23 +272,10 @@ export class EvaluationBatchLateTracesService {
     input: LateTracesInput;
     read: readonly BatchWindowRecord[];
   }): Promise<"done" | "spent"> {
-    const { monitor, byConversation, latestEndMs, nowMs } = input;
-    const key = { projectId: monitor.projectId, monitorId: monitor.id };
-    const afterMs = latestEndMs - LATE_RETRY_MS;
-    const ends = new Set(await this.deps.windows.findEndsWithLateItems({ ...key, afterMs }));
-    const withLate = read.filter(({ periodEndMs }) => ends.has(periodEndMs));
-    if (withLate.length === 0) return "done";
-    const counts = await this.deps.results.findBatchCounts({
-      tenantId: monitor.projectId,
-      monitorId: monitor.id,
-      periodEndsMs: withLate.map(({ periodEndMs }) => periodEndMs),
-      conversationEndsMs: withLate.filter(countsConversations).map((window) => window.periodEndMs),
-    });
+    const { byConversation, nowMs } = input;
     const size = byConversation ? BATCH_KEYS_PER_PASS.conversations : BATCH_KEYS_PER_PASS.traces;
     const { day: retryDay } = spendDayOf(nowMs);
-    for (const window of withLate.filter((_, index) => (counts[index]?.capped ?? 0) > 0)) {
-      const held = new Set(await this.deps.windows.findLateItems(window));
-      const refused = await this.refusedTraces({ window, items: [...held] });
+    for (const { window, held, refused } of await this.refused.findWindows(read)) {
       for (let from = 0; from < refused.length; from += size) {
         if (await input.isSpent()) return "spent";
         const traceIds = refused.slice(from, from + size);
@@ -295,30 +283,6 @@ export class EvaluationBatchLateTracesService {
       }
     }
     return "done";
-  }
-
-  /** The window's late items whose latest run a spent cap or budget refused, by their trace. */
-  private async refusedTraces({
-    window,
-    items,
-  }: {
-    window: BatchWindowRecord;
-    items: readonly string[];
-  }): Promise<string[]> {
-    const { projectId, monitorId, periodEndMs } = window;
-    const refused: string[] = [];
-    for (let from = 0; from < items.length; from += LATE_ITEMS_PER_READ) {
-      refused.push(
-        ...(await this.deps.results.findBatchCappedTraceIds({
-          tenantId: projectId,
-          monitorId,
-          periodEndMs,
-          byConversation: countsConversations(window),
-          items: items.slice(from, from + LATE_ITEMS_PER_READ),
-        })),
-      );
-    }
-    return refused;
   }
 
   /**
@@ -414,7 +378,7 @@ export class EvaluationBatchLateTracesService {
       periodEndMs,
       items,
       uncounted,
-      byConversation: countsConversations(window),
+      byConversation: batchCountsConversations(window),
     });
     for (const item of [...items, ...uncounted]) held.add(item);
     for (const row of admitted) {
@@ -438,7 +402,7 @@ export class EvaluationBatchLateTracesService {
     conversations: ReadonlyMap<string, string>;
     held: ReadonlySet<string>;
   }) {
-    const byConversation = countsConversations(window);
+    const byConversation = batchCountsConversations(window);
     const keyed = rows.map((row) => {
       const conversationId = batchConversationOf({ row, conversations });
       const traceId = String(row.TraceId);
@@ -457,7 +421,7 @@ export class EvaluationBatchLateTracesService {
     const admitted: Readonly<Record<string, unknown>>[] = [];
     for (const { row, item, conversationId } of keyed) {
       const isNew = !held.has(item) && !items.has(item);
-      const isJudged = isNew && conversationId !== undefined && judged.has(conversationId);
+      const isJudged = isNew && judged.has(conversationId);
       if (isJudged) uncounted.add(item);
       else if (isNew && items.size < room) items.add(item);
       else if (isNew) continue;

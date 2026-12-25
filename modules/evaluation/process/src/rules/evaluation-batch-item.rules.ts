@@ -11,13 +11,18 @@ export type BatchItemRow = Readonly<{
   conversations: ReadonlyMap<string, string>;
 }>;
 
-/** The row's conversation, or its trace's when the row names none; undefined without either. */
+/** The row's conversation, or its trace's when the row names none; empty without either. */
 export function batchConversationOf({
   row,
   conversations,
-}: Pick<BatchItemRow, "row" | "conversations">): string | undefined {
+}: Pick<BatchItemRow, "row" | "conversations">): string {
   const named = typeof row.ConversationId === "string" ? row.ConversationId : "";
-  return named || conversations.get(String(row.TraceId)) || undefined;
+  return named || (conversations.get(String(row.TraceId)) ?? "");
+}
+
+/** A window's unit: traces when an older release recorded it, whatever its evaluation reads now. */
+export function batchCountsConversations(window: { byConversation: boolean | null }): boolean {
+  return window.byConversation === true;
 }
 
 /**

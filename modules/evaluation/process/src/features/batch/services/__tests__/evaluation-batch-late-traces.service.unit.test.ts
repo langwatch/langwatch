@@ -52,6 +52,34 @@ const NO_COUNTS = {
   scoreSum: 0,
 };
 
+/** The refused traces whose item is listed. */
+function refusedAmong({
+  items,
+  byConversation,
+  refused,
+  conversationsOf,
+}: {
+  items: readonly string[];
+  byConversation: boolean;
+  refused: readonly string[];
+  conversationsOf: Readonly<Record<string, string>>;
+}): string[] {
+  return refused.filter((traceId) => {
+    const conversationId = conversationsOf[traceId];
+    return items.includes(batchItemKeyOf({ traceId, conversationId, byConversation }));
+  });
+}
+
+function assertSendable({
+  row,
+  unsendable,
+}: {
+  row: Readonly<Record<string, unknown>>;
+  unsendable: string | undefined;
+}): void {
+  if (row.TraceId === unsendable) throw new Error("queue unavailable");
+}
+
 describe("a batch evaluation's late traces", () => {
   let windows: MemoryEvaluationBatchWindowRepository;
   let late: string[];
@@ -78,7 +106,8 @@ describe("a batch evaluation's late traces", () => {
   let queriesEndAfter: number;
   let failure: Error | undefined;
   let sentRows: Record<string, unknown>[];
-  let retryDays: string[];
+  /** The retry day each trace was sent with; undefined for a first send. */
+  let retryDays: (string | undefined)[];
   let sent: { traceId: string; periodEndMs: number }[];
 
   const analytics = createApiFixture<AnalyticsApi>({
@@ -129,11 +158,8 @@ describe("a batch evaluation's late traces", () => {
           conversationIds.filter((id) => judgedConversations.includes(id)),
         findBatchCounts: async ({ periodEndsMs }) =>
           periodEndsMs.map(() => ({ ...NO_COUNTS, capped: refused.length })),
-        findBatchCappedTraceIds: async ({ items, byConversation }) =>
-          refused.filter((traceId) => {
-            const conversationId = conversationsOf[traceId];
-            return items.includes(batchItemKeyOf({ traceId, conversationId, byConversation }));
-          }),
+        findBatchCappedTraceIds: async (query) =>
+          refusedAmong({ ...query, refused, conversationsOf }),
       },
     });
 
@@ -152,8 +178,8 @@ describe("a batch evaluation's late traces", () => {
       },
       isSpent: async () => isSpent || sent.length >= capAfter,
       send: async ({ window, row, retryDay }) => {
-        if (row.TraceId === unsendable) throw new Error("queue unavailable");
-        if (retryDay) retryDays.push(retryDay);
+        assertSendable({ row, unsendable });
+        retryDays.push(retryDay);
         sent.push({ traceId: String(row.TraceId), periodEndMs: window.endMs });
         sentRows.push(row);
       },
@@ -264,6 +290,7 @@ describe("a batch evaluation's late traces", () => {
       await judge();
 
       expect(sent).toHaveLength(4);
+      expect(new Set(retryDays)).toEqual(new Set([undefined]));
       expect(await recorded()).toMatchObject({ matched: 3, sent: 3 });
     });
   });
@@ -320,6 +347,7 @@ describe("a batch evaluation's late traces", () => {
       late = ["trace-judged", "trace-refused"];
       await judge();
       sent = [];
+      retryDays = [];
       alreadyJudged = new Set(late);
       refused = ["trace-refused"];
     });
