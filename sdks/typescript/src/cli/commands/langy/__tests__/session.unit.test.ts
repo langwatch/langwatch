@@ -463,6 +463,51 @@ describe("given a folder connected to a Langy conversation", () => {
     });
 
     /** @scenario "A path outside the folder is refused" */
+    it("refuses a call when a word of a brace list now leads to another place", async () => {
+      fs.writeFileSync(path.join(root, "ok.txt"), "ok\n");
+      fs.mkdirSync(path.join(root, "sub"));
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_bash",
+          params: { command: "cp ok.txt {a,b}.md" },
+        }),
+      );
+      await settle();
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+      fs.symlinkSync("sub/c.md", path.join(root, "b.md"));
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the call to answer" });
+      const error = socket.sentOf("result")[0]!.error as { code: string; message: string };
+      expect(error.code).toBe("path_refused");
+      expect(fs.existsSync(path.join(root, "sub", "c.md"))).toBe(false);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a call that would now ask another question, though its paths read the same", async () => {
+      execFileSync("git", ["init", "-q", root]);
+      fs.mkdirSync(path.join(root, "src"));
+      fs.writeFileSync(path.join(root, "src", "config"), "x\n");
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_bash",
+          params: { command: "git add s*/config" },
+        }),
+      );
+      await settle();
+      const [asked] = socket.sentOf("permission_required");
+      expect(asked!.pattern).toBe("git add with a wildcard");
+      fs.symlinkSync(".git", path.join(root, "sx"));
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the call to answer" });
+      const error = socket.sentOf("result")[0]!.error as { code: string; message: string };
+      expect(error.code).toBe("path_refused");
+      expect(error.message).toContain("changed since the developer was asked");
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
     it("refuses a command whose path now leads to another place inside", async () => {
       for (const folder of ["sub", "other"]) {
         fs.mkdirSync(path.join(root, folder));

@@ -14,6 +14,7 @@ import {
   type LocalToolName,
   type PermissionDecision,
 } from "../../../agent/local-control-protocol";
+import { EXACT_COMMAND } from "./policy";
 
 /**
  * Who owns the rows under the transcript: only one of the two draws there
@@ -420,7 +421,10 @@ export type AnswerSource = "terminal" | "panel";
 
 /** The patterns of a grant, as the settled line names them. */
 export function patternPhrase(patterns: string[]): string {
-  const quoted = patterns.map((pattern) => `"${pattern}"`);
+  // A grant of one exact line is named so, not printed: the line can be long.
+  const quoted = patterns.map((pattern) =>
+    pattern.startsWith(EXACT_COMMAND) ? "only this exact command" : `"${pattern}"`,
+  );
   if (quoted.length === 0) return "this";
   if (quoted.length === 1) return quoted[0]!;
   return `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]!}`;

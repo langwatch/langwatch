@@ -311,21 +311,26 @@ the folder.
   to; a step that keeps a link (`ls`, `rm`, `mv`, `echo`, `stat`, `file`, git
   on the paths it tracks) keeps its answer, unless an option names a file it reads or
   writes, it follows links (`du -L`), or it is `chmod`, `touch`, `truncate`, or
-  `chown` and `chgrp` without `-h`. Every step judges a match that goes through a
-  link or `..` before its last step, or ends in a slash. Git keeps a link only in
-  add, rm, mv, status, diff without `--no-index`, log, show, checkout, restore,
-  reset, stash, ls-files and check-ignore; elsewhere its words and its path
-  variables (`GIT_DIR`, `GIT_WORK_TREE`) are judged. Past the match limit, the matches read up to
-  it still count. Brace lists are written out once per word before any refusal,
-  administrator rights included; a list past the limit is refused, and with
-  checks off one this reading cannot write out is refused when a written part
-  leads outside. A path inside a word that is not read as a path is judged only
-  when it is, or goes through, a link in the folder, so plain text keeps its
-  answer: a value stuck to a short option (each reading up to one that starts
-  like a path or with a name in the folder), the value of a `key=value` word, an
-  output operand (`find -fprint`, `tree -o`,
-  `git --output`, `git bundle create`) and the file a sed `w` or an awk `>`
-  writes; git messages, search patterns and printed text stay out. A call
+  `chown` and `chgrp` without `-h`, or `ls -L` and `find -exec`. Every step judges
+  a match that goes through a link or `..` before its last step, or ends in a
+  slash; a parent step in a wildcard is taken from the real folder. Git keeps a
+  link as it is except in the files it opens itself (`config --file`, `-F`,
+  `--pathspec-from-file`, `apply`, `am`, `merge-file`, `diff --no-index`, a
+  bundle) and in its path variables. Past the match limit, the matches read up to
+  it still count. Brace lists and ranges are written out once per word, up to 1000 words,
+  before any refusal, administrator rights included; a longer list is refused
+  when its folder holds a link that leads outside. One rule covers every second
+  reading of a word: it refuses only when it is, or goes through, a link in the
+  folder that leads outside, so the word as a whole keeps its answer. Second
+  readings are a piece of a range, the text after a command substitution, a
+  value stuck to a short option (each reading up to one that starts like a path
+  or with a name in the folder), the value of a `key=value` word, an output
+  operand (`find -fprint`, `tree -o`, `git --output`), a file git opens and the
+  file a sed `w` (where a sed command stands) or an awk `>` writes; git
+  messages, search patterns and printed text stay out. The places compared
+  after a card are built from the same words. A shell or interpreter that gets
+  code on its line or input (`-c`, `-e`, `--eval`, a lone dash, no file, `eval`)
+  is granted only as its exact line, input included; a wider grant never covers it. A call
   allowed on a card is judged again before it runs; when it would now ask
   another question or reach another place, it is refused with one line and
   Langy asks again, so no second card shares a call id. The

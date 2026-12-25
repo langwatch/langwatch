@@ -505,6 +505,43 @@ describe("given a shared folder", () => {
     });
   });
 
+  describe("when the folder is gone and cannot be made again", () => {
+    it("answers that the background command could not start", async () => {
+      const parent = fs.mkdtempSync(path.join(os.tmpdir(), "langy-shut-"));
+      fs.chmodSync(parent, 0o500);
+      try {
+        const place = path.join(parent, "gone");
+        const command = startCommand({
+          command: "echo hi",
+          root: place,
+          callId: "call-bs",
+          background: true,
+        });
+        await expect(command.result).rejects.toMatchObject({ code: "exec_failed" });
+      } finally {
+        fs.chmodSync(parent, 0o700);
+        fs.rmSync(parent, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("when the folder's name holds a file, so a background command cannot start", () => {
+    it("answers that the command could not start, and the CLI keeps running", async () => {
+      const place = path.join(root, "taken");
+      fs.writeFileSync(place, "x\n");
+      const command = startCommand({
+        command: "echo hi",
+        root: place,
+        callId: "call-bf",
+        background: true,
+      });
+      await expect(command.result).rejects.toMatchObject({ code: "exec_failed" });
+      expect(
+        (await startCommand({ command: "echo next", root, callId: "call-bn" }).result).stdout,
+      ).toBe("next\n");
+    });
+  });
+
   describe("when the folder is not a git repository", () => {
     it("runs the command anyway", async () => {
       const command = startCommand({ command: "echo hi", root, callId: "call-9" });

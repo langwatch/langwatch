@@ -130,6 +130,14 @@ function followSegment({ found, segment }: { found: string[]; segment: string })
   /** For a segment with too many matches, the ones read up to the limit. */
   seen: string[];
 } {
+  // A parent step is taken from where the folder really is, as the kernel takes it.
+  if (segment === "..") {
+    return {
+      next: found.map((entry) => path.dirname(realpathOf(entry))),
+      tooMany: false,
+      seen: [],
+    };
+  }
   if (!hasWildcard(segment)) {
     const next = found.map((directory) => path.join(directory, segment));
     return { next, tooMany: false, seen: [] };
@@ -152,7 +160,7 @@ function followSegment({ found, segment }: { found: string[]; segment: string })
 /** What the shell reaches past matches outside the folder: the paths, or folders it reads on. */
 function reachedOutside({ away, rest }: { away: string[]; rest: string[] }): string[] {
   if (rest.some(hasWildcard)) return away.filter(isFolder);
-  return away.map((entry) => path.join(entry, ...rest)).filter(isPresent);
+  return away.map((entry) => path.join(realpathOf(entry), ...rest)).filter(isPresent);
 }
 
 const isFolder = (entry: string): boolean => {
@@ -167,13 +175,11 @@ const isFolder = (entry: string): boolean => {
 function followWildcard({ pattern, root }: { pattern: string; root: string }): FollowedWildcard {
   const segments = pattern.split("/").filter((segment) => segment !== "" && segment !== ".");
   let found = [path.isAbsolute(pattern) ? path.parse(pattern).root : root];
-  if (segments.includes("..")) {
-    return { leaves: true, tooMany: false, found, outside: [], through: [] };
-  }
   const folder = realpathOf(root);
   const outside: string[] = [];
   const through: string[] = [];
-  let leaves = false;
+  // A parent step still asks, as before; where it leads is judged like any other step.
+  let leaves = segments.includes("..");
   for (const [index, segment] of segments.entries()) {
     const { next, tooMany, seen } = followSegment({ found, segment });
     const rest = segments.slice(index + 1);
@@ -185,7 +191,8 @@ function followWildcard({ pattern, root }: { pattern: string; root: string }): F
       before.push(...reached);
       return { leaves: true, tooMany, found, outside, through };
     }
-    const step = hasWildcard(segment) ? stepOutside({ next, rest, root, folder }) : null;
+    const judged = hasWildcard(segment) || segment === "..";
+    const step = judged ? stepOutside({ next, rest, root, folder }) : null;
     if (step !== null) {
       outside.push(...step.outside);
       before.push(...step.outside);

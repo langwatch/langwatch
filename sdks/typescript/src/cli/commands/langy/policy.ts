@@ -1803,6 +1803,8 @@ class CommandScanner {
   private tokenGlobbed = false;
   private tokenExpands = false;
   private tokenBraced = false;
+  /** How deep the scan is inside a command or process substitution's brackets. */
+  private substitutionDepth = 0;
   private redirectPending = false;
   private hasRedirect = false;
   private index = 0;
@@ -1838,7 +1840,12 @@ class CommandScanner {
       this.index += 1;
       return this.readDoubleQuoted();
     }
-    if (char === "`" || (char === "$" && this.next === "(")) {
+    if (char === "$" && this.next === "(") {
+      this.hasSubstitution = true;
+      this.substitutionDepth += 1;
+      return this.appendBare("$(", 2);
+    }
+    if (char === "`") {
       this.hasSubstitution = true;
       return this.appendBare(char, 1);
     }
@@ -1854,6 +1861,7 @@ class CommandScanner {
     if ((char === "<" || char === ">") && this.next === "(") {
       this.hasSubstitution = true;
       this.hasRedirect = true;
+      this.substitutionDepth += 1;
       this.index += 2;
       return;
     }
@@ -1883,6 +1891,11 @@ class CommandScanner {
       this.index += 1;
       if (!this.tokenOpen && this.tokens.length === 0) this.partStart = this.index;
       return;
+    }
+    // Inside a substitution a bracket belongs to it, and the word goes on after it.
+    if (this.substitutionDepth > 0 && (char === "(" || char === ")")) {
+      this.substitutionDepth += char === "(" ? 1 : -1;
+      return this.appendBare(char, 1);
     }
     // A bare parenthesis is a word of its own to bash, stuck to a word or not.
     if (char === "(" || char === ")") {
@@ -2130,11 +2143,15 @@ export function grantPatternFor({
   tokens,
   quoted = [],
   context = NO_CONTEXT,
+  line,
 }: {
   tokens: string[];
   quoted?: boolean[];
   context?: CommandContext;
+  /** The whole line, input included: the grant of a part that runs code given to it. */
+  line?: string;
 }): string {
+  if (line !== undefined && runsCode(tokens)) return `${EXACT_COMMAND}${line}`;
   const name = grantName(tokens[0] ?? "");
   if (name === "git") {
     const form = gitGrantForm({ args: tokens.slice(1), context });
@@ -2153,11 +2170,13 @@ export function grantsAllow({
   quoted,
   grants,
   context = NO_CONTEXT,
+  line,
 }: {
   tokens: string[];
   quoted?: boolean[];
   grants: ReadonlySet<string>;
   context?: CommandContext;
+  line?: string;
 }): boolean {
   const name = tokens[0];
   if (name === undefined || name === "") return false;
@@ -2165,8 +2184,42 @@ export function grantsAllow({
     tokens,
     context,
     ...(quoted === undefined ? {} : { quoted }),
+    ...(line === undefined ? {} : { line }),
   });
+  if (pattern.startsWith(EXACT_COMMAND)) return grants.has(pattern);
   return grants.has(pattern) || grants.has(`${grantName(name)} *`);
+}
+
+/** The start of a grant that covers one exact line, for a program that runs code given to it. */
+export const EXACT_COMMAND = "only this exact command: ";
+
+/** Shells and interpreters, with the options that hand them code on the line. */
+const CODE_OPTIONS: ReadonlyMap<string, RegExp> = new Map([
+  ...["bash", "sh", "zsh", "dash", "ksh"].map((name) => [name, /^-[A-Za-z]*[cs]/] as const),
+  ...["python", "node", "perl", "ruby", "bun", "deno", "php", "tsx", "osascript"].map(
+    (name) => [name, /^(?:-[A-Za-z]*[cepr]|--eval|--print)/] as const,
+  ),
+]);
+
+/** A program's name as written in any word: its file name, a version at its end left off. */
+const programName = (word: string): string =>
+  grantName(path.basename(word).replace(/(?<=[a-z])[\d.]+$/, ""));
+
+/**
+ * True when a part runs code written on its line or fed to its input, not a file: any
+ * word is a shell or interpreter and a later word its code option, or it is given no file
+ * or a lone dash. A runner in front (`uv run`, `docker exec c`, `timeout 5`) changes nothing.
+ */
+function runsCode(tokens: string[]): boolean {
+  return tokens.some((token, index) => {
+    const name = programName(token);
+    const later = tokens.slice(index + 1);
+    if (name === "eval" || (name === "deno" && later[0] === "eval")) return true;
+    const inline = CODE_OPTIONS.get(name);
+    if (inline === undefined) return false;
+    const operand = later.find((word) => !word.startsWith("-") || word === "-");
+    return later.some((word) => inline.test(word)) || operand === undefined || operand === "-";
+  });
 }
 
 /**
@@ -3043,17 +3096,28 @@ function secretBehind({
 /** A real path finder that finds each folder once: a wildcard can match thousands of names. */
 function cachedRealpath(): (value: string) => string {
   const known = new Map<string, string>();
-  const real = (value: string): string => {
-    const parent = path.dirname(value);
-    const found =
-      known.get(value) ??
-      (parent !== value && linkAt(value) === "none"
-        ? path.join(real(parent), path.basename(value))
-        : defaultRealpath(value));
-    known.set(value, found);
+  // Walked up without recursion; a path longer than any on disk is read in one go.
+  return (value: string): string => {
+    if (value.length > PATH_MAX) return defaultRealpath(value);
+    const pending: string[] = [];
+    let at = value;
+    let found = known.get(at);
+    while (found === undefined) {
+      const parent = path.dirname(at);
+      if (parent === at || linkAt(at) !== "none") found = defaultRealpath(at);
+      else {
+        pending.push(at);
+        at = parent;
+        found = known.get(at);
+      }
+    }
+    known.set(at, found);
+    for (const step of pending.reverse()) {
+      found = path.join(found, path.basename(step));
+      known.set(step, found);
+    }
     return found;
   };
-  return real;
 }
 
 /** The card name of a link that cannot be followed, or of a file there that cannot be read. */
@@ -3727,28 +3791,61 @@ function wildcardsRead({
   return read;
 }
 
+/** The most words a brace list is written out to before it is judged by its folder. */
+const BRACE_WORDS_LIMIT = 1000;
+
 /**
  * The words a brace list stands for, as bash writes them out, innermost list
- * first; more than LINE_LIMITS.wildcards words is too many, and a range or a
+ * first; more than BRACE_WORDS_LIMIT words is too many, and a range or a
  * list left after that is one this reading does not write out.
  */
 export function braceWords(
   word: string,
 ): { words: string[] } | { tooMany: true } | { unreadable: true } {
-  const list = /\{([^{}]*,[^{}]*)\}/;
+  const list = /\{([^{}]*,[^{}]*)\}|\{(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?\}/;
   let words = [word];
+  let unwritten = false;
   while (words.some((each) => list.test(each))) {
     words = words.flatMap((each) => {
       const found = list.exec(each);
       if (found === null) return [each];
-      const [whole, choices = ""] = found;
+      const [whole, choices, from = "", to = "", step = "1"] = found;
       const before = each.slice(0, found.index);
       const after = each.slice(found.index + whole.length);
-      return choices.split(",").map((choice) => `${before}${choice}${after}`);
+      const written = choices?.split(",") ?? rangeWords({ from, to, step: Number(step) });
+      if (written === null) unwritten = true;
+      return (written ?? []).map((choice) => `${before}${choice}${after}`);
     });
-    if (words.length > LINE_LIMITS.wildcards) return { tooMany: true };
+    if (unwritten) return { unreadable: true };
+    if (words.length > BRACE_WORDS_LIMIT) return { tooMany: true };
   }
   return words.some(leavesAList) ? { unreadable: true } : { words };
+}
+
+/** The words a range writes, numbers or letters, as bash counts them; null for a mixed one. */
+function rangeWords({
+  from,
+  to,
+  step,
+}: {
+  from: string;
+  to: string;
+  step: number;
+}): string[] | null {
+  if (/\d/.test(from) !== /\d/.test(to)) return null;
+  const numbers = /\d/.test(from);
+  const [start, end] = numbers
+    ? [Number(from), Number(to)]
+    : [from.charCodeAt(0), to.charCodeAt(0)];
+  const size = Math.max(1, Math.abs(step));
+  const count = Math.floor(Math.abs(end - start) / size) + 1;
+  // Past the limit, one word too many stands for the range, so the caller sees too many.
+  if (count > BRACE_WORDS_LIMIT) return Array.from({ length: BRACE_WORDS_LIMIT + 1 }, () => "");
+  const width = /^-?0\d/.test(from) || /^-?0\d/.test(to) ? Math.max(from.length, to.length) : 0;
+  return Array.from({ length: count }, (_, index) => {
+    const value = start + Math.sign(end - start) * index * size;
+    return numbers ? String(value).padStart(width, "0") : String.fromCharCode(value);
+  });
 }
 
 /** True when a written-out word still holds a list, such as a range, this reading leaves. */
@@ -3959,8 +4056,6 @@ function refusalOfLine({
   checksOff: boolean;
 }): PolicyDecision | null {
   const expanded = written.map(withBracesWrittenOut);
-  const tooMany = expanded.find((each) => each.tooMany !== null)?.tooMany;
-  if (tooMany !== undefined && tooMany !== null) return refusePath(tooManyWordsMessage(tooMany));
   const parts = expanded.map((each) => each.part);
   const unquoted = new Set(
     parts.flatMap((part) => part.tokens.filter((_, index) => part.expands?.[index] === true)),
@@ -3977,24 +4072,34 @@ function refusalOfLine({
   };
   const resolve = realpath === defaultRealpath ? cachedRealpath() : realpath;
   const refusal = refusalOf({ parts, root, realpath: resolve, homedir, reaches });
-  if (refusal !== null || !checksOff) return refusal;
-  const odd = expanded.flatMap((each) => each.unread);
-  const escape = hiddenOutside({ targets: odd, root, realpath: resolve, homedir });
+  if (refusal !== null) return refusal;
+  // A list past the limit is judged by the links its folder holds; a list not written out by
+  // its written parts, with checks off.
+  const crowded = expanded.flatMap((each) => each.crowded);
+  const odd = checksOff ? expanded.flatMap((each) => each.unread) : [];
+  const targets = [...crowded.flatMap((place) => linksIn({ root, place })), ...odd];
+  const escape = hiddenOutside({ targets, root, realpath: resolve, homedir });
   return escape === null ? null : refusePath(escape);
 }
 
-const tooManyWordsMessage = (word: string): string =>
-  `"${word}" writes out more than ${LINE_LIMITS.wildcards} words, more than the rules read, so it is not run.`;
+/** The names in a folder of the line, relative to the top folder; none when it cannot be read. */
+function linksIn({ root, place }: { root: string; place: string }): string[] {
+  try {
+    return fs.readdirSync(path.resolve(root, place)).map((name) => path.join(place, name));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * A part with each brace list written out in place, every word keeping the flags of
- * its token; the token of a list past the limit, and the written parts of lists
- * this reading cannot write out, which stay as they are.
+ * its token; the written parts of a list this reading cannot write out, and the
+ * folder of a list past the limit, which both stay as they are.
  */
 function withBracesWrittenOut(part: CommandPart): {
   part: CommandPart;
-  tooMany: string | null;
-  unread: { target: string; linksOnly: boolean }[];
+  unread: string[];
+  crowded: string[];
 } {
   const out: CommandPart = {
     ...part,
@@ -4005,14 +4110,12 @@ function withBracesWrittenOut(part: CommandPart): {
     expands: [],
     braced: [],
   };
-  let tooMany: string | null = null;
-  const unread: { target: string; linksOnly: boolean }[] = [];
+  const unread: string[] = [];
+  const crowded: string[] = [];
   for (const [index, token] of part.tokens.entries()) {
     const list = part.braced?.[index] === true ? braceWords(token) : { words: [token] };
-    if ("tooMany" in list) tooMany ??= token;
-    if ("unreadable" in list) {
-      unread.push(...writtenParts(token).map((target) => ({ target, linksOnly: false })));
-    }
+    if ("unreadable" in list) unread.push(...writtenParts(token));
+    if ("tooMany" in list) crowded.push(path.dirname(`${token.slice(0, token.indexOf("{"))}x`));
     for (const word of "words" in list ? list.words : [token]) {
       out.tokens.push(word);
       out.quoted.push(part.quoted[index] === true);
@@ -4022,7 +4125,7 @@ function withBracesWrittenOut(part: CommandPart): {
       out.braced!.push(false);
     }
   }
-  return { part: out, tooMany, unread };
+  return { part: out, unread, crowded };
 }
 
 /** The written parts of a brace list: the text between its braces and commas. */
@@ -4135,7 +4238,7 @@ function decideBash({
 
   const segments: CommandSegment[] = parsed.parts.map((part) => ({
     command: part.text,
-    pattern: grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context }),
+    pattern: grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context, line: command }),
     readOnly: runsOnItsOwn(part),
   }));
 
@@ -4152,7 +4255,8 @@ function decideBash({
 
   const asking = parsed.parts.filter((part) => !runsOnItsOwn(part));
   const unanswered = asking.filter(
-    (part) => !grantsAllow({ tokens: part.tokens, quoted: part.quoted, grants, context }),
+    (part) =>
+      !grantsAllow({ tokens: part.tokens, quoted: part.quoted, grants, context, line: command }),
   );
   if (unanswered.length === 0 && isPlainCommand(command)) {
     return asking.length > 0 ? { kind: "run", answered: true } : { kind: "run" };
@@ -4173,7 +4277,9 @@ function decideBash({
   // ran the rest under it.
   const patterns = [
     ...new Set(
-      asking.map((part) => grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context })),
+      asking.map((part) =>
+        grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context, line: command }),
+      ),
     ),
   ];
   const secret = unanswered.map(secretOf).find((name) => name !== null);
@@ -4184,6 +4290,7 @@ function decideBash({
       tokens: unanswered[0]!.tokens,
       quoted: unanswered[0]!.quoted,
       context,
+      line: command,
     }),
     patterns,
     reason:
@@ -4668,7 +4775,7 @@ function boundaryEscape({
       if (opensLink && writes && leadsNowhereKnown(check)) return unclearLinkMessage(target);
     }
   }
-  return hiddenEscape({ part, root, realpath, homedir });
+  return hiddenEscape({ part, root, realpath, homedir, reaches });
 }
 
 /** The path a part leaves the folder through inside a word that is not read as a path. */
@@ -4677,36 +4784,47 @@ function hiddenEscape({
   root,
   realpath,
   homedir,
+  reaches,
 }: {
   part: CommandPart;
   root: string;
   realpath?: (value: string) => string;
   homedir?: string;
+  reaches: (word: string, keeps: boolean) => string[];
 }): string | null {
-  return hiddenOutside({ targets: hiddenPathsOf({ part, root }), root, realpath, homedir });
+  return hiddenOutside({
+    targets: hiddenPathsOf({ part, root }),
+    root,
+    realpath,
+    homedir,
+    reaches,
+  });
 }
 
 /**
- * The first of these words that leads outside: one written as a path where that
- * counts, or one that is, or goes through, a link in the folder.
+ * The first of these second readings that leads outside: one that is, or goes
+ * through, a link in the folder, or a wildcard whose matches lead outside.
  */
 function hiddenOutside({
   targets,
   root,
   realpath,
   homedir,
+  reaches = (word) => [word],
 }: {
-  targets: { target: string; linksOnly: boolean }[];
+  targets: string[];
   root: string;
   realpath?: (value: string) => string;
   homedir?: string;
+  reaches?: (word: string, keeps: boolean) => string[];
 }): string | null {
-  for (const { target, linksOnly } of targets) {
-    const written = !linksOnly && WRITTEN_AS_A_PATH.test(target);
-    if (!written && !passesLinkInFolder({ target, root })) continue;
-    const check = resolvePathInsideRoot({ target, root, realpath, homedir });
-    const outside = readingOutside({ check, root, realpath, opensLink: true });
-    if (outside !== null) return outsideMessage({ target, resolved: outside, root });
+  for (const word of targets) {
+    const linked = passesLinkInFolder({ target: word, root }) ? [word] : [];
+    for (const target of [...linked, ...reaches(word, false).slice(1)]) {
+      const check = resolvePathInsideRoot({ target, root, realpath, homedir });
+      const outside = readingOutside({ check, root, realpath, opensLink: true });
+      if (outside !== null) return outsideMessage({ target, resolved: outside, root });
+    }
   }
   return null;
 }
@@ -4733,7 +4851,8 @@ const KEEPS_LINKS: ReadonlySet<string> = new Set(
 const FOLLOWS_WITH: Readonly<Record<string, RegExp>> = {
   du: /^(?:-[A-Za-z]*[LD]|--dereference.*)$/,
   tree: /^-[A-Za-z]*l$/,
-  find: /^-(?:L|H|follow)$/,
+  find: /^-(?:L|H|follow|exec|execdir|ok|okdir)$/,
+  ls: /^-[A-Za-z]*L$/,
   stat: /^(?:-[A-Za-z]*L|--dereference)$/,
   file: /^(?:-[A-Za-z]*L|--dereference)$/,
 };
@@ -4744,23 +4863,45 @@ const CHANGES_LINK_WITH_H: ReadonlySet<string> = new Set(["chown", "chgrp"]);
 /** True when the command opens or changes the files it names, through a link too. */
 function opensLinks(part: CommandPart): boolean {
   const [name = "", ...rest] = commandWords(part);
-  if (name === "git") return !gitKeepsLinks(rest);
+  if (name === "git") return gitComparesFiles(rest);
   if (CHANGES_LINK_WITH_H.has(name)) return !rest.some((word) => /^-[A-Za-z]*h/.test(word));
   if (!NAMES_ONLY_COMMANDS.has(name) && !KEEPS_LINKS.has(name)) return true;
   const follows = FOLLOWS_WITH[name];
   return follows !== undefined && rest.some((word) => follows.test(word));
 }
 
-/** The git commands that work on the paths git tracks, a link as the link itself. */
-const GIT_TRACKED_PATH_COMMANDS: ReadonlySet<string> = new Set(
-  "add rm mv status diff log show checkout restore reset stash ls-files check-ignore".split(" "),
+/** True for `git diff --no-index`, which reads two files as any command does. */
+function gitComparesFiles(args: string[]): boolean {
+  const { subcommand, rest } = readGitCommandLine(args);
+  return subcommand === "diff" && rest.includes("--no-index");
+}
+
+/** Git commands that open each file they are given themselves. */
+const GIT_OPENS_OPERANDS: ReadonlySet<string> = new Set(
+  "merge-file mailinfo interpret-trailers hash-object apply am".split(" "),
 );
 
-/** True when this git command keeps links; `diff --no-index` reads files as any command does. */
-function gitKeepsLinks(args: string[]): boolean {
-  const { subcommand, rest } = readGitCommandLine(args);
-  if (subcommand === undefined || !GIT_TRACKED_PATH_COMMANDS.has(subcommand)) return false;
-  return !(subcommand === "diff" && rest.includes("--no-index"));
+/** Options whose next word is a file git opens, by git command. */
+const GIT_FILE_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  config: new Set(["--file", "-f"]),
+  commit: new Set(["-F", "--file", "-t", "--template"]),
+  tag: new Set(["-F", "--file"]),
+  notes: new Set(["-F", "--file"]),
+  blame: new Set(["--contents"]),
+  diff: new Set(["-O"]),
+};
+
+/** The words naming a file git opens itself; git reads every other word as its own. */
+function gitOpenedWords(args: string[]): string[] {
+  const { subcommand = "", rest } = readGitCommandLine(args);
+  const options = GIT_FILE_OPTIONS[subcommand];
+  const opened = rest.flatMap((word, index) =>
+    word === "--pathspec-from-file" || options?.has(word) === true ? [rest[index + 1] ?? ""] : [],
+  );
+  const operands = rest.filter((word) => !word.startsWith("-"));
+  if (GIT_OPENS_OPERANDS.has(subcommand) || gitComparesFiles(args)) opened.push(...operands);
+  if (subcommand === "bundle") opened.push(operands[1] ?? "");
+  return opened;
 }
 
 /** Options of commands that keep links whose value is a file they open: a list or an output. */
@@ -4808,22 +4949,14 @@ const OUTPUT_OPERANDS: Readonly<Record<string, ReadonlySet<string>>> = {
  * a value stuck to a short option, the value of a `key=value` word, an output
  * operand, a git bundle file and the files a sed or awk script writes.
  */
-function hiddenPathsOf({
-  part,
-  root,
-}: {
-  part: CommandPart;
-  root: string;
-}): { target: string; linksOnly: boolean }[] {
+function hiddenPathsOf({ part, root }: { part: CommandPart; root: string }): string[] {
   const start = part.tokens.findIndex((token) => !ASSIGNMENT.test(token));
   const name = start === -1 ? "" : part.tokens[start]!;
   if (NO_HIDDEN_PATHS.has(name) || part.judgedWhereMoved === true) return [];
   const found = wordsCarryingPaths({ part, start, name, root });
-  // Only a word that is, or goes through, a link counts: plain text keeps its old answer.
-  return [...found.filter((each) => each !== ""), ...scriptWrites(part)].map((target) => ({
-    target: fromFolder({ target, part }),
-    linksOnly: true,
-  }));
+  return [...found, ...scriptWrites(part)]
+    .filter((each) => each !== "")
+    .map((target) => fromFolder({ target, part }));
 }
 
 /** The words of a part, from its command name on, that may carry a path. */
@@ -4845,13 +4978,9 @@ function wordsCarryingPaths({
   ]);
   const end = part.tokens.indexOf("--");
   const base = path.resolve(root, part.movedTo ?? ".");
-  // Git opens a link it does not track as the file it names: each of its words may be one.
-  const gitOpens = name === "git" && !gitKeepsLinks(part.tokens.slice(start + 1));
-  const found: string[] = [];
+  const found = name === "git" ? gitOpenedWords(part.tokens.slice(start + 1)) : [];
   for (const [index, token] of part.tokens.entries()) {
     if (skipped.has(index)) continue;
-    const opened = gitOpens && index > start && part.redirectTarget[index] !== true;
-    if (opened) found.push(token);
     // After `--` a word is a path of its own, judged as one, never an option carrying one.
     if (end === -1 || index < end) found.push(...stuckValue({ token, base }));
     found.push(...operandOf({ part, name, index }));
@@ -4859,13 +4988,15 @@ function wordsCarryingPaths({
   return found;
 }
 
-/** The word after an output option, or the file of `git bundle create`. */
+/** The word after an option whose value the command writes to. */
 function operandOf({ part, name, index }: { part: CommandPart; name: string; index: number }) {
-  const token = part.tokens[index]!;
-  const bundle = name === "git" && token === "create" && part.tokens[index - 1] === "bundle";
-  const output = OUTPUT_OPERANDS[name]?.has(token) === true;
-  return bundle || output ? [part.tokens[index + 1] ?? ""] : [];
+  const output = OUTPUT_OPERANDS[name]?.has(part.tokens[index]!) === true;
+  return output ? [part.tokens[index + 1] ?? ""] : [];
 }
+
+/** The longest path and the longest name a file system takes. */
+const PATH_MAX = 4096;
+const NAME_MAX = 255;
 
 /** A variable set for one command, `NAME=value`, before its name. */
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -4884,12 +5015,15 @@ function stuckValue({ token, base }: { token: string; base: string }): string[] 
   const equals = token.indexOf("=");
   if (equals > 0) readings.push(token.slice(equals + 1));
   if (!/^-[^-]./.test(token)) return readings;
-  // A last reading of one letter is an option of its own far more often than a file name.
-  for (let at = 2; at < token.length - 1; at += 1) {
+  // A last reading of one letter is an option of its own far more often than a file name;
+  // one longer than a path can be, or whose first name is longer than a name can be, is none.
+  for (let at = Math.max(2, token.length - PATH_MAX); at < token.length - 1; at += 1) {
     const reading = token.slice(at);
     readings.push(reading);
+    const slash = token.indexOf("/", at);
+    const first = slash === -1 ? reading : token.slice(at, slash);
     // A reading that starts like a path, or with a name the folder has, is the value.
-    const named = stepAt(path.resolve(base, reading.split("/")[0]!)) !== "missing";
+    const named = first.length <= NAME_MAX && stepAt(path.resolve(base, first)) !== "missing";
     if (named || /^[./~]/.test(reading)) break;
   }
   return readings;
@@ -4911,9 +5045,90 @@ const SCRIPT_WRITERS: ReadonlySet<string> = new Set(["sed", "gsed", "awk", "gawk
 function scriptWrites(part: CommandPart): string[] {
   const [name = ""] = part.tokens;
   if (!SCRIPT_WRITERS.has(name)) return [];
-  const writes = name.endsWith("sed") ? /(?:^|[^A-Za-z\\])[wW]\s*([^\s;}]+)/g : />>?\s*"([^"]+)"/g;
   const texts = [...scriptText(part).text].map((index) => part.tokens[index] ?? "");
-  return texts.flatMap((text) => [...text.matchAll(writes)].map((match) => match[1]!));
+  if (name.endsWith("sed")) return texts.flatMap(sedWrites);
+  return texts.flatMap((text) => [...text.matchAll(/>>?\s*"([^"]+)"/g)].map((match) => match[1]!));
+}
+
+/**
+ * The files a sed script writes: a `w` or `W` where a command stands, after its
+ * address, and the `w` flag of an `s` command; text inside a pattern is no command.
+ */
+function sedWrites(script: string): string[] {
+  const reader = new SedReader(script);
+  const files: string[] = [];
+  while (!reader.done()) files.push(...reader.nextCommandWrites());
+  return files.filter((file) => file !== "");
+}
+
+/** Reads a sed script one command at a time, for the files it writes. */
+class SedReader {
+  private at = 0;
+
+  constructor(private readonly script: string) {}
+
+  done(): boolean {
+    return this.at >= this.script.length;
+  }
+
+  /** Skips an address and reads one command: a file for `w`, `W` or an `s` with the `w` flag. */
+  nextCommandWrites(): string[] {
+    while (/[\s;{}!,0-9$]/.test(this.script[this.at] ?? "")) this.at += 1;
+    const char = this.script[this.at];
+    if (char === "/" || char === "\\") {
+      this.at += char === "\\" ? 1 : 0;
+      this.skipDelimited();
+      return [];
+    }
+    this.at += 1;
+    if (char === "w" || char === "W") return [this.restOfLine()];
+    if (char === "s" || char === "y") return this.substitutionWrites();
+    if ("aicrRbtT:e".includes(char ?? "")) this.restOfLine();
+    return [];
+  }
+
+  private substitutionWrites(): string[] {
+    this.skipDelimited();
+    this.at -= 1;
+    this.skipDelimited();
+    const flags = /^[A-Za-z0-9]*/.exec(this.script.slice(this.at))![0];
+    this.at += flags.length;
+    const written = flags.indexOf("w");
+    return written === -1 ? [] : [`${flags.slice(written + 1)}${this.restOfLine()}`.trim()];
+  }
+
+  private skipDelimited(): void {
+    const delimiter = this.script[this.at];
+    this.at += 1;
+    while (this.at < this.script.length && this.script[this.at] !== delimiter) {
+      this.at += this.script[this.at] === "\\" ? 2 : 1;
+    }
+    this.at += 1;
+  }
+
+  private restOfLine(): string {
+    const end = this.script.indexOf("\n", this.at);
+    const stop = end === -1 ? this.script.length : end;
+    const text = this.script.slice(this.at, stop).trim();
+    this.at = stop;
+    return text;
+  }
+}
+
+/** The words of a line the refusals judge: brace lists written out, second readings, after `cd`. */
+function judgedWordsOf({ command, root }: { command: string; root: string }): string[] {
+  const parsed = parseCommand(command);
+  const folders = foldersOfParts({
+    parts: parsed.parts,
+    root,
+    realpath: defaultRealpath,
+    isDirectory: defaultIsDirectory,
+  });
+  const movedOf = movedParts({ folders, unquotedWildcards: new Set() });
+  return judgedParts({ parts: parsed.parts, movedOf }).flatMap((written) => {
+    const { part } = withBracesWrittenOut(written);
+    return [...pathTokensOf(part), ...hiddenPathsOf({ part, root })];
+  });
 }
 
 /**
@@ -4923,7 +5138,7 @@ function scriptWrites(part: CommandPart): string[] {
 export function placesOf({ call, root }: { call: LocalToolCall; root: string }): string {
   const targets =
     call.tool === "local_bash"
-      ? parseCommand(call.params.command).parts.flatMap(pathTokensOf)
+      ? judgedWordsOf({ command: call.params.command, root })
       : [
           ("path" in call.params ? call.params.path : undefined) ??
             (call.tool === "local_langwatch_env" ? ".env" : "."),

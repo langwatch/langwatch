@@ -318,6 +318,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       When Langy runs it with the same first argument
       Then the command runs without a card
       And the same command with a different first argument still asks
+      And a shell or interpreter that gets code on its line or from its input is allowed only as that exact command, its input included, and a wider grant never covers it
 
     @unit
     Scenario: Interpreter aliases share one grant
@@ -497,12 +498,13 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And a write goes to the place that was decided on, and is refused when that place changed since
       And a call allowed on a card is judged again before it runs: refused when it would now be refused, or when it would now ask another question or reach another place, so Langy asks again
       And a link's text is followed step by step, a link before a parent step included
-      And a path carried inside a word is judged when it is, or goes through, a link in the folder: a value stuck to a short option, the value of a key and value word, an output operand, and a file a sed or awk script writes
-      And a value stuck to an option or behind an equals sign without a link keeps the answer it had before
-      And every word a brace list writes out is judged before any refusal, a list past the limit is refused, and one that cannot be written out is refused with checks off when a written part leads outside
+      And a second reading of a word refuses only when it is, or goes through, a link in the folder that leads outside: a value stuck to an option, a key and value part, a piece of a range or brace list, a text after a command substitution, an output operand, a file a sed or awk script writes and a file git opens
+      And a word whose second readings hold no such link keeps the answer it had before
+      And every word a brace list or a range writes out, up to 1000, is judged before any refusal; a longer list is refused when its folder holds a link that leads outside
       And a command that keeps a link as it is keeps its answer for a wildcard, unless it is told to open a file or follows links
       And every command judges a match that goes through a link or a parent step before its last step, or ends in a slash
-      And git keeps a link as it is only in commands that work on the paths it tracks, and judges its path variables
+      And git keeps a link as it is, except in a file it opens itself and in its path variables
+      And a wildcard with a parent step is followed like any other, from where the folder really is
 
     @unit
     Scenario: A command that changes directory outside the folder is refused

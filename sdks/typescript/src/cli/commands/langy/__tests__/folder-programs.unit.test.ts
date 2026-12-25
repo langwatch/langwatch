@@ -1595,6 +1595,24 @@ describe("given a shared folder with links that cannot be followed", () => {
   });
 });
 
+/** Each command gets these answers, with checks on and then off. */
+function expectAnswers({
+  root,
+  commands,
+  answers,
+}: {
+  root: string;
+  commands: string[];
+  answers: string[];
+}): void {
+  for (const command of commands) {
+    const got = [false, true].map(
+      (skipPermissions) => bashIn({ root, command, skipPermissions }).kind,
+    );
+    expect(got, command).toEqual(answers);
+  }
+}
+
 describe("given a folder whose links lead outside in more ways", () => {
   let top: string;
   let root: string;
@@ -1761,14 +1779,14 @@ describe("given a folder whose links lead outside in more ways", () => {
   });
 
   /** @scenario "A line is read where bash ends it" */
-  it("refuses a brace list past the limit, and judges the written parts of one it cannot write out", () => {
-    const many = `cat ${"{a,b}".repeat(6)}`;
-    for (const skipPermissions of [false, true]) {
-      expect(bashIn({ root, command: many, skipPermissions }), many).toMatchObject({
-        kind: "refuse",
-      });
-    }
-    expect(kinds("cat {1..3}../out/exist.txt")).toEqual(["ask", "refuse"]);
+  it("asks for a brace list past the limit, as 3.4.0 did, and judges the written parts of one it cannot write out", () => {
+    expect(kinds(`cat ${"{a,b}".repeat(6)}`)).toEqual(["ask", "run"]);
+    expect(kinds("touch {a,b,c,d,g,h,i,j}{1,2,3,4,5,6,7}")).toEqual(["ask", "run"]);
+    expect(kinds("touch sub/{a,b,c,d,g,h,i,j}{1,2,3,4,5,6,7}")).toEqual(["ask", "run"]);
+    expect(kinds("cat ../out/{a,b,c,d,g,h,i,j}{1,2,3,4,5,6,7}")).toEqual(["refuse", "refuse"]);
+    expect(kinds("cat {1..3}../out/exist.txt")).toEqual(["ask", "run"]);
+    expect(kinds("cat {1..a}e2")).toEqual(["ask", "refuse"]);
+    expect(kinds("cat {d,e}2")).toEqual(["refuse", "refuse"]);
     expect(kinds("cat {1..3}.txt")).toEqual(["ask", "run"]);
   });
 
@@ -1853,6 +1871,227 @@ describe("given a folder whose links lead outside in more ways", () => {
   });
 
   /** @scenario "A path outside the folder is refused" */
+  it("keeps the 3.4.0 answer for a second reading of a word that holds no link", () => {
+    for (const [text, link] of [
+      ["../out", "main"],
+      ["../out", "origin"],
+    ] as const) {
+      fs.symlinkSync(text, path.join(root, link));
+    }
+    const asked = [
+      "cd $(git rev-parse --show-toplevel)/sub",
+      "export P=$(pwd)/bin",
+      "PATH=$(pwd)/bin:$PATH ls",
+      "cat `pwd`/ok.txt",
+      "cd `git rev-parse --show-toplevel`/sub",
+      'sed -n "$((1+1)),$((2+3))p" ok.txt',
+      "sed -n $((1+1)),$((2+3))p ok.txt",
+      "mkdir -p build/{1..3}/x",
+      "echo {1..3}/x",
+      "touch build/{a..c}/x",
+      "cat sub/{1..3}/../ok.txt",
+      "mkdir -p a/{1,2,3,4,5,6,7,8,9,10}/{a,b,c,d,g,h}",
+      "touch {0,1,2,3,4,5,6,7,8,9}{0,1,2,3,4,5,6,7,8,9}{0,1,2,3,4,5}",
+      `touch sub/${"{0,1,2,3,4,5,6,7,8,9,A}".repeat(2)}{0,1,2,3,4,5,6,7,8}`,
+      "sed 's/w e2/x/' ok.txt",
+      "git push origin main",
+      "git fetch origin",
+    ];
+    expectAnswers({ root, commands: asked, answers: ["ask", "run"] });
+    const ran = [
+      "git switch main",
+      "git merge main",
+      "git remote show origin",
+      "git branch -d main",
+      "git tag main",
+      "git commit e2 -m x",
+    ];
+    expectAnswers({ root, commands: ran, answers: ["run", "run"] });
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("judges a second reading that is a link leading outside, or a file git or sed opens", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "sed -n 'w e2' ok.txt",
+        "sed 's/a/b/w e2' ok.txt",
+        "sed '1w e2' ok.txt",
+        "sed -e '/x/w e2' ok.txt",
+        "git config -f e2 a.b c",
+        "git commit -F e2",
+        "git notes add -F e2",
+        "git commit -t e2",
+        "git add --pathspec-from-file=e2",
+        "git apply e2",
+        "git am e2",
+        "git bundle verify e2",
+        "git diff -Oe2",
+        "git diff -O e2",
+        "git archive -o e2 HEAD",
+        "git format-patch -o f HEAD~1",
+        "GIT_DIR=f git status",
+        "git apply e?",
+        "git am e*",
+        "ls -L f*",
+        "find e? -exec cat {} \\;",
+        "find e? -execdir cat {} +",
+        `touch ${"{0,1,2,3,4,5,6,7,8,9,A}".repeat(2)}{0,1,2,3,4,5,6,7,8}`,
+      ],
+      grants: ["* *"],
+    });
+    for (const command of ["ls f*", "find e? -name x"]) {
+      expect(kinds(command), command).toEqual(["ask", "run"]);
+    }
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("reads a long option word in bounded time, and a path of thousands of steps", () => {
+    const started = performance.now();
+    expect(kinds(`tar -cf${"a".repeat(20_000)} sub`)).toEqual(["ask", "run"]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    // As on 3.4.0, a line this long asks; its path of thousands of steps is still read.
+    expect(kinds(`cat ${"a/".repeat(10_000)}x`)).toEqual(["ask", "run"]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("writes a range out like a list and judges each name it writes", () => {
+    fs.symlinkSync("../out/exist.txt", path.join(root, "f33"));
+    expect(kinds("cat f{1..60}")).toEqual(["refuse", "refuse"]);
+    expect(kinds("cat sub/f{1..60}")).toEqual(["ask", "run"]);
+  });
+
+  /** @scenario "A grant follows the command name and its first argument" */
+  it("grants only the exact text for a shell or interpreter that gets code on its line or input", () => {
+    fs.writeFileSync(path.join(root, "s.sh"), "echo hi\n");
+    const grantOf = (command: string): string[] => {
+      const asked = bashIn({ root, command });
+      return asked.kind === "ask" ? asked.patterns : [];
+    };
+    const pairs = [
+      ["bash -c 'cd sub && ls'", "bash -c 'touch sub/x'"],
+      ["bash -lc 'ls sub'", "bash -lc 'touch x'"],
+      ["/bin/bash -c 'x'", "/bin/bash -c 'y'"],
+      ["bash 'x y.sh'", "bash -c 'y'"],
+      ["python - <<'E'\nprint(1)\nE", "python - <<'E'\nprint(2)\nE"],
+      ["python3 -c 'x'", "python3 -c 'y'"],
+      ["node --eval='x'", "node --eval='y'"],
+      ["env A=1 bash -c x", "env A=1 bash -c y"],
+      ["echo x | bash", "echo y | bash"],
+      ["eval 'x'", "eval 'y'"],
+      ["deno eval 1", "deno eval 2"],
+      ["uv run python -c x", "uv run python -c y"],
+      ["pnpm exec node -e 1", "pnpm exec node -e 2"],
+      ["npx tsx -e 1", "npx tsx -e 2"],
+      ["docker exec c bash -c x", "docker exec c bash -c y"],
+      ["timeout 5 bash -c x", "timeout 5 bash -c y"],
+      ["bash -o pipefail -c x", "bash -o pipefail -c y"],
+      ["python3.12 -c x", "python3.12 -c y"],
+      ["osascript -e x", "osascript -e y"],
+      ["find . -exec bash -c x {} +", "find . -exec bash -c y {} +"],
+    ];
+    for (const [first, second] of pairs) {
+      const grants = grantOf(first!);
+      expect(bashIn({ root, command: second!, grants }).kind, `${first} then ${second}`).not.toBe(
+        "run",
+      );
+      expect(
+        bashIn({ root, command: second!, grants: ["bash *", "python *", "eval *"] }).kind,
+      ).not.toBe("run");
+    }
+    expect(
+      bashIn({ root, command: "bash -c 'ls sub'", grants: grantOf("bash -c 'ls sub'") }).kind,
+    ).toBe("run");
+    expect(bashIn({ root, command: "bash s.sh b", grants: grantOf("bash s.sh a") }).kind).toBe(
+      "run",
+    );
+    expect(
+      bashIn({ root, command: "python -m pytest b", grants: grantOf("python -m pytest a") }).kind,
+    ).toBe("run");
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("keeps a word that goes on after a command substitution whole, as the shell reads it", () => {
+    for (const command of [
+      "cat $(pwd)/ok.txt",
+      "ls $(git rev-parse --show-toplevel)/sub",
+      "echo $(date)/x",
+      "cp ok.txt $(pwd)/sub/",
+      "wc -l <(ls)/x",
+    ]) {
+      expect(kinds(command), command).toEqual(["ask", "run"]);
+    }
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("follows a parent step in a wildcard and judges where its matches lead, for a read and a write", () => {
+    // A link inside the folder to the folder itself: its parent step leaves it.
+    fs.mkdirSync(path.join(root, "sub", "deep"), { recursive: true });
+    fs.symlinkSync("../..", path.join(root, "sub", "deep", "z"));
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "cat s*/../e?",
+        "cat sub/../e*",
+        "cp ok.txt sub/../l?",
+        "cat f*/../exist.txt",
+        "cat sub/deep/z*/../out/exist.txt",
+      ],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+    for (const command of ["cat sub/../ok*", "cat s*/../ok.txt"]) {
+      expect(kinds(command), command).toEqual(["ask", "run"]);
+    }
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("judges a wildcard through the follow options and opened files of link-keeping commands", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: [
+        "du -L f*",
+        "tree -l f*",
+        "find -L f* -name x",
+        "stat -L f*",
+        "file -L f*",
+        "du -X e? .",
+        "file -m e? ok.txt",
+        "file -f e?",
+        "tree --fromfile e?",
+        "mv -t f* ok.txt",
+        "ln -t f* ok.txt",
+        "ln ok.txt f*",
+        "mv ok.txt f*",
+      ],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+    for (const command of ["du f*", "tree f*", "find f* -name x", "stat f*", "file f*"]) {
+      expect(kinds(command), command).toEqual(["ask", "run"]);
+    }
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("judges a stuck value from the folder a plain cd moved the line to", () => {
+    fs.writeFileSync(path.join(root, "sub", "a.c"), "int x;\n");
+    fs.symlinkSync("../../out/exist.txt", path.join(root, "sub", "ln2"));
+    expectRefusedEverywhere({ root, commands: ["cd sub && cc -oln2 a.c"], grants: ["* *"] });
+    expect(kinds("cc -oln2 sub/a.c")).toEqual(["ask", "run"]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
+  it("reads both files of a git plain-file comparison through their links", () => {
+    expectRefusedEverywhere({
+      root,
+      commands: ["git diff --no-index ok.txt e2"],
+      grants: ["* *"],
+      place: `${top}/out`,
+    });
+    expect(kinds("git diff e2")).toEqual(["run", "run"]);
+  });
+
+  /** @scenario "A path outside the folder is refused" */
   it("keeps the 3.4.0 answer for everyday commands with a value stuck to an option", () => {
     fs.mkdirSync(path.join(root, "sub", "deep"));
     fs.writeFileSync(path.join(root, "sub", "a.c"), "int x;\n");
@@ -1875,7 +2114,7 @@ describe("given a folder whose links lead outside in more ways", () => {
       "sed 's/a\\/b/c/' ok.txt",
       `curl -d '{"a":"../b"}' https://acme.example`,
     ];
-    for (const command of asked) expect(kinds(command), command).toEqual(["ask", "run"]);
+    expectAnswers({ root, commands: asked, answers: ["ask", "run"] });
     for (const command of ["sort -t: -k2 ok.txt", "git log --format=%h/%s", "date +%d/%m"]) {
       expect(kinds(command), command).toEqual(["run", "run"]);
     }

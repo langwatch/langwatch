@@ -83,7 +83,7 @@ When the CLI refuses an action, it tells Langy why, so Langy finds another way i
 
 When a command needs approval, you can answer in the terminal or in the chat. The terminal shows a selector under the transcript, and the chat shows a permission card with the command, the folder and the machine name. Both offer the same three answers:
 
-- **Allow this pattern this session** runs this command and, until you disconnect, every command that starts the same way, for example `pnpm *`. This is the first option in the terminal, so Enter takes it.
+- **Allow this pattern this session** runs this command and, until you disconnect, every command that starts the same way, for example `pnpm *`. For a shell or interpreter that gets code on its line or from its input, such as `bash -c`, `python -c` or `node -e`, also behind a runner such as `uv run` or `docker exec`, it allows only this exact command, its input included. This is the first option in the terminal, so Enter takes it.
 - **Allow once** runs this command.
 - **Deny** refuses it. Langy does not run it again in that turn. In the terminal you can add one line saying what to do instead.
 
@@ -97,13 +97,13 @@ The card expires after 10 minutes without an answer. Langy then ends its turn an
 
 The permission card has a switch, **Skip all permission checks this session (I accept the risk)**, that turns approvals off for the rest of the connection. The switch is on the card only, not in the terminal selector. Refusals for paths outside the folder and for `sudo` still apply. Langy then refuses the outside paths it can recognise, but this is not a sandbox, so only use it in a folder and on a machine you trust.
 
-Those refusals cover every word a brace list writes out and the matches of a wildcard too. A brace list that writes out more than 50 words is refused, and one the CLI cannot write out is refused when a written part of it leads outside the folder. A wildcard past the match limit is refused when the matches read up to it show one outside the folder.
+Those refusals cover every word a brace list or a range writes out, up to 1000, and the matches of a wildcard too. A longer list is refused when its folder holds a link that leads outside. A wildcard past the match limit is refused when the matches read up to it show one outside the folder.
 
-A command that keeps a link as it is, such as `ls` or `rm`, keeps its answer for a wildcard, unless a match goes through a link or `..` before its last step or ends in a slash. Git keeps a link as it is only in commands that work on the paths it tracks, such as `git add`, `git status` or `git log`.
+A command that keeps a link as it is, such as `ls` or `rm`, keeps its answer for a wildcard, unless a match goes through a link or `..` before its last step or ends in a slash, or an option makes it follow links (`ls -L`, `find -exec`). Git keeps a link as it is, except in a file it opens itself, such as `git config --file`, `git apply` or `git diff --no-index`.
 
-A value stuck to an option or behind an equals sign keeps its answer, unless it names a link in the folder or goes through one.
+A second reading of a word keeps the answer the whole word has, unless that reading is a link in the folder that leads outside, or goes through one. Second readings are a value stuck to an option or behind an equals sign, a part of a range or a brace list the CLI cannot write out, a file a `sed` or `awk` script writes and a file git opens.
 
-A path known only once the line runs cannot be judged beforehand: one a command substitution prints, one the code of a script (`node -e`, `python -c`) opens, or one a command finds while it walks a folder and follows links (`grep -R`, `find -L` with `-exec`, `tar h`, `zip -r`, `rsync -L`).
+A path known only once the line runs cannot be judged beforehand: one a command substitution prints, one the code of a script (`node -e`, `python -c`) opens, or one a command finds while it walks a folder and follows links (`grep -R`, `find -L` with `-exec`, `tar h`, `zip -r`, `rsync -L`). A listing of a folder link a wildcard matches shows the names in the place it leads to.
 
 The switch is enabled only for models your provider settings allow. Open the provider in **Settings > Model providers**, section **Advanced**, field **Models allowed to skip Langy permission checks**, and enter one pattern per line. Each pattern is a regular expression matched against the model name without the provider prefix. When the conversation's model matches none of them, the switch is disabled and says so.
 

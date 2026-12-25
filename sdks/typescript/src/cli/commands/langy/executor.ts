@@ -358,14 +358,32 @@ export function startCommand({
   answered = false,
 }: StartCommandInput): RunningCommand {
   // A folder removed since the call came in is made again, so the command still starts.
-  fs.mkdirSync(root, { recursive: true });
+  try {
+    fs.mkdirSync(root, { recursive: true });
+  } catch {
+    // Something else holds the name: the start answers that it could not start.
+  }
   const log = openLog({ root, callId });
   const startedAt = Date.now();
   const env = environmentFor({ answered, root });
-  const running = background
-    ? startBackground({ command, root, log, startedAt, env })
-    : startForeground({ command, root, log, startedAt, timeout, env });
+  const running = startedOrFailed(() =>
+    background
+      ? startBackground({ command, root, log, startedAt, env })
+      : startForeground({ command, root, log, startedAt, timeout, env }),
+  );
   return "note" in log ? { ...running, logNote: log.note } : running;
+}
+
+/** A start that throws at once, as in a folder whose name holds a file, says it could not start. */
+function startedOrFailed(start: () => RunningCommand): RunningCommand {
+  try {
+    return start();
+  } catch (error) {
+    const message = `The command could not start: ${(error as Error).message}`;
+    const result = Promise.reject(new LocalCallFailure({ code: "exec_failed", message }));
+    result.catch(() => undefined);
+    return { pid: undefined, logPath: undefined, result, cancel: () => undefined };
+  }
 }
 
 type OpenedLog = { fd: number; logPath: string } | { note: string };
