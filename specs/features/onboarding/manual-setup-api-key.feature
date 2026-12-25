@@ -23,6 +23,19 @@ Feature: Personal access token on the onboarding setup screens
     Then the card still shows "<YOUR_LANGWATCH_API_KEY>" and nothing is copied
 
   @integration
+  Scenario: Manual setup sends a reader with no organization to create one first
+    Given I am signed in and belong to no organization
+    When I open the manual setup
+    Then I am sent to the welcome flow
+    And no "Create a key" button is offered
+
+  @integration
+  Scenario: A failed organization read does not send the reader to the welcome flow
+    Given the organization list could not be read
+    When I open the manual setup
+    Then I stay on the manual setup
+
+  @integration
   Scenario: The organization graph carries no project key and keeps each creation time
     Given the organization graph lists two projects
     When the onboarding host reads the graph

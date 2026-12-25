@@ -135,11 +135,14 @@ const organization: OnboardingOrganization = {
 class ProductTestHost extends OnboardingHostApi {
   readonly copies: string[] = [];
   userId = "user_1";
+  readonly replaced: string[] = [];
+  /** What the organization list loaded as; undefined is a failed read. */
+  organizations: readonly OnboardingOrganization[] | undefined = [organization];
 
   scope(): OnboardingScope {
     return {
-      organization,
-      organizations: [organization],
+      organization: this.organizations?.[0],
+      organizations: this.organizations,
       project: undefined,
       isLoading: false,
     };
@@ -159,7 +162,9 @@ class ProductTestHost extends OnboardingHostApi {
     };
   }
   navigate() {}
-  replace() {}
+  replace(to: string) {
+    this.replaced.push(to);
+  }
   hardRedirect() {}
   setQuery() {}
   featureFlag(): OnboardingFlagReading {
@@ -260,6 +265,32 @@ describe("ProductScreen manual setup", () => {
         "<YOUR_LANGWATCH_API_KEY>",
       );
       expect(host.copies).toEqual([]);
+    });
+  });
+});
+
+describe("ProductScreen without an organization", () => {
+  describe("when the reader belongs to no organization", () => {
+    /** @scenario Manual setup sends a reader with no organization to create one first */
+    it("goes to the welcome flow instead of offering a key button", async () => {
+      const host = new ProductTestHost();
+      host.organizations = [];
+      renderManualSetup(host);
+
+      await waitFor(() => expect(host.replaced).toContain("/onboarding/welcome"));
+      expect(screen.queryByRole("button", { name: "Create a key" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the organization list could not be read", () => {
+    /** @scenario A failed organization read does not send the reader to the welcome flow */
+    it("stays on the setup screen", async () => {
+      const host = new ProductTestHost();
+      host.organizations = undefined;
+      renderManualSetup(host);
+
+      await screen.findByRole("button", { name: "Create a key" });
+      expect(host.replaced).toEqual([]);
     });
   });
 });
