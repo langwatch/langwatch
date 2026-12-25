@@ -8,6 +8,7 @@ import { createClient } from "@clickhouse/client";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { startMigratedTestClickHouse } from "../testing/migrated-test-clickhouse.ts";
+import { reconcileTTL } from "../ttl.reconciler.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -59,6 +60,7 @@ describe.skipIf(!enabled)("startMigratedTestClickHouse", () => {
     /** @scenario "A test row with a fixed date outlives its table's retention" */
     it("keeps them through a merge until a test starts retention merges on its table", async () => {
       const { url } = await startMigratedTestClickHouse(suite);
+      await reconcileTTL({ connectionUrl: url, managedTables: ["trace_summaries"] });
       const client = createClient({ url });
       const occurredAt = "2020-01-01 00:00:00.000";
       await client.insert({

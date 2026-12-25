@@ -214,6 +214,7 @@ beforeEach(() => {
 
 afterAll(async () => {
   if (!ch) return;
+  await ch.command({ query: "SYSTEM STOP TTL MERGES stored_spans_id_index" });
   for (const table of ["stored_spans", "trace_summaries"]) {
     await ch.exec({
       query: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String}`,
