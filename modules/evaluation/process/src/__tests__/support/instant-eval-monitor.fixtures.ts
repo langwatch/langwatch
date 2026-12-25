@@ -20,10 +20,8 @@ import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory
 import { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
-import type {
-  EvaluationJudgeRouting,
-  EvaluationPlanReader,
-} from "../../features/execution/services/evaluation-judging.service.ts";
+import type { EvaluationPlanReader } from "../../features/execution/services/evaluation-judge-refusal.service.ts";
+import type { EvaluationJudgeRouting } from "../../features/execution/services/evaluation-judging.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
 import {
   buildExecutionDeps,

@@ -4,7 +4,6 @@
  * under ADR-190's flag; a monitor's verdict is recalled and kept (ADR-189); extra asks: ADR-240.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
-import type { Plan } from "@langwatch/entitlement-contract";
 import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -14,7 +13,6 @@ import {
   SEARCH_ROUTE,
   instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
-  type InstantEvalJudgeRefusalCode,
   type InstantEvalJudgeCall,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgement,
@@ -42,11 +40,14 @@ import {
 import {
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
-  instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
 import { EvaluationDecisionMediaService } from "./evaluation-decision-media.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
+import {
+  EvaluationJudgeRefusalService,
+  type EvaluationPlanReader,
+} from "./evaluation-judge-refusal.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -72,11 +73,6 @@ type EvaluationJudgingDeps = Readonly<{
   media: Pick<EvaluationJudgeMediaService, "read">;
   /** The organization's plan, read only on a $1 refusal; absent, the free words stand. */
   plans?: EvaluationPlanReader | undefined;
-}>;
-
-/** The one plan fact a $1 refusal reads; EntitlementApi answers it. */
-export type EvaluationPlanReader = Readonly<{
-  getActivePlan: (input: { organizationId: string }) => Promise<Pick<Plan, "free">>;
 }>;
 
 type RecallCall = Parameters<EvaluationJudgingDeps["monitorJudgments"]["recall"]>[0];
@@ -142,9 +138,11 @@ function judgeOptionsOf({
 
 export class EvaluationJudgingService {
   private readonly decisionMedia: EvaluationDecisionMediaService;
+  private readonly refusals: EvaluationJudgeRefusalService;
 
   private constructor(private readonly deps: EvaluationJudgingDeps) {
     this.decisionMedia = EvaluationDecisionMediaService.create(deps);
+    this.refusals = EvaluationJudgeRefusalService.create(deps);
   }
 
   static create(deps: EvaluationJudgingDeps): EvaluationJudgingService {
@@ -359,7 +357,7 @@ export class EvaluationJudgingService {
       ...judgeOptionsOf({ resolved, route, parts: view.parts }),
     });
     if (answer.outcome === "refused") {
-      return { result: await this.refusalResultOf({ answer, projectId, organizationOf }) };
+      return { result: await this.refusals.resultOf({ answer, projectId, organizationOf }) };
     }
     await this.keepMissed({ recall, answer });
     const { judgement, priceUsd } = answer;
@@ -370,47 +368,6 @@ export class EvaluationJudgingService {
       judgement,
       judgedOn: view.judgedOn,
     };
-  }
-
-  /**
-   * Whether the organization refused at the $1 limit pays, so its words never offer an upgrade
-   * (ADR-174 decision 19). A plan that cannot be read counts as paying for the same reason.
-   */
-  private async refusalResultOf({
-    answer: { code, message },
-    projectId,
-    organizationOf,
-  }: {
-    answer: Readonly<{ code: InstantEvalJudgeRefusalCode; message: string }>;
-    projectId: string;
-    organizationOf: () => Promise<string | undefined>;
-  }): Promise<SingleEvaluationResult> {
-    const isPaying =
-      code === "instant_eval_free_budget_exhausted" &&
-      (await this.isPaying({ projectId, organizationOf }));
-    return instantEvalRefusalResultOf({ code, message, isPaying });
-  }
-
-  private async isPaying({
-    projectId,
-    organizationOf,
-  }: {
-    projectId: string;
-    organizationOf: () => Promise<string | undefined>;
-  }): Promise<boolean> {
-    const { plans } = this.deps;
-    if (!plans) return false;
-    try {
-      const organizationId = await organizationOf();
-      if (!organizationId) return true;
-      return !(await plans.getActivePlan({ organizationId })).free;
-    } catch (error) {
-      logger.warn(
-        { projectId, error },
-        "the plan of an organization at its Instant Evals limit could not be read",
-      );
-      return true;
-    }
   }
 
   /** A call answered unrouted is never kept under the routed key (ADR-189). */

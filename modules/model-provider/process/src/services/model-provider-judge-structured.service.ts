@@ -290,8 +290,6 @@ export class ModelProviderJudgeStructuredService {
     const { handle, model, dialect } = resolved;
     const answered = await this.aiCallFailures.wrapAiCall({ ...feature, model }, async () => {
       refuseUnsendableMedia({ model, messages });
-      const cacheOption = cacheOptionOf({ input, dialect, model });
-
       const wire = judgeVerdictWireOf(model);
       const system = systemFor({ system: input.system, wire });
       const call: JudgeCall = {
@@ -300,7 +298,7 @@ export class ModelProviderJudgeStructuredService {
           model,
           system,
           messages,
-          ...cacheOption,
+          ...cacheOptionOf({ input, dialect, model }),
           reasoningEffort: input.reasoningEffort,
         }),
         abortSignal: judgeAbortSignal(input),
