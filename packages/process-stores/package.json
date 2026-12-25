@@ -27,6 +27,10 @@
       "types": "./dist/config-owner.d.ts",
       "default": "./src/config-owner.ts"
     },
+    "./organization-move-ledger": {
+      "types": "./dist/organization-move-ledger.d.ts",
+      "default": "./src/organization-move-ledger.ts"
+    },
     "./clickhouse-password-file": {
       "types": "./dist/clickhouse-password-file.d.ts",
       "default": "./src/clickhouse-password-file.ts"

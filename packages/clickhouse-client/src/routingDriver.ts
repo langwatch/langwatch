@@ -304,7 +304,11 @@ export function routingDriver<Client extends RoutableStatementClient>(
     asked: Request,
     run: (vendor: Client, request: Request) => Promise<Result>,
   ): Promise<Result> => {
-    const vendor = await serverFor(connection, asked);
+    const server = await serverFor(connection, asked);
+    const vendor =
+      asked.writeDatabase === undefined
+        ? server
+        : connection.inDatabase({ client: server, database: asked.writeDatabase });
     const request = await own.fitted(vendor, asked);
     try {
       return await run(vendor, request);

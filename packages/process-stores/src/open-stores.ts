@@ -1,3 +1,4 @@
+import { STAGED_ROUTE_ENV_PREFIX } from "@langwatch/clickhouse-client";
 import type { ScopedSecrets } from "@langwatch/secrets";
 
 import {
@@ -6,7 +7,12 @@ import {
   WRITER_ROUTE_ENV_PREFIX,
 } from "./clickhouse-routes.ts";
 import { storesOwner, type StoresConfig } from "./config-owner.ts";
-import type { ObjectStorageAzureConfig, ObjectStorageConfig, ProcessConfig } from "./config.ts";
+import type {
+  ClickHousePrivateRoute,
+  ObjectStorageAzureConfig,
+  ObjectStorageConfig,
+  ProcessConfig,
+} from "./config.ts";
 import { buildProcessStores, type ProcessStores } from "./create-members.ts";
 import { objectStoragePrivateFamilyOf } from "./object-storage-private-accounts.ts";
 import type { PipelineParticipation } from "./pipeline-selection.ts";
@@ -143,11 +149,13 @@ function clickhouseConfigOf({
   config,
   url,
   clickhouseRoutes,
+  stagedRoutes,
   reader,
 }: {
   config: StoresConfig;
   url: string | undefined;
   clickhouseRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
+  stagedRoutes: readonly ClickHousePrivateRoute[];
   reader: ClickHouseReaderSecrets;
 }) {
   return url || clickhouseRoutes.routes.length > 0 || reader.url || reader.routes.routes.length > 0
@@ -163,6 +171,7 @@ function clickhouseConfigOf({
           ...(clickhouseRoutes.retired.length > 0
             ? { retiredRoutes: clickhouseRoutes.retired }
             : {}),
+          ...(stagedRoutes.length > 0 ? { stagedRoutes } : {}),
           poolSizing: config.clickhousePool,
           shadowSampleRate: config.clickhouseShadowSampleRate,
           ...(config.clickhouseStatementLaneReserveShare === undefined
@@ -185,6 +194,7 @@ function processConfigOf(options: {
     redisClusterEndpoints: string | undefined;
   }>;
   clickhouseRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
+  stagedRoutes: readonly ClickHousePrivateRoute[];
   clickhouseReader: ClickHouseReaderSecrets;
   encryption: string | undefined;
   previousEncryption: string | undefined;
@@ -198,6 +208,7 @@ function processConfigOf(options: {
     config,
     url: urls.clickhouse,
     clickhouseRoutes,
+    stagedRoutes: options.stagedRoutes,
     reader: options.clickhouseReader,
   });
   return {
@@ -249,6 +260,7 @@ export function openStores(options: {
   return secrets.into(storesOwner.secrets.database, (database) =>
     secrets.into(storesOwner.secrets.clickhouse, (clickhouse) =>
       secrets.into(storesOwner.secrets.clickhouseRoutes, (routes) =>
+        secrets.into(storesOwner.secrets.clickhouseStagedRoutes, (staged) =>
         secrets.into(storesOwner.secrets.clickhouseRetiredRoutes, (retired) =>
           secrets.into(storesOwner.secrets.clickhouseServerKinds, (serverKinds) =>
             secrets.into(storesOwner.secrets.clickhouseReader, (readerUrl) =>
@@ -279,6 +291,10 @@ export function openStores(options: {
                                         clickhouseRoutes: clickhouseRouteFamilyOf(routes, retired, {
                                           serverKinds,
                                         }),
+                                        stagedRoutes: clickhouseRouteFamilyOf(staged, new Map(), {
+                                          prefix: STAGED_ROUTE_ENV_PREFIX,
+                                          serverKinds,
+                                        }).routes,
                                         clickhouseReader: {
                                           url: readerUrl,
                                           routes: clickhouseRouteFamilyOf(readerRoutes, new Map(), {
@@ -313,6 +329,7 @@ export function openStores(options: {
                 ),
               ),
             ),
+          ),
           ),
         ),
       ),

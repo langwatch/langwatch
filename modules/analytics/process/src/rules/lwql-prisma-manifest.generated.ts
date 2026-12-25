@@ -383,6 +383,27 @@ export interface LwqlPrismaRows {
     readonly expiresAt: "DateTime";
     readonly createdAt: "DateTime";
   };
+  readonly ClickHouseServerMove: {
+    readonly organizationId: "String";
+    readonly label: "String";
+    readonly number: "Int";
+    readonly phase: "String";
+    readonly heldSince: "DateTime?";
+    readonly heldUntil: "DateTime?";
+    readonly writeDatabase: "String?";
+    readonly direction: "String?";
+    readonly note: "String?";
+    readonly copiedSince: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly ClickHouseServerMoveReport: {
+    readonly organizationId: "String";
+    readonly processId: "String";
+    readonly number: "Int";
+    readonly earlierWrites: "Int";
+    readonly reportedAt: "DateTime";
+  };
   readonly OrganizationAccessNotice: {
     readonly id: "String";
     readonly organizationId: "String";

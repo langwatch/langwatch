@@ -55,6 +55,8 @@ export interface QueryRequest {
   SKIP_COLD_SCAN_CHECK?: true | undefined;
   /** For a statement carrying `{{idBound}}`: a time the caller has, and today's fallback. */
   idBound?: IdBoundOptions | undefined;
+  /** The database of a move the statement runs in, set by the client and never by a caller. */
+  writeDatabase?: string | undefined;
 }
 
 /**
@@ -93,6 +95,8 @@ export interface InsertRequest {
   SKIP_TENANT_CHECK?: true | undefined;
   /** Per-insert ClickHouse settings, e.g. `async_insert`. */
   settings?: Record<string, string | number> | undefined;
+  /** The database of a move the rows go through, set by the client and never by a caller. */
+  writeDatabase?: string | undefined;
   /** Cooperative cancellation. Policies should stop retrying when aborted. */
   signal?: AbortSignalLike | undefined;
 }

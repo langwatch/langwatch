@@ -1,6 +1,7 @@
 import {
   PRIVATE_ROUTE_ENV_PREFIX,
   RETIRED_ROUTE_ENV_PREFIX,
+  STAGED_ROUTE_ENV_PREFIX,
   SERVER_KIND_ENV_PREFIX,
 } from "@langwatch/clickhouse-client";
 import { Config, type ProcessConfigOf } from "@langwatch/config";
@@ -164,6 +165,8 @@ export const storesOwner = {
     clickhouse: Secret.load("CLICKHOUSE_URL", { optional: true }),
     /** Main's `CLICKHOUSE_URL__<label>__<orgId>` family: each organization's own server. */
     clickhouseRoutes: Secret.family(PRIVATE_ROUTE_ENV_PREFIX),
+    /** `CLICKHOUSE_STAGED_URL__<label>__<orgId>`: served once the label is recorded. */
+    clickhouseStagedRoutes: Secret.family(STAGED_ROUTE_ENV_PREFIX),
     /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared. */
     clickhouseRetiredRoutes: Secret.family(RETIRED_ROUTE_ENV_PREFIX),
     /** `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`: `managed` or `self-run`, never a secret. */

@@ -64,6 +64,11 @@ export interface ClickHouseConfig {
   /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared, by label. */
   readonly retiredRoutes?: readonly ClickHouseRetiredRoute[];
   /**
+   * `CLICKHOUSE_STAGED_URL__<label>__<orgId>`: servers this process starts to serve once their
+   * label is recorded on the organization (specs/private-dataplane/clickhouse-live-switch.feature).
+   */
+  readonly stagedRoutes?: readonly ClickHousePrivateRoute[];
+  /**
    * `CLICKHOUSE_READER_URL` — the shared server as the app reader (ADR-272). With any reader
    * credential set, tenant reads go as the reader and a target lacking one refuses them by name.
    */
