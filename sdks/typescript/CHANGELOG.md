@@ -2,6 +2,8 @@
 
 ## [3.5.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.4.0...typescript-sdk@v3.5.0) (2026-12-25)
 
+`threadId` needs a LangWatch server that supports it. Other servers ignore it, and then a guardrail that sends only a `threadId` passes without checking anything. Always send the newest message in `data` too.
+
 
 ### Features
 
