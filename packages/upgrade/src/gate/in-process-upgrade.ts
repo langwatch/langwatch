@@ -14,6 +14,7 @@ import {
   runImageUpgrade,
   upcastStepsOf,
   upgradeRunnerLog,
+  withoutCurrentManagedServers,
 } from "../runner/image-upgrade.ts";
 import type { UpgradeReconciler } from "../runner/schema-applier.ts";
 import { isDeclaredMigrationStep } from "../step/migration-step.ts";
@@ -228,7 +229,7 @@ function sayReconcileOutcome(result: UpgradeRunResult): void {
 async function runWhole({
   boot,
   databaseUrl,
-  environment,
+  environment: configured,
   development,
   openPublisher = () => null,
   signal = new AbortController().signal,
@@ -239,6 +240,10 @@ async function runWhole({
   const pool = new pg.Pool(runnerPoolConfig({ databaseUrl }));
   const publisher = openPublisher();
   try {
+    // A run of its own names the missing administrator; a worker goes on for the other servers.
+    const environment = admitAtBlockingDone
+      ? await withoutCurrentManagedServers({ environment: configured })
+      : configured;
     const outcome = await boot((modules) =>
       run({
         inputs: {

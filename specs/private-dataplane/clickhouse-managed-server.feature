@@ -108,6 +108,20 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then every other server is migrated, and the upgrade then fails with that server's name
     And an upgrade without the administrator holds the server back as before
 
+  @unit
+  Scenario: A server only the upgrade can reach has the full wait
+    Given two private servers that do not answer yet, one with an administrator set
+    When the upgrade runs
+    Then it waits for that one as long as for the shared server
+    And it waits for the other one for five seconds, because a worker catches it up later
+
+  @unit
+  Scenario: A worker catches the other servers up without a managed server's administrator
+    Given a worker without the administrator of a managed server
+    When the worker runs the upgrade to catch another private server up
+    Then it leaves the managed server alone if that server has every migration of this release
+    And it stops with the administrator's variable if the managed server is behind
+
   @integration
   Scenario: The app's user of a managed server reads and writes rows and nothing more
     Given the upgrade made the app's user on a managed server

@@ -19,6 +19,7 @@ import {
   AdministratorMissingError,
   assertManagedServersAdministered,
   clickHouseSettingsFor,
+  managedServersWithoutAdministrator,
   provisionManagedAppUser,
   resolveClickHouseMigrationTaskConfig,
   runMigrations,
@@ -40,6 +41,7 @@ import {
 import type { UpcastStepInput } from "../ledger.ts";
 import { loadReleases } from "../manifest/manifest-loader.ts";
 import type { ManifestStep } from "../manifest/manifest.ts";
+import { gooseStepId } from "../manifest/stamp.ts";
 import type { UpgradeClickHouse, UpgradePostgres } from "../ports.ts";
 import {
   isMigrationStep,
@@ -163,7 +165,13 @@ type MigrationTaskConfig = ReturnType<typeof resolveClickHouseMigrationTaskConfi
 /** Every ClickHouse server the upgrade migrates, each with the settings it is migrated by. */
 export function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "environment">): {
   config: MigrationTaskConfig;
-  targets: { name: string; url: string; settings: MigrationTaskConfig["settings"] }[];
+  targets: {
+    name: string;
+    url: string;
+    settings: MigrationTaskConfig["settings"];
+    /** Reached as the administrator only an upgrade of its own has: no worker catches it up. */
+    isAdministered?: boolean;
+  }[];
 } {
   const config = resolveClickHouseMigrationTaskConfig({ ...environment });
   if (config.buildTime) return { config, targets: [] };
@@ -178,7 +186,8 @@ export function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "env
       settings: config.settings,
       serverKind: endpoint.serverKind,
     });
-    targets.push({ name, url: endpoint.url, settings });
+    const administered = endpoint.appUrl === undefined ? {} : { isAdministered: true };
+    targets.push({ name, url: endpoint.url, settings, ...administered });
   }
   return { config, targets };
 }
@@ -263,6 +272,17 @@ async function resolvePrismaRolledBack({
  */
 export const PRIVATE_TARGET_WAIT_SECONDS = 5;
 
+/** A private target a worker catches up later; one only this run can migrate has the full wait. */
+export function isHeldEarly({
+  name,
+  isAdministered = false,
+}: {
+  name: string;
+  isAdministered?: boolean;
+}): boolean {
+  return isPrivateTarget({ target: name }) && !isAdministered;
+}
+
 /** What goose is run with for one target; `upTo` is set only when stepping a release. */
 export function clickHouseRunOptions({
   url,
@@ -323,7 +343,7 @@ async function migrateClickHouse({
           settings: target.settings,
           upTo,
           signal,
-          privateTarget: isPrivateTarget({ target: target.name }),
+          privateTarget: isHeldEarly(target),
         }),
       );
     } catch (failure) {
@@ -384,15 +404,17 @@ const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs }) => {
 async function readGooseApplied({
   name,
   url,
+  isAdministered,
   signal,
   connect = connectClickHouse,
 }: {
   name: string;
   url: string;
+  isAdministered?: boolean;
   signal?: AbortSignal;
   connect?: GooseHistoryConnect;
 }): Promise<Pick<ClickHouseTargetState, "applied" | "error">> {
-  const timeout = isPrivateTarget({ target: name })
+  const timeout = isHeldEarly({ name, isAdministered })
     ? { requestTimeoutMs: PRIVATE_READ_TIMEOUT_MS }
     : {};
   const secrets = [url];
@@ -426,9 +448,9 @@ export async function readClickHouseTargets({
   const { targets } = clickhouseTargets(inputs);
   const reading = targets.filter(({ name }) => !skipTargets?.has(name));
   return Promise.all(
-    reading.map(async ({ name, url }) => ({
+    reading.map(async ({ name, ...server }) => ({
       target: name,
-      ...(await readGooseApplied({ name, url, signal, connect })),
+      ...(await readGooseApplied({ name, ...server, signal, connect })),
     })),
   );
 }
@@ -763,6 +785,45 @@ export async function withImageUpgradeRunner<Result>({
   } finally {
     await shared?.close();
   }
+}
+
+/**
+ * The environment of a serving worker's run, without the managed servers it has no administrator
+ * for and whose schema is this image's already. The run then catches the other servers up. A server
+ * that is behind stays, so the run stops and names the variable.
+ */
+export async function withoutCurrentManagedServers({
+  environment,
+  gooseFiles = readImageTree({ codeSteps: [] }).gooseFiles,
+}: {
+  environment: ImageUpgradeInputs["environment"];
+  gooseFiles?: readonly string[];
+}): Promise<ImageUpgradeInputs["environment"]> {
+  const { config } = clickhouseTargets({ environment });
+  if (config.buildTime) return environment;
+  const shipped = gooseFiles.flatMap((file) => gooseStepId({ file }) ?? []);
+  const endpoints = await managedServersWithoutAdministrator({
+    endpoints: config.privateEndpoints,
+  });
+  const routes = await Promise.all(
+    endpoints.map(async ({ url, organizationId = "unknown", adminVariable = "" }) => {
+      const name = `${PRIVATE_TARGET_PREFIX}${organizationId}`;
+      const { applied } = await readGooseApplied({ name, url });
+      const isCurrent = applied !== null && shipped.every((id) => applied.has(id));
+      return isCurrent ? [adminVariable.split("__").slice(1).join("__")] : [];
+    }),
+  );
+  const current = routes.flat();
+  if (current.length === 0) return environment;
+  upgradeRunnerLog().warn(
+    `left alone: the managed ClickHouse of ${current.join(", ")}, whose schema is current and whose administrator this worker does not have`,
+    { phase: "preflight", next: "nothing to do: the release's own upgrade migrates it" },
+  );
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      ([variable]) => !current.some((route) => variable.endsWith(`__${route}`)),
+    ),
+  );
 }
 
 /**

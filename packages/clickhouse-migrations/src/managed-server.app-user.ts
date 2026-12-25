@@ -197,6 +197,18 @@ export class AdministratorMissingError extends Error {
   }
 }
 
+/** The managed endpoints whose sign-in cannot change the schema; one that is down is not told. */
+export async function managedServersWithoutAdministrator<
+  Endpoint extends { readonly url: string; readonly adminVariable?: string },
+>({ endpoints }: { endpoints: readonly Endpoint[] }): Promise<Endpoint[]> {
+  const found = await Promise.all(
+    endpoints.map(async (endpoint) =>
+      endpoint.adminVariable === undefined || (await createsTables(endpoint)) ? [] : [endpoint],
+    ),
+  );
+  return found.flat();
+}
+
 /**
  * Throws, before any server is migrated, where a managed server would be reached as the app's own
  * user. A server that does not answer is left to the migration, which waits for it.
@@ -206,12 +218,8 @@ export async function assertManagedServersAdministered({
 }: {
   endpoints: readonly { readonly url: string; readonly adminVariable?: string }[];
 }): Promise<void> {
-  const missing = await Promise.all(
-    endpoints.map(async ({ url, adminVariable }) =>
-      adminVariable === undefined || (await createsTables({ url })) ? [] : [adminVariable],
-    ),
-  );
-  const variables = missing.flat();
+  const missing = await managedServersWithoutAdministrator({ endpoints });
+  const variables = missing.flatMap(({ adminVariable }) => adminVariable ?? []);
   if (variables.length > 0) throw new AdministratorMissingError({ variables });
 }
 

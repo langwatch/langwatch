@@ -18,6 +18,7 @@ export type {
 export {
   AdministratorMissingError,
   assertManagedServersAdministered,
+  managedServersWithoutAdministrator,
   MANAGED_APP_WRITE_RIGHTS,
   managedAppWriteRoleOf,
   provisionManagedAppUser,
