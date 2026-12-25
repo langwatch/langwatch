@@ -1,6 +1,6 @@
 import process from "node:process";
 
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import {
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
@@ -132,6 +132,8 @@ export function clientOf({
     url,
     ...(password && !new URL(url).password ? { password } : {}),
     ...COPY_CLIENT_OPTIONS,
+    // A failure is thrown and reported by the task, and a move expects some of them.
+    log: { level: ClickHouseLogLevel.OFF },
     clickhouse_settings: {
       ...COPY_CLIENT_OPTIONS.clickhouse_settings,
       ...readLimitSettingsOf(limits),

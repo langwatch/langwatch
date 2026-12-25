@@ -96,14 +96,22 @@ export const MOVE_TIMING: MoveTiming = {
 
 /** Writes stamped by a process's own clock, or stamped before a retry, are looked for this far back. */
 const DELTA_MARGIN_MS = 10 * 60_000;
+/**
+ * Deletes and updates are looked for this far back: the clocks of two servers may differ by it. The
+ * copy of a move the other way cleared this server too, and repeating that would empty the target.
+ */
+const MUTATION_MARGIN_MS = 30_000;
 /** Deltas before the hold: each is shorter than the one before, until one is short enough. */
 const MOST_DELTAS = 6;
 const SHORT_DELTA_MS = 60_000;
+/** The last deltas are compared however long they took, so what differs can still be replaced. */
+const ROUNDS_TO_REPLACE = 2;
 /** A hold expected to take more than this part of its limit is never begun. */
 const HOLD_SHARE = 0.7;
 /** The drop and its proof on three replicas under load took 1.5 to 7.5 s in tests. */
 const CLOSE_EXPECTED_MS = 5_000;
 const MOST_HOLDS = 3;
+const MUTATIONS_END_WITHIN_MS = 10 * 60_000;
 /** A process reports each 15 s. */
 const HEARD_OF_WITHIN_MS = 60_000;
 /** How long the replicas may take to agree on a new database, role or right. */
@@ -253,8 +261,11 @@ export class OrganizationMove {
 
   /** The first copy, which takes the longest and holds nothing up; a later run builds on it. */
   private async copyInFull({ record }: { record: MoveRecord }): Promise<void> {
-    const { ledger, direction, copyOf, source } = this.options;
+    const { ledger, direction, copyOf, source, tenantIds } = this.options;
     if (record.copiedSince !== null && record.direction === direction) return;
+    // One that began before the copy and ends in the middle of it is in no delta.
+    const { mutations } = await source.mutationsSince({ since: new Date(0), tenantIds });
+    await this.waitForMutations({ mutations, withinMs: MUTATIONS_END_WITHIN_MS });
     const since = await ledger.now();
     await source.settle({ tables: await source.tables() });
     const report = await copyOf({ kind: "full", window: {} }).copy();
@@ -378,7 +389,7 @@ export class OrganizationMove {
       await ledger.recordCopied({ direction, since });
       const tookMs = performance.now() - began;
       this.say(`Delta ${round} took ${seconds(tookMs)}`);
-      if (tookMs > SHORT_DELTA_MS && round < MOST_DELTAS) continue;
+      if (tookMs > SHORT_DELTA_MS && round < MOST_DELTAS - ROUNDS_TO_REPLACE) continue;
 
       const { differences, source: held } = await contents.differences({ withLimits: true });
       this.remember(held);
@@ -402,14 +413,14 @@ export class OrganizationMove {
   /** Repeats on the target what deleted or changed the organization's rows on the source. */
   private async repeatMutations({
     since,
-    withinMs = 10 * 60_000,
+    withinMs = MUTATIONS_END_WITHIN_MS,
   }: {
     since: Date;
     withinMs?: number;
   }) {
     const { source, target, tenantIds } = this.options;
     const { mutations: all, incomplete } = await source.mutationsSince({
-      since: earlier(since),
+      since: new Date(since.getTime() - MUTATION_MARGIN_MS),
       tenantIds,
     });
     const keyOf = ({ table, id }: MoveMutation) => `${table} ${id}`;
@@ -476,15 +487,10 @@ export class OrganizationMove {
    * switches. A renewal that fails ends it, and any process then opens the organization again.
    */
   private async hold({ prepared }: { prepared: Prepared }): Promise<{ heldForMs: number }> {
-    const { ledger, source, fences, tenantIds } = this.options;
+    const { ledger, fences } = this.options;
     const { holdForMs, maxHoldMs } = this.timing;
-    const { mutations } = await source.mutationsSince({
-      since: earlier(prepared.since),
-      tenantIds,
-    });
-    if ((await source.pendingOf({ mutations })).length > 0) {
-      throw new HoldAgainError("a delete or an update still runs on the old server");
-    }
+    // Whatever is repeated now is not repeated while writes wait.
+    await this.repeatMutations({ since: prepared.since, withinMs: AGREE_WITHIN_MS });
     const number = await ledger.hold({ number: prepared.number, forMs: holdForMs });
     const renewal = this.renewHold({ number });
     try {
