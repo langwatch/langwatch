@@ -246,6 +246,19 @@ Feature: Evaluation service boundary
     Then the erased trace's rows are deleted, and the other project is still cleaned
     And the task fails naming the project, with no row key or error text in its message or log
 
+  @unit
+  Scenario: The stored-error task tries an erasure check again until it runs
+    Given the lookup of erased traces fails after the task rewrote a row, and answers a little later
+    When an operator runs the task with --apply for the project
+    Then the task waits and tries the lookup again, and deletes the row of a trace erased meanwhile
+
+  @unit
+  Scenario: The stored-error task names the traces of an erasure check it could not run
+    Given the lookup of erased traces keeps failing after the task rewrote some rows
+    When an operator runs the task with --apply for the project
+    Then the task gives up after about four minutes and fails
+    And the project's line names the traces that were not checked, and no row key or error text
+
   @integration
   Scenario: The stored-error task rewrites a run kept before its retention was raised
     Given a leaked evaluation run the background step kept because it was past its retention

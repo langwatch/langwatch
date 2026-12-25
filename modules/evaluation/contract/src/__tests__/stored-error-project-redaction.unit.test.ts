@@ -15,20 +15,23 @@ const leaked = (key: string): Row => ({ key, traceIds: [`trace_${key}`], text: "
 function world({
   failing,
   erased = [],
-  lookupDown = false,
-}: { failing?: string; erased?: string[]; lookupDown?: boolean } = {}) {
+  failedLookups = 0,
+}: { failing?: string; erased?: string[]; failedLookups?: number } = {}) {
   const tables: Record<string, Row[]> = {
     project_a: [leaked("a1"), leaked("a2")],
     project_b: [leaked("b1")],
   };
   const outcomes: StoredErrorProjectOutcome[] = [];
   let reads = 0;
+  let lookups = 0;
+  const waits: number[] = [];
   const run = (...args: string[]) =>
     redactStoredErrorsOfProjects({
       task: "redact",
       args,
       signal: new AbortController().signal,
       log: (outcome) => outcomes.push(outcome),
+      wait: async (ms) => void waits.push(ms),
       projects: {
         findOrganizationIds: async ({ projectIds }) =>
           projectIds.filter((id) => id in tables).map((id) => ({ id })),
@@ -40,7 +43,8 @@ function world({
             logKept: () => undefined,
             redact: (row) => ({ ...row, text: "redacted" }),
             findErasedTraceIds: async ({ traceIds }) => {
-              if (lookupDown) throw new Error(`no answer for ${traceIds.join()}`);
+              lookups += 1;
+              if (lookups <= failedLookups) throw new Error(`no answer for ${traceIds.join()}`);
               return traceIds.filter((id) => erased.includes(id));
             },
             rows: {
@@ -68,7 +72,7 @@ function world({
       },
     });
   const texts = (projectId: string) => tables[projectId]!.map(({ text }) => text);
-  return { run, texts, outcomes, reads: () => reads };
+  return { run, texts, outcomes, waits, reads: () => reads };
 }
 
 describe("redactStoredErrorsOfProjects", () => {
@@ -107,7 +111,7 @@ describe("redactStoredErrorsOfProjects", () => {
     const { run, texts, outcomes } = world({ failing: "a2", erased: ["trace_a1"] });
 
     await expect(run("--apply", "project_a", "project_b")).rejects.toThrow(
-      /^Failed for project_a; run the task again$/,
+      /^Failed for project_a; see their lines$/,
     );
 
     expect(texts("project_a")).toEqual(["leaked"]);
@@ -116,11 +120,26 @@ describe("redactStoredErrorsOfProjects", () => {
     expect(JSON.stringify(outcomes)).not.toMatch(/a1|a2|leaked/);
   });
 
-  it("reports an erasure check it could not run, by its code only", async () => {
-    const { run, outcomes } = world({ lookupDown: true });
+  /** @scenario "The stored-error task tries an erasure check again until it runs" */
+  it("deletes the erased trace's row once the lookup answers again", async () => {
+    const { run, texts, outcomes, waits } = world({ failedLookups: 3, erased: ["trace_b1"] });
 
-    await expect(run("--apply", "project_b")).rejects.toThrow(/^Failed for project_b; run/);
+    await expect(run("--apply", "project_b")).rejects.toThrow(/^Failed for project_b/);
 
-    expect(outcomes).toMatchObject([{ failure: "erasure_check_failed" }]);
+    expect(texts("project_b")).toEqual([]);
+    expect(waits).toEqual([1_000, 5_000]);
+    expect(outcomes[0]).not.toHaveProperty("uncheckedTraceIds");
+  });
+
+  /** @scenario "The stored-error task names the traces of an erasure check it could not run" */
+  it("gives up after the last try and names the traces, not the rows", async () => {
+    const { run, outcomes, waits } = world({ failedLookups: Infinity });
+
+    await expect(run("--apply", "project_a")).rejects.toThrow(/^Failed for project_a/);
+
+    expect(waits).toHaveLength(7);
+    expect(outcomes).toMatchObject([
+      { failure: "erasure_check_failed", uncheckedTraceIds: ["trace_a1", "trace_a2"] },
+    ]);
   });
 });

@@ -23,7 +23,20 @@ export interface StoredErrorProjectOutcome {
   rowsRewritten: number;
   rowsKept: number;
   failure?: string;
+  /** Traces no lookup could confirm as not erased; a copy of one erased meanwhile may remain. */
+  uncheckedTraceIds?: string[];
 }
+
+/** Waits before each new try of an erasure check: about four minutes in all. */
+const ERASURE_CHECK_WAITS_MS = [1_000, 5_000, 15_000, 30_000, 60_000, 60_000, 60_000];
+
+/** Resolves after `ms`, or at once when the operator stops the task. */
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+  });
 
 const codeOf = (error: unknown): string => {
   if (!(error instanceof Error)) return "unknown";
@@ -40,12 +53,14 @@ export async function redactStoredErrorsOfProjects({
   signal,
   log,
   projects,
+  wait = pause,
   ...sources
 }: StoredErrorProjectSources & {
   task: string;
   args: readonly string[];
   signal: AbortSignal;
   log: (outcome: StoredErrorProjectOutcome) => void;
+  wait?: typeof pause;
 }): Promise<void> {
   const apply = args.includes("--apply");
   const projectIds = [...new Set(args.filter((arg) => arg !== "--apply"))];
@@ -59,23 +74,28 @@ export async function redactStoredErrorsOfProjects({
   const failed: string[] = [];
   for (const projectId of projectIds) {
     signal.throwIfAborted();
-    const outcome = await redactProject({ ...sources, projectId, apply, signal });
+    const outcome = await redactProject({ ...sources, projectId, apply, signal, wait });
     log(outcome);
     if (outcome.failure !== undefined) failed.push(projectId);
   }
-  if (failed.length > 0) throw new Error(`Failed for ${failed.join(", ")}; run the task again`);
+  if (failed.length > 0) throw new Error(`Failed for ${failed.join(", ")}; see their lines`);
 }
 
-/** One project's sweep. No later run resumes it, so an erasure check it leaves is run at once. */
+/**
+ * One project's sweep. A later run finds no key in a row this one rewrote, so it would not check
+ * that row's trace again: a check left over is tried here until it runs, or its traces are named.
+ */
 async function redactProject({
   redaction,
   projectId,
   apply,
   signal,
+  wait,
 }: Pick<StoredErrorProjectSources, "redaction"> & {
   projectId: string;
   apply: boolean;
   signal: AbortSignal;
+  wait: typeof pause;
 }): Promise<StoredErrorProjectOutcome> {
   const saved: StoredErrorRedactionReport[] = [];
   const save = async (report: StoredErrorRedactionReport): Promise<void> => {
@@ -93,15 +113,18 @@ async function redactProject({
     if (report.tenantsSkipped === 0) return outcomeOf(report);
     return { ...outcomeOf(report), failure: "no_clickhouse_route" };
   } catch (error) {
-    const left = saved[0];
-    if (left?.pendingErasureCheck) {
+    for (const ms of [0, ...ERASURE_CHECK_WAITS_MS]) {
+      const left = saved[0];
+      if (!left?.pendingErasureCheck) break;
+      if (ms > 0) await wait(ms, signal);
       const resumeFrom = { ...left, afterTenantId: projectId, position: null };
-      try {
-        await redaction.redact({ ...sweep, signal: new AbortController().signal, resumeFrom });
-      } catch {
-        return { ...outcomeOf(saved[0]), failure: "erasure_check_failed" };
-      }
+      const unstopped = new AbortController().signal;
+      await redaction.redact({ ...sweep, signal: unstopped, resumeFrom }).catch(() => undefined);
+      if (signal.aborted) break;
     }
-    return { ...outcomeOf(saved[0]), failure: codeOf(error) };
+    const unchecked = saved[0]?.pendingErasureCheck?.rows.flatMap(({ traceIds }) => traceIds) ?? [];
+    if (unchecked.length === 0) return { ...outcomeOf(saved[0]), failure: codeOf(error) };
+    const uncheckedTraceIds = [...new Set(unchecked)];
+    return { ...outcomeOf(saved[0]), failure: "erasure_check_failed", uncheckedTraceIds };
   }
 }
