@@ -14,7 +14,7 @@ describe("judgeMediaScanOf", () => {
   describe("given a long text made to slow the search down", () => {
     /** @scenario "The search for files stays fast on any text" */
     it.each([
-      ["an address of semicolons", `https://acme.test/${";".repeat(SIZE)}`],
+      ["an address of semicolons", `https://acme.test/${";".repeat(SIZE)}/`],
       ["an address of semicolons and folders", `https://acme.test/${";/".repeat(SIZE / 2)}`],
       ["a data URI of parameters", `data:image/png${";a".repeat(SIZE / 2)}`],
       ["data URIs that never start", `see ${"data:image/png;".repeat(SIZE / 15)}`],
