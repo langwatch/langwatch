@@ -14,7 +14,7 @@ const calls = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 
-const page = vi.hoisted(() => ({ hasUnsavedChanges: () => false }));
+const page = vi.hoisted(() => ({ hasUnsavedChanges: (): boolean => false }));
 
 vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
   UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {

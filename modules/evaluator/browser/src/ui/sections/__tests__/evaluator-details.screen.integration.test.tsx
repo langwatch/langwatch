@@ -13,7 +13,7 @@ const calls = vi.hoisted(() => ({
   assignLabel: vi.fn(async (input: unknown) => input),
   readVersionsAgain: vi.fn(),
 }));
-const page = vi.hoisted(() => ({ hasUnsavedChanges: () => false }));
+const page = vi.hoisted(() => ({ hasUnsavedChanges: (): boolean => false }));
 const saved = vi.hoisted(() => ({ evaluator: undefined as unknown }));
 
 vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
@@ -103,8 +103,10 @@ vi.mock("@langwatch/evaluator-client", () => {
         create: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
         update: {
           useMutation: (options?: Options) => ({
-            mutate: (input: Record<string, unknown>, own?: Options) =>
-              own?.onSuccess?.(update(options)(input)),
+            mutate: (input: Record<string, unknown>, own?: Options) => {
+              const next = update(options)(input);
+              own?.onSuccess?.(next);
+            },
             mutateAsync: async (input: Record<string, unknown>) => update(options)(input),
             isPending: false,
           }),
