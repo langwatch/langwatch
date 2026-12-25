@@ -6,7 +6,7 @@ The server half of [evaluation](../README.md). Evaluations: running evaluators a
 
 ## Installation
 
-`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationReviewTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withMigrations(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:29`.
+`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withMigrations(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:28`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:89`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:98`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -192,6 +192,34 @@ A batch-level online evaluation's windows, newest first, with N of M judged (ADR
 
 ```typescript
 listOnlineEvaluationBatches(input: OnlineEvaluationBatchesInput): Promise<OnlineEvaluationBatches>;
+```
+
+#### `getOnlineEvaluationBackfill`
+
+The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277).
+
+```typescript
+getOnlineEvaluationBackfill(input: OnlineEvaluationBackfillStateInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationBackfillState>;
+```
+
+#### `previewOnlineEvaluationBackfill`
+
+What a backfill from a date would judge and cost; it judges nothing.
+
+```typescript
+previewOnlineEvaluationBackfill(input: OnlineEvaluationBackfillPreviewInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationBackfillPreview>;
+```
+
+#### `startOnlineEvaluationBackfill`
+
+```typescript
+startOnlineEvaluationBackfill(input: OnlineEvaluationBackfillStartInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationBackfill>;
+```
+
+#### `stopOnlineEvaluationBackfill`
+
+```typescript
+stopOnlineEvaluationBackfill(input: OnlineEvaluationBackfillStopInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationBackfill>;
 ```
 
 #### `listOnlineEvaluationTopics`
@@ -453,133 +481,32 @@ type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/s
 
 ## tRPC transport
 
-### `evaluationReviews`
-
-Contract `../contract/src/evaluation-review.trpc.ts:23`, router `src/transport/evaluation-review.trpc.ts:48`.
-
-| Procedure                         | Kind     | Gate                                                 | Input                            | Output                     |
-| --------------------------------- | -------- | ---------------------------------------------------- | -------------------------------- | -------------------------- |
-| `evaluationReviews.getResult`     | query    | Permission `evaluations:view and traces:view`        | `reviewResultInputSchema`        | `reviewResultSchema`       |
-| `evaluationReviews.correct`       | mutation | Permission `annotations:create and evaluations:view` | `correctResultInputSchema`       | `correctedResultSchema`    |
-| `evaluationReviews.addExample`    | mutation | Permission `evaluations:update and traces:view`      | `addReviewExampleInputSchema`    | `reviewExamplesHeldSchema` |
-| `evaluationReviews.removeExample` | mutation | Permission `evaluations:update`                      | `removeReviewExampleInputSchema` | `reviewExamplesHeldSchema` |
-| `evaluationReviews.getReviews`    | query    | Permission `evaluations:view`                        | `evaluationReviewsInputSchema`   | `evaluationReviewsSchema`  |
-| `evaluationReviews.startBatch`    | mutation | Permission `evaluations:update`                      | `evaluationReviewsInputSchema`   | `startedReviewBatchSchema` |
-| `evaluationReviews.agree`         | mutation | Permission `annotations:create and evaluations:view` | `agreeWithResultInputSchema`     | `reviewCountsSchema`       |
-| `evaluationReviews.finishBatch`   | mutation | Permission `evaluations:update`                      | `reviewBatchInputSchema`         | `reviewCountsSchema`       |
-
-```typescript
-// evaluationReviews.getResult
-// Input: reviewResultInputSchema, ../contract/src/evaluation-review.schemas.ts:40
-interface Input {
-  projectId: string;
-  evaluationId: string;
-}
-type Output = z.infer<typeof reviewResultSchema>; // ../contract/src/evaluation-review.schemas.ts:75
-
-// evaluationReviews.correct
-// Input: correctResultInputSchema, ../contract/src/evaluation-review.schemas.ts:88
-interface Input {
-  projectId: string;
-  evaluationId: string;
-  correction: {
-    passed?: boolean;
-    label?: string;
-    score?: number;
-  };
-  note?: string;
-}
-// Output: correctedResultSchema, ../contract/src/evaluation-review.schemas.ts:93
-interface Output {
-  annotationId: string;
-}
-
-// evaluationReviews.addExample
-// Input: addReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:104
-interface Input {
-  projectId: string;
-  annotationId: string;
-}
-// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:132
-interface Output {
-  count: number;
-  max: number;
-  version: number | null;
-  heldOnLabel: string | null;
-}
-
-// evaluationReviews.removeExample
-// Input: removeReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:116
-interface Input {
-  projectId: string;
-  monitorId: string;
-  annotationId: string;
-}
-type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:132
-
-// evaluationReviews.getReviews
-// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:143
-interface Input {
-  projectId: string;
-  monitorId: string;
-}
-type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:217
-
-// evaluationReviews.startBatch
-type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:143
-// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:245
-interface Output {
-  batchId: string;
-  size: number;
-}
-
-// evaluationReviews.agree
-// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:237
-interface Input {
-  projectId: string;
-  batchId: string;
-  evaluationId: string;
-}
-// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:172
-interface Output {
-  size: number;
-  reviewed: number;
-  agreed: number;
-  corrected: number;
-  required: number;
-}
-
-// evaluationReviews.finishBatch
-// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:225
-interface Input {
-  projectId: string;
-  batchId: string;
-}
-type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:172
-```
-
 ### `evaluations`
 
-Contract `../contract/src/evaluation.trpc.ts:46`, router `src/transport/evaluation.trpc.ts:10`.
+Contract `../contract/src/evaluation.trpc.ts:55`, router `src/transport/evaluation.trpc.ts:10`.
 
-| Procedure                                       | Kind     | Gate                                              | Input                                      | Output                                      |
-| ----------------------------------------------- | -------- | ------------------------------------------------- | ------------------------------------------ | ------------------------------------------- |
-| `evaluations.availableEvaluators`               | query    | Permission `evaluations:view`                     | `evaluationProjectScopeSchema`             | `evaluatorCatalogueSchema`                  |
-| `evaluations.availableCustomEvaluators`         | query    | Permission `evaluations:view`                     | `evaluationProjectScopeSchema`             | inline                                      |
-| `evaluations.runEvaluation`                     | mutation | Permission `evaluations:create`                   | `runTraceEvaluationInputSchema`            | `evaluationRunOutcomeSchema`                |
-| `evaluations.testOnlineEvaluation`              | mutation | Permission `evaluations:manage and traces:view`   | `onlineEvaluationTestInputSchema`          | `onlineEvaluationTestResultSchema`          |
-| `evaluations.backtestOnlineEvaluation`          | mutation | Permission `evaluations:manage and datasets:view` | `onlineEvaluationBacktestInputSchema`      | `onlineEvaluationBacktestResultSchema`      |
-| `evaluations.backtestOnlineEvaluationOnTraces`  | mutation | Permission `evaluations:manage and traces:view`   | `onlineEvaluationTraceBacktestInputSchema` | `onlineEvaluationTraceBacktestResultSchema` |
-| `evaluations.previewOnlineEvaluationTest`       | query    | Permission `evaluations:manage and traces:view`   | `onlineEvaluationTestPreviewInputSchema`   | `onlineEvaluationTestPreviewSchema`         |
-| `evaluations.warmupLambda`                      | mutation | Permission `evaluations:view`                     | `warmupEvaluatorsInputSchema`              | `evaluationWarmupSchema`                    |
-| `evaluations.getMonitorPerformanceForProject`   | query    | Permission `evaluations:view and analytics:view`  | `monitorPerformanceForProjectInputSchema`  | inline                                      |
-| `evaluations.getEvaluationInputs`               | query    | Permission `traces:view`                          | `evaluationInputsInputSchema`              | `evaluationInputsSchema`                    |
-| `evaluations.estimateOnlineEvaluationCost`      | query    | Permission `evaluations:view and traces:view`     | `onlineEvaluationEstimateInputSchema`      | `onlineEvaluationEstimateSchema`            |
-| `evaluations.listOnlineEvaluationSummaries`     | query    | Permission `evaluations:view`                     | `onlineEvaluationSummariesInputSchema`     | `onlineEvaluationSummariesSchema`           |
-| `evaluations.getOnlineEvaluationResults`        | query    | Permission `evaluations:view`                     | `onlineEvaluationResultsInputSchema`       | `onlineEvaluationResultsSchema`             |
-| `evaluations.listOnlineEvaluationLatestResults` | query    | Permission `evaluations:view`                     | `onlineEvaluationLatestResultsInputSchema` | `onlineEvaluationLatestResultsSchema`       |
-| `evaluations.listOnlineEvaluationBatches`       | query    | Permission `evaluations:view`                     | `onlineEvaluationBatchesInputSchema`       | `onlineEvaluationBatchesSchema`             |
-| `evaluations.listOnlineEvaluationTopics`        | query    | Permission `evaluations:view`                     | `onlineEvaluationTopicsInputSchema`        | `onlineEvaluationTopicsSchema`              |
+| Procedure                                       | Kind     | Gate                                                          | Input                                        | Output                                      |
+| ----------------------------------------------- | -------- | ------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------- |
+| `evaluations.availableEvaluators`               | query    | Permission `evaluations:view`                                 | `evaluationProjectScopeSchema`               | `evaluatorCatalogueSchema`                  |
+| `evaluations.availableCustomEvaluators`         | query    | Permission `evaluations:view`                                 | `evaluationProjectScopeSchema`               | inline                                      |
+| `evaluations.runEvaluation`                     | mutation | Permission `evaluations:create`                               | `runTraceEvaluationInputSchema`              | `evaluationRunOutcomeSchema`                |
+| `evaluations.testOnlineEvaluation`              | mutation | Permission `evaluations:manage and traces:view`               | `onlineEvaluationTestInputSchema`            | `onlineEvaluationTestResultSchema`          |
+| `evaluations.backtestOnlineEvaluation`          | mutation | Permission `evaluations:manage and datasets:view`             | `onlineEvaluationBacktestInputSchema`        | `onlineEvaluationBacktestResultSchema`      |
+| `evaluations.backtestOnlineEvaluationOnTraces`  | mutation | Permission `evaluations:manage and traces:view`               | `onlineEvaluationTraceBacktestInputSchema`   | `onlineEvaluationTraceBacktestResultSchema` |
+| `evaluations.previewOnlineEvaluationTest`       | query    | Permission `evaluations:manage and traces:view`               | `onlineEvaluationTestPreviewInputSchema`     | `onlineEvaluationTestPreviewSchema`         |
+| `evaluations.warmupLambda`                      | mutation | Permission `evaluations:view`                                 | `warmupEvaluatorsInputSchema`                | `evaluationWarmupSchema`                    |
+| `evaluations.getMonitorPerformanceForProject`   | query    | Permission `evaluations:view and analytics:view`              | `monitorPerformanceForProjectInputSchema`    | inline                                      |
+| `evaluations.getEvaluationInputs`               | query    | Permission `traces:view`                                      | `evaluationInputsInputSchema`                | `evaluationInputsSchema`                    |
+| `evaluations.estimateOnlineEvaluationCost`      | query    | Permission `evaluations:view and traces:view`                 | `onlineEvaluationEstimateInputSchema`        | `onlineEvaluationEstimateSchema`            |
+| `evaluations.listOnlineEvaluationSummaries`     | query    | Permission `evaluations:view`                                 | `onlineEvaluationSummariesInputSchema`       | `onlineEvaluationSummariesSchema`           |
+| `evaluations.getOnlineEvaluationResults`        | query    | Permission `evaluations:view`                                 | `onlineEvaluationResultsInputSchema`         | `onlineEvaluationResultsSchema`             |
+| `evaluations.listOnlineEvaluationLatestResults` | query    | Permission `evaluations:view`                                 | `onlineEvaluationLatestResultsInputSchema`   | `onlineEvaluationLatestResultsSchema`       |
+| `evaluations.listOnlineEvaluationBatches`       | query    | Permission `evaluations:view`                                 | `onlineEvaluationBatchesInputSchema`         | `onlineEvaluationBatchesSchema`             |
+| `evaluations.getOnlineEvaluationBackfill`       | query    | Permission `evaluations:view`                                 | `onlineEvaluationBackfillStateInputSchema`   | `onlineEvaluationBackfillStateSchema`       |
+| `evaluations.previewOnlineEvaluationBackfill`   | query    | Permission `evaluations:manage and traces:view and cost:view` | `onlineEvaluationBackfillPreviewInputSchema` | `onlineEvaluationBackfillPreviewSchema`     |
+| `evaluations.startOnlineEvaluationBackfill`     | mutation | Permission `evaluations:manage and traces:view and cost:view` | `onlineEvaluationBackfillStartInputSchema`   | `onlineEvaluationBackfillSchema`            |
+| `evaluations.stopOnlineEvaluationBackfill`      | mutation | Permission `evaluations:manage`                               | `onlineEvaluationBackfillStopInputSchema`    | `onlineEvaluationBackfillSchema`            |
+| `evaluations.listOnlineEvaluationTopics`        | query    | Permission `evaluations:view`                                 | `onlineEvaluationTopicsInputSchema`          | `onlineEvaluationTopicsSchema`              |
 
 ```typescript
 // evaluations.availableEvaluators
@@ -591,7 +518,7 @@ type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evalu
 
 // evaluations.availableCustomEvaluators
 type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:18
-// Output: inline, ../contract/src/evaluation.trpc.ts:59
+// Output: inline, ../contract/src/evaluation.trpc.ts:68
 type Output = {
   id: string;
   name: string;
@@ -637,7 +564,7 @@ interface Input {
   projectId: string;
   timeZone?: string;
 }
-// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:115)
+// Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:124)
 
 // evaluations.getEvaluationInputs
 // Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:32
@@ -711,6 +638,44 @@ interface Input {
 }
 type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:406
 
+// evaluations.getOnlineEvaluationBackfill
+// Input: onlineEvaluationBackfillStateInputSchema, ../contract/src/online-evaluation-backfill.ts:141
+interface Input {
+  projectId: string;
+  monitorId: string;
+}
+type Output = z.infer<typeof onlineEvaluationBackfillStateSchema>; // ../contract/src/online-evaluation-backfill.ts:185
+
+// evaluations.previewOnlineEvaluationBackfill
+// Input: onlineEvaluationBackfillPreviewInputSchema, ../contract/src/online-evaluation-backfill.ts:55
+interface Input {
+  projectId: string;
+  monitorId: string;
+  from: number;
+}
+type Output = z.infer<typeof onlineEvaluationBackfillPreviewSchema>; // ../contract/src/online-evaluation-backfill.ts:96
+
+// evaluations.startOnlineEvaluationBackfill
+// Input: onlineEvaluationBackfillStartInputSchema, ../contract/src/online-evaluation-backfill.ts:114
+interface Input {
+  projectId: string;
+  monitorId: string;
+  from: number;
+  expected: number;
+  revision: string;
+  limitUsd: number | null;
+}
+type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:172
+
+// evaluations.stopOnlineEvaluationBackfill
+// Input: onlineEvaluationBackfillStopInputSchema, ../contract/src/online-evaluation-backfill.ts:128
+interface Input {
+  projectId: string;
+  monitorId: string;
+  backfillId: string;
+}
+type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:172
+
 // evaluations.listOnlineEvaluationTopics
 // Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:439
 interface Input {
@@ -731,13 +696,15 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `evaluation_batch` (aggregate `global`)
 
-Declared at `src/eventing/evaluation-batch.pipeline.ts:55`.
+Declared at `src/eventing/evaluation-batch.pipeline.ts:71`.
 
-| Kind            | Name                      | Handles                                                                                | Declared at                                    |
-| --------------- | ------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| command         | –                         | –                                                                                      | `src/eventing/evaluation-batch.pipeline.ts:61` |
-| process manager | `onlineEvaluationBatch`   | every 1 min (`BATCH_CLOCK_EVERY_MS = BATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-batch.pipeline.ts:74` |
-| process manager | `evaluationStuckRunSweep` | every 15 min (`STUCK_RUN_SWEEP_EVERY_MS = 15 * 60 * 1000`); intents `sweep` (outbox)   | `src/eventing/evaluation-batch.pipeline.ts:89` |
+| Kind            | Name                       | Handles                                                                                | Declared at                                     |
+| --------------- | -------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| command         | –                          | –                                                                                      | `src/eventing/evaluation-batch.pipeline.ts:77`  |
+| command         | –                          | –                                                                                      | `src/eventing/evaluation-batch.pipeline.ts:90`  |
+| process manager | `onlineEvaluationBatch`    | every 1 min (`BATCH_CLOCK_EVERY_MS = BATCH_TICK_MS`); intents `prune`, `tick` (outbox) | `src/eventing/evaluation-batch.pipeline.ts:105` |
+| process manager | `onlineEvaluationBackfill` | every 1 min (`BATCH_TICK_MS`); intents `tick` (outbox)                                 | `src/eventing/evaluation-batch.pipeline.ts:120` |
+| process manager | `evaluationStuckRunSweep`  | every 15 min (`STUCK_RUN_SWEEP_EVERY_MS = 15 * 60 * 1000`); intents `sweep` (outbox)   | `src/eventing/evaluation-batch.pipeline.ts:129` |
 
 ### Pipeline `evaluation_lifecycle` (aggregate `evaluation_lifecycle`)
 
@@ -798,9 +765,9 @@ Declared at `src/eventing/evaluation-provider-spend.pipeline.ts:50`. Events: `ev
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:410`           |
-| secret | `nlpInternal`                    | `LANGWATCH_NLP_INTERNAL_SECRET`            | `src/app/evaluation.app.ts:411`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:412`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:411`           |
+| secret | `nlpInternal`                    | `LANGWATCH_NLP_INTERNAL_SECRET`            | `src/app/evaluation.app.ts:412`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:413`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:44` |
 | config | `nlpServiceUrl`                  | `LANGWATCH_NLP_SERVICE`                    | `../contract/src/evaluation.config.ts:45` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:46` |

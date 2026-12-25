@@ -4,6 +4,7 @@
  * @see modules/evaluator/specs/evaluator-templates.feature
  */
 import {
+  applicationTrafficConditionOf,
   EVALUATOR_TEMPLATE_SPAN_SLOT,
   evaluatorTemplateSchema,
   fillTemplateQuery,
@@ -14,7 +15,8 @@ import {
 } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
+import { evaluatorProposalDraftSchema, proposalOfDraft } from "../evaluator-proposal.rules.ts";
+import { EVALUATOR_TEMPLATES, UNLISTED_EVALUATOR_TEMPLATES } from "../evaluator-templates.rules.ts";
 
 const RUNS_IN_LANGWATCH = [
   "langevals/llm_boolean",
@@ -50,6 +52,46 @@ function variablesReadBy(judge: EvaluatorTemplate["judge"]): string[] {
   return promptVariables(judge.prompt);
 }
 
+/**
+ * Templates that judge every trace on purpose, by id, each with its reason. A template missing the
+ * default scope fails unless it is named here.
+ */
+const JUDGES_ALL_TRAFFIC: Readonly<Record<string, string>> = {};
+
+/** Whether the outer WHERE of a statement starts with the application traffic condition. */
+function isScopedToApplicationTraffic(query: string): boolean {
+  const [, view, where = ""] = /\nFROM (traces|conversations)\nWHERE ([\s\S]*)$/.exec(query) ?? [];
+  if (view === undefined) return false;
+  const scope = applicationTrafficConditionOf(view === "conversations" ? "conversation" : "trace");
+  return where === scope || where.startsWith(`${scope}\n  AND `);
+}
+
+describe("the default scope", () => {
+  /** @scenario "Every template judges application traffic only" */
+  it("is in every template, unless the template is named as judging all traffic", () => {
+    const unscoped = [...EVALUATOR_TEMPLATES, ...UNLISTED_EVALUATOR_TEMPLATES]
+      .filter(({ query }) => !isScopedToApplicationTraffic(query))
+      .map(({ id }) => id);
+
+    expect(unscoped).toEqual(Object.keys(JUDGES_ALL_TRAFFIC));
+  });
+
+  /** @scenario "Every proposal judges application traffic only" */
+  it("is in every proposal, whatever the model picks to read", () => {
+    for (const reads of evaluatorProposalDraftSchema.shape.reads.options) {
+      const draft = { name: "Polite", question: "Is it polite?", reads, prompt: "Answer." };
+      expect(isScopedToApplicationTraffic(proposalOfDraft(draft).query)).toBe(true);
+    }
+  });
+
+  it("is not taken as read when it is missing, optional or after another condition", () => {
+    const scope = applicationTrafficConditionOf("trace");
+    for (const where of ["", `\nWHERE Cost > 1`, `\nWHERE ${scope} OR Cost > 1`]) {
+      expect(isScopedToApplicationTraffic(`SELECT TraceId\nFROM traces${where}`)).toBe(false);
+    }
+  });
+});
+
 describe("the shipped evaluator templates", () => {
   /** @scenario "Every shipped template is complete and judges on an engine LangWatch runs itself" */
   it("parses, has unique ids and judges on an engine LangWatch runs", () => {
@@ -64,14 +106,57 @@ describe("the shipped evaluator templates", () => {
     }
   });
 
+  /** @scenario "A tool call check leads the Deterministic templates" */
+  it("lists Required tool called before every other template the query judges", () => {
+    const deterministic = EVALUATOR_TEMPLATES.filter(({ judge }) => judge.engine === "query");
+    expect(deterministic.length).toBeGreaterThan(1);
+    expect(deterministic[0]?.id).toBe("required-tool-called");
+  });
+
+  /** @scenario "A reply that apologises and then answers is not a refusal" */
+  it("tells the refusal judge that an apology followed by an answer is no refusal", () => {
+    expect(templateOf("unjustified-refusal").judge).toMatchObject({
+      prompt: expect.stringMatching(
+        /Answer false if it says sorry or refuses first and then answers/,
+      ),
+    });
+  });
+
   /** @scenario "The conversation-level templates ship" */
-  it("ships Task resolved and Caller frustration at conversation level", () => {
-    for (const name of ["Task resolved", "Caller frustration"]) {
+  it("ships Task resolved and User frustration at conversation level", () => {
+    for (const name of ["Task resolved", "User frustration"]) {
       const template = EVALUATOR_TEMPLATES.find((candidate) => candidate.name === name);
       expect(template?.level).toBe("conversation");
       expect(template?.query).toContain("conversation(ConversationId) AS conversation");
       expect(template?.query).toContain("FROM conversations");
     }
+  });
+
+  /** @scenario "The gallery leads with what most teams look for" */
+  it("lists the common checks first and the niche voice check last", () => {
+    expect(EVALUATOR_TEMPLATES.slice(0, 5).map((template) => template.name)).toEqual([
+      "Prompt injection",
+      "Claims not in the sources",
+      "User frustration",
+      "Task resolved",
+      "Required tool called",
+    ]);
+    expect(EVALUATOR_TEMPLATES.at(-1)?.name).toBe("Confirmation code matches");
+  });
+
+  /** @scenario "Every template carries the words people search for" */
+  it("carries search words beyond its name and question", () => {
+    for (const template of EVALUATOR_TEMPLATES) {
+      const said = `${template.name} ${template.question}`.toLowerCase();
+      const unsaid = template.searchWords.filter((word) => !said.includes(word.toLowerCase()));
+      expect(unsaid.length, template.id).toBeGreaterThan(0);
+    }
+    const claims = templateOf("claims-not-in-sources").searchWords;
+    for (const word of ["hallucination", "groundedness", "faithfulness"]) {
+      expect(claims).toContain(word);
+    }
+    expect(templateOf("prompt-injection").searchWords).toContain("jailbreak");
+    expect(templateOf("harmful-content").searchWords).toContain("toxicity");
   });
 
   /** @scenario "The safety templates judge on the decision model" */
@@ -133,6 +218,13 @@ describe("fillTemplateQuery", () => {
 });
 
 describe("templateEvaluatorWriteOf", () => {
+  /** @scenario "No template saves an ask the editor does not show" */
+  it("writes no extra questions and no reasons for any template", () => {
+    for (const template of EVALUATOR_TEMPLATES) {
+      expect(templateEvaluatorWriteOf({ template, models: MODELS }).decisionAsks).toBeNull();
+    }
+  });
+
   /** @scenario "A template becomes the evaluator fields the editor writes" */
   it("writes the fields each engine stores", () => {
     expect(
@@ -151,12 +243,6 @@ describe("templateEvaluatorWriteOf", () => {
       decisionAsks: null,
       config: { settings: { model: MODELS.llmJudge } },
     });
-    expect(
-      templateEvaluatorWriteOf({
-        template: templateOf("caller-frustration"),
-        models: MODELS,
-      }).decisionAsks?.reasons?.options.map((option) => option.name),
-    ).toContain("asked_for_person");
     const code = templateEvaluatorWriteOf({
       template: templateOf("confirmation-code-matches"),
       models: MODELS,

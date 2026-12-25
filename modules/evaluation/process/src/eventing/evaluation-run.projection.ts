@@ -22,6 +22,7 @@ import {
   type FoldEventHandlers,
 } from "@langwatch/eventing";
 
+import { holdsLaterReport } from "../rules/evaluation-reported-again.rules.ts";
 import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
 
 /** The result columns a terminal event carries; an event written before them records none. */
@@ -203,6 +204,7 @@ export class EvaluationRunFoldProjection
     event: EvaluationReportedEvent,
     state: EvaluationRunData,
   ): EvaluationRunData {
+    if (holdsLaterReport({ run: state, reportedAt: event.occurredAt })) return state;
     return {
       ...state,
       evaluationId: event.data.evaluationId,

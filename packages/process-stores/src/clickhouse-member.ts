@@ -16,9 +16,18 @@ import {
   ClickHouseShutdownService,
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
+  DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
+  DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
+  MANAGED_SERVER_QUERY_SETTINGS,
+  MANAGED_SERVER_STARTING_STATEMENTS,
+  managedStatementShare,
+  QUERY_LIMIT_QUERY,
+  queryLimitOf,
+  QueryTracer,
   RetryPolicy,
   routingDriver,
+  SERVER_QUERY_LIMIT_QUERY,
   setIdIndexMissLogger,
   setWindowedReadMetrics,
   SHARED_CLICKHOUSE_TARGET,
@@ -53,6 +62,7 @@ import {
   usernameOf,
 } from "./clickhouse-password-file.ts";
 import { privateRoutesOnTheSharedServer } from "./clickhouse-routes.ts";
+import { clickHouseStatementTracer } from "./clickhouse-statement-spans.ts";
 import type {
   ClickHouseConfig,
   ClickHousePrivateRoute,
@@ -115,9 +125,28 @@ export function vendorClickHouseClientOptions({
     // connection without closing it: a fresh one per statement is never such a socket (ADR-114).
     ...(input.instance === SHARED_CLICKHOUSE_TARGET ? {} : { keep_alive: { enabled: false } }),
     ...(config.requestTimeoutMs === undefined ? {} : { request_timeout: config.requestTimeoutMs }),
-    clickhouse_settings: vendorClickHouseSettings(config.settings),
+    clickhouse_settings: {
+      ...vendorClickHouseSettings(config.settings),
+      ...(isManagedServer({ config, instance: input.instance })
+        ? MANAGED_SERVER_QUERY_SETTINGS
+        : {}),
+    },
     log: { LoggerClass: vendorLoggerClassFor(logSink) },
   };
+}
+
+function isManagedServer({
+  config,
+  instance,
+}: {
+  config: ClickHouseConfig;
+  instance: string;
+}): boolean {
+  if (instance === SHARED_CLICKHOUSE_TARGET) return false;
+  const identities = [config.privateRoutes, config.readerPrivateRoutes, config.writerPrivateRoutes];
+  return identities.some((routes) =>
+    routes?.some((route) => route.organizationId === instance && route.isManaged === true),
+  );
 }
 
 /** JS Dates travel as ISO strings, which ClickHouse parses only best-effort, as main always set. */
@@ -140,10 +169,10 @@ function clickHouseStatementMetrics(): StatementMetrics {
   });
 
   return {
-    observeDuration: ({ queryType, table, durationSeconds }) =>
-      duration.observe(durationSeconds, { query_type: queryType, table }),
-    incrementCount: ({ queryType, outcome }) =>
-      total.inc({ query_type: queryType, status: outcome }),
+    observeDuration: ({ queryType, table, target, durationSeconds }) =>
+      duration.observe(durationSeconds, { query_type: queryType, table, target }),
+    incrementCount: ({ queryType, target, outcome }) =>
+      total.inc({ query_type: queryType, target, status: outcome }),
   };
 }
 
@@ -398,6 +427,89 @@ function warnOfPrivateRoutesOnTheSharedServer({
   }
 }
 
+/** How long a failed read of a managed server's limit waits before it is tried again. */
+const QUERY_LIMIT_RETRY_MS = 30_000;
+
+/** The lowest limit a managed server sets on its users or on itself. */
+async function readStatementLimit(
+  client: Pick<ClickHouseClient, "query">,
+): Promise<number | undefined> {
+  const rowsOf = async (query: string) =>
+    (await client.query({ query, format: "JSONEachRow" })).json();
+  const [users, server] = await Promise.all([
+    rowsOf(QUERY_LIMIT_QUERY),
+    rowsOf(SERVER_QUERY_LIMIT_QUERY).catch(() => []),
+  ]);
+  return queryLimitOf([...users, ...server]);
+}
+
+/**
+ * Reads how many statements a managed server runs at once and raises the organisation's bound to
+ * this process's share. Until it answers the bound stays small, so no statement waits for it.
+ * Returns what ends the retries.
+ */
+function raiseToManagedLimit({
+  instance,
+  readLimit,
+  raise,
+}: {
+  instance: string;
+  readLimit: () => Promise<number | undefined>;
+  raise: (limit: number | undefined) => void;
+}): () => void {
+  let isClosed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const attempt = async (): Promise<void> => {
+    try {
+      const limit = await readLimit();
+      if (!isClosed) raise(limit);
+    } catch (error) {
+      if (isClosed) return;
+      createLogger("langwatch:clickhouse:statement-limit").warn(
+        { instance, error, retryInMs: QUERY_LIMIT_RETRY_MS },
+        "A managed ClickHouse did not answer its statement limit: one read and one insert at a time until it does",
+      );
+      timer = setTimeout(() => void attempt(), QUERY_LIMIT_RETRY_MS);
+      timer.unref();
+    }
+  };
+  void attempt();
+  return () => {
+    isClosed = true;
+    clearTimeout(timer);
+  };
+}
+
+/** Raises a managed organisation's bound to this process's share of its server's limit. */
+function raiseToShare({
+  instance,
+  bound,
+  limit,
+  configured,
+  fleet,
+}: {
+  instance: string;
+  bound: ClickHouseStatementAdmission;
+  limit: number | undefined;
+  configured: number;
+  fleet: ClickHouseConfig["poolSizing"];
+}): void {
+  const maxConcurrent = managedStatementShare({ configured, limit, fleet });
+  bound.raiseTo(maxConcurrent);
+  createLogger("langwatch:clickhouse:statement-limit").info(
+    { instance, serverLimit: limit, maxConcurrent },
+    "ClickHouse statement concurrency set from a managed server's limit",
+  );
+}
+
+/** What makes the shared endpoint ready; one organisation's own route never makes it unready. */
+function sharedAnswerOf({ connection }: { connection: { shared(): ClickHouseClient } }) {
+  return async () => {
+    const result = await connection.shared().ping();
+    if (!result.success) throw result.error;
+  };
+}
+
 /** Shadow posture (ADR-272 Decided 4): the api still boots, and says which variables to unset. */
 function warnOfSystemCredential({
   config,
@@ -478,6 +590,25 @@ function clientRoutesOf({
   };
 }
 
+/** The host name of each server, by the target a statement names: never the URL, with its login. */
+function serverAddressesOf({
+  sharedUrl,
+  routes,
+}: {
+  sharedUrl: string | undefined;
+  routes: readonly ClickHousePrivateRoute[];
+}): ReadonlyMap<string, string> {
+  const endpoints = [
+    ...(sharedUrl === undefined ? [] : [{ target: SHARED_CLICKHOUSE_TARGET, url: sharedUrl }]),
+    ...routes.map(({ organizationId, url }) => ({ target: organizationId, url })),
+  ];
+  return new Map(
+    endpoints.flatMap(({ target, url }) =>
+      URL.canParse(url) ? [[target, new URL(url).hostname] as const] : [],
+    ),
+  );
+}
+
 /** Each present route's variable and each malformed one's, as refusals name them. */
 function routeVariablesOf({
   routes,
@@ -528,10 +659,22 @@ export function buildClickHouse(options: {
   const telemetry = new StatementBoundTelemetry();
   const boundInstances: string[] = [];
   // Each private organisation gets a bound of its own: one that hangs never fills the shared one.
-  const statementBound = ({ instance }: { instance: string }) => {
+  const configuredStatements = config.maxConcurrentStatements ?? configuration.poolSizing.size;
+  const statementBound = ({
+    instance,
+    maxConcurrent = configuredStatements,
+  }: {
+    instance: string;
+    maxConcurrent?: number;
+  }) => {
     const admission = new ClickHouseStatementAdmission({
       instance,
-      maxConcurrent: config.maxConcurrentStatements ?? configuration.poolSizing.size,
+      maxConcurrent,
+      // A bound that starts small queues as many as the configured one does.
+      minimumStatementQueueDepth: Math.max(
+        DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
+        configuredStatements * DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
+      ),
       telemetry,
       overloadErrorFactory: new OverloadedRefusal(),
       logger: createLogger("langwatch:clickhouse:statement-limit"),
@@ -547,11 +690,39 @@ export function buildClickHouse(options: {
   };
   const admission = statementBound({ instance: STATEMENT_BOUND_INSTANCE });
 
+  const limitReads: (() => void)[] = [];
+  const privateStatementBound = ({ target }: { target: string }) => {
+    if (!isManagedServer({ config, instance: target })) return statementBound({ instance: target });
+    const bound = statementBound({
+      instance: target,
+      maxConcurrent: Math.min(MANAGED_SERVER_STARTING_STATEMENTS, configuredStatements),
+    });
+    limitReads.push(
+      raiseToManagedLimit({
+        instance: target,
+        readLimit: () => readStatementLimit(connection.resolveOrganization(target)),
+        raise: (limit) =>
+          raiseToShare({
+            instance: target,
+            bound,
+            limit,
+            configured: configuredStatements,
+            fleet: config.poolSizing,
+          }),
+      }),
+    );
+    return bound;
+  };
+
   const client = new ClickHouseQueryClient({
     driver: system && routingDriver(system),
     readerDriver: reader && routingDriver(reader),
     writerDriver: writer && routingDriver(writer),
     tenantGuard: skippedTenantChecks(),
+    tracer: new QueryTracer({
+      tracer: clickHouseStatementTracer({ fastShare: config.fastStatementTraceShare }),
+    }),
+    serverAddresses: serverAddressesOf({ sharedUrl, routes }),
     retries: new RetryPolicy({
       transientMessageFragments: CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS,
       onRetry: ({ request, attempt, maxAttempts, delayMs, error, level }) =>
@@ -566,7 +737,7 @@ export function buildClickHouse(options: {
     }),
     reporter,
     limiter: admission,
-    privateTargetLimiter: ({ target }) => statementBound({ instance: target }),
+    privateTargetLimiter: privateStatementBound,
     unavailableErrorFactory: new UnavailableRefusal(),
     overloadErrorFactory: new OverloadedRefusal(),
     systemIdentityAbsentErrorFactory: new SystemIdentityAbsentRefusal(),
@@ -589,19 +760,12 @@ export function buildClickHouse(options: {
   return {
     value: client,
     close: () => {
+      for (const endRead of limitReads) endRead();
       for (const instance of boundInstances) telemetry.unregisterLimiter(instance);
       return Promise.all(
         connections.map((each) => ClickHouseShutdownService.create().shutdown(each)),
       ).then(() => undefined);
     },
-    // The shared endpoint only: one organisation's private route never makes the process unready.
-    ...(configuration.shared === undefined
-      ? {}
-      : {
-          answer: async () => {
-            const result = await connection.shared().ping();
-            if (!result.success) throw result.error;
-          },
-        }),
+    ...(configuration.shared === undefined ? {} : { answer: sharedAnswerOf({ connection }) }),
   };
 }

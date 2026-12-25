@@ -2424,6 +2424,53 @@ model EvaluationReviewBatch {
   @@index([projectId, monitorId, closedAt])
 }
 
+/// One backfill of an online evaluation over the traces a project already stores: where it stands,
+/// what it counted and spent, and how it ended (ADR-277).
+model OnlineEvaluationBackfill {
+  id               String    @id
+  projectId        String
+  monitorId        String
+  /// The evaluation while the backfill runs, null once it ended: one runs per evaluation at a time
+  runningMonitorId String?   @unique
+  /// The evaluator version that judges, null for an evaluation with no saved evaluator
+  evaluatorVersion Int?
+  /// The evaluation's updatedAt when the backfill started; an edit since stops it
+  monitorRevision  DateTime
+  fromAt           DateTime
+  toAt             DateTime
+  /// running, done or stopped
+  status           String
+  /// user, amount, budget, changed, errors, limit, not_enabled, off, removed or stalled
+  stopReason       String?
+  /// The budget that stopped it by name, or the last error after 50 in a row
+  stopDetail       String?
+  /// The last trace read, newest first; null before the first page
+  cursorAt         DateTime?
+  cursorTraceId    String?
+  /// Every page was read; it ends once the sent traces settled
+  readAll          Boolean   @default(false)
+  /// How many traces the preview said it would judge
+  expected         Int       @default(0)
+  checked          Int       @default(0)
+  matched          Int       @default(0)
+  alreadyJudged    Int       @default(0)
+  sent             Int       @default(0)
+  judged           Int       @default(0)
+  skipped          Int       @default(0)
+  failed           Int       @default(0)
+  errorStreak      Int       @default(0)
+  spentUsd         Float     @default(0)
+  /// The most it spends; null only for an evaluation that pays no judge
+  limitUsd         Float?
+  createdById      String?
+  createdAt        DateTime
+  /// When a page was read or a trace settled last
+  progressedAt     DateTime
+  finishedAt       DateTime?
+
+  @@index([projectId, monitorId, createdAt])
+}
+
 enum CostType {
   TRACE_CHECK
   GUARDRAIL

@@ -163,25 +163,43 @@ function withAppliedEventIds(
   return { ...context, appliedEventIds };
 }
 
-/** The events with one kept per applied token: two ids under one key are one event. */
-function uniqueByAppliedToken<E extends Event>(events: readonly E[]): E[] {
+/** What makes two events one to a fold: their key, or only their id where the last copy wins. */
+function copyTokenOf<State, E extends Event>(
+  projection: FoldProjectionDefinition<State, E>,
+): (event: Event) => string {
+  return projection.options?.lastCopyWins ? (event) => event.id : appliedTokenOf;
+}
+
+/** The events a fold takes from a list: the first of each key, or every copy, in list order. */
+function foldedCopies<State, E extends Event, Listed extends Event>(
+  projection: FoldProjectionDefinition<State, E>,
+  events: readonly Listed[],
+): Listed[] {
+  const tokenOf = copyTokenOf(projection);
   const seen = new Set<string>();
   return events.filter((event) => {
-    const token = appliedTokenOf(event);
+    const token = tokenOf(event);
     if (seen.has(token)) return false;
     seen.add(token);
     return true;
   });
 }
 
-/** A batch in arrival order, one copy per key: the first, or the newest where the fold says so. */
-function batchCopies<State, E extends Event>(
-  projection: FoldProjectionDefinition<State, E>,
-  events: readonly E[],
-): E[] {
-  const byArrival = events.toSorted(compareArrival);
-  if (!projection.options?.lastCopyWins) return uniqueByAppliedToken(byArrival);
-  return uniqueByAppliedToken(byArrival.toReversed()).toReversed();
+/** The delivered events a history read did not return, in arrival order. */
+function unreadCopies<State, E extends Event>({
+  projection,
+  history,
+  delivered,
+}: {
+  projection: FoldProjectionDefinition<State, E>;
+  history: readonly Event[];
+  delivered: readonly E[];
+}): E[] {
+  const tokenOf = copyTokenOf(projection);
+  const read = new Set(history.map(tokenOf));
+  return foldedCopies(projection, delivered.toSorted(compareArrival)).filter(
+    (event) => !read.has(tokenOf(event)),
+  );
 }
 
 /** Every token an applied set may hold for an event: its id and its key. */
@@ -285,7 +303,7 @@ function finishRebuildPass<State, E extends Event>({
     for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
     pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
   }
-  for (const event of uniqueByAppliedToken(missed.toSorted(compareArrival))) {
+  for (const event of foldedCopies(projection, missed.toSorted(compareArrival))) {
     const alreadyRead = pass.seen.has(appliedTokenOf(event));
     if (!alreadyRead && consumes(event)) foldIntoRebuildPass({ projection, pass, event });
   }
@@ -489,11 +507,11 @@ export class FoldProjectionExecutor {
           previous: loadedAppliedIds,
           applied: deliveredIds,
         })
-      : [...deliveredIds];
+      : [...new Set(deliveredIds)];
   }
 
-  // Drops events already folded (queue is at-least-once; re-apply would
-  // double-count in accumulators). A `lastCopyWins` fold keeps them all.
+  // Drops events already folded (queue is at-least-once; re-apply would double-count in
+  // accumulators). A `lastCopyWins` fold takes them all: a key applied may name an older copy.
   private dropAlreadyApplied<State, E extends Event>({
     projection,
     events,
@@ -909,8 +927,9 @@ export class FoldProjectionExecutor {
 
     // Most folds follow business time. Lifecycle folds may instead select the
     // canonical accepted cursor so a backdated transition cannot jump ahead of
-    // an event the log accepted first. Duplicates under one key collapse first.
-    const ordered = batchCopies(projection, matching).toSorted((a, b) =>
+    // an event the log accepted first. Duplicates under one key collapse first,
+    // unless the last copy wins: those fold in turn, as they would one by one.
+    const ordered = foldedCopies(projection, matching.toSorted(compareArrival)).toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
 
@@ -1038,7 +1057,7 @@ export class FoldProjectionExecutor {
       aggregateId: context.aggregateId,
     });
     const consumes = projectionConsumes<E, Event>(projection);
-    const events = uniqueByAppliedToken(history.filter(consumes)).toSorted((a, b) =>
+    const events = foldedCopies(projection, history.filter(consumes)).toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
     if (events.length === 0 && !projection.store.delete) {
@@ -1131,11 +1150,8 @@ export class FoldProjectionExecutor {
       );
     }
     const consumes = projectionConsumes<E, Event>(projection);
-    // By applied token: a redelivery under a new id is the event the log kept.
-    const seen = new Set(history.map(appliedTokenOf));
-    const unread = uniqueByAppliedToken(missed.toSorted(compareArrival)).filter(
-      (event) => !seen.has(appliedTokenOf(event)) && consumes(event),
-    );
+    // By key, unless the last copy wins: a redelivery under a new id is the event the log kept.
+    const unread = unreadCopies({ projection, history, delivered: missed }).filter(consumes);
     const combined = [...history.filter(consumes), ...unread].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
@@ -1355,11 +1371,8 @@ export class FoldProjectionExecutor {
       return null;
     }
 
-    // By applied token, so a redelivery under a new id defers to the log's copy.
-    const seen = new Set(history.map(appliedTokenOf));
-    const missing = uniqueByAppliedToken(delivered.toSorted(compareArrival)).filter(
-      (e) => !seen.has(appliedTokenOf(e)),
-    );
+    // By key, unless the last copy wins: a redelivery under a new id defers to the log's copy.
+    const missing = unreadCopies({ projection, history, delivered });
     const combined = [...(history as E[]), ...missing].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
@@ -1586,11 +1599,8 @@ export class FoldProjectionExecutor {
     // Merge delivered events the history read missed back into the fold's
     // declared order before folding — a tail append could let an event that
     // belongs in the middle overwrite last-write-wins fields.
-    // By applied token, so a redelivery under a new id defers to the log's copy.
-    const seen = new Set(history.map(appliedTokenOf));
-    const missing = uniqueByAppliedToken(delivered.toSorted(compareArrival)).filter(
-      (e) => !seen.has(appliedTokenOf(e)),
-    );
+    // By key, unless the last copy wins: a redelivery under a new id defers to the log's copy.
+    const missing = unreadCopies({ projection, history, delivered });
     const combined = [...(history as E[]), ...missing].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );

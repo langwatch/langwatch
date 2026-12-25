@@ -6,6 +6,7 @@
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorProposalInputSchema, evaluatorProposalSchema } from "./evaluator-proposal.ts";
 import { evaluatorTemplateSchema } from "./evaluator-template.ts";
 import {
   assignEvaluatorLabelInputSchema,
@@ -29,6 +30,7 @@ import {
   evaluatorByWorkflowSchema,
   evaluatorCascadeArchiveSchema,
   evaluatorCopySchema,
+  evaluatorCreationAllowanceSchema,
   evaluatorHistoryEntrySchema,
   evaluatorPushToCopiesSchema,
   evaluatorRelatedEntitiesSchema,
@@ -57,6 +59,15 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .query("listTemplates")
   .withInput(evaluatorApiProjectInputSchema)
   .withOutput(evaluatorTemplateSchema.array())
+
+  /** An evaluation Langy proposes from a plain description; nothing is saved. */
+  .mutation("proposeTemplate")
+  .withInput(evaluatorProposalInputSchema)
+  .withOutput(evaluatorProposalSchema)
+  /** How many evaluators the plan allows and how many the organization has. */
+  .query("getCreationAllowance")
+  .withInput(evaluatorApiProjectInputSchema)
+  .withOutput(evaluatorCreationAllowanceSchema)
 
   .mutation("create")
   .withInput(evaluatorApiCreateInputSchema)

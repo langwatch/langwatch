@@ -72,6 +72,11 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii";
 export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string };
 
+/** One engine's badge, as every screen names and colours it. */
+export function engineBadgeOfKind(kind: EvaluatorEngineKind): EngineBadge {
+  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
+
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
 const TOPIC_CLUSTERING_BADGE: EngineBadge = {
   kind: "topics",
@@ -107,8 +112,7 @@ export function engineBadgeOf({
   if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
     return PII_DETECTION_BADGE;
   }
-  const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
-  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  return engineBadgeOfKind(engineRunsCode(read.engine) ? "code" : read.engine.kind);
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */
@@ -369,7 +373,7 @@ export function lateTracesWordsOf(lateTraces: number | undefined): string | null
   const isOne = lateTraces === 1;
   const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
   const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
-  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged on arrival`;
 }
 
 /**

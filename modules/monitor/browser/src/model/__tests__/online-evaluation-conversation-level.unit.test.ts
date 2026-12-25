@@ -60,6 +60,10 @@ describe("conversation conditions in words", () => {
     [{ field: "customer", op: "!=", value: "acme's" }, "CustomerId != 'acme\\'s'"],
     [{ field: "label", op: "=", value: "vip" }, "has(Labels, 'vip')"],
     [{ field: "error", op: "yes", value: "" }, "HasError = 1"],
+    [
+      { field: "conversation_metadata", key: "client_id", op: "=", value: "A" },
+      "TraceId IN (SELECT TraceId FROM traces WHERE Attributes['metadata.client_id'] = 'A')",
+    ],
     [{ field: "application_conversation", op: "yes", value: "" }, "Origin IN ('', 'application')"],
   ])("prints %o as %s and reads it back", (words, text) => {
     const printed = printCondition(words);
@@ -78,6 +82,7 @@ describe("offeredConditionFields", () => {
       expect(keys("trace")).not.toContain(key);
     }
     expect(keys("conversation")).toEqual([
+      "conversation_metadata",
       "model",
       "turns",
       "user",
@@ -152,7 +157,13 @@ describe("partsForLevel", () => {
       ],
     };
     expect(partsForLevel({ parts: trace, level: "conversation" })).toEqual({
-      conditions: [{ text: "has(Models, 'gpt-5')", kind: "model" }],
+      conditions: [
+        { text: "has(Models, 'gpt-5')", kind: "model" },
+        {
+          text: "TraceId IN (SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web')",
+          kind: "custom",
+        },
+      ],
       variables: [{ name: "trace", expression: "llm_readable_trace(TraceId, 8000)" }],
     });
     expect(
@@ -161,6 +172,8 @@ describe("partsForLevel", () => {
         level: "conversation",
       }).variables,
     ).toEqual(DEFAULT_CONVERSATION_QUERY_PARTS.variables);
+    const moved = partsForLevel({ parts: trace, level: "conversation" });
+    expect(partsForLevel({ parts: moved, level: "trace" }).conditions).toEqual(trace.conditions);
   });
 });
 

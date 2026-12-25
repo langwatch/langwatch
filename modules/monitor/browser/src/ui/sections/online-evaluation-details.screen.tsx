@@ -20,20 +20,25 @@ import {
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
+import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { nowEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useOnlineEvaluationBackfill } from "../../behavior/use-online-evaluation-backfill.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
+import { useWeekSummary } from "../../behavior/use-week-summary.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { resultsRefreshMsOf } from "../../model/online-evaluation-backfill-words.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
   resultTracesHrefOf,
@@ -42,6 +47,7 @@ import {
 } from "../../model/online-evaluation-drilldown.ts";
 import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
+import { quietSinceWordsOf } from "../../model/online-evaluation-provenance.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
@@ -58,6 +64,7 @@ import {
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
@@ -278,10 +285,12 @@ function LatestResultsSection({
   window,
   timeZone,
   plan,
+  refreshMs,
 }: {
   projectId: string;
   monitorId: string;
   window: { start: number; end: number };
+  refreshMs: () => number | false;
   timeZone: string;
   plan: AutoPausedPlan;
 }) {
@@ -292,6 +301,7 @@ function LatestResultsSection({
     start: window.start,
     end: window.end,
     enabled: true,
+    refreshMs,
   });
   // A failed refetch keeps the rows it had: the alert sits above them.
   const failure = latest.isError ? (
@@ -473,6 +483,61 @@ function ResultsWindowControl({ window, pickWindow }: ResultsWindow) {
   );
 }
 
+/** What a member who manages the evaluation can do from its header. */
+function ManageActions({
+  backfill,
+  editTarget,
+  onEdit,
+  ...scope
+}: {
+  backfill: ReturnType<typeof useOnlineEvaluationBackfill>;
+  projectId: string;
+  monitorId: string;
+  timeZone: string;
+  editTarget: ComponentProps<typeof EditAction>["target"];
+  onEdit: () => void;
+}) {
+  const host = useMonitorHost();
+  // Its preview shows how many traces there are and what judging them costs.
+  const canBackfill = host.hasPermission("cost:view") && host.hasPermission("traces:view");
+  return (
+    <>
+      {canBackfill && <BackfillAction backfill={backfill} {...scope} />}
+      <EditAction target={editTarget} onEdit={onEdit} />
+    </>
+  );
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Since when an evaluation that is on judged nothing, by the last run of this week or of the
+ * window shown, so a shorter window says the same. A link may name a past window: it says how quiet
+ * the evaluation is today, by a last run from this week or a window that reaches it.
+ */
+function quietWordsOf({
+  monitor,
+  results,
+  weekLastRunAt,
+  isLinked,
+  timeZone,
+}: {
+  monitor: Readonly<{ enabled: boolean; level: string }> | undefined;
+  results: OnlineEvaluationResults;
+  weekLastRunAt: number | null | undefined;
+  isLinked: boolean;
+  timeZone: string;
+}): string | null {
+  // Before the week is read, a linked window cannot tell whether a later run followed it.
+  if (!monitor || (isLinked && weekLastRunAt === undefined)) return null;
+  const { end } = results.window;
+  const now = isLinked ? nowEpochMs() : end;
+  const isWindowRecent = now - end <= WEEK_MS;
+  const shown = isWindowRecent ? results.versions.map((version) => version.lastRunAt) : [];
+  const lastRunAt = Math.max(weekLastRunAt ?? 0, ...shown);
+  return quietSinceWordsOf({ ...monitor, lastRunAt, now, timeZone });
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -482,13 +547,25 @@ export default function OnlineEvaluationDetailsScreen() {
   const canViewCost = host.hasPermission("cost:view");
   const timeZone = host.timeZone();
 
+  const backfill = useOnlineEvaluationBackfill({
+    projectId: projectId ?? "",
+    monitorId: monitorId ?? "",
+    enabled: !!projectId && !!monitorId && editor === true,
+    onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
+  });
+
+  const refreshMs = () =>
+    resultsRefreshMsOf({ backfill: backfill.state.data?.backfill, nowMs: nowEpochMs() });
   const { monitor, results, window, pickWindow } = useOnlineEvaluationResults({
     projectId,
     monitorId,
     timeZone,
     enabled: editor === true,
     linked: linkedWindowOf(host.route().query),
+    refreshMs,
   });
+
+  const week = useWeekSummary({ projectId, monitorId, enabled: editor === true });
 
   const toggle = useToggleMonitor({
     projectId,
@@ -542,27 +619,35 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
+  const backLink = (
+    <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
+      Online evaluations
+    </BackLink>
+  );
   return (
     <>
       <PageLayout.Header>
-        <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
-          Online evaluations
-        </BackLink>
         {data && (
           <>
-            <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
-            <PageLayout.Heading>{data.name}</PageLayout.Heading>
-            <MonitorFacts monitor={data} engine={engine} />
-            <Spacer />
-            <HStack gap={4}>
+            <HStack gap={3} minWidth={0} flex="1 1 16rem">
+              {backLink}
+              <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
+              <PageLayout.Heading>{data.name}</PageLayout.Heading>
+              <MonitorFacts monitor={data} engine={engine} />
+            </HStack>
+            <HStack gap={4} flexShrink={0}>
               <MonitorStatus
                 monitor={data}
                 canManage={canManage}
                 onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
               />
               {canManage && (
-                <EditAction
-                  target={editTarget}
+                <ManageActions
+                  backfill={backfill}
+                  projectId={projectId}
+                  monitorId={monitorId}
+                  timeZone={timeZone}
+                  editTarget={editTarget}
                   onEdit={() =>
                     editMonitor({ host, projectSlug, target: editTarget, monitor: data })
                   }
@@ -571,6 +656,7 @@ export default function OnlineEvaluationDetailsScreen() {
             </HStack>
           </>
         )}
+        {!data && backLink}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
@@ -596,6 +682,14 @@ export default function OnlineEvaluationDetailsScreen() {
               onNavigate={(to) => host.navigate(to)}
             />
           )}
+
+          <BackfillProgress
+            backfill={backfill}
+            projectId={projectId}
+            monitorId={monitorId}
+            timeZone={timeZone}
+            canManage={canManage}
+          />
 
           <HStack gap={3} flexWrap="wrap">
             {!clustering && <DetailsTabs tab={tab} onPick={setPicked} />}
@@ -632,11 +726,19 @@ export default function OnlineEvaluationDetailsScreen() {
                   timeZone={timeZone}
                   matches={matchReadingOf(data?.evaluator ?? null)}
                   level={resultsLevelOf({ level: data?.level, query: data?.query })}
+                  quiet={quietWordsOf({
+                    monitor: data,
+                    results: results.data,
+                    weekLastRunAt: week?.lastRunAt,
+                    isLinked: window === null,
+                    timeZone,
+                  })}
                   showsLabelShares={showsLabelSharesOf(data)}
                   tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
                   afterChart={
                     clustering ? undefined : (
                       <LatestResultsSection
+                        refreshMs={refreshMs}
                         projectId={projectId}
                         monitorId={monitorId}
                         window={results.data.window}

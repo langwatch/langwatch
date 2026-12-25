@@ -92,8 +92,56 @@ func commandsOf(job *ciscan.Job) []stepCommand {
 }
 
 func (c stepCommand) runs(script string) bool {
-	return slices.Contains(c.words, script) ||
-		(LaneOf(script) == laneShared && strings.Contains(strings.Join(c.words, " "), "exec vitest run"))
+	if i := slices.Index(c.words, script); i >= 0 {
+		return !namesFiles(c.words[i+1:])
+	}
+	for i := 0; LaneOf(script) == laneShared && i+2 < len(c.words); i++ {
+		if slices.Equal(c.words[i:i+3], []string{"exec", "vitest", "run"}) {
+			return !namesFiles(c.words[i+3:])
+		}
+	}
+	return false
+}
+
+// valueOptions take the next word as their value, which is no file the run is narrowed to. An
+// option that narrows it to a folder, such as --dir, is left out.
+var valueOptions = []string{
+	"--config", "-c", "--outputFile", "--reporter", "--coverage", "--exclude", "--bail", "--retry",
+	"--maxWorkers", "--pool", "--environment", "--mode", "--testTimeout", "--hookTimeout", "--filter", "-F",
+}
+
+// namesFiles is whether a run's arguments narrow it to a file or folder: a word that is neither an
+// option nor an option's value. After an option not in valueOptions, only a path is taken for one.
+func namesFiles(arguments []string) bool {
+	previous := ""
+	for _, word := range arguments {
+		option := previous
+		previous = word
+		switch {
+		case word == "|" || strings.Contains(word, ">"):
+			return false
+		case strings.HasPrefix(word, "-"), strings.HasPrefix(word, "$"):
+			continue
+		case takesValue(option):
+			previous = ""
+			continue
+		case option == "" || option == "--" || strings.Contains(option, "="):
+			return true
+		case strings.Contains(word, "/") || strings.Contains(word, ".test."):
+			return true
+		}
+	}
+	return false
+}
+
+// takesValue is whether the option's value is the next word. A dotted option, such as
+// --outputFile.json, takes one as its parent does; bare --coverage takes none.
+func takesValue(option string) bool {
+	name, _, dotted := strings.Cut(option, ".")
+	if strings.Contains(option, "=") || (name == "--coverage" && !dotted) {
+		return false
+	}
+	return slices.Contains(valueOptions, name)
 }
 
 // isFor is whether the command is the package's: its --filter names the package, or without one it
@@ -133,18 +181,15 @@ var (
 )
 
 // matrixNames is what a filter reads as for each value of the matrix entry it takes, whether the
-// matrix lists the values or picks them from an expression that spells them out.
+// matrix lists the values, gives them in its include rows, or picks them from an expression that
+// spells them out.
 func matrixNames(filter string, matrix *yaml.Node) []string {
 	taken := matrixTaken.FindStringSubmatch(filter)
 	if taken == nil {
 		return []string{filter}
 	}
 	var names []string
-	for i := 0; i+1 < len(matrix.Content); i += 2 {
-		if matrix.Content[i].Value != taken[1] {
-			continue
-		}
-		values := matrix.Content[i+1]
+	for _, values := range matrixValues(matrix, taken[1]) {
 		for _, value := range append([]*yaml.Node{values}, values.Content...) {
 			for _, word := range matrixWord.FindAllString(value.Value, -1) {
 				names = append(names, strings.ReplaceAll(filter, taken[0], word))
@@ -152,4 +197,20 @@ func matrixNames(filter string, matrix *yaml.Node) []string {
 		}
 	}
 	return names
+}
+
+// matrixValues is what the matrix holds under the key, in the matrix itself and its include rows.
+func matrixValues(matrix *yaml.Node, key string) []*yaml.Node {
+	var values []*yaml.Node
+	for i := 0; i+1 < len(matrix.Content); i += 2 {
+		switch matrix.Content[i].Value {
+		case key:
+			values = append(values, matrix.Content[i+1])
+		case "include":
+			for _, row := range matrix.Content[i+1].Content {
+				values = append(values, matrixValues(row, key)...)
+			}
+		}
+	}
+	return values
 }

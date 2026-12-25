@@ -36,6 +36,8 @@ export type OnlineEvaluationResultBucket = {
   judgeCacheReadTokens: number;
   firstRunAt: number;
   lastRunAt: number;
+  /** When the newest result was written; the other two times are of the runs' traces. */
+  lastJudgedAt: number;
 };
 
 export type OnlineEvaluationResultBucketQuery = {
@@ -93,6 +95,11 @@ export abstract class OnlineEvaluationResultsRepository {
    * details: up to `limit` texts of each kind, most frequent first, cut to the shown length.
    */
   abstract findFailureReasons(input: OnlineEvaluationFailureReasonQuery): Promise<FailureReason[]>;
+  /**
+   * Which of the named traces hold a good result, each run at its latest revision: processed, or
+   * the evaluator's own skip. A skip by what kept it from running is none (ADR-277).
+   */
+  abstract findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]>;
   /** Up to `limit` counted results, newest first, each with its stored text whole, unredacted. */
   abstract findLatestResults(
     input: OnlineEvaluationLatestResultQuery,
@@ -106,6 +113,19 @@ export type OnlineEvaluationReviewSampleQuery = OnlineEvaluationLatestResultQuer
   version: number | null;
   seed: string;
 };
+
+export type OnlineEvaluationJudgedTracesQuery = {
+  tenantId: string;
+  monitorId: string;
+  traceIds: readonly string[];
+  /** The version that would judge them now; null for an evaluation that names none. */
+  evaluatorVersion: number | null;
+  startMs: number;
+  endMs: number;
+};
+
+/** A trace with a good result: at the version asked for, at another one, or both. */
+export type JudgedTrace = { traceId: string; atVersion: boolean; atOtherVersion: boolean };
 
 export type OnlineEvaluationLatestResultQuery = {
   tenantId: string;
