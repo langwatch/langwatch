@@ -33,7 +33,7 @@ const logger = createLogger("langwatch:mcp");
 const GRANT_RECHECK_INTERVAL_MS = 5 * 60 * 1000;
 
 /** The access tokens auth mints for a person; anything else is read as a project key. */
-const ACCESS_TOKEN_PREFIX = "lw_at_";
+export const ACCESS_TOKEN_PREFIX = "lw_at_";
 
 /**
  * A bearer read: the credential tool calls run on, and the person and project an access token is

@@ -90,5 +90,6 @@ Feature: The NLP engine answers the language detection evaluator
     Scenario: Settings the evaluator does not know are refused
       When a caller posts an unknown check, language or number
       Then the response status is 400
-      And the response and the log name the setting and what it takes, never the value it held
+      And the response names the setting and what it takes, never the value it held
+      And the log says only that the request was refused
       And neither the response nor the log carries the texts
