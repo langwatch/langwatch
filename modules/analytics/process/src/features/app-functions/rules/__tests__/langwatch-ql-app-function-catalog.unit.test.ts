@@ -33,6 +33,7 @@ const FULL: LangWatchQLProtections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   canSeeCosts: true,
+  contentCategories: { tools: { canSee: true } },
 };
 
 /** A caller holding none, which is what an unresolved policy resolves to. */
@@ -187,7 +188,7 @@ describe("given the schema endpoint's app functions section", () => {
         encoding: "text",
         keyKind: "thread",
         cap: LWQL_APP_FUNCTION_KEY_CAPS.thread,
-        gates: ["input", "output"],
+        gates: ["input", "output", "tools"],
         available: true,
       });
       expect(entry?.exampleSql).toContain("conversation_bounded(");
@@ -235,7 +236,7 @@ describe("given the schema endpoint's app functions section", () => {
       expect(functions.map((entry) => entry.name)).toEqual(lwqlAppFunctionNames());
       const conversation = functions.find((entry) => entry.name === "conversation");
       expect(conversation?.available).toBe(false);
-      expect(conversation?.gates).toEqual(["input", "output"]);
+      expect(conversation?.gates).toEqual(["input", "output", "tools"]);
     });
 
     it("still offers the ungated function", () => {
@@ -250,7 +251,11 @@ describe("given the schema endpoint's app functions section", () => {
   describe("when the caller holds one of two required permissions", () => {
     it("withholds a function needing both", () => {
       const functions = schema.describeAppFunctions({
-        protections: { catalogue: EVERY_CATALOGUE_PERMISSION, canSeeCapturedInput: true },
+        protections: {
+          catalogue: EVERY_CATALOGUE_PERMISSION,
+          canSeeCapturedInput: true,
+          contentCategories: { tools: { canSee: true } },
+        },
       });
       const byName = new Map(functions.map((entry) => [entry.name, entry.available]));
 

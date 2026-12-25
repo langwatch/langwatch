@@ -86,7 +86,7 @@ type EvaluationBatchRunDeps = Readonly<{
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
-    | "resolveProjectProtections"
+    | "resolveSavedBackgroundQueryProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
@@ -241,7 +241,7 @@ export class EvaluationBatchRunService {
   private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
     const [project, protections] = await Promise.all([
       this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveProjectProtections({ projectId }),
+      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
     ]);
     return { project, protections };
   }
