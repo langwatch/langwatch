@@ -14,9 +14,10 @@ import type {
   RefusedTriggerQuery,
   TriggerQueryRefusalRepository,
 } from "../../../repositories/trigger-query-refusal.repository.ts";
+import type { TriggerRepository } from "../../../repositories/trigger.repository.ts";
 import { TRIGGER_MICROBATCH_TICK_MS } from "../../../rules/automation-microbatch.rules.ts";
+import type { AutomationSlackClaimService } from "../../../services/automation-slack-claim.service.ts";
 import type { AutomationRunawaySignals } from "../../runaway/services/runaway-containment.service.ts";
-import type { AutomationSlackConnectionService } from "../../slack/services/automation-slack-connection.service.ts";
 
 /** Refusals nearer each other than this are one tick's. */
 const NEXT_TICK_AFTER_MS = TRIGGER_MICROBATCH_TICK_MS / 2;
@@ -33,9 +34,18 @@ type RefusalNotices = Pick<
 type AutomationQueryRefusalDeps = Readonly<{
   queryRefusals: TriggerQueryRefusalRepository;
   notices: RefusalNotices;
-  slackConnections: Pick<AutomationSlackConnectionService, "updateConnectionClaim">;
+  triggers: Pick<TriggerRepository, "findById">;
+  slackClaims: Pick<AutomationSlackClaimService, "releasingFirst">;
   clock: AutomationClock;
 }>;
+
+/** Another writer's save came before the pause, which then wrote nothing. */
+class OvertakenPauseError extends Error {
+  constructor() {
+    super("another save came before the pause");
+    this.name = "OvertakenPauseError";
+  }
+}
 
 /** What a refusal leads to: checked again later, or the automation no longer runs. */
 export type AutomationQueryRefusalOutcome = "waiting" | "stopped";
@@ -51,20 +61,24 @@ export class AutomationQueryRefusalService {
 
   private constructor(private readonly deps: AutomationQueryRefusalDeps) {}
 
-  /** `at`: the tick the refused run was for, so its passes count as one, however late it was. */
+  /**
+   * `at`: the tick the refused run was for, so its passes count as one, however late it was.
+   * `readAt`: when the run began to read; an automation saved since is not counted against.
+   */
   async record(input: {
     projectId: string;
     trigger: RefusedTrigger;
     gates: readonly string[];
+    readAt: number;
     at?: number;
   }): Promise<AutomationQueryRefusalOutcome> {
-    const { projectId, trigger, gates } = input;
+    const { projectId, trigger, gates, readAt } = input;
     const refused = { projectId, triggerId: trigger.id, query: trigger.query };
     try {
       const at = input.at ?? this.deps.clock.now().epochMilliseconds;
-      const first = await this.deps.queryRefusals.keepFirst({ ...refused, at });
+      const first = await this.deps.queryRefusals.keepFirst({ ...refused, at, readAt });
       if (first.kind === "stopped") return "stopped";
-      // Edited since this run read it: the new query has not been refused.
+      // Saved since this run began: what it read says nothing about the automation as it is now.
       if (first.kind === "edited" || at - first.firstAt < NEXT_TICK_AFTER_MS) return "waiting";
 
       return await this.pause({
@@ -103,46 +117,47 @@ export class AutomationQueryRefusalService {
     const { projectId } = refused;
     // A trace waits up to a tick for its first check, so the first one missed is that much older.
     const stoppedAt = Temporal.Instant.fromEpochMilliseconds(firstAt - TRIGGER_MICROBATCH_TICK_MS);
-    const outcome = await this.deps.queryRefusals.pause({
+    const paused = await this.pauseAndRelease({
       ...refused,
       firstAt,
       reason,
       stoppedAt: stoppedAt.epochMilliseconds,
     });
-    if (outcome.kind === "overtaken") return "waiting";
-    const paused = outcome.trigger;
+    if (paused === undefined) return "waiting";
     const fields = { projectId, triggerId: paused.id, reason };
     this.deps.notices.onAutoPaused("query_refused");
     this.deps.notices.warn(
       fields,
       "Automation paused: the privacy settings hide what its query reads",
     );
-    try {
-      await this.releaseSlackConnection({ projectId, paused });
-    } catch (error) {
-      this.deps.notices.error(
-        { ...fields, error: messageOf(error) },
-        "A paused automation's Slack connection could not be released",
-      );
-    }
     await this.notify({ projectId, paused, reason, stoppedAt });
     return "stopped";
   }
 
-  private async releaseSlackConnection({
-    projectId,
-    paused,
-  }: {
-    projectId: string;
-    paused: Trigger;
-  }): Promise<void> {
-    if (paused.action !== "SEND_SLACK_MESSAGE") return;
-    await this.deps.slackConnections.updateConnectionClaim({
-      projectId,
-      trigger: { id: paused.id, name: paused.name },
-      before: { actionParams: paused.actionParams, active: true },
-      after: { actionParams: paused.actionParams, active: false },
-    });
+  /**
+   * The Slack claim is released before the pause: one released after could drop the claim a member
+   * renews by switching it on, and a release that fails leaves it on for the next tick to retry.
+   */
+  private async pauseAndRelease(
+    pause: Parameters<TriggerQueryRefusalRepository["pause"]>[0],
+  ): Promise<Trigger | undefined> {
+    const { projectId, triggerId } = pause;
+    const before = await this.deps.triggers.findById({ projectId, triggerId });
+    if (!before?.active || before.deleted) return undefined;
+    try {
+      return await this.deps.slackClaims.releasingFirst({
+        before,
+        released: { ...before, active: false },
+        write: async () => {
+          const outcome = await this.deps.queryRefusals.pause(pause);
+          if (outcome.kind === "overtaken") throw new OvertakenPauseError();
+          return outcome.trigger;
+        },
+      });
+    } catch (error) {
+      if (error instanceof OvertakenPauseError) return undefined;
+      throw error;
+    }
   }
 
   /** A mail that cannot be sent is logged and leaves the pause in place. */

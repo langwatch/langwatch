@@ -38933,7 +38933,8 @@ The evaluators are grouped in the same five categories the platform shows:
 
 - **Short texts:** a text shorter than `min_words` (7 by default) is skipped. The length is an estimate: the parts between spaces, or the size in bytes divided by 5, whichever is larger. Two long words, or a few words in Hindi, can count as 7.
 - **Unsure:** a text where no language passes `threshold` (0.25 by default) is skipped. A skipped guardrail returns `passed: true`.
-- **Long texts:** only the first 100 KB of each text is read.
+- **Long texts:** the NLP service reads only the first 100 KB of each text. When langevals runs the check instead, it reads the whole text and can give a different verdict.
+- **Close or mixed languages:** the two versions can also differ on a short text, for example Norwegian against Danish, or a sentence that mixes two languages.
 - **Self-hosted:** it runs in the NLP service, at `LANGWATCH_NLP_SERVICE`. langevals runs it only when that variable is not set, or when the NLP service is an older version without this evaluator. With `npx @langwatch/server`, langevals also needs `LANGWATCH_ENABLE_LINGUA=true`. If the variable is set and the service cannot be reached, the evaluation fails. Unset it to use langevals.
 
 ### PII Detection
@@ -89851,6 +89852,7 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Short locks and retries.** PostgreSQL statements run with a 2 second `lock_timeout`. A statement that waits longer fails instead of blocking your traffic. The upgrade makes up to 3 attempts at a failed schema apply (waiting 2 seconds, then 4), then exits; the previous version keeps serving, and running it again resumes where it stopped.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
+- **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
 ### ClickHouse is required
