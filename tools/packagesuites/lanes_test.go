@@ -180,6 +180,18 @@ func TestUnrunElsewhereWantsAStepOfThePackageItself(t *testing.T) {
 		"one folder of its suite":  {job("", "pnpm exec vitest run src\n        working-directory: packages/a"), false},
 		"a file after its options": {job("", "pnpm --filter @fix/a exec vitest run --bail 1 src/x.test.ts"), false},
 		"its script on one file":   {job("", "pnpm --filter @fix/a test src/x.test.ts"), false},
+		"an inline config":         {job("", "pnpm --filter @fix/a exec vitest run --config=config/unit.config.ts"), true},
+		"a separate config":        {job("", "pnpm --filter @fix/a exec vitest run --config config/unit.config.ts"), true},
+		"a short config option":    {job("", "pnpm --filter @fix/a test -c config/unit.config.ts"), true},
+		"a separate output file":   {job("", "pnpm --filter @fix/a exec vitest run --reporter json --outputFile out/a.json"), true},
+		"a dotted output file":     {job("", "pnpm --filter @fix/a exec vitest run --outputFile.json out/a.json --bail 1"), true},
+		"a filter after its name":  {job("", "pnpm test --filter @fix/a"), true},
+		"a file after a config":    {job("", "pnpm --filter @fix/a exec vitest run --config config/unit.config.ts src/x.test.ts"), false},
+		"a folder after a config":  {job("", "pnpm --filter @fix/a exec vitest run --config config/unit.config.ts src"), false},
+		"a folder after an inline": {job("", "pnpm --filter @fix/a exec vitest run --outputFile=out/a.json src"), false},
+		"a file after coverage":    {job("", "pnpm --filter @fix/a exec vitest run --coverage src/x.test.ts"), false},
+		"its output in a file":     {job("", "pnpm --filter @fix/a test 2>&1 | tee out/a.log"), true},
+		"only one folder":          {job("", "pnpm --filter @fix/a exec vitest run --dir src/unit"), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, projects := workspace(t, map[string]string{
