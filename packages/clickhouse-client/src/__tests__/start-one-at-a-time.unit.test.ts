@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { describe, expect, it } from "vitest";
 
-import { startOneAtATime } from "../test-container-start-lock.ts";
+import { startOneAtATime } from "../clickhouse-test-endpoints.ts";
 
 describe("startOneAtATime", () => {
   describe("given two starts of the same container", () => {
