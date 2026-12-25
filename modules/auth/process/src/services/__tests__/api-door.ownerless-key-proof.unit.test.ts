@@ -249,26 +249,15 @@ describe("a trace search with a key created on main", () => {
   });
 
   describe("given the key of a Langy team conversation", () => {
-    /** @scenario "The key of a Langy team conversation reads its own project's traces" */
-    it("reads its own project's traces on an own-only proof", async () => {
+    /** @scenario "The key of a Langy team conversation is refused a trace read cleanly" */
+    it("answers 403 and reads nothing", async () => {
       const { response, internal, ran } = await search({
         authorization: "Bearer sk-lw-langy-team",
         "x-project-id": "project-1",
       });
 
-      expect(response.status).toBe(200);
-      expect(internal).toEqual([expect.objectContaining(OWN_READ)]);
-      expect(ran).toEqual(["search"]);
-    });
-
-    /** @scenario "The key of a Langy team conversation reads its own project's traces" */
-    it("is refused at another project, and nothing is read", async () => {
-      const { response, internal, ran } = await search({
-        authorization: "Bearer sk-lw-langy-team",
-        "x-project-id": "project-2",
-      });
-
-      expect(response.status).toBe(401);
+      expect(response.status).toBe(403);
+      expect(await response.text()).toContain("permission_denied");
       expect(internal).toEqual([]);
       expect(ran).toEqual([]);
     });
