@@ -1,7 +1,7 @@
 /** Spec: modules/trace/specs/trace-removal.feature */
 import { describe, expect, it } from "vitest";
 
-import { admitEventsOfKeptTraces, type ErasedTraceLookup } from "../erased-trace-writes.ts";
+import { admitEventsOfKeptTraces, type ErasedTraceLookup } from "../trace.ts";
 
 const PROJECT = "project-1";
 

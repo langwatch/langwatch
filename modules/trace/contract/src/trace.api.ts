@@ -104,7 +104,6 @@ import type {
   TraceQueryFieldCatalogueInput,
 } from "./features/query/trace-query.contract.ts";
 import type { RouteSearchInput, RouteSearchResult } from "./features/query/trace-search-route.ts";
-import type { TraceErasureRepeatApi } from "./features/removal/trace-erasure-repeat.ts";
 import type { LogTraceContribution } from "./features/span/trace-log-contribution.ts";
 import type {
   SpanSummaryRow,
@@ -175,7 +174,13 @@ import type {
   TracesSessionsPage,
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
+import type {
+  SpanTreeNode,
+  SpanTreePage,
+  TraceErasureRepeatApi,
+  TraceRemovalApi,
+  TraceRemovalReadsApi,
+} from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
