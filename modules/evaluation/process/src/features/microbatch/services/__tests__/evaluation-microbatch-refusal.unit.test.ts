@@ -102,7 +102,13 @@ async function refusedProject({
   const queue = MemoryEvaluationMicrobatchQueueRepository.create();
   const reported: Omit<EvaluationMonitorQueryRefusedEventData, "tenantId">[] = [];
   const judged: string[] = [];
-  const state = { monitor, protections: HIDDEN, refusesShape: false, now: FIRST_TICK };
+  const state = {
+    monitor,
+    protections: HIDDEN,
+    refusesShape: false,
+    now: FIRST_TICK,
+    isRecordable: true,
+  };
 
   const enqueue = async (traceId: string) => {
     const data: ExecuteEvaluationCommandData = {
@@ -151,6 +157,7 @@ async function refusedProject({
     traces: createApiFixture<TraceApi>({ findExistingTraceIds: async () => [] }),
     lifecycle: {
       monitorQueryRefused: async (fact) => {
+        if (!state.isRecordable) throw new Error("The event log is away");
         reported.push(fact);
       },
     },
@@ -159,9 +166,11 @@ async function refusedProject({
     },
     now: () => state.now,
   });
-  const tick = async () => {
-    await runner.runProject({ projectId: KEY.projectId });
-    state.now += MICROBATCH_TICK_MS;
+  const tick = async ({ lateMs = 0 }: { lateMs?: number } = {}) => {
+    const tickAt = state.now;
+    state.now += lateMs;
+    await runner.runProject({ projectId: KEY.projectId, tickAt });
+    state.now = tickAt + MICROBATCH_TICK_MS;
   };
   const queued = async () =>
     (await queue.takeDue({ ...KEY, now: state.now, limit: 10_000 })).map(({ slot, entry }) => ({
@@ -201,6 +210,36 @@ describe("a micro-batch whose query the privacy settings refuse", () => {
       await tick();
 
       expect(reported).toEqual([]);
+    });
+  });
+
+  describe("when the first refused tick starts late", () => {
+    /** @scenario "A refused tick that starts late is still a tick of its own" */
+    it("reports it on the next tick, dated from the ticks and not from the runs", async () => {
+      const { tick, reported } = await refusedProject();
+
+      await tick({ lateMs: 50_000 });
+      await tick({ lateMs: 25_000 });
+
+      expect(reported).toEqual([
+        expect.objectContaining({ stoppedAt: FIRST_TICK - MICROBATCH_TICK_MS }),
+      ]);
+    });
+  });
+
+  describe("when the second refusal cannot be recorded", () => {
+    /** @scenario "A refusal that cannot be recorded is reported by a later tick" */
+    it("keeps the trace due with no more ticks counted, and reports it later", async () => {
+      const { state, tick, reported, queued } = await refusedProject();
+      await tick();
+      state.isRecordable = false;
+
+      for (let index = 0; index <= MICROBATCH_MAX_TICKS; index++) await tick();
+      expect(await queued()).toEqual([{ slot: "trace-1", ticks: 1 }]);
+
+      state.isRecordable = true;
+      await tick();
+      expect(reported).toHaveLength(1);
     });
   });
 

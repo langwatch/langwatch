@@ -493,7 +493,9 @@ describe("monitor's refused-query peer lane", () => {
     expect(sent.map(({ to }) => to)).toEqual(["ada@acme.example", "grace@acme.example"]);
     expect(sent[0]?.subject).toBe("Online evaluation paused: Answer relevancy");
     expect(sent[0]?.html).toContain("reads trace output, which your privacy settings hide");
-    expect(sent[0]?.html).toContain("It stopped on 25 October 2026 at 09:14 UTC");
+    expect(sent[0]?.html).toContain(
+      "Traces from around 25 October 2026 at 09:14 UTC on were not judged",
+    );
     expect(sent[0]?.html).toContain("switch the online evaluation back on");
   });
 });

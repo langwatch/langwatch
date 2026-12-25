@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  MICROBATCH_QUEUE_TTL_MS,
   queuedTraceOf,
   type MicrobatchQueuedTrace,
 } from "../../rules/evaluation-microbatch.rules.ts";
@@ -188,6 +189,21 @@ describe("given the memory micro-batch queue", () => {
   });
 
   contractCases({ repository: () => repository, projectId: () => "project-1" });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("forgets a first refusal after a day, as Redis expires its key", async () => {
+    const refused = { projectId: "project-1", monitorId: "monitor-1", revision: 7 };
+    const statement = "query" as const;
+    const expiresAt = 100 + MICROBATCH_QUEUE_TTL_MS;
+
+    await repository.keepFirstRefusal({ ...refused, statement, at: 100 });
+    expect(await repository.keepFirstRefusal({ ...refused, statement, at: expiresAt - 1 })).toBe(
+      100,
+    );
+    expect(await repository.keepFirstRefusal({ ...refused, statement, at: expiresAt })).toBe(
+      expiresAt,
+    );
+  });
 });
 
 describe("given a Redis whose project listing fails after the slot is written", () => {

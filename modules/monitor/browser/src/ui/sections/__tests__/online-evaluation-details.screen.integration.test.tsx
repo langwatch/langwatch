@@ -967,7 +967,7 @@ describe("given an online evaluation that paused itself", () => {
     const notice = screen.getByTestId("monitor-auto-paused-notice");
     expect(notice).toHaveTextContent("Paused: your privacy settings hide what it reads");
     expect(notice).toHaveTextContent(
-      /reads trace output, .* It stopped on \d+ \w+, \d\d:\d\d, and traces from then on were not judged\./,
+      /reads trace output, .* Traces from around \d+ \w+, \d\d:\d\d on were not judged\./,
     );
     expect(notice).toHaveTextContent("Change what it reads or the privacy rule");
     await user.click(within(notice).getByRole("button", { name: "Turn back on" }));

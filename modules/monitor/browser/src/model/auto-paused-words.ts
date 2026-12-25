@@ -55,9 +55,7 @@ export function autoPausedWordsOf({
     return {
       badge: "Paused: hidden by privacy settings",
       title: "Paused: your privacy settings hide what it reads",
-      reason: stoppedAt
-        ? `${reason} It stopped on ${stoppedAt}, and traces from then on were not judged.`
-        : reason,
+      reason: stoppedAt ? `${reason} Traces from around ${stoppedAt} on were not judged.` : reason,
       fix: "Change what it reads or the privacy rule, then save the evaluation or turn it back on here.",
     };
   }

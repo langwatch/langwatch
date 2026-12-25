@@ -1,4 +1,7 @@
-import type { MicrobatchQueuedTrace } from "../../rules/evaluation-microbatch.rules.ts";
+import {
+  MICROBATCH_QUEUE_TTL_MS,
+  type MicrobatchQueuedTrace,
+} from "../../rules/evaluation-microbatch.rules.ts";
 import type {
   EvaluationMicrobatchQueueRepository,
   MicrobatchEnqueueOutcome,
@@ -9,7 +12,7 @@ import type {
 
 type Queued = { dueAt: number; entry: MicrobatchQueuedTrace };
 
-/** The micro-batch queue in one process: the same semantics as Redis, without expiry. */
+/** The micro-batch queue in one process: the same semantics as Redis, whose queues also expire. */
 export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicrobatchQueueRepository {
   /** project id, then monitor id, then slot. */
   private readonly queues = new Map<string, Map<string, Map<string, Queued>>>();
@@ -111,9 +114,10 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
 
   async keepFirstRefusal(input: MicrobatchStatementKey & { at: number }): Promise<number> {
     const key = refusalKeyOf(input);
-    const first = this.refusals.get(key) ?? input.at;
-    this.refusals.set(key, first);
-    return first;
+    const kept = this.refusals.get(key);
+    if (kept !== undefined && input.at - kept < MICROBATCH_QUEUE_TTL_MS) return kept;
+    this.refusals.set(key, input.at);
+    return input.at;
   }
 
   async clearRefusal(input: MicrobatchStatementKey): Promise<void> {

@@ -188,6 +188,19 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then nothing is reported
 
   @unit
+  Scenario: A refused tick that starts late is still a tick of its own
+    Given an online evaluation whose refused tick started most of a minute late
+    When the next tick starts on time, seconds after it, and refuses the query too
+    Then the online evaluation is reported as refused
+
+  @unit
+  Scenario: A refusal that cannot be recorded is reported by a later tick
+    Given an online evaluation whose query was refused on one tick
+    When recording the second refusal fails for more ticks than a trace has
+    Then the trace stays due with no more ticks counted
+    And the online evaluation is reported as refused once recording works again
+
+  @unit
   Scenario: One refused tick between two accepted ones reports nothing
     Given an online evaluation whose query was refused on one tick
     When the next tick accepts it and a later tick refuses it once more
@@ -228,7 +241,7 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   Scenario: The memory and Redis micro-batch queues answer alike
     When the same queue operations run on the memory queue and on Redis
     Then both queue a trace once, take the oldest due first, write back only queued traces, and settle monitors and projects alike
-    And both keep a statement's first refusal until it is cleared
+    And both keep a statement's first refusal until it is cleared, for a day at most
 
   @integration
   Scenario: An unreadable flag keeps the project's queues

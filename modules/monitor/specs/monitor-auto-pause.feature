@@ -88,9 +88,10 @@ Feature: A monitor whose evaluations mostly fail pauses itself
 
   @integration
   Scenario: The REST API shows why a monitor paused itself
-    Given a monitor that paused itself
-    When the monitor is read through the REST API
-    Then the response carries autoPausedAt and autoPausedReason
+    Given a monitor that paused itself because its evaluations mostly failed
+    And another whose query the privacy settings refuse
+    When each is read through the REST API
+    Then the response carries autoPausedAt, autoPausedReason and an autoPausedCause that tells the two apart
 
   @integration
   Scenario: The monitor list shows that a monitor paused itself

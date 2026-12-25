@@ -32,7 +32,7 @@ export const MonitorQueryRefusedEmail = ({
     heading={`We paused "${monitorName}"`}
   >
     <Paragraph>
-      {`This online evaluation in ${projectName} reads ${withheld}, which your privacy settings hide from online evaluations. It stopped on ${stoppedAt}, and traces from then on were not judged.`}
+      {`This online evaluation in ${projectName} reads ${withheld}, which your privacy settings hide from online evaluations. Traces from around ${stoppedAt} on were not judged.`}
     </Paragraph>
     <Paragraph>
       Change what it reads or the privacy rule, then switch the online evaluation back on. Changing

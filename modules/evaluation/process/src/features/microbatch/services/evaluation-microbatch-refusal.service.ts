@@ -2,7 +2,6 @@ import {
   classifyLangWatchQLRunRefusal,
   type LangWatchQLRunCaller,
 } from "@langwatch/analytics-contract";
-import { createLogger } from "@langwatch/observability";
 
 import type {
   EvaluationMicrobatchQueueRepository,
@@ -15,11 +14,6 @@ import {
   MicrobatchRunHaltedError,
   type MicrobatchMonitor,
 } from "./evaluation-microbatch-conversation-run.service.ts";
-
-const logger = createLogger("langwatch:evaluation:microbatch-refusal");
-
-/** Refusals nearer each other than this are one tick's. */
-const NEXT_TICK_AFTER_MS = MICROBATCH_TICK_MS / 2;
 
 type EvaluationMicrobatchRefusalDeps = Readonly<{
   queue: Pick<EvaluationMicrobatchQueueRepository, "keepFirstRefusal" | "clearRefusal">;
@@ -53,13 +47,16 @@ export class EvaluationMicrobatchRefusalService {
     }
   }
 
-  /** Halts the run when the privacy policy is unreadable: the traces stay due, no tick counted. */
+  /**
+   * Halts the run when the privacy policy is unreadable, and throws when the refusal cannot be
+   * recorded: either way the traces stay due with no tick counted, so a later tick reports it.
+   */
   async failed(
     input: MonitorStatement &
       Readonly<{
         failure: unknown;
-        /** When the run started, so the passes of one run count as one tick. */
-        startedAt: number;
+        /** The tick the run is for, however late it started. */
+        tickAt: number;
         callerOf: () => Promise<LangWatchQLRunCaller>;
       }>,
   ): Promise<void> {
@@ -67,28 +64,21 @@ export class EvaluationMicrobatchRefusalService {
     const refusal = classifyLangWatchQLRunRefusal({ error: input.failure, protections });
     if (refusal.kind === "unverified") throw new MicrobatchRunHaltedError(input.failure);
     if (refusal.kind !== "withheld") return;
-    try {
-      await this.record({ ...input, gates: refusal.gates });
-    } catch (error) {
-      logger.error(
-        { ...input.key, error: error instanceof Error ? error.message : String(error) },
-        "An online evaluation the privacy settings refuse could not be recorded as refused",
-      );
-    }
+    await this.record({ ...input, gates: refusal.gates });
   }
 
   private async record(
-    input: MonitorStatement & Readonly<{ gates: readonly string[]; startedAt: number }>,
+    input: MonitorStatement & Readonly<{ gates: readonly string[]; tickAt: number }>,
   ): Promise<void> {
-    const { key, monitor, gates, startedAt } = input;
+    const { key, monitor, gates, tickAt } = input;
     const firstAt = await this.deps.queue.keepFirstRefusal({
       ...statementKeyOf(input),
-      at: startedAt,
+      at: tickAt,
     });
-    if (startedAt - firstAt < NEXT_TICK_AFTER_MS) return;
+    if (tickAt <= firstAt) return;
     await this.deps.lifecycle.monitorQueryRefused({
       ...key,
-      occurredAt: startedAt,
+      occurredAt: tickAt,
       monitorRevision: monitor.revision,
       gates: [...gates],
       // A trace waits up to a tick for its first check, so the first one missed is that much older.

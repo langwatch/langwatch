@@ -113,7 +113,8 @@ export class EvaluationMicrobatchRunService {
     return this.deps.queue.findProjects({ limit });
   }
 
-  async runProject({ projectId }: { projectId: string }): Promise<void> {
+  /** `tickAt` is the tick the run is for; a run sent by no clock is its own tick. */
+  async runProject({ projectId, tickAt }: { projectId: string; tickAt?: number }): Promise<void> {
     const startedAt = this.now();
     const monitorIds = await this.deps.queue.findMonitors({ projectId });
     // Off and unreadable look alike from a cached flag store, so neither clears the queues: they
@@ -133,7 +134,7 @@ export class EvaluationMicrobatchRunService {
           await this.deps.queue.clearMonitor(key);
           continue;
         }
-        await this.drainMonitor({ key, monitor, startedAt, callerOf });
+        await this.drainMonitor({ key, monitor, startedAt, tickAt: tickAt ?? startedAt, callerOf });
         await this.deps.queue.settleMonitor(key);
       } catch (error) {
         if (error instanceof MicrobatchRunHaltedError) {
@@ -216,11 +217,13 @@ export class EvaluationMicrobatchRunService {
     key,
     monitor,
     startedAt,
+    tickAt,
     callerOf,
   }: {
     key: MicrobatchMonitorKey;
     monitor: MicrobatchMonitor;
     startedAt: number;
+    tickAt: number;
     callerOf: () => Promise<LangWatchQLRunCaller>;
   }): Promise<void> {
     for (let pass = 0; pass < MICROBATCH_PASSES_PER_RUN; pass++) {
@@ -240,9 +243,9 @@ export class EvaluationMicrobatchRunService {
       });
       const traces = read.filter((queued) => queued.entry.data.microbatch === undefined);
       if (traces.length > 0 && monitor.conversation) {
-        await this.conversations.run({ key, monitor, traces, startedAt, callerOf });
+        await this.conversations.run({ key, monitor, traces, startedAt, tickAt, callerOf });
       } else if (traces.length > 0) {
-        const outcome = await this.runPass({ key, monitor, traces, startedAt, callerOf });
+        const outcome = await this.runPass({ key, monitor, traces, startedAt, tickAt, callerOf });
         logger.debug({ ...key, traces: traces.length, ...outcome }, "Micro-batch pass done");
       }
       if (due.length < MICROBATCH_PASS_SIZE) return;

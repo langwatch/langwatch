@@ -55,10 +55,12 @@ export type PassInput = Readonly<{
   monitor: MicrobatchMonitor;
   traces: readonly QueuedTrace[];
   startedAt: number;
+  /** The tick the run is for, however late it started. */
+  tickAt: number;
   callerOf: () => Promise<LangWatchQLRunCaller>;
 }>;
 
-type ConversationStatement = Pick<PassInput, "key" | "monitor" | "startedAt" | "callerOf"> &
+type ConversationStatement = Pick<PassInput, "key" | "monitor" | "tickAt" | "callerOf"> &
   Readonly<{ statement: MicrobatchStatementKey["statement"] }>;
 
 /** The run's own reads and writes, which a conversation pass shares with a trace pass. */
@@ -122,7 +124,7 @@ export class EvaluationMicrobatchConversationRunService {
 
   /** The arrivals that ended their conversation, as ends; the rest leave or wait. */
   private async checkArrivals(input: PassInput): Promise<QueuedTrace[]> {
-    const { key, monitor, traces, startedAt, callerOf } = input;
+    const { key, monitor, traces, startedAt, tickAt, callerOf } = input;
     if (traces.length === 0) return [];
     const end = monitor.conversation?.end;
     if (!end?.endsOnArrival) {
@@ -130,7 +132,7 @@ export class EvaluationMicrobatchConversationRunService {
       return [];
     }
     const { rows, failed } = await this.readRows({
-      asked: { key, monitor, startedAt, callerOf, statement: "end" },
+      asked: { key, monitor, tickAt, callerOf, statement: "end" },
       traces,
       read: (chunk) =>
         this.deps.readPage({
@@ -166,10 +168,10 @@ export class EvaluationMicrobatchConversationRunService {
    * latest. An end with no row is checked again, up to the last tick, then leaves.
    */
   private async checkEnds(input: PassInput): Promise<void> {
-    const { key, monitor, traces, startedAt, callerOf } = input;
+    const { key, monitor, traces, startedAt, tickAt, callerOf } = input;
     if (traces.length === 0) return;
     const { rows } = await this.readRows({
-      asked: { key, monitor, startedAt, callerOf, statement: "query" },
+      asked: { key, monitor, tickAt, callerOf, statement: "query" },
       traces,
       read: (chunk) =>
         this.deps.readPage({
