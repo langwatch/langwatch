@@ -42,6 +42,7 @@ export class MemoryLedger implements MoveLedger {
     direction: null,
     recordedLabel: null,
     copiedSince: null,
+    switchedAt: null,
     note: null,
   };
 
@@ -55,12 +56,18 @@ export class MemoryLedger implements MoveLedger {
   prepare: MoveLedger["prepare"] = async ({ direction, way }) =>
     this.change({ direction, writeDatabase: way.writeDatabase, writeRole: way.writeRole });
   recordCopied: MoveLedger["recordCopied"] = async ({ direction, since }) => {
-    this.record = { ...this.record, direction, copiedSince: since };
+    this.record = { ...this.record, direction, copiedSince: since, switchedAt: null };
   };
   hold: MoveLedger["hold"] = async () => this.change({ phase: "held" });
   renew: MoveLedger["renew"] = async () => undefined;
   flip: MoveLedger["flip"] = async ({ label }) => {
-    this.change({ phase: "open", writeDatabase: null, recordedLabel: label, copiedSince: null });
+    this.change({
+      phase: "open",
+      writeDatabase: null,
+      recordedLabel: label,
+      copiedSince: null,
+      switchedAt: nowInstant(),
+    });
     return { heldForMs: 1, notFollowing: [] };
   };
   undo: MoveLedger["undo"] = async ({ note }) => {

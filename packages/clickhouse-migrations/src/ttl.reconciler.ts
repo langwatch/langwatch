@@ -2,7 +2,7 @@ import { createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
 import { parseConnectionUrl } from "./goose.migration-runner.ts";
-import { spaceTtlMerges } from "./managed-server.ttl-merges.ts";
+import { setManagedTableSettings } from "./managed-server.table-settings.ts";
 
 const logger = createLogger("langwatch:clickhouse:ttl-reconciler");
 
@@ -756,7 +756,7 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
       if (plan.kind === "skip") skippedCount++;
     }
 
-    if (options.managed) await spaceTtlMerges({ client, database: config.database });
+    if (options.managed) await setManagedTableSettings({ client, database: config.database });
 
     logger.info({ updated: updatedCount, skipped: skippedCount }, "TTL reconciliation complete");
   } finally {

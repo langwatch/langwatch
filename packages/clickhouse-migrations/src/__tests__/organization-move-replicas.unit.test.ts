@@ -213,20 +213,6 @@ describe("given a shared server of three replicas", () => {
     expect(incomplete).toEqual(["event_log"]);
   });
 
-  /** @scenario "A move back repeats more deletes than its server usually remembers" */
-  it.each([
-    ["Atomic", " ON CLUSTER `main`"],
-    ["Replicated", ""],
-  ])("has every replica of a database %s remember its deletes", async (engine, onCluster) => {
-    answers = [["SELECT engine FROM system.databases", lines([{ engine }])], ...answers];
-
-    await server.rememberDeletes();
-
-    expect(altered()).toEqual([
-      `ALTER TABLE \`langwatch\`.\`event_log\`${onCluster} MODIFY SETTING finished_mutations_to_keep = 1000`,
-    ]);
-  });
-
   describe("when the driver waits for the rows of two tables", () => {
     /** Each answer in turn, the last one again and again. */
     const inTurn = (...each: object[][]) => {

@@ -638,15 +638,6 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the delete is repeated there for the organization's rows alone
     And a row of another organization that it would match is still there
 
-  # A managed server remembers only the last 10 finished deletes of a table. An older one is in no
-  # list any more, and a row it deleted would stay on the server the organization returns to.
-  @integration
-  Scenario: A move back repeats more deletes than its server usually remembers
-    Given an organization on its own server, which remembers two finished deletes of a table
-    When five rows of that table are deleted after the first copy of the move back
-    Then every one of the five deletes is repeated on the shared server
-    And the shared server's own tables keep the number they had
-
   @integration
   Scenario: A table that forgot some of its deletes is copied again in full
     Given a table of the old server that remembers fewer finished deletes than the server's others
@@ -659,3 +650,52 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the organization moves
     Then the first copy waits for the delete that still runs
     And none of the three rows is on the new server
+
+  # ---------------------------------------------------------------------------
+  # A move back to the server an organization left
+  # ---------------------------------------------------------------------------
+
+  # The rows an organization left stay on the old server. A move back starts from them, so it takes
+  # as long as what changed since, and needs the disk space of that alone.
+  @integration
+  Scenario: A move back copies only what changed since the switch
+    Given an organization that moved to its own server and left its old rows on the shared one
+    And its app added a row, changed a row and deleted a row since
+    When it moves back
+    Then the shared server has its rows as they were on its own server
+    And no full copy ran, and no old row was deleted by the move
+    And the rows of another organization are untouched
+
+  @integration
+  Scenario: A move back copies again the partitions whose old rows are gone
+    Given an organization that moved to its own server
+    And its old rows of one week are no longer on the shared server
+    When it moves back
+    Then the rows of that week are copied again
+    And the rows of the other weeks are not
+
+  @integration
+  Scenario: A sum is right after a move back that starts from the old rows
+    Given an organization whose rollup counted on both servers
+    When it moves back
+    Then each count is in the shared server's rollup once
+
+  @integration
+  Scenario: A move back that stopped goes on from the old rows
+    Given a move back that starts from the old rows and stops before the switch
+    When it is run again
+    Then it moves the organization back and no full copy runs
+
+  @integration
+  Scenario: The record keeps the time of a switch for the move back
+    Given a move that switched
+    When its record is read
+    Then it says when it switched, under the same label alone
+    And it says so no more once a move back recorded its own copy
+
+  @integration
+  Scenario: A table with a longer memory of its deletes is not copied in full
+    Given a table that keeps more ended deletes than the server's own setting
+    And more deletes than that setting ran on it since the switch
+    When the organization moves back
+    Then its deletes are repeated and the table is not replaced

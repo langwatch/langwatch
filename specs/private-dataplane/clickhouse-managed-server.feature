@@ -76,6 +76,15 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And the table without one keeps the server's own setting
     And the second run changes nothing
 
+  # A move away from the server repeats the deletes and updates since the switch. ClickHouse forgets
+  # the older ones after 100 on a table, a managed service after 10, and that table is then copied
+  # in full.
+  @integration
+  Scenario: A managed server remembers a thousand deletes and updates of each table
+    Given a managed server with a table that has a TTL and one that has none
+    When its TTLs are reconciled
+    Then each table keeps 1000 ended deletes and updates
+
   @integration
   Scenario: A self-run server keeps its own interval for expired rows
     Given a self-run server with a table that has a TTL

@@ -7,6 +7,7 @@ import { type Instant, Temporal } from "@langwatch/time";
 
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
+import type { ReplacedRows } from "./organization-copy.plan.ts";
 import { endsWithin, messageOf, pause } from "./organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import { isOwnMutation } from "./organization-copy.sql.ts";
@@ -48,6 +49,8 @@ export interface MoveRecord {
   readonly direction: MoveDirection | null;
   readonly recordedLabel: string | null;
   readonly copiedSince: Instant | null;
+  /** When it last switched between the same two servers, until a move the other way copies. */
+  readonly switchedAt: Instant | null;
   readonly note: string | null;
 }
 
@@ -65,7 +68,7 @@ export interface MoveCopyRequest {
   readonly tenantIds: readonly string[];
   readonly window: CopyWindow;
   readonly only?: readonly string[];
-  readonly replaced?: readonly string[];
+  readonly replaced?: ReplacedRows;
   /** Set where writes wait for the copy. */
   readonly limit?: CopyLimit;
   /** Ends the copy once the move may not write any more. */
@@ -150,8 +153,8 @@ export class OrganizationMoveStoppedError extends Error {
 class HoldAgainError extends Error {
   constructor(
     message: string,
-    /** Tables the next delta replaces in full. */
-    readonly replaced: readonly string[] = [],
+    /** What the next delta copies again whatever its time. */
+    readonly replaced: ReplacedRows = new Map(),
   ) {
     super(message);
   }
@@ -249,7 +252,6 @@ export class OrganizationMove {
     await this.options.fences.source.assertReady();
     await this.options.fences.target.assertReady();
     await this.undo({ note: "Opened again by a new run of the move" });
-    if (this.options.direction === "back") await this.options.source.rememberDeletes();
     await this.copyInFull({ record });
     const preparedAt = await this.prepare();
     try {
@@ -388,6 +390,13 @@ export class OrganizationMove {
   private async copyInFull({ record }: { record: MoveRecord }): Promise<void> {
     const { ledger, direction, copyOf, source } = this.options;
     if (record.copiedSince !== null && record.direction === direction) return;
+    if (record.switchedAt !== null) {
+      // The server it left has its rows of then: the first delta starts there, and what is not
+      // there any more differs and is copied again.
+      await ledger.recordCopied({ direction, since: record.switchedAt });
+      this.say("The server it left still has its old rows: only what changed since is copied");
+      return;
+    }
     // One that began before the copy and ends in the middle of it is in no delta.
     await this.readTenants();
     const { mutations } = await source.mutationsSince({
@@ -487,7 +496,7 @@ export class OrganizationMove {
     preparedAt: Opened;
   }): Promise<{ heldForMs: number }> {
     let prepared = preparedAt;
-    let replaced: readonly string[] = [];
+    let replaced: ReplacedRows = new Map();
     for (let attempt = 1; ; attempt += 1) {
       const since = await this.catchUp({ replaced });
       const estimate = await this.estimateFrom({ since, readsTarget: true });
@@ -512,9 +521,9 @@ export class OrganizationMove {
 
   /**
    * Brings the target up to date while writes run, and compares every partition: rows deleted or
-   * changed on the source are repeated there, and a table that still differs is replaced in full.
+   * changed on the source are repeated there, and a partition that still differs is copied again.
    */
-  private async catchUp(asked: { replaced: readonly string[] }): Promise<Instant> {
+  private async catchUp(asked: { replaced: ReplacedRows }): Promise<Instant> {
     const { ledger, source, direction, copyOf, contents } = this.options;
     let { replaced } = asked;
     for (let round = 1; round <= MOST_DELTAS; round += 1) {
@@ -532,19 +541,19 @@ export class OrganizationMove {
         signal: this.options.signal,
       });
       const repeatedAt = performance.now();
-      const replacedNow = [...new Set([...replaced, ...incomplete])];
+      const replacedNow = new Map([...replaced, ...inFull(incomplete)]);
       const changed = await source.changedSince({ since: earlier(copiedSince) });
       await this.whileLeased((signal) =>
         copyOf({
           kind: "delta",
           tenantIds: [...this.tenants],
           window: windowFrom(copiedSince),
-          only: [...new Set([...changed.keys(), ...replacedNow])],
+          only: [...new Set([...changed.keys(), ...replacedNow.keys()])],
           replaced: replacedNow,
           signal,
         }).copy(),
       );
-      replaced = [];
+      replaced = new Map();
       await ledger.recordCopied({ direction, since });
       const ended = performance.now();
       const tookMs = ended - began;
@@ -566,11 +575,11 @@ export class OrganizationMove {
         ({ table, partition }) => recent.get(table)?.includes(partition) !== true,
       );
       if (settled.length === 0) return since;
-      replaced = [...new Set(settled.map(({ table }) => table))];
-      this.say(`Different after a delta, replaced in full: ${describeDifferences(settled)}`);
+      replaced = partitionsOf(settled);
+      this.say(`Different after a delta, copied again: ${describeDifferences(settled)}`);
     }
     throw new OrganizationMoveStoppedError(
-      `the servers still differ after ${MOST_DELTAS} deltas, in ${replaced.join(", ") || "tables that are written faster than they are copied"}`,
+      `the servers still differ after ${MOST_DELTAS} deltas, in ${[...replaced.keys()].join(", ") || "tables that are written faster than they are copied"}`,
     );
   }
 
@@ -727,7 +736,7 @@ export class OrganizationMove {
     if (incomplete.length > 0) {
       throw new HoldAgainError(
         `too many deletes to name them all on ${incomplete.join(", ")}`,
-        incomplete,
+        inFull(incomplete),
       );
     }
     await this.copyLast({ since, only, signal });
@@ -740,9 +749,10 @@ export class OrganizationMove {
       withLimits: false,
     });
     if (differences.length > 0) {
-      throw new HoldAgainError(`the servers differ in ${describeDifferences(differences)}`, [
-        ...new Set(differences.map(({ table }) => table)),
-      ]);
+      throw new HoldAgainError(
+        `the servers differ in ${describeDifferences(differences)}`,
+        partitionsOf(differences),
+      );
     }
     this.remember(held);
   }
@@ -766,10 +776,7 @@ export class OrganizationMove {
       // A sum with no kept base takes no row twice: the next delta replaces it and keeps one.
       if (error instanceof OrganizationCopyRefusedError) {
         const refused = error.report.tables.filter(({ plan }) => plan.action === "blocked");
-        throw new HoldAgainError(
-          error.message,
-          refused.map(({ plan }) => plan.table),
-        );
+        throw new HoldAgainError(error.message, inFull(refused.map(({ plan }) => plan.table)));
       }
       throw error;
     }
@@ -856,6 +863,19 @@ function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedErr
 /** A time some minutes earlier, so a row stamped by a clock that is behind is still in. */
 function earlier(time: Instant): Instant {
   return time.subtract({ milliseconds: DELTA_MARGIN_MS });
+}
+
+function inFull(tables: readonly string[]): ReplacedRows {
+  return new Map(tables.map((table) => [table, "whole"]));
+}
+
+/** The partitions that differ, by table. */
+function partitionsOf(differences: readonly ContentDifference[]): ReplacedRows {
+  const byTable = new Map<string, Set<string>>();
+  for (const { table, partition } of differences) {
+    byTable.set(table, (byTable.get(table) ?? new Set()).add(partition));
+  }
+  return new Map([...byTable].map(([table, partitions]) => [table, [...partitions]]));
 }
 
 function windowFrom(time: Instant): CopyWindow {

@@ -30,12 +30,9 @@ const POLL_MS = 200;
 const SETTLE_WITHIN_MS = 3 * 60_000;
 /** Deletes and updates of one table repeated as one mutation, which rewrites its parts once. */
 const COMMANDS_AT_ONCE = 20;
-/** Finished deletes each table remembers while a move leaves an organization's own server. */
-const DELETES_REMEMBERED = 1_000;
-const TABLES_AT_ONCE = 6;
 
 /** How many finished deletes each table remembers: its own setting, or that of its engine. */
-const FINISHED_MUTATIONS_KEPT = `SELECT name AS table, toUInt32(multiIf(
+const DELETES_KEPT = `SELECT name AS table, toUInt32(multiIf(
     match(engine_full, 'finished_mutations_to_keep = [0-9]+'),
       extract(engine_full, 'finished_mutations_to_keep = ([0-9]+)'),
     startsWith(engine, 'Replicated'),
@@ -116,22 +113,6 @@ export class OrganizationMoveServer {
       cluster: named,
       replicas: reached,
       aliasSettings: knowsAlias > 0 ? { [ALIAS_SETTING]: 1 } : {},
-    });
-  }
-
-  /**
-   * Has every table remember its finished deletes for a whole move: a managed server keeps the last
-   * 10, and one it forgot can neither be repeated nor named. The server is left by the move.
-   */
-  async rememberDeletes(): Promise<void> {
-    const onCluster = await this.onClusterIn({ database: this.database });
-    await eachAtOnce({
-      items: await this.movedTables(),
-      atOnce: TABLES_AT_ONCE,
-      run: (table) =>
-        this.client.command({
-          query: `ALTER TABLE ${this.named(table)}${onCluster} MODIFY SETTING finished_mutations_to_keep = ${DELETES_REMEMBERED}`,
-        }),
     });
   }
 
@@ -365,7 +346,7 @@ export class OrganizationMoveServer {
     const incomplete = await rowsOf<{ table: string }>({
       client: this.client,
       query: `SELECT m.table AS table FROM system.mutations AS m
-        INNER JOIN (${FINISHED_MUTATIONS_KEPT}) AS k ON k.table = m.table
+        INNER JOIN (${DELETES_KEPT}) AS k ON k.table = m.table
         WHERE m.database = {database:String} GROUP BY m.table, k.kept
         HAVING k.kept > 0 AND countIf(m.is_done) >= k.kept
           AND min(m.create_time) >= toDateTime({since:UInt32})`,

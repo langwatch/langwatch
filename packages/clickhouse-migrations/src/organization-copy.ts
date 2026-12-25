@@ -37,6 +37,7 @@ import {
 import { assertDeletable, assertFits, bytesOf } from "./organization-copy.fit.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import {
+  type ReplacedRows,
   countsWithFinal,
   planOrganizationCopy,
   type TableCopyPlan,
@@ -77,6 +78,8 @@ const COPY_SETTINGS = {
   connect_timeout_with_failover_secure_ms: 10_000,
 } as const;
 
+/** The rows of the partitions named, by the id a partition has on every server. */
+const IN_PARTITIONS = "_partition_id IN {partitions:Array(String)}";
 /** A pushed insert reaches the target as blocks and is written before it answers. */
 const PUSH_SETTINGS = { async_insert: 0, distributed_foreground_insert: 1 } as const;
 
@@ -119,7 +122,7 @@ export class ClickHouseOrganizationCopy {
       push: boolean;
       targetReplicas: number | undefined;
       only: readonly string[] | undefined;
-      replaced: readonly string[];
+      replaced: ReplacedRows;
       tablesAtOnce: number;
       isComparedLater: boolean;
       limit: CopyLimit | undefined;
@@ -177,8 +180,8 @@ export class ClickHouseOrganizationCopy {
     targetReplicas?: number;
     /** The tables written since the last delta, where that is known: no other one is read. */
     only?: readonly string[] | undefined;
-    /** Tables a delta to a target that takes no writes replaces in full. */
-    replaced?: readonly string[];
+    /** What a delta to a target that takes no writes copies again, whatever its time. */
+    replaced?: ReplacedRows;
     /** Tables counted and copied beside each other; one unless given. */
     tablesAtOnce?: number;
     /**
@@ -221,7 +224,7 @@ export class ClickHouseOrganizationCopy {
       push: options.push ?? false,
       targetReplicas: options.targetReplicas,
       only: options.only,
-      replaced: options.replaced ?? [],
+      replaced: options.replaced ?? new Map(),
       tablesAtOnce: options.tablesAtOnce ?? 1,
       isComparedLater: options.isComparedLater ?? false,
       limit: options.limit,
@@ -355,7 +358,8 @@ export class ClickHouseOrganizationCopy {
     const full = planned.tables.flatMap(
       ({ plan }): Extract<TableCopyPlan, { action: "copy" | "refill" }>[] => {
         if (plan.action !== "copy" && plan.action !== "refill") return [];
-        const isReplaced = plan.action === "copy" ? plan.replace : plan.cleared;
+        const isReplaced =
+          plan.action === "copy" ? plan.replace || plan.partitions.length > 0 : plan.cleared;
         return isReplaced || !this.windowed() ? [plan] : [];
       },
     );
@@ -773,6 +777,7 @@ export class ClickHouseOrganizationCopy {
         await run(replaceStatements({ into, base, marks, transport, columns, where, engine }));
         return;
       }
+      if (plan.partitions.length > 0) await this.deleteOrganizationRows(plan);
       await run([
         {
           query: `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
@@ -912,16 +917,20 @@ export class ClickHouseOrganizationCopy {
   private async deleteOrganizationRows({
     table,
     tenantColumn,
+    partitions = [],
   }: {
     table: string;
     tenantColumn: string;
+    /** The only partitions deleted from; every one where none is named. */
+    partitions?: readonly string[];
   }): Promise<void> {
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
     await this.untilRoom();
-    const command = `DELETE FROM ${into} WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
+    const only = partitions.length === 0 ? "" : ` AND ${IN_PARTITIONS}`;
+    const command = `DELETE FROM ${into} WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}${only}`;
     await this.options.target.command({
       query: markedAsOwn({ command }),
-      query_params: { tenants: [...this.options.tenantIds] },
+      query_params: { tenants: [...this.options.tenantIds], partitions: [...partitions] },
       clickhouse_settings: { ...COPY_SETTINGS, lightweight_deletes_sync: "2" },
     });
   }
@@ -988,11 +997,12 @@ export class ClickHouseOrganizationCopy {
     const clauses = [`${quoted({ identifier: plan.tenantColumn })} IN {tenants:Array(String)}`];
     const params: Record<string, unknown> = { tenants: [...this.options.tenantIds] };
     const { since, until } = this.options.window;
+    const partitions = plan.action === "copy" ? plan.partitions : [];
     if (timeColumn !== null && since !== undefined) {
-      clauses.push(
-        `${quoted({ identifier: timeColumn })} >= parseDateTime64BestEffort({since:String}, 3, 'UTC')`,
-      );
+      const isLater = `${quoted({ identifier: timeColumn })} >= parseDateTime64BestEffort({since:String}, 3, 'UTC')`;
+      clauses.push(partitions.length === 0 ? isLater : `(${isLater} OR ${IN_PARTITIONS})`);
       params.since = since;
+      params.partitions = [...partitions];
     }
     if (timeColumn !== null && until !== undefined) {
       clauses.push(
