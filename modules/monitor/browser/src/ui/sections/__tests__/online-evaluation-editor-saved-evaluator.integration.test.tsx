@@ -290,6 +290,7 @@ describe("given an evaluator other online evaluations run too", () => {
   /** @scenario "Saving with the code unchanged leaves a shared code evaluator alone" */
   it("saves a new name and writes no version of the code evaluator", async () => {
     await openSaved(onSharedCode());
+    fireEvent.click(screen.getByTestId("edit-evaluation-name"));
     fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Renamed" } });
     await save();
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));

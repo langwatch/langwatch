@@ -262,7 +262,7 @@ describe("given a saved evaluator", () => {
     });
     if (reading.kind !== "editable") throw new Error("expected an editable judge");
     const write = judgeWriteOf({
-      judge: reading.judge,
+      judge: { ...reading.judge, code: `${reading.judge.code}# reads input\n` },
       variables: ["output", "input"],
       base: reading.base,
     });
@@ -413,9 +413,12 @@ describe("given a draft to save", () => {
     };
     const saved = judgeWriteOf({ judge, variables: ["output", "input"], base });
     const reordered = judgeWriteOf({ judge, variables: ["input", "output"], base });
-    const added = judgeWriteOf({ judge, variables: ["context", "input", "output"], base });
+    const variables = ["context", "input", "output"];
+    const unchanged = judgeWriteOf({ judge, variables, base });
+    const added = judgeWriteOf({ judge: { ...judge, code: "x = 2" }, variables, base });
 
     expect(isSameJudge(saved, reordered)).toBe(true);
+    expect(isSameJudge(saved, unchanged)).toBe(true);
     expect(added.config.inputs).toEqual([
       { identifier: "output", type: "str" },
       { identifier: "input", type: "str" },
