@@ -4,8 +4,12 @@
  * where a word, a line or a here-document ends never runs. One linear pass.
  */
 
-/** Characters a bare word may hold. `~` is allowed only inside a word (`HEAD~1`). */
-const BARE = /[A-Za-z0-9_./,:=+@%^*?-]/;
+/**
+ * Characters a bare word may hold, letters outside ASCII included. `~`, `[` and
+ * `]` are allowed only inside a word (`HEAD~1`, `app/[id]/page.tsx`).
+ */
+const BARE = /[\p{L}\p{N}_./,:=+@%^*?-]/u;
+const INSIDE_ONLY = /[[\]~]/;
 
 /** Characters a double-quoted string may not hold: bash reads each of them. */
 const DOUBLE_QUOTED_SPECIAL = /[\\$`'"]/;
@@ -16,12 +20,24 @@ const SINGLE_QUOTED_SPECIAL = /[$`']/;
 /** A here-document delimiter: plain letters, digits and `_`, always quoted. */
 const DELIMITER = /^[A-Za-z0-9_]+$/;
 
-/** The redirects the grammar knows, longest first; a target word follows all but `>&N`. */
+/**
+ * An output copy (`2>&1`, `>&2`) at `index`: its width, and whether it ends at a
+ * blank, a separator or the end, as bash ends it. The one reader of `>&` both
+ * this grammar and the policy's parse use, so they cannot split it differently.
+ */
+export function outputCopyAt(
+  text: string,
+  index: number,
+): { width: number; clean: boolean } | null {
+  const match = /^[0-9]?>&[0-9]+/.exec(text.slice(index, index + 12));
+  if (match === null) return null;
+  const after = text[index + match[0].length];
+  return { width: match[0].length, clean: after === undefined || /[ \t\n;&|<>]/.test(after) };
+}
+
+/** The redirects the grammar knows, longest first; each takes a target word. */
 const REDIRECTS: readonly { text: string; target: boolean }[] = [
-  { text: "2>&1", target: false },
-  { text: "1>&2", target: false },
   { text: "2>>", target: true },
-  { text: ">&2", target: false },
   { text: "2>", target: true },
   { text: ">>", target: true },
   { text: ">", target: true },
@@ -107,14 +123,20 @@ class PlainReader {
 
   private readBare(char: string): boolean {
     if (char === "@" && this.text[this.index + 1] === "{") return this.readReflogBraces();
-    const tildeInside = char === "~" && this.wordOpen && !/[=:]/.test(this.text[this.index - 1]!);
-    if (!BARE.test(char) && !tildeInside) return false;
+    const inside =
+      INSIDE_ONLY.test(char) && this.wordOpen && !/[=:]/.test(this.text[this.index - 1]!);
+    if (!BARE.test(char) && !inside) return false;
     this.wordOpen = true;
     this.index += 1;
     return true;
   }
 
   private redirectAt(): boolean | null {
+    const copy = outputCopyAt(this.text, this.index);
+    if (copy !== null) {
+      this.index += copy.width;
+      return !this.expectTarget && copy.clean;
+    }
     const redirect = REDIRECTS.find((entry) => this.text.startsWith(entry.text, this.index));
     if (redirect === undefined) return null;
     if (this.expectTarget) return false;
@@ -126,10 +148,9 @@ class PlainReader {
   private readSeparator(separator: string): boolean {
     this.closeWord();
     if (this.expectTarget) return false;
-    // `;;`, `|&` and a lone `&` are not in the grammar.
+    // `;;` is not in the grammar; a lone `&`, `|&` included, is no character it reads.
     const next = this.text[this.index + separator.length];
     if (separator === ";" && next === ";") return false;
-    if (separator === "|" && next === "&") return false;
     this.index += separator.length;
     if (separator === "\n" && this.heredocs.length > 0) return this.readHeredocBodies();
     return true;
