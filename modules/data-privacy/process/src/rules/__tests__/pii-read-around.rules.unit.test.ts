@@ -89,7 +89,7 @@ describe("windowsAround", () => {
   it.each([1, 2])("reads JSON escaped %i times", (times) => {
     let text = `x\nFrom: Mira Oldenkamp\n${FILLER.repeat(4)}\n{"guestName":"Tobin Achterveld"}\n${FILLER.repeat(4)}\nMvg\nWenka Duinhof`;
     for (let time = 0; time < times; time += 1) {
-      text = JSON.stringify(text).replaceAll('\\"', String.raw`"`);
+      text = JSON.stringify(text);
     }
     const stretches = stretchesOf(text, [
       { named: "mail_header" },
@@ -101,6 +101,21 @@ describe("windowsAround", () => {
     expect(stretches[0]).toContain("Mira Oldenkamp");
     expect(stretches[1]).toContain("Tobin Achterveld");
     expect(stretches[2]).toContain("Wenka Duinhof");
+  });
+
+  /** @scenario "Patterns read escaped JSON as the text it holds" */
+  it.each([1, 2, 3])("finds keys and quoted values of a JSON record escaped %i times", (times) => {
+    const record = { from: "Mira Oldenkamp", claim: FILLER.repeat(4), person: "Tobin Achterveld" };
+    let text = JSON.stringify(record);
+    for (let time = 0; time < times; time += 1) text = JSON.stringify({ result: text });
+    const stretches = stretchesOf(text, [
+      { named: "mail_header" },
+      { pattern: '"person":"', unit: "characters", before: 0, after: 20 },
+    ]);
+
+    expect(stretches).toHaveLength(2);
+    expect(stretches[0]).toContain("Mira Oldenkamp");
+    expect(stretches[1]).toContain("Tobin Achterveld");
   });
 
   /** @scenario "Each named pattern finds its place in invented letters" */

@@ -165,6 +165,7 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Given an organization that passed the monthly cap part of the way through the last 30 days
       When the monthly price is estimated
       Then the traces redacted without the model since then are counted at the published price
+      And a batch too long for the model, which acceptance would not bill, is left out
 
     @integration
     Scenario: The page asks with the estimated monthly cost and saves once accepted
@@ -186,6 +187,18 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Given a financed organization's admin on the Data privacy page
       When the admin accepts the price from the note that LangWatch pays for traces only
       Then the acceptance is recorded and no setting changes
+
+    @integration
+    Scenario: On the free plan the page promises no evaluator or guardrail for the price
+      Given a financed organization on the free plan
+      When its admin reads the note and the question to accept the price
+      Then both say the price turns on the PII API, and that evaluators and guardrails also need a paid plan
+
+    @integration
+    Scenario: The page is told when the checks also need a paid plan
+      Given a financed organization on the free plan, on a paid one, or on one that cannot be read
+      When an admin opens the Data privacy page
+      Then only the free plan is said to need a paid plan for its checks
 
     @integration
     Scenario: The page says who can turn on the paid PII checks
@@ -259,6 +272,7 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       When a Strict trace is redacted
       Then Presidio redacts it and the model is not called
       And the batch is counted with the reason financing_capped
+      And one too long for the model is counted as too_long, as it is under the cap
 
     @integration
     Scenario: Operators hear once a month that an organization passed the cap

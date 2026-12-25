@@ -47,6 +47,13 @@ Feature: PII evaluators, guardrails and API calls run for organizations that pay
       Given a financed organization on the free plan whose admin accepted the price
       When it runs a PII guardrail
       Then it is skipped with the reason plan_required, never a refusal that blocks the text
+      And a /v1/pii call is answered by the model at the published price per character
+
+    @integration
+    Scenario: A financed organization's check is skipped when its plan cannot be read
+      Given a financed organization whose plan read fails
+      When it runs a PII guardrail
+      Then it is skipped with the reason price_not_accepted, never an error that blocks the text
 
     @integration
     Scenario: An organization kept free is paid for its traces only

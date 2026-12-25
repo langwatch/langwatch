@@ -67,6 +67,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given a mail inside a JSON string, its line breaks and quotes escaped
     When its patterns are searched
     Then the header, the label and the sign-off match as in the plain mail
+    And so does an expression with quotes on a record escaped more than once
 
   @unit
   Scenario: Each named pattern finds its place in invented letters

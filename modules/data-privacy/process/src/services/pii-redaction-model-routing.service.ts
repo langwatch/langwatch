@@ -212,14 +212,13 @@ export class PiiRedactionModelRoutingService {
       }
       const cover = await this.deps.checkPayers.coverOf({ organizationId, use: "evaluations" });
       if (cover.kind === "langwatch") return { kind: "model", organizationId, priced: false };
-      const paid = await this.#paid.get(organizationId, async () => {
-        const plan = await this.deps.entitlements.getActivePlan({ organizationId });
-        return !plan.free;
-      });
-      if (!paid) return await this.#planRefusalOf({ organizationId });
-      if (cover.kind === "organization") return { kind: "model", organizationId, priced: true };
-      const reason = cover.kind === "unpaid" ? cover.reason : "price_not_accepted";
-      return { kind: "not_paid", organizationId, reason };
+      if (cover.kind === "traces_only") return await this.#tracesOnlyRefusalOf({ organizationId });
+      if (!(await this.#isPaid({ organizationId }))) {
+        return await this.#planRefusalOf({ organizationId });
+      }
+      return cover.kind === "organization"
+        ? { kind: "model", organizationId, priced: true }
+        : { kind: "not_paid", organizationId, reason: cover.reason };
     } catch (error) {
       logger.warn(
         { projectId, reason: failureName(error) },
@@ -229,9 +228,33 @@ export class PiiRedactionModelRoutingService {
     }
   }
 
+  #isPaid({ organizationId }: { organizationId: string }): Promise<boolean> {
+    return this.#paid.get(organizationId, async () => {
+      const plan = await this.deps.entitlements.getActivePlan({ organizationId });
+      return !plan.free;
+    });
+  }
+
+  /** Skipped on any plan, so a plan that cannot be read never makes a guardrail block. */
+  async #tracesOnlyRefusalOf({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<EvaluationRouting> {
+    const paid = await this.#isPaid({ organizationId }).catch((error: unknown) => {
+      logger.warn(
+        { organizationId, reason: failureName(error) },
+        "could not read the plan of a skipped PII check; it says to accept the price",
+      );
+      return true;
+    });
+    const reason = paid ? "price_not_accepted" : "plan_required";
+    return { kind: "not_paid", organizationId, reason };
+  }
+
   /**
-   * A check without a paid plan. Where LangWatch pays for the traces, or did until an admin
-   * accepted the price, it is skipped, so accepting never makes a skipped guardrail block.
+   * A check without a paid plan. Where LangWatch paid for the traces until an admin accepted the
+   * price it stays skipped, so accepting never makes a skipped guardrail block.
    */
   async #planRefusalOf({ organizationId }: { organizationId: string }): Promise<EvaluationRouting> {
     const { state } = await this.deps.financing.stateOf({ organizationId });

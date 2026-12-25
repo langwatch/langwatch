@@ -14,6 +14,7 @@ import {
   type PiiModelKeptFreeWrite,
 } from "@langwatch/data-privacy-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
@@ -61,6 +62,7 @@ type FinancingDependencies = {
   acceptance: Pick<PiiRedactionModelAcceptanceService, "accept">;
   permissions: Pick<DataPrivacyPermissionsService, "canManageOrganization">;
   rules: Pick<DataPrivacyService, "listOrganizationRules">;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
   /** Self-hosted, LangWatch runs no model for the organization, so it pays for none. */
   selfHosted: boolean;
   now: () => number;
@@ -213,17 +215,32 @@ export class PiiModelFinancingService {
     const kind = await this.#listedState({ organizationId });
     if (kind !== "financed") return { kind };
     const now = this.deps.now();
-    const days = await this.deps.usage.findModelDays({
-      organizationId,
-      since: now - PII_FINANCING_ESTIMATE_DAYS * DAY_MS,
-      until: now + 1,
-    });
+    const [days, checksNeedPlan] = await Promise.all([
+      this.deps.usage.findModelDays({
+        organizationId,
+        since: now - PII_FINANCING_ESTIMATE_DAYS * DAY_MS,
+        until: now + 1,
+      }),
+      this.#isOnFreePlan({ organizationId }),
+    ]);
     const estimate = estimatedMonthlyPriceNanoUsd({ days, now });
     return {
       kind,
       estimatedMonthlyNanoUsd: estimate > 0 ? estimate : null,
       canAccept,
+      checksNeedPlan,
     };
+  }
+
+  /** A plan that cannot be read counts as paid: the page still opens. */
+  async #isOnFreePlan({ organizationId }: { organizationId: string }): Promise<boolean> {
+    try {
+      const plan = await this.deps.entitlements.getActivePlan({ organizationId });
+      return plan.free;
+    } catch (error) {
+      logger.warn({ organizationId, error }, "could not read the plan for the PII price note");
+      return false;
+    }
   }
 
   /**

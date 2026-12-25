@@ -1,11 +1,14 @@
 /**
- * A text with its escaped letters read, and where asked its runs of whitespace as one space, so a
- * name is found however it was written, and its ranges placed back.
+ * A text with its escapes read: its letters, its signs too, or its runs of whitespace as one space,
+ * so a name or a pattern is found however it was written, and its ranges placed back.
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import type { TextRange } from "./pii-name-rule.rules.ts";
 
 const ESCAPED_LETTER = /\\{1,8}u([\da-fA-F]{4})/g;
+
+/** A letter's escape, or a quote or slash behind its backslashes, however often it was escaped. */
+const ESCAPED_CHARACTER = /(?<!\\)\\+(?:u([\da-fA-F]{4})|(["/]))/g;
 
 /** Whitespace that is not already one space, a no-break space's escape included; or a letter. */
 const LETTER_OR_RUN = /(?:\s|\\{1,8}u00[aA]0){2,}|[^\S ]|\\{1,8}u00[aA]0|\\{1,8}u([\da-fA-F]{4})/g;
@@ -23,21 +26,27 @@ export function readEscapedLetters(source: string): LettersRead {
   return readAs({ source, written: ESCAPED_LETTER });
 }
 
+/** The escaped letters and signs read as one character each, as patterns are searched. */
+export function readEscapedCharacters(source: string): LettersRead {
+  return readAs({ source, written: ESCAPED_CHARACTER });
+}
+
 /** The escaped letters read and each run of whitespace as one space, as names are searched. */
 export function readLettersAndSpaces(source: string): LettersRead {
   return readAs({ source, written: LETTER_OR_RUN });
 }
 
-/** Each match of `written` as one character: the letter its first group escapes, or a space. */
+/** Each match of `written` as one character: the letter or sign its groups hold, or a space. */
 function readAs({ source, written }: { source: string; written: RegExp }): LettersRead {
   const letters: ReadLetter[] = [];
   let text = "";
   let from = 0;
   for (const match of source.matchAll(written)) {
     const end = match.index + match[0].length;
+    const [, digits, sign = " "] = match;
     text += source.slice(from, match.index);
     letters.push({ at: text.length, start: match.index, end });
-    text += match[1] === undefined ? " " : String.fromCharCode(Number.parseInt(match[1], 16));
+    text += digits === undefined ? sign : String.fromCharCode(Number.parseInt(digits, 16));
     from = end;
   }
   if (letters.length === 0) return { text: source, sourceOf: ({ start, end }) => ({ start, end }) };

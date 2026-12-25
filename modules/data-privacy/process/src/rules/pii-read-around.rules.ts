@@ -4,7 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import { readEscapedLineBreaks } from "./escaped-line-breaks.rules.ts";
-import { readEscapedLetters } from "./pii-escaped-letters.rules.ts";
+import { readEscapedCharacters } from "./pii-escaped-letters.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
 import {
   type NamedPattern,
@@ -53,8 +53,8 @@ const MAX_WORD_REST = 24;
 const ESCAPED_SIGN = /(?<!\\)\\+(?:u00([0-7][\da-fA-F])|(["/]))/g;
 
 /**
- * `text` at the same length with its escaped line breaks and signs read, so a pattern finds
- * `Name":` as `Name":`. Letters stay escaped, since padding would cut their word.
+ * `text` at the same length with its escaped line breaks and signs read, each behind spaces.
+ * Letters stay escaped, since padding would cut their word.
  */
 export function readableViewOf(text: string): string {
   if (!text.includes("\\")) return text;
@@ -116,7 +116,7 @@ export function windowsAround({
   matchers: readonly ReachingMatcher[];
   clock?: () => number;
 }): AroundPatterns {
-  const { text: view, sourceOf } = readEscapedLetters(readableViewOf(text));
+  const { text: view, sourceOf } = readEscapedCharacters(readEscapedLineBreaks(text));
   const deadline = clock() + PATTERN_SEARCH_BUDGET_MS;
   const shouldStop = () => clock() > deadline;
   const windows: TextRange[] = [];

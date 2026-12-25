@@ -30,10 +30,11 @@ vi.mock("../../../behavior/data-privacy-api.ts", async () => {
 
 type Financing = DataPrivacySnapshot["piiModelFinancing"];
 
-const FINANCED: Financing = {
+const FINANCED: Extract<Financing, { kind: "financed" }> = {
   kind: "financed",
   estimatedMonthlyNanoUsd: 12_400_000_000,
   canAccept: true,
+  checksNeedPlan: false,
 };
 const QUESTION = "Start paying for PII redaction?";
 const EDIT_PROJECT_RULE = { rule: "PROJECT:proj-1:false" };
@@ -245,7 +246,7 @@ describe("given the Data Privacy page of an organization LangWatch pays the PII 
   describe("when the organization has no recent use of the model", () => {
     /** @scenario "With no recent use the page asks with the published price alone" */
     it("shows the published price and says there is nothing to estimate from", async () => {
-      pageOf({ financing: { kind: "financed", estimatedMonthlyNanoUsd: null, canAccept: true } });
+      pageOf({ financing: { ...FINANCED, estimatedMonthlyNanoUsd: null } });
 
       await user.click(levelRadio("Essential"));
 
@@ -260,7 +261,7 @@ describe("given the Data Privacy page of an organization LangWatch pays the PII 
     /** @scenario "A reader who cannot accept is told an organization admin has to" */
     it("says an organization admin has to, and writes nothing", async () => {
       pageOf({
-        financing: { kind: "financed", estimatedMonthlyNanoUsd: 1, canAccept: false },
+        financing: { ...FINANCED, canAccept: false },
         canWriteOrganization: false,
         query: EDIT_PROJECT_RULE,
       });
@@ -350,10 +351,23 @@ describe("given the note that LangWatch pays for traces only", () => {
     expect(api.setForScope).not.toHaveBeenCalled();
   });
 
+  /** @scenario "On the free plan the page promises no evaluator or guardrail for the price" */
+  it("says on the free plan that evaluators and guardrails also need a paid plan", async () => {
+    pageOf({ financing: { ...FINANCED, checksNeedPlan: true } });
+
+    const needPlan = "PII evaluators and guardrails also need a paid plan.";
+    expect(note()).toHaveTextContent(`Accept the price to use the PII API. ${needPlan}`);
+    await user.click(within(note()).getByRole("button", { name: "Accept the price" }));
+    const asked = await question();
+    expect(asked).toHaveTextContent("To use the PII API, your organization pays for both");
+    expect(asked).toHaveTextContent(needPlan);
+    expect(asked).not.toHaveTextContent("To use PII evaluators, guardrails");
+  });
+
   /** @scenario "The page says who can turn on the paid PII checks" */
   it("names an organization admin to a reader who cannot accept, with nothing to press", () => {
     pageOf({
-      financing: { kind: "financed", estimatedMonthlyNanoUsd: 1, canAccept: false },
+      financing: { ...FINANCED, canAccept: false },
       canWriteOrganization: false,
     });
 

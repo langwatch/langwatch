@@ -28,6 +28,8 @@ const piiModelFinancingSchemaDefinition = z.discriminatedUnion("kind", [
       estimatedMonthlyNanoUsd: z.number().int().nonnegative().nullable(),
       /** Only an organization admin may accept paying for the whole organization. */
       canAccept: z.boolean(),
+      /** On the free plan: accepting starts /v1/pii only, evaluators and guardrails need a plan. */
+      checksNeedPlan: z.boolean(),
     })
     .strict(),
 ]);

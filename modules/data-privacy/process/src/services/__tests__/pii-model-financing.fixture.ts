@@ -4,6 +4,7 @@ import type {
   PiiChargeability,
   PiiFinancingCapNotice,
 } from "@langwatch/enterprise-billing-contract";
+import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 
 import { MemoryPiiModelFinancingRepository } from "../../repositories/memory/memory.pii-model-financing.repository.ts";
@@ -50,6 +51,7 @@ export function financingOverMemory({
     acceptance: { accept: async () => undefined },
     permissions: { canManageOrganization: async () => true },
     rules: { listOrganizationRules: async () => [] },
+    entitlements: entitlementOverMemory({ paidPlan: "GROWTH" }),
     selfHosted,
     ...(now ? { now } : {}),
   });

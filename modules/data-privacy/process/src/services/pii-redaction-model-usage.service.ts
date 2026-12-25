@@ -157,27 +157,7 @@ export class PiiRedactionModelUsageService {
     this.log[level](line, PII_REDACTION_MODEL_USAGE_MESSAGE);
   }
 
-  /** Where a batch goes, the model or Presidio, its fallback counted when it was refused. */
-  async modelRoutingOf({
-    projectId,
-    texts,
-    characters,
-    use = "traces",
-  }: {
-    projectId: string;
-    texts: number;
-    characters: number;
-    use?: TraceUse;
-  }): Promise<
-    Readonly<{ kind: "model"; organizationId: string; priced: boolean }> | { kind: "presidio" }
-  > {
-    const routing = await this.routing.routingOf({ projectId, use });
-    if (routing.kind === "model" || routing.kind === "presidio") return routing;
-    this.countRefused({ routing, projectId, texts, characters });
-    return { kind: "presidio" };
-  }
-
-  /** Where a batch goes, uncounted: a caller that sends only parts counts a refusal by those. */
+  /** Where a batch goes, uncounted: the caller knows what the model would have read of it. */
   routingOf(input: { projectId: string; use: TraceUse }): Promise<PiiRedactionModelRouting> {
     return this.routing.routingOf(input);
   }

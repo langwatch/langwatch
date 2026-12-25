@@ -217,11 +217,13 @@ describe("given the monthly price an admin is shown", () => {
       kind: "financed",
       estimatedMonthlyNanoUsd: 5 * USD,
       canAccept: true,
+      checksNeedPlan: false,
     });
     await expect(unused.financing.describe(read)).resolves.toEqual({
       kind: "financed",
       estimatedMonthlyNanoUsd: null,
       canAccept: true,
+      checksNeedPlan: false,
     });
   });
 });

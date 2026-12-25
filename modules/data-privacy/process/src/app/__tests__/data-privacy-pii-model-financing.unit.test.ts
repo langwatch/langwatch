@@ -73,6 +73,7 @@ async function organization({
   costUsd = 0,
   characters = 0,
   chargeability = "chargeable",
+  readPlan = async () => ({ free: false }),
 }: {
   freeListed?: boolean;
   selfHosted?: boolean;
@@ -82,6 +83,7 @@ async function organization({
   characters?: number;
   /** Billing's answer to whether an acceptance could be charged. */
   chargeability?: PiiChargeability;
+  readPlan?: () => Promise<{ free: boolean }>;
 } = {}) {
   const model = channelAnswering("<redacted by the model>");
   const presidio = channelAnswering("<redacted by Presidio>");
@@ -126,7 +128,7 @@ async function organization({
           key === PII_REDACTION_MODEL_FLAG || (freeListed && key === PII_REDACTION_MODEL_FREE_FLAG),
       }),
       entitlements: createApiFixture<EntitlementApi>({
-        getActivePlan: async () => ({ type: "GROWTH", free: false }) as never,
+        getActivePlan: async () => (await readPlan()) as never,
       }),
       organizations: createApiFixture<OrganizationApi>({
         isPiiRedactionModelAccepted: async () => acceptance.accepted,
@@ -191,7 +193,7 @@ async function organization({
     )?.config.pii;
   const financing = async () =>
     (await app.getOrganizationSnapshot({ organizationId, userId: ADMIN })).piiModelFinancing;
-  const sendTrace = async (spanId: string) => {
+  const sendTrace = async (spanId: string, text = "Maria asked about it.") => {
     const span: OtlpSpan = {
       traceId: "trace-1",
       spanId,
@@ -199,7 +201,7 @@ async function organization({
       kind: 1,
       startTimeUnixNano: "1",
       endTimeUnixNano: "2",
-      attributes: [{ key: "langwatch.input", value: { stringValue: "Maria asked about it." } }],
+      attributes: [{ key: "langwatch.input", value: { stringValue: text } }],
       events: [],
       links: [],
       status: {},
@@ -464,11 +466,30 @@ describe("given an organization LangWatch pays the PII model for", () => {
       const admin = await acme.financing();
       const project = await acme.app.getSnapshot({ projectId, userId: PROJECT_ADMIN });
 
-      expect(admin).toMatchObject({ kind: "financed", canAccept: true });
+      expect(admin).toMatchObject({
+        kind: "financed",
+        canAccept: true,
+        checksNeedPlan: false,
+      });
       const estimate = admin?.kind === "financed" ? (admin.estimatedMonthlyNanoUsd ?? 0) : 0;
       // The use started on the first of this month, so it is scaled up to thirty days.
       expect(estimate / USD).toBeCloseTo((30 * 30) / Math.min(daysCovered, 30), 1);
       expect(project.piiModelFinancing).toMatchObject({ kind: "financed", canAccept: false });
+    });
+
+    /** @scenario "The page is told when the checks also need a paid plan" */
+    it.each([
+      { plan: "the free plan", readPlan: async () => ({ free: true }), checksNeedPlan: true },
+      { plan: "a paid plan", readPlan: async () => ({ free: false }), checksNeedPlan: false },
+      {
+        plan: "a plan that cannot be read",
+        readPlan: () => Promise.reject(new Error("down")),
+        checksNeedPlan: false,
+      },
+    ])("answers whether the checks need a plan on $plan", async ({ readPlan, checksNeedPlan }) => {
+      const acme = await organization({ readPlan });
+
+      await expect(acme.financing()).resolves.toMatchObject({ kind: "financed", checksNeedPlan });
     });
   });
 });
@@ -568,5 +589,20 @@ describe("given the monthly cap of 30 USD", () => {
         capNanoUsd: 30 * USD,
       },
     ]);
+  });
+
+  /** @scenario "Past the cap Strict traces go to the rule-based check" */
+  /** @scenario "What the cap kept from the model is part of the estimate" */
+  it("counts a trace too long for the model as too long, not as kept from it", async () => {
+    const acme = await organization({ costUsd: 31 });
+
+    await expect(acme.sendTrace("span-1", "word ".repeat(2_000))).resolves.toBe(
+      "<redacted by Presidio>",
+    );
+
+    const now = nowInstant().epochMilliseconds;
+    const outcomes = await acme.app.countPiiRedactionOutcomes({ since: now, until: now + 1 });
+    expect(outcomes).toEqual([expect.objectContaining({ outcome: "too_long", batches: 1 })]);
+    await expect(acme.financing()).resolves.toMatchObject({ estimatedMonthlyNanoUsd: null });
   });
 });

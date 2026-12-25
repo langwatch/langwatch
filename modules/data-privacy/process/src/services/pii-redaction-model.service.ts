@@ -190,9 +190,12 @@ export class PiiRedactionModelService {
     }
     const characters = batchCharactersOf(input.texts);
     const texts = input.texts.length;
-    const routing = await this.usage.modelRoutingOf({ projectId, texts, characters });
-    if (routing.kind !== "model") return null;
-    const { organizationId, priced } = routing;
+    const routing = await this.usage.routingOf({ projectId, use: "traces" });
+    if (routing.kind === "presidio") return null;
+    if (routing.kind !== "model" && routing.kind !== "financing_capped") {
+      return this.#refused({ routing, projectId, texts, characters });
+    }
+    const { organizationId } = routing;
     const call = usageCallOf({ organizationId, projectId, texts, characters });
     // The whole batch passes the size gates first; held lines only shrink what is sent.
     const splitting =
@@ -203,6 +206,11 @@ export class PiiRedactionModelService {
     if (isTooLongForModel({ characters, splitting })) {
       return this.#fellBack({ call, outcome: "too_long" });
     }
+    // Past the cap only what the model would have read counts as kept from it, for the estimate.
+    if (routing.kind !== "model") {
+      return this.#refused({ routing, projectId, texts, characters });
+    }
+    const { priced } = routing;
     // Only whitespace, which the model would trim away: nothing to find, send, hold or price.
     if (splitting && input.texts.every(isBlankText)) {
       this.usage.unsent({ line: { ...call, calls: 0 }, outcome: "ok" });
@@ -428,6 +436,11 @@ export class PiiRedactionModelService {
       return fallBack(reason, { line, durationMs, detail, error });
     }
     return { answers: result.answers, callDurationsMs: result.callDurationsMs, durationMs, line };
+  }
+
+  #refused(refusal: Parameters<PiiRedactionModelUsageService["countRefused"]>[0]): null {
+    this.usage.countRefused(refusal);
+    return null;
   }
 
   /** A fallback counted and logged in the one place, then the null that sends it to Presidio. */

@@ -340,6 +340,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       acceptance,
       permissions,
       rules: privacy,
+      entitlements: dependencies.entitlements,
       selfHosted: !config.isSaas,
     });
     // One read a minute per organization, shared by evaluators, guardrails and /v1/pii.

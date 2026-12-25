@@ -96,8 +96,12 @@ describe("given an organization whose traces LangWatch pays for", () => {
 
   describe("when an admin accepts the price on the free plan", () => {
     /** @scenario "Accepting the price on a free plan leaves its checks skipped" */
-    it("still skips the guardrail, saying it needs a paid plan", async () => {
-      const org = await dataPrivacyOverMemory({ freeListed: true, paid: false });
+    it("still skips the guardrail, saying it needs a paid plan, and bills the API call", async () => {
+      const org = await dataPrivacyOverMemory({
+        freeListed: true,
+        paid: false,
+        flags: [PII_REDACTION_MODEL_FLAG],
+      });
       await org.app.acceptPiiRedactionModel({ ...ORGANIZATION, userId: "user-admin" });
 
       const refused = { kind: "not_paid", reason: "plan_required" };
@@ -105,6 +109,25 @@ describe("given an organization whose traces LangWatch pays for", () => {
         refused,
       );
       await expect(org.app.getPiiEvaluationAccess(PROJECT)).resolves.toEqual(refused);
+      expect(org.modelCalls()).toEqual([]);
+
+      await org.app.detectPii({ ...CALL, requestKey: "1" });
+      expect((await org.priced()).map((fact) => fact.priceNanoUsd)).toEqual([20_000]);
+    });
+  });
+
+  describe("when its plan cannot be read", () => {
+    /** @scenario "A financed organization's check is skipped when its plan cannot be read" */
+    it("skips the guardrail as unpaid instead of failing it", async () => {
+      const org = await dataPrivacyOverMemory({
+        freeListed: true,
+        planRead: () => Promise.reject(new Error("the plan store is down")),
+      });
+
+      await expect(org.app.evaluatePiiOnModel({ ...CHECK, guardrail: true })).resolves.toEqual({
+        kind: "not_paid",
+        reason: "price_not_accepted",
+      });
       expect(org.modelCalls()).toEqual([]);
     });
   });

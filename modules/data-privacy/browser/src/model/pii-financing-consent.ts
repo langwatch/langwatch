@@ -107,6 +107,7 @@ export type PiiFinancingNotice = Readonly<{
 
 const LANGWATCH_PAYS =
   "LangWatch pays for PII redaction on your traces. PII evaluators, guardrails and the PII API are paid features.";
+const CHECKS_NEED_PLAN = "PII evaluators and guardrails also need a paid plan.";
 
 export function piiFinancingNotice(
   financing: PiiModelFinancing | undefined,
@@ -118,12 +119,12 @@ export function piiFinancingNotice(
     };
   }
   if (financing?.kind !== "financed") return null;
-  return financing.canAccept
-    ? { text: `${LANGWATCH_PAYS} Accept the price to use them.`, action: "accept" }
-    : {
-        text: `${LANGWATCH_PAYS} An organization admin can accept the price to use them.`,
-        action: null,
-      };
+  const who = financing.canAccept ? "Accept" : "An organization admin can accept";
+  const use = financing.checksNeedPlan ? `use the PII API. ${CHECKS_NEED_PLAN}` : "use them.";
+  return {
+    text: `${LANGWATCH_PAYS} ${who} the price to ${use}`,
+    action: financing.canAccept ? "accept" : null,
+  };
 }
 
 function contactLinkFor(subject: string): PiiContactLink {
@@ -156,8 +157,11 @@ const FINANCING_DESCRIPTIONS: Readonly<Record<PiiFinancingPurpose, string>> = {
   accept:
     "LangWatch has been paying for PII redaction on your organization's traces. To use PII evaluators, guardrails and the PII API, your organization pays for all of it from now on.",
 };
+const FREE_PLAN_ACCEPT_DESCRIPTION =
+  "LangWatch has been paying for PII redaction on your organization's traces. To use the PII API, your organization pays for both from now on.";
 const OTHER_USE =
   "PII evaluators, guardrails and the PII API are billed at the same price per character when you use them.";
+const FREE_PLAN_OTHER_USE = `The PII API is billed at the same price per character when you use it. ${CHECKS_NEED_PLAN}`;
 
 export function piiFinancingQuestion({
   purpose,
@@ -179,7 +183,10 @@ export function piiFinancingQuestion({
       confirmLabel: "Got it",
     };
   }
-  const about = FINANCING_DESCRIPTIONS[purpose];
+  const about =
+    purpose === "accept" && financing.checksNeedPlan
+      ? FREE_PLAN_ACCEPT_DESCRIPTION
+      : FINANCING_DESCRIPTIONS[purpose];
   if (currency === "unknown" || currency === "loading") {
     return {
       kind: "read-price",
@@ -202,7 +209,7 @@ export function piiFinancingQuestion({
       financing.estimatedMonthlyNanoUsd === null
         ? `${price}. There is no recent use to estimate a monthly cost from.`
         : `Your last 30 days of PII redaction on traces at ${price}.`,
-    otherUse: OTHER_USE,
+    otherUse: financing.checksNeedPlan ? FREE_PLAN_OTHER_USE : OTHER_USE,
     confirmLabel: purpose === "change" ? "Accept and save" : "Accept the price",
   };
 }

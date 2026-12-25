@@ -8,13 +8,13 @@ import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
 import { findStrictOnlyIds, subtractProtectedRanges } from "@langwatch/redaction/pii";
 
 import { overlappingIn } from "../rules/covering-ranges.rules.ts";
+import { readEscapedLineBreaks } from "../rules/escaped-line-breaks.rules.ts";
 import {
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
   type PresidioFinding,
 } from "../rules/pii-analysis.rules.ts";
-import { readEscapedLetters } from "../rules/pii-escaped-letters.rules.ts";
-import { readableViewOf } from "../rules/pii-read-around.rules.ts";
+import { readEscapedCharacters } from "../rules/pii-escaped-letters.rules.ts";
 import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
 import { maskRanges } from "../rules/pii-redaction-split.rules.ts";
 import { spendRecordsOf } from "../rules/pii-span-calls.rules.ts";
@@ -159,7 +159,7 @@ function maskedText({
   item: ReadAroundItem;
   findings: readonly PresidioFinding[];
 }): string {
-  const read = readEscapedLetters(readableViewOf(text));
+  const read = readEscapedCharacters(readEscapedLineBreaks(text));
   const ids = findStrictOnlyIds(read.text).map(({ entity, ...range }) => ({
     entity_type: entity,
     ...read.sourceOf(range),
