@@ -80,17 +80,33 @@ export function catchUpKindOf({
 }
 
 /**
- * One statement on the target. On a Replicated target, `quorum` waits until the insert reached a
- * quorum of replicas, and `consistent` reads only what quorum inserts left, so a statement that
- * reaches another replica than the one before it still sees every row of a helper table.
+ * How the source's rows reach the target. A pull runs on the target and reads `source` by
+ * remote(). A push runs on the source, reads its own table, and writes and reads the target's
+ * tables by remote(), for a target that must not or cannot dial the source.
+ */
+export interface CopyTransport {
+  readonly runsOn: "source" | "target";
+  /** The source table, as the server that runs the statement reads it. */
+  readonly source: string;
+  /** What follows INSERT INTO for a table on the target. */
+  into(role: "live" | "base" | "pending"): string;
+  /** The staged base on the target, as the server that runs the statement reads it. */
+  readonly baseRead: string;
+}
+
+/**
+ * One statement, run on the target unless `runsOn` says the source. On a Replicated target,
+ * `quorum` waits for a majority of replicas and `consistent` reads only what quorum inserts left.
  */
 export interface CopyTableStatement {
   query: string;
+  runsOn?: "source";
   sync?: boolean;
   /** The catch-up's insert into the live table, run under its pending table's query id. */
   apply?: boolean;
   quorum?: boolean;
   consistent?: boolean;
+  fills?: string;
 }
 
 /**
@@ -102,7 +118,7 @@ export function replaceStatements({
   into,
   base,
   marks,
-  remote,
+  transport,
   columns,
   where,
   engine,
@@ -111,7 +127,7 @@ export function replaceStatements({
   base: string;
   /** The `pending`, `applying` and `done` tables of an earlier catch-up. */
   marks: readonly string[];
-  remote: string;
+  transport: CopyTransport;
   columns: string;
   where: string;
   /** The helper tables' engine, from mergeTreeEngineOf. */
@@ -122,8 +138,10 @@ export function replaceStatements({
     { query: `CREATE TABLE IF NOT EXISTS ${base} AS ${into} ENGINE = ${engine} ORDER BY tuple()` },
     { query: `ALTER TABLE ${base} DELETE WHERE ${where}`, sync: true },
     {
-      query: `INSERT INTO ${base} (${columns}) SELECT ${columns} FROM ${remote} WHERE ${where}`,
+      query: `INSERT INTO ${transport.into("base")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
+      ...runsOnOf(transport),
       quorum: true,
+      fills: base,
     },
     {
       query: `INSERT INTO ${into} (${columns}) SELECT ${columns} FROM ${base} WHERE ${where}`,
@@ -143,7 +161,7 @@ export function catchUpStatements({
   pending,
   applying,
   done,
-  remote,
+  transport,
   columns,
   where,
   catchUp,
@@ -154,7 +172,7 @@ export function catchUpStatements({
   pending: string;
   applying: string;
   done: string;
-  remote: string;
+  transport: CopyTransport;
   /** Quoted column names, in insert order. */
   columns: readonly string[];
   where: string;
@@ -163,15 +181,17 @@ export function catchUpStatements({
   engine: string;
 }): CopyTableStatement[] {
   const list = columns.join(", ");
-  const fromSource = `INSERT INTO ${pending} (${list}) SELECT ${list} FROM ${remote} WHERE ${where}`;
+  const fromSource = `INSERT INTO ${transport.into("pending")} (${list}) SELECT ${list} FROM ${transport.source} WHERE ${where}`;
   const hash = `cityHash64(${list})`;
   const build: CopyTableStatement[] =
     catchUp.kind === "new-rows"
       ? [
           {
-            query: `${fromSource} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${base} WHERE ${where})`,
+            query: `${fromSource} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${transport.baseRead} WHERE ${where})`,
+            ...runsOnOf(transport),
             quorum: true,
             consistent: true,
+            fills: pending,
           },
         ]
       : [
@@ -179,8 +199,9 @@ export function catchUpStatements({
             query: `INSERT INTO ${pending} (${list}) SELECT ${undoOf({ columns, catchUp })} FROM ${base} WHERE ${where}`,
             quorum: true,
             consistent: true,
+            fills: pending,
           },
-          { query: fromSource, quorum: true },
+          { query: fromSource, ...runsOnOf(transport), quorum: true, fills: pending },
         ];
   return [
     { query: `DROP TABLE IF EXISTS ${pending} SYNC` },
@@ -196,6 +217,30 @@ export function catchUpStatements({
     { query: `TRUNCATE TABLE ${done}` },
     { query: `DROP TABLE ${pending} SYNC` },
   ];
+}
+
+/** `runsOn` for a statement that reads the source, absent where the target runs it as the rest. */
+export function runsOnOf({ runsOn }: CopyTransport): { runsOn?: "source" } {
+  return runsOn === "source" ? { runsOn } : {};
+}
+
+/**
+ * What a helper table's insert waits for on a Replicated target: a majority of its replicas,
+ * counted by the server, or here where the count is known. One replica has none to wait for.
+ * One thread writes: a second block sent before the first reached its quorum fails (Code 286).
+ */
+export function quorumSettingsOf({ targetReplicas }: { targetReplicas: number | undefined }): {
+  insert_quorum?: string;
+  insert_quorum_parallel?: 0;
+  max_insert_threads?: "1";
+} {
+  if (targetReplicas !== undefined && targetReplicas <= 1) return {};
+  return {
+    insert_quorum:
+      targetReplicas === undefined ? "auto" : String(Math.floor(targetReplicas / 2) + 1),
+    insert_quorum_parallel: 0,
+    max_insert_threads: "1",
+  };
 }
 
 /** The query id of the insert that adds a pending table's rows, unique to that table's build. */
