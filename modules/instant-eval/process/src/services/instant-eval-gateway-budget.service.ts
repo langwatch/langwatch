@@ -5,9 +5,10 @@
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 
-import type {
-  GatewayBudgetCheckInput,
-  GatewayBudgetCheckResult,
+import {
+  type GatewayBudgetCheckInput,
+  type GatewayBudgetCheckResult,
+  findKeylessBudgetBlocks,
 } from "@langwatch/gateway-contract";
 import { InstantEvalGatewayBudgetExceededError } from "@langwatch/instant-eval-contract";
 
@@ -20,13 +21,6 @@ interface InstantEvalGatewayBudgetPeers {
   /** The gateway's own preflight, the one its requests are refused by. */
   checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
 }
-
-/** The scopes an Instant Eval answers to; it has no key, person or end user of its own. */
-const INSTANT_EVAL_BUDGET_SCOPES: ReadonlySet<string> = new Set([
-  "organization",
-  "team",
-  "project",
-]);
 
 /** A key id no key budget names, so only organization, team and project budgets apply. */
 function instantEvalBudgetKeyId({ projectId }: { projectId: string }): string {
@@ -68,9 +62,9 @@ export class InstantEvalGatewayBudgetService {
       providerKey: null,
       projectedCostUsd: inFlightUsd,
     });
-    // A per-end-user budget on the project resolves too, but there is no end user to charge.
-    const blocked = result.blockedBy.find((line) => INSTANT_EVAL_BUDGET_SCOPES.has(line.scope));
-    if (result.decision !== "hard_block" || !blocked) return;
+    // An Instant Eval has no key, person or end user of its own: only org, team and project bind.
+    const [blocked] = findKeylessBudgetBlocks(result);
+    if (!blocked) return;
 
     throw new InstantEvalGatewayBudgetExceededError({
       budgetId: blocked.budgetId,

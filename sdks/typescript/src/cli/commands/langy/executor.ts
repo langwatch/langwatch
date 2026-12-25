@@ -4,7 +4,7 @@
  * background command's output goes straight to the log file, not a pipe.
  */
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -16,6 +16,7 @@ import {
   type BashOutput,
 } from "../../../agent/local-control-protocol";
 import { LocalCallFailure } from "./errors";
+import { pathOutsideFolder, programOutsideFolder } from "./folder-programs";
 
 /** How long a killed process group has to end before it is killed outright. */
 const KILL_GRACE_MS = 2_000;
@@ -138,10 +139,20 @@ export const UNASKED_GIT_SETTINGS: readonly (readonly [string, string])[] = [
   ["protocol.file.allow", "never"],
 ];
 
-/** The environment of a command: an unasked one carries `UNASKED_GIT_SETTINGS`. */
-export function environmentFor({ answered }: { answered: boolean }): NodeJS.ProcessEnv {
+/**
+ * The environment of a command: an unasked one carries `UNASKED_GIT_SETTINGS`
+ * and finds its programs outside the folder.
+ */
+export function environmentFor({
+  answered,
+  root,
+}: {
+  answered: boolean;
+  root: string;
+}): NodeJS.ProcessEnv {
   const environment = commandEnvironment();
   if (answered) return environment;
+  environment.PATH = pathOutsideFolder({ value: environment.PATH, root });
   environment.GIT_CONFIG_COUNT = String(UNASKED_GIT_SETTINGS.length);
   UNASKED_GIT_SETTINGS.forEach(([key, value], index) => {
     environment[`GIT_CONFIG_KEY_${index}`] = key;
@@ -149,6 +160,32 @@ export function environmentFor({ answered }: { answered: boolean }): NodeJS.Proc
   });
   return environment;
 }
+/** How long git has to answer whether the folder is in a work tree before it counts as no. */
+const GIT_ANSWER_TIMEOUT_MS = 2_000;
+
+/**
+ * Whether git, run as an unasked command would run it, finds a work tree in
+ * `folder`: only the word `true` counts. Null when git fails, is too slow or is
+ * a program of the folder.
+ */
+export function gitFindsWorkTree(folder: string): boolean | null {
+  // The real file, read once: a link the folder changes later cannot choose what starts.
+  const git = programOutsideFolder({ name: "git", root: folder });
+  if (git === null) return null;
+  try {
+    const answer = execFileSync(git, ["rev-parse", "--is-inside-work-tree"], {
+      cwd: folder,
+      env: environmentFor({ answered: false, root: folder }),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ANSWER_TIMEOUT_MS,
+    });
+    return answer.trim() === "true";
+  } catch {
+    return null;
+  }
+}
+
 export interface RunningCommand {
   /** The process group leader, undefined when the spawn failed. */
   pid: number | undefined;
@@ -324,7 +361,7 @@ export function startCommand({
   excludeLogDirFromGit(root);
 
   const startedAt = Date.now();
-  const env = environmentFor({ answered });
+  const env = environmentFor({ answered, root });
   return background
     ? startBackground({ command, root, logPath, startedAt, env })
     : startForeground({ command, root, logPath, startedAt, timeout, env });

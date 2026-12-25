@@ -111,4 +111,19 @@ describe("getEvaluatorDataForParams coercion", () => {
       expect(result.data.expected_output).toBe(1);
     });
   });
+
+  describe("given fields beyond the canonical ones", () => {
+    /** @scenario "A dataset evaluation fills the judge's prompt as the evaluate API does" */
+    it("keeps them apart, for a judge prompt that names them", () => {
+      const params = { output: "It ships tomorrow.", policy: "Refunds take 5 days" };
+      const result = getEvaluatorDataForParams("langevals/llm_boolean", params);
+
+      expect(result).toMatchObject({
+        type: "default",
+        placeholders: { policy: "Refunds take 5 days" },
+      });
+      expect(result.data).not.toHaveProperty("policy");
+      expect(evaluate({ output: "Yes" })).not.toHaveProperty("placeholders");
+    });
+  });
 });

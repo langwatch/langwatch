@@ -3,6 +3,8 @@
  * Spec: modules/gateway/specs/langwatch-models-playground.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { resolveErrorCopy } from "@langwatch/error-views";
+import { LangwatchModelsRunRefusedError } from "@langwatch/gateway-contract";
 import { cleanup, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it } from "vitest";
@@ -186,5 +188,31 @@ describe("given a PII run refused while the balance reads above zero", () => {
     expect(refusal).not.toContain("used up");
     expect(refusal).not.toContain("none left");
     expect(refusal).toContain("Try again in a minute");
+  });
+});
+
+describe("given the project's monthly blocking budget is spent", () => {
+  /** @scenario "The page names the spent budget" */
+  it("reads whose limit ran out and that an admin can raise it", () => {
+    const error = new LangwatchModelsRunRefusedError({
+      code: "budget_exceeded",
+      status: 402,
+      message: "The project spending limit (per month) for this request has been reached.",
+      meta: { budget_id: "budget-1", budget_scope: "project", budget_window: "month" },
+    });
+
+    renderWithDesignSystem(
+      <ModelsPlaygroundAnswer
+        {...LINKS}
+        outcome={{
+          state: "refused",
+          refusal: playgroundRefusalOf({ code: error.code }),
+          copy: resolveErrorCopy({ error, fallbackTitle: "The run did not finish" }),
+        }}
+      />,
+    );
+
+    expect(screen.getByText("This project's monthly AI spending limit is reached")).toBeVisible();
+    expect(screen.getByText(/An admin can raise it in AI Gateway budgets/)).toBeVisible();
   });
 });
