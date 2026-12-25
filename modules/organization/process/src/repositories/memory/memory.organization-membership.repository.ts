@@ -179,6 +179,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       s3SecretAccessKey: null,
       s3Bucket: null,
       stripeCustomerId: null,
+      signupData: input.signUpData ?? null,
       pricingModel: input.pricingModel,
       createdAt: now,
       updatedAt: now,

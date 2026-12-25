@@ -64,9 +64,9 @@ export function ownCodingFirstSessionClaim(
 }
 
 /** The claim of a signal sent once per person, which a failed send must give back. */
-export function pickOncePerPersonClaimKey(signal: NurturingSignal): string | undefined {
+export function pickOncePerPersonClaim(signal: NurturingSignal): Debounce | undefined {
   const debounce = pickCustomerIoDebounce(signal);
-  return debounce?.seconds === PERSON_ONCE_SECONDS ? debounce.claimKey : undefined;
+  return debounce?.seconds === PERSON_ONCE_SECONDS ? debounce : undefined;
 }
 
 /** The window a Customer.io update waits out, or null for a kind that is never debounced. */

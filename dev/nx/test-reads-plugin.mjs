@@ -83,6 +83,11 @@ export const reads = {
     "services/{aigateway,nlpgo,langyagent}/**/*.go",
     "pkg/{httpmiddleware,lifecycle,otelsetup}/**/*.go",
   ],
+  "@langwatch/staff-access-process": [
+    "packages/{eventing,group-queue,upgrade}/src/**/*.ts",
+    "modules/evaluation/process/src/features/**/*.ts",
+    "services/aigateway/**/*.go",
+  ],
   "@langwatch/internal-slack": ["modules/automation/**/*", ".oxlintrc.native.jsonc"],
   "@langwatch/identity-process": ["modules/auth/**/*"],
   "@langwatch/clickhouse-client": ["packages/clickhouse-migrations/**/*"],
