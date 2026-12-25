@@ -170,7 +170,7 @@ function readFieldsOf({
   outcomes: readonly JudgeMediaOutcome[];
 }): ReadonlySet<string> {
   return new Set(
-    found.flatMap(({ field }, index) => (outcomes[index]?.kind === "sent" ? [field] : [])),
+    found.flatMap(({ aloneIn }, index) => (outcomes[index]?.kind === "sent" ? aloneIn : [])),
   );
 }
 
@@ -185,11 +185,12 @@ export function judgeMediaSkipOf({
   const read = readFieldsOf({ found, outcomes });
   for (const [index, file] of found.entries()) {
     const outcome = outcomes[index];
-    if (!file.isAlone || read.has(file.field)) continue;
+    const unread = file.aloneIn.find((field) => !read.has(field));
+    if (unread === undefined) continue;
     if (outcome?.kind !== "left_out" || outcome.why === "too_many") continue;
     return {
       kind: "skip",
-      details: `The ${file.field} cannot be judged: its ${nounOf(file.kind)} is ${reasonOf(outcome)}`,
+      details: `The ${unread} cannot be judged: its ${nounOf(file.kind)} is ${reasonOf(outcome)}`,
       reason: outcome.why === "too_large" ? "evaluator_input_too_large" : "evaluator_error",
     };
   }
@@ -334,6 +335,6 @@ function hasTextForAudio({
 }): boolean {
   return found.every((file, index) => {
     const outcome = outcomes[index];
-    return outcome?.kind !== "sent" || outcome.type !== "audio" || !file.isAlone;
+    return outcome?.kind !== "sent" || outcome.type !== "audio" || file.aloneIn.length === 0;
   });
 }

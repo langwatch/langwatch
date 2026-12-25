@@ -33,8 +33,8 @@ export type JudgeMediaFile = Readonly<{ kind: JudgeMediaKind; source: JudgeMedia
 /** A file and the field it was found in. */
 export type FoundJudgeMedia = JudgeMediaFile & {
   readonly field: string;
-  /** The field holds nothing else: without the file there is nothing of it to judge. */
-  readonly isAlone: boolean;
+  /** The fields that hold files and nothing else: without one of them there is nothing to judge. */
+  readonly aloneIn: readonly string[];
 };
 
 /** The fields as the judge reads them, with a token where each file was. */
@@ -212,16 +212,36 @@ function jsonOf(text: string): { kind: "json"; value: unknown } | { kind: "text"
   }
 }
 
+type JsonWalk = Readonly<{ walk: Walk; text: string; value: unknown }>;
+
 /** JSON text with its files taken out, or the text as it was sent when it holds none. */
-function walkJson({ walk, text, value }: { walk: Walk; text: string; value: unknown }): string {
-  let hasFile = false;
-  const visit: Visit = (file, at) => {
-    hasFile = true;
-    return walk.visit(file, at);
-  };
+function walkJson({
+  walk,
+  text,
+  value,
+}: JsonWalk): { kind: "json"; text: string } | { kind: "text" } {
+  const met: Parameters<Visit>[] = [];
+  const visit: Visit = (...file) => `${TOKEN_OPEN}${met.push(file) - 1}${TOKEN_CLOSE}`;
   const read = walkValue({ walk: { ...walk, visit, depth: walk.depth + 1 }, value });
   // Written again, a long number or a repeated key would not read as it was sent.
-  return hasFile ? JSON.stringify(read) : text;
+  if (met.length === 0) return { kind: "json", text };
+  const written = jsonTextOf(read);
+  if (written.kind === "text") return written;
+  // A file counts as found only once the text it was in could be written.
+  const withFiles = written.text.replace(TOKEN, (token, index: string) => {
+    const file = met[Number(index)];
+    return file ? walk.visit(...file) : token;
+  });
+  return { kind: "json", text: withFiles };
+}
+
+/** A value as JSON text; one nested deeper than the stack goes is read as plain text. */
+function jsonTextOf(value: unknown): { kind: "json"; text: string } | { kind: "text" } {
+  try {
+    return { kind: "json", text: JSON.stringify(value) };
+  } catch {
+    return { kind: "text" };
+  }
 }
 
 function walkText({ walk, text }: { walk: Walk; text: string }): string {
@@ -235,7 +255,10 @@ function walkText({ walk, text }: { walk: Walk; text: string }): string {
     return text;
   }
   const json = jsonOf(text);
-  if (json.kind === "json") return walkJson({ walk, text, value: json.value });
+  if (json.kind === "json") {
+    const walked = walkJson({ walk, text, value: json.value });
+    if (walked.kind === "json") return walked.text;
+  }
   const replaced = text.replace(EMBEDDED, (match: string, ...rest: unknown[]) => {
     const found = sourceOf(match);
     if (found.kind === "none") return match;
@@ -298,7 +321,7 @@ function tokenOf({
   const known = file.source.type === "cut" ? undefined : indexOf.get(key);
   const index = known ?? found.length;
   if (known === undefined) {
-    found.push({ ...file, field, isAlone: false });
+    found.push({ ...file, field, aloneIn: [] });
     indexOf.set(key, index);
   }
   return `${TOKEN_OPEN}${index}${TOKEN_CLOSE}`;
@@ -317,7 +340,12 @@ function markAlone({
   const text = typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? "");
   for (const [, index] of text.matchAll(TOKEN)) {
     const entry = found[Number(index)];
-    if (entry && !entry.isAlone) found[Number(index)] = { ...entry, field, isAlone: true };
+    if (!entry || entry.aloneIn.includes(field)) continue;
+    found[Number(index)] = {
+      ...entry,
+      field: entry.aloneIn[0] ?? field,
+      aloneIn: [...entry.aloneIn, field],
+    };
   }
 }
 
@@ -405,11 +433,15 @@ function withTraceFiles({
 }): unknown {
   if (!traceMedia) return scanned;
   const text = typeof value === "string" ? value : "";
-  const missing = capturedFilesOf({ field, text, traceMedia }).filter(
-    (file) => !files.indexOf.has(keyOf(file)),
-  );
+  const captured = capturedFilesOf({ field, text, traceMedia });
+  if (captured.length === 0) return scanned;
+  // A file another field also holds is sent once and labelled in both.
+  const present = typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? "");
+  const missing = captured
+    .map((file) => tokenOf({ files, file, field }))
+    .filter((token) => !present.includes(token));
   if (missing.length === 0) return scanned;
-  const tokens = [...new Set(missing.map((file) => tokenOf({ files, file, field })))].join("\n");
+  const tokens = [...new Set(missing)].join("\n");
   if (text.trim() === "") {
     markAlone({ files, field, scanned: tokens });
     return tokens;

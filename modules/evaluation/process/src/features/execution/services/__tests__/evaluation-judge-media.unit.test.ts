@@ -179,13 +179,40 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
       expect(textOf(calls[0]).match(/\[image 1\]/g)).toHaveLength(2);
     });
 
+    /** @scenario "A file that both sides of a trace hold is labelled in both" */
+    it("labels a picture in the output that the input also holds, and sends it once", async () => {
+      const picture = { type: "image_url", image_url: { url: dataUriOf(CAT) } };
+      const { judgeOnline, calls } = project({
+        trace: { spans: spansWithFiles({ asks: [picture], answers: [picture] }) },
+      });
+
+      await judgeOnline();
+
+      expect(filesOf(calls[0])).toEqual([["image", base64Of(CAT)]]);
+      // In the input's text, in the output's text and beside the image.
+      expect(textOf(calls[0]).match(/\[image 1\]/g)).toHaveLength(3);
+    });
+
+    /** @scenario "JSON text nested too deep to write again is read as plain text" */
+    it("judges deeply nested JSON and sends the file it names", async () => {
+      const { judge, calls } = project({ stored: { "project-1/cat": CAT } });
+      const nested = `${"[".repeat(20_000)}${"]".repeat(20_000)}`;
+
+      const result = await judge({ data: { output: `["/api/files/project-1/cat", ${nested}]` } });
+
+      expect(result).toMatchObject({ status: "processed" });
+      expect(filesOf(calls[0])).toEqual([["image", base64Of(CAT)]]);
+    });
+
     /** @scenario "JSON text with no file in it is sent as it was written" */
     it("keeps the numbers and the spacing of JSON that names no file", async () => {
       const { judge, calls } = project();
       const output = '{"image": null, "id": 12345678901234567890, "price": 1.10}';
 
-      await judge({ data: { output } });
+      // The image in the input is what makes the judge read the fields as scanned.
+      await judge({ data: { input: dataUriOf(CAT), output } });
 
+      expect(filesOf(calls[0])).toHaveLength(1);
       expect(textOf(calls[0])).toContain(output);
     });
   });

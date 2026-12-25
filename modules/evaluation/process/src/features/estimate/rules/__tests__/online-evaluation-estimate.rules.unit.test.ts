@@ -114,6 +114,14 @@ describe("online evaluation estimate rules", () => {
     expect(estimateCacheKey(["count", sees])).not.toBe(estimateCacheKey(["count", seesLess]));
   });
 
+  /** @scenario "A viewer who cannot see tool calls never shares a count with one who can" */
+  it("fingerprints a viewer without tool access apart, and an unnamed tools category as visible", () => {
+    const withTools = (canSee: boolean) =>
+      protectionsFingerprint({ ...PROTECTIONS, contentCategories: { tools: { canSee } } });
+    expect(withTools(false)).not.toBe(withTools(true));
+    expect(protectionsFingerprint(PROTECTIONS)).toBe(withTools(true));
+  });
+
   describe("when a count becomes a daily figure", () => {
     it("divides a count by the window's days", () => {
       expect(dailyOf({ count: 1_400, limit: 1_000_000, days: 7 })).toEqual({

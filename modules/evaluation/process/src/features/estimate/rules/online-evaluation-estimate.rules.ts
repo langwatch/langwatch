@@ -297,6 +297,8 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     protections.canSeeCosts ?? null,
     protections.canSeeCapturedInput ?? null,
     protections.canSeeCapturedOutput ?? null,
+    // An unnamed tools category reads as visible, as the LangWatchQL gates read it.
+    protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
   ]);
 }

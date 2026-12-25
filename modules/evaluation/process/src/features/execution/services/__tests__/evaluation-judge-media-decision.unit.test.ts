@@ -136,6 +136,18 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
       expect(result.details ?? "").not.toContain("did not get");
     });
 
+    /** @scenario "JSON text nested too deep to write again is read as plain text" */
+    it("judges deeply nested JSON that names a file while the project has the flag off", async () => {
+      const { judge, decisions } = project({ isMediaOn: false });
+      const nested = `${"[".repeat(20_000)}${"]".repeat(20_000)}`;
+      const output = `["/api/files/project-1/cat", ${nested}]`;
+
+      const result = await judge({ data: { output }, model: INSTANT_EVAL_JUDGE_MODEL_ID });
+
+      expect(decisions[0]?.text).toContain("/api/files/project-1/cat");
+      expect(result).toMatchObject({ status: "processed" });
+    });
+
     /** @scenario "A kept verdict is never reused for a call with files" */
     it.each([
       ["reuses the verdict of a text", {}, 1],

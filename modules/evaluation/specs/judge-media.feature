@@ -51,6 +51,18 @@ Feature: An LLM judge reads the images and audio it is asked about
     And an input and an output with the same text each get their own files only
 
   @unit
+  Scenario: A file that both sides of a trace hold is labelled in both
+    Given a trace whose user message and whose reply hold the same picture
+    When an online evaluation judges the captured input and output
+    Then the picture is sent once and its label is in both texts
+
+  @unit
+  Scenario: JSON text nested too deep to write again is read as plain text
+    Given JSON text that names a file and is nested thousands of levels deep
+    When a judge reads it, with the editor flag on or off
+    Then the run is judged
+
+  @unit
   Scenario: JSON text with no file in it is sent as it was written
     Given an output that is JSON text and holds no file
     When a judge reads it
@@ -94,6 +106,12 @@ Feature: An LLM judge reads the images and audio it is asked about
   @unit
   Scenario: A field that also holds something readable is judged without its unread file
     Given contexts that hold a file that is not available, and a text or an image that is
+    When a judge reads them
+    Then the run is judged and the result details count the file it did not get
+
+  @unit
+  Scenario: A file two fields hold counts as read for both
+    Given an input that is one image, and an output that is the same image and a file that is not available
     When a judge reads them
     Then the run is judged and the result details count the file it did not get
 

@@ -250,6 +250,12 @@ Feature: Cost strip for a draft online evaluation
       Then the matches are counted again for that viewer
 
     @unit
+    Scenario: A viewer who cannot see tool calls never shares a count with one who can
+      Given a viewer who may see tool calls asked for the estimate of a draft
+      When a viewer who may not see tool calls asks for the same draft
+      Then the matches are counted again for that viewer
+
+    @unit
     Scenario: An unreachable cache still answers the estimate
       Given the cache cannot be reached
       When the viewer asks for the estimate

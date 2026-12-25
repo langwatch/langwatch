@@ -119,6 +119,19 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
       expect(result.details).toContain("did not get 1 file in the contexts, not available");
     });
 
+    /** @scenario "A file two fields hold counts as read for both" */
+    it("judges an output whose readable image the input holds too", async () => {
+      const { judge, calls } = project({ stored: { "project-1/cat": CAT } });
+      const input = "/api/files/project-1/cat";
+      const output = JSON.stringify([input, "/api/files/project-1/gone"]);
+
+      const result = await judge({ data: { input, output } });
+
+      expect(calls).toHaveLength(1);
+      expect(result).toMatchObject({ status: "processed" });
+      expect(result.details).toContain("did not get 1 file in the output, not available");
+    });
+
     /** @scenario "The skip names the field that is the unread file" */
     it("names the output that is the file, not the input that mentions it", async () => {
       const { judge } = project();
@@ -311,7 +324,7 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
         kind: "unknown" as const,
         source: { type: "stored" as const, projectId: PROJECT, id },
         field: "input",
-        isAlone: false,
+        aloneIn: [],
       }));
 
       const reading = media.read({
