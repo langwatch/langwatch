@@ -125,9 +125,14 @@ type Tree struct {
 	next      map[string]listing // the listings this poll saw, kept for the next
 }
 
+// settleTime is how old a directory's mtime must be before its listing is kept: the kernel
+// stamps by clock tick, so a file added right after the read can leave the mtime unchanged.
+const settleTime = time.Second
+
 // listing is one directory's watched files and descended subdirectories, as full paths.
 type listing struct {
 	mtime   int64
+	settled bool // the mtime was older than settleTime at the read
 	files   []string
 	subdirs []string
 }
@@ -170,17 +175,18 @@ func (t *Tree) walk(h hash.Hash64, dir string, info fs.FileInfo) {
 	}
 }
 
-// listingFor is the kept listing while the directory's mtime holds, else a fresh read.
+// listingFor is the kept listing while the directory's settled mtime holds, else a fresh read.
 func (t *Tree) listingFor(dir string, info fs.FileInfo) (listing, bool) {
 	mtime := info.ModTime().UnixNano()
-	if l, ok := t.listings[dir]; ok && l.mtime == mtime {
+	if l, ok := t.listings[dir]; ok && l.settled && l.mtime == mtime {
 		return l, true
 	}
+	settled := time.Since(info.ModTime()) > settleTime
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return listing{}, false
 	}
-	l := listing{mtime: mtime}
+	l := listing{mtime: mtime, settled: settled}
 	for _, e := range entries {
 		name := e.Name()
 		switch {
