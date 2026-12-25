@@ -94,7 +94,7 @@ Setup can also return run-scoped `secrets`, which the call and teardown blocks c
 
 ## How do secrets work in a Scenario Connector
 
-Pick the project secrets a connector may use in its **Secrets** field. Only the secrets you pick reach the blocks, and a block reads one as `secrets.NAME`. Manage secrets in **Settings > Secrets**.
+Pick the project secrets a connector may use in its **Secrets** field. Only the secrets you pick reach the blocks, and a block reads one as `secrets.NAME`. Manage secrets in **Settings > Secrets**. Anyone who can edit the connector can write code that uses its secrets, so give it a key made for testing, with only the rights the blocks need.
 
 If a connector names a secret the project does not have, setup fails before any block runs.
 
@@ -153,7 +153,7 @@ The connector editor has a run-parameters list. Every block receives the values 
 
 Setup and teardown each have 60 seconds, and you cannot change that.
 
-**Call timeout (seconds)** sets how long the call block may take each turn. It must be from 6 to 300 seconds, and the editor refuses a value outside that range.
+**Call timeout (seconds)** sets how long the call block may take each turn. It must be from 6 to 300 seconds, and the editor refuses a value outside that range. Without a value, each turn has 120 seconds.
 
 ## What happens when a block fails
 

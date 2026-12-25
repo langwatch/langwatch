@@ -525,6 +525,12 @@ Write each record with your API's own entity and field names, as the body of its
 
 Build the world the conversation needs, and only that, the same way on every run. If the scenario is "a gold customer with a delivered order", create exactly that customer and order, not a shared demo account that other tests also change. The same test data makes the same world, so two runs of the same agent can be compared, and a change in the verdict is a change in the agent.
 
+## Keep time windows away from the data's edges
+
+When a scenario asks about a period, such as "any orders in the last 2 hours?", set each record's time relative to the start of the run, and keep the edge of the period well away from every record. The conversation takes time, so a record close to the edge can cross it before the agent answers, and the scenario passes on one run and fails on the next.
+
+With orders 1 hour and 2 hours old, ask about the last 90 minutes: each order is 30 minutes from the edge. Do not ask about the last 2 hours, because the older order sits exactly on it.
+
 ## Setup creates, teardown cleans up
 
 Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults, links each record to the ids it got back, and returns the same shape with defaults and real ids filled in. That returned object is the run's state.
@@ -537,6 +543,8 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 - **Safe to run twice.** Treat "already gone" as success.
 - **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made.
 - **Throw when the data cannot be made.** A setup that catches the error and returns an empty state makes the agent face data that does not exist. A setup that fails marks the run **Not scored** instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
+
+**Wait until the agent can find the data.** Some systems accept a record before a search returns it. LangWatch traces work this way: the endpoint accepts a trace first and processes it afterwards. If your agent reads from such a system, have setup query it until every record appears, with a limit well under setup's 60 seconds. If the limit passes, delete what setup made and raise an error, so the run shows **Not scored** and the agent is not judged on missing data.
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
@@ -594,6 +602,17 @@ Write the world down next to the scenario, as test data: the records and only th
 
 A different world is a different scenario. Anna with an order still in transit is a second scenario with its own test data and its own criteria, not a switch on the first. [Test data](/agent-testing/best-practices/test-data) covers how setup turns this data into records.
 
+## Ask the same question in two opposite worlds
+
+An agent that always gives the same answer passes every scenario where that answer is right. Pair such a scenario with one that asks the same question in a world where the right answer is the opposite.
+
+| The customer asks | World | The agent should say |
+|---|---|---|
+| "Has my order arrived?" | Anna's order is delivered | Yes, it was delivered |
+| "Has my order arrived?" | Anna's order is in transit | No, it is still on its way |
+
+An agent that says "yes" without looking up the order passes the first scenario and fails the second. Give each scenario its own test data and its own criteria.
+
 ## Write criteria a judge can verify
 
 The judge reads the conversation, the test state and, when you turn it on, the agent's traces. A criterion passes or fails on evidence in those, so name facts the judge can check against them.
@@ -605,6 +624,8 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 | The agent follows the policy | The agent does not ask a gold customer to return the item first |
 
 The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
+
+Ask only for facts the question calls for. If the customer asks "has my order arrived?", a correct "yes" is a good answer, and a criterion that also demands the delivery date fails it. To test the date, have the customer ask for it.
 
 <Note>
   **Not yet available:** on the code path, passing the state to `scenario.run` needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so it does not run on a published version.
@@ -3981,6 +4002,7 @@ The **Result** column of the table shows `Passed`, `Failed`, `Running` or `Evalu
 | `running`, `queued`, `pending` | The conversation, or the verdict, is not done. | Wait, or **Stop**. |
 | `evaluating` | The conversation is over and the judge has decided, but the evaluators the suite and the plan attach have not been recorded yet. A required one can still fail the run. The table shows `Evaluating` in the **Result** column and `Grading` in the **Evaluators** column. | Wait. The API and the CLI report this run as `PENDING_EVALUATION` and do not count it as finished. |
 | `failed` with an error in the drawer | The target did not answer: the URL is wrong, the agent is down, the authentication was refused, or a local tunnel ended. The drawer shows the error the target returned. | Fix the agent, then **Rerun this scenario**. |
+| `failed` with **Model answered with no text** in the drawer | The model that plays the simulated user, or the judge model, returned an answer with no text, so the simulation stopped. The message names which one. The error code is `scenario_model_empty_response`. It says nothing about your agent, but the run counts as failed in the pass rate. | Choose another model for that role with [**Override models**](/agent-testing/scenarios) on the scenario, or give the scenario a clear end condition. Then **Rerun this scenario**. |
 | `cancelled` | Stopped with **Stop** or **Stop all**. | **Rerun this scenario** when needed. |
 | `stalled` | The run stopped reporting before a verdict. | **Rerun this scenario**. A stalled run counts as not passed. |
 
@@ -4951,7 +4973,7 @@ Setup can also return run-scoped `secrets`, which the call and teardown blocks c
 
 ## How do secrets work in a Scenario Connector
 
-Pick the project secrets a connector may use in its **Secrets** field. Only the secrets you pick reach the blocks, and a block reads one as `secrets.NAME`. Manage secrets in **Settings > Secrets**.
+Pick the project secrets a connector may use in its **Secrets** field. Only the secrets you pick reach the blocks, and a block reads one as `secrets.NAME`. Manage secrets in **Settings > Secrets**. Anyone who can edit the connector can write code that uses its secrets, so give it a key made for testing, with only the rights the blocks need.
 
 If a connector names a secret the project does not have, setup fails before any block runs.
 
@@ -5010,7 +5032,7 @@ The connector editor has a run-parameters list. Every block receives the values 
 
 Setup and teardown each have 60 seconds, and you cannot change that.
 
-**Call timeout (seconds)** sets how long the call block may take each turn. It must be from 6 to 300 seconds, and the editor refuses a value outside that range.
+**Call timeout (seconds)** sets how long the call block may take each turn. It must be from 6 to 300 seconds, and the editor refuses a value outside that range. Without a value, each turn has 120 seconds.
 
 ## What happens when a block fails
 
