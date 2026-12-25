@@ -254,7 +254,7 @@ export class ClickHouseMigrateTask extends Task {
         logger.error(
           {
             orgId: endpoint.organizationId,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Failed to run migrations on private ClickHouse instance",
         );

@@ -44,10 +44,7 @@ export function runBatchPrune({
         before: scheduledFor - DISPATCHED_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "The batch clock's outbox retention failed",
-      );
+      logger.warn({ error }, "The batch clock's outbox retention failed");
     }
   };
 }

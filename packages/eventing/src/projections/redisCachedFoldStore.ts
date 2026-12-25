@@ -203,7 +203,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         {
           aggregateId,
           tenantId: String(context.tenantId),
-          error: String(error),
+          error,
         },
         "Fold cache read failed — falling through to the durable store",
       );
@@ -232,7 +232,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         {
           aggregateId,
           tenantId: String(context.tenantId),
-          error: String(error),
+          error,
         },
         "Fold cache entry was unreadable — falling through to the durable store, dedup unavailable for this read",
       );
@@ -321,7 +321,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       logger.warn(
-        { aggregateId, error: String(error) },
+        { aggregateId, error },
         "Fold cache write failed after the durable write — reads fall through to the durable store",
       );
     }

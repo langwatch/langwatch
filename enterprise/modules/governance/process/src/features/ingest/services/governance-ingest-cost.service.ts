@@ -107,7 +107,7 @@ export class GovernanceIngestCostService {
       return costEvents.extract(reparsed.request);
     } catch (transformErr) {
       logger.warn(
-        { sourceId: source.id, err: String(transformErr) },
+        { sourceId: source.id, err: transformErr },
         "OTTL transform request failed — falling back to un-mutated extraction",
       );
 
@@ -135,7 +135,7 @@ export class GovernanceIngestCostService {
         ledgerRowsWritten += await this.debitEvent({ event, source, spend, governanceProjectId });
       } catch (eventErr) {
         logger.warn(
-          { sourceId: source.id, requestId: event.requestId, err: String(eventErr) },
+          { sourceId: source.id, requestId: event.requestId, err: eventErr },
           "ingestion-source event ledger-write failed (continuing batch)",
         );
       }
@@ -285,7 +285,7 @@ export class GovernanceIngestCostService {
       });
     } catch (changeErr) {
       logger.warn(
-        { sourceId: source.id, requestId: event.requestId, err: String(changeErr) },
+        { sourceId: source.id, requestId: event.requestId, err: changeErr },
         "BUDGET_UPDATED emit failed (ledger row already landed)",
       );
     }

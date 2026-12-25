@@ -55,7 +55,7 @@ export class LoggingAnalyticsTripwireService {
         {
           projectId: input.projectId,
           table: input.table,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "ADR-034 tripwire: failed to compare routed and legacy results",
       );

@@ -392,7 +392,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         {
           tenantId: input.tenantId,
           evaluatorCount: input.evaluatorIds.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to load online evaluation performance",
       );

@@ -47,7 +47,7 @@ export async function recordDraftTestCost({
     });
   } catch (error) {
     logger.error(
-      { projectId, traceId, error: error instanceof Error ? error.message : String(error) },
+      { projectId, traceId, error },
       "An online evaluation test's cost row could not be written",
     );
   }

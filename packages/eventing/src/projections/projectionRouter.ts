@@ -1570,7 +1570,7 @@ export class ProjectionRouter<
           eventId: event.id,
           eventType: event.type,
           tenantId: String(event.tenantId),
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Fold projection enqueue filter threw; admitting the event so no count is lost",
       );
@@ -1604,7 +1604,7 @@ export class ProjectionRouter<
           eventId: event.id,
           eventType: event.type,
           tenantId: String(event.tenantId),
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Map projection enqueue filter threw; admitting the event so no record is lost",
       );
@@ -2141,7 +2141,7 @@ export class ProjectionRouter<
         aggregateId: first ? String(first.aggregateId) : undefined,
         eventCount: events.length,
         eventIds: events.slice(0, MAX_LOGGED_EVENT_IDS).map((e) => e.id),
-        error: error instanceof Error ? error.message : String(error),
+        error,
       },
       "Fold failed after its state was stored — the retry will re-apply events the store already holds",
     );
@@ -2285,7 +2285,7 @@ export class ProjectionRouter<
           eventId: event.id,
           eventType: event.type,
           tenantId: event.tenantId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Subscriber shouldDispatch predicate threw — failing open and dispatching",
       );
@@ -2331,7 +2331,7 @@ export class ProjectionRouter<
         {
           subscriberName: subscriber.name,
           eventCount: deliveries.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Subscriber makeJobId threw while collapsing a batch — dispatching every event",
       );
@@ -2505,7 +2505,7 @@ export class ProjectionRouter<
           eventType: event.type,
           aggregateId: String(event.aggregateId),
           tenantId: event.tenantId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         failureMessage,
       );

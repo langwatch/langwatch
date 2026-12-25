@@ -578,7 +578,7 @@ export class EventSourcingService<
           pipelineName: this.pipelineName,
           aggregateId,
           lanes,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Lanes failed to stage and the hand-off outbox could not record them; these reactions are lost",
       );
@@ -731,7 +731,7 @@ export class EventSourcingService<
             pipelineName: this.pipelineName,
             command,
             sends: sends.length,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Command sends refused after the queue drain could not be recorded for re-send; the send fails",
         );

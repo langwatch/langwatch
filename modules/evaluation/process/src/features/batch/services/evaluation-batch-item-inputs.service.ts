@@ -75,7 +75,7 @@ export class EvaluationBatchItemInputsService implements StoredInputsResolution 
           tenantId: input.tenantId,
           monitorId: source.monitorId,
           traceId: source.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "A batch item's inputs could not be read again; returning its preview",
       );

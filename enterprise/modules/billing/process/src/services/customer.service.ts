@@ -73,7 +73,7 @@ export class CustomerService {
           {
             organizationId,
             orphanedCustomerId: maskCustomerId(customer.id),
-            error: (error as Error).message,
+            error,
           },
           "[billing] Failed to clean up orphaned Stripe customer",
         );

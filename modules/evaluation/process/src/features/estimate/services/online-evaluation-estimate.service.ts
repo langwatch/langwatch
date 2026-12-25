@@ -308,7 +308,7 @@ export class OnlineEvaluationEstimateService {
     } catch (error) {
       if (isRateLimited(error)) throw error;
       logger.info(
-        { projectId: run.projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId: run.projectId, error },
         "Could not count the turns of the matched conversations; sizing one trace a call",
       );
       return 1;
@@ -393,7 +393,7 @@ export class OnlineEvaluationEstimateService {
     } catch (error) {
       if (isRateLimited(error)) throw error;
       logger.info(
-        { projectId: run.projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId: run.projectId, error },
         "Could not read sampled matches for the online evaluation estimate; pricing the default size",
       );
       return DEFAULT_SIZE;

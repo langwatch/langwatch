@@ -25,7 +25,7 @@ export function failedRun({
       projectId,
       traceId,
       reference,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     },
     "An online evaluation test's evaluator call failed",
   );
