@@ -200,11 +200,17 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then the online evaluation is reported as refused
 
   @unit
-  Scenario: A trace kept for the next tick is due by that tick however late the run started
-    Given a run that started late for its tick
+  Scenario: A trace kept for the next tick is due by that tick when the run started late
+    Given a run that started late for its tick, by less than a tick
     When it keeps a trace for the next tick
     Then the trace is due when the next tick starts on time
     And no later pass of the same run reads it again
+
+  @unit
+  Scenario: A trace kept while a project's runs are behind waits a tick for each check
+    Given a project whose runs start more than a minute after their ticks, one right after the other
+    When each run checks the trace that is due and keeps it for a retry
+    Then the checks of that trace are at least a tick apart
 
   @unit
   Scenario: A run is told the tick it is for

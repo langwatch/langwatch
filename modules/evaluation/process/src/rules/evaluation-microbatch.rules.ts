@@ -251,8 +251,9 @@ export function nextEntryOf({
 }
 
 /**
- * When a kept trace is due again: by the next tick however late this run started, and after the
- * run's own start, so its later passes skip it.
+ * When a kept trace is due again: by the next tick, and after the run's own start, so its later
+ * passes skip it. A run a tick or more late has the runs behind it follow within seconds, so its
+ * traces wait one tick from its start.
  */
 export function microbatchRetryAt({
   tickAt,
@@ -261,6 +262,7 @@ export function microbatchRetryAt({
   tickAt: number;
   startedAt: number;
 }): number {
+  if (startedAt - tickAt >= MICROBATCH_TICK_MS) return startedAt + MICROBATCH_TICK_MS;
   return Math.max(tickAt + MICROBATCH_TICK_MS / 2, startedAt + 1);
 }
 
