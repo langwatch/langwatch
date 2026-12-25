@@ -794,8 +794,11 @@ describe("given a held sign-up whose organization subscribed while it waited", (
   type World = Awaited<ReturnType<typeof world>>;
   const joined = { tenantId: "user-1", organizationId: "org-1", organizationName: "Acme" };
 
-  /** @scenario An Accept keeps a plan bought while the person waited */
-  it.each<{ how: string; role: OrganizationUserRole; arrive: (w: World) => Promise<unknown> }>([
+  const arrivals: {
+    how: string;
+    role: OrganizationUserRole;
+    arrive: (w: World) => Promise<unknown>;
+  }[] = [
     { how: "onboarded", role: "ADMIN", arrive: (w: World) => w.onboard() },
     {
       how: "accepted an invitation",
@@ -825,20 +828,26 @@ describe("given a held sign-up whose organization subscribed while it waited", (
           },
         }),
     },
-  ])("tells the paid plan last, never free, for a person who $how", async ({ role, arrive }) => {
-    const w = await world({ memberships: [{ ...membership, role }] });
-    await arrive(w);
-    await subscribe(w.repositories);
+  ];
 
-    await w.accept({ occurredAt: Date.UTC(2026, 11, 2) });
+  /** @scenario An Accept keeps a plan bought while the person waited */
+  it.each(arrivals)(
+    "tells the paid plan last, never free, for a person who $how",
+    async ({ role, arrive }) => {
+      const w = await world({ memberships: [{ ...membership, role }] });
+      await arrive(w);
+      await subscribe(w.repositories);
 
-    const told = w
-      .sent()
-      .filter((call) => call.type === "group" && call.groupId === "org-1")
-      .flatMap((call) => (call.traits?.plan === undefined ? [] : [call.traits.plan]));
-    expect(told).not.toContain("free");
-    expect(told.at(-1)).toBe("growth");
-  });
+      await w.accept({ occurredAt: Date.UTC(2026, 11, 2) });
+
+      const told = w
+        .sent()
+        .filter((call) => call.type === "group" && call.groupId === "org-1")
+        .flatMap((call) => (call.traits?.plan === undefined ? [] : [call.traits.plan]));
+      expect(told).not.toContain("free");
+      expect(told.at(-1)).toBe("growth");
+    },
+  );
 });
 
 describe("given a held sign-up that used the product while it waited", () => {
