@@ -3,7 +3,7 @@
  * address of its own, so Back returns to the step before. Behind release_online_evaluations_editor.
  * @see modules/evaluator/specs/evaluator-pages.feature
  */
-import { Box } from "@langwatch/design-system/primitives";
+import { Box, VStack } from "@langwatch/design-system/primitives";
 import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
 import { useRef } from "react";
 import { useFormState } from "react-hook-form";
@@ -153,9 +153,9 @@ function CodeStep({ projectSlug, crumbs }: StepProps) {
         />
       }
     >
-      <Box ref={content} paddingX={6} paddingY={4}>
+      <VStack ref={content} align="stretch" gap={4} paddingX={6} paddingY={4}>
         <CodeEvaluatorFormBody form={form} />
-      </Box>
+      </VStack>
     </EvaluatorPageFrame>
   );
 }

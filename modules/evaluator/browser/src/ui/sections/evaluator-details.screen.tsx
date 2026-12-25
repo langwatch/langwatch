@@ -128,9 +128,9 @@ function CodePage({ projectId, listHref, evaluator }: SavedProps) {
         />
       }
     >
-      <Box ref={content} paddingX={6} paddingY={4}>
+      <VStack ref={content} align="stretch" gap={4} paddingX={6} paddingY={4}>
         <CodeEvaluatorFormBody form={form} />
-      </Box>
+      </VStack>
     </EvaluatorPageFrame>
   );
 }
