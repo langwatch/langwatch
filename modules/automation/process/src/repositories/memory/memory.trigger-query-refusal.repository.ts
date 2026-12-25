@@ -18,10 +18,12 @@ export class MemoryTriggerQueryRefusalRepository extends TriggerQueryRefusalRepo
     return new MemoryTriggerQueryRefusalRepository(memory);
   }
 
-  keepFirst(input: RefusedTriggerQuery & { at: number }): Promise<FirstRefusal> {
+  keepFirst(input: RefusedTriggerQuery & { at: number; readAt: number }): Promise<FirstRefusal> {
     const row = this.runningOf(input);
     if (!row) return Promise.resolve({ kind: "stopped" });
-    if (row.query !== input.query) return Promise.resolve({ kind: "edited" });
+    if (row.query !== input.query || row.updatedAt.getTime() > input.readAt) {
+      return Promise.resolve({ kind: "edited" });
+    }
     const firstAt = this.memory.queryRefusedAt.get(row.id) ?? input.at;
     this.memory.queryRefusedAt.set(row.id, firstAt);
     return Promise.resolve({ kind: "kept", firstAt });
