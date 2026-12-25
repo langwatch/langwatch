@@ -69,6 +69,12 @@ Feature: The NLP engine answers the language detection evaluator
       When the caller leaves before a text is read, or between the output and the input
       Then the texts that are left are not read
 
+    @unit
+    Scenario: Long texts checked at the same time get the answer each gets alone
+      Given a text long enough that its score in every language is too small for a plain number
+      When the engine checks it several times at the same time
+      Then each result has the verdict, the languages and the confidence the text gets on its own
+
   Rule: The verdicts stay the ones that were compared with langevals
 
     @unit
