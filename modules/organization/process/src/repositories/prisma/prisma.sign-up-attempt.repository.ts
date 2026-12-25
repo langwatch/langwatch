@@ -153,6 +153,27 @@ export class PrismaSignUpAttemptRepository
     return row ? rowOf(row) : null;
   }
 
+  async findAwaitingCandidates({
+    emails,
+    since,
+  }: {
+    emails: readonly string[];
+    since: SignUpAttemptRow["createdAt"];
+  }): Promise<SignUpAttemptRow[]> {
+    const rows = await this.prisma.signUpAttempt.findMany({
+      where: {
+        email: { in: [...emails] },
+        door: { not: "company" },
+        OR: [
+          { createdAt: { gte: toDate(since) } },
+          { userId: null, review: null, decision: { not: "allow" } },
+          { decision: "allow" },
+        ],
+      },
+    });
+    return rows.map(rowOf);
+  }
+
   async findState({ screeningId }: { screeningId: string }): Promise<SignUpAttemptState | null> {
     const row = await this.prisma.signUpAttempt.findUnique({ where: { screeningId } });
     return row ? stateOf(row) : null;

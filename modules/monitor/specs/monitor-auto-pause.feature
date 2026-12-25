@@ -27,6 +27,13 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     And the second delivery sends no email
 
   @unit
+  Scenario: The email about an evaluation with a query opens a page the project has
+    Given a monitor with a query that paused itself
+    When the admins are emailed
+    Then the link opens its own page where release_online_evaluations_editor is on
+    And it opens the monitor's drawer where it is off
+
+  @unit
   Scenario: A failed email leaves the monitor paused
     Given an enabled on-message monitor at revision R whose admins cannot be emailed
     When evaluation reports that its error rate was exceeded at revision R
@@ -65,10 +72,26 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     And a second pause at the same revision changes nothing
 
   @integration
+  Scenario: The cause of a pause is stored beside its reason
+    Given evaluation reports the most common error with its cause
+    When the monitor pauses itself
+    Then the monitor row stores that cause
+    And enabling the monitor again clears it with the reason
+    And a report from a release that names no cause stores none
+
+  @unit
+  Scenario: The pause notice is chosen by the stored cause, not by its text
+    Given a monitor paused with the cause evaluator_free_evals_used_up
+    Then the notice says the free evals are used up, whatever the reason's text says
+    And a code error whose text mentions a free budget reads as "Paused automatically"
+    And a monitor paused before the cause was stored reads its notice from the reason's text
+
+  @integration
   Scenario: The REST API shows why a monitor paused itself
-    Given a monitor that paused itself
-    When the monitor is read through the REST API
-    Then the response carries autoPausedAt and autoPausedReason
+    Given a monitor that paused itself because its evaluations mostly failed
+    And another whose query the privacy settings refuse
+    When each is read through the REST API
+    Then the response carries autoPausedAt, autoPausedReason and an autoPausedCause that tells the two apart
 
   @integration
   Scenario: The monitor list shows that a monitor paused itself
@@ -95,3 +118,92 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     When its results page renders
     Then the notice reads "Paused: your free Instant Evals budget is used up" and says why
     And an "Upgrade plan" button opens Plan & billing, next to "Turn back on"
+
+  # A paying organization is never told to upgrade (ADR-174 decisions 12 and 19, issue 10942).
+  @unit
+  Scenario: A paying organization's pause at the Instant Evals limit never offers an upgrade
+    Given a monitor that paused itself because its paying organization reached the Instant Evals limit
+    When the online evaluations list and its results page render
+    Then the row names "Paused: Instant Evals limit reached", on its badge or on its "Paused" badge's tooltip
+    And the notice reads "Paused: your organization reached its Instant Evals limit"
+    And it says to pick another model or contact LangWatch, with no "Upgrade plan" button
+
+  @unit
+  Scenario: A pause reads the generic words while the organization's plan is unread
+    Given a monitor that paused itself with the free evals words in its reason
+    And its organization's plan is still loading, or could not be read
+    When its results page renders
+    Then the notice reads "This online evaluation paused itself", with no limit words and no "Upgrade plan" button
+    And the stored error reads "Your organization used up its Instant Evals budget. Pick another model for this evaluator to keep judging.", on the notice, the list and the run errors
+    And the plan is read again, so the right words follow once it answers
+
+  @unit
+  Scenario: A pause stored with the free words reads right for an organization that now pays
+    Given a monitor that paused itself before this change, with the free evals words in its reason
+    And its organization is on a paid plan
+    When the online evaluations list and its results page render
+    Then they show the paying organization's words, and the reason no longer says to upgrade
+    And its runs' stored errors on the page read the paying organization's words too
+
+  @unit
+  Scenario: A free organization's pause keeps its upgrade words
+    Given a monitor that paused itself because its free organization's free Instant Evals are used up
+    When its results page renders
+    Then the notice still reads "Paused: your free Instant Evals budget is used up"
+    And the "Upgrade plan" button still opens Plan & billing
+
+  Rule: An online evaluation whose query the privacy settings refuse is paused, and says since when
+
+    Evaluation reports the refusal on the second tick in a row
+    (modules/evaluation/specs/online-evaluation-microbatch.feature). Lifting the privacy rule does
+    not turn the evaluation back on: a person does, by saving it or switching it on.
+
+    @unit
+    Scenario: A monitor whose query is refused is paused from when it stopped judging
+      Given an enabled monitor whose query reads trace output
+      When evaluation reports that the privacy settings refused its query
+      Then the monitor is disabled, dated from when it stopped judging
+      And its reason names trace output, with the cause monitor_query_refused
+      And saving its settings turns it back on
+
+    @unit
+    Scenario Outline: The reason names everything the privacy settings hide
+      Given a monitor whose query reads <hidden>
+      When it is paused because the privacy settings refuse its query
+      Then its reason names <hidden>
+
+      Examples:
+        | hidden                 |
+        | trace input            |
+        | trace output           |
+        | trace input and output |
+
+    @unit
+    Scenario: A refusal of an older revision of the monitor is ignored
+      Given a monitor saved after the refused revision
+      When evaluation reports the refusal
+      Then the monitor stays enabled and no email is sent
+
+    @unit
+    Scenario: The admins are emailed once about a refused query
+      Given a monitor whose query the privacy settings refuse
+      When the same report is delivered twice
+      Then each admin is sent one email that names what is hidden, since when, and how to switch it back on
+
+    @integration
+    Scenario: The online evaluation page says the privacy settings stopped it, and since when
+      Given a monitor paused because the privacy settings hide what its query reads
+      When its results page renders
+      Then the notice names what is hidden and from when traces were not judged
+      And it says to change what the evaluation reads or the privacy rule, with a button to turn it back on
+
+    @unit
+    Scenario: The monitor list names the privacy settings as why a monitor is paused
+      Given a monitor paused because the privacy settings hide what its query reads
+      Then its badge names the privacy settings, with the reason in its tooltip
+
+    @integration
+    Scenario: Staff tell a refused query from a high error rate
+      Given a monitor paused because the privacy settings hide what its query reads
+      When staff read the evaluator errors of its organization
+      Then its disabled reason is query_refused

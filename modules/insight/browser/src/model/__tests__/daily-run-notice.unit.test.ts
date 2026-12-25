@@ -71,6 +71,15 @@ describe("given a board whose daily run is on", () => {
     });
   });
 
+  describe("when its last run failed and what it filed is not known", () => {
+    /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+    it("says what went wrong and when it runs again, and nothing of what it filed", () => {
+      expect(textsOf([boardRun({ lastRun: { filedCount: null } })])).toEqual([
+        "Yesterday's daily run for Costs timed out. It runs again around 09:00 UTC.",
+      ]);
+    });
+  });
+
   describe("when its last run failed today, or several days ago", () => {
     /** @scenario "A failed run shows in the Insights inbox" */
     it("names the cause, and the day when it was not today or yesterday", () => {
@@ -94,7 +103,7 @@ describe("given a board whose daily run is on", () => {
       const run = boardRun({ lastRun: { outcome: "filed", reason: null, filedCount: 2 }, lostRun });
 
       expect(textsOf([run])).toEqual([
-        "Today's daily run for Costs never finished. Nothing was filed; it runs again around 09:00 UTC.",
+        "Today's daily run for Costs never finished. It runs again around 09:00 UTC.",
       ]);
     });
   });

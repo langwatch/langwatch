@@ -62,9 +62,9 @@ forbids rewriting a statement.
   input, compared as canonical JSON (object keys sorted). 0 when the trace called no tool.
 - It returns `Nullable(UInt32)`, the first app function whose value is a number. An eval function
   judges text, so a number-valued extraction inside one is refused with `APP_FUNCTION_POSITION`.
-- It needs the captured input permission, though the value carries no content: a caller who cannot
-  see inputs reads them redacted, every input then compares equal, and the count would be wrong
-  without saying so.
+- It needs the captured input and tool calls permissions, though the value carries no content: a
+  caller who cannot see tool inputs reads them redacted, every input then compares equal, and the
+  count would be wrong without saying so.
 
 ### 4. Cost, tenancy and ceilings
 

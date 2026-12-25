@@ -14,6 +14,7 @@ import { MemorySignUpAttemptRepository } from "../../../repositories/memory/memo
 import { MemorySignUpCardRepository } from "../../../repositories/memory/memory.sign-up-card.repository.ts";
 import { MemorySignUpReviewRepository } from "../../../repositories/memory/memory.sign-up-review.repository.ts";
 import type { SignUpAttemptRow } from "../../../repositories/sign-up-attempt.repository.ts";
+import { SignUpAwaitingReviewService } from "../../../services/sign-up-awaiting-review.service.ts";
 import { SignUpCardService } from "../../../services/sign-up-card.service.ts";
 import { SignUpReviewService } from "../../../services/sign-up-review.service.ts";
 import { SignUpScreeningTraceService } from "../../../services/sign-up-screening-trace.service.ts";
@@ -33,12 +34,19 @@ export function built() {
   const cardRows = MemorySignUpCardRepository.create();
   const retention = InMemoryProcessStore.createForTesting();
   const holds = MemorySignUpReviewRepository.create();
+  const awaiting = SignUpAwaitingReviewService.create({
+    attempts,
+    users: { getProfiles: async () => [] },
+    now: () => NOW,
+  });
+  const reviews = SignUpReviewService.create({ attempts, holds, awaiting, now: () => NOW });
   const screening = SignUpScreeningService.create({
     mode: "watch",
     modelMode: "watch",
     facts: { readScreeningFacts: async () => ({}) as never },
     attempts,
     reviews: holds,
+    addressHolds: reviews,
     users: { findById: async () => null, listLinkedAccounts: async () => [] },
     memberships: { findMembershipStates: async () => [], findMemberUserIds: async () => [] },
     plans: { getActivePlan: async () => ({ free: true }) },
@@ -63,7 +71,6 @@ export function built() {
       await cards.sync({ event: data });
     },
   });
-  const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
   const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];
   reviews.connect({
     acceptSignUpScreening: { send: async () => undefined },

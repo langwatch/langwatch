@@ -113,6 +113,12 @@ import type {
   ModelUsageStatsRow,
   ModelSpanSampleRow,
 } from "./features/span/trace-span-read-model.ts";
+import type {
+  TraceCandidate,
+  TraceCandidatePageInput,
+  TraceCandidateRange,
+  TraceCandidateSampleInput,
+} from "./trace-candidates.contract.ts";
 import type { Trace, Span, ElasticSearchEvent } from "./trace-format.schemas.ts";
 import type {
   TraceFullReadInput,
@@ -146,7 +152,12 @@ import type {
   TraceHeader,
   TraceResourceInfoDto,
 } from "./trace-view.contract.ts";
-import type { Protections, TraceWithholding } from "./trace-viewer-protections.contract.ts";
+import type {
+  Protections,
+  TraceOutgoingContent,
+  TraceOutgoingMarker,
+  TraceWithholding,
+} from "./trace-viewer-protections.contract.ts";
 import type { TracePageSizeBound } from "./trace.errors.ts";
 import type {
   SpanTreeDeltaInput,
@@ -560,6 +571,16 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
    */
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /**
+   * Trace text for a message whose reader is unknown (an alert, a scheduled report): what the
+   * project's privacy rules hide from an anonymous viewer reads as `marker`, the rest unchanged.
+   * A limit on any content category hides input, output, custom metadata and event details whole.
+   */
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]>;
   /** Adds and removes platform labels on one trace for one source; idempotent. */
   setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
   /** The platform labels one trace holds now, with who wrote each. */
@@ -568,6 +589,12 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     projectId: string;
     traceIds: readonly string[];
   }): Promise<string[]>;
+  /** One page of the project's stored traces in the range, newest first. */
+  listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+  /** The range's distinct stored traces. */
+  countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+  /** A spread of the range's stored traces by the hash of their ids, for an estimate. */
+  findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
   /**
    * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
    * they started, counted from each moment of `since` (epoch ms), in the order asked.
@@ -975,6 +1002,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     authorization: Authorization;
     timeRange: { from: number; to: number; live?: boolean };
   }): Promise<DiscoverResult>;
+  /** With `protections`, a facet the viewer may not list answers no values. */
   readFacetValues(params: {
     authorization: Authorization;
     timeRange: { from: number; to: number };
@@ -982,11 +1010,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     prefix?: string;
     limit: number;
     offset: number;
+    protections?: Protections;
   }): Promise<FacetValuesResult>;
   /** A sentence to a trace query, on the project's `traces.ai_search` model. */
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiQueryResult>;
@@ -994,12 +1024,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   aiAction(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiActionResult>;
   /** Enter on a sentence: a filter, a judgement, a phrase or the assistant. */
   routeSearch(
-    input: RouteSearchInput & { authorization: Authorization },
+    input: RouteSearchInput & { authorization: Authorization; protections: Protections },
   ): Promise<RouteSearchResult>;
   /** The proof narrowed to the member holding the trace; an unreadable member is not found. */
   authorizationForTrace(input: {

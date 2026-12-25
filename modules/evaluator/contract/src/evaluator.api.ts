@@ -13,6 +13,7 @@ import type {
 } from "./evaluator-engine-move.ts";
 import type { DecisionAsks } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
+import type { EvaluatorProposal, EvaluatorProposalInput } from "./evaluator-proposal.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
 import type {
   AssignEvaluatorLabelInput,
@@ -25,6 +26,7 @@ import type {
 import type {
   EvaluatorCascadeArchive,
   EvaluatorCopy,
+  EvaluatorCreationAllowance,
   EvaluatorHistoryEntry,
   EvaluatorPushToCopiesResult,
   EvaluatorRelatedEntities,
@@ -93,6 +95,13 @@ export type EvaluatorResultAugmentationInput = {
   result: SingleEvaluationResult;
 };
 
+/** How many evaluators of one project are saved on one model. */
+export type EvaluatorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  evaluators: number;
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
@@ -103,6 +112,10 @@ export interface EvaluatorApi {
   /** Resolves an evaluator by id or slug into what running it needs. */
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution>;
 
+  /** Unarchived evaluators saved on any of the models, across every project (staff reads). */
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
+  findPinnedWorkflowVersionIds(): Promise<string[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;
   /** Every evaluator in the project, with its computed input and output fields. */
@@ -145,10 +158,14 @@ export interface EvaluatorApi {
    * evaluator cap applies to every caller but `system`.
    */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
+  /** What the plan says about creating one more evaluator, before `create` refuses it. */
+  getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAllowance>;
   /** Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off. */
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;
   /** One shipped template. @throws EvaluatorTemplateNotFoundError when none carries the id. */
   getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
+  /** An evaluation Langy proposes from a plain description, for the editor to open unsaved. */
+  proposeTemplate(input: EvaluatorProposalInput): Promise<EvaluatorProposal>;
   /**
    * Creates any kind of evaluator for the public API; a built-in one runs on the
    * project's resolved default and embeddings models.
@@ -160,6 +177,8 @@ export interface EvaluatorApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator>;
   /** Creates an evaluator against models already resolved by the caller. */

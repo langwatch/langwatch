@@ -75,10 +75,11 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
+import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
+import { StaffAccessLogFunctionReadsService } from "../features/logs/services/staff-access-log-function-reads.service.ts";
 import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
-import { StaffAccessTraceSlotsService } from "../features/traces/services/staff-access-trace-slots.service.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
@@ -95,6 +96,7 @@ import { StaffAccessFunctionService } from "../services/staff-access-function.se
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
+import { StaffAccessModelShutdownReadsService } from "../services/staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
 import { StaffAccessOnlineEvaluationConfigReadsService } from "../services/staff-access-online-evaluation-config-reads.service.ts";
@@ -105,6 +107,7 @@ import { StaffAccessPlatformFunctionReadsService } from "../services/staff-acces
 import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
 import { StaffAccessPrivacyFunctionService } from "../services/staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
+import { StaffAccessReadSlotsService } from "../services/staff-access-read-slots.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
   StaffAccessRequestFactsService,
@@ -191,6 +194,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     /** The organization copy's allowlist, each read and written through its owner. */
     evaluators: EvaluatorApi,
     prompts: PromptApi,
+    /** Only how many workflows run a model its provider shuts down. */
+    workflows: WorkflowApi,
     datasets: DatasetApi,
     /** The one suspension operation an approved `account:suspend` session runs (ADR-209). */
     accountSuspensions: AccountSuspensionApi,
@@ -341,6 +346,14 @@ export class StaffAccessModule implements StaffAccessApiContract {
           automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
           gateway: dependencies.gateway,
+          modelShutdowns: StaffAccessModelShutdownReadsService.create({
+            evaluators: dependencies.evaluators,
+            monitors: dependencies.monitors,
+            prompts: dependencies.prompts,
+            workflows: dependencies.workflows,
+            modelProviders: dependencies.modelProviders,
+            projects: dependencies.projects,
+          }),
           billing: dependencies.billing,
           lease,
         }),
@@ -356,7 +369,21 @@ export class StaffAccessModule implements StaffAccessApiContract {
         observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({
           tempo: channels.tempo,
-          slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
+          slots: StaffAccessReadSlotsService.create({
+            store: "traces",
+            events: repositories.events,
+            now,
+          }),
+          projects: dependencies.projects,
+          organizations: dependencies.organizations,
+        }),
+        logs: StaffAccessLogFunctionReadsService.create({
+          logs: channels.logs,
+          slots: StaffAccessReadSlotsService.create({
+            store: "logs",
+            events: repositories.events,
+            now,
+          }),
           projects: dependencies.projects,
           organizations: dependencies.organizations,
         }),

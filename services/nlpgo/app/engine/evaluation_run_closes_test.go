@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +25,8 @@ type batchRecorder struct {
 	mu     sync.Mutex
 	bodies []map[string]any
 	answer func(body map[string]any) int
+	// refusal is the body of an answer other than 200.
+	refusal string
 }
 
 func (b *batchRecorder) serve(t *testing.T) *httptest.Server {
@@ -40,7 +44,7 @@ func (b *batchRecorder) serve(t *testing.T) *httptest.Server {
 		b.mu.Unlock()
 		w.WriteHeader(status)
 		if status != http.StatusOK {
-			_, _ = w.Write([]byte(`{"error":"evaluations[0].status: Invalid input"}`))
+			_, _ = w.Write([]byte(cmp.Or(b.refusal, `{"error":"evaluations[0].status: Invalid input"}`)))
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -371,4 +375,46 @@ func TestExecuteStream_StopHereWhoseOwnBatchIsRefusedStillClosesTheRunAsStopped(
 	}
 	require.NotNil(t, ownFinal, "the run posts its own final batch")
 	assert.Contains(t, timestampsOf(ownFinal), "stopped_at", "the run's own final batch records the stop")
+}
+
+// recordedLogger keeps every line the engine writes.
+type recordedLogger struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *recordedLogger) write(msg string, keysAndValues ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, fmt.Sprint(append([]any{msg}, keysAndValues...)...))
+}
+func (l *recordedLogger) Info(msg string, keysAndValues ...any)  { l.write(msg, keysAndValues...) }
+func (l *recordedLogger) Warn(msg string, keysAndValues ...any)  { l.write(msg, keysAndValues...) }
+func (l *recordedLogger) Error(msg string, keysAndValues ...any) { l.write(msg, keysAndValues...) }
+
+// @scenario "A results batch that was refused is logged by its status"
+func TestExecuteStream_ARefusedBatchIsLoggedByItsStatusOnly(t *testing.T) {
+	rec := &batchRecorder{
+		answer:  func(map[string]any) int { return http.StatusInternalServerError },
+		refusal: `{"error":"cannot save ` + promptMarker + `"}`,
+	}
+	srv := rec.serve(t)
+	for kind, lines := range map[string]int{"execute_evaluation": 3, "stop_evaluation_execution": 1} {
+		t.Run(kind, func(t *testing.T) {
+			logger := &recordedLogger{}
+			eng := New(Options{LangWatchBaseURL: srv.URL, Logger: logger})
+			events, err := eng.ExecuteStream(context.Background(), ExecuteRequest{
+				Workflow: entryToEndWorkflow(), Type: kind, RunID: "run_refused", EvaluateOn: "full",
+			}, ExecuteStreamOptions{})
+			require.NoError(t, err)
+			states := evaluationStates(drain(events))
+
+			require.Len(t, logger.lines, lines)
+			for _, line := range logger.lines {
+				assert.Contains(t, line, "answered 500")
+				assert.NotContains(t, line, promptMarker)
+			}
+			assert.Contains(t, fmt.Sprint(states[len(states)-1]), promptMarker, "the author still reads the whole answer")
+		})
+	}
 }

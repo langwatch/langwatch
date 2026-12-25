@@ -23,6 +23,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import type { EvaluatorModelEnvService } from "../../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
@@ -100,6 +101,7 @@ function buildService({
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -308,6 +310,7 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
       expect(result).toEqual({
         status: "skipped",
         details: expect.stringContaining("guardrail_stream_chunk"),
+        reason: "guardrail_stream_chunk",
       });
       expect(judge).not.toHaveBeenCalled();
     });

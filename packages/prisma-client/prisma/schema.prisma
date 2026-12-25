@@ -2361,6 +2361,7 @@ model Monitor {
   updatedAt         DateTime                @default(now()) @updatedAt
   autoPausedAt      DateTime? // Set when the monitor paused itself because its evaluations mostly errored
   autoPausedReason  String? // Why it paused itself; cleared with autoPausedAt when enabled again
+  autoPausedCause   String? // The cause of the error it paused over; null when only its text says
   evaluatorLabel    String? // The evaluator's deploy label this monitor runs; null runs the latest
   createdById       String? // The user who created the monitor; null before creators were recorded
   updatedById       String? // The user who changed it last
@@ -2372,6 +2373,7 @@ model Monitor {
   matchPlan         Json? // Derived from query, level and endRule on every write
   systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
+  evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
@@ -2387,7 +2389,7 @@ model OnlineEvaluationBatchWindow {
   monitorId   String
   periodStart DateTime
   periodEnd   DateTime
-  /// running, judged, capped, limited or failed
+  /// running, judged, capped, limited, failed or crashed
   status      String
   matched     Int       @default(0)
   sent        Int       @default(0)
@@ -2399,6 +2401,53 @@ model OnlineEvaluationBatchWindow {
 
   @@unique([projectId, monitorId, periodEnd])
   @@index([monitorId, periodEnd])
+}
+
+/// One backfill of an online evaluation over the traces a project already stores: where it stands,
+/// what it counted and spent, and how it ended (ADR-277).
+model OnlineEvaluationBackfill {
+  id               String    @id
+  projectId        String
+  monitorId        String
+  /// The evaluation while the backfill runs, null once it ended: one runs per evaluation at a time
+  runningMonitorId String?   @unique
+  /// The evaluator version that judges, null for an evaluation with no saved evaluator
+  evaluatorVersion Int?
+  /// The evaluation's updatedAt when the backfill started; an edit since stops it
+  monitorRevision  DateTime
+  fromAt           DateTime
+  toAt             DateTime
+  /// running, done or stopped
+  status           String
+  /// user, amount, budget, changed, errors, limit, not_enabled, off, removed or stalled
+  stopReason       String?
+  /// The budget that stopped it by name, or the last error after 50 in a row
+  stopDetail       String?
+  /// The last trace read, newest first; null before the first page
+  cursorAt         DateTime?
+  cursorTraceId    String?
+  /// Every page was read; it ends once the sent traces settled
+  readAll          Boolean   @default(false)
+  /// How many traces the preview said it would judge
+  expected         Int       @default(0)
+  checked          Int       @default(0)
+  matched          Int       @default(0)
+  alreadyJudged    Int       @default(0)
+  sent             Int       @default(0)
+  judged           Int       @default(0)
+  skipped          Int       @default(0)
+  failed           Int       @default(0)
+  errorStreak      Int       @default(0)
+  spentUsd         Float     @default(0)
+  /// The most it spends; null only for an evaluation that pays no judge
+  limitUsd         Float?
+  createdById      String?
+  createdAt        DateTime
+  /// When a page was read or a trace settled last
+  progressedAt     DateTime
+  finishedAt       DateTime?
+
+  @@index([projectId, monitorId, createdAt])
 }
 
 enum CostType {
@@ -3099,9 +3148,12 @@ model Trigger {
   // Why the platform paused this automation, and when. NULL means it was not
   // paused by the platform: `active = false` alone cannot distinguish an
   // automation a customer switched off from one runaway containment stopped,
-  // and resuming must clear both. Today the only value is "runaway_volume".
+  // and resuming must clear both: "runaway_volume", or "query_refused:" and what is hidden.
   pausedReason         String?
   pausedAt             DateTime?                 @db.Timestamptz(3)
+  // The first of the refusals in a row of `query` by the privacy settings; the next tick's one
+  // pauses it. NULL = the query was last read, or changed, or the automation switched, since.
+  queryRefusedAt       DateTime?                 @db.Timestamptz(3)
   // Who last created or changed it: a user, or `svc_<project>` for a key with no user (ADR-272).
   // A plain id, no relation. NULL = saved before this column; the audit log is asked instead.
   savedById            String?

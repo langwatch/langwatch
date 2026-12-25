@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  *
  * Tests the online evaluations page: live scoring actions and edit destinations.
+ * @see modules/monitor/specs/monitor-model-shutdown-notice.feature
  */
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
@@ -27,6 +28,7 @@ const { state } = vi.hoisted(() => ({
     performance: [] as Record<string, unknown>[],
     performanceError: false,
     experiments: [] as Record<string, unknown>[],
+    providers: [] as Record<string, unknown>[],
   },
 }));
 
@@ -56,6 +58,7 @@ type ListUtils = {
     getAllForProject: { setData: () => void };
     getById: { setData: () => void };
   };
+  evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
 };
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
@@ -83,9 +86,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
               "utils.monitors",
             ),
+            evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
           },
           "utils",
         ),
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -118,6 +123,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       experiments: {
         getAllByProjectId: { useQuery: () => ({ data: state.experiments }) },
       },
+      modelProvider: {
+        listAllForProjectForFrontend: { useQuery: () => ({ data: state.providers }) },
+      },
     },
   };
 });
@@ -138,6 +146,7 @@ beforeEach(() => {
   state.performance = [];
   state.performanceError = false;
   state.experiments = [];
+  state.providers = [{ provider: "openai", enabled: true, customModels: null }];
   calls.performanceQuery.mockReset();
   calls.toggle.mockReset();
   calls.remove.mockReset();
@@ -295,6 +304,99 @@ describe("given a project with online evaluations and a guardrail", () => {
         expect(host.successes.at(-1)).toEqual({ title: "Online evaluation deleted" }),
       );
     });
+  });
+});
+
+describe("given online evaluations on 10 March 2027", () => {
+  const judgedBy = (model: string) => ({
+    evaluatorId: "ev_1",
+    evaluator: { config: { evaluatorType: "langevals/llm_boolean", settings: { model } } },
+    parameters: {},
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T10:00:00Z") });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** @scenario "An evaluation whose model shuts down within 30 days says so" */
+  it("says the day under the evaluation whose model shuts down, and only there", () => {
+    state.monitors = [
+      monitor(judgedBy("openai/gpt-5.4-nano")),
+      monitor({ id: "mon_2", name: "Tone", ...judgedBy("openai/gpt-6-luna") }),
+      monitor({ id: "mon_3", name: "No model", evaluatorId: null, parameters: {} }),
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    const [notice, ...others] = screen.getAllByTestId("monitor-model-notice");
+    expect(others).toEqual([]);
+    expect(notice).toHaveTextContent(
+      "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
+    );
+    expect(screen.getByTestId("monitor-row-mon_1")).toContainElement(notice!);
+  });
+
+  /** @scenario "An evaluation whose model was shut down says so" */
+  it("says the model is gone, read from the monitor's own settings", () => {
+    state.monitors = [monitor({ evaluatorId: null, parameters: { model: "openai/gpt-5" } })];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toHaveTextContent(
+      "GPT-5 shut down on 11 December 2026. Pick another model.",
+    );
+  });
+
+  /** @scenario "An evaluation whose model was shut down says so" */
+  it("reads the monitor's own settings when its saved evaluator holds none", () => {
+    state.monitors = [
+      monitor({
+        evaluatorId: "ev_1",
+        evaluator: { type: "evaluator", config: { evaluatorType: "langevals/llm_boolean" } },
+        parameters: { model: "openai/gpt-5" },
+      }),
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toHaveTextContent("GPT-5 shut down");
+  });
+
+  /** @scenario "An evaluation on a custom model says nothing" */
+  it("still says it when the custom model's own provider is switched off", () => {
+    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
+    state.providers = [
+      { provider: "openai", enabled: true, customModels: null },
+      {
+        provider: "openai",
+        enabled: false,
+        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
+      },
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.getByTestId("monitor-model-notice")).toBeInTheDocument();
+  });
+
+  /** @scenario "An evaluation on a custom model says nothing" */
+  it("says nothing about a model an admin added as a custom one", () => {
+    state.monitors = [monitor(judgedBy("openai/gpt-5.4-nano"))];
+    state.providers = [
+      {
+        provider: "openai",
+        enabled: true,
+        customModels: [{ modelId: "gpt-5.4-nano", displayName: "gpt-5.4-nano", mode: "chat" }],
+      },
+    ];
+
+    renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+    expect(screen.queryByTestId("monitor-model-notice")).toBeNull();
   });
 });
 

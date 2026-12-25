@@ -115,6 +115,16 @@ describe("createAttributeRedactor", () => {
     });
   });
 
+  describe("given a marker to write", () => {
+    it("writes it in place of the audience", () => {
+      const redactor = createAttributeRedactor({ hidden, marker: "[REDACTED]" });
+
+      expect(redactor({ app: { session_token: "x" } })).toEqual({
+        app: { session_token: "[REDACTED]" },
+      });
+    });
+  });
+
   describe("given a viewer with nothing hidden", () => {
     it("hands every record straight back", () => {
       const redactor = createAttributeRedactor({ hidden: undefined });

@@ -727,7 +727,8 @@ const EVALUATIONS: UngatedViewDefinition = {
     {
       name: "Reason",
       type: "Nullable(String)",
-      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      description:
+        "Why the run did not pass: the reason code the judge gave for a fail, the cause of an error, or the code of a skip. Null when none was given.",
       sourceColumns: ["Reason"],
       nullIsValue: true,
     },
@@ -3429,7 +3430,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       Passed: "inherit",
       Label: "inherit",
       // An LLM judge's explanation routinely quotes the conversation it scored.
-      Details: { content: ["input", "output"] },
+      Details: { content: ["input", "output", "tools"] },
       Error: "omit",
       ErrorDetails: "omit",
       CreatedAt: "omit",
@@ -3457,7 +3458,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       BatchPeriodEnd: "omit",
       _retention_days: "omit",
       _size_bytes: "omit",
-      CapturedInputs: { source: "Inputs", content: "input" },
+      CapturedInputs: { source: "Inputs", content: ["input", "tools"] },
     },
   }),
   simulations: defineTableCatalogue({
@@ -3480,8 +3481,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       "Messages.Rest": "omit",
       TraceIds: "inherit",
       Verdict: "inherit",
-      // A reviewer's free text about a response routinely quotes the response.
-      Reasoning: { content: "output" },
+      // A reviewer's free text about a response routinely quotes the response, tool calls included.
+      Reasoning: { content: ["output", "tools"] },
       MetCriteria: "inherit",
       UnmetCriteria: "inherit",
       Error: "omit",
@@ -3518,7 +3519,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       "Criteria.Status": "omit",
       "Criteria.Reasoning": "omit",
       // A transcript: what the user said and what the model answered.
-      MessageContents: { source: "Messages.Content", content: ["input", "output"] },
+      MessageContents: { source: "Messages.Content", content: ["input", "output", "tools"] },
       MessageRoles: { source: "Messages.Role" },
     },
   }),
@@ -4028,7 +4029,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       ToolUseId: { source: "SpanAttributes" },
       ToolName: { source: "SpanAttributes" },
       Success: { source: "StatusCode" },
-      OutputText: { source: "SpanAttributes", content: "output" },
+      OutputText: { source: "SpanAttributes", content: ["output", "tools"] }, // a tool's result
       CapturedAt: { source: "TraceId" },
     },
   }),
@@ -4538,10 +4539,10 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       SeverityText: "inherit",
       BodyType: "inherit",
       // Request or response content: `EventName`, not the column, says which.
-      BodyJson: { content: ["input", "output"] },
-      BodyText: { content: ["input", "output"] },
-      AttributesJson: { content: ["input", "output"] },
-      AttributesFlatJson: { content: ["input", "output"] },
+      BodyJson: { content: ["input", "output", "tools"] },
+      BodyText: { content: ["input", "output", "tools"] },
+      AttributesJson: { content: ["input", "output", "tools"] },
+      AttributesFlatJson: { content: ["input", "output", "tools"] },
       AttributeKeys: { content: "output" },
       DroppedAttributesCount: "inherit",
       Flags: "inherit",
@@ -4552,7 +4553,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       ProviderConversationId: "inherit",
       ProviderPromptId: "inherit",
       PiiRedactionLevel: "inherit",
-      CanonicalPayload: { content: ["input", "output"] },
+      CanonicalPayload: { content: ["input", "output", "tools"] },
       OccurredAt: "inherit",
       AcceptedAt: "inherit",
       WrittenAt: "inherit",
@@ -4625,7 +4626,7 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       NegativeBucketCounts: "inherit",
       SummaryQuantilesJson: { content: "output" },
       // Both, as `logs.CanonicalPayload`: the validator gates a bare name catalogue-wide.
-      CanonicalPayload: { content: ["input", "output"] },
+      CanonicalPayload: { content: ["input", "output", "tools"] },
       OccurredAt: "inherit",
       AcceptedAt: "inherit",
       WrittenAt: "inherit",

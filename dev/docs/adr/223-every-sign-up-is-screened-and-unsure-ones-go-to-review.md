@@ -573,3 +573,8 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   automatic allow, since bulk accounts sign in with Google too. An image older than this one refuses a
   prompt holding that text, so its version is tagged `production` only after the rollout, and the tag
   moves back before a rollback. The score is unchanged: it held neither of them. Amends decision 6.
+- v25 (2026-12-25, builder, paid-seat release): an account under review that holds an enabled seat
+  in an organization on a paid plan is released, and the release is an accepted fact, recorded
+  through Accept's own path at the first gated door or read of the waiting accounts that sees the
+  seat. The release stays when the seat goes. While staff have an account switched off it stays
+  held; once they switch it back on, a paid seat releases it like any other. Amends v6 (11).

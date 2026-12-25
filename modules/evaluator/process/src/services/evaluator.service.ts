@@ -9,6 +9,7 @@ import {
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
+  type EvaluatorModelCount,
   type EvaluatorCreateInput,
   type EvaluatorField,
   type EvaluatorHistoryEntry,
@@ -167,9 +168,7 @@ export class EvaluatorService {
   }
 
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
-    const parsed = evaluatorIdOrSlugInputSchema.parse(input);
-
-    return this.execution.resolve(parsed);
+    return this.execution.resolve(evaluatorIdOrSlugInputSchema.parse(input));
   }
 
   async findBySlug(input: { slug: string; projectId: string }): Promise<Evaluator[]> {
@@ -191,6 +190,10 @@ export class EvaluatorService {
     const evaluator = await this.options.repository.findByWorkflow(input);
 
     return evaluator ? [evaluator] : [];
+  }
+
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.options.repository.countByModel(input);
   }
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {

@@ -1,4 +1,4 @@
-import type { Authorization } from "@langwatch/authorization";
+import type { Authorization, RestProjectCredentialPrincipal } from "@langwatch/authorization";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
@@ -6,6 +6,10 @@ import type {
   ExecuteEvaluationCommandData,
   ReportEvaluationCommandData,
 } from "./evaluation-event.commands.ts";
+import type {
+  GuardrailConversation,
+  GuardrailConversationInput,
+} from "./evaluation-guardrail-call.ts";
 import type {
   DatasetEvaluationRow,
   EvaluationCostRecord,
@@ -23,10 +27,14 @@ import type {
   CustomEvaluator,
   EvaluationInputs,
   EvaluationProjectScope,
+  OnlineEvaluationBacktestInput,
+  OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
   OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestResult,
+  OnlineEvaluationTraceBacktestInput,
+  OnlineEvaluationTraceBacktestResult,
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
@@ -75,6 +83,20 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
+import type {
+  OnlineEvaluationBackfill,
+  OnlineEvaluationBackfillPreview,
+  OnlineEvaluationBackfillPreviewInput,
+  OnlineEvaluationBackfillStartInput,
+  OnlineEvaluationBackfillState,
+  OnlineEvaluationBackfillStateInput,
+  OnlineEvaluationBackfillStopInput,
+} from "./online-evaluation-backfill.ts";
+
+/** Who asks for an estimate: a member, or the credential of a REST request. */
+export type OnlineEvaluationEstimateReader =
+  | Readonly<{ id: string }>
+  | Readonly<{ credential: RestProjectCredentialPrincipal }>;
 
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {
@@ -95,6 +117,19 @@ export interface EvaluationApi {
     input: OnlineEvaluationTestInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult>;
+  /** Runs an unsaved online evaluation on a dataset's first rows as the member; reports nothing. */
+  backtestOnlineEvaluation(options: {
+    input: OnlineEvaluationBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestResult>;
+  /**
+   * Runs an unsaved online evaluation on the latest past traces its query matched, as the member,
+   * each verdict set beside the saved evaluation's stored one; reports nothing.
+   */
+  backtestOnlineEvaluationOnTraces(options: {
+    input: OnlineEvaluationTraceBacktestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTraceBacktestResult>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;
@@ -127,10 +162,13 @@ export interface EvaluationApi {
   findMonitorPerformance(
     input: MonitorPerformanceForProjectInput,
   ): Promise<OnlineEvaluationPerformance[]>;
-  /** Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243). */
+  /**
+   * Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243), counted
+   * with what the member or the API key asking may read.
+   */
   estimateOnlineEvaluationCost(
     input: OnlineEvaluationEstimateInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationEstimateReader,
   ): Promise<OnlineEvaluationEstimate>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
@@ -151,6 +189,24 @@ export interface EvaluationApi {
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
   ): Promise<OnlineEvaluationBatches>;
+  /** The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277). */
+  getOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStateInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfillState>;
+  /** What a backfill from a date would judge and cost; it judges nothing. */
+  previewOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillPreviewInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfillPreview>;
+  startOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStartInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfill>;
+  stopOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStopInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfill>;
   /** A topic clustering evaluation's topics over a window, with the share resolved (ADR-262). */
   listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
@@ -174,6 +230,14 @@ export interface EvaluationApi {
   runEvaluator(input: RunEvaluatorInput): Promise<SingleEvaluationResult>;
   /** Runs one guardrail's evaluator until its deadline or the caller's abort; records its cost. */
   checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
+  /**
+   * Whether the project's REST and SDK guardrails pass only what their evaluator judged
+   * (ADR-282, `release_online_evaluations_editor`). Two exceptions: a disabled monitor passes, and
+   * the Python SDK passes a call that got no answer, except for PII detection.
+   */
+  guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
+  /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */
+  readGuardrailConversation(input: GuardrailConversationInput): Promise<GuardrailConversation>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */

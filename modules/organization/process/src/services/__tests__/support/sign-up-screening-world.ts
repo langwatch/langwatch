@@ -12,9 +12,13 @@ import {
 } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
+import type { UserFullProfile } from "@langwatch/user-contract";
 
 import { MemorySignUpDecisionModelChannel } from "../../../channels/memory/memory.sign-up-decision-model.channel.ts";
-import type { RecordSignUpScreenedCommandData } from "../../../eventing/sign-up-screening.events.ts";
+import type {
+  AcceptSignUpScreeningCommandData,
+  RecordSignUpScreenedCommandData,
+} from "../../../eventing/sign-up-screening.events.ts";
 import { MemoryBannedEmailDomainRepository } from "../../../repositories/memory/memory.banned-email-domain.repository.ts";
 import { MemoryOrganizationDatabase } from "../../../repositories/memory/memory.organization.database.ts";
 import { MemorySignUpAttemptRepository } from "../../../repositories/memory/memory.sign-up-attempt.repository.ts";
@@ -22,9 +26,11 @@ import { MemorySignUpPolicyRepository } from "../../../repositories/memory/memor
 import { MemorySignUpReviewRepository } from "../../../repositories/memory/memory.sign-up-review.repository.ts";
 import type { SignUpAttemptRepository } from "../../../repositories/sign-up-attempt.repository.ts";
 import type { SignUpReviewRepository } from "../../../repositories/sign-up-review.repository.ts";
+import { SignUpAwaitingReviewService } from "../../sign-up-awaiting-review.service.ts";
 import { SignUpDecisionModelService } from "../../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../../sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../../sign-up-review-hold.service.ts";
+import { SignUpReviewService } from "../../sign-up-review.service.ts";
 import { SignUpScreeningService } from "../../sign-up-screening.service.ts";
 import { screeningPrompt } from "./sign-up-decision-prompt.ts";
 
@@ -51,6 +57,8 @@ export function screeningWorld() {
     banned: MemoryBannedEmailDomainRepository.create(),
     attempts: MemorySignUpAttemptRepository.create(),
     sent: [] as RecordSignUpScreenedCommandData[],
+    /** Accepted facts, as a newer verdict that frees an unlinked attempt's hold records one. */
+    accepted: [] as AcceptSignUpScreeningCommandData[],
     reported,
     channel: MemorySignUpDecisionModelChannel.create(),
     clock: START as Instant,
@@ -111,6 +119,7 @@ export function screeningWorld() {
       }),
       attempts: store,
       reviews: reviewStore,
+      addressHolds: review({ store, reviewStore }),
       users: {
         findById: async ({ id }) => world.accounts.get(id) ?? null,
         listLinkedAccounts: () => world.linkedAccounts(),
@@ -141,6 +150,37 @@ export function screeningWorld() {
     return service;
   }
 
+  const awaiting = (store: SignUpAttemptRepository = world.attempts) =>
+    SignUpAwaitingReviewService.create({
+      attempts: store,
+      users: {
+        getProfiles: async ({ userIds }) =>
+          userIds.flatMap((id) => {
+            const account = world.accounts.get(id);
+            return account ? [{ id, ...account } as UserFullProfile] : [];
+          }),
+      },
+      now: () => world.clock,
+    });
+
+  /** Staff review over the same stores, its accepted facts kept on the world. */
+  function review({
+    store = world.attempts,
+    reviewStore = world.reviews,
+  }: Pick<ScreeningOptions, "store" | "reviewStore"> = {}) {
+    const service = SignUpReviewService.create({
+      attempts: store,
+      holds: reviewStore,
+      awaiting: awaiting(store),
+      now: () => world.clock,
+    });
+    service.connect({
+      acceptSignUpScreening: { send: async (data) => void world.accepted.push(data) },
+      recordSignUpScreeningSwitchedOff: { send: async () => undefined },
+    });
+    return service;
+  }
+
   /** The review hold over a screening service, as the gated doors ask it, runner gate off. */
   const heldBy = (service: SignUpScreeningService, mode: SignUpScreeningMode = "enforce") =>
     SignUpReviewHoldService.create({
@@ -151,6 +191,9 @@ export function screeningWorld() {
       memberships: { findEnabledMemberUserIds: async () => [] },
       plans: { getActivePlan: async () => ({ free: true }) },
       screening: service,
+      awaiting: awaiting(),
+      releases: review(),
+      users: { findById: async () => null },
       signals: { reportError: report },
     });
 

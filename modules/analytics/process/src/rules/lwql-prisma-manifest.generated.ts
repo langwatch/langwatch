@@ -782,6 +782,7 @@ export interface LwqlPrismaRows {
     readonly updatedAt: "DateTime";
     readonly autoPausedAt: "DateTime?";
     readonly autoPausedReason: "String?";
+    readonly autoPausedCause: "String?";
     readonly evaluatorLabel: "String?";
     readonly createdById: "String?";
     readonly updatedById: "String?";
@@ -793,6 +794,7 @@ export interface LwqlPrismaRows {
     readonly matchPlan: "Json?";
     readonly systemCreated: "Boolean";
     readonly batchStartsAt: "DateTime?";
+    readonly evaluatorSince: "DateTime?";
     readonly preconditionsAfterQuery: "Boolean";
   };
   readonly OnlineEvaluationBatchWindow: {
@@ -808,6 +810,37 @@ export interface LwqlPrismaRows {
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
     readonly reportedAt: "DateTime?";
+  };
+  readonly OnlineEvaluationBackfill: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly runningMonitorId: "String?";
+    readonly evaluatorVersion: "Int?";
+    readonly monitorRevision: "DateTime";
+    readonly fromAt: "DateTime";
+    readonly toAt: "DateTime";
+    readonly status: "String";
+    readonly stopReason: "String?";
+    readonly stopDetail: "String?";
+    readonly cursorAt: "DateTime?";
+    readonly cursorTraceId: "String?";
+    readonly readAll: "Boolean";
+    readonly expected: "Int";
+    readonly checked: "Int";
+    readonly matched: "Int";
+    readonly alreadyJudged: "Int";
+    readonly sent: "Int";
+    readonly judged: "Int";
+    readonly skipped: "Int";
+    readonly failed: "Int";
+    readonly errorStreak: "Int";
+    readonly spentUsd: "Float";
+    readonly limitUsd: "Float?";
+    readonly createdById: "String?";
+    readonly createdAt: "DateTime";
+    readonly progressedAt: "DateTime";
+    readonly finishedAt: "DateTime?";
   };
   readonly Cost: {
     readonly id: "String";
@@ -1161,6 +1194,7 @@ export interface LwqlPrismaRows {
     readonly active: "Boolean";
     readonly pausedReason: "String?";
     readonly pausedAt: "DateTime?";
+    readonly queryRefusedAt: "DateTime?";
     readonly savedById: "String?";
     readonly message: "String?";
     readonly deleted: "Boolean";

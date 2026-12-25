@@ -80,6 +80,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the call is refused as ai_call_failed, not retryable
 
   @unit
+  Scenario: A judge call refused for its verdict still says what it cost
+    Given the model answers without a verdict, with one the schema rejects, or cut short
+    When the evaluation module asks for a verdict, by tool or by JSON
+    Then the refusal carries the cost of the call, the same as a valid verdict's
+    And the refusal's response body does not
+
+  @unit
   Scenario: The verdict schema reaches the model as a forced tool call
     When the evaluation module asks for a verdict with its schema
     Then the model is offered one verdict tool whose arguments are that schema
@@ -108,6 +115,22 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the call is sent once more with the verdict's JSON schema as its response format and no tool
     And the verdict carries the usage and cost of the call that answered; the refused one used no tokens
     And any other refusal is not asked again
+
+  @unit
+  Scenario: A judge whose model takes only its default temperature is asked again at 1
+    Given an evaluator with a saved temperature and a model the catalogue does not know
+    When the provider refuses the temperature because the model takes only the default one
+    Then the call is sent once more with temperature 1 and its verdict is the answer
+    And any other refusal, or a refusal at temperature 1, is not asked again
+    And the log names the model and nothing of the request
+
+  @unit
+  Scenario: A model that refused a temperature is asked at 1 from then on
+    Given a model that refused a project's saved temperature once
+    When the project judges with that model again
+    Then the call is sent once, with temperature 1
+    And another project's calls to a model of the same name still send their own temperature first
+    And only the last 1000 refusals are remembered
 
   @unit
   Scenario: An answer that is cut short or filtered is not asked for again
@@ -142,6 +165,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the chat completions call carries reasoning effort none, since those models refuse function tools with any other effort
     And a model without that reasoning entry, one on Bedrock or a gpt-oss model, carries no reasoning effort
     And an OpenAI judge asking for prompt caching still sends its prompt cache key
+
+  @unit
+  Scenario: An OpenAI judge that always reasons takes the effort the caller names
+    Given a judge model on OpenAI whose catalogue entry says reasoning cannot be turned off
+    When a caller asks for a verdict with a reasoning effort the entry lists
+    Then the call carries that effort
+    And an effort the entry does not list is left out
+    And a model that can turn reasoning off still gets effort none
 
   @unit
   Scenario: Media sent to an Azure deployment is left to the provider
@@ -258,6 +289,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And hour-long writes are priced at the hour-long write rate, five-minute writes at the default write rate
 
   @unit
+  Scenario: Audio a judge listened to is priced at the model's audio rate
+    Given a judge model whose audio input has a rate of its own
+    When the provider's usage counts part of the prompt as audio
+    Then the audio tokens are priced at the audio rate and the rest at the input rate
+    And the spend row counts the audio tokens apart, for the same price
+
+  @unit
   Scenario: Cache writes are priced at the lifetime the provider reported
     Given a Claude judge call that asked for an hour-long cache
     When the provider's usage breakdown reports five-minute writes
@@ -266,3 +304,18 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then those are priced at the hour-long write rate
     When there is no breakdown
     Then no write is priced at the hour-long rate
+
+  @unit @regression
+  Scenario: A judge call priced by the project's own cost rule is charged to the ledger at that price
+    Given the project stores a cost rule for a judge model the catalogue does not list
+    And the judge model runs on the project's own provider account
+    When the evaluation module asks for a verdict
+    Then the call's spend row carries the project's price
+    And that price is the run's cost, to the nano-dollar
+
+  @unit @regression
+  Scenario: A judge call on a provider LangWatch supplies keeps the catalogue price
+    Given the project stores a cost rule for the judge model
+    And LangWatch supplies the provider's credentials
+    When the execution handle is asked for the judge model
+    Then the spend row is left to the catalogue price and the run's cost ignores the project's rule

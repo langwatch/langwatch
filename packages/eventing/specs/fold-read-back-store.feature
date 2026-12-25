@@ -153,6 +153,27 @@ Feature: Fold projections read back their own state
     When its cached state is lost and a later event arrives
     Then that classification is still part of the aggregate's state
 
+  @unit
+  Scenario: a fold whose last copy wins folds the newest copy sent under one key
+    Given a fold that declares its last copy wins
+    When two events carrying one idempotency key arrive in one batch or one after the other
+    Then a batch folds both in the order the log accepted them, so the newest has the last word
+    And events that arrive one after the other are folded as they arrive
+    And a fold that declares nothing keeps the first
+
+  @unit
+  Scenario: an event applied again is remembered by its latest delivery
+    Given a fold that remembers a limited number of the events it applied last
+    When an event is applied again after others and the oldest are forgotten
+    Then the event applied again is still remembered
+
+  @unit
+  Scenario: a rebuild folds the same copies as the live fold did
+    Given two events carrying one idempotency key in the event log
+    When an aggregate is rebuilt from the log
+    Then a fold whose last copy wins folds both in the order the log accepted them
+    And a fold that declares nothing keeps the first
+
   Scenario: a redelivered batch after a committed write does not double-count
     Given a fold that persists its applied-event set durably next to its state
     And an aggregate whose committed state already contains a delivered batch

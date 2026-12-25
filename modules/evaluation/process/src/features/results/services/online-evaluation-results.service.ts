@@ -17,9 +17,14 @@ import {
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
+import {
+  canReadEvaluationContent,
+  type Protections,
+  type TraceApi,
+} from "@langwatch/trace-contract";
 
 import type {
+  FailureReason,
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
@@ -96,7 +101,7 @@ export class OnlineEvaluationResultsService {
       this.readSummaries({ projectId, askedZone }),
       this.protectionsOf({ projectId, by }),
     ]);
-    const shown = canReadCapturedContent(protections) ? summaries : withoutSkipReasons(summaries);
+    const shown = canReadEvaluationContent(protections) ? summaries : withoutSkipReasons(summaries);
     return protections.canSeeCosts === true ? shown : withoutCostSummaries(shown);
   }
 
@@ -141,9 +146,9 @@ export class OnlineEvaluationResultsService {
       const over = activeDays({
         startMs: window.start,
         endMs: window.end,
-        createdAtMs: monitor.createdAt.getTime(),
+        // A backfill judges days before the evaluation existed, so those days count too.
+        createdAtMs: Math.min(monitor.createdAt.getTime(), counts.firstRunAt),
       });
-      const cappedUntil = monitor.cappedUntil?.getTime() ?? null;
       return {
         monitorId: monitor.id,
         metric: metricOf(totals),
@@ -156,8 +161,8 @@ export class OnlineEvaluationResultsService {
         runsPerDay: totals.runs / over,
         costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
         ...promptCacheShareFieldOf(counts),
-        cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
-        lastRunAt: Number.isFinite(counts.lastRunAt) ? counts.lastRunAt : null,
+        ...cappedUntilFieldOf({ at: monitor.cappedUntil?.getTime() ?? 0, nowMs }),
+        lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
       };
     });
     const skippedAll = monitors.filter((_monitor, index) => {
@@ -181,7 +186,7 @@ export class OnlineEvaluationResultsService {
       window: { ...window, timeZone },
       evaluations: evaluations.map((summary) => ({
         ...summary,
-        topSkipReason: reasons.get(summary.monitorId) ?? null,
+        ...topSkipFieldsOf(reasons.get(summary.monitorId)),
         ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
       })),
     };
@@ -199,8 +204,8 @@ export class OnlineEvaluationResultsService {
     projectId: string;
     window: { start: number; end: number };
     monitors: readonly ListedMonitor[];
-  }): Promise<ReadonlyMap<string, string>> {
-    const reasons = new Map<string, string>();
+  }): Promise<ReadonlyMap<string, FailureReason>> {
+    const reasons = new Map<string, FailureReason>();
     if (monitors.length === 0) return reasons;
     const waiting = [...monitors];
     let isOver = false;
@@ -233,7 +238,7 @@ export class OnlineEvaluationResultsService {
     projectId: string;
     window: { start: number; end: number };
     monitor: ListedMonitor;
-  }): Promise<string | null> {
+  }): Promise<FailureReason | null> {
     const reasons = await this.deps.repository
       .findFailureReasons({
         tenantId: projectId,
@@ -247,29 +252,35 @@ export class OnlineEvaluationResultsService {
         logger.warn({ error, monitorId: monitor.id }, "could not read the skip reason");
         return [];
       });
-    return reasons.find((reason) => reason.status === "skipped")?.message ?? null;
+    return reasons.find((reason) => reason.status === "skipped") ?? null;
   }
 
   /**
    * One monitor over the window, its chart split by version and its score spread. The failure
-   * reasons quote stored text, so only a caller who may read captured content gets them.
+   * reasons quote stored text, so only a caller who may read captured content and tool calls gets
+   * them.
    */
   async getResults(
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults> {
     await this.assertEditorOn(input.projectId);
-    const [{ failureReasons, ...results }, protections] = await Promise.all([
-      this.readResults(input),
-      this.protectionsOf({ projectId: input.projectId, by }),
-    ]);
-    return {
-      ...(protections.canSeeCosts === true ? results : withoutCostResults(results)),
-      ...(failureReasons && canReadCapturedContent(protections) ? { failureReasons } : {}),
-    };
+    const protections = await this.protectionsOf({ projectId: input.projectId, by });
+    const results = await this.readResults({
+      input,
+      // Evaluator text can quote the conversation or a tool call.
+      canReadReasons: canReadEvaluationContent(protections),
+    });
+    return protections.canSeeCosts === true ? results : withoutCostResults(results);
   }
 
-  private async readResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
+  private async readResults({
+    input,
+    canReadReasons,
+  }: {
+    input: OnlineEvaluationResultsInput;
+    canReadReasons: boolean;
+  }): Promise<OnlineEvaluationResults> {
     const monitor = await this.deps.monitors.getById({
       projectId: input.projectId,
       id: input.monitorId,
@@ -294,17 +305,19 @@ export class OnlineEvaluationResultsService {
         byConversation: countsLatestPerConversation(monitor),
       }),
       // The reasons are optional on the wire: a failed read leaves them out, not the whole tab.
-      this.deps.repository
-        .findFailureReasons({
-          ...query,
-          monitorId: monitor.id,
-          limit: FAILURE_REASONS_SHOWN,
-          byConversation: countsLatestPerConversation(monitor),
-        })
-        .catch((error: unknown) => {
-          logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
-          return undefined;
-        }),
+      canReadReasons
+        ? this.deps.repository
+            .findFailureReasons({
+              ...query,
+              monitorId: monitor.id,
+              limit: FAILURE_REASONS_SHOWN,
+              byConversation: countsLatestPerConversation(monitor),
+            })
+            .catch((error: unknown) => {
+              logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
+              return undefined;
+            })
+        : undefined,
       this.lateTraces.countByMonitor({
         projectId: input.projectId,
         monitors: [monitor],
@@ -347,7 +360,8 @@ export class OnlineEvaluationResultsService {
 
   /**
    * One monitor's newest counted results. Details and error text quote what was judged, so only a
-   * caller who may read captured content gets them, redacted and cut as a failure reason.
+   * caller who may read captured content and tool calls gets them, redacted and cut as a failure
+   * reason.
    */
   async listLatestResults(
     input: OnlineEvaluationLatestResultsInput,
@@ -374,14 +388,15 @@ export class OnlineEvaluationResultsService {
         : this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds }),
     ]);
     const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
-    const showsText = canReadCapturedContent(protections);
+    const showsText = canReadEvaluationContent(protections);
     return {
-      results: stored.map(({ scheduledAt, text, ...result }) => ({
+      results: stored.map(({ scheduledAt, text, skipCode, ...result }) => ({
         ...result,
         traceName: headlines.get(result.traceId)?.name ?? null,
         durationMs: headlines.get(result.traceId)?.durationMs ?? null,
         occurredAt: scheduledAt,
         details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
+        ...(showsText && skipCode ? { skipCode } : {}),
       })),
     };
   }
@@ -419,15 +434,14 @@ export class OnlineEvaluationResultsService {
     return { monitorId: input.monitorId, ...topicsOf(counts), outcome, outcomes };
   }
 
-  private protectionsOf({ projectId, by }: { projectId: string; by: Readonly<{ id: string }> }) {
-    return this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
-  }
-
-  private async canSeeCosts(caller: {
+  private protectionsOf({
+    projectId,
+    by,
+  }: {
     projectId: string;
     by: Readonly<{ id: string }>;
-  }): Promise<boolean> {
-    return (await this.protectionsOf(caller)).canSeeCosts === true;
+  }): Promise<Protections> {
+    return this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {
@@ -441,15 +455,25 @@ export class OnlineEvaluationResultsService {
   }
 }
 
+/** The daily limit's end, while it is still ahead. */
+function cappedUntilFieldOf({ at, nowMs }: { at: number; nowMs: number }) {
+  return { cappedUntil: at > nowMs ? at : null };
+}
+
 function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {
   return lateTraces === undefined ? {} : { lateTraces };
+}
+
+/** Why an evaluation skipped everything: the stored text with its code, each null when absent. */
+function topSkipFieldsOf(reason?: FailureReason) {
+  return { topSkipReason: reason?.message ?? null, topSkipCode: reason?.skipCode ?? null };
 }
 
 /** A skip reason is stored text that can quote a trace, as a failure reason can. */
 function withoutSkipReasons(summaries: OnlineEvaluationSummaries): OnlineEvaluationSummaries {
   return {
     ...summaries,
-    evaluations: summaries.evaluations.map((summary) => ({ ...summary, topSkipReason: null })),
+    evaluations: summaries.evaluations.map((summary) => ({ ...summary, ...topSkipFieldsOf() })),
   };
 }
 

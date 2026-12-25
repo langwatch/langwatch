@@ -70,7 +70,7 @@ export class AutomationNextStepService {
       };
     } catch (error) {
       this.logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not resolve the next plan for an automation ceiling notice; the mail names no upgrade",
       );
 
