@@ -548,6 +548,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then a permission card is rendered
       And the card says the file may hold secrets
       And the name counts in any letter case, and through a wildcard that matches it
+      And a link counts by the file behind it, a link that cannot be followed or read asks, a command that follows links while it walks a folder asks, a search leaves such files out, and a word after -- counts as a path even when it starts with a dash
 
     @unit
     Scenario: The credentials write says it writes

@@ -623,6 +623,151 @@ describe("given a shared folder on disk", () => {
     });
   });
 
+  describe("when a link in the folder leads to a file that may hold secrets", () => {
+    beforeEach(() => {
+      fs.writeFileSync(path.join(root, ".env"), "TOKEN=acme\n");
+      fs.writeFileSync(path.join(root, "README.md"), "hello\n");
+      fs.mkdirSync(path.join(root, ".aws"));
+      fs.writeFileSync(path.join(root, ".aws", "config"), "[default]\n");
+      fs.symlinkSync(".env", path.join(root, "notes.txt"));
+      fs.symlinkSync("../.env", path.join(root, "docs", "guide.md"));
+      fs.symlinkSync("notes.txt", path.join(root, "again.txt"));
+      fs.symlinkSync(".aws", path.join(root, "conf"));
+      fs.symlinkSync("missing.txt", path.join(root, "dangling.txt"));
+      fs.symlinkSync("README.md", path.join(root, "readme-link.md"));
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("asks for a read that reaches it, however the path is written", () => {
+      expectAsk([
+        "cat notes.txt",
+        "head -n 5 notes.txt",
+        "cat docs/guide.md",
+        "cat note*",
+        "cat notes.tx?",
+        "sort notes.txt",
+        "diff notes.txt README.md",
+        "cat again.txt",
+        "cat conf/config",
+        "cat docs/../notes.txt",
+        "grep -f notes.txt README.md",
+        "wc -l < notes.txt",
+        "grep --file=notes.txt README.md",
+        "git diff --no-index notes.txt README.md",
+      ]);
+      expectRun(["cat readme-link.md", "wc -l readme-link.md", "ls -la", "cat missing.txt"]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("asks for a link that cannot be followed or read, and refuses one that leaves the folder", () => {
+      fs.symlinkSync("gone", path.join(root, "gone-dir"));
+      const away = path.join(top, "away", "deep");
+      fs.mkdirSync(away, { recursive: true });
+      fs.symlinkSync(away, path.join(root, "away"));
+      expectAsk([
+        "cat dangling.txt",
+        "cat gone-dir/a.txt",
+        "cat dang*",
+        "cat gone-dir/../readme-link.md",
+      ]);
+      expect(bash("cat dangling.txt")).toMatchObject({
+        reason:
+          "dangling.txt (a link that cannot be followed) may hold secrets, so it is not read for you without an answer.",
+      });
+      for (const command of ["cat away/../notes.txt", "head away/../../notes.txt", "cat away/x"]) {
+        expect(bash(command).kind, command).toBe("refuse");
+      }
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it.skipIf(process.getuid?.() === 0)("asks for a link to a file that cannot be read", () => {
+      fs.writeFileSync(path.join(root, "locked.txt"), "x\n", { mode: 0o000 });
+      fs.symlinkSync("locked.txt", path.join(root, "locked-link.txt"));
+      expectAsk(["cat locked-link.txt"]);
+      fs.chmodSync(path.join(root, "locked.txt"), 0o644);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("asks for a command that follows links while it walks a folder", () => {
+      expectAsk([
+        "tree -l",
+        "tree -al",
+        "du -L",
+        "du -sL",
+        "du --dereference",
+        "ls -lRL",
+        "ls -R -L",
+        "ls --recursive --dereference",
+        "grep -R TOKEN .",
+        "diff -r src docs",
+        "find -L .",
+      ]);
+      expectRun(["tree -a", "du -sh", "ls -lR", "ls -H src", "du -H src"]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("judges a name that starts with a dash after -- as a path, for every reading command", () => {
+      fs.symlinkSync(".env", path.join(root, "-x"));
+      fs.symlinkSync(".env", path.join(root, "--y"));
+      fs.symlinkSync(".env", path.join(root, "--k=v"));
+      fs.writeFileSync(path.join(root, "-k.pem"), "key\n");
+      fs.mkdirSync(path.join(root, ".git"));
+      fs.writeFileSync(path.join(root, ".git", "config"), "[core]\n");
+      fs.symlinkSync(".git/config", path.join(root, "-g"));
+      fs.writeFileSync(path.join(top, "outside.txt"), "x\n");
+      fs.symlinkSync(path.join(top, "outside.txt"), path.join(root, "-o"));
+      const reads = ["cat", "head", "tail", "wc", "sort", "uniq", "cut -c1-", "file"];
+      expectAsk([
+        ...reads.flatMap((read) =>
+          ["-x", "--y", "-k.pem", "-g", "-*"].map((w) => `${read} -- ${w}`),
+        ),
+        "cat -- -- -x",
+        "diff README.md -- -x",
+        "cmp README.md -- -x",
+        "git log -- -x",
+        "cat *",
+        "head ./-x",
+        "cat -- --k=v",
+      ]);
+      fs.symlinkSync(".env", path.join(root, "-"));
+      expectRun(["cat -- -"]);
+      for (const command of ["cat -- -o", "wc -- -o", "ls -l -- -o", "git log -- -o"]) {
+        expect(bash(command).kind, command).toBe("refuse");
+      }
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("runs a listing of the link itself, which prints names and not the file", () => {
+      expectRun([
+        "ls -l notes.txt",
+        "ls notes.txt",
+        "ls -ld conf",
+        "stat notes.txt",
+        "realpath notes.txt",
+        "ls conf",
+        "ls -la conf/",
+        "ls -R conf",
+      ]);
+      expectAsk(["ls -L notes.txt", "ls -lL notes.txt", "file notes.txt"]);
+      expectRun(['echo -- "../outside.txt"']);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("names the link and the file behind it on the card", () => {
+      expect(bash("cat notes.txt")).toMatchObject({
+        kind: "ask",
+        reason:
+          "notes.txt (which leads to .env) may hold secrets, so it is not read for you without an answer.",
+      });
+      expect(bash("cat conf/config")).toMatchObject({
+        reason: expect.stringContaining("config (which leads to .aws/config)"),
+      });
+      expect(bash("cat note*")).toMatchObject({
+        reason: expect.stringContaining("notes.txt (which leads to .env)"),
+      });
+    });
+  });
+
   describe("when a commit reads its message from a file", () => {
     /** @scenario "A commit message file is judged like any file Langy reads" */
     it("asks for a secret file and refuses one outside the folder", () => {

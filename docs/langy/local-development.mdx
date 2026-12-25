@@ -68,7 +68,7 @@ Every action runs on your machine, inside the shared folder, through the CLI. La
 | Read what can show other files: `diff` of anything but two files (`diff src docs`), a wildcard that leads outside the folder, a file read on the same line as a git step that can change files (`git pull && cat README.md`), `git diff` with a wildcard, on two existing paths of which one is a folder, or where git finds no repository, the version of `pnpm`, `yarn` or `cargo`, or a program the folder provides | Yes |
 | Run a line longer than the rules read: over 4,000 characters, 50 parts, 50 wildcards, or 5,000 files its wildcards match together | Yes |
 | Move files with `git mv`, add a worktree, or run a git command that changes files with a wildcard (`git add *.ts`) | Yes |
-| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar) | Yes, even to read |
+| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar), also through a link that leads to one, a link that cannot be followed, or a command that follows links while it walks a folder (`tree -l`, `du -L`) | Yes, even to read |
 | Reach a path outside the folder, or use `sudo` | Refused in every mode |
 
 A command that runs without a question runs git with the repository's hooks turned off. When the repository has a hook that command would have run, the terminal and Langy both get one sentence naming it, so you can run the command yourself or allow it on the card, which runs git the way your own git does.
