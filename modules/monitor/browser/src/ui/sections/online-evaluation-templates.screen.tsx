@@ -27,8 +27,10 @@ import {
   useEvaluatorTemplates,
   useSavedEvaluators,
 } from "../../behavior/use-evaluator-templates.ts";
+import { holdDescription, newHandoffId } from "../../model/evaluation-proposal-handoff.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
+  describeHrefOf,
   gallerySectionOf,
   gallerySectionsOf,
   galleryTabOf,
@@ -351,29 +353,35 @@ function Gallery({
 export default function OnlineEvaluationTemplatesScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
-  const [tab, setTab] = useState<GalleryTab>(() => galleryTabOf(host.route().query.tab));
-  const [describeFrom, setDescribeFrom] = useState({ projectId: "", words: "" });
+  const { tab: named, draft } = host.route().query;
+  const tab = galleryTabOf(named);
   if (!projectId || !projectSlug) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
+  const describe = (words: string) => {
+    const draftId = newHandoffId();
+    holdDescription({ id: draftId, projectId, words });
+    host.navigate(describeHrefOf({ listHref, draftId }));
+  };
+  const openTab = (picked: GalleryTab) => {
+    if (picked === "describe") describe("");
+    else host.navigate(`${listHref}/templates`);
+  };
   return (
     <>
-      <GalleryHeader listHref={listHref} tab={tab} onTab={setTab} />
+      <GalleryHeader listHref={listHref} tab={tab} onTab={openTab} />
       {tab === "templates" && (
         <Gallery
           projectId={projectId}
           listHref={listHref}
-          onDescribe={(search) => {
-            setDescribeFrom({ projectId, words: search.trim() });
-            setTab("describe");
-          }}
+          onDescribe={(search) => describe(search.trim())}
         />
       )}
       {tab === "describe" && (
         <DescribeEvaluation
-          key={projectId}
+          key={`${projectId}:${draft ?? ""}`}
           projectId={projectId}
           listHref={listHref}
-          initial={describeFrom.projectId === projectId ? describeFrom.words : ""}
+          draftId={draft}
         />
       )}
     </>

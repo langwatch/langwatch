@@ -67,6 +67,7 @@ describe("MonitorQueryInvalidError", () => {
     it("shows the reason in full", () => {
       const error = new MonitorQueryInvalidError([
         { field: "query", code: "GATED_COLUMN", message: HIDDEN },
+        { field: "query", code: "GATED_COLUMN", message: "Another column is hidden too." },
       ]);
       const handled = readHandledError(error);
 

@@ -47,6 +47,15 @@ describe("the proposal handoff", () => {
     expect(page.heldProposalOf(page.holdProposal(PROPOSAL))).toEqual(PROPOSAL);
   });
 
+  it("still holds a description after a reload of the tab, for its own project only", async () => {
+    const draft = { id: "draft1", projectId: "proj-1" };
+    (await freshPage()).holdDescription({ ...draft, words: "made up hours" });
+
+    const reloaded = await freshPage();
+    expect(reloaded.heldDescriptionOf(draft)).toBe("made up hours");
+    expect(reloaded.heldDescriptionOf({ ...draft, projectId: "proj-2" })).toBe("");
+  });
+
   it("answers nothing for an id it does not hold or a value that is no proposal", async () => {
     const page = await freshPage();
     sessionStorage.setItem("langwatch:evaluation-proposal:broken", '{"name":""}');

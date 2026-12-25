@@ -79,6 +79,8 @@ describe("EvaluatorTemplateService.propose()", () => {
     await expect(service.propose(INPUT)).rejects.toMatchObject({
       code: "evaluator_templates_not_enabled",
       httpStatus: 403,
+      tips: ["Proposals come with the online evaluation editor; ask LangWatch to turn it on"],
+      docsUrl: "https://docs.langwatch.ai/evaluations/evaluators/list",
     });
     expect(generateStructured).not.toHaveBeenCalled();
   });
@@ -103,6 +105,24 @@ describe("EvaluatorTemplateService.propose()", () => {
     await expect(service.propose(INPUT)).rejects.toMatchObject({
       code: "ai_call_failed",
       retryable: false,
+    });
+  });
+
+  /** @scenario "A proposal the model could not write is an AI call failure" */
+  it.each([
+    "No object generated: could not parse the response.",
+    "No object generated: response did not match schema.",
+  ])("refuses an answer the library could not read as not retryable: %s", async (message) => {
+    const { service } = serviceWith({
+      answer: async () => {
+        throw libraryError({ name: "AI_NoObjectGeneratedError", message });
+      },
+    });
+
+    await expect(service.propose(INPUT)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+      originalErrorMessage: "The model answered without a valid proposal",
     });
   });
 

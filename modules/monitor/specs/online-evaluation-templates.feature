@@ -126,6 +126,14 @@ Feature: Start an online evaluation from templates
     And saving it creates an evaluator that records no template
 
   @integration
+  Scenario: Back from the proposal returns to the description
+    Given a member described an evaluation and the editor opened on what Langy proposed
+    When they press Back
+    Then Describe it shows the description they wrote
+    And its address says Describe it and carries none of the description's words
+    And opening Describe it anew starts empty
+
+  @integration
   Scenario: A saved evaluator starts a new online evaluation that reuses it
     Given the project has an evaluator that runs in one online evaluation
     When a member picks Your evaluators in the rail, under Security, and opens it
@@ -197,6 +205,20 @@ Feature: Start an online evaluation from templates
     When they press Propose it, or Ctrl and Enter
     Then the text box says to write at least 3 characters
     And Langy is not asked
+
+  @integration
+  Scenario: A saved evaluator is reused with the prompt it holds, whatever its age
+    Given a saved evaluator that still holds a default prompt from an earlier version
+    When a member starts from it and saves with the judge unchanged
+    Then the editor showed that prompt, not today's default
+    And no second evaluator is created
+
+  @integration
+  Scenario: A saved evaluator edited elsewhere while the editor is open is still reused
+    Given a member started from a saved evaluator
+    When a teammate changes that evaluator, and the member saves without touching the judge
+    Then the online evaluation runs the saved evaluator, with the teammate's change
+    And no second evaluator is created
 
   @integration
   Scenario: A changed judge on a reused evaluator saves a new evaluator

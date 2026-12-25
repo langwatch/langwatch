@@ -15,9 +15,9 @@ import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken, type ModelSelectorProps } from "@langwatch/model-provider-client";
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MonitorHostProvider } from "../../../model/monitor-host.ts";
@@ -149,6 +149,15 @@ const SAVED_EVALUATOR = {
   workflowId: null,
 };
 
+/** The saved evaluator holding `prompt` in place of its own. */
+function savedWithPrompt(prompt: string) {
+  const { config } = SAVED_EVALUATOR;
+  return {
+    ...SAVED_EVALUATOR,
+    config: { ...config, settings: { ...config.settings, prompt } },
+  };
+}
+
 const SAVED_CODE_EVALUATOR = {
   id: "evaluator_code",
   name: "Reply length",
@@ -190,6 +199,8 @@ const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   spanNames: [] as { name: string; count: number }[],
   evaluators: [] as unknown[],
+  /** Called after `evaluators` changes under an open page, as a refetch does. */
+  evaluatorReaders: new Set<() => void>(),
   monitors: [] as unknown[],
   proposal: undefined as unknown,
   proposeError: undefined as unknown,
@@ -276,7 +287,18 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
       evaluators: {
         listTemplates: { useQuery: () => answered(TEMPLATES) },
-        getAll: { useQuery: () => answered(store.evaluators) },
+        getAll: {
+          useQuery: () =>
+            answered(
+              useSyncExternalStore(
+                (refetched) => {
+                  store.evaluatorReaders.add(refetched);
+                  return () => store.evaluatorReaders.delete(refetched);
+                },
+                () => store.evaluators,
+              ),
+            ),
+        },
         proposeTemplate: {
           useMutation: () => {
             const [error, setError] = useState<unknown>(null);
@@ -385,11 +407,50 @@ beforeEach(() => {
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 
-function renderGallery() {
-  return renderWithMonitorHost(
-    <OnlineEvaluationTemplatesScreen />,
-    new FakeMonitorHost({ editorEnabled: true }),
-  );
+/** Records where the gallery goes, and follows it there while it stays on the gallery. */
+class RoutedHost extends FakeMonitorHost {
+  constructor(
+    address: string,
+    private readonly onNavigate: (to: string) => void,
+    scope?: { projectId: string; projectSlug: string },
+  ) {
+    super({
+      editorEnabled: true,
+      query: Object.fromEntries(new URLSearchParams(address.split("?")[1])),
+      ...(scope ? { scope } : {}),
+    });
+  }
+
+  override navigate(to: string): void {
+    this.onNavigate(to);
+  }
+}
+
+const isGalleryAddress = (address: string) =>
+  address.split("?")[0]?.endsWith("/online-evaluations/templates") ?? false;
+
+/** The gallery at `address`; "Switch project" keeps the address and changes the project. */
+function renderGallery(address = "") {
+  const navigations: string[] = [];
+  function RoutedGallery() {
+    const [current, setCurrent] = useState(address);
+    const [scope, setScope] = useState<{ projectId: string; projectSlug: string }>();
+    const goTo = (to: string) => {
+      navigations.push(to);
+      if (isGalleryAddress(to)) setCurrent(to);
+    };
+    return (
+      <MonitorHostProvider value={new RoutedHost(current, goTo, scope)}>
+        <button onClick={() => setScope({ projectId: "proj-2", projectSlug: "voice-app" })}>
+          Switch project
+        </button>
+        <OnlineEvaluationTemplatesScreen />
+      </MonitorHostProvider>
+    );
+  }
+  const rendered = renderWithMonitorHost(<RoutedGallery />, new FakeMonitorHost());
+  const editorsOpened = () => navigations.filter((to) => !isGalleryAddress(to));
+  return { ...rendered, host: { navigations, editorsOpened } };
 }
 
 function shownCards(): string[] {
@@ -664,7 +725,7 @@ describe("given a member who does not find the evaluation in the templates", () 
     expect(wrote("evaluators.proposeTemplate")).toEqual([
       { projectId: "proj-1", description: "Flag chats with made up hours" },
     ]);
-    const [address = ""] = host.navigations;
+    const [address = ""] = host.editorsOpened();
     expect(address).toMatch(/^\/web-app\/online-evaluations\/new\?proposal=[a-z0-9]{1,30}$/);
     unmount();
 
@@ -692,24 +753,47 @@ describe("given a member who does not find the evaluation in the templates", () 
   });
 });
 
+describe("given a member who described an evaluation", () => {
+  async function describeAndLeave() {
+    store.proposal = PROPOSAL;
+    const { host, unmount } = renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+    await user().type(screen.getByTestId("describe-text"), "Flag chats with made up hours");
+    await user().click(screen.getByTestId("describe-propose"));
+    expect(host.editorsOpened()).toHaveLength(1);
+    unmount();
+    return host.navigations.find((address) => address.includes("tab=describe")) ?? "";
+  }
+
+  /** @scenario "Back from the proposal returns to the description" */
+  it("opens Describe it with the description again on Back, and the address holds none of its words", async () => {
+    const address = await describeAndLeave();
+    expect(address).toMatch(
+      /^\/web-app\/online-evaluations\/templates\?tab=describe&draft=[a-z0-9]{1,30}$/,
+    );
+
+    renderGallery(address);
+
+    expect(screen.getByTestId("describe-text")).toHaveValue("Flag chats with made up hours");
+  });
+
+  /** @scenario "Back from the proposal returns to the description" */
+  it("starts empty when Describe it is opened anew", async () => {
+    await describeAndLeave();
+
+    renderGallery();
+    await user().click(within(screen.getByTestId("templates-tabs")).getByText("Describe it"));
+
+    expect(screen.getByTestId("describe-text")).toHaveValue("");
+  });
+});
+
 describe("given a member who switches project on Describe it", () => {
   /** @scenario "Switching project starts Describe it afresh" */
   it("drops the searched words, and a proposal answered after the switch opens nowhere", async () => {
     store.proposal = PROPOSAL;
     store.heldProposals = [];
-    const host = new FakeMonitorHost({ editorEnabled: true });
-    const scope = { projectId: "proj-2", projectSlug: "voice-app" };
-    const next = new FakeMonitorHost({ editorEnabled: true, scope });
-    function Switcher() {
-      const [current, setCurrent] = useState(host);
-      return (
-        <MonitorHostProvider value={current}>
-          <button onClick={() => setCurrent(next)}>Switch project</button>
-          <OnlineEvaluationTemplatesScreen />
-        </MonitorHostProvider>
-      );
-    }
-    renderWithMonitorHost(<Switcher />, host);
+    const { host } = renderGallery();
     await search("refund");
     await user().click(screen.getByRole("button", { name: "Describe it" }));
     expect(screen.getByTestId("describe-text")).toHaveValue("refund");
@@ -720,8 +804,7 @@ describe("given a member who switches project on Describe it", () => {
     for (const answer of store.heldProposals) answer();
 
     expect(screen.getByTestId("describe-text")).toHaveValue("");
-    expect(host.navigations).toEqual([]);
-    expect(next.navigations).toEqual([]);
+    expect(host.editorsOpened()).toEqual([]);
   });
 });
 
@@ -743,7 +826,7 @@ describe("given Langy cannot propose the evaluation", () => {
       "That model call didn't go through",
     );
     expect(screen.getByTestId("describe-text")).toHaveValue("Flag chats with made up hours");
-    expect(host.navigations).toEqual([]);
+    expect(host.editorsOpened()).toEqual([]);
 
     await user().click(screen.getByRole("button", { name: "Try again" }));
     expect(wrote("evaluators.proposeTemplate")).toHaveLength(2);
@@ -883,9 +966,12 @@ describe("given a project with a saved evaluator", () => {
     });
   });
 
-  async function openReused() {
-    store.evaluators = [SAVED_EVALUATOR];
-    store.monitors = [SAVED_MONITOR];
+  async function openReused({
+    prompt = SAVED_EVALUATOR.config.settings.prompt,
+    query = SAVED_MONITOR.query,
+  } = {}) {
+    store.evaluators = [savedWithPrompt(prompt)];
+    store.monitors = [{ ...SAVED_MONITOR, query }];
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
@@ -896,6 +982,37 @@ describe("given a project with a saved evaluator", () => {
     );
     await screen.findByTestId("template-origin");
   }
+
+  /** @scenario "A saved evaluator is reused with the prompt it holds, whatever its age" */
+  it("reuses an evaluator that still holds an earlier default prompt, and shows that prompt", async () => {
+    const earlier =
+      "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.";
+    await openReused({
+      prompt: earlier,
+      query: "SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces",
+    });
+    expect(await screen.findByTestId("judge-prompt")).toHaveValue(earlier);
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")).toEqual([]);
+    expect(wrote("monitors.create")[0]).toMatchObject({ evaluatorId: "evaluator_saved" });
+  });
+
+  /** @scenario "A saved evaluator edited elsewhere while the editor is open is still reused" */
+  it("reuses the evaluator when a teammate changed its prompt after the editor opened", async () => {
+    await openReused();
+    act(() => {
+      store.evaluators = [savedWithPrompt("Read {{output}}. Is it kind?")];
+      for (const refetched of store.evaluatorReaders) refetched();
+    });
+    await user().click(screen.getByTestId("save-evaluation"));
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")).toEqual([]);
+    expect(wrote("evaluators.update")).toEqual([]);
+    expect(wrote("monitors.create")[0]).toMatchObject({ evaluatorId: "evaluator_saved" });
+  });
 
   /** @scenario "A changed judge on a reused evaluator saves a new evaluator" */
   it("creates a new evaluator when the judge is changed before the first save", async () => {

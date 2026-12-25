@@ -21,7 +21,11 @@ import { Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import { useProposeEvaluation } from "../../behavior/use-evaluator-templates.ts";
-import { holdProposal } from "../../model/evaluation-proposal-handoff.ts";
+import {
+  heldDescriptionOf,
+  holdDescription,
+  holdProposal,
+} from "../../model/evaluation-proposal-handoff.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { proposalEditorHrefOf } from "../../model/online-evaluation-templates.ts";
 
@@ -52,16 +56,18 @@ function canRetry(error: unknown): boolean {
 export function DescribeEvaluation({
   projectId,
   listHref,
-  initial,
+  draftId,
 }: {
   projectId: string;
   listHref: string;
-  /** What the search typed when the member came here from the gallery. */
-  initial: string;
+  /** The draft the address names, holding what the member wrote or searched before. */
+  draftId: string | undefined;
 }) {
   const host = useMonitorHost();
   const propose = useProposeEvaluation();
-  const [text, setText] = useState(initial);
+  const [text, setText] = useState(() =>
+    draftId ? heldDescriptionOf({ id: draftId, projectId }) : "",
+  );
   const [hasAttempted, setHasAttempted] = useState(false);
   const description = text.trim();
   const issue = descriptionIssueOf(description);
@@ -69,6 +75,7 @@ export function DescribeEvaluation({
 
   const edit = (next: string) => {
     setText(next);
+    if (draftId) holdDescription({ id: draftId, projectId, words: next });
     setHasAttempted(false);
     if (propose.isError) propose.reset();
   };

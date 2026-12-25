@@ -374,6 +374,17 @@ export function savedEvaluatorStartOf(entry: SavedEvaluatorEntry): TemplateStart
   };
 }
 
+/** The address of Describe it, naming the draft this tab holds the description under. */
+export function describeHrefOf({
+  listHref,
+  draftId,
+}: {
+  listHref: string;
+  draftId: string;
+}): string {
+  return `${listHref}/templates?${new URLSearchParams({ tab: "describe", draft: draftId }).toString()}`;
+}
+
 /** The editor address for a saved evaluator. */
 export function savedEvaluatorEditorHrefOf({
   listHref,

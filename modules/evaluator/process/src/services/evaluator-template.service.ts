@@ -90,6 +90,15 @@ export class EvaluatorTemplateService {
 
 const TIMEOUT_NAMES: ReadonlySet<string> = new Set(["TimeoutError", "AbortError"]);
 
+/**
+ * An answer outside the schema: a Zod error where the model answers through a tool (Anthropic and
+ * Bedrock), the model library's own error where it is asked for JSON (every other provider).
+ */
+function isInvalidAnswer(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  return error instanceof Error && error.name === "AI_NoObjectGeneratedError";
+}
+
 /** The provider's failure, a timeout or an invalid answer; anything else is LangWatch's own. */
 function isModelFailure(error: unknown): boolean {
   if (isZodLikeError(error)) return true;
@@ -100,7 +109,7 @@ function isModelFailure(error: unknown): boolean {
 
 /** A provider failure is retryable; an answer that misses the schema is the model's own. */
 function proposalFailureOf(error: unknown): AiCallFailedError {
-  const invalidAnswer = isZodLikeError(error);
+  const invalidAnswer = isInvalidAnswer(error);
   const reason = error instanceof Error ? error.message : String(error);
   const message = invalidAnswer ? "The model answered without a valid proposal" : reason;
   return new AiCallFailedError({

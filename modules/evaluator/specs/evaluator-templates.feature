@@ -182,7 +182,7 @@ Feature: Evaluator templates
 
   @unit
   Scenario: A proposal the model could not write is an AI call failure
-    When the model answers without a valid proposal
+    When the model answers without a valid proposal, on any provider
     Then it is refused with ai_call_failed for "Describe an evaluation", not retryable
     And when the provider times out or is down it is refused with ai_call_failed, retryable
 
