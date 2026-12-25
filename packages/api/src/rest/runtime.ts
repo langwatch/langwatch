@@ -176,6 +176,7 @@ import {
   admitStaffRequest,
   admittedStaffOf,
   finishingStaffRequest,
+  recordHandlerRefusal,
   reportRefusal,
   type RestStaffAccessGate,
 } from "./staff-access.ts";
@@ -1695,6 +1696,7 @@ function handlerMiddleware<Api>({
 
     return finishingStaffRequest({
       admitted,
+      request: context.req.raw,
       statusOf: () => context.res.status,
       run: () =>
         servedAnswer({
@@ -2668,7 +2670,12 @@ function fieldPermissionAsk({
     if (!scope) {
       throw new Error(`REST ${route.operation} asks a permission for a field with no scope`);
     }
-    await askAtScope({ ...asking, permission: declared.permission, scope });
+    try {
+      await askAtScope({ ...asking, permission: declared.permission, scope });
+    } catch (error) {
+      await recordHandlerRefusal({ request: asking.context.req.raw, error });
+      throw error;
+    }
   };
 }
 

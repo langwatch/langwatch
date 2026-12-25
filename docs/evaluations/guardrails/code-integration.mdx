@@ -150,7 +150,7 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 | `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
 | `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
 | `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail or score, such as only a label.                                                        |
-| `permission_denied`       | The call sent a `thread_id` and the API key has no `traces:view`.                                                                     |
+| `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 

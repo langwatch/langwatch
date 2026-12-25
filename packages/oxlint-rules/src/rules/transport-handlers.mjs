@@ -245,19 +245,36 @@ function declaresPublicRoute(link) {
   return access?.type === "CallExpression" && access.callee?.name === "publicRoute";
 }
 
+/** The literal an object argument gives one key, or nothing. */
+function literalOption(options, name) {
+  if (options?.type !== "ObjectExpression") return undefined;
+  const found = options.properties.find(
+    (property) => property.key?.name === name || property.key?.value === name,
+  );
+
+  return found?.value?.type === "Literal" ? found.value : undefined;
+}
+
 /** `.withPermissionWhenPresent({ askedBy: "handler" })` hands the handler the door's own ask. */
 function declaresHandlerAsk(link) {
-  const [options] = link.arguments;
+  return literalOption(link.arguments[0], "askedBy")?.value === "handler";
+}
 
-  return (
-    options?.type === "ObjectExpression" &&
-    options.properties.some(
-      (property) =>
-        (property.key?.name === "askedBy" || property.key?.value === "askedBy") &&
-        property.value?.type === "Literal" &&
-        property.value.value === "handler",
-    )
-  );
+/** The fields whose permission a `.handle(h)` call's own route leaves to its handler. */
+export function fieldsLeftToHandler(call) {
+  const fields = [];
+  let link = call.callee.object;
+  while (link?.type === "CallExpression") {
+    const name = propertyName(link.callee);
+    if (name === undefined || CHAIN_STARTS.has(name)) break;
+    if (name === "withPermissionWhenPresent" && declaresHandlerAsk(link)) {
+      const field = literalOption(link.arguments[0], "field");
+      if (field) fields.push(field);
+    }
+    link = link.callee.object;
+  }
+
+  return fields;
 }
 
 /** `.withPermission(perm, { at })` hands the handler the target its door authorised. */

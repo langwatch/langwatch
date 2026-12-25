@@ -68,6 +68,26 @@ const ADMITTED_STAFF = Symbol.for("langwatch.api.staffAccess");
 /** Set once the gate was asked: from then on the gate trails the request, refused or admitted. */
 const GATE_ASKED = Symbol.for("langwatch.api.staffAccess.gateAsked");
 
+/** How an admitted request is told that its handler asked for a permission and was refused. */
+const HANDLER_REFUSAL = Symbol.for("langwatch.api.staffAccess.handlerRefusal");
+
+type HandlerRefusalReport = (refusal: HandledError) => Promise<void>;
+
+/**
+ * Records a permission refused inside an admitted staff request's handler, which may answer it as
+ * a plain 200: the trail row keeps the refusal's status and code. Silent for any other caller.
+ */
+export async function recordHandlerRefusal({
+  request,
+  error,
+}: {
+  request: Request;
+  error: unknown;
+}): Promise<void> {
+  if (!HandledError.isHandled(error)) return;
+  await (request as { [HANDLER_REFUSAL]?: HandlerRefusalReport })[HANDLER_REFUSAL]?.(error);
+}
+
 /** The staff identity the gate admitted this request under, or none for any other caller. */
 export function admittedStaffOf(request: Request): RestStaffAccessIdentity | undefined {
   return (request as { [ADMITTED_STAFF]?: RestStaffAccessIdentity })[ADMITTED_STAFF];
@@ -257,36 +277,56 @@ export async function reportRefusal({
 /** An admitted request: the gate's receipt and when the gate let it in. */
 export type StaffReceipt = Readonly<{ receipt: RestStaffAccessReceipt; startedAt: number }>;
 
+type StaffOutcome = Omit<RestStaffAccessOutcome, "durationMs">;
+
+const failedOutcomeOf = (error: unknown): StaffOutcome => {
+  const handled = HandledError.isHandled(error) ? error : null;
+
+  return { status: handled?.httpStatus ?? 500, errorCode: handled?.code ?? null };
+};
+
 /**
- * Runs the rest of the request and tells the gate how it ended. The route's own answer or error
- * always wins: a failed `finish` is logged, never thrown.
+ * Runs the rest of the request and tells the gate how it ended: a permission its handler was
+ * refused comes first. The route's own answer or error always wins: a failed `finish` is logged,
+ * never thrown.
  */
 export async function finishingStaffRequest<Result extends Response | undefined>({
   admitted,
+  request,
   run,
   statusOf,
 }: {
   admitted: StaffReceipt | undefined;
+  request: Request;
   run: () => Promise<Result>;
   /** The status sent when the route declined to answer itself. */
   statusOf: () => number;
 }): Promise<Result> {
   if (!admitted) return run();
 
-  const finish = async (outcome: Omit<RestStaffAccessOutcome, "durationMs">): Promise<void> => {
+  const finish = async (outcome: StaffOutcome): Promise<void> => {
     const durationMs = Math.round(performance.now() - admitted.startedAt);
     await admitted.receipt.finish({ ...outcome, durationMs }).catch((error: unknown) => {
       logger.warn({ error }, "a staff access request could not record how it ended");
     });
   };
+  let refused: StaffOutcome | undefined;
+  let isFinished = false;
+  const report: HandlerRefusalReport = async (refusal) => {
+    refused = failedOutcomeOf(refusal);
+    // A streamed answer asks after the row was finished, so the row is finished again.
+    if (isFinished) await finish(refused);
+  };
+  Object.defineProperty(request, HANDLER_REFUSAL, { value: report, enumerable: false });
   try {
     const answer = await run();
-    await finish({ status: answer?.status ?? statusOf(), errorCode: null });
+    isFinished = true;
+    await finish(refused ?? { status: answer?.status ?? statusOf(), errorCode: null });
 
     return answer;
   } catch (error) {
-    const handled = HandledError.isHandled(error) ? error : null;
-    await finish({ status: handled?.httpStatus ?? 500, errorCode: handled?.code ?? null });
+    isFinished = true;
+    await finish(failedOutcomeOf(error));
     throw error;
   }
 }

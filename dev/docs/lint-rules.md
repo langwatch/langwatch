@@ -1678,6 +1678,10 @@ Messages:
   - what: This transport reads the credential `{{key}}` off the request context.
   - fix: Read the caller from the handler's `actor` and `scope`; the framework resolves the credential, class and all, before the handler runs.
   - why: A raw credential carries no resolved class or scope, so a check built on it can disagree with the door.
+- `fieldPermissionNotAsked`
+  - what: The route leaves the permission for `{{field}}` to its handler, which never asks it.
+  - fix: Call `askFieldPermission("{{field}}")` in the handler before the field is used, or drop `askedBy: "handler"` so the door asks it.
+  - why: The door skips a permission left to the handler, so the field is used without its permission.
 - `handlerBindingCall`
   - what: This source calls `createTrpcHandlerBinding`.
   - fix: Delete the call and export the `defineTrpcRouter` declaration; the process binds handlers when it mounts the router. Read the `api-transports` skill.

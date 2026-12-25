@@ -132,6 +132,21 @@ Feature: Any evaluation answers as a guardrail
     Then the answer is that it is hidden, with no part of the thread
 
   @unit
+  Scenario: A hidden tool step does not refuse an evaluator that reads only the turns
+    Given a project that hides tool calls from the API key
+    And a thread with a tool step, whose questions and answers the key may see
+    When its conversation is read for an evaluator that takes only the turns
+    Then it gets the turns
+    And an evaluator that reads the transcript is answered that it is hidden
+
+  @unit
+  Scenario: A turn stored between the two reads is not taken for hidden content
+    Given a project that hides tool calls from the API key
+    And a thread with no tool call
+    When a new turn is stored while its conversation is read for that key
+    Then it gets the turns
+
+  @unit
   Scenario: A key that may not see tool calls still reads a thread without any
     Given a project that hides tool calls from the API key
     When it reads the conversation of a thread with no tool call

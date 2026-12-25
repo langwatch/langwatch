@@ -20,6 +20,7 @@ const NotesApi = moduleApi<NotesApi>()("prompt");
 type Asked = Readonly<{ askedBy: "door" | "handler"; asks?: string }>;
 
 function notesRouter({ askedBy, asks }: Asked) {
+  const usesTags = askedBy === "door" || asks !== undefined;
   return defineRestRouter(NotesApi)
     .withNamespace("notes")
     .withVersion("2026-11-13")
@@ -34,7 +35,7 @@ function notesRouter({ askedBy, asks }: Asked) {
     .withOutput(z.object({ id: z.string() }))
     .handle(async ({ app, input, askFieldPermission }) => {
       if (asks) await askFieldPermission(asks);
-      return app.update({ id: input.id, tags: input.tags });
+      return app.update({ id: input.id, ...(usesTags ? { tags: input.tags } : {}) });
     });
 }
 
@@ -114,7 +115,7 @@ describe("withPermissionWhenPresent", () => {
       const response = await send(TAGGED);
 
       expect(response.status).toBe(200);
-      expect(update).toHaveBeenCalledOnce();
+      expect(update).toHaveBeenCalledExactlyOnceWith({ id: "note_1" });
       expect(authorize).not.toHaveBeenCalled();
     });
 

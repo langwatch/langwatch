@@ -58,6 +58,8 @@ export type GuardrailConversationInput = Readonly<{
   settings: Record<string, unknown>;
   /** Who the call's key stands for, null for a legacy key: the judge reads what it may read. */
   principal: PrincipalRef | null;
+  /** Which form the evaluator reads: content hidden from the other one does not matter. */
+  reads: "transcript" | "turns";
 }>;
 
 /** The conversation as a judge reads it, and as the evaluators that take turns read it. */
@@ -67,7 +69,7 @@ export type GuardrailConversation = Readonly<{
   turns: readonly Readonly<{ input?: string; output?: string }>[];
 }>;
 
-/** The conversation, or that it holds content the call's key may not see, so it is not judged. */
+/** The conversation, or that the form read holds content the key may not see: it is not judged. */
 export type GuardrailConversationReading =
   | (GuardrailConversation & Readonly<{ kind: "read" }>)
   | Readonly<{ kind: "hidden" }>;

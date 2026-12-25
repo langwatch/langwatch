@@ -2,6 +2,7 @@ import { walk } from "../ast.mjs";
 import { defineRule } from "../define-rule.mjs";
 import {
   inspectDeclaredHandler,
+  inspectFieldAsks,
   inspectHandlerBoundary,
   inspectHandlerConstruction,
   inspectHandlerShape,
@@ -9,6 +10,7 @@ import {
 import {
   declaredProducerFields,
   endpointHandlerArgument,
+  fieldsLeftToHandler,
   handlerRegistration,
   isFunctionExpression,
   localFunctions,
@@ -388,6 +390,9 @@ function inspectRouteCall(node, state, tools) {
   if (!registration) return;
   reportRegistration(registration, tools);
   const handler = resolveHandler(registration.candidate, state.functions);
+  if (handler && registration.fluent) {
+    inspectFieldAsks({ fields: fieldsLeftToHandler(node), handler, tools });
+  }
   if (handler && !state.bounded.has(handler)) {
     state.bounded.add(handler);
     const produced = registration.fluent ? declaredProducerFields(node) : undefined;
@@ -508,6 +513,11 @@ export const transportDeclaresRule = defineRule({
       what: "This source constructs `{{name}}` itself.",
       why: "A route outside the framework skips its parsing, permission door, serialisation and OpenAPI document.",
       fix: DECLARE_ROUTE_FIX,
+    },
+    fieldPermissionNotAsked: {
+      what: "The route leaves the permission for `{{field}}` to its handler, which never asks it.",
+      why: "The door skips a permission left to the handler, so the field is used without its permission.",
+      fix: 'Call `askFieldPermission("{{field}}")` in the handler before the field is used, or drop `askedBy: "handler"` so the door asks it.',
     },
     rawContextField: {
       what: "The handler takes `{{field}}` from its context.",

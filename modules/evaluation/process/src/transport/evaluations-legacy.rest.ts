@@ -110,6 +110,7 @@ import {
   guardrailNotJudgedBody,
   guardrailTimeoutResult,
   hasNoVerdict,
+  conversationFormOf,
   readsStoredConversation,
   withStoredConversation,
 } from "../rules/guardrail-call.rules.ts";
@@ -959,6 +960,7 @@ async function withThreadConversation({
     threadId,
     settings,
     principal,
+    reads: conversationFormOf(checkType),
   });
   if (conversation.kind === "hidden") {
     const refusal = guardrailNotJudgedBody({

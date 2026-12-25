@@ -1,3 +1,4 @@
+import type { GuardrailConversationInput } from "@langwatch/evaluation-contract";
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/guardrail-api.feature
@@ -39,6 +40,24 @@ const toolTurnFor = ({ contentCategories }: Protections): Trace => ({
   output: { value: contentCategories?.tools?.canSee === false ? "[REDACTED]" : TOOL_RESULT },
 });
 
+/** A turn whose texts all readers see; its tool step only a reader who may see tool calls. */
+const toolStepTurnFor = ({ contentCategories }: Protections): Trace => ({
+  ...turn({ id: "tool-step-turn", startedAt: 1_000 }),
+  spans:
+    contentCategories?.tools?.canSee === false
+      ? []
+      : [
+          {
+            span_id: "lookup",
+            trace_id: "tool-step-turn",
+            type: "tool",
+            name: "lookup",
+            output: { type: "text", value: TOOL_RESULT },
+            timestamps: { started_at: 1_000, finished_at: 1_100 },
+          },
+        ],
+});
+
 function serviceOver(
   traces: Trace[] | ((protections: Protections) => Trace[]),
   protections: Protections = PROTECTIONS,
@@ -68,8 +87,9 @@ function serviceOver(
           : null,
     }),
   });
-  const read = () =>
+  const read = (form: GuardrailConversationInput["reads"] = "transcript") =>
     service.readConversation({
+      reads: form,
       projectId: "project-1",
       threadId: "th_41c9",
       settings: {},
@@ -117,6 +137,31 @@ describe("EvaluationGuardrailCallService.readConversation", () => {
 
       await expect(read(TOOLS_HIDDEN)).resolves.toEqual({ kind: "hidden" });
       expect(JSON.stringify(await read(PROTECTIONS))).toContain(TOOL_RESULT);
+    });
+
+    /** @scenario "A hidden tool step does not refuse an evaluator that reads only the turns" */
+    it("answers the turns when only the transcript holds the hidden step", async () => {
+      const { read } = serviceOver((reader) => [toolStepTurnFor(reader)], TOOLS_HIDDEN);
+
+      await expect(read("turns")).resolves.toMatchObject({
+        kind: "read",
+        turns: [{ output: "answer tool-step-turn" }],
+      });
+      await expect(read("transcript")).resolves.toEqual({ kind: "hidden" });
+    });
+
+    /** @scenario "A turn stored between the two reads is not taken for hidden content" */
+    it("answers the conversation when a turn arrives between the two reads", async () => {
+      const first = turn({ id: "first", startedAt: 1_000 });
+      const second = turn({ id: "second", startedAt: 2_000 });
+      const answers = [[first], [first, second]];
+      const { read, reads } = serviceOver(() => answers.shift() ?? [first, second], TOOLS_HIDDEN);
+
+      await expect(read()).resolves.toMatchObject({
+        kind: "read",
+        turns: [{ output: "answer first" }, { output: "answer second" }],
+      });
+      expect(reads).toHaveLength(4);
     });
 
     /** @scenario "A key that may not see tool calls still reads a thread without any" */

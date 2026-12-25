@@ -9,6 +9,7 @@ import {
   getEvaluatorDataForParams,
   GUARDRAIL_CONVERSATION_VARIABLE,
   type GuardrailConversation,
+  type GuardrailConversationInput,
   passesEvaluatorDataThrough,
   type StoredResultsEngine,
 } from "@langwatch/evaluation-contract";
@@ -109,6 +110,11 @@ function takesTurns(checkType: string): boolean {
   return fields.includes(GUARDRAIL_CONVERSATION_VARIABLE);
 }
 
+/** Which form of a stored conversation the evaluator reads. */
+export function conversationFormOf(checkType: string): GuardrailConversationInput["reads"] {
+  return takesTurns(checkType) ? "turns" : "transcript";
+}
+
 /** Whether the evaluator reads the thread the call names: a value the caller sends always wins. */
 export function readsStoredConversation({
   checkType,
@@ -138,7 +144,7 @@ export function withStoredConversation({
   sent: Fields;
   conversation: GuardrailConversation;
 }): Fields {
-  const value = takesTurns(checkType) ? conversation.turns : conversation.transcript;
+  const value = conversation[conversationFormOf(checkType)];
 
   return { ...sent, [GUARDRAIL_CONVERSATION_VARIABLE]: value };
 }
