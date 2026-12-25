@@ -3,7 +3,23 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { migrateTestClickHouseOnce } from "../clickhouse-test-endpoints.ts";
+import {
+  migrateTestClickHouseOnce,
+  TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES,
+  TEST_CLICKHOUSE_TUNING,
+} from "../clickhouse-test-endpoints.ts";
+import { FALLBACK_POOL_SIZE } from "../pool.ts";
+
+describe("TEST_CLICKHOUSE_TUNING", () => {
+  describe("given a live suite whose client sends its full statement bound", () => {
+    it("leaves query slots free for the upgrade's own connection", () => {
+      expect(TEST_CLICKHOUSE_TUNING.content).toContain(
+        `<max_concurrent_queries>${TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES}</max_concurrent_queries>`,
+      );
+      expect(TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES).toBeGreaterThan(FALLBACK_POOL_SIZE);
+    });
+  });
+});
 
 describe("migrateTestClickHouseOnce", () => {
   describe("given the same ClickHouse URL is asked to migrate twice", () => {
