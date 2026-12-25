@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemoryNurturingClaimRepository } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingClaimRepository } from "../../repositories/nurturing-claim.repository.ts";
+import { UNCONFIRMED_WINDOW_SECONDS } from "../../rules/nurturing-delivered-window.rules.ts";
 import {
   ADMIN_USER_ID,
   crossingFact,
@@ -322,6 +323,63 @@ describe("gateway's key facts in nurturing", () => {
     });
   });
 
+  describe("when the budget of a held holder's key crosses", () => {
+    /** @scenario "A held owner's budget warning is not sent and its claim is left to lapse" */
+    it("tracks nothing and leaves the delivered claim unconfirmed", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      const claim = vi.spyOn(claims, "claim");
+      const confirm = vi.spyOn(claims, "confirm");
+      const facts = await gatewayFactsOver({
+        claims,
+        holds: { findHeldSignUps: async () => ["user-holder"] },
+      });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+
+      await facts.deliverFact(crossed());
+
+      expect(facts.requests.join()).not.toContain("key_budget_threshold");
+      expect(claim).toHaveBeenCalledWith(
+        expect.stringMatching(/^nurturing:key_budget_threshold:[^:]/),
+        UNCONFIRMED_WINDOW_SECONDS,
+      );
+      expect(confirm).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the hold cannot be read as a budget crosses", () => {
+    /** @scenario "A budget warning is dropped, not retried, when the hold cannot be read" */
+    it("resolves with its claim given back, so only a later debit's figures are sent", async () => {
+      const claims = MemoryNurturingClaimRepository.create();
+      const release = vi.spyOn(claims, "release");
+      let unreadable = false;
+      const facts = await gatewayFactsOver({
+        claims,
+        holds: {
+          findHeldSignUps: async () => {
+            if (unreadable) throw new Error("database unavailable");
+            return [];
+          },
+        },
+      });
+      await facts.joined("user-holder");
+      await facts.deliverFact(created());
+
+      unreadable = true;
+      await expect(facts.deliverFact(crossed())).resolves.toBeUndefined();
+      unreadable = false;
+
+      expect(thresholdProperties(facts.sent)).toEqual([]);
+      expect(release).toHaveBeenCalledWith(
+        expect.stringMatching(/^nurturing:key_budget_threshold:/),
+      );
+
+      await facts.deliverFact(crossed({ spent_usd: "90.000000", occurred_at: 6_000 }));
+
+      expect(thresholdProperties(facts.sent)).toEqual([expect.objectContaining({ key_spend: 90 })]);
+    });
+  });
+
   describe("when a copied key is revoked, or disabled and not enabled again", () => {
     /** @scenario "A crossing for a revoked or disabled key sends nothing" */
     it("sends no crossing for either", async () => {
@@ -531,6 +589,65 @@ describe("gateway's key facts in nurturing", () => {
 
       expect(thresholdProperties(facts.sent)).toHaveLength(2);
     });
+
+    describe("when the previous release claimed a warning under its key without the limit", () => {
+      let claims: MemoryNurturingClaimRepository;
+
+      /** The claim v3.37.0 took for vk_1's warn line in a period, held its 7 days from now. */
+      const warnedBeforeRelease = (periodStartedAtMs: number) =>
+        claims.claim(
+          `nurturing:key_budget_threshold:budget-hidden-1:threshold_crossed:${periodStartedAtMs}:vk_1`,
+          (7 * DAY_MS) / 1000,
+        );
+
+      beforeEach(async () => {
+        claims = MemoryNurturingClaimRepository.create();
+        facts = await gatewayFactsOver({ claims });
+        await facts.joined("user-holder");
+        await facts.deliverFact(created());
+      });
+
+      /** @scenario "A key warned under the previous release's claim is not warned again while it holds" */
+      it("sends nothing on the next debit, and one once that claim has lapsed", async () => {
+        await warnedBeforeRelease(START);
+
+        await crossedOnDay(1);
+        expect(thresholdProperties(facts.sent)).toHaveLength(0);
+
+        await crossedOnDay(8);
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+
+      /** @scenario "A key the previous release never warned is warned once" */
+      it("sends one warning for the period", async () => {
+        await crossedOnDay(1);
+        await crossedOnDay(2);
+
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+
+      /** @scenario "A previous release's warning for an earlier period does not hold back the new one" */
+      it("sends the new period's warning while the earlier period's claim still holds", async () => {
+        await warnedBeforeRelease(Temporal.Instant.from("2027-02-01T00:00:00Z").epochMilliseconds);
+
+        await crossedOnDay(1);
+
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+
+      /** @scenario "A raised limit crossed while the previous release's warning holds is warned once it lapses" */
+      it("sends nothing for the raised limit until that claim lapses, then one", async () => {
+        const raised = { limit_usd: "200.000000", spent_usd: "170.000000" };
+        await warnedBeforeRelease(START);
+
+        await crossedOnDay(2, raised);
+        expect(thresholdProperties(facts.sent)).toHaveLength(0);
+
+        await crossedOnDay(8, raised);
+        await crossedOnDay(9, raised);
+        expect(thresholdProperties(facts.sent)).toHaveLength(1);
+      });
+    });
   });
 
   describe("when an organization, project or team budget crosses", () => {
@@ -725,6 +842,7 @@ describe("gateway's key facts in nurturing", () => {
           claimed.push(key);
           return memory.claim(key, ttlSeconds);
         },
+        exists: (key) => memory.exists(key),
         confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
         release: (key) => memory.release(key),
       };

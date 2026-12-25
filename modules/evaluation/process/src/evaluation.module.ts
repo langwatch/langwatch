@@ -1,4 +1,8 @@
-import { credentialPrincipalOfToken, projectCredentialOfRequest } from "@langwatch/api/rest";
+import {
+  credentialPrincipalOfToken,
+  principalOfCredential,
+  projectCredentialOfRequest,
+} from "@langwatch/api/rest";
 import type { EvaluationApi, EvaluationServerConfig } from "@langwatch/evaluation-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep } from "@langwatch/upgrade/step";
@@ -34,6 +38,9 @@ export const evaluationProcessModule: PublishedProcessModule<
   .provideMiddlewareContext({
     onlineEvaluationEstimateCredential: (request) =>
       credentialPrincipalOfToken(projectCredentialOfRequest(request)),
+    guardrailCallCredential: (request) => ({
+      principal: principalOfCredential(projectCredentialOfRequest(request)),
+    }),
   })
   .withEventing(evaluationProcessingEventing)
   .withEventing(evaluationLifecycleEventing)

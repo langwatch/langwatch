@@ -1,8 +1,7 @@
-import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
-import { sendEmail } from "../email-sender.ts";
 import type { MailSender } from "../email-sender.ts";
+import { sendToEach } from "../send-to-each.ts";
 import {
   ActionRow,
   DataTable,
@@ -19,8 +18,6 @@ import {
   usageUnitSchema,
 } from "./next-step.ts";
 import { defineTemplate, renderMailTemplate } from "./registry.ts";
-
-const logger = createLogger("langwatch:mailer:automationLimitEmail");
 
 export const automationLimitKinds = ["ceiling_reached", "paused"] as const;
 
@@ -195,44 +192,5 @@ export const sendAutomationLimitEmail = async ({
   ...props
 }: AutomationLimitEmailProps & { to: string[]; mailer: MailSender }) => {
   const { subject, html } = await renderMailTemplate(automationLimitEmailTemplate, props);
-  const results = await Promise.allSettled(
-    to.map((recipient) => sendEmail({ mailer, content: { to: recipient, subject, html } })),
-  );
-
-  const failures = results.filter((result) => result.status === "rejected");
-  if (failures.length === 0) return;
-
-  // The sends are independent, so one unroutable admin address must not decide
-  // that the rest of the organization hears nothing. Only a batch where nothing
-  // landed is a failure worth reporting upward, because the caller answers that
-  // by trying again, and trying again would mail the admins who did receive it
-  // a second time.
-  const kinds = [...new Set(failures.map((failure) => failureKind(failure.reason)))].toSorted();
-  if (failures.length === to.length) {
-    throw new Error(
-      `Could not send the automation limit email to any of its ${to.length} ` +
-        `recipients (${kinds.join(", ")})`,
-    );
-  }
-
-  logger.warn(
-    { failed: failures.length, recipients: to.length, kinds },
-    "Some automation limit emails could not be sent",
-  );
+  await sendToEach({ mailer, to, subject, html, name: "automation limit email" });
 };
-
-/**
- * Extract the error code or SMTP status from provider rejections to avoid logging
- * recipient addresses.
- */
-function failureKind(reason: unknown): string {
-  if (typeof reason === "object" && reason !== null) {
-    const { code, responseCode } = reason as {
-      code?: unknown;
-      responseCode?: unknown;
-    };
-    if (typeof code === "string" && code !== "") return code;
-    if (typeof responseCode === "number") return `smtp_${responseCode}`;
-  }
-  return reason instanceof Error ? reason.name : "unknown";
-}

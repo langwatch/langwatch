@@ -338,6 +338,7 @@ export function createPublicApiRig(
             : undefined,
       },
       triggers: {
+        findById: automation.findById,
         findAllByProjectId: async ({ projectId }) =>
           [...rows.values()].filter((row) => row.projectId === projectId && !row.deleted),
       },

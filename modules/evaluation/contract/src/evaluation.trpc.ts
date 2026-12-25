@@ -43,6 +43,15 @@ import {
   evaluatorCatalogueSchema,
 } from "./evaluation.responses.ts";
 import {
+  onlineEvaluationBackfillPreviewInputSchema,
+  onlineEvaluationBackfillPreviewSchema,
+  onlineEvaluationBackfillSchema,
+  onlineEvaluationBackfillStartInputSchema,
+  onlineEvaluationBackfillStateInputSchema,
+  onlineEvaluationBackfillStateSchema,
+  onlineEvaluationBackfillStopInputSchema,
+} from "./online-evaluation-backfill.ts";
+import {
   onlineEvaluationBacktestRunFindInputSchema,
   onlineEvaluationBacktestRunFoundSchema,
   onlineEvaluationBacktestRunRowsInputSchema,
@@ -183,6 +192,25 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("listOnlineEvaluationBatches")
   .withInput(onlineEvaluationBatchesInputSchema)
   .withOutput(onlineEvaluationBatchesSchema)
+
+  /** The evaluation's newest backfill and whether it can be backfilled (ADR-277). */
+  .query("getOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillStateInputSchema)
+  .withOutput(onlineEvaluationBackfillStateSchema)
+
+  /** What a backfill from a date would judge and cost; it judges nothing. */
+  .query("previewOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillPreviewInputSchema)
+  .withOutput(onlineEvaluationBackfillPreviewSchema)
+
+  .mutation("startOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillStartInputSchema)
+  .withOutput(onlineEvaluationBackfillSchema)
+
+  /** Stops it for good; traces already judged keep their results. */
+  .mutation("stopOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillStopInputSchema)
+  .withOutput(onlineEvaluationBackfillSchema)
 
   /** A topic clustering evaluation's topics, with the share another evaluation passed (ADR-262). */
   .query("listOnlineEvaluationTopics")

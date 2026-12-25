@@ -31,6 +31,22 @@ describe("given the evaluations tRPC transport", () => {
     /** @scenario "The evaluation transport moves without changing who may call it" */
     it("keeps the procedure names the browser calls and the decision each declares", () => {
       expect(declaredAccess()).toEqual({
+        "evaluations.getOnlineEvaluationBackfill": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.previewOnlineEvaluationBackfill": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view", "cost:view"],
+        },
+        "evaluations.startOnlineEvaluationBackfill": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view", "cost:view"],
+        },
+        "evaluations.stopOnlineEvaluationBackfill": {
+          kind: "permission",
+          permission: "evaluations:manage",
+        },
         "evaluations.availableEvaluators": {
           kind: "permission",
           permission: "evaluations:view",

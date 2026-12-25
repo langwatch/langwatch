@@ -17,6 +17,8 @@ type TraceActiveDayDependencies = Readonly<{
   claims: Pick<NurturingClaimRepository, "claim" | "release">;
   /** Rejects when Customer.io did not take the calls. */
   sendBatch: (calls: CioBatchCall[]) => Promise<void>;
+  /** Drops the held before any claim; absent sends to everyone. */
+  openUserIds?: (input: { userIds: readonly string[] }) => Promise<string[]>;
 }>;
 
 /**
@@ -43,7 +45,8 @@ export class NurturingTraceActiveDayService {
     days: readonly string[];
     organizationCreatedAt: number;
   }>): Promise<number> {
-    const due = userIds.flatMap((userId) =>
+    const open = (await this.dependencies.openUserIds?.({ userIds })) ?? userIds;
+    const due = open.flatMap((userId) =>
       days.map((day) => traceActiveDayCall({ userId, day, organizationCreatedAt })),
     );
     let sent = 0;

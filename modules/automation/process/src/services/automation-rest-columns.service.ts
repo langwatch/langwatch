@@ -1,4 +1,5 @@
 /** The columns a public-API create or update writes, each refused before any secret persists. */
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   buildGraphAlertTriggerData,
   buildReportTriggerData,
@@ -85,7 +86,7 @@ export class AutomationRestColumnsService {
   }
 
   /** The query columns an update writes; see AutomationRestConditionService.queryUpdate. */
-  queryUpdate(input: UpdateArgs): Promise<QueryUpdate> {
+  queryUpdate(input: UpdateArgs & { saver: LangWatchQLStatementSaver }): Promise<QueryUpdate> {
     return this.condition.queryUpdate(input);
   }
 
@@ -102,14 +103,16 @@ export class AutomationRestColumnsService {
     projectId,
     input,
     actorId,
+    saver,
   }: {
     id: string;
     projectId: string;
     input: AutomationRestCreateInput;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<RowColumns> {
     const query = normaliseStatedQuery(input.query);
-    if (query) return this.queryColumns({ projectId, input, query, actorId });
+    if (query) return this.queryColumns({ projectId, input, query, actorId, saver });
     assertPersistActionHasSource({ action: input.action, actionParams: input.actionParams, query });
     if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
     if (input.valueAlert !== undefined) {
@@ -189,11 +192,13 @@ export class AutomationRestColumnsService {
     input,
     query,
     actorId,
+    saver,
   }: {
     projectId: string;
     input: AutomationRestCreateInput;
     query: string;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<RowColumns> {
     assertQueryStandsAlone({
       filterQuery: input.filterQuery,
@@ -210,6 +215,7 @@ export class AutomationRestColumnsService {
       projectId,
       query,
       monitorId: input.monitorId ?? null,
+      saver,
     });
     assertLabelRemovalNamesEvaluation({
       action: input.action,

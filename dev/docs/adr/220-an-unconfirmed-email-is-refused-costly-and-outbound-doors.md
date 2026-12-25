@@ -75,9 +75,10 @@
    arrival admits nobody. Sessions end before the adoption commits too: a reset; an SSO link the
    domain proof vouches for, before the link is written; an SSO arrival that would remove a way
    in (`countFederatedAdoptionDrops`). An arrival runs in the library's link hook. The SSO engine
-   has committed the sign-in's own session by then and names it, so both endings keep it (v16); any
-   other sign-in creates its session after the arrival, and an ending spares sessions made after it
-   began. The sign-in waits 8 seconds for the arrival, then goes on without it (v17). The late
+   has committed the sign-in's own session by then and names it, so both endings keep that one
+   session and end every other, newer ones included (v16). Any other sign-in creates its session
+   after the arrival, so the arrival cannot name it: its endings end only the sessions made up to
+   the moment they began. The sign-in waits 8 seconds for the arrival, then goes on without it (v17). The late
    arrival finishes the retirement. If it knows its own session it also ends the earlier ones,
    confirms the address and admits the person. It stops, confirming and admitting nobody, when it
    does not know its own session and has not begun the ending, or when its own session is gone: a

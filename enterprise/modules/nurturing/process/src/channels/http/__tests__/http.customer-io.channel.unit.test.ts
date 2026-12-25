@@ -30,6 +30,24 @@ describe("the Customer.io person update", () => {
       expect(logError).not.toHaveBeenCalled();
     });
 
+    /** @scenario "Customer.io's refusal is logged by its length" */
+    it("logs the length of the answer, never its text", async () => {
+      const logError = vi.fn();
+      const channel = HttpCustomerIoChannel.create({
+        config: { customerIoApiKey: "sk_test" },
+        fetchFn: vi.fn<typeof fetch>(async () => new Response("zq7marka", { status: 400 })),
+        logger: { error: logError },
+      });
+
+      await expect(channel.batchOrThrow([])).rejects.toThrow("Customer.io /batch failed");
+
+      expect(logError.mock.calls[0]?.[0]).toEqual({
+        path: "/batch",
+        status: 400,
+        responseLength: 8,
+      });
+    });
+
     it("still logs one line for a batch, on the injected logger", async () => {
       const logError = vi.fn();
       const channel = HttpCustomerIoChannel.create({

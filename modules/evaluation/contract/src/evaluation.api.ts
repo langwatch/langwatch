@@ -7,6 +7,10 @@ import type {
   ReportEvaluationCommandData,
 } from "./evaluation-event.commands.ts";
 import type {
+  GuardrailConversation,
+  GuardrailConversationInput,
+} from "./evaluation-guardrail-call.ts";
+import type {
   DatasetEvaluationRow,
   EvaluationCostRecord,
   EvaluationModelLookup,
@@ -79,6 +83,15 @@ import type {
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
+import type {
+  OnlineEvaluationBackfill,
+  OnlineEvaluationBackfillPreview,
+  OnlineEvaluationBackfillPreviewInput,
+  OnlineEvaluationBackfillStartInput,
+  OnlineEvaluationBackfillState,
+  OnlineEvaluationBackfillStateInput,
+  OnlineEvaluationBackfillStopInput,
+} from "./online-evaluation-backfill.ts";
 import type {
   OnlineEvaluationBacktestRunFindInput,
   OnlineEvaluationBacktestRunFound,
@@ -205,6 +218,24 @@ export interface EvaluationApi {
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
   ): Promise<OnlineEvaluationBatches>;
+  /** The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277). */
+  getOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStateInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfillState>;
+  /** What a backfill from a date would judge and cost; it judges nothing. */
+  previewOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillPreviewInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfillPreview>;
+  startOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStartInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfill>;
+  stopOnlineEvaluationBackfill(
+    input: OnlineEvaluationBackfillStopInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<OnlineEvaluationBackfill>;
   /** A topic clustering evaluation's topics over a window, with the share resolved (ADR-262). */
   listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
@@ -228,6 +259,14 @@ export interface EvaluationApi {
   runEvaluator(input: RunEvaluatorInput): Promise<SingleEvaluationResult>;
   /** Runs one guardrail's evaluator until its deadline or the caller's abort; records its cost. */
   checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
+  /**
+   * Whether the project's REST and SDK guardrails pass only what their evaluator judged
+   * (ADR-282, `release_online_evaluations_editor`). Two exceptions: a disabled monitor passes, and
+   * the Python SDK passes a call that got no answer, except for PII detection.
+   */
+  guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
+  /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */
+  readGuardrailConversation(input: GuardrailConversationInput): Promise<GuardrailConversation>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */

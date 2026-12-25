@@ -1158,6 +1158,5 @@ export function judgeDraftOfTemplate({
     prompt: judge.prompt,
     categories: judge.categories ?? [],
     failOn: judge.resultType === "score" ? [] : (judge.failOn ?? ["false"]),
-    reasons: judge.engine === "decision" ? (judge.reasons ?? []) : [],
   };
 }

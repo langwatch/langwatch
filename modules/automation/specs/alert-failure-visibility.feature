@@ -21,6 +21,13 @@ Feature: An alert that cannot be delivered says why, and a busy database never r
     And it is not retried
 
   @unit
+  Scenario: The log of a failed Slack send holds neither the alert nor the webhook address
+    Given a value alert whose Slack incoming webhook answers HTTP 404
+    When the alert fires
+    Then the log line holds the error's names, codes and status
+    And neither the alert's text nor the webhook address is in the line
+
+  @unit
   Scenario: A graph alert heartbeat refused by ClickHouse warns and sweeps the project on the next tick
     Given ClickHouse refuses the heartbeat's read for one project with "clickhouse_overloaded"
     When the heartbeat sweeps

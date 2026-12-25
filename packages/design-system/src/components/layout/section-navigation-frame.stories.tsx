@@ -1,4 +1,4 @@
-import { Box, Button, IconButton, Spacer, Stack, Text } from "@chakra-ui/react";
+import { Box, Button, IconButton, Input, Spacer, Stack, Text } from "@chakra-ui/react";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import {
   Calendar,
@@ -247,6 +247,44 @@ export const WithCounts: Story = {
       },
     ],
     activeHref: "/annotations",
+  },
+};
+
+/** A catalogue people browse: 14px entries with icons, long names wrapping, never cut off. */
+export const Large: Story = {
+  args: {
+    label: "Templates",
+    header: header("All templates"),
+    top: <Input size="sm" placeholder="Search all templates" aria-label="Search all templates" />,
+    size: "lg",
+    showIcons: true,
+    links: [{ label: "All templates", href: "/templates", icon: <Folder size={16} />, badge: 14 }],
+    groups: [
+      {
+        label: "Your use case",
+        links: [
+          {
+            label: "Customer support agent",
+            href: "/templates/support",
+            icon: <Users size={16} />,
+            badge: 7,
+          },
+          {
+            label: "Regulated financial assistant",
+            href: "/templates/financial",
+            icon: <KeyRound size={16} />,
+            badge: 6,
+          },
+          {
+            label: "Security",
+            href: "/templates/security",
+            icon: <ShieldCheck size={16} />,
+            badge: 6,
+          },
+        ],
+      },
+    ],
+    activeHref: "/templates",
   },
 };
 

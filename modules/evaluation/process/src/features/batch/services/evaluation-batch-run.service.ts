@@ -51,6 +51,7 @@ import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.t
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
 import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
 import { EvaluationBatchPageService, type PassCaller } from "./evaluation-batch-page.service.ts";
 import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
@@ -100,6 +101,8 @@ type EvaluationBatchRunDeps = Readonly<{
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   /** Groups a topic clustering window's texts (ADR-262). */
   topics: EvaluationTopics;
+  /** The models a topic clustering window calls, whose providers' budgets are asked. */
+  models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /** Sends executeEvaluation for one batch item, under its window's job id. */
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
   now?: () => number;
@@ -174,14 +177,13 @@ export class EvaluationBatchRunService {
       } catch (error) {
         if (error instanceof BatchWindowHaltedError) {
           logger.warn(
-            { ...key, error: error.message },
+            { ...key, error },
             "A batch window could not start reading; it runs again on the next tick",
           );
           await this.deps.windows.release(key);
           return;
         }
-        const message = error instanceof Error ? error.message : String(error);
-        logger.error({ ...key, error: message }, "A batch window failed");
+        logger.error({ ...key, error }, "A batch window failed");
         await this.deps.windows.finish({
           ...key,
           status: "failed",

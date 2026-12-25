@@ -1,5 +1,7 @@
 import { HandledError, remediation } from "@langwatch/handled-error";
 
+import type { OnlineEvaluationBackfillRefusal } from "./online-evaluation-backfill.ts";
+
 export class EvaluationRestExperimentNotFoundError extends HandledError {
   declare readonly code: "not_found";
 
@@ -112,6 +114,96 @@ export class OnlineEvaluationTestUnavailableError extends HandledError {
       { httpStatus: 403, fault: "customer" },
     );
     this.name = "OnlineEvaluationTestUnavailableError";
+  }
+}
+
+/** An evaluation a backfill cannot count, or that is turned off (ADR-277). */
+export class OnlineEvaluationBackfillRefusedError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_refused";
+
+  constructor({ refusal }: { refusal: OnlineEvaluationBackfillRefusal }) {
+    super("online_evaluation_backfill_refused", BACKFILL_REFUSALS[refusal], {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { refusal },
+    });
+    this.name = "OnlineEvaluationBackfillRefusedError";
+  }
+}
+
+const BACKFILL_REFUSALS: Readonly<Record<OnlineEvaluationBackfillRefusal, string>> = {
+  off: "Turn the evaluation on to backfill it.",
+  not_on_arrival: "Only an evaluation that judges arriving traces can be backfilled.",
+  no_query: "Only an evaluation with a query can be backfilled. Edit it to add one.",
+  outdated_query: "The evaluation's query was saved by an earlier version. Save it again first.",
+  batch_level: "A scheduled evaluation cannot be backfilled.",
+  runs_after_another: "An evaluation that runs after another one cannot be backfilled.",
+};
+
+/** A start of a backfill whose evaluation is no longer the one its preview counted. */
+export class OnlineEvaluationBackfillChangedError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_changed";
+
+  constructor() {
+    super(
+      "online_evaluation_backfill_changed",
+      "The evaluation changed after its traces were counted. Count them again, then start it.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBackfillChangedError";
+  }
+}
+
+/** Previews of a project's backfills asked more often than its traces can be counted. */
+export class OnlineEvaluationBackfillPreviewBusyError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_preview_busy";
+
+  constructor() {
+    super(
+      "online_evaluation_backfill_preview_busy",
+      "The traces were counted many times in the last minute. Wait a minute, then count again.",
+      { httpStatus: 429, fault: "customer", retryable: true },
+    );
+    this.name = "OnlineEvaluationBackfillPreviewBusyError";
+  }
+}
+
+/** A second backfill of an evaluation while one runs. */
+export class OnlineEvaluationBackfillRunningError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_running";
+
+  constructor() {
+    super(
+      "online_evaluation_backfill_running",
+      "A backfill of this evaluation is already running. Stop it or wait until it is done.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationBackfillRunningError";
+  }
+}
+
+/** A backfill that pays a judge, started without the amount it stops at. */
+export class OnlineEvaluationBackfillAmountRequiredError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_amount_required";
+
+  constructor() {
+    super("online_evaluation_backfill_amount_required", "Enter the most this backfill may spend.", {
+      httpStatus: 422,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBackfillAmountRequiredError";
+  }
+}
+
+export class OnlineEvaluationBackfillNotFoundError extends HandledError {
+  declare readonly code: "online_evaluation_backfill_not_found";
+
+  constructor() {
+    super("online_evaluation_backfill_not_found", "This backfill does not exist.", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "OnlineEvaluationBackfillNotFoundError";
   }
 }
 

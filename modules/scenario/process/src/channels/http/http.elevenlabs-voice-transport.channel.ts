@@ -5,7 +5,7 @@
  */
 
 import { isAllowedElevenLabsUrl } from "@langwatch/model-provider-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import type { AgentAdapter } from "@langwatch/scenario";
 import * as ScenarioRunner from "@langwatch/scenario";
 import {
@@ -228,12 +228,8 @@ async function mintSignedUrl({
   }
   if (!response.ok) {
     const bodyText = await response.text().catch(() => "");
-    throw new Error(
-      `${ELEVENLABS_CONNECT_REJECTED_PREFIX}: ${readElevenLabsErrorReason(
-        response.status,
-        bodyText,
-      )}`,
-    );
+    const reason = readElevenLabsErrorReason(response.status, bodyText);
+    throw markForeignText(new Error(`${ELEVENLABS_CONNECT_REJECTED_PREFIX}: ${reason}`));
   }
   const body = (await response.json()) as { signed_url?: string };
   if (!body.signed_url) {
@@ -267,12 +263,8 @@ export const elevenLabsConvaiTransport: VoiceTransportRunner = {
     if (response.status === 404) throw new VoiceCallRecordNotReadyError({ conversationId });
     if (!response.ok) {
       const bodyText = await response.text().catch(() => "");
-      throw new Error(
-        `ElevenLabs conversation fetch failed: ${readElevenLabsErrorReason(
-          response.status,
-          bodyText,
-        )}`,
-      );
+      const reason = readElevenLabsErrorReason(response.status, bodyText);
+      throw markForeignText(new Error(`ElevenLabs conversation fetch failed: ${reason}`));
     }
     const body = (await response.json()) as ElevenLabsConversationResponse;
     // Right after hang-up ElevenLabs can answer 200 with a not-yet-`done`
