@@ -86,6 +86,25 @@ describe("ProjectLookupCacheService", () => {
     });
   });
 
+  describe("when an answer is one the cache does not keep", () => {
+    it("reads again on the next call and keeps the answer it does keep", async () => {
+      const cache = ProjectLookupCacheService.create<string>({
+        ttlMs: 60_000,
+        now: () => 0,
+        keeps: (value) => value !== "left",
+      });
+      const read = vi
+        .fn<() => Promise<string>>()
+        .mockResolvedValueOnce("left")
+        .mockResolvedValueOnce("used");
+
+      expect(await cache.get("org_1", read)).toBe("left");
+      expect(await cache.get("org_1", read)).toBe("used");
+      expect(await cache.get("org_1", read)).toBe("used");
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("when the cache is cleared while a read is in flight", () => {
     it("starts a fresh read for the next call", async () => {
       const { cache } = cacheAt();

@@ -24,7 +24,9 @@ import {
 
 import type { DataPrivacyModule } from "../app/data-privacy.app.ts";
 import type { DataPrivacyRepositories } from "../repositories/data-privacy.repositories.ts";
+import type { PiiRedactionSpendTotalRepository } from "../repositories/pii-redaction-spend-total.repository.ts";
 import type { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
+import { piiRedactionSpendTotalProjection } from "./pii-redaction-spend-total.projection.ts";
 import {
   type PiiRedactionSpendPricedEvent,
   piiRedactionSpendPricedEventSchema,
@@ -48,9 +50,11 @@ export type PiiRedactionSpendPipeline = StaticPipelineDefinition<
 >;
 
 export function buildPiiRedactionSpendPipeline({
+  spendTotals,
   spend,
   pruneRecorded,
 }: {
+  spendTotals: PiiRedactionSpendTotalRepository;
   spend: Pick<PiiRedactionSpendService, "recordKept">;
   /** Deletes the outbox's recorded rows once they are old. */
   pruneRecorded: () => Promise<void>;
@@ -60,6 +64,7 @@ export function buildPiiRedactionSpendPipeline({
     aggregate: defineAggregate({ type: PII_REDACTION_SPEND_AGGREGATE_TYPE }),
   })
     .withEvents([piiRedactionSpendPricedEventSchema])
+    .withPostgresProjection(piiRedactionSpendTotalProjection({ store: spendTotals }))
     .withCommand("recordSpendPriced", RecordPiiRedactionSpendPricedCommand)
     .withProcessManager(PII_REDACTION_SPEND_PROCESS_NAME, (pm) =>
       pm

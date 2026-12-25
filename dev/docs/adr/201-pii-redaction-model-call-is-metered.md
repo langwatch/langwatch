@@ -157,10 +157,12 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
     `GROWTH_SEAT_EUR_*` one (a plan set in Ops, Enterprise, or a custom seat price with no
     lookup key). It quotes no price at all until a plan answers; a refresh that fails keeps the
     last answer. A rule saved at Strict meanwhile waits, reading the plan again, then asks.
-12. **No free monthly amount.** Every character the model is sent is priced from the first one
-    of the month, or of its price line when that was added later on a Cloud subscription (decision
-    15; a connected contract keeps the whole month); the meter reports
-    that whole total, nothing taken off. The characters
+12. **No free monthly amount (revised 2026-12-14).** Every character the model is sent is priced
+    from the first one of the month, or of its price line when that was added later on a Cloud
+    subscription (decision 15; a connected contract keeps the whole month); the meter reports
+    that whole total, nothing taken off. A free organisation on Cloud, which the meter never
+    bills, runs only its first $1.00 of priced spend on the model, then the basic check
+    ([data-privacy ADR 002](../../../modules/data-privacy/adrs/002-strict-free-allowance.md)). The characters
     are counted as sent, after the in-process standard detection has masked what it finds (a
     phone number is counted as its marker), so the customer pays for the text the model read. The
     length cap (8,000 characters for one call, a longer span being split, ADR-207) is measured on

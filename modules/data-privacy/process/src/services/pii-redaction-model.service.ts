@@ -57,6 +57,7 @@ import {
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
+import type { PiiStrictFreeAllowanceService } from "./pii-strict-free-allowance.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
@@ -105,6 +106,8 @@ type ModelServiceInput = {
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   /** Who pays for a priced Strict batch once credits are released (ADR-250). */
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
+  /** Whether a free organization's priced Strict may still run (ADR 002). */
+  allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
   spend: PiiRedactionSpendService;
   metrics: PiiModelMetrics;
   pieceAnswers?: PiiPieceAnswersService | undefined;

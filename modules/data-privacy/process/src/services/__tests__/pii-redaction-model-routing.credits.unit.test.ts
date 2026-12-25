@@ -27,6 +27,7 @@ import {
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { PiiRedactionModelRoutingService } from "../pii-redaction-model-routing.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
+import type { PiiStrictFreeAllowanceCap } from "../pii-strict-free-allowance.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 
 const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTestGraph;
@@ -45,6 +46,7 @@ function setup({
   payerFails = false,
   accepted = true,
   free = false,
+  cap = "uncapped",
 }: {
   /** release_strict_credits is on for the organization. */
   released?: boolean;
@@ -52,6 +54,8 @@ function setup({
   payerFails?: boolean;
   accepted?: boolean;
   free?: boolean;
+  /** The free allowance's answer (ADR 002); uncapped leaves it out of the way. */
+  cap?: PiiStrictFreeAllowanceCap;
 } = {}) {
   const clock = { now: 1_000_000 };
   const billingAnswer = { payer, fails: payerFails };
@@ -68,6 +72,7 @@ function setup({
     },
   });
   const flagReads: string[] = [];
+  const capReads: string[] = [];
   const featureFlags = createApiFixture<FeatureFlagApi>({
     isEnabled: async (key) => {
       flagReads.push(key);
@@ -104,6 +109,12 @@ function setup({
     selfHosted: false,
     entitlements,
     payers: PiiRedactionPayerService.create({ featureFlags, billing, now }),
+    allowance: {
+      capOf: async () => {
+        capReads.push(ORGANIZATION_ID);
+        return cap;
+      },
+    },
     now,
   });
   const route = () => routing.routingOf({ projectId: PROJECT_ID });
@@ -119,6 +130,7 @@ function setup({
     ranOutNotices,
     flagReads,
     planReads,
+    capReads,
   };
 }
 
@@ -272,5 +284,41 @@ describe("given release_strict_credits on and billing saying nobody pays", () =>
     expect(await routing.evaluationRoutingOf({ projectId: PROJECT_ID })).toEqual(priced);
     expect(planReads).toEqual([ORGANIZATION_ID]);
     expect(payerReads).toEqual([]);
+  });
+});
+
+describe("given release_strict_credits and the free allowance on for a free organization", () => {
+  /** @scenario "A free organisation nobody pays for runs the model while its allowance is left" */
+  it("routes the batch to the model, priced, when nobody pays and allowance is left", async () => {
+    const { route } = setup({ payer: "none", cap: "allowance_left" });
+
+    expect(await route()).toEqual(priced);
+  });
+
+  /** @scenario "A free organisation nobody pays for, past its allowance, is counted as no_credits" */
+  it("routes the batch to Presidio as no_credits when nobody pays and the allowance is used", async () => {
+    const { route } = setup({ payer: "none", cap: "allowance_used" });
+
+    expect(await route()).toEqual({
+      kind: "no_credits",
+      organizationId: ORGANIZATION_ID,
+      firstInAMinute: true,
+    });
+  });
+
+  /** @scenario "Credits pay before the allowance is asked" */
+  it("routes the batch to the model on credits without reading the allowance", async () => {
+    const { route, capReads } = setup({ payer: "credits", cap: "allowance_used" });
+
+    expect(await route()).toEqual(priced);
+    expect(capReads).toEqual([]);
+  });
+
+  /** @scenario "An unknown payer does not reach the allowance" */
+  it("routes the batch to Presidio as no_credits when the payer is unknown", async () => {
+    const { route, capReads } = setup({ payer: "unknown", cap: "allowance_left" });
+
+    expect((await route()).kind).toBe("no_credits");
+    expect(capReads).toEqual([]);
   });
 });

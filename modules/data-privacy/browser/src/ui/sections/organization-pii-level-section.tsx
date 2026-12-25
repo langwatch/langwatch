@@ -6,6 +6,7 @@
 import type { DataPrivacySnapshot, PiiLevel } from "@langwatch/data-privacy-contract";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
+import { Text } from "@langwatch/design-system/primitives";
 import { addCreditsFromDataPrivacyAddress } from "@langwatch/enterprise-billing-client";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -28,6 +29,10 @@ import {
   switchToModelStep,
   withOrganizationPiiLevel,
 } from "../../model/pii-redaction-level-offer.ts";
+import {
+  freeAllowanceDialogNoteOf,
+  freeAllowanceViewOf,
+} from "../../model/pii-strict-free-allowance.ts";
 import type { PrivacyAnchor } from "../../model/privacy-anchor.ts";
 import {
   CREDITS_CHECKOUT_CANCELLED,
@@ -38,6 +43,7 @@ import {
   strictCreditsChip,
 } from "../../model/strict-credits.ts";
 import { OrganizationPiiLevelPicker } from "../blocks/organization-pii-level-picker.tsx";
+import { StrictFreeAllowanceUsedBanner } from "../elements/strict-free-allowance-used-banner.tsx";
 
 /** Saves the organization level shown at once; a failure takes the pick back and says so. */
 async function saveOrganizationLevel({
@@ -401,6 +407,14 @@ export function OrganizationPiiLevelSection({
   // Read live: a choice waiting for the price asks with it once the plan answers.
   const step = asking ? stepOf(asking) : null;
   const confirmation = piiLevelStepDialog(step);
+  const freeAllowance = freeAllowanceViewOf({
+    shown: snapshot.piiStrictFreeAllowance,
+    level: stored,
+  });
+  const dialogNote = freeAllowanceDialogNoteOf({
+    turnsOnPricedStrict: confirmation?.turnsOnPricedStrict === true,
+    view: freeAllowance,
+  });
   const readPrice = () => readingPrice.run(priceReaderOf(model));
   const choose = (choice: Asking) => {
     const next = stepOf(choice).kind;
@@ -443,6 +457,7 @@ export function OrganizationPiiLevelSection({
 
   return (
     <>
+      <StrictFreeAllowanceUsedBanner view={freeAllowance} />
       <StrictCreditsNotices
         cancelled={cancelledCheckout}
         ranOut={ranOut}
@@ -468,6 +483,7 @@ export function OrganizationPiiLevelSection({
         onSwitchToModel={
           acceptance === "can-accept" ? () => choose({ organizationId, kind: "switch" }) : undefined
         }
+        freeAllowance={freeAllowance}
       />
       <ConfirmDialog
         open={confirmation !== null}
@@ -488,7 +504,9 @@ export function OrganizationPiiLevelSection({
         confirmLabel={confirmation?.confirmLabel}
         loading={step?.kind === "wait" && readingPrice.inFlight}
         tone="default"
-      />
+      >
+        <Text hidden={!dialogNote}>{dialogNote}</Text>
+      </ConfirmDialog>
     </>
   );
 }

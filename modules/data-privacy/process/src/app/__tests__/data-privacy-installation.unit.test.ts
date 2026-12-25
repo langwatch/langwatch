@@ -73,8 +73,11 @@ describe("data privacy app installation", () => {
       const app = runtime.service(DataPrivacyApi);
 
       expect(Object.keys(DataPrivacyModule.dependencies)).not.toContain("projects");
-      // Its one pipeline is the PII redaction spend's, keyed by organization (ADR-201).
-      expect(dataPrivacyProcessModule.eventing?.pipeline).toBe(PII_REDACTION_SPEND_PIPELINE_NAME);
+      // Its pipelines are the PII redaction spend's, keyed by organization (ADR-201), and the
+      // global fold of billing's usage-billed fact (ADR 002).
+      expect(dataPrivacyProcessModule.eventing?.pipeline).toBe(
+        `${PII_REDACTION_SPEND_PIPELINE_NAME}, data_privacy_facts`,
+      );
       expect(PII_REDACTION_SPEND_AGGREGATE_TYPE).not.toContain("project");
       await expect(app.getResolvedForProject({ projectId: PROJECT_ID })).rejects.toMatchObject({
         code: "project_not_found",

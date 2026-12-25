@@ -55,6 +55,7 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
+    "@langwatch/upgrade": "workspace:*",
     "safe-regex2": "catalog:",
     "zod": "catalog:"
   },

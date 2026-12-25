@@ -9229,3 +9229,29 @@ model PiiRedactionDailyUsage {
 
   @@id([day, organizationId, use, outcome])
 }
+
+/// data-privacy's copy of billing's usage-billed fact per organization, for the Strict free
+/// allowance (modules/data-privacy/adrs/002). The newest occurredAt wins; a real fact wins a tie.
+model PiiRedactionUsageBilling {
+  organizationId String   @id
+  usageBilled    Boolean
+  /// An active subscription on a paid plan; false on facts recorded before billing sent it.
+  paidPlan       Boolean  @default(false)
+  occurredAt     DateTime
+  fromCatchUp    Boolean
+}
+
+/// Each organization's lifetime priced PII redaction spend, a state projection over data-privacy's
+/// spend events (modules/data-privacy/adrs/002); the cursor is the last event folded.
+model PiiRedactionSpendTotal {
+  organizationId    String @id
+  spentNanoUsd      BigInt
+  /// The newest counted request ids while under the allowance, so a repeated call adds nothing.
+  recentRequestIds  String[] @default([])
+  createdAt         Float
+  updatedAt         Float
+  occurredAt        Float
+  acceptedAt        Float
+  lastEventId       String
+  projectionVersion String
+}

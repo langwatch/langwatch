@@ -3,6 +3,8 @@ import type { DataPrivacyProjectScopeRepository } from "./data-privacy-project-s
 import type { DataPrivacyPolicyRepository } from "./data-privacy.repository.ts";
 import type { PiiPieceAnswerRepository } from "./pii-piece-answer.repository.ts";
 import type { PiiRedactionOutcomeRepository } from "./pii-redaction-outcome.repository.ts";
+import type { PiiRedactionSpendTotalRepository } from "./pii-redaction-spend-total.repository.ts";
+import type { PiiRedactionUsageBillingRepository } from "./pii-redaction-usage-billing.repository.ts";
 
 export interface DataPrivacyRepositories {
   readonly policies: DataPrivacyPolicyRepository;
@@ -14,4 +16,8 @@ export interface DataPrivacyRepositories {
   readonly outcomes: PiiRedactionOutcomeRepository;
   /** The PII model's answers for pieces it already checked, shared by every process. */
   readonly pieceAnswers: PiiPieceAnswerRepository;
+  /** Each organization's lifetime priced PII spend, folded on the spend pipeline (ADR 002). */
+  readonly spendTotals: PiiRedactionSpendTotalRepository;
+  /** data-privacy's copy of billing's usage-billed fact per organization (ADR 002). */
+  readonly usageBilling: PiiRedactionUsageBillingRepository;
 }

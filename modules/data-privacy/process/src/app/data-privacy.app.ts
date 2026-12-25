@@ -51,12 +51,17 @@ import { nowInstant } from "@langwatch/time";
 
 import type { DataPrivacyChannels } from "../channels/data-privacy.channels.ts";
 import { googleApplicationCredentials } from "../channels/google-dlp.channel.ts";
+import {
+  buildDataPrivacyFactsPipeline,
+  type DataPrivacyFactsPipeline,
+} from "../eventing/data-privacy-facts.pipeline.ts";
 import { OutboxPiiRedactionSpend } from "../eventing/pii-redaction-spend.intent.ts";
 import {
   buildPiiRedactionSpendPipeline,
   type PiiRedactionSpendPipeline,
 } from "../eventing/pii-redaction-spend.pipeline.ts";
 import type { DataPrivacyRepositories } from "../repositories/data-privacy.repositories.ts";
+import type { PiiRedactionSpendTotalRepository } from "../repositories/pii-redaction-spend-total.repository.ts";
 import { piiPieceAnswerKey } from "../rules/pii-piece-answers.rules.ts";
 import { PII_REDACTION_MODEL_TIMEOUT_MS } from "../rules/pii-redaction-model.rules.ts";
 import { piiRedactionRequestIdKey } from "../rules/pii-redaction-spend.rules.ts";
@@ -83,6 +88,7 @@ import {
   PiiRedactionSpendService,
   PiiRedactionSpendNotConnectedError,
 } from "../services/pii-redaction-spend.service.ts";
+import { PiiStrictFreeAllowanceService } from "../services/pii-strict-free-allowance.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
 
 /** The spend pipeline's halves: bound when eventing registers it, before any redaction. */
@@ -199,6 +205,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
   readonly #spend: PiiRedactionSpendService;
   readonly #spendBinding: SpendBinding;
   readonly #outcomes: PiiRedactionOutcomeTallyService;
+  readonly #allowance: PiiStrictFreeAllowanceService;
+  readonly #spendTotals: PiiRedactionSpendTotalRepository;
 
   private constructor(services: {
     privacy: DataPrivacyService;
@@ -214,6 +222,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     spend: PiiRedactionSpendService;
     spendBinding: SpendBinding;
     outcomes: PiiRedactionOutcomeTallyService;
+    allowance: PiiStrictFreeAllowanceService;
+    spendTotals: PiiRedactionSpendTotalRepository;
   }) {
     this.#privacy = services.privacy;
     this.#redaction = services.redaction;
@@ -228,6 +238,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#spend = services.spend;
     this.#spendBinding = services.spendBinding;
     this.#outcomes = services.outcomes;
+    this.#allowance = services.allowance;
+    this.#spendTotals = services.spendTotals;
   }
 
   static async create({
@@ -256,6 +268,12 @@ export class DataPrivacyModule implements DataPrivacyApi {
       repository: repositories.projectScopes,
     });
     const spendBinding: SpendBinding = { commands: void 0, outbox: void 0 };
+    const allowance = PiiStrictFreeAllowanceService.create({
+      usageBilling: repositories.usageBilling,
+      spendTotals: repositories.spendTotals,
+      featureFlags: dependencies.featureFlags,
+      selfHosted: !config.isSaas,
+    });
     const requestIdKey = await getRequestIdKey({ secrets, config });
     const spend = PiiRedactionSpendService.create({
       requestIdKey: requestIdKey.kind === "keyed" ? requestIdKey.key : void 0,
@@ -310,6 +328,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       scopes: projectScopes,
       selfHosted: !config.isSaas,
       entitlements: dependencies.entitlements,
+      allowance,
       payers,
       spend,
       metrics,
@@ -354,6 +373,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         permissions,
         apiKeys: channels.apiKeys,
         acceptance,
+        allowance,
       }),
       ruleWrites: DataPrivacyRuleWriteService.create({
         rules: privacy,
@@ -376,6 +396,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         selfHosted: !config.isSaas,
         payers,
         spend,
+        allowance,
         now: () => nowInstant().epochMilliseconds,
       }),
       piiModel,
@@ -383,16 +404,24 @@ export class DataPrivacyModule implements DataPrivacyApi {
       spend,
       spendBinding,
       outcomes,
+      allowance,
+      spendTotals: repositories.spendTotals,
     });
   }
 
   spendPipeline(): PiiRedactionSpendPipeline {
     return buildPiiRedactionSpendPipeline({
+      spendTotals: this.#spendTotals,
       spend: this.#spend,
       pruneRecorded: async () => {
         await this.#spendBinding.outbox?.pruneRecorded();
       },
     });
+  }
+
+  /** Folds billing's usage-billed fact for the Strict free allowance (ADR 002). */
+  factsPipeline(): DataPrivacyFactsPipeline {
+    return buildDataPrivacyFactsPipeline({ allowance: this.#allowance });
   }
 
   /** Binds the spend pipeline's own senders; every priced model call goes through them. */

@@ -3607,4 +3607,22 @@ export interface LwqlPrismaRows {
     readonly oversizedBatches: "Int";
     readonly updatedAt: "DateTime";
   };
+  readonly PiiRedactionUsageBilling: {
+    readonly organizationId: "String";
+    readonly usageBilled: "Boolean";
+    readonly paidPlan: "Boolean";
+    readonly occurredAt: "DateTime";
+    readonly fromCatchUp: "Boolean";
+  };
+  readonly PiiRedactionSpendTotal: {
+    readonly organizationId: "String";
+    readonly spentNanoUsd: "BigInt";
+    readonly recentRequestIds: "String[]";
+    readonly createdAt: "Float";
+    readonly updatedAt: "Float";
+    readonly occurredAt: "Float";
+    readonly acceptedAt: "Float";
+    readonly lastEventId: "String";
+    readonly projectionVersion: "String";
+  };
 }

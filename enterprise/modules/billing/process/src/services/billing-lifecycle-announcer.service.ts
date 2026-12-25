@@ -5,6 +5,7 @@ import type {
   Currency,
   SeatPurchasePurpose,
 } from "@langwatch/enterprise-billing-contract";
+import { PlanTypes } from "@langwatch/enterprise-billing-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { generate } from "@langwatch/ksuid";
 import { createLogger, type Logger } from "@langwatch/observability";
@@ -191,13 +192,17 @@ export class BillingLifecycleAnnouncerService {
     fromCatchUp: boolean;
   }): Promise<{ usageBilled: boolean }> {
     const occurredAt = (this.deps.now ?? nowInstant)().epochMilliseconds;
-    const { usageBilled } = await this.#usageBilledOf({ organizationId });
+    const [{ usageBilled }, active] = await Promise.all([
+      this.#usageBilledOf({ organizationId }),
+      this.deps.subscriptions.findActive(organizationId),
+    ]);
     await commands.recordUsageBillingChanged.send({
       tenantId: organizationId,
       occurredAt,
       organizationId,
       usageBilled,
       fromCatchUp,
+      paidPlan: activePlanOf({ active }) !== PlanTypes.FREE,
     });
     return { usageBilled };
   }

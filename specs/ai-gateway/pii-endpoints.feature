@@ -6,6 +6,8 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
 
   # New code: pii_price_not_accepted. The in-product redaction falls back to
   # Presidio silently; the public endpoints refuse instead.
+  # A free organization past its first $1.00 of Strict is refused with pii_free_allowance_used
+  # (402): modules/data-privacy/specs/pii-strict-free-allowance.feature.
 
   Background:
     Given the release flag "release_langwatch_models_api" is on for the organization

@@ -8088,6 +8088,9 @@ importers:
       '@langwatch/trace-contract':
         specifier: workspace:*
         version: link:../../trace/contract
+      '@langwatch/upgrade':
+        specifier: workspace:*
+        version: link:../../../packages/upgrade
       safe-regex2:
         specifier: 'catalog:'
         version: 5.1.1

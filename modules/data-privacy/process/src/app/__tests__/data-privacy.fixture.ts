@@ -13,6 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { DataPrivacyChannels } from "../../channels/data-privacy.channels.ts";
 import { MemoryDataPrivacyChannels } from "../../channels/memory/memory.data-privacy.channels.ts";
 import type { DataPrivacyProjectScope } from "../../repositories/data-privacy-project-scope.repository.ts";
+import type { DataPrivacyRepositories } from "../../repositories/data-privacy.repositories.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyRepositories } from "../../repositories/memory/memory.data-privacy.repositories.ts";
@@ -104,6 +105,7 @@ export async function createDataPrivacyTestApp({
   organizationKeys = [],
   placements,
   projectScopes,
+  repositories = {},
 }: {
   directory?: MemoryDataPrivacyDirectoryRepository;
   /**
@@ -125,6 +127,8 @@ export async function createDataPrivacyTestApp({
   placements?: DataPrivacyProjectScope[];
   /** A placement store the case keeps, to place a project after a write; wins over `placements`. */
   projectScopes?: MemoryDataPrivacyProjectScopeRepository;
+  /** Repositories a case holds itself, over the memory defaults. */
+  repositories?: Partial<DataPrivacyRepositories>;
 }): Promise<DataPrivacyModule> {
   const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });
   const config: DataPrivacyServerConfig = {
@@ -146,6 +150,7 @@ export async function createDataPrivacyTestApp({
         (placements
           ? MemoryDataPrivacyProjectScopeRepository.create({ projects: placements })
           : createDataPrivacyTestScopes()),
+      ...repositories,
     },
     channels: channels
       ? { ...(await channels(config)), apiKeys }

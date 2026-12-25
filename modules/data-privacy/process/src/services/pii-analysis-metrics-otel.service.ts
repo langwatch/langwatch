@@ -105,6 +105,8 @@ export type PiiRedactionModelFallbackReason =
   | "not_accepted"
   /** Cloud, priced, credits released, and neither credits nor the monthly bill pays (ADR-250). */
   | "no_credits"
+  /** Cloud, a free organization whose Strict free allowance is used (data-privacy ADR 002). */
+  | "free_allowance_used"
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 
