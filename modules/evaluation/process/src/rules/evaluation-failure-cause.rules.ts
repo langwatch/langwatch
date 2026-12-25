@@ -11,13 +11,23 @@ import {
   type EvaluationResultColumns,
   type EvaluatorFailureCause,
 } from "@langwatch/evaluation-contract";
-import { evaluatorEngineNameOf, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  evaluatorEngineNameOf,
+  type Money,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 
 import { decisionReasonFieldOf } from "./evaluation-decision-questions.rules.ts";
 
-/** An evaluator's result with the cause or skip code its judge named beside the sentence. */
-export type CausedEvaluationResult = SingleEvaluationResult & { reason?: string | undefined };
+/**
+ * An evaluator's result with the cause or skip code its judge named beside the sentence, and what
+ * a paid call cost when it gave no verdict.
+ */
+export type CausedEvaluationResult = SingleEvaluationResult & {
+  reason?: string | undefined;
+  cost?: Money | null | undefined;
+};
 
 /** The refusals whose code alone names the cause. */
 const CAUSE_OF_CODE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([

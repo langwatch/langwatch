@@ -78,10 +78,9 @@ Feature: Cloud Free plan caps scenarios, custom evaluators and scenario runs
 
   @integration
   Scenario: Creating an evaluation counts it against the evaluators left
-    Given a member turned a new online evaluation on, or turned on templates
+    Given a member turned a new online evaluation on
     When they open another new online evaluation, in any project of the organization
-    Then the evaluators left count the ones just created
-    And they are read again when turning on templates failed, as some may have been created
+    Then the evaluators left count the evaluator just created
 
   @unit
   Scenario: Cloud Free allows creating below the cap

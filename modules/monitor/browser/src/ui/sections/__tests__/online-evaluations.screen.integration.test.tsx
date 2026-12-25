@@ -58,6 +58,7 @@ type ListUtils = {
     getAllForProject: { setData: () => void };
     getById: { setData: () => void };
   };
+  evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
 };
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
@@ -85,6 +86,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
               "utils.monitors",
             ),
+            evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
           },
           "utils",
         ),

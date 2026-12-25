@@ -931,6 +931,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the form is not shown
 
   @unit
+  Scenario: A saved judge keeps its reasons on fail through an edit
+    Given a saved decision judge with reasons on fail
+    When a member changes its prompt and saves
+    Then the saved judge still holds the same reasons
+
+  @unit
   Scenario: A decision judge whose reasons carry descriptions is kept as it is
     Given a saved decision judge whose reasons on fail have descriptions
     When the member opens its edit address
