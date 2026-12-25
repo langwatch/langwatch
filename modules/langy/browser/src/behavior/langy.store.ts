@@ -567,6 +567,8 @@ const emptyConversationState = () => ({
   pendingConversationId: null as string | null,
   // A page chat's own waiting send stays that chat's: no other chat opens its ids.
   pageChatFirstSendId: null as number | null,
+  // Only the ask that started a chat takes its follow-ups; any other start or switch ends that.
+  askOrigin: null as LangyAskOrigin | null,
 });
 
 /**
@@ -594,7 +596,6 @@ function pageChatStarted(state: LangyState): Partial<LangyState> {
     ...emptyConversationState(),
     // AFTER the spread: emptyConversationState() nulls `draftVisibility`.
     draftVisibility: PAGE_STARTED_VISIBILITY,
-    askOrigin: null,
     awaitingFirstSend: firstSendLeft(state),
     pageChatsStarted: state.pageChatsStarted + 1,
     // The reader expects to keep typing in the panel they just opened.
@@ -1403,7 +1404,6 @@ export const useLangyStore = defineSlice<LangyState>({
       set({
         activeConversationId: id,
         historyLoadConversationId: id,
-        askOrigin: null,
         // The pick belongs to the conversation being left behind; the one
         // being opened seeds its own from the durable record (or the
         // default) once its history lands.
@@ -1427,7 +1427,6 @@ export const useLangyStore = defineSlice<LangyState>({
       set((state) => ({
         activeConversationId: null,
         historyLoadConversationId: null,
-        askOrigin: null,
         // A new chat starts on a BLANK composer. Without this, the half-typed
         // text abandoned in the last conversation is still sitting there,
         // primed to be sent into the new one. (`resetForScope` already

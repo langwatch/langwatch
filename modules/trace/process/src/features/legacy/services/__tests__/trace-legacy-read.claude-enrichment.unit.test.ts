@@ -580,3 +580,35 @@ describe("TraceService — multi-trace read enrichment", () => {
     });
   });
 });
+
+describe("TraceService.findById — log content joined after protections", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe("given a viewer who may not see captured input or tool calls", () => {
+    /** @scenario "Content joined from coding-agent logs passes the same protections" */
+    it("redacts the joined input instead of returning it as captured", async () => {
+      mockGetTracesWithSpans.mockResolvedValue([
+        makeTrace({ origin: "coding_agent", spans: [claudeLlmSpan()] }),
+      ]);
+      const service = makeService(vi.fn().mockResolvedValue(CLAUDE_LOG_ROWS));
+      const hidden = { canSee: false, restrictVisibleTo: "Admins" };
+      const visible = { canSee: true, restrictVisibleTo: null };
+
+      const trace = await service.findById({
+        authorization: OWN_READ,
+        projectId: PROJECT_ID,
+        traceId: TRACE_ID,
+        protections: {
+          ...protections,
+          canSeeCapturedInput: false,
+          contentCategories: { input: hidden, output: visible, system: visible, tools: hidden },
+        } as Protections,
+      });
+
+      expect(JSON.stringify(trace?.spans?.[0]?.input)).not.toContain("summarise the repo");
+      expect(trace?.spans?.[0]?.output).toEqual({ type: "text", value: "Here is the summary." });
+    });
+  });
+});
