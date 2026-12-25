@@ -198,7 +198,7 @@ noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
 
 #### `noticePiiFinancingCapReached`
 
-LangWatch stopped paying for the organization's PII model this month: tells operators on the plan-limit Slack channel. False when nothing was sent; it never throws for a failed send.
+What LangWatch pays for the organization's PII model nears or passed the month's cap: tells operators on the plan-limit Slack channel. False when nothing was sent; a failed send never throws.
 
 ```typescript
 noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
