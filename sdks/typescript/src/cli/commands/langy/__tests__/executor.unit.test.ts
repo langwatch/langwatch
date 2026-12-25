@@ -507,10 +507,11 @@ describe("given a shared folder", () => {
 
   describe("when the folder is gone and cannot be made again", () => {
     it("answers that the background command could not start", async () => {
+      // A file on the way stops the folder from being made, also for root.
       const parent = fs.mkdtempSync(path.join(os.tmpdir(), "langy-shut-"));
-      fs.chmodSync(parent, 0o500);
+      fs.writeFileSync(path.join(parent, "file"), "x\n");
       try {
-        const place = path.join(parent, "gone");
+        const place = path.join(parent, "file", "gone");
         const command = startCommand({
           command: "echo hi",
           root: place,
@@ -519,7 +520,6 @@ describe("given a shared folder", () => {
         });
         await expect(command.result).rejects.toMatchObject({ code: "exec_failed" });
       } finally {
-        fs.chmodSync(parent, 0o700);
         fs.rmSync(parent, { recursive: true, force: true });
       }
     });

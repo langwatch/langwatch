@@ -9,6 +9,7 @@ import * as readline from "node:readline";
 import chalk from "chalk";
 
 import type { LocalCall, TerminalPermissionDecision } from "../../../agent/local-control-protocol";
+import { EXACT_COMMAND } from "./policy";
 import { patternPhrase, shorten, terminalWidth, wrapWords, type UiWriter } from "./ui";
 
 /** One row of a box. */
@@ -159,11 +160,18 @@ export function approvalCardFor({
  * reaches (a bare pattern once covered every python command on the machine).
  */
 export function grantCoverageSentence(patterns: string[]): string | null {
+  const exact = patterns.some((pattern) => pattern.startsWith(EXACT_COMMAND));
   const covered = patterns
+    .filter((pattern) => !pattern.startsWith(EXACT_COMMAND))
     .map((pattern) => pattern.replace(/ \*$/, ""))
     .filter((pattern) => pattern !== "");
-  if (covered.length === 0) return null;
-  return `The session grant covers every command that starts with ${patternPhrase(covered)}.`;
+  const sentences = [
+    covered.length > 0
+      ? `The session grant covers every command that starts with ${patternPhrase(covered)}.`
+      : null,
+    exact ? "The session grant covers only this exact command." : null,
+  ].filter((sentence) => sentence !== null);
+  return sentences.length === 0 ? null : sentences.join(" ");
 }
 
 // ---------------------------------------------------------------------------

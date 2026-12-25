@@ -319,6 +319,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the command runs without a card
       And the same command with a different first argument still asks
       And a shell or interpreter that gets code on its line or from its input is allowed only as that exact command, its input included, and a wider grant never covers it
+      And a program later on the line counts only with a code option or lone dash before its first operand, or no operand and input fed to it, so an ordinary command that names a program keeps its session grant
 
     @unit
     Scenario: Interpreter aliases share one grant
@@ -498,8 +499,9 @@ Feature: The CLI decides what Langy may run on the developer's machine
       And a write goes to the place that was decided on, and is refused when that place changed since
       And a call allowed on a card is judged again before it runs: refused when it would now be refused, or when it would now ask another question or reach another place, so Langy asks again
       And a link's text is followed step by step, a link before a parent step included
-      And a second reading of a word refuses only when it is, or goes through, a link in the folder that leads outside: a value stuck to an option, a key and value part, a piece of a range or brace list, a text after a command substitution, an output operand, a file a sed or awk script writes and a file git opens
+      And a second reading of a word refuses only when it is, or goes through, a link in the folder that leads outside: a value stuck to an option, a key and value part, a piece of a range or brace list, every word of the command line inside a command or process substitution or backquotes (nested ones too, up to eight deep), an output operand, a file a sed or awk script writes and a file git opens
       And a word whose second readings hold no such link keeps the answer it had before
+      And a command line inside a substitution that asks for administrator rights is refused, as on a plain line
       And every word a brace list or a range writes out, up to 1000, is judged before any refusal; a longer list is refused when its folder holds a link that leads outside
       And a command that keeps a link as it is keeps its answer for a wildcard, unless it is told to open a file or follows links
       And every command judges a match that goes through a link or a parent step before its last step, or ends in a slash

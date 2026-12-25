@@ -322,15 +322,21 @@ the folder.
   when its folder holds a link that leads outside. One rule covers every second
   reading of a word: it refuses only when it is, or goes through, a link in the
   folder that leads outside, so the word as a whole keeps its answer. Second
-  readings are a piece of a range, the text after a command substitution, a
+  readings are a piece of a range, every word of the line inside a command or
+  process substitution or backquotes (read as a line of its own, nested ones
+  down to eight deep, administrator rights refused there too; arithmetic is no
+  line, and the outer word keeps its plain reading), a
   value stuck to a short option (each reading up to one that starts like a path
   or with a name in the folder), the value of a `key=value` word, an output
   operand (`find -fprint`, `tree -o`, `git --output`), a file git opens and the
   file a sed `w` (where a sed command stands) or an awk `>` writes; git
   messages, search patterns and printed text stay out. The places compared
   after a card are built from the same words. A shell or interpreter that gets
-  code on its line or input (`-c`, `-e`, `--eval`, a lone dash, no file, `eval`)
-  is granted only as its exact line, input included; a wider grant never covers it. A call
+  code on its line or input is granted only as its exact line, input included; a
+  wider grant never covers it. A shell or interpreter anywhere on the line (also
+  behind `uv run`, `docker exec`, `timeout`) counts with a code option or a lone
+  dash before its first operand, or no operand and input fed to it; `eval` counts
+  only as the first word. Options that take a value are skipped with it. A call
   allowed on a card is judged again before it runs; when it would now ask
   another question or reach another place, it is refused with one line and
   Langy asks again, so no second card shares a call id. The

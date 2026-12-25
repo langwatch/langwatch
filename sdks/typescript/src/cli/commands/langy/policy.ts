@@ -2143,15 +2143,15 @@ export function grantPatternFor({
   tokens,
   quoted = [],
   context = NO_CONTEXT,
-  line,
+  code,
 }: {
   tokens: string[];
   quoted?: boolean[];
   context?: CommandContext;
-  /** The whole line, input included: the grant of a part that runs code given to it. */
-  line?: string;
+  /** The whole line, input included, for a part that may run code given to it. */
+  code?: CodeLine;
 }): string {
-  if (line !== undefined && runsCode(tokens)) return `${EXACT_COMMAND}${line}`;
+  if (code !== undefined && runsCode(code)) return `${EXACT_COMMAND}${code.line}`;
   const name = grantName(tokens[0] ?? "");
   if (name === "git") {
     const form = gitGrantForm({ args: tokens.slice(1), context });
@@ -2170,13 +2170,13 @@ export function grantsAllow({
   quoted,
   grants,
   context = NO_CONTEXT,
-  line,
+  code,
 }: {
   tokens: string[];
   quoted?: boolean[];
   grants: ReadonlySet<string>;
   context?: CommandContext;
-  line?: string;
+  code?: CodeLine;
 }): boolean {
   const name = tokens[0];
   if (name === undefined || name === "") return false;
@@ -2184,7 +2184,7 @@ export function grantsAllow({
     tokens,
     context,
     ...(quoted === undefined ? {} : { quoted }),
-    ...(line === undefined ? {} : { line }),
+    ...(code === undefined ? {} : { code }),
   });
   if (pattern.startsWith(EXACT_COMMAND)) return grants.has(pattern);
   return grants.has(pattern) || grants.has(`${grantName(name)} *`);
@@ -2193,33 +2193,80 @@ export function grantsAllow({
 /** The start of a grant that covers one exact line, for a program that runs code given to it. */
 export const EXACT_COMMAND = "only this exact command: ";
 
-/** Shells and interpreters, with the options that hand them code on the line. */
-const CODE_OPTIONS: ReadonlyMap<string, RegExp> = new Map([
-  ...["bash", "sh", "zsh", "dash", "ksh"].map((name) => [name, /^-[A-Za-z]*[cs]/] as const),
-  ...["python", "node", "perl", "ruby", "bun", "deno", "php", "tsx", "osascript"].map(
-    (name) => [name, /^(?:-[A-Za-z]*[cepr]|--eval|--print)/] as const,
-  ),
+/** How a shell or interpreter takes code on its line, and its options that take a value. */
+interface CodeOptions {
+  code: RegExp;
+  values: RegExp;
+}
+
+const SHELL: CodeOptions = {
+  code: /^-[A-Za-z]*[cs]/,
+  values: /^[-+][A-Za-z]*[oO]$|^--(?:rcfile|init-file)$/,
+};
+const SCRIPT = (code: RegExp, values = /^$/): CodeOptions => ({ code, values });
+
+/** Shells and interpreters by name, with the options that hand them code on the line. */
+const CODE_OPTIONS: ReadonlyMap<string, CodeOptions> = new Map([
+  ...["bash", "sh", "zsh", "dash", "ksh"].map((name) => [name, SHELL] as const),
+  ["python", SCRIPT(/^-[A-Za-z]*c/, /^-[WX]$/)],
+  ["node", SCRIPT(/^(?:-[A-Za-z]*[ep]|--eval|--print)/, /^(?:-r|--require|--import|--loader)$/)],
+  ["perl", SCRIPT(/^-[A-Za-z]*[eE]/, /^-[IM]$/)],
+  ["ruby", SCRIPT(/^-[A-Za-z]*e/, /^-[rI]$/)],
+  ["php", SCRIPT(/^-r/)],
+  ...["bun", "tsx", "deno"].map((name) => [name, SCRIPT(/^(?:-[ep]|--eval|--print)/)] as const),
+  ["osascript", SCRIPT(/^-e/)],
 ]);
 
 /** A program's name as written in any word: its file name, a version at its end left off. */
 const programName = (word: string): string =>
   grantName(path.basename(word).replace(/(?<=[a-z])[\d.]+$/, ""));
 
+/** What follows a program: its code option or a lone dash, an operand, or nothing at all. */
+function codeAfter({ words, options }: { words: string[]; options: CodeOptions }) {
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at]!;
+    if (word === "-" || options.code.test(word)) return "code";
+    if (options.values.test(word)) at += 1;
+    else if (!word.startsWith("-")) return "operand";
+  }
+  return "nothing";
+}
+
 /**
- * True when a part runs code written on its line or fed to its input, not a file: any
- * word is a shell or interpreter and a later word its code option, or it is given no file
- * or a lone dash. A runner in front (`uv run`, `docker exec c`, `timeout 5`) changes nothing.
+ * True when a part runs code written on its line or fed to its input, not a file: a
+ * shell or interpreter anywhere on the line with a code option or a lone dash before its
+ * first operand, or no operand and input fed to it. Eval only as the first word.
  */
-function runsCode(tokens: string[]): boolean {
+function runsCode({ words: tokens, fed }: CodeLine): boolean {
+  const [first = "", ...rest] = tokens;
+  if (first === "eval" || (first === "uv" && rest[0] === "run" && rest[1] === "-")) return true;
   return tokens.some((token, index) => {
     const name = programName(token);
-    const later = tokens.slice(index + 1);
-    if (name === "eval" || (name === "deno" && later[0] === "eval")) return true;
-    const inline = CODE_OPTIONS.get(name);
-    if (inline === undefined) return false;
-    const operand = later.find((word) => !word.startsWith("-") || word === "-");
-    return later.some((word) => inline.test(word)) || operand === undefined || operand === "-";
+    const after = tokens.slice(index + 1);
+    if (name === "deno" && after[0] === "eval") return true;
+    const options = CODE_OPTIONS.get(name);
+    if (options === undefined) return false;
+    const found = codeAfter({ words: after, options });
+    return found === "code" || (found === "nothing" && fed);
   });
+}
+
+/** A part read for the code it may run: the line, its words without redirects, and its input. */
+interface CodeLine {
+  line: string;
+  words: string[];
+  fed: boolean;
+}
+
+/** The part as a code line; it is fed by a pipe, a `<`, a here-document or a here-string. */
+function codeLineOf({ part, line }: { part: CommandPart; line: string }): CodeLine {
+  const before = line.slice(0, Math.max(0, line.indexOf(part.text))).trimEnd();
+  const piped = before.endsWith("|") && !before.endsWith("||");
+  return {
+    line,
+    words: part.tokens.filter((_, index) => part.redirectTarget[index] !== true),
+    fed: piped || /<(?![(&])/.test(part.text),
+  };
 }
 
 /**
@@ -4042,6 +4089,7 @@ function partIn({ part, folder }: { part: CommandPart; folder: string }): Comman
  */
 function refusalOfLine({
   parts: written,
+  line,
   folder,
   root,
   realpath,
@@ -4049,6 +4097,8 @@ function refusalOfLine({
   checksOff,
 }: {
   parts: CommandPart[];
+  /** The line as written, for the command lines inside its substitutions. */
+  line: string;
   folder: FolderAnswers;
   root: string;
   realpath: (value: string) => string;
@@ -4079,7 +4129,191 @@ function refusalOfLine({
   const odd = checksOff ? expanded.flatMap((each) => each.unread) : [];
   const targets = [...crowded.flatMap((place) => linksIn({ root, place })), ...odd];
   const escape = hiddenOutside({ targets, root, realpath: resolve, homedir });
-  return escape === null ? null : refusePath(escape);
+  if (escape !== null) return refusePath(escape);
+  return substitutionRefusal({ text: line, folder, root, realpath: resolve, homedir, depth: 0 });
+}
+
+/** How deep substitutions inside substitutions are read before the line is refused. */
+const SUBSTITUTION_DEPTH_LIMIT = 8;
+
+/**
+ * The refusal the command lines inside the line's substitutions meet: each is read as a
+ * line of its own, every word judged by the links it is or goes through, administrator
+ * rights refused, nested ones the same way down to a limit. Arithmetic is no line.
+ */
+function substitutionRefusal({
+  text,
+  folder,
+  root,
+  realpath,
+  homedir,
+  depth,
+}: {
+  text: string;
+  folder: FolderAnswers;
+  root: string;
+  realpath: (value: string) => string;
+  homedir: string | undefined;
+  depth: number;
+}): PolicyDecision | null {
+  const bodies = substitutionBodies(text);
+  if (bodies.length > 0 && depth >= SUBSTITUTION_DEPTH_LIMIT) {
+    return {
+      kind: "refuse",
+      code: "command_refused",
+      message: "This nests command substitutions too deep to read, so it is not run.",
+    };
+  }
+  for (const body of bodies) {
+    const parts = parseCommand(body).parts.map((part) => withBracesWrittenOut(part).part);
+    const privileged = refusalOf({ parts: parts.map(privilegeOnly), root, reaches: (w) => [w] });
+    if (privileged !== null) return privileged;
+    for (const part of parts) {
+      const reaches = wildcardReach({ part, folder });
+      const escape = hiddenOutside({ targets: part.tokens, root, realpath, homedir, reaches });
+      if (escape !== null) return refusePath(escape);
+    }
+    const next = { text: body, folder, root, realpath, homedir, depth: depth + 1 };
+    const deeper = substitutionRefusal(next);
+    if (deeper !== null) return deeper;
+  }
+  return null;
+}
+
+/** Where a part's unquoted wildcards lead: all matches, or only links before the last step. */
+function wildcardReach({ part, folder }: { part: CommandPart; folder: FolderAnswers }) {
+  const keeps = !opensLinks(part);
+  const wildcards = new Set(part.tokens.filter((_, index) => part.expands?.[index] === true));
+  return (word: string): string[] => {
+    if (!wildcards.has(word)) return [word];
+    const all = !keeps || word.endsWith("/");
+    return [word, ...(all ? folder.wildcardOutside(word) : folder.wildcardThrough(word))];
+  };
+}
+
+/** The part's command word alone when it asks for administrator rights, so only that refuses. */
+const privilegeOnly = (part: CommandPart): CommandPart => {
+  const name = part.tokens.find((token) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) ?? "";
+  const tokens = PRIVILEGE_COMMANDS.has(name) ? [name] : [];
+  return { ...part, tokens, quoted: tokens.map(() => false), redirectTarget: [] };
+};
+
+/** A here-document's end word and whether it was quoted, which keeps its text as written. */
+const HEREDOC_START = /^<<-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|(\\?)([^\s;&|<>()]+))/;
+
+/**
+ * The text inside each outermost `$(...)`, backquotes, `<(...)` and `>(...)` of a line,
+ * also inside double quotes and an unquoted here-document; none inside single quotes,
+ * a quoted here-document or `$((...))`.
+ */
+function substitutionBodies(text: string): string[] {
+  const bodies: string[] = [];
+  const heredocs: { end: string; quoted: boolean }[] = [];
+  let quoted = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at]!;
+    const start = quoted || char !== "<" ? null : HEREDOC_START.exec(text.slice(at));
+    if (char === "\\") at += 1;
+    else if (char === "'" && !quoted) at = closingQuote({ text, index: at });
+    else if (char === '"') quoted = !quoted;
+    else if (char === "\n" && !quoted && heredocs.length > 0) {
+      at = heredocBodies({ text, from: at + 1, heredocs: heredocs.splice(0), bodies }) - 1;
+    } else if (start !== null && text[at + 2] !== "<") {
+      const [whole, single, double, slash = "", word = ""] = start;
+      heredocs.push({ end: single ?? double ?? word, quoted: slash !== "" || word === "" });
+      at += whole.length - 1;
+    } else at = substitutionAt({ text, at, quoted, bodies });
+  }
+  return bodies;
+}
+
+/** At a substitution's start, its body added and the index of its end; else the same index. */
+function substitutionAt({
+  text,
+  at,
+  quoted,
+  bodies,
+}: {
+  text: string;
+  at: number;
+  quoted: boolean;
+  bodies: string[];
+}): number {
+  if (text[at] === "`") {
+    const end = closingBackquote({ text, from: at + 1 });
+    bodies.push(text.slice(at + 1, end));
+    return end;
+  }
+  if (!opensSubstitution({ text, at, quoted })) return at;
+  const end = closingBracket({ text, from: at + 2 });
+  bodies.push(text.slice(at + 2, end));
+  return end;
+}
+
+/** The here-documents' text from `from`, the unquoted ones read for substitutions; their end. */
+function heredocBodies({
+  text,
+  from,
+  heredocs,
+  bodies,
+}: {
+  text: string;
+  from: number;
+  heredocs: { end: string; quoted: boolean }[];
+  bodies: string[];
+}): number {
+  let at = from;
+  for (const heredoc of heredocs) {
+    while (at < text.length) {
+      const lineEnd = text.indexOf("\n", at) === -1 ? text.length : text.indexOf("\n", at);
+      const line = text.slice(at, lineEnd);
+      at = lineEnd + 1;
+      if (line.replace(/^\t+/, "") === heredoc.end) break;
+      if (!heredoc.quoted) bodies.push(...lineSubstitutions(line));
+    }
+  }
+  return Math.min(at, text.length);
+}
+
+/** The substitutions of a here-document line, where quotes are text and backslashes escape. */
+function lineSubstitutions(line: string): string[] {
+  const bodies: string[] = [];
+  for (let index = 0; index < line.length; index += 1) {
+    if (line[index] === "\\") index += 1;
+    else index = substitutionAt({ text: line, at: index, quoted: true, bodies });
+  }
+  return bodies;
+}
+
+/** True at a `$(` that is no `$((`, or at a `<(` or `>(` outside double quotes. */
+function opensSubstitution({ text, at, quoted }: { text: string; at: number; quoted: boolean }) {
+  if (text[at + 1] !== "(") return false;
+  if (text[at] === "$") return text[at + 2] !== "(";
+  return !quoted && (text[at] === "<" || text[at] === ">");
+}
+
+/** Where a backquoted text ends: its closing backquote not escaped, or the end of the line. */
+function closingBackquote({ text, from }: { text: string; from: number }): number {
+  for (let at = from; at < text.length; at += 1) {
+    if (text[at] === "\\") at += 1;
+    else if (text[at] === "`") return at;
+  }
+  return text.length;
+}
+
+/** Where a substitution's bracket closes, quotes and nested brackets skipped; else the end. */
+function closingBracket({ text, from }: { text: string; from: number }): number {
+  let depth = 1;
+  let quoted = false;
+  for (let at = from; at < text.length; at += 1) {
+    const char = text[at]!;
+    if (char === "\\") at += 1;
+    else if (char === "'" && !quoted) at = closingQuote({ text, index: at });
+    else if (char === '"') quoted = !quoted;
+    else if (char === "(" && !quoted) depth += 1;
+    else if (char === ")" && !quoted && --depth === 0) return at;
+  }
+  return text.length;
 }
 
 /** The names in a folder of the line, relative to the top folder; none when it cannot be read. */
@@ -4116,7 +4350,8 @@ function withBracesWrittenOut(part: CommandPart): {
     const list = part.braced?.[index] === true ? braceWords(token) : { words: [token] };
     if ("unreadable" in list) unread.push(...writtenParts(token));
     if ("tooMany" in list) crowded.push(path.dirname(`${token.slice(0, token.indexOf("{"))}x`));
-    for (const word of "words" in list ? list.words : [token]) {
+    const written = "words" in list ? list.words : [token, ...outsideChoices(token)];
+    for (const word of written) {
       out.tokens.push(word);
       out.quoted.push(part.quoted[index] === true);
       out.redirectTarget.push(part.redirectTarget[index] === true);
@@ -4126,6 +4361,30 @@ function withBracesWrittenOut(part: CommandPart): {
     }
   }
   return { part: out, unread, crowded };
+}
+
+/**
+ * The words a list not written out stands for through its whole choices that name a
+ * path outside: the text around its first list with each plain choice in between.
+ */
+function outsideChoices(token: string): string[] {
+  const open = token.indexOf("{");
+  let depth = 0;
+  let close = -1;
+  const commas: number[] = [];
+  for (let at = open; at < token.length && close === -1; at += 1) {
+    if (token[at] === "{") depth += 1;
+    else if (token[at] === "}" && --depth === 0) close = at;
+    else if (token[at] === "," && depth === 1) commas.push(at);
+  }
+  if (open === -1 || close === -1) return [];
+  const edges = [open, ...commas, close];
+  return edges
+    .slice(1)
+    .map((end, index) => token.slice(edges[index]! + 1, end))
+    .filter((choice) => !choice.includes("{"))
+    .map((choice) => `${token.slice(0, open)}${choice}${token.slice(close + 1)}`)
+    .filter((word) => /^(?:\/|~|\.\.(?:\/|$))/.test(word));
 }
 
 /** The written parts of a brace list: the text between its braces and commas. */
@@ -4208,6 +4467,7 @@ function decideBash({
   // Refusals hold in every mode, so they are decided before anything else.
   const refusal = refusalOfLine({
     parts: judgedParts({ parts: parsed.parts, movedOf }),
+    line: command,
     folder,
     root,
     realpath,
@@ -4236,9 +4496,15 @@ function decideBash({
   const runsOnItsOwn = (part: CommandPart): boolean =>
     !unknowable && [part, movedOf.get(part) ?? part].every(judged) && secretOf(part) === null;
 
+  const codeLine = (part: CommandPart) => ({ code: codeLineOf({ part, line: command }) });
   const segments: CommandSegment[] = parsed.parts.map((part) => ({
     command: part.text,
-    pattern: grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context, line: command }),
+    pattern: grantPatternFor({
+      ...codeLine(part),
+      tokens: part.tokens,
+      quoted: part.quoted,
+      context,
+    }),
     readOnly: runsOnItsOwn(part),
   }));
 
@@ -4256,7 +4522,13 @@ function decideBash({
   const asking = parsed.parts.filter((part) => !runsOnItsOwn(part));
   const unanswered = asking.filter(
     (part) =>
-      !grantsAllow({ tokens: part.tokens, quoted: part.quoted, grants, context, line: command }),
+      !grantsAllow({
+        ...codeLine(part),
+        tokens: part.tokens,
+        quoted: part.quoted,
+        grants,
+        context,
+      }),
   );
   if (unanswered.length === 0 && isPlainCommand(command)) {
     return asking.length > 0 ? { kind: "run", answered: true } : { kind: "run" };
@@ -4278,7 +4550,7 @@ function decideBash({
   const patterns = [
     ...new Set(
       asking.map((part) =>
-        grantPatternFor({ tokens: part.tokens, quoted: part.quoted, context, line: command }),
+        grantPatternFor({ ...codeLine(part), tokens: part.tokens, quoted: part.quoted, context }),
       ),
     ),
   ];
@@ -4287,10 +4559,10 @@ function decideBash({
     kind: "ask",
     summary: command,
     pattern: grantPatternFor({
+      ...codeLine(unanswered[0]!),
       tokens: unanswered[0]!.tokens,
       quoted: unanswered[0]!.quoted,
       context,
-      line: command,
     }),
     patterns,
     reason:
@@ -4847,14 +5119,14 @@ const KEEPS_LINKS: ReadonlySet<string> = new Set(
   "git rm unlink mv ln readlink find test [ echo printf file".split(" "),
 );
 
-/** The options that make a command that keeps links follow them instead. */
+/** The options, alone, grouped or in long form, that make a link-keeping command follow links. */
 const FOLLOWS_WITH: Readonly<Record<string, RegExp>> = {
-  du: /^(?:-[A-Za-z]*[LD]|--dereference.*)$/,
-  tree: /^-[A-Za-z]*l$/,
+  du: /^(?:-[A-Za-z]*[LDH][A-Za-z]*|--dereference.*)$/,
+  tree: /^-[A-Za-z]*l[A-Za-z]*$/,
   find: /^-(?:L|H|follow|exec|execdir|ok|okdir)$/,
-  ls: /^-[A-Za-z]*L$/,
-  stat: /^(?:-[A-Za-z]*L|--dereference)$/,
-  file: /^(?:-[A-Za-z]*L|--dereference)$/,
+  ls: /^(?:-[A-Za-z]*[LH][A-Za-z]*|--dereference.*)$/,
+  stat: /^(?:-[A-Za-z]*L[A-Za-z]*|--dereference)$/,
+  file: /^(?:-[A-Za-z]*L[A-Za-z]*|--dereference)$/,
 };
 
 /** `chown` and `chgrp` change the link itself only with `-h`. */
@@ -4996,7 +5268,6 @@ function operandOf({ part, name, index }: { part: CommandPart; name: string; ind
 
 /** The longest path and the longest name a file system takes. */
 const PATH_MAX = 4096;
-const NAME_MAX = 255;
 
 /** A variable set for one command, `NAME=value`, before its name. */
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -5016,28 +5287,33 @@ function stuckValue({ token, base }: { token: string; base: string }): string[] 
   if (equals > 0) readings.push(token.slice(equals + 1));
   if (!/^-[^-]./.test(token)) return readings;
   // A last reading of one letter is an option of its own far more often than a file name;
-  // one longer than a path can be, or whose first name is longer than a name can be, is none.
+  // one longer than a path can be is none.
   for (let at = Math.max(2, token.length - PATH_MAX); at < token.length - 1; at += 1) {
     const reading = token.slice(at);
     readings.push(reading);
     const slash = token.indexOf("/", at);
     const first = slash === -1 ? reading : token.slice(at, slash);
     // A reading that starts like a path, or with a name the folder has, is the value.
-    const named = first.length <= NAME_MAX && stepAt(path.resolve(base, first)) !== "missing";
+    const named = stepAt(path.resolve(base, first)) !== "missing";
     if (named || /^[./~]/.test(reading)) break;
   }
   return readings;
 }
 
-/** The indices of a git message: the value of `-m` or `--message`, stuck to it or not. */
+/** The indices of a git message or search text: `-m`, `--message` and the search options. */
 function gitMessageIndices(part: CommandPart): Set<number> {
   const indices = new Set<number>();
   for (const [index, token] of part.tokens.entries()) {
     if (/^-[A-Za-z]*m/.test(token) || token.startsWith("--message")) indices.add(index);
+    if (GIT_SEARCH_TEXT.test(token)) indices.add(index);
     if (/^-[A-Za-z]*m$/.test(token) || token === "--message") indices.add(index + 1);
   }
   return indices;
 }
+
+/** A git option whose value is a search text or a name, never a path. */
+const GIT_SEARCH_TEXT =
+  /^(?:-[GSIe].|--(?:grep|grep-reflog|author|committer|ignore-matching-lines)=)/;
 
 const SCRIPT_WRITERS: ReadonlySet<string> = new Set(["sed", "gsed", "awk", "gawk", "mawk"]);
 

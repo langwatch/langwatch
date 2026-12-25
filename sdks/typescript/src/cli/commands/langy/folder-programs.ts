@@ -191,8 +191,8 @@ function followWildcard({ pattern, root }: { pattern: string; root: string }): F
       before.push(...reached);
       return { leaves: true, tooMany, found, outside, through };
     }
-    const judged = hasWildcard(segment) || segment === "..";
-    const step = judged ? stepOutside({ next, rest, root, folder }) : null;
+    // A parent step is followed on wherever it leads; the matches are judged where they end.
+    const step = hasWildcard(segment) ? stepOutside({ next, rest, root, folder }) : null;
     if (step !== null) {
       outside.push(...step.outside);
       before.push(...step.outside);
