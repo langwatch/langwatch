@@ -5,6 +5,7 @@
  */
 import { Alert } from "@langwatch/design-system/primitives";
 import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
+import type { ComponentProps } from "react";
 
 import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
 import { useProjectFields } from "../../behavior/use-project-fields.ts";
@@ -20,11 +21,19 @@ import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
 
-const TABS = [
+type StatementTabs = ComponentProps<typeof StatementEditorTabs>;
+
+const TABS: StatementTabs["tabs"] = [
   { value: "plain", label: "Plain words" },
   { value: "variables", label: "Variables" },
   { value: "query", label: "Query" },
 ];
+
+const numberedFrame: NonNullable<StatementTabs["renderFrame"]> = ({ tabs, body }) => (
+  <EditorSection number={1} title="What to evaluate" testId="what-to-evaluate" actions={tabs}>
+    {body}
+  </EditorSection>
+);
 
 /** A query that needs ClickHouse is judged a minute after the trace settles. */
 function MicrobatchNotice() {
@@ -112,7 +121,12 @@ export function WhatToEvaluateSection({
   reading,
   endRuleIssues,
   unreadNames,
+  tabs: shownTabs = TABS,
+  renderFrame = numberedFrame,
 }: {
+  tabs?: StatementTabs["tabs"];
+  /** What the tabs and the open one are drawn in; absent, the editor's first section. */
+  renderFrame?: StatementTabs["renderFrame"];
   /** The variables the judge's prompt never names, marked on their rows. */
   unreadNames?: readonly string[];
   what: WhatToEvaluate;
@@ -147,7 +161,7 @@ export function WhatToEvaluateSection({
 
   return (
     <StatementEditorTabs
-      tabs={TABS}
+      tabs={shownTabs}
       check={what.check}
       isEditableInWords={what.isEditableInWords}
       isBeyondWords={what.isBeyondWords}
@@ -179,11 +193,7 @@ export function WhatToEvaluateSection({
           />
         ),
       }}
-      renderFrame={({ tabs, body }) => (
-        <EditorSection number={1} title="What to evaluate" testId="what-to-evaluate" actions={tabs}>
-          {body}
-        </EditorSection>
-      )}
+      renderFrame={renderFrame}
     />
   );
 }

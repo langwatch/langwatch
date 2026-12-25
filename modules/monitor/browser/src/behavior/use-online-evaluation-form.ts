@@ -7,6 +7,7 @@
 import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useEffect, useRef, useState } from "react";
 
+import { codeInputsOf } from "../model/evaluator-variables.ts";
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
@@ -30,7 +31,6 @@ import {
   judgeWriteOf,
   withLevelPrompt,
   withPromptOverLevel,
-  type JudgeBase,
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
@@ -120,7 +120,7 @@ export type OnlineEvaluationForm = Readonly<{
 }>;
 
 /** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
-function isQueryWrong(what: WhatToEvaluate): boolean {
+export function isQueryWrong(what: WhatToEvaluate): boolean {
   return !what.isConfirmed && ["invalid", "failed", "empty"].includes(what.check.status);
 }
 
@@ -311,7 +311,7 @@ function useSaveAfterQueryCheck({
 }
 
 /** The judge as the member left it: a model the form filled in by itself is no change of theirs. */
-function withoutFilledModel({
+export function withoutFilledModel({
   judge,
   filledModel,
 }: {
@@ -592,7 +592,7 @@ function useQueryRefusal({
  * The level, statement, schedule and sample a save sends. A batch judges every item it matched
  * (ADR-261), and null clears a schedule a batch-level version stored.
  */
-function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
+export function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
   return {
     sample: what.isBatch ? 1 : sample,
     level: what.savedLevel,
@@ -602,7 +602,7 @@ function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number 
 }
 
 /** The end rule a save sends: a conversation's, or null to clear one at another level. */
-function sentEndRuleOf(what: WhatToEvaluate) {
+export function sentEndRuleOf(what: WhatToEvaluate) {
   return what.savedLevel === "conversation" ? endRuleOf(what.endRule) : null;
 }
 
@@ -681,7 +681,7 @@ type StoredSettings = Extract<NonNullable<SavedMonitor["parameters"]>, Record<st
  * The failing answers and decision asks an update writes. An update keeps what it leaves out, so
  * a judge without them sends null to clear the ones an earlier write stored; code has neither.
  */
-function judgeAnswersOf(write: JudgeWrite): {
+export function judgeAnswersOf(write: JudgeWrite): {
   failOn?: string[] | null;
   decisionAsks?: JudgeWrite["decisionAsks"];
 } {
@@ -728,7 +728,7 @@ type SaveEditInput = Readonly<{
  * The online evaluation's stored settings, written back while How to judge is unchanged; a new
  * judge carries its own, so settings matching the old one would be refused as never used.
  */
-function settingsOf({
+export function settingsOf({
   monitor,
   isJudgeChanged,
 }: {
@@ -1011,20 +1011,10 @@ async function saveEdit(input: SaveEditInput): Promise<boolean> {
 }
 
 /** A pass/fail judge failing on `false` is what every judge reads with none stored. */
-function isDefaultFailOn(write: JudgeWrite): boolean {
+export function isDefaultFailOn(write: JudgeWrite): boolean {
   return write.evaluatorType === "langevals/llm_boolean" && sameJson(write.failOn, ["false"]);
 }
 
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-}
-
-/** The inputs a saved code evaluator declares, so an unchanged edit compares equal. */
-function codeInputsOf(base: JudgeBase): string[] {
-  const inputs = base.config.inputs;
-  if (!Array.isArray(inputs)) return [];
-  return inputs.flatMap((input: unknown) => {
-    const identifier = (input as { identifier?: unknown } | null)?.identifier;
-    return typeof identifier === "string" ? [identifier] : [];
-  });
 }

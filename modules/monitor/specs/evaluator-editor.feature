@@ -1,0 +1,226 @@
+Feature: The evaluator editor
+  An evaluator edited on its own page: How to judge on the left, Test it on the right. Both are the
+  online evaluation editor's parts, so the prompt, the engines and the query look and work the same
+  in both. The variables are the ones the judge reads: {{name}} in its prompt, or the parameters of
+  its code. Test it is a table of rows with one column per variable. Its rows come from traces, a
+  dataset, an online evaluation that uses the evaluator, or are typed by hand, and any cell can be
+  edited. A run judges the rows with the unsaved evaluator (evaluation/specs/evaluator-test-on-rows.feature).
+  An online evaluation's query is the same query here and in its own editor: changing it here
+  changes it there on save.
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+    And a member who manages evaluations opens an evaluator's page
+
+  # How to judge
+
+  @integration
+  Scenario: A new evaluator starts as an LLM judge
+    When the page opens on a new evaluator
+    Then How to judge has LLM judge picked, with a prompt reading input and output
+    And it offers LLM judge, Decision model, Code, PII detection and Specialised model
+    And it does not offer Deterministic or Topic clustering, which read a query or a whole window
+
+  @integration
+  Scenario: Specialised model opens the ready-made evaluators
+    When the member picks Specialised model
+    Then the drawer with the ready-made evaluators opens and the picked engine does not change
+
+  @unit
+  Scenario: The variables are the ones the judge reads
+    Then a prompt gives one variable per {{name}} in it, each once
+    And messages give the variables of every message
+    And code gives the parameters of its __call__, without self
+    And PII detection gives input and output
+    And a prompt that names no variable gives input and output, as the judge is sent both
+
+  @integration
+  Scenario: Typing a variable in the prompt adds its column
+    When the member adds {{policy}} to the prompt
+    Then Test it shows a policy column with an empty cell per row
+
+  # Test it
+
+  @integration
+  Scenario: Rows come from recent traces
+    Given a new evaluator
+    Then Test it lists recent traces, one per row, with their input and output
+    And the query over them can be edited in words or as a statement
+
+  @integration
+  Scenario: A field is picked for a variable the query does not select
+    Given the prompt reads {{policy}} and the query does not select it
+    When the member picks a field for the policy column
+    Then the query selects that field as policy
+
+  @unit
+  Scenario: A dataset column is matched to each variable by name
+    Given a dataset with the columns question, input and expected_output
+    Then input reads the input column and output reads nothing until a column is picked
+    And the expected answer reads expected_output
+    And a column picked by hand is kept while the dataset has it
+
+  @integration
+  Scenario: Rows come from a dataset
+    When the member picks a dataset under Examples from
+    Then each dataset row is a row, with its columns matched to the variables
+    And picking another column for a variable changes that variable's cells
+
+  @integration
+  Scenario: A cell is edited and the row judged as edited
+    When the member changes a cell and presses Run
+    Then the row is judged on the changed text
+
+  @integration
+  Scenario: Rows are typed by hand
+    When the member picks Typed rows and fills in a row with an expected answer
+    And presses Run
+    Then that row is judged and compared with the expected answer
+
+  @integration
+  Scenario: Run judges the rows with the unsaved evaluator
+    Given the member changed the prompt and did not save
+    When the member presses Run
+    Then every row is judged with the changed prompt
+    And the line over the table counts the answers, with what the run cost and took
+
+  @integration
+  Scenario: Code runs before it is saved
+    Given a new evaluator with Code picked
+    When the member writes code and presses Run
+    Then the written code is sent with the rows
+
+  @unit
+  Scenario: The line over the table counts the answers
+    Given rows answered pass, pass, fail and error, one of them unlike its expected answer
+    Then the counts read Pass 2, Fail 1, Error 1 and Differs 1
+    And scores read as their lowest and highest
+
+  @integration
+  Scenario: An answer shows what it was before the change
+    Given the rows were judged
+    When the member changes the prompt and runs them again
+    Then a row whose answer changed says what it was
+
+  @unit
+  Scenario: An answer goes stale when its row or the judge changes
+    Given an answered row
+    Then changing a value, the expected answer or the judge makes the answer stale
+    And changing it back makes it current again
+
+  @integration
+  Scenario: A row opens with what the judge read and why it answered
+    When the member opens a judged row
+    Then it shows the answer, the judge's reason and each variable in full
+    And the row can be run alone, and the next and previous rows opened
+
+  @integration
+  Scenario: Run waits for a judge that can run
+    Given the prompt is empty
+    Then Run is off and says what is missing
+
+  @integration
+  Scenario: A row that could not be judged says so
+    Given the test is refused
+    When the member presses Run
+    Then the page says the test could not run and offers to run it again
+
+  @integration
+  Scenario: Rows that cannot be read offer a retry
+    Given the traces or the dataset cannot be read
+    Then Test it says so with a Retry, and typed rows still run
+
+  # The query an online evaluation shares
+
+  @integration
+  Scenario: An evaluator an online evaluation uses opens on that evaluation's query
+    Given an online evaluation uses the evaluator
+    When the page opens
+    Then Test it reads that evaluation's query, as its own editor shows it
+
+  @integration
+  Scenario: Saving a changed query changes the online evaluation
+    Given Test it reads an online evaluation's query
+    When the member changes the query
+    Then the query says saving also changes the online evaluation
+    When the member saves
+    Then the online evaluation is saved with the new query and its other settings as they were
+    And no evaluator version is written, as the judge did not change
+
+  @integration
+  Scenario: A query of the member's own is never saved
+    Given Test it reads Traces
+    When the member changes the query and saves
+    Then no online evaluation is written
+
+  @unit
+  Scenario: Only a query that gives the judge its variables is offered
+    Then an online evaluation with a query selecting variables is offered as a source
+    And a guardrail, one without a query and one reading a column by itself are not
+
+  # Save
+
+  @integration
+  Scenario: A new evaluator is saved
+    When the member names it and presses Save
+    Then the evaluator is written with its judge and the page becomes that evaluator's page
+
+  @integration
+  Scenario: A new evaluator from a template
+    When the page opens with ?template=ID
+    Then the name, the judge and the query are the template's
+    And saving records the template
+
+  @integration
+  Scenario: Save says what is missing
+    When the member presses Save on an evaluator without a name or a prompt
+    Then nothing is written and both are marked
+
+  @integration
+  Scenario: Saving a changed judge writes a version
+    Given a saved evaluator at v3
+    When the member changes the prompt and presses Save changes
+    Then a dialog named Save as v4 asks what changed
+    And it lists the online evaluations and guardrails that get v4 and those that stay on v3
+    When the member saves
+    Then the evaluator is written once, with the message
+
+  @integration
+  Scenario: A label is moved to the new version
+    Given a guardrail follows the label production, which points at v3
+    When the member ticks moving production in the save dialog and saves
+    Then production points at v4
+
+  @integration
+  Scenario: The save dialog names a variable a query does not select
+    Given an online evaluation's query selects input and output
+    When the member adds {{policy}} to the prompt and presses Save changes
+    Then the dialog says that evaluation's query does not select {{policy}}
+
+  @integration
+  Scenario: A save that stops half way finishes on the next press
+    Given the version is written and moving the label fails
+    When the member saves again
+    Then the label is moved and no second version is written
+
+  @integration
+  Scenario: The evaluator's uses are listed
+    Given two online evaluations and a guardrail use the evaluator
+    Then they are listed as Online evaluations and guardrails, with the version each runs
+
+  # What the page cannot open
+
+  @integration
+  Scenario: An evaluator that is gone says so
+    When the page opens on an evaluator the project does not have
+    Then it says the evaluator does not exist anymore
+
+  @integration
+  Scenario: A failed read offers a retry
+    When the evaluator cannot be read
+    Then the page says so and offers Retry
+
+  @integration
+  Scenario: An evaluator the page cannot write opens in the drawer
+    When the page opens on a ready-made evaluator
+    Then it offers to open the drawer and edits nothing

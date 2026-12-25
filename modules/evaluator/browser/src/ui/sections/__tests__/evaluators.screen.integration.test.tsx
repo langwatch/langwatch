@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EvaluatorsScreen from "../evaluators.screen.tsx";
-import { renderWithEvaluatorHost } from "./testing.tsx";
+import { FakeEvaluatorHost, renderWithEvaluatorHost } from "./testing.tsx";
 
 const { state } = vi.hoisted(() => ({
   state: {
@@ -212,6 +212,81 @@ describe("given a project with evaluators", () => {
       });
       expect(host.successes[0]?.title).toBe("Evaluator updated");
     });
+  });
+});
+
+describe("given the evaluator editor's pages", () => {
+  const JUDGE = evaluator({
+    id: "eval_judge",
+    name: "Polite",
+    config: { evaluatorType: "langevals/llm_boolean" },
+  });
+
+  async function open(name: string | RegExp, options: { editorEnabled: boolean; grants?: string[] }) {
+    const { host } = renderWithEvaluatorHost(
+      <EvaluatorsScreen />,
+      new FakeEvaluatorHost({
+        editorEnabled: options.editorEnabled,
+        ...(options.grants ? { grants: new Set(options.grants) } : {}),
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name }));
+    cleanup();
+    return host;
+  }
+
+  /** @scenario "New evaluator opens the page" */
+  it("goes to the new evaluator's page", async () => {
+    const host = await open(/New Evaluator/, { editorEnabled: true });
+    expect(host.navigations).toEqual(["/web-app/evaluators/new"]);
+    expect(host.overlays).toEqual([]);
+  });
+
+  /** @scenario "A judge, code or PII evaluator opens its page" */
+  it.each([
+    { evaluatorType: "langevals/llm_boolean" },
+    { evaluatorType: "langevals/llm_category" },
+    { evaluatorType: "presidio/pii_detection" },
+    { type: "code" },
+  ])("goes to the evaluator's page for $evaluatorType$type", async ({ type, ...config }) => {
+    state.evaluators = [evaluator({ type: type ?? "evaluator", config })];
+    const host = await open("Answer relevancy", { editorEnabled: true });
+    expect(host.navigations).toEqual(["/web-app/evaluators/eval_1"]);
+    expect(host.overlays).toEqual([]);
+  });
+
+  /** @scenario "A ready-made evaluator opens in the drawer" */
+  it.each([
+    { type: "evaluator", config: { evaluatorType: "ragas/faithfulness" } },
+    { type: "workflow", config: {} },
+  ])("opens the drawer for a ready-made $type", async (overrides) => {
+    state.evaluators = [evaluator(overrides)];
+    const host = await open("Answer relevancy", { editorEnabled: true });
+    expect(host.navigations).toEqual([]);
+    expect(host.overlays).toHaveLength(1);
+  });
+
+  /** @scenario "Every evaluator opens in the drawer while the editor is off" */
+  it("opens the drawers while the editor is off", async () => {
+    state.evaluators = [JUDGE];
+    const created = await open(/New Evaluator/, { editorEnabled: false });
+    expect(created.overlays).toEqual([{ drawer: "evaluatorCategorySelector" }]);
+    const opened = await open("Polite", { editorEnabled: false });
+    expect(opened.overlays).toEqual([
+      {
+        drawer: "evaluatorEditor",
+        params: { evaluatorId: "eval_judge", evaluatorType: "langevals/llm_boolean" },
+      },
+    ]);
+    expect([...created.navigations, ...opened.navigations]).toEqual([]);
+  });
+
+  /** @scenario "A member who only views evaluations gets the drawer" */
+  it("opens the drawer for a member who cannot manage evaluations", async () => {
+    state.evaluators = [JUDGE];
+    const host = await open("Polite", { editorEnabled: true, grants: ["evaluations:view"] });
+    expect(host.navigations).toEqual([]);
+    expect(host.overlays).toHaveLength(1);
   });
 });
 

@@ -2,10 +2,12 @@
  * What a browser installs when it installs monitor: the online-evaluations
  * screen a project runs over its live traces and threads, and the templates and
  * editor that write a new one (behind release_online_evaluations_editor).
+ * It lends evaluator's screens the evaluator editor.
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import { EvaluatorEditorPageToken } from "@langwatch/monitor-client";
 
 export const monitorWeb = defineBrowserModule("monitor")
   .withHosts({
@@ -51,4 +53,9 @@ export const monitorWeb = defineBrowserModule("monitor")
       flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/edit-online-evaluation.screen.tsx"),
     },
+  })
+  .lends(EvaluatorEditorPageToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/evaluator-editor-page.tsx")).EvaluatorEditorPage,
+    }),
   });

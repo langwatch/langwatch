@@ -327,6 +327,14 @@ export function namesInUseOf({
   );
 }
 
+/** The variables the code's `__call__` takes, in order; empty for code this cannot follow. */
+export function codeParametersOf(code: string): string[] {
+  const parameters = entryOf(code)?.parameters ?? [];
+  return parameters
+    .filter(({ name, isKeywordRest }) => name !== "self" && !isKeywordRest)
+    .map(({ name }) => name);
+}
+
 const PYTHON_RESERVED: ReadonlySet<string> = new Set(
   (
     "self False None True and as assert async await break class continue def del elif else except " +

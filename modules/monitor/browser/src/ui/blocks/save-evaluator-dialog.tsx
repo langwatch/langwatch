@@ -1,0 +1,140 @@
+/** Saving a changed judge as the next version: what changed, who runs it, which labels move. */
+import { Checkbox } from "@langwatch/design-system/checkbox";
+import { Dialog } from "@langwatch/design-system/dialog";
+import { Field, HStack, Text, Textarea, VStack } from "@langwatch/design-system/primitives";
+import { useState } from "react";
+
+import type { SaveEvaluatorInput } from "../../behavior/use-evaluator-form.ts";
+import {
+  type AssignedLabel,
+  type EvaluatorUse,
+  type UseAfterSave,
+  usesAfterSaveOf,
+} from "../../model/evaluator-uses.ts";
+
+/** What the save means for one online evaluation or guardrail, in a few words. */
+function useWordsOf({ use, next }: { use: UseAfterSave; next: string }): string {
+  const version = use.getsNewVersion ? `gets ${next}` : `stays on v${use.version ?? "?"}`;
+  return use.isQueryChanged ? `${version}, query changes` : version;
+}
+
+export function SaveEvaluatorDialog({
+  open,
+  onClose,
+  nextVersion,
+  uses,
+  labels,
+  variables,
+  editedQueries,
+  canMoveLabels,
+  isSaving,
+  onSave,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** Null while the versions are still being read. */
+  nextVersion: number | null;
+  uses: readonly EvaluatorUse[];
+  labels: readonly AssignedLabel[];
+  /** What the changed evaluator reads. */
+  variables: readonly string[];
+  /** The variables of each query this save changes too, by online evaluation. */
+  editedQueries: Readonly<Record<string, readonly string[]>>;
+  /** Whether the member holds `evaluators:deploy`. */
+  canMoveLabels: boolean;
+  isSaving: boolean;
+  onSave: (input: SaveEvaluatorInput) => void;
+}) {
+  const [message, setMessage] = useState("");
+  const [moved, setMoved] = useState<readonly string[]>([]);
+  const next = nextVersion === null ? "the new version" : `v${nextVersion}`;
+  const after = usesAfterSaveOf({
+    uses,
+    movedLabels: moved,
+    assigned: labels,
+    variables,
+    edited: editedQueries,
+  });
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={nextVersion === null ? "Save as a new version" : `Save as v${nextVersion}`}
+      busy={isSaving}
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave({ message, labels: moved });
+      }}
+      primaryAction={{
+        type: "submit",
+        label: "Save version",
+        loading: isSaving,
+        "data-testid": "save-version",
+      }}
+      data-testid="save-evaluator-dialog"
+    >
+      <VStack align="stretch" gap={4}>
+        <Field.Root>
+          <Field.Label>What changed?</Field.Label>
+          <Textarea
+            rows={2}
+            autoresize
+            placeholder="Optional"
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            data-testid="version-message"
+          />
+        </Field.Root>
+        {after.length > 0 && (
+          <VStack align="stretch" gap={0} borderWidth="1px" borderRadius="md">
+            {after.map((use) => (
+              <VStack
+                key={use.id}
+                align="stretch"
+                gap={0}
+                paddingX={3}
+                paddingY={2}
+                borderBottomWidth="1px"
+                _last={{ borderBottomWidth: 0 }}
+                data-testid={`save-use-${use.id}`}
+              >
+                <HStack justify="space-between" gap={3}>
+                  <Text textStyle="sm" truncate>
+                    {use.name}
+                  </Text>
+                  <Text
+                    textStyle="xs"
+                    flexShrink={0}
+                    color={use.getsNewVersion ? "fg" : "fg.muted"}
+                  >
+                    {useWordsOf({ use, next })}
+                  </Text>
+                </HStack>
+                {use.getsNewVersion && use.missing.length > 0 && (
+                  <Text textStyle="xs" color="orange.fg">
+                    Its query does not select {use.missing.map((name) => `{{${name}}}`).join(", ")}
+                  </Text>
+                )}
+              </VStack>
+            ))}
+          </VStack>
+        )}
+        {canMoveLabels &&
+          labels.map(({ label, version }) => (
+            <Checkbox
+              key={label}
+              checked={moved.includes(label)}
+              onCheckedChange={({ checked }) =>
+                setMoved((held) =>
+                  checked === true ? [...held, label] : held.filter((one) => one !== label),
+                )
+              }
+              data-testid={`move-label-${label}`}
+            >
+              Move {label} from v{version} to {next}
+            </Checkbox>
+          ))}
+      </VStack>
+    </Dialog>
+  );
+}

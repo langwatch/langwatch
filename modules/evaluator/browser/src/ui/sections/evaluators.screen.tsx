@@ -1,7 +1,7 @@
 /**
  * `/:project/evaluators`: list, delete (naming the cascade), replicate,
- * push, sync, history, snippets. Creating, editing and history are
- * drawers, opened through `host.openOverlay`.
+ * push, sync, history, snippets. History is a drawer; creating and editing open the evaluator's
+ * page where the project has it, else a drawer. @see modules/evaluator/specs/evaluator-page.feature
  */
 
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -14,6 +14,7 @@ import { useCallback, useState } from "react";
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
+import { opensOnPage } from "../../model/evaluator-page.ts";
 import { EvaluatorDeleteDialog } from "../blocks/evaluator-delete-dialog.tsx";
 import { EvaluatorGridCard } from "../blocks/evaluator-grid-card.tsx";
 import { EvaluatorPushToCopiesDialog } from "./evaluator-push-to-copies-dialog.tsx";
@@ -38,7 +39,9 @@ function cascadeDescription({
 
 export default function EvaluatorsScreen() {
   const host = useEvaluatorHost();
-  const { projectId } = host.scope();
+  const { projectId, projectSlug } = host.scope();
+  const hasPage =
+    !!projectSlug && host.isEditorEnabled() === true && host.hasPermission("evaluations:manage");
   const utils = evaluatorApi.useUtils();
   const evaluatorUtils = evaluatorClient.useUtils();
 
@@ -108,6 +111,10 @@ export default function EvaluatorsScreen() {
   });
 
   const openEditor = (evaluator: { id: string; type?: string; config: unknown }) => {
+    if (hasPage && opensOnPage(evaluator)) {
+      host.navigate(`/${projectSlug}/evaluators/${evaluator.id}`);
+      return;
+    }
     if (evaluator.type === "code") {
       host.openOverlay({
         drawer: "codeEvaluatorEditor",
@@ -122,7 +129,10 @@ export default function EvaluatorsScreen() {
     });
   };
 
-  const openCreate = () => host.openOverlay({ drawer: "evaluatorCategorySelector" });
+  const openCreate = () =>
+    hasPage
+      ? host.navigate(`/${projectSlug}/evaluators/new`)
+      : host.openOverlay({ drawer: "evaluatorCategorySelector" });
 
   const openHistory = (evaluator: EvaluatorRef) =>
     host.openOverlay({

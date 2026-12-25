@@ -15,7 +15,7 @@ import {
   type JudgeEngineKind,
 } from "../../model/online-evaluation-judge.ts";
 
-type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
+export type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 
 /** Each engine's icon, its chip fill and its icon colour. */
 const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: string }>> = {
@@ -29,10 +29,12 @@ const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: 
 };
 
 /** Equal tiles, except where a label's longest word needs more ("Deterministic"). */
-const TILE_COLUMNS = {
-  base: "repeat(4, minmax(min-content, 1fr))",
-  md: "repeat(7, minmax(min-content, 1fr))",
-} as const;
+function tileColumnsOf(count: number) {
+  return {
+    base: `repeat(${Math.min(count, 4)}, minmax(min-content, 1fr))`,
+    md: `repeat(${count}, minmax(min-content, 1fr))`,
+  };
+}
 
 /** The rounded square an engine's icon sits in, in that engine's colour. */
 function EngineIcon({
@@ -81,7 +83,10 @@ export function EnginePicker({
   isMicrobatchEnabled = false,
   isBatch = false,
   onOpenDrawer,
+  engines,
 }: {
+  /** The engines shown; absent, all of them. */
+  engines?: readonly EngineKind[] | undefined;
   /** Whether the evaluation runs at batch level, which Topic clustering needs. */
   isBatch?: boolean;
   value: JudgeEngineKind | null;
@@ -92,9 +97,10 @@ export function EnginePicker({
   /** Whether the project runs the micro-batch, which the deterministic engine runs on. */
   isMicrobatchEnabled?: boolean;
 }) {
+  const choices = ENGINE_CHOICES.filter(({ kind }) => !engines || engines.includes(kind));
   return (
     <Grid
-      templateColumns={TILE_COLUMNS}
+      templateColumns={tileColumnsOf(choices.length)}
       gap={1.5}
       as="fieldset"
       border="none"
@@ -104,7 +110,7 @@ export function EnginePicker({
       aria-label="How to judge"
       data-testid="engine-picker"
     >
-      {ENGINE_CHOICES.map((choice) => {
+      {choices.map((choice) => {
         const isPicked = value === choice.kind;
         const isOffered = isEngineOffered({
           needs: choice.needs,

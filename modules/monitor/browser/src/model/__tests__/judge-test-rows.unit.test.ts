@@ -1,0 +1,129 @@
+/**
+ * The rows of an evaluator's Test it: their columns, their answers and how the answers are counted.
+ * @see modules/monitor/specs/evaluator-editor.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  agreementWordsOf,
+  answerKeyOf,
+  expectedColumnOf,
+  type JudgeTestAnswer,
+  type JudgeTestResultRow,
+  type JudgeTestRow,
+  rowsOfRecords,
+  sentRowOf,
+  tallyOf,
+  withRowEdit,
+  withRowEdits,
+} from "../judge-test-rows.ts";
+import { columnsForDataset } from "../online-evaluation-backtest.ts";
+
+const READING = { failOn: [], isCategory: false, isDeterministic: false };
+const COLUMNS = ["question", "input", "expected_output"];
+const VARIABLES = ["input", "output"];
+
+function answerOf(result: Partial<JudgeTestResultRow>): JudgeTestAnswer {
+  return {
+    key: "",
+    result: {
+      rowId: "row",
+      variables: {},
+      status: "processed",
+      passed: null,
+      score: null,
+      label: null,
+      details: null,
+      costUsd: null,
+      expected: null,
+      agrees: null,
+      ...result,
+    },
+  };
+}
+
+describe("given a dataset picked for Test it", () => {
+  /** @scenario "A dataset column is matched to each variable by name" */
+  it("matches each variable to the column of its name and leaves the others open", () => {
+    const columns = columnsForDataset({ variables: VARIABLES, columns: COLUMNS, picked: {} });
+    expect(columns.input).toBe("input");
+    expect(columns.output || undefined).toBeUndefined();
+    expect(expectedColumnOf({ columns: COLUMNS, picked: undefined })).toBe("expected_output");
+  });
+
+  /** @scenario "A dataset column is matched to each variable by name" */
+  it("keeps a column picked by hand while the dataset has it", () => {
+    const picked = { output: "question" };
+    expect(columnsForDataset({ variables: VARIABLES, columns: COLUMNS, picked }).output).toBe(
+      "question",
+    );
+    expect(
+      columnsForDataset({ variables: VARIABLES, columns: ["input"], picked }).output || undefined,
+    ).toBeUndefined();
+    expect(expectedColumnOf({ columns: COLUMNS, picked: "" })).toBe("");
+    expect(expectedColumnOf({ columns: COLUMNS, picked: "gone" })).toBe("expected_output");
+  });
+
+  it("reads each row's variables and expected answer from the matched columns", () => {
+    const rows = rowsOfRecords({
+      records: [{ id: "record_1", entry: { input: "Hi", expected_output: true } }],
+      columns: { input: "input" },
+      expectedColumn: "expected_output",
+    });
+    expect(rows).toEqual([{ id: "record_1", values: { input: "Hi" }, expected: "true" }]);
+  });
+});
+
+describe("given answered rows", () => {
+  /** @scenario "The line over the table counts the answers" */
+  it("counts each answer, the errors and the ones unlike what was expected", () => {
+    const answers = [
+      answerOf({ passed: true, agrees: true }),
+      answerOf({ passed: true, agrees: false }),
+      answerOf({ passed: false }),
+      answerOf({ status: "error" }),
+    ];
+    expect(tallyOf({ answers, reading: READING }).map(({ label }) => label)).toEqual([
+      "Pass 2",
+      "Fail 1",
+      "Error 1",
+      "Differs 1",
+    ]);
+    expect(agreementWordsOf(answers)).toBe("Matches expected: 1 of 2");
+  });
+
+  /** @scenario "The line over the table counts the answers" */
+  it("reads scores as their lowest and highest", () => {
+    const answers = [answerOf({ score: 4 }), answerOf({ score: 2 }), answerOf({ score: 5 })];
+    expect(tallyOf({ answers, reading: READING }).map(({ label }) => label)).toEqual([
+      "Scores 2 to 5",
+    ]);
+  });
+});
+
+describe("given a row the judge answered", () => {
+  const ROW: JudgeTestRow = { id: "row_1", values: { input: "Hi", output: "Hello" }, expected: "" };
+  const DRAFT = {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { prompt: "Is {{output}} polite?" },
+    engine: { kind: "llm_judge" as const, resultType: "pass_fail" as const },
+  };
+  const keyOf = (row: JudgeTestRow, draft: typeof DRAFT = DRAFT) =>
+    answerKeyOf({ sent: sentRowOf({ row, variables: VARIABLES }), draft });
+  const edited = (edit: { variable?: string; text: string }) =>
+    withRowEdits({ rows: [ROW], edits: withRowEdit({ edits: {}, rowId: ROW.id, ...edit }) })[0]!;
+
+  /** @scenario "An answer goes stale when its row or the judge changes" */
+  it("no longer stands once a value, the expected answer or the judge changes", () => {
+    expect(keyOf(edited({ variable: "output", text: "Go away" }))).not.toBe(keyOf(ROW));
+    expect(keyOf(edited({ text: "pass" }))).not.toBe(keyOf(ROW));
+    expect(keyOf(ROW, { ...DRAFT, settings: { prompt: "Is {{output}} rude?" } })).not.toBe(
+      keyOf(ROW),
+    );
+  });
+
+  /** @scenario "An answer goes stale when its row or the judge changes" */
+  it("stands again once the value is changed back", () => {
+    expect(keyOf(edited({ variable: "output", text: "Hello" }))).toBe(keyOf(ROW));
+  });
+});
