@@ -28,6 +28,7 @@ import type { EvaluatorModelEnvService } from "../../../evaluators/services/eval
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
+import { ROUTE_FLAG_WAIT_MS } from "../evaluation-judge-route.service.ts";
 import type { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -920,6 +921,29 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
 
       expect(tableDown.calls[0]).not.toHaveProperty("route");
       expect(flagsDown.calls[0]).not.toHaveProperty("route");
+    });
+
+    /** @scenario "A routing flag that does not answer in time reads as off" */
+    it.each([
+      ["the judge router flag", LANGWATCH_EVALS_MODEL_ID, "isRouted"],
+      ["the every-call flag", INSTANT_PREVIEW, "isInstantRouted"],
+    ] as const)("judges unrouted when %s never answers", async (_, model, stalled) => {
+      vi.useFakeTimers();
+      try {
+        const built = buildService();
+        built[stalled].mockImplementation(() => new Promise<boolean>(() => undefined));
+
+        const answering = guardrailOn(built.service, model);
+        await vi.advanceTimersByTimeAsync(ROUTE_FLAG_WAIT_MS - 1);
+        expect(built.calls).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1);
+        await answering;
+
+        expect(built.calls).toHaveLength(1);
+        expect(built.calls[0]).not.toHaveProperty("route");
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */

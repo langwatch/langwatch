@@ -12,6 +12,7 @@ import {
   INSTANT_EVALS_ROUTED_FLAG,
   type InstantEvalJudgeApi,
   type InstantEvalQuestion,
+  type InstantEvalSearchCeilingRates,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -30,6 +31,14 @@ type SearchRoutingDeps = {
 };
 
 type RoutedAsk = { projectId: string; questions: readonly InstantEvalQuestion[] };
+type RoutedRequest = RoutedAsk & { text: string };
+type QueryBounds =
+  | Readonly<{ outcome: "unbounded" }>
+  | Readonly<{
+      outcome: "bounded";
+      oneRequestNanoUsd: number;
+      rates: InstantEvalSearchCeilingRates | undefined;
+    }>;
 type FlagScope = { kind: "project"; projectId: string; organizationId: string };
 
 export class InstantEvalSearchRoutingService {
@@ -45,6 +54,30 @@ export class InstantEvalSearchRoutingService {
     if (await this.#isFlagOn({ flag: INSTANT_EVALS_SEARCH_ROUTER_FLAG, scope })) return true;
     const { isRouted } = await this.#routingOf({ projectId, scope, questions });
     return isRouted;
+  }
+
+  /**
+   * What one routed request can cost at worst and the deployed rates, which a routed query's
+   * ceiling is made of. Unbounded where the leaf does not route it or cannot be read.
+   */
+  async getQueryBounds({ projectId, text, questions }: RoutedRequest): Promise<QueryBounds> {
+    try {
+      // The query already routes, whichever flag allowed its questions.
+      const call = await this.deps.judges.routedSearchCall({
+        text,
+        questions,
+        coverage: "every_call",
+      });
+      if (call.outcome !== "routed") return { outcome: "unbounded" };
+      return {
+        outcome: "bounded",
+        oneRequestNanoUsd: call.ceilingNanoUsd,
+        rates: call.runCeiling,
+      };
+    } catch (error) {
+      logger.error({ projectId, error }, "Instant Eval query bounds could not be read");
+      return { outcome: "unbounded" };
+    }
   }
 
   /**

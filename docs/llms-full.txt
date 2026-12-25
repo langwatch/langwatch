@@ -17030,7 +17030,7 @@ Then run the [post-install checklist](/ai-gateway/self-hosting/post-install-chec
 
 ## What the chart renders into the pod
 
-The chart passes these environment variables to the container. Every other key in the gateway `values.yaml` (`cache.*`, `bifrost.*`, `guardrails.*`, `budget.*`, `startup.*`, `otel.auth*`, `otel.batchTimeout`, `otel.maxQueueSize`, `security.*Timeout`, `controlPlane.*Timeout`) does not reach the pod.
+The chart passes these environment variables to the container. Every other key in the gateway `values.yaml` (`cache.*`, `bifrost.*`, `budget.*`, `startup.*`, `otel.auth*`, `otel.batchTimeout`, `otel.maxQueueSize`, `security.*Timeout`, `controlPlane.*Timeout`) does not reach the pod.
 
 | Env var                                                | Value source                                                         | Purpose                                        |
 | ------------------------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------------- |
@@ -45962,7 +45962,7 @@ For example, the first run on the [overview](/features/instant-evals/overview) j
 
 LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above unless routed Instant is on (below).
 
-Each routed query is held at 0.78 USD before it starts, the most it can be charged: its 0.60 USD cost ceiling plus 30%, by default. No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs 0.78 USD of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
+Each routed query is held, before it starts, at the most it can be charged: its cost ceiling plus 30%. The ceiling follows the query's rows and questions, so a few short rows hold a few cents. Most larger queries hold 0.78 USD, and one whose rows need more holds more. No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs that much of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
 
 ### Routed Instant
 
@@ -76995,7 +76995,7 @@ Each plan includes a base volume of events stored for a default window. For exam
 
 Instant Evals are priced separately from events. A judged query or run is charged per input token sent to the judge, at **$0.0546 per million input tokens**. Output is free. Judging ten thousand conversations of average size costs about a quarter of a dollar.
 
-Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, at most 0.78 USD per query by default.
+Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, up to a maximum set for each query from its rows.
 
 Routed Instant, which LangWatch also turns on per organization, does the same for runs and for yes or no judges and API calls, and a routed run's price is a maximum set when it is created. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-instant).
 

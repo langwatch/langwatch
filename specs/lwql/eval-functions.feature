@@ -358,7 +358,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given the search router flag is on for the project's organization
     When a statement with an eval function is executed
     Then every classifier request carries the "search" route and the query's one cost ceiling
-    And the ceiling is the query token budget at the routed query ceiling rate in ADR-190
+    And the ceiling is the one its rows and the deployed prices give it, as in ADR-190 decision 13
     And the query is held at that ceiling times the markup, the most it can be charged
     And its spend is recorded once, priced from the summed cost of its calls at the markup
     And the flag is read for the project within its organization, so an organization rule applies
@@ -366,6 +366,14 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And LangWatch's own decision model passes the route and ceiling on to the judge
     And a project on its own decision model, or an install judging through Connect, sends neither
     And the module reads the real search router flag, so the flag alone turns routing on or off
+
+  @unit
+  Scenario: A routed query's ceiling comes from its rows and the deployed prices
+    Given a routed query, its rows, and the worst case and rates the judge names for them
+    When its ceiling is set
+    Then it covers every row at those rates plus one worst case, so no row is skipped for the flat rate
+    And it leaves room for all the sends at once, up to the token budget at the flat rate
+    And a query the judge names no worst case for keeps the token budget at the flat rate
 
   @unit
   Scenario: Either flag routes a judged query; the routed flag alone routes yes or no only

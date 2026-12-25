@@ -14,13 +14,20 @@ import { createLogger } from "@langwatch/observability";
 /** The project and its organization, which every organization-ruled flag is read for. */
 type EvaluationFlagTarget = { projectId: string; organizationId: string | undefined };
 
+/** The rollout flags one judge call reads, each off where it could not be read in time. */
+type EvaluationRouteFlags = Readonly<{
+  isJudgeRouted: boolean;
+  isEveryCall: boolean;
+  isInstant: boolean;
+}>;
+
 /** One Instant judge call, asking which route it sends. */
 type InstantRouteCall = Readonly<{
   projectId: string;
-  organizationOf: () => Promise<string | undefined>;
   text: string;
   questions: readonly InstantEvalQuestion[];
   isGuardrail: boolean;
+  flags: EvaluationRouteFlags;
 }>;
 
 export type EvaluationJudgeRouting = Readonly<{
@@ -43,7 +50,7 @@ type JudgeRouteCall = Readonly<{
   isGuardrail: boolean;
   text: string;
   questions: readonly InstantEvalQuestion[];
-  call: Pick<InstantRouteCall, "projectId" | "organizationOf">;
+  call: Readonly<{ projectId: string; organizationOf: () => Promise<string | undefined> }>;
 }>;
 
 type EvaluationJudgeRouteDeps = Readonly<{
@@ -52,6 +59,9 @@ type EvaluationJudgeRouteDeps = Readonly<{
 }>;
 
 const logger = createLogger("langwatch:evaluation:judging");
+
+/** How long a call waits on its routing flags, as the models door does. */
+export const ROUTE_FLAG_WAIT_MS = 2_000;
 
 /** What an LLM-as-judge evaluator asks the router for; the table picks its slot and mode. */
 const LLM_JUDGE_ROUTE: InstantEvalJudgeRouteRequest = { job: "llm_judge" };
@@ -79,32 +89,24 @@ export class EvaluationJudgeRouteService {
     call,
   }: JudgeRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     if (!isHostedModel) return undefined;
-    if (
-      isRoutable &&
-      (await this.deps.judgeRouting.isRouted({
-        projectId: call.projectId,
-        organizationId: await call.organizationOf(),
-      }))
-    ) {
-      return LLM_JUDGE_ROUTE;
-    }
-    return this.instantRouteOf({ ...call, text, questions, isGuardrail });
+    const flags = await this.flagsOf({ isRoutable, call });
+    if (flags.isJudgeRouted) return LLM_JUDGE_ROUTE;
+    return this.instantRouteOf({ projectId: call.projectId, text, questions, isGuardrail, flags });
   }
 
   /**
-   * A leaf read that throws leaves the call unrouted, as runs and the door do. A flag read that
-   * throws is off, and the leaf is still asked: it may have no classifier and route anyway. While
-   * a classifier is there, only the every-call flag moves a guardrail off it.
+   * A leaf read that throws leaves the call unrouted, as runs and the door do. The leaf is asked
+   * with every flag off too: it may have no classifier and route anyway. While a classifier is
+   * there, only the every-call flag moves a guardrail off it.
    */
   private async instantRouteOf({
     projectId,
-    organizationOf,
     text,
     questions,
     isGuardrail,
+    flags: { isEveryCall, isInstant },
   }: InstantRouteCall): Promise<InstantEvalJudgeRouteRequest | undefined> {
     try {
-      const { isEveryCall, isFlagged } = await this.instantFlagsOf({ projectId, organizationOf });
       const routed = await this.deps.judges.routedSearchCall({
         text,
         questions,
@@ -112,7 +114,7 @@ export class EvaluationJudgeRouteService {
       });
       if (routed.outcome !== "routed") return undefined;
       // With no hosted classifier here the call is routed anyway: recall it as one.
-      const isSwitchedOn = isGuardrail ? isEveryCall : isFlagged;
+      const isSwitchedOn = isEveryCall || (isInstant && !isGuardrail);
       return isSwitchedOn || routed.isOnlyAnswer ? SEARCH_ROUTE : undefined;
     } catch (error) {
       logger.warn({ error, projectId }, "routed Instant read failed; unrouted");
@@ -120,25 +122,42 @@ export class EvaluationJudgeRouteService {
     }
   }
 
-  /** The two rollout flags; the organization lookup is inside, so a failing one reads as off. */
-  private async instantFlagsOf({
-    projectId,
-    organizationOf,
-  }: Pick<InstantRouteCall, "projectId" | "organizationOf">): Promise<{
-    isEveryCall: boolean;
-    isFlagged: boolean;
-  }> {
+  /**
+   * The call's flags, under one wait for them all. One that throws, or is still out after it, is
+   * off: a guardrail judges inside its caller's request, so a slow flag store never holds it up.
+   */
+  private async flagsOf({
+    isRoutable,
+    call: { projectId, organizationOf },
+  }: Pick<JudgeRouteCall, "isRoutable" | "call">): Promise<EvaluationRouteFlags> {
     const { judgeRouting } = this.deps;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the routing flag did not answer in time")),
+        ROUTE_FLAG_WAIT_MS,
+      );
+    });
+    const target = organizationOf().then((organizationId) => ({ projectId, organizationId }));
+    const isOn = async (read: (target: EvaluationFlagTarget) => Promise<boolean>) => {
+      try {
+        return await Promise.race([target.then(read), late]);
+      } catch (error) {
+        logger.warn({ error, projectId }, "routing flag could not be read; read as off");
+        return false;
+      }
+    };
     try {
-      const target = { projectId, organizationId: await organizationOf() };
-      const isEveryCall = await judgeRouting.isInstantRouted({ ...target, isEveryCall: true });
-      return {
-        isEveryCall,
-        isFlagged: isEveryCall || (await judgeRouting.isInstantRouted(target)),
-      };
-    } catch (error) {
-      logger.warn({ error, projectId }, "routed Instant flags could not be read; read as off");
-      return { isEveryCall: false, isFlagged: false };
+      if (isRoutable && (await isOn((input) => judgeRouting.isRouted(input)))) {
+        return { isJudgeRouted: true, isEveryCall: false, isInstant: false };
+      }
+      const [isEveryCall, isInstant] = await Promise.all([
+        isOn((input) => judgeRouting.isInstantRouted({ ...input, isEveryCall: true })),
+        isOn((input) => judgeRouting.isInstantRouted(input)),
+      ]);
+      return { isJudgeRouted: false, isEveryCall, isInstant };
+    } finally {
+      clearTimeout(timer);
     }
   }
 }

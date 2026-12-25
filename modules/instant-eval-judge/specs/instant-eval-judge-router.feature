@@ -604,6 +604,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it is refused as the free budget exhausted, nothing is sent and no hold is left
 
   @unit
+  Scenario: A call that carries no route is held and refused as a routed one where no classifier is
+    Given a free organization, a call that carries no route, and an install with no hosted classifier
+    When the call is judged
+    Then the worst case of the route it takes is held before it is sent, and settled to what it cost
+    And a call whose worst case does not fit the dollar is refused, and nothing is sent
+
+  @unit
   Scenario: A hold store that fails sends no routed call, and keeps a paid verdict
     Given a free organization and a hold store that cannot be reached
     When a routed call arrives
@@ -747,6 +754,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the route is marked as a guardrail, which only sets its time limits
     And with no hosted classifier it is sent whatever the flags say
     And a flag read or a table read that fails sends no route, as for a direct check
+
+  @unit
+  Scenario: A routing flag that does not answer in time reads as off
+    Given a flag store that does not answer
+    When a judge or a guardrail runs on LangWatch's hosted model
+    Then its routing flags read as off after 2 seconds in all, and the call is judged
+    And where no hosted classifier can answer it is still sent the search route
 
   @unit
   Scenario: With the every-call flag a score or category judge sends the search route
