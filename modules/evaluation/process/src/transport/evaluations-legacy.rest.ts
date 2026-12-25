@@ -1280,7 +1280,7 @@ async function runAndReport({
       params,
       isGuardrail,
       result,
-      costId: await costIdInTime({ costing, projectId }),
+      ...(await costInTime({ costing, projectId })),
     });
 
   const { callerWaiting } = wait;
@@ -1447,13 +1447,13 @@ async function resultBesideCost({
 }
 
 /** The cost's id once it is written; a write that does not settle must not lose the verdict. */
-async function costIdInTime({
+async function costInTime({
   costing,
   projectId,
 }: {
   costing: Promise<{ costId: string | undefined }>;
   projectId: string;
-}): Promise<string | undefined> {
+}): Promise<{ costId: string | undefined }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<{ costId: undefined }>((resolve) => {
     timer = setTimeout(() => {
@@ -1463,7 +1463,9 @@ async function costIdInTime({
   });
 
   try {
-    return (await Promise.race([costing, stalled])).costId;
+    const { costId } = await Promise.race([costing, stalled]);
+
+    return { costId };
   } finally {
     clearTimeout(timer);
   }

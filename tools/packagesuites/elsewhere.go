@@ -103,18 +103,45 @@ func (c stepCommand) runs(script string) bool {
 	return false
 }
 
-// namesFiles is whether a run's arguments narrow it to a file or folder: a path, or a first word
-// that is no option. A run of part of a suite is not the suite.
+// valueOptions take the next word as their value, which is no file the run is narrowed to. An
+// option that narrows it to a folder, such as --dir, is left out.
+var valueOptions = []string{
+	"--config", "-c", "--outputFile", "--reporter", "--coverage", "--exclude", "--bail", "--retry",
+	"--maxWorkers", "--pool", "--environment", "--mode", "--testTimeout", "--hookTimeout", "--filter", "-F",
+}
+
+// namesFiles is whether a run's arguments narrow it to a file or folder: a word that is neither an
+// option nor an option's value. After an option not in valueOptions, only a path is taken for one.
 func namesFiles(arguments []string) bool {
-	for i, word := range arguments {
-		if strings.HasPrefix(word, "-") || strings.HasPrefix(word, "$") {
+	previous := ""
+	for _, word := range arguments {
+		option := previous
+		previous = word
+		switch {
+		case word == "|" || strings.Contains(word, ">"):
+			return false
+		case strings.HasPrefix(word, "-"), strings.HasPrefix(word, "$"):
 			continue
-		}
-		if i == 0 || strings.Contains(word, "/") || strings.Contains(word, ".test.") {
+		case takesValue(option):
+			previous = ""
+			continue
+		case option == "" || option == "--" || strings.Contains(option, "="):
+			return true
+		case strings.Contains(word, "/") || strings.Contains(word, ".test."):
 			return true
 		}
 	}
 	return false
+}
+
+// takesValue is whether the option's value is the next word. A dotted option, such as
+// --outputFile.json, takes one as its parent does; bare --coverage takes none.
+func takesValue(option string) bool {
+	name, _, dotted := strings.Cut(option, ".")
+	if strings.Contains(option, "=") || (name == "--coverage" && !dotted) {
+		return false
+	}
+	return slices.Contains(valueOptions, name)
 }
 
 // isFor is whether the command is the package's: its --filter names the package, or without one it

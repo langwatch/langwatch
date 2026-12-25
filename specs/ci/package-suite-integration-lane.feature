@@ -417,6 +417,7 @@ Feature: A package's integration suite runs in CI when it declares one
       Then it fails, naming the workflow and the script
       And a step that runs the script of another package only does not count
       And a step that names a file or folder to run does not count
+      And a path that is an option's value, such as a config or an output file, narrows nothing
       And a step that takes its package from a row of the job's matrix counts
 
     @unit
