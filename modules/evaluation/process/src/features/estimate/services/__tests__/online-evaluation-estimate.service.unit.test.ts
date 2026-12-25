@@ -9,6 +9,7 @@ import {
   QueryScanLimitExceededError,
 } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -383,6 +384,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
           },
         }),
       }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),

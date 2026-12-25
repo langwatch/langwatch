@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   bootIsolatedLiveWorker,
   liveStoresConfigured,
-  type LiveWorker,
+  type IsolatedLiveWorker,
 } from "./worker-live.fixture.ts";
 import {
   EVALUATOR_STEP,
@@ -45,7 +45,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 describe.skipIf(!liveStoresConfigured)(
   "given a self-hosted install upgrading from the previous release",
   () => {
-    let worker: LiveWorker | undefined;
+    let worker: IsolatedLiveWorker | undefined;
     let seeded: Awaited<ReturnType<typeof seedPreviousRelease>>;
     let first: Awaited<ReturnType<typeof runBothSteps>>;
     let lastPassAt = 0;
@@ -59,7 +59,7 @@ describe.skipIf(!liveStoresConfigured)(
           PII_REDACTION_MODEL_ENDPOINT: "http://127.0.0.1:9/pii",
         },
       });
-      seeded = await seedPreviousRelease(worker.application);
+      seeded = await seedPreviousRelease(worker);
       first = await runBothSteps({
         application: worker.application,
         organizationId: seeded.organizationId,

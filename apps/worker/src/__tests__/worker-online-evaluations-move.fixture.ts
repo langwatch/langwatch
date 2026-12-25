@@ -11,10 +11,12 @@ import {
 } from "@langwatch/monitor-contract";
 import { MigrationPassAlreadyRunningError, OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
+import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
+import { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationRecord } from "@langwatch/system-migrations";
 
-import type { LiveWorker } from "./worker-live.fixture.ts";
+import type { IsolatedLiveWorker, LiveWorker } from "./worker-live.fixture.ts";
 
 export const LANGEVALS_RUN = /^(langevals|ragas|azure|openai|presidio|lingua)\//;
 /** Runs in nlpgo under its own type (ADR-281), so the engine step reports nothing for it. */
@@ -66,8 +68,32 @@ export function enterpriseLicence(): string {
 
 export type Application = LiveWorker["application"];
 
+/** The previous release had PII detection on without a licence; saving one now asks for it. */
+async function switchOnPii({
+  databaseUrl,
+  projectId,
+}: {
+  databaseUrl: string;
+  projectId: string;
+}): Promise<void> {
+  const prisma = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+  });
+  try {
+    const count = await prisma.$executeRaw`
+      UPDATE "Monitor" SET enabled = true WHERE "projectId" = ${projectId} AND "checkType" = ${PII_TYPE}
+    `;
+    if (count !== 1) throw new Error("the seed holds no single PII evaluation to switch on");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 /** One project holding one online evaluation per langevals type, plus the precondition shapes. */
-export async function seedPreviousRelease(application: Application) {
+export async function seedPreviousRelease({
+  application,
+  databaseUrl,
+}: Pick<IsolatedLiveWorker, "application" | "databaseUrl">) {
   const { organization, team } = await application
     .service(OrganizationApi)
     .createForProvisioning({ name: "Acme" });
@@ -111,11 +137,13 @@ export async function seedPreviousRelease(application: Application) {
       sample: 1,
       executionMode,
       evaluatorId: evaluator.id,
+      enabled: checkType !== PII_TYPE,
       level,
       ...(threadIdleTimeout === undefined ? {} : { threadIdleTimeout }),
     });
   };
   for (const checkType of types) await online({ checkType });
+  await switchOnPii({ databaseUrl, projectId: project.id });
   const judge = "langevals/llm_boolean";
   await online({
     checkType: judge,
