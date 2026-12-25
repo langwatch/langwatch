@@ -1054,6 +1054,74 @@ describe("given a shared folder whose links lead elsewhere in it", () => {
       fs.symlinkSync("../.env", path.join(root, "sub", "n2"));
       fs.symlinkSync("src", path.join(root, "pk"));
       fs.mkdirSync(path.join(top, "other"));
+      fs.symlinkSync("..", path.join(root, "sub", "lk"));
+    });
+
+    const refusedInEveryMode = (commands: readonly string[]): void => {
+      for (const command of commands) {
+        const grants = [patternOf(bash("cd sub")), "* *"];
+        expect(decideWith({ command }).kind, command).toBe("refuse");
+        expect(decideWith({ command, grants }).kind, command).toBe("refuse");
+        expect(decideWith({ command, skipPermissions: true }).kind, command).toBe("refuse");
+      }
+    };
+
+    /** @scenario "A secret file asks even for a read" */
+    it("still checks an option value after --, and adds the whole word", () => {
+      refusedInEveryMode([
+        "npm run p -- --config=../x.txt",
+        "npx tsc -- --project=../src",
+        "pnpm test -- --dir=../..",
+        "npm run p -- -c../x.txt",
+        "npm run p -- --config=sub/lk/../x.txt",
+      ]);
+      fs.symlinkSync(".env", path.join(root, "a\\tb"));
+      expectAsk(["cat -- 'a\\tb'"]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("reads a word after a plain cd from there with the same rules", () => {
+      fs.symlinkSync(path.join(top, "other"), path.join(root, "sub", "o1"));
+      refusedInEveryMode([
+        "cd sub && cat lk/../notes.txt",
+        `cd ${root}/sub && cat lk/../notes.txt`,
+      ]);
+      const grants = [patternOf(bash("cd sub"))];
+      expect(decideWith({ command: "cd sub && cat o*", grants }).kind).toBe("ask");
+      fs.mkdirSync(path.join(root, "src", "many"));
+      for (let index = 0; index <= LINE_LIMITS.matches / 2; index += 1) {
+        fs.writeFileSync(path.join(root, "src", "many", `f${index}`), "");
+      }
+      expect(
+        decideWith({
+          command: "cd src/many && wc -l f* f*",
+          grants: [patternOf(bash("cd src/many"))],
+        }),
+      ).toMatchObject({
+        kind: "ask",
+        reason: expect.stringContaining("longer than the rules read"),
+      });
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("reads from the folder a cd by full path names, and from the top when a cd does not move", () => {
+      const grants = [patternOf(bash(`cd ${root}/src`)), patternOf(bash("cd sub"))];
+      expect(decideWith({ command: `cd ${root}/src && cat app.ts`, grants }).kind).toBe("run");
+      expect(decideWith({ command: `cd ${root} && cat n1`, grants }).kind).toBe("ask");
+      for (const command of ["false && cd sub; cat n1", "cd sub | cat n1", "cd sub & cat n1"]) {
+        expect(decideWith({ command, grants }), command).toMatchObject({
+          kind: "ask",
+          reason: expect.stringContaining("n1 (which leads to .env)"),
+        });
+      }
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("names the reading that leaves the folder when it refuses", () => {
+      expect(decideWith({ command: "ls in/../.." })).toMatchObject({
+        kind: "refuse",
+        message: expect.stringContaining(`points at ${top},`),
+      });
     });
 
     /** @scenario "A secret file asks even for a read" */
@@ -1090,7 +1158,8 @@ describe("given a shared folder whose links lead elsewhere in it", () => {
         expect(decideWith({ command }).kind, command).toBe("refuse");
         expect(decideWith({ command, skipPermissions: true }).kind, command).toBe("refuse");
       }
-      expectAsk(["cat -- -d/.env", "cat -- -d/n3"]);
+      expect(decideWith({ command: "cat -- -d/.env" }).kind).toBe("refuse");
+      expectAsk(["cat -- ./-d/n3"]);
       expect(decideWith({ command: "cat n1", skipPermissions: true }).kind).toBe("run");
     });
 
@@ -1110,6 +1179,22 @@ describe("given a shared folder whose links lead elsewhere in it", () => {
 
     /** @scenario "A secret file asks even for a read" */
     it("asks for a later read when the folder the line changes to is unknown", () => {
+      const others = [patternOf(bash("cd in"))];
+      for (const command of ["cd in && ls sub", "cd in && echo hi"]) {
+        expect(decideWith({ command, grants: others }).kind, command).toBe("run");
+      }
+      for (const command of ["cd in && head -n 5 README.md", "cd in && grep -h x README.md"]) {
+        expect(decideWith({ command, grants: others }), command).toMatchObject({
+          reason: expect.stringContaining("README.md (read after the line changes folders)"),
+        });
+      }
+      const upward = `cd ${root}/in/.. && cat n2`;
+      expect(
+        decideWith({ command: upward, grants: [patternOf(bash(`cd ${root}/in/..`))] }),
+      ).toMatchObject({
+        kind: "ask",
+        reason: expect.stringContaining("may hold secrets"),
+      });
       fs.mkdirSync(path.join(root, "-"));
       const grants = [
         patternOf(bash("cd -")),
@@ -1194,6 +1279,9 @@ describe("given a shared folder whose links lead elsewhere in it", () => {
         "git diff n1",
         "git log -- n1",
         "git show HEAD -- n1",
+        "git add ./n1",
+        "git status ./n1",
+        "git diff ./n1",
       ]);
       fs.mkdirSync(path.join(root, ".aws"));
       fs.writeFileSync(path.join(root, ".aws", "config"), "[default]\n");

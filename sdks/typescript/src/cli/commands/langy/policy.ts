@@ -2721,6 +2721,20 @@ function stepAt(step: string): Step {
   }
 }
 
+/** True when a real path is the shared folder or inside it. */
+const isInsideRoot = ({
+  target,
+  root,
+  realpath = defaultRealpath,
+}: {
+  target: string;
+  root: string;
+  realpath?: (value: string) => string;
+}): boolean => {
+  const rootReal = realpath(root);
+  return target === rootReal || target.startsWith(`${rootReal}${path.sep}`);
+};
+
 /** Where a path argument really points, and whether that is inside the folder. */
 export function resolvePathInsideRoot({
   target,
@@ -2740,9 +2754,10 @@ export function resolvePathInsideRoot({
   const walk = walkPath({ expanded, start: path.isAbsolute(expanded) ? "/" : rootReal, realpath });
   const resolved = realpath(walk.resolved);
   const written = realpath(path.resolve(root, expanded));
-  const isInside = (where: string) =>
-    where === rootReal || where.startsWith(`${rootReal}${path.sep}`);
-  return { resolved, written, inside: isInside(resolved) && isInside(written), link: walk.link };
+  const inside = [resolved, written].every((where) =>
+    isInsideRoot({ target: where, root, realpath }),
+  );
+  return { resolved, written, inside, link: walk.link };
 }
 
 /** One pass over the steps, keeping the real parent; the disk is not read past a missing step. */
@@ -3429,18 +3444,23 @@ export const LINE_LIMITS = {
 function tooLongToRead({
   command,
   parts,
+  moved,
   folder,
 }: {
   command: string;
   parts: CommandPart[];
+  /** The parts a plain `cd` moved, read from there: their matches count too. */
+  moved: CommandPart[];
   folder: FolderAnswers;
 }): PolicyDecision | null {
-  const wildcards = parts.flatMap((part) => part.tokens.filter((token) => isWildcard(token)));
+  const wildcardsOf = (some: CommandPart[]) =>
+    some.flatMap((part) => part.tokens.filter((token) => isWildcard(token)));
+  const wildcards = wildcardsOf(parts);
   const within =
     command.length <= LINE_LIMITS.characters &&
     parts.length <= LINE_LIMITS.parts &&
     wildcards.length <= LINE_LIMITS.wildcards &&
-    matchesWithin({ wildcards, folder });
+    matchesWithin({ wildcards: [...wildcards, ...wildcardsOf(moved)], folder });
   if (within) return null;
   const { characters, parts: most, wildcards: wild, matches } = LINE_LIMITS;
   return {
@@ -3483,20 +3503,29 @@ const GIT_KEEPS_LINKS: ReadonlySet<string> = new Set(["add", "status", "diff", "
  */
 function secretAfterMove({
   part,
-  where,
+  moved,
+  unknown,
   secretRead,
 }: {
   part: CommandPart;
-  where: string | null | undefined;
+  moved: CommandPart | undefined;
+  unknown: boolean;
   secretRead: SecretName;
 }): string | null {
   const own = secretReadByPart({ part, secretRead });
-  if (own !== null || where === undefined) return own;
-  if (where !== null)
-    return secretReadByPart({ part: partIn({ part, folder: where }), secretRead });
-  const [first] = pathTokensOf(part);
+  if (own !== null) return own;
+  if (moved !== undefined) return secretReadByPart({ part: moved, secretRead });
+  if (!unknown || !printsContent(commandWords(part)[0] ?? "")) return null;
+  const words = pathTokensOf(part);
+  const first = words.find((word) => !/^\d+$/.test(word)) ?? words[0];
   return first === undefined ? null : `${first} (read after the line changes folders)`;
 }
+
+/** A read-only command that prints what is in the files it is given. */
+const printsContent = (name: string): boolean =>
+  !NAMES_ONLY_COMMANDS.has(name) &&
+  !TEXT_PRINTING_COMMANDS.has(name) &&
+  (READ_ONLY_COMMANDS.has(name) || SCRIPT_COMMANDS.has(name));
 
 /** A listing is judged by the names it is given; a command that reads a file, by what it reads. */
 function secretReadByPart({
@@ -3575,27 +3604,30 @@ function plainFolder({
   realpath: (value: string) => string;
   isDirectory: (target: string) => boolean;
 }): string | null {
-  const goesUp = target.split("/").includes("..");
-  if (/^[-~/]/.test(target) || goesUp || isWildcard(target)) return null;
-  const check = resolvePathInsideRoot({ target, root, realpath });
+  // A full path counts when it names the shared folder or a folder in it.
+  const relative = path.isAbsolute(target) ? path.relative(root, target) || "." : target;
+  const goesUp = [target, relative].some((word) => word.split("/").includes(".."));
+  if (/^[-~/]/.test(relative) || goesUp || isWildcard(target)) return null;
+  const check = resolvePathInsideRoot({ target: relative, root, realpath });
   const isFolder = isDirectory(check.resolved);
-  return check.inside && check.link === "none" && isFolder ? target : null;
+  return check.inside && check.link === "none" && isFolder ? relative : null;
 }
 
-/** The parts a plain `cd` moved, read from there; their wildcards count as the shell's too. */
+/** Each part a plain `cd` moved, read from there; its wildcards count as the shell's too. */
 function movedParts({
   folders,
   unquotedWildcards,
 }: {
   folders: Map<CommandPart, string | null>;
   unquotedWildcards: Set<string>;
-}): CommandPart[] {
-  const moved = [...folders].flatMap(([part, where]) =>
-    where === null ? [] : [partIn({ part, folder: where })],
-  );
-  for (const part of moved) {
-    for (const [index, token] of part.tokens.entries()) {
-      if (part.expands?.[index] === true) unquotedWildcards.add(token);
+}): Map<CommandPart, CommandPart> {
+  const moved = new Map<CommandPart, CommandPart>();
+  for (const [part, where] of folders) {
+    if (where === null) continue;
+    const inFolder = partIn({ part, folder: where });
+    moved.set(part, inFolder);
+    for (const [index, token] of inFolder.tokens.entries()) {
+      if (inFolder.expands?.[index] === true) unquotedWildcards.add(token);
     }
   }
   return moved;
@@ -3605,7 +3637,7 @@ function movedParts({
 function partIn({ part, folder }: { part: CommandPart; folder: string }): CommandPart {
   const paths = new Set(pathTokensOf(part));
   const tokens = part.tokens.map((token) =>
-    paths.has(token) && !/^[~/]/.test(token) ? path.join(folder, token) : token,
+    paths.has(token) && !/^[~/]/.test(token) ? `${folder}/${token}` : token,
   );
   return { ...part, tokens };
 }
@@ -3644,11 +3676,17 @@ function decideBash({
   const isFolderDirectory = (relative: string): boolean =>
     isDirectory(path.resolve(root, relative));
   const folders = foldersOfParts({ parts: parsed.parts, root, realpath, isDirectory });
-  const moved = movedParts({ folders, unquotedWildcards });
+  const movedOf = movedParts({ folders, unquotedWildcards });
+  const moved = [...movedOf.values()];
   const secretName = secretNameOf({ root, rootReal, realpath, homedir });
   const secretRead = secretReadOf({ secretName, unquotedWildcards, folder });
   const secretOf = (part: CommandPart) =>
-    secretAfterMove({ part, where: folders.get(part), secretRead });
+    secretAfterMove({
+      part,
+      moved: movedOf.get(part),
+      unknown: folders.get(part) === null,
+      secretRead,
+    });
   const folderEffect = folderEffectOf({
     parts: parsed.parts,
     folder,
@@ -3677,7 +3715,7 @@ function decideBash({
   // Refusals hold in every mode, so they are decided before anything else.
   const refusal = refusalOf({ parts: [...parsed.parts, ...moved], root, realpath, homedir });
   if (refusal !== null) return refusal;
-  const tooLong = tooLongToRead({ command, parts: parsed.parts, folder });
+  const tooLong = tooLongToRead({ command, parts: parsed.parts, moved, folder });
   if (tooLong !== null) return tooLong;
 
   if (parsed.parts.length === 0) {
@@ -3693,11 +3731,10 @@ function decideBash({
 
   // A part that names a file which may hold secrets never runs on its own, so
   // the shell asks for the same answer a read of that file asks for.
+  const judged = (part: CommandPart): boolean =>
+    runsWithoutACard({ part, context }) && folderEffect(part) === null;
   const runsOnItsOwn = (part: CommandPart): boolean =>
-    !unknowable &&
-    runsWithoutACard({ part, context }) &&
-    folderEffect(part) === null &&
-    secretOf(part) === null;
+    !unknowable && [part, movedOf.get(part) ?? part].every(judged) && secretOf(part) === null;
 
   const segments: CommandSegment[] = parsed.parts.map((part) => ({
     command: part.text,
@@ -3958,12 +3995,32 @@ function pathsNamedAt({
   afterEndOfOptions: boolean;
 }): { paths: string[]; endsOptions: boolean } {
   const token = part.tokens[index]!;
-  const next = part.tokens[index + 1];
   const named = (...paths: string[]) => ({ paths, endsOptions: false });
   // `2>/dev/null` discards output rather than reaching a file outside the
   // folder; any other redirect target is judged as the path it names.
   if (part.redirectTarget[index] === true) return token === DISCARD_DEVICE ? named() : named(token);
-  if (afterEndOfOptions) return wordAfterEndOfOptions({ part, index, name });
+  const asOption = optionPathsAt({ part, index, name, afterEndOfOptions });
+  if (!afterEndOfOptions) return asOption;
+  // After `--` the whole word is a file name too, on top of what it names as an option.
+  const whole = wordAfterEndOfOptions({ part, index, name });
+  return { paths: [...new Set([...asOption.paths, ...whole.paths])], endsOptions: true };
+}
+
+/** The paths a word names read as an option, an option value or an operand. */
+function optionPathsAt({
+  part,
+  index,
+  name,
+  afterEndOfOptions,
+}: {
+  part: CommandPart;
+  index: number;
+  name: string;
+  afterEndOfOptions: boolean;
+}): { paths: string[]; endsOptions: boolean } {
+  const token = part.tokens[index]!;
+  const next = part.tokens[index + 1];
+  const named = (...paths: string[]) => ({ paths, endsOptions: false });
   if ((token === "cd" || DIRECTORY_FLAGS.has(token)) && next !== undefined) return named(next);
   const valuePath = pathOfOptionValue({ part, index, name, afterEndOfOptions });
   if (valuePath !== undefined) return named(...valuePath);
@@ -4020,7 +4077,7 @@ function wordAfterEndOfOptions({
   name: string;
 }): { paths: string[]; endsOptions: boolean } {
   const token = part.tokens[index]!;
-  const text = isTextArgument({ name, token, quoted: part.quoted[index] === true });
+  const text = TEXT_PRINTING_COMMANDS.has(name) && part.quoted[index] === true;
   const isPath = !text && isPathCandidate({ name, token, afterEndOfOptions: true });
   return { paths: isPath ? [token] : [], endsOptions: true };
 }
@@ -4199,7 +4256,10 @@ function boundaryEscape({
   for (const target of pathTokensOf(part)) {
     const check = resolvePathInsideRoot({ target, root, realpath, homedir });
     if (!check.inside) {
-      return outsideMessage({ target, resolved: check.resolved, root });
+      const outside = isInsideRoot({ target: check.resolved, root, realpath })
+        ? check.written
+        : check.resolved;
+      return outsideMessage({ target, resolved: outside, root });
     }
   }
   return null;

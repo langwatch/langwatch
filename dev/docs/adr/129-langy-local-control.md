@@ -298,11 +298,12 @@ the folder.
   both as written and as its links lead: it is refused when either reading
   leaves the folder and asks when either one may hold secrets, so a link to a
   secret file, one that cannot be followed or read, and a command that follows
-  links while it walks a folder (`tree -l`, `du -L`, `ls -RL`) ask. Every word
-  after `--` but `-` is a path. A command that prints no content (`ls`, `stat`)
-  and a git step that keeps a link as its text are judged by the link itself.
-  After one plain `cd` into the folder, later words are read from there; after
-  any other folder change, a later file read asks. `printf` runs only
+  links while it walks a folder (`tree -l`, `du -L`, `ls -RL`) ask. After `--`
+  every word but `-` is also a file name, on top of what it names as an option.
+  A command that prints no content (`ls`, `stat`) and a git step that keeps a
+  link as its text are judged by the link itself. After one plain `cd` into the
+  folder, by relative or full path, later words are read from there by the same
+  rules; after any other folder change, a later read that prints a file asks. `printf` runs only
   with a written format that prints, and `date` only when it reads.
 - **A command that ran without a card says which hooks it left out.** When a
   git subcommand in it can start a hook (`GIT_HOOK_RULES` in
