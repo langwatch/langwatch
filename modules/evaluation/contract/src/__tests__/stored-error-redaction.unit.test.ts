@@ -359,6 +359,7 @@ describe("redactStoredErrorTexts", () => {
         tenantId: "tenant_a",
         rows: [{ key: "a1", traceIds: ["trace_a1"] }],
         writtenKeys: ["a1"],
+        keptKeys: [],
       },
       unroutableErasureChecks: [],
     };
@@ -643,26 +644,6 @@ describe("redactStoredErrorTexts after a failed page", () => {
       errors: [writeFailed, saveFailed],
     });
   });
-});
-
-describe("SECRET_SHAPED_TEXT_RE2", () => {
-  const prefilter = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
-
-  it.each([
-    `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`,
-    `invalid x-api-key sk-ant-api03-${"abcdEFGH1234"}`,
-    `API key not valid. AIzaSyA${"1234567890abcdef"}`,
-    `token=${"ghp_abcdefgh12345678"}`,
-    "Authorization: Bearer abc.def.ghi",
-    `AKIA${"ABCDEFGHIJKLMNOP"} is not authorised`,
-    "password: hunter2hunter2",
-    `GET /v1/models?key=${"abcd1234".repeat(3)}`,
-    `{"key": "${"abcd1234".repeat(3)}"}`,
-    `Authorization: Basic ${"dXNlcjpw"}YXNzd29yZA==`,
-  ])("finds every text the redaction changes: %s", (text) => {
-    expect(redactSecretFragments(text)).not.toBe(text);
-    expect(prefilter.test(text)).toBe(true);
-  });
 
   /** @scenario "The stored-error cleanup reports the rows it kept per project" */
   it("reports the rows it kept by tenant when it finishes and when it fails, with no key", async () => {
@@ -691,5 +672,98 @@ describe("SECRET_SHAPED_TEXT_RE2", () => {
     expect(failed.logged).toEqual([{ rowsKept: 3, keptByTenant: counts }]);
     expect(resumed.logged).toEqual([{ rowsKept: 4, keptByTenant: all }]);
     expect(report.keptByTenant).toEqual(all);
+  });
+
+  /** @scenario "The stored-error cleanup reports the rows it kept per project" */
+  it("names at most 100 projects in the checkpoint, and all of them in the log", async () => {
+    const tenants = Array.from({ length: 101 }, (_, at) => `tenant_${String(at).padStart(3, "0")}`);
+    const rows = rowsOf(
+      Object.fromEntries(
+        tenants.map((tenantId) => [tenantId, [{ key: "k1", traceIds: [], text: LEAKED }]]),
+      ),
+    );
+
+    const run = sweep({ ...rows, rewriteErrorTexts: async () => "kept" });
+    const report = await run;
+
+    const counts = tenants.map((tenantId) => ({ tenantId, rows: 1 }));
+    expect(report.rowsKept).toBe(101);
+    expect(report.keptByTenant).toEqual(counts.slice(0, 100));
+    expect(run.logged).toEqual([{ rowsKept: 101, keptByTenant: counts }]);
+  });
+
+  it("counts a kept row once when the page is read again from an earlier, replaced row", async () => {
+    const row = (key: string): Row => ({ key, traceIds: [], text: LEAKED });
+    const rows = rowsOf({ tenant_a: [row("a1"), row("b1"), row("c1"), row("d1")] });
+    let replaced = false;
+    const replacingOnce: StoredErrorRows<Row> = {
+      ...rows,
+      rewriteErrorTexts: async (params) => {
+        if (params.row.key !== "b1") return "kept";
+        if (replaced) return rows.rewriteErrorTexts(params);
+        replaced = true;
+        return "replaced";
+      },
+    };
+
+    const report = await sweep(replacingOnce);
+
+    expect(report.rowsKept).toBe(3);
+    expect(report.keptRows.map(({ key }) => key)).toEqual(["a1", "c1", "d1"]);
+    expect(report.rowsRewritten).toBe(1);
+  });
+
+  it("leaves a kept row out of the counts once its erasure check deleted it, on a retry too", async () => {
+    const rows = rowsOf({
+      tenant_a: [
+        { key: "a1", traceIds: ["trace_a1"], text: LEAKED },
+        { key: "a2", traceIds: ["trace_a2"], text: LEAKED },
+      ],
+    });
+    let lookupFails = true;
+    const saved: StoredErrorRedactionReport[] = [];
+    const run = (resumeFrom: unknown) =>
+      redactStoredErrorTexts({
+        logKept: () => undefined,
+        rows: { ...rows, rewriteErrorTexts: async () => "kept" },
+        redact,
+        findErasedTraceIds: async ({ traceIds }) => {
+          if (lookupFails) throw new Error("the removal store cannot answer");
+          return traceIds.filter((id) => id === "trace_a1");
+        },
+        dryRun: false,
+        signal: new AbortController().signal,
+        resumeFrom,
+        save: async (report) => void saved.push(report),
+      });
+
+    await expect(run(null)).rejects.toThrow("the removal store cannot answer");
+    const stopped = saved.at(-1)!;
+    lookupFails = false;
+    const report = await run(stopped);
+
+    expect(stopped.rowsKept).toBe(0);
+    expect(report.keptRows).toEqual([{ tenantId: "tenant_a", key: "a2" }]);
+    expect(report.keptByTenant).toEqual([{ tenantId: "tenant_a", rows: 1 }]);
+  });
+});
+
+describe("SECRET_SHAPED_TEXT_RE2", () => {
+  const prefilter = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
+
+  it.each([
+    `Incorrect API key provided: sk-proj-${"abcd1234wxyz"}`,
+    `invalid x-api-key sk-ant-api03-${"abcdEFGH1234"}`,
+    `API key not valid. AIzaSyA${"1234567890abcdef"}`,
+    `token=${"ghp_abcdefgh12345678"}`,
+    "Authorization: Bearer abc.def.ghi",
+    `AKIA${"ABCDEFGHIJKLMNOP"} is not authorised`,
+    "password: hunter2hunter2",
+    `GET /v1/models?key=${"abcd1234".repeat(3)}`,
+    `{"key": "${"abcd1234".repeat(3)}"}`,
+    `Authorization: Basic ${"dXNlcjpw"}YXNzd29yZA==`,
+  ])("finds every text the redaction changes: %s", (text) => {
+    expect(redactSecretFragments(text)).not.toBe(text);
+    expect(prefilter.test(text)).toBe(true);
   });
 });

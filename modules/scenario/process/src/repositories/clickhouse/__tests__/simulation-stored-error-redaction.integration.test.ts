@@ -15,7 +15,7 @@ import {
 import { ClickHouseMigrateTask, reconcileTTL } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { SimulationStoredErrorRedactionService } from "../../../services/simulation-stored-error-redaction.service.ts";
 import { ClickHouseSimulationStoredErrorRepository } from "../clickhouse.simulation-stored-error.repository.ts";
@@ -437,6 +437,13 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     return Number(((await result.json()) as { n: string }[])[0]!.n);
   };
 
+  const deleteRows = () =>
+    client.command({
+      query: "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+
   beforeAll(async () => {
     const [endpoint] = await startMigratedTestClickHouses({
       suite: "scenario-stored-error-retention",
@@ -452,39 +459,31 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
         "ALTER TABLE simulation_runs MODIFY SETTING ttl_only_drop_parts = 1, " +
         "max_bytes_to_merge_at_max_space_in_pool = 1, max_bytes_to_merge_at_min_space_in_pool = 1",
     });
+  }, 300_000);
+
+  beforeEach(async () => {
+    await deleteRows();
     await client.insert({
       table: "simulation_runs",
       format: "JSONEachRow",
       values: [stored("a_expired", 49), stored("b_retained", 400)],
       clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
     });
-  }, 300_000);
+  });
 
   afterAll(async () => {
     if (!client) return;
-    await client.command({
-      query: "ALTER TABLE simulation_runs DELETE WHERE TenantId = {tenantId:String}",
-      query_params: { tenantId: RETENTION_TENANT },
-    });
+    await deleteRows();
     await client.close();
   });
 
-  /** @scenario "The stored-error cleanup passes a run already past its retention" */
-  it("counts the expired run as kept, and redacts the one after it", async () => {
-    const queries = vendorQueryClient({ vendor: client, indexes: [] });
-    // ClickHouse drops the expired copy in milliseconds; waiting for it makes the order certain.
-    const dropping: Parameters<
-      typeof ClickHouseSimulationStoredErrorRepository.create
-    >[0]["client"] = {
-      query: (request) => queries.query(request),
-      command: (request) => queries.command(request),
-      insert: async (request) => {
-        await queries.insert(request);
-        await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
-      },
-    };
-    const report = await SimulationStoredErrorRedactionService.create({
-      storedErrors: ClickHouseSimulationStoredErrorRepository.create({ client: dropping }),
+  type StoredErrorClient = Parameters<
+    typeof ClickHouseSimulationStoredErrorRepository.create
+  >[0]["client"];
+
+  const redact = (from: StoredErrorClient) =>
+    SimulationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseSimulationStoredErrorRepository.create({ client: from }),
       traces: { findErasedTraceIds: async () => [] },
     }).redact({
       dryRun: false,
@@ -492,6 +491,20 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
       resumeFrom: null,
       save: async () => undefined,
     });
+
+  /** @scenario "The stored-error cleanup passes a run already past its retention" */
+  it("counts the expired run as kept, and redacts the one after it", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    // ClickHouse drops the expired copy in milliseconds; waiting for it makes the order certain.
+    const dropping: StoredErrorClient = {
+      query: (request) => queries.query(request),
+      command: (request) => queries.command(request),
+      insert: async (request) => {
+        await queries.insert(request);
+        await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+      },
+    };
+    const report = await redact(dropping);
 
     const rows = await client.query({
       query: `
@@ -507,6 +520,20 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     ]);
     expect(report.rowsRewritten).toBe(1);
     expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+  });
+
+  /** @scenario "The stored-error cleanup passes a run already past its retention" */
+  it("counts the expired run as kept while ClickHouse still holds its copy", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES simulation_runs" });
+    try {
+      const report = await redact(vendorQueryClient({ vendor: client, indexes: [] }));
+
+      expect(await expiredVersions()).toBe(2);
+      expect(report.rowsRewritten).toBe(1);
+      expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+    } finally {
+      await client.command({ query: "SYSTEM START TTL MERGES simulation_runs" });
+    }
   });
 });
 

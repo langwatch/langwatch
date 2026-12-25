@@ -334,21 +334,22 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.
     const next = String(BigInt(row.version) + 1n);
-    const ownCopy = newest.some(
-      (stored) =>
-        stored.version === next &&
-        isSameText(stored.error, row.error) &&
-        isSameText(stored.errorDetails, row.errorDetails) &&
-        isSameText(stored.lastAttemptError, row.lastAttemptError) &&
-        isSameText(stored.details, row.details),
-    );
-    if (ownCopy) return "written";
-    // ClickHouse drops a copy past its retention as soon as it is stored. The row read is still the
-    // newest, and goes the same way at the table's next retention merge.
+    const isOwnCopy = (stored: (typeof newest)[number]): boolean =>
+      stored.version === next &&
+      isSameText(stored.error, row.error) &&
+      isSameText(stored.errorDetails, row.errorDetails) &&
+      isSameText(stored.lastAttemptError, row.lastAttemptError) &&
+      isSameText(stored.details, row.details);
+    // ClickHouse drops a copy past its retention soon after it is stored, and the row read is the
+    // newest again until the table's next retention merge. So the copy does not count as written.
     const isExpired =
       newest.length > 0 &&
-      newest.every((stored) => stored.version === row.version && stored.pastRetention === 1);
-    return isExpired ? "kept" : "replaced";
+      newest.every(
+        (stored) =>
+          stored.pastRetention === 1 && (stored.version === row.version || isOwnCopy(stored)),
+      );
+    if (isExpired) return "kept";
+    return newest.some(isOwnCopy) ? "written" : "replaced";
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
