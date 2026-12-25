@@ -125,6 +125,13 @@ Feature: App opens reach Customer.io on the opening user
     And a page open after that sends it, while a sent one keeps its claim for good
 
   @unit
+  Scenario: A once-per-person send that went but could not be confirmed is not sent again by its retry
+    Given Customer.io took usage_page_viewed
+    And making its once-per-person claim long failed, so the delivery failed
+    When the queue retries that job at once, and again after the hour
+    Then the job's week-long delivered claim stops both retries, and Customer.io received it once
+
+  @unit
   Scenario: A person's later facts are not held behind a spent send
     Given an app page open or first Langy message used up its retries
     When the queue gives up on it

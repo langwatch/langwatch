@@ -103,6 +103,18 @@ class StuckReleaseClaims extends ClockedClaims {
   }
 }
 
+/** Claims whose first confirm fails, as a store connection lost for a moment does. */
+class FirstConfirmFailsClaims extends ClockedClaims {
+  #failed = false;
+  override async confirm(key: string, ttlSeconds: number | null): Promise<void> {
+    if (!this.#failed) {
+      this.#failed = true;
+      throw new Error("claim store unavailable");
+    }
+    await super.confirm(key, ttlSeconds);
+  }
+}
+
 function deliveryOver(claims: NurturingClaimRepository, cio = customerIo()) {
   const posthog = MemoryPostHogChannel.create();
   const delivery = NurturingDeliveryService.create({
@@ -854,6 +866,24 @@ describe("NurturingDeliveryService once-per-person sends", () => {
       });
     },
   );
+
+  describe("when Customer.io takes usage_page_viewed but confirming its claim fails", () => {
+    /** @scenario "A once-per-person send that went but could not be confirmed is not sent again by its retry" */
+    it("fails the delivery, and the queue's retries of that job send nothing more", async () => {
+      const claims = new FirstConfirmFailsClaims();
+      const { delivery, cio } = deliveryOver(claims);
+
+      await expect(deliver(delivery, usagePageViewed(T0))).rejects.toThrow(
+        "claim store unavailable",
+      );
+      await deliver(delivery, usagePageViewed(T0));
+      claims.now = T0 + 2 * 60 * 60 * 1000;
+      await deliver(delivery, usagePageViewed(T0));
+      await settle();
+
+      expect(cio.tracks()).toHaveLength(1);
+    });
+  });
 
   describe("when Customer.io answers 429 to usage_page_viewed", () => {
     /** @scenario "A failed once-per-person send is sent by the retry" */
