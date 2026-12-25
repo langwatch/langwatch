@@ -45,18 +45,23 @@ describe("given the app's user the upgrade made on a managed server", () => {
     return result.json<Row>();
   }
 
-  /** Every right and role the user and its role hold, in one comparable list. */
+  /** Every right and role the user and its role hold, but the reads of system tables. */
   async function accessOf(): Promise<string[]> {
     const rows = await rowsOf<{ line: string }>({
       client: admin,
       query: `SELECT concat(ifNull(user_name, ''), ifNull(role_name, ''), ' ', toString(access_type),
-          ' ', ifNull(database, '*'), '.', ifNull(table, '*')) AS line
+          ' ', ifNull(database, '*'), '.', ifNull(table, '*'),
+          if(grant_option, ' to give', '')) AS line
         FROM system.grants WHERE user_name = '${user}' OR role_name = '${role}'
         UNION ALL SELECT concat(ifNull(user_name, ''), ' holds ', granted_role_name, ' ',
-          toString(granted_role_is_default)) AS line
-        FROM system.role_grants WHERE user_name = '${user}'`,
+          toString(granted_role_is_default), if(with_admin_option, ' to give', '')) AS line
+        FROM system.role_grants WHERE user_name = '${user}' OR role_name = '${role}'`,
     });
-    return rows.map(({ line }) => line).toSorted();
+    const isSystemRead = (line: string) => line.startsWith(`${user} SELECT system.`);
+    return rows
+      .map(({ line }) => line)
+      .filter((line) => !isSystemRead(line))
+      .toSorted();
   }
 
   const provision = () => provisionManagedAppUser({ adminUrl, appUrl });
@@ -128,6 +133,10 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(
         await rowsOf({ client: app, query: "SELECT toString(sum(Cost)) AS Cost FROM totals" }),
       ).toEqual([{ Cost: "7" }]);
+      const parts = `SELECT count() > 0 AS seen FROM system.parts WHERE database = '${database}'`;
+      expect(await rowsOf({ client: app, query: parts })).toEqual([{ seen: 1 }]);
+      const mutations = `SELECT count() > 0 AS seen FROM system.mutations WHERE database = '${database}'`;
+      expect(await rowsOf({ client: app, query: mutations })).toEqual([{ seen: 1 }]);
     });
 
     /** @scenario "The app's user of a managed server reads and writes rows and nothing more" */
@@ -168,15 +177,32 @@ describe("given the app's user the upgrade made on a managed server", () => {
         `REVOKE ALTER DELETE ON ${database}.* FROM ${role}`,
         `REVOKE INSERT ON ${database}.spans FROM ${role}`,
         `ALTER USER ${user} DEFAULT ROLE NONE`,
+        `GRANT SELECT ON ${database}.* TO ${user} WITH GRANT OPTION`,
+        `GRANT ${role} TO ${user} WITH ADMIN OPTION`,
+        `CREATE ROLE ${role}_inner`,
+        `GRANT TRUNCATE ON *.* TO ${role}_inner`,
+        `GRANT ${role}_inner TO ${role}`,
+        `GRANT SELECT ON \`${database}\`.\`odd \\\`name\` TO ${role}`,
       ]) {
         await admin.command({ query });
       }
       expect(await answerTo("ALTER TABLE spans DELETE WHERE Id = 'a'")).toBe(ACCESS_DENIED);
 
       await provision();
+      await admin.command({ query: `DROP ROLE ${role}_inner` });
 
       expect(await accessOf()).toEqual(ownAccess());
       expect(await provision()).toEqual({ statements: 0 });
+    });
+
+    /** @scenario "The app's user is brought back to its rights" */
+    it("keeps the write rights inside a wider one it takes away", async () => {
+      await admin.command({ query: `GRANT INSERT, ALTER, OPTIMIZE ON *.* TO ${role}` });
+
+      await provision();
+
+      expect(await accessOf()).toEqual(ownAccess());
+      expect(await answerTo("INSERT INTO spans VALUES ('t', 'e', 1)")).toBe("accepted");
     });
 
     /** @scenario "The app's user is brought back to its rights" */

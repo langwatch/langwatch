@@ -88,6 +88,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
   @unit
   Scenario: An administrator that does not fit the route is refused
     Given an administrator for a self-run server, for another server or database, or with the app's own user
+    And one whose URL is not https, and one beside an app user whose name needs quotes in a statement
     When the tasks resolve that server
     Then they stop with the name of the variable and without its value
     And no server is touched
@@ -101,11 +102,12 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And no server is migrated
     And a route that names the administrator itself is migrated as before
 
-  @unit
+  @integration
   Scenario: The upgrade fails when it cannot migrate a server only it can reach
     Given the upgrade has the administrator of a managed server that does not answer
     When it runs
     Then every other server is migrated, and the upgrade then fails with that server's name
+    And the run is recorded as failed
     And an upgrade without the administrator holds the server back as before
 
   @unit
@@ -122,11 +124,27 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it leaves the managed server alone if that server has every migration of this release
     And it stops with the administrator's variable if the managed server is behind
 
+  @unit
+  Scenario: A managed server a worker only reads is recorded as current
+    Given a worker without the administrator of a managed server that has every migration
+    When the worker runs the upgrade
+    Then the server's history is read and recorded, so no later run finds it behind
+    And nothing is changed on that server
+
+  @unit
+  Scenario: Two organizations cannot share one user of a managed server
+    Given an administrator for a managed server that a second organization's route names too
+    And both routes sign in as the same user, with another database or password
+    When the tasks resolve that server
+    Then they stop with the names of both routes, before any server is touched
+    And a user for each organization is accepted
+
   @integration
   Scenario: The app's user of a managed server reads and writes rows and nothing more
     Given the upgrade made the app's user on a managed server
     When the app inserts, updates, deletes and reads rows
     Then each is accepted, and a view fed by the insert is filled
+    And it reads the system tables the app uses
     And a change of the schema, of a user or of a right is refused
     And so is a read of another database, and an export to another server
 
@@ -138,7 +156,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
 
   @integration
   Scenario: The app's user is brought back to its rights
-    Given the app's user was given more, lost some, or has another password than the route
+    Given the app's user was given more, may give its rights on, lost some, or has another password
     When the upgrade runs again
     Then it has exactly its own rights and signs in with the route's password
 

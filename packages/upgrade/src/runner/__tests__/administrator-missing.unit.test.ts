@@ -8,17 +8,28 @@ import { text } from "node:stream/consumers";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runImageUpgrade, withoutCurrentManagedServers } from "../image-upgrade.ts";
+import { readImageTree } from "../../gate/image-tree.ts";
+import { inProcessUpgrade } from "../../gate/in-process-upgrade.ts";
+import {
+  currentManagedServers,
+  type ImageUpgradeInputs,
+  oneReleaseApplier,
+  runImageUpgrade,
+} from "../image-upgrade.ts";
+import { upgradeOutcome } from "../upgrade-outcome.ts";
 
 describe("given a managed server whose route names the app's own user", () => {
   let server: Server;
   let route: string;
   let applied: number[] = [];
+  let asked: string[] = [];
 
   beforeEach(async () => {
+    asked = [];
     // The rights check answers 0, and goose's history holds the versions the test names.
     server = createServer(async (request, response) => {
       const query = await text(request);
+      asked.push(query);
       if (query.startsWith("CHECK GRANT")) return response.end("0\n");
       if (query.includes("system.tables")) return response.end('{"present":1}\n');
       return response.end(
@@ -75,19 +86,88 @@ describe("given a managed server whose route names the app's own user", () => {
     });
 
     /** @scenario "A worker catches the other servers up without a managed server's administrator" */
-    it("leaves the managed server alone when it is current, and keeps it when it is behind", async () => {
+    it("only reads the managed server when it is current, and keeps it when it is behind", async () => {
       applied = [1, 2];
       const environment = environmentOf();
 
-      await expect(withoutCurrentManagedServers({ environment, gooseFiles })).resolves.toEqual({
-        CLICKHOUSE_URL: "http://shared:8123/langwatch",
-        CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+      await expect(currentManagedServers({ environment, gooseFiles })).resolves.toEqual({
+        readOnlyTargets: new Set(["private:org_1"]),
+        environment: {
+          CLICKHOUSE_URL: "http://shared:8123/langwatch",
+          CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+        },
       });
 
       applied = [1];
-      await expect(withoutCurrentManagedServers({ environment, gooseFiles })).resolves.toBe(
+      await expect(currentManagedServers({ environment, gooseFiles })).resolves.toEqual({
+        readOnlyTargets: new Set(),
         environment,
-      );
+      });
+    });
+
+    /** @scenario "A managed server a worker only reads is recorded as current" */
+    it("answers the managed server's history to the ledger and changes nothing on it", async () => {
+      applied = [1, 2];
+      const applier = oneReleaseApplier({
+        inputs: {
+          environment: environmentOf(),
+          readOnlyTargets: new Set(["private:org_1"]),
+          databaseUrl: undefined,
+          postgres: { query: vi.fn() },
+          steps: [],
+          development: false,
+        },
+      });
+
+      const reports = await applier.catchUpClickHouse?.({
+        targets: new Set(["private:org_1"]),
+        signal: new AbortController().signal,
+      });
+
+      expect(reports).toMatchObject([
+        {
+          target: "private:org_1",
+          ok: true,
+          applied: new Set(["clickhouse:00001", "clickhouse:00002"]),
+        },
+      ]);
+      expect(asked.filter((query) => !query.trim().startsWith("SELECT"))).toEqual([]);
+    });
+
+    /** What one in-process run is given beside a managed server that holds every migration. */
+    async function inputsOf({ admitAtBlockingDone }: { admitAtBlockingDone: boolean }) {
+      const { gooseFiles: shipped } = readImageTree({ codeSteps: [] });
+      applied = shipped.map((file) => Number.parseInt(file, 10));
+      let given: ImageUpgradeInputs | undefined;
+      await inProcessUpgrade({
+        boot: (use) =>
+          use({
+            migrationSteps: () => [],
+            upcastReader: () => undefined,
+            tasks: () => [],
+            runListedWork: ({ work }) => work(),
+          }),
+        databaseUrl: "postgresql://localhost:1/never",
+        environment: environmentOf(),
+        development: false,
+        admitAtBlockingDone,
+        run: async ({ inputs }) => {
+          given = inputs;
+          return upgradeOutcome({ code: "done", message: "upgraded" });
+        },
+      })();
+      return given;
+    }
+
+    /** @scenario "A worker catches the other servers up without a managed server's administrator" */
+    it("gives a serving worker's run the managed server to read, and a run of its own to change", async () => {
+      const serving = await inputsOf({ admitAtBlockingDone: true });
+      const alone = await inputsOf({ admitAtBlockingDone: false });
+
+      expect(serving?.environment).toEqual(environmentOf());
+      expect(serving?.readOnlyTargets).toEqual(new Set(["private:org_1"]));
+      expect(alone?.environment).toEqual(environmentOf());
+      expect(alone).not.toHaveProperty("readOnlyTargets");
     });
   });
 });

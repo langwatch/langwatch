@@ -68,11 +68,66 @@ describe("given an administrator that does not fit the route", () => {
       "the route has no password",
       { route: "https://app@managed:443/langwatch", env: { ...MANAGED, [VARIABLE]: ADMIN } },
     ],
+    [
+      "both sign in as the default user, one without naming it",
+      {
+        route: "https://default:app-secret@managed:443/langwatch",
+        env: { ...MANAGED, [VARIABLE]: "https://:admin-secret@managed:443/langwatch" },
+      },
+    ],
+    [
+      "a URL is not https",
+      { env: { ...MANAGED, [VARIABLE]: ADMIN.replace("https", "http").replace("443", "80") } },
+    ],
+    [
+      "the user's name would need quotes in a statement",
+      {
+        route: "https://app%20one:app-secret@managed:443/langwatch",
+        env: { ...MANAGED, [VARIABLE]: ADMIN },
+      },
+    ],
   ])("refuses it by the variable's name when %s", (_reason, input) => {
     const refusal = refusalOf(input);
 
     expect(refusal).toBeInstanceOf(AdminRouteUnusableError);
     expect(refusal).toMatchObject({ message: expect.stringContaining(VARIABLE) });
     expect(refusal).toMatchObject({ message: expect.not.stringMatching(/secret|elsewhere/) });
+  });
+});
+
+describe("given two organizations on one managed server", () => {
+  const other = ({ user, database = "other" }: { user: string; database?: string }) => ({
+    ...MANAGED,
+    [VARIABLE]: ADMIN,
+    CLICKHOUSE_URL__acme__org_1: ROUTE,
+    CLICKHOUSE_URL__beta__org_2: `https://${user}:app-secret@managed/${database}`,
+  });
+
+  /** @scenario "Two organizations cannot share one user of a managed server" */
+  it.each(["CLICKHOUSE_URL__", "CLICKHOUSE_STAGED_URL__", "CLICKHOUSE_RETIRED_URL__"])(
+    "refuses one user for two databases by both variables, the other a %s route",
+    (prefix) => {
+      const env = {
+        ...MANAGED,
+        [VARIABLE]: ADMIN,
+        CLICKHOUSE_URL__acme__org_1: ROUTE,
+        [`${prefix}beta__org_2`]: "https://app:other-secret@managed/other",
+      };
+
+      const refusal = refusalOf({ env });
+
+      expect(refusal).toBeInstanceOf(AdminRouteUnusableError);
+      expect(refusal).toMatchObject({
+        message: expect.stringContaining(`CLICKHOUSE_URL__acme__org_1 and ${prefix}beta__org_2`),
+      });
+      expect(refusal).toMatchObject({ message: expect.not.stringMatching(/secret/) });
+    },
+  );
+
+  /** @scenario "Two organizations cannot share one user of a managed server" */
+  it("accepts a user each, and one user for the same database", () => {
+    for (const env of [other({ user: "app_two" }), other({ user: "app", database: "langwatch" })]) {
+      expect(refusalOf({ env })).toEqual({ url: ADMIN, appUrl: ROUTE });
+    }
   });
 });
