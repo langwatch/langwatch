@@ -23,7 +23,7 @@ export type EditableGuardrail = Pick<
   | "failureMode"
 > & {
   /** As the wire carries it. */
-  updatedAt: string | Date;
+  updatedAt: string;
 };
 
 /** What a filled-in form sends. */

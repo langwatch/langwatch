@@ -1,7 +1,7 @@
 /**
  * Runs the guardrails a virtual key references and aggregates them into the single verdict the Go
  * data plane consumes, within each one's deadline. GatewayGuardrailPlanService decides what each
- * one runs (ADR-283).
+ * one runs (ADR-284).
  */
 
 import {

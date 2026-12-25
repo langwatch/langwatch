@@ -1,6 +1,6 @@
 /**
  * Whether an evaluator version may hold a request open: decision models, specialised models and
- * code may, anything that waits on a language model or a query may not (ADR-283).
+ * code may, anything that waits on a language model or a query may not (ADR-284).
  */
 import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {
@@ -102,6 +102,6 @@ export function guardrailSettingsOf({
   return settings ?? {};
 }
 
-export function guardrailConfigOf(config: Evaluator["config"]) {
-  return config !== null && typeof config === "object" && !Array.isArray(config) ? config : null;
+export function guardrailConfigOf(config: Evaluator["config"]): Record<string, unknown> {
+  return config !== null && typeof config === "object" && !Array.isArray(config) ? config : {};
 }

@@ -282,7 +282,7 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
   );
 
   /** @scenario "A stream chunk goes through when the guardrail has no verdict" */
-  it.each([
+  it.each<[string, Parameters<typeof checkerOf>[0]]>([
     ["an archived evaluator", { evaluator: { versions: [codeEvaluator], isArchived: true } }],
     [
       "an evaluator that could not run",
@@ -308,7 +308,7 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
         outcome: COULD_NOT_RUN,
       },
     ],
-  ] satisfies [string, Partial<Parameters<typeof checkerOf>[0]>][])(
+  ])(
     "lets a chunk through a fail-closed guardrail on %s",
     async (_name, { evaluator, guardrail, ...rest }) => {
       const { check } = checkerOf({

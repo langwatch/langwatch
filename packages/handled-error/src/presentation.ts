@@ -7401,7 +7401,7 @@ const presentations = {
   gateway_guardrail_changed: {
     title: "This guardrail changed in the meantime",
     describe: () =>
-      "Someone changed or removed this guardrail while you were saving. Reload the list and try again.",
+      "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
   },
   gateway_guardrail_engine_not_allowed: {
     title: "That evaluator does not run on the gateway",

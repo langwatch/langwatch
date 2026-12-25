@@ -144,18 +144,21 @@ export function useGuardrailForm({
     variables,
     problems: problemsOf({ values, version, variables, isCheckUnchanged }),
     isLoading: evaluatorsQuery.isLoading,
-    loadError: evaluatorsQuery.isError
-      ? {
-          title: "Couldn't load the evaluators",
-          onRetry: () => void evaluatorsQuery.refetch(),
-        }
-      : undefined,
+    loadError: loadErrorOf(evaluatorsQuery),
     /** The version at a newly chosen label is still being read: nothing to check a save with. */
     isReadingLabel: !isCheckUnchanged && label !== null && atLabelQuery.isLoading,
     labelProblem,
     /** The version at a newly chosen label could not be read, so a save cannot check it. */
     isLabelUnread: !isCheckUnchanged && labelProblem !== null,
   };
+}
+
+function loadErrorOf(query: {
+  isError: boolean;
+  refetch: () => unknown;
+}): { title: string; onRetry: () => void } | undefined {
+  if (!query.isError) return undefined;
+  return { title: "Couldn't load the evaluators", onRetry: () => void query.refetch() };
 }
 
 const NO_SUCH_VERSION: ReadonlySet<string> = new Set([

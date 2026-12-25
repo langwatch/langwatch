@@ -142,7 +142,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     if (row?.projectId !== target.projectId) {
       throw new MemoryGatewayRowNotFoundError("guardrail", target.id);
     }
-    const updatedAt = editedAt({ readAt: fromDate(row.updatedAt) });
+    const updatedAt = toDate(editedAt({ readAt: fromDate(row.updatedAt) }));
     const next = { ...row, ...changes, updatedAt };
     this.store.guardrails.set(row.id, next);
 

@@ -150,7 +150,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         direction: input.direction,
         failureMode: input.failureMode,
         updatedById: input.actorUserId,
-        updatedAt: editedAt({ readAt }),
+        updatedAt: toDate(editedAt({ readAt })),
       },
     });
     return toResource(row);

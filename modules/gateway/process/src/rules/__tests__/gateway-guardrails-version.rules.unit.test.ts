@@ -8,14 +8,13 @@ describe("editedAt", () => {
   it("is one millisecond after a row that is not older than the clock", () => {
     const readAt = nowInstant().add({ milliseconds: 60_000 });
 
-    expect(editedAt({ readAt }).getTime()).toBe(readAt.epochMilliseconds + 1);
+    expect(editedAt({ readAt }).epochMilliseconds).toBe(readAt.epochMilliseconds + 1);
   });
 
   it("is the time of the edit for an older row", () => {
-    const now = nowInstant().epochMilliseconds;
+    const now = nowInstant();
+    const readAt = now.subtract({ milliseconds: 60_000 });
 
-    expect(
-      editedAt({ readAt: nowInstant().subtract({ milliseconds: 60_000 }) }).getTime(),
-    ).toBeGreaterThanOrEqual(now);
+    expect(editedAt({ readAt }).epochMilliseconds).toBeGreaterThanOrEqual(now.epochMilliseconds);
   });
 });

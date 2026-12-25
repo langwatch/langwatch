@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 
 import type { GatewayConfigBundlePersistence } from "@langwatch/gateway-contract";
-import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 /**
- * The guardrails' share of the ETag (ADR-283): a key that runs none keeps the token it had. Any
+ * The guardrails' share of the ETag (ADR-284): a key that runs none keeps the token it had. Any
  * change to one it runs, or to its attachments, moves it; the gateway never runs the others.
  */
 export function guardrailsVersion({
@@ -23,8 +23,8 @@ export function guardrailsVersion({
  * The `updatedAt` an edit leaves: later than the one it read, so two edits in one millisecond, or
  * on machines whose clocks differ, still leave two versions of the row.
  */
-export function editedAt({ readAt }: { readAt: Instant }): Date {
+export function editedAt({ readAt }: { readAt: Instant }): Instant {
   const now = nowInstant();
   const after = readAt.add({ milliseconds: 1 });
-  return toDate(now.epochMilliseconds < after.epochMilliseconds ? after : now);
+  return now.epochMilliseconds < after.epochMilliseconds ? after : now;
 }
