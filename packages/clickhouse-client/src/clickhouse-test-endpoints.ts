@@ -10,6 +10,8 @@ import { ClickHouseContainer, type StartedClickHouseContainer } from "@testconta
 import { load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
 
+import { startOneAtATime } from "./test-container-start-lock.ts";
+
 export {
   type ExplainQuery,
   partsAfterPartitionPruning,
@@ -27,6 +29,7 @@ export {
 } from "./vendorQueryClient.ts";
 export { filledTestRow } from "./filledTestRow.ts";
 export { routedTestQueryClient } from "./routedTestQueryClient.ts";
+export { startOneAtATime } from "./test-container-start-lock.ts";
 export {
   cloneClickHouseDatabase,
   cloneClickHouseTemplate,
@@ -373,21 +376,25 @@ async function startContainerEndpoints({
   const started = await Promise.all(
     names.map(async (name): Promise<[string, StartedClickHouseContainer]> => [
       name,
-      await new ClickHouseContainer(image)
-        .withLabels({
-          "langwatch.test": "true",
-          [`langwatch.test.${suite}`]: name,
-          ...TEST_CLICKHOUSE_TUNING_LABEL,
-          ...pins.label,
-        })
-        .withReuse()
-        .withCopyContentToContainer([
-          TEST_CLICKHOUSE_TUNING,
-          TEST_CLICKHOUSE_ACCESS_MANAGEMENT,
-          pins.file,
-        ])
-        .withStartupTimeout(120_000)
-        .start(),
+      await startOneAtATime({
+        key: `${image} ${suite} ${name}`,
+        start: () =>
+          new ClickHouseContainer(image)
+            .withLabels({
+              "langwatch.test": "true",
+              [`langwatch.test.${suite}`]: name,
+              ...TEST_CLICKHOUSE_TUNING_LABEL,
+              ...pins.label,
+            })
+            .withReuse()
+            .withCopyContentToContainer([
+              TEST_CLICKHOUSE_TUNING,
+              TEST_CLICKHOUSE_ACCESS_MANAGEMENT,
+              pins.file,
+            ])
+            .withStartupTimeout(120_000)
+            .start(),
+      }),
     ]),
   );
 

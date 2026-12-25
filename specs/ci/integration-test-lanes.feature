@@ -126,3 +126,21 @@ Feature: Integration tests run in the lane their dependencies call for
       Given a test file whose path contains no pattern syntax
       When the lane's file list is turned into include patterns
       Then the pattern is the path unchanged
+
+  Rule: a slow runner does not change what a container test sees
+
+    # Testcontainers takes turns only inside one process. Two processes could
+    # both start one container, and one of them could start it before the other
+    # had copied its config files in.
+    @unit
+    Scenario: Two test processes never start the same reused container at once
+      Given two test processes that need the same reused container
+      When both ask for it at the same moment
+      Then the second begins to look for it only after the first has started it
+
+    @unit
+    Scenario: The PostgreSQL log is read up to a statement the test logged itself
+      Given a container log that arrives after a silence
+      When a test reads the log to see the statements of a query
+      Then it reads up to a marker statement it sent after that query
+      And every line the server logged before the marker is in the answer
