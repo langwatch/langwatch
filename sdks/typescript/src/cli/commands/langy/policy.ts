@@ -15,6 +15,7 @@ import type {
 import { gitFindsWorkTree } from "./executor";
 import { folderAnswers, type FolderAnswers } from "./folder-programs";
 import { isPlainCommand, outputCopyAt } from "./plain-command";
+import { substitutionBodies } from "./substitutions";
 
 /** What the CLI does with one call. */
 export type PolicyDecision =
@@ -1579,6 +1580,8 @@ export function isSecretPath(target: string): boolean {
 export interface CommandPart {
   /** The part as written, for the reason line. */
   text: string;
+  /** Where the part starts in the line it was read from. */
+  start?: number;
   /** Tokens with their quotes removed. */
   tokens: string[];
   /**
@@ -2082,11 +2085,13 @@ class CommandScanner {
 
   private endPart(end: number): void {
     this.endToken();
-    const text = this.command.slice(this.partStart, end).trim();
+    const written = this.command.slice(this.partStart, end);
+    const text = written.trim();
     if (this.tokens.length > 0 || text !== "") {
       const { tokens, quoted, redirectTarget, globbed, expands, braced, hasRedirect } = this;
       this.parts.push({
         text,
+        start: this.partStart + written.length - written.trimStart().length,
         tokens,
         quoted,
         redirectTarget,
@@ -2223,28 +2228,59 @@ const programName = (word: string): string =>
 
 /** What follows a program: its code option or a lone dash, an operand, or nothing at all. */
 function codeAfter({ words, options }: { words: string[]; options: CodeOptions }) {
+  // A word after an option this table does not know may be its value, so reading goes on.
+  let unknown = false;
+  let maybeOperand = false;
   for (let at = 0; at < words.length; at += 1) {
     const word = words[at]!;
     if (word === "-" || options.code.test(word)) return "code";
     if (options.values.test(word)) at += 1;
-    else if (!word.startsWith("-")) return "operand";
+    else if (word.startsWith("-")) unknown = true;
+    else if (!unknown) return "operand";
+    else [unknown, maybeOperand] = [false, true];
   }
-  return "nothing";
+  return maybeOperand ? "operand" : "nothing";
+}
+
+/** Programs that run the command after them; a later interpreter counts only behind one. */
+const RUNNERS: ReadonlyMap<string, readonly string[] | null> = new Map([
+  ["uv", ["run"]],
+  ["poetry", ["run"]],
+  ["pnpm", ["exec"]],
+  ["docker", ["run", "exec", "compose exec"]],
+  ["kubectl", ["exec"]],
+  ...["npx", "env", "time", "nohup", "timeout", "xargs", "exec", "command"].map(
+    (name) => [name, null] as const,
+  ),
+]);
+
+/** True when the words, from the command name on, start with a program that runs a command. */
+function startsWithRunner(words: string[]): boolean {
+  const [first = "", ...rest] = words;
+  const forms = RUNNERS.get(first);
+  if (forms === undefined) return false;
+  return forms === null || forms.some((form) => `${rest.join(" ")} `.startsWith(`${form} `));
 }
 
 /**
- * True when a part runs code written on its line or fed to its input, not a file: a
- * shell or interpreter anywhere on the line with a code option or a lone dash before its
- * first operand, or no operand and input fed to it. Eval only as the first word.
+ * True when a part runs code written on its line or fed to its input, not a file: its
+ * shell or interpreter, or one behind a runner, with a code option or a lone dash before
+ * its first operand, or no operand and input fed to it. Eval only as the first word.
  */
 function runsCode({ words: tokens, fed }: CodeLine): boolean {
-  const [first = "", ...rest] = tokens;
+  const words = tokens.slice(
+    Math.max(
+      0,
+      tokens.findIndex((word) => !ASSIGNMENT.test(word)),
+    ),
+  );
+  const [first = "", ...rest] = words;
   if (first === "eval" || (first === "uv" && rest[0] === "run" && rest[1] === "-")) return true;
-  return tokens.some((token, index) => {
-    const name = programName(token);
-    const after = tokens.slice(index + 1);
-    if (name === "deno" && after[0] === "eval") return true;
-    const options = CODE_OPTIONS.get(name);
+  const reach = startsWithRunner(words) ? words.length : 1;
+  return words.slice(0, reach).some((token, index) => {
+    const after = words.slice(index + 1);
+    if (programName(token) === "deno" && after[0] === "eval") return true;
+    const options = CODE_OPTIONS.get(programName(token));
     if (options === undefined) return false;
     const found = codeAfter({ words: after, options });
     return found === "code" || (found === "nothing" && fed);
@@ -2260,7 +2296,7 @@ interface CodeLine {
 
 /** The part as a code line; it is fed by a pipe, a `<`, a here-document or a here-string. */
 function codeLineOf({ part, line }: { part: CommandPart; line: string }): CodeLine {
-  const before = line.slice(0, Math.max(0, line.indexOf(part.text))).trimEnd();
+  const before = line.slice(0, part.start ?? 0).trimEnd();
   const piped = before.endsWith("|") && !before.endsWith("||");
   return {
     line,
@@ -4170,7 +4206,12 @@ function substitutionRefusal({
     if (privileged !== null) return privileged;
     for (const part of parts) {
       const reaches = wildcardReach({ part, folder });
-      const escape = hiddenOutside({ targets: part.tokens, root, realpath, homedir, reaches });
+      // The program's own name is judged as on a plain line, where a linked one asks.
+      const name = part.tokens.findIndex(
+        (token, index) => part.redirectTarget[index] !== true && !ASSIGNMENT.test(token),
+      );
+      const targets = part.tokens.filter((_, index) => index !== name);
+      const escape = hiddenOutside({ targets, root, realpath, homedir, reaches });
       if (escape !== null) return refusePath(escape);
     }
     const next = { text: body, folder, root, realpath, homedir, depth: depth + 1 };
@@ -4197,124 +4238,6 @@ const privilegeOnly = (part: CommandPart): CommandPart => {
   const tokens = PRIVILEGE_COMMANDS.has(name) ? [name] : [];
   return { ...part, tokens, quoted: tokens.map(() => false), redirectTarget: [] };
 };
-
-/** A here-document's end word and whether it was quoted, which keeps its text as written. */
-const HEREDOC_START = /^<<-?[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|(\\?)([^\s;&|<>()]+))/;
-
-/**
- * The text inside each outermost `$(...)`, backquotes, `<(...)` and `>(...)` of a line,
- * also inside double quotes and an unquoted here-document; none inside single quotes,
- * a quoted here-document or `$((...))`.
- */
-function substitutionBodies(text: string): string[] {
-  const bodies: string[] = [];
-  const heredocs: { end: string; quoted: boolean }[] = [];
-  let quoted = false;
-  for (let at = 0; at < text.length; at += 1) {
-    const char = text[at]!;
-    const start = quoted || char !== "<" ? null : HEREDOC_START.exec(text.slice(at));
-    if (char === "\\") at += 1;
-    else if (char === "'" && !quoted) at = closingQuote({ text, index: at });
-    else if (char === '"') quoted = !quoted;
-    else if (char === "\n" && !quoted && heredocs.length > 0) {
-      at = heredocBodies({ text, from: at + 1, heredocs: heredocs.splice(0), bodies }) - 1;
-    } else if (start !== null && text[at + 2] !== "<") {
-      const [whole, single, double, slash = "", word = ""] = start;
-      heredocs.push({ end: single ?? double ?? word, quoted: slash !== "" || word === "" });
-      at += whole.length - 1;
-    } else at = substitutionAt({ text, at, quoted, bodies });
-  }
-  return bodies;
-}
-
-/** At a substitution's start, its body added and the index of its end; else the same index. */
-function substitutionAt({
-  text,
-  at,
-  quoted,
-  bodies,
-}: {
-  text: string;
-  at: number;
-  quoted: boolean;
-  bodies: string[];
-}): number {
-  if (text[at] === "`") {
-    const end = closingBackquote({ text, from: at + 1 });
-    bodies.push(text.slice(at + 1, end));
-    return end;
-  }
-  if (!opensSubstitution({ text, at, quoted })) return at;
-  const end = closingBracket({ text, from: at + 2 });
-  bodies.push(text.slice(at + 2, end));
-  return end;
-}
-
-/** The here-documents' text from `from`, the unquoted ones read for substitutions; their end. */
-function heredocBodies({
-  text,
-  from,
-  heredocs,
-  bodies,
-}: {
-  text: string;
-  from: number;
-  heredocs: { end: string; quoted: boolean }[];
-  bodies: string[];
-}): number {
-  let at = from;
-  for (const heredoc of heredocs) {
-    while (at < text.length) {
-      const lineEnd = text.indexOf("\n", at) === -1 ? text.length : text.indexOf("\n", at);
-      const line = text.slice(at, lineEnd);
-      at = lineEnd + 1;
-      if (line.replace(/^\t+/, "") === heredoc.end) break;
-      if (!heredoc.quoted) bodies.push(...lineSubstitutions(line));
-    }
-  }
-  return Math.min(at, text.length);
-}
-
-/** The substitutions of a here-document line, where quotes are text and backslashes escape. */
-function lineSubstitutions(line: string): string[] {
-  const bodies: string[] = [];
-  for (let index = 0; index < line.length; index += 1) {
-    if (line[index] === "\\") index += 1;
-    else index = substitutionAt({ text: line, at: index, quoted: true, bodies });
-  }
-  return bodies;
-}
-
-/** True at a `$(` that is no `$((`, or at a `<(` or `>(` outside double quotes. */
-function opensSubstitution({ text, at, quoted }: { text: string; at: number; quoted: boolean }) {
-  if (text[at + 1] !== "(") return false;
-  if (text[at] === "$") return text[at + 2] !== "(";
-  return !quoted && (text[at] === "<" || text[at] === ">");
-}
-
-/** Where a backquoted text ends: its closing backquote not escaped, or the end of the line. */
-function closingBackquote({ text, from }: { text: string; from: number }): number {
-  for (let at = from; at < text.length; at += 1) {
-    if (text[at] === "\\") at += 1;
-    else if (text[at] === "`") return at;
-  }
-  return text.length;
-}
-
-/** Where a substitution's bracket closes, quotes and nested brackets skipped; else the end. */
-function closingBracket({ text, from }: { text: string; from: number }): number {
-  let depth = 1;
-  let quoted = false;
-  for (let at = from; at < text.length; at += 1) {
-    const char = text[at]!;
-    if (char === "\\") at += 1;
-    else if (char === "'" && !quoted) at = closingQuote({ text, index: at });
-    else if (char === '"') quoted = !quoted;
-    else if (char === "(" && !quoted) depth += 1;
-    else if (char === ")" && !quoted && --depth === 0) return at;
-  }
-  return text.length;
-}
 
 /** The names in a folder of the line, relative to the top folder; none when it cannot be read. */
 function linksIn({ root, place }: { root: string; place: string }): string[] {
@@ -5305,7 +5228,9 @@ function gitMessageIndices(part: CommandPart): Set<number> {
   const indices = new Set<number>();
   for (const [index, token] of part.tokens.entries()) {
     if (/^-[A-Za-z]*m/.test(token) || token.startsWith("--message")) indices.add(index);
-    if (GIT_SEARCH_TEXT.test(token)) indices.add(index);
+    // `git blame -S` names a file of revisions, which git opens.
+    const blameFile = token.startsWith("-S") && part.tokens.includes("blame");
+    if (GIT_SEARCH_TEXT.test(token) && !blameFile) indices.add(index);
     if (/^-[A-Za-z]*m$/.test(token) || token === "--message") indices.add(index + 1);
   }
   return indices;

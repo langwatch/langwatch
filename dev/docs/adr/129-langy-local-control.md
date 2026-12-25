@@ -333,10 +333,11 @@ the folder.
   messages, search patterns and printed text stay out. The places compared
   after a card are built from the same words. A shell or interpreter that gets
   code on its line or input is granted only as its exact line, input included; a
-  wider grant never covers it. A shell or interpreter anywhere on the line (also
-  behind `uv run`, `docker exec`, `timeout`) counts with a code option or a lone
-  dash before its first operand, or no operand and input fed to it; `eval` counts
-  only as the first word. Options that take a value are skipped with it. A call
+  wider grant never covers it. A shell or interpreter as the command, or behind a
+  program that runs a command (`uv run`, `docker exec`, `xargs`, `timeout`),
+  counts with a code option or a lone dash before its first operand, or no
+  operand and input fed to it; elsewhere its name is an ordinary word, and `eval`
+  counts only as the first word. Options that take a value are skipped with it. A call
   allowed on a card is judged again before it runs; when it would now ask
   another question or reach another place, it is refused with one line and
   Langy asks again, so no second card shares a call id. The

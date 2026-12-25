@@ -319,7 +319,7 @@ Feature: The CLI decides what Langy may run on the developer's machine
       Then the command runs without a card
       And the same command with a different first argument still asks
       And a shell or interpreter that gets code on its line or from its input is allowed only as that exact command, its input included, and a wider grant never covers it
-      And a program later on the line counts only with a code option or lone dash before its first operand, or no operand and input fed to it, so an ordinary command that names a program keeps its session grant
+      And a program later on the line counts only behind a program that runs a command, with a code option or lone dash before its first operand, or no operand and input fed to it, so an ordinary command that names a program keeps its session grant
 
     @unit
     Scenario: Interpreter aliases share one grant
