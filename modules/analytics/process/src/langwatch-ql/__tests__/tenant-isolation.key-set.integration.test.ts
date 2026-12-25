@@ -177,6 +177,8 @@ describe("given the coding-agent views provisioned over the shipped migrations",
     GitBranch: "main",
     ModelCalls: 4,
     CostUsd: 1.5,
+    // The seeded day is fixed: kept forever, or the table's TTL drops the row once it is old.
+    _retention_days: 0,
   });
 
   const eventRow = ({
@@ -197,6 +199,7 @@ describe("given the coding-agent views provisioned over the shipped migrations",
     Agent: "claude_code",
     SessionKeySource: "agent",
     CostUsd: 0.02,
+    _retention_days: 0,
   });
 
   beforeAll(async () => {
