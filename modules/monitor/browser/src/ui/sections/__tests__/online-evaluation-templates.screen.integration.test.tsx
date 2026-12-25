@@ -208,6 +208,7 @@ const store = vi.hoisted(() => ({
   heldProposals: undefined as (() => void)[] | undefined,
   monitorCreateFailures: 0,
   provider: "openai",
+  allowanceReads: [] as unknown[],
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -266,7 +267,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             fetch: async () => ({ names: store.spanNames }),
           },
         },
-        evaluators: { listVersions: invalidate },
+        evaluators: {
+          listVersions: invalidate,
+          getCreationAllowance: {
+            invalidate: async (input: unknown) => {
+              store.allowanceReads.push(input);
+            },
+          },
+        },
       }),
       monitors: {
         getAllForProject: { useQuery: () => answered(store.monitors) },
@@ -333,6 +341,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
         update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
         assignLabel: mutation("evaluators.assignLabel", () => ({})),
+        getCreationAllowance: { useQuery: () => answered(undefined) },
         listVersions: { useQuery: () => answered(undefined) },
       },
       evaluations: {
@@ -403,6 +412,7 @@ beforeEach(() => {
   store.proposeError = undefined;
   store.heldProposals = undefined;
   store.monitorCreateFailures = 0;
+  store.allowanceReads = [];
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -925,6 +935,7 @@ describe("given a project with a saved evaluator", () => {
 
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("evaluators.create")).toEqual([]);
+    expect(store.allowanceReads).toEqual([]);
     expect(wrote("evaluators.update")).toEqual([]);
     expect(wrote("monitors.create")[0]).toMatchObject({
       name: "Polite on sales",

@@ -67,6 +67,9 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .spends()
   .withPermission("evaluations:manage")
   .handle(({ app, input }) => app.evaluators().proposeTemplate(input))
+  .procedure("getCreationAllowance")
+  .withPermission("evaluations:create")
+  .handle(({ app, input }) => app.evaluators().getCreationAllowance({ projectId: input.projectId }))
 
   .procedure("create")
   .spends()

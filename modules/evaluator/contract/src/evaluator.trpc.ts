@@ -30,6 +30,7 @@ import {
   evaluatorByWorkflowSchema,
   evaluatorCascadeArchiveSchema,
   evaluatorCopySchema,
+  evaluatorCreationAllowanceSchema,
   evaluatorHistoryEntrySchema,
   evaluatorPushToCopiesSchema,
   evaluatorRelatedEntitiesSchema,
@@ -63,6 +64,10 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .mutation("proposeTemplate")
   .withInput(evaluatorProposalInputSchema)
   .withOutput(evaluatorProposalSchema)
+  /** How many evaluators the plan allows and how many the organization has. */
+  .query("getCreationAllowance")
+  .withInput(evaluatorApiProjectInputSchema)
+  .withOutput(evaluatorCreationAllowanceSchema)
 
   .mutation("create")
   .withInput(evaluatorApiCreateInputSchema)
