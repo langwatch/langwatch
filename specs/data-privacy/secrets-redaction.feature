@@ -177,6 +177,13 @@ Feature: Redacting secrets from traces
     Then the block is replaced whole
 
   @unit
+  Scenario: A label and its secret on two sides of a cut are read together
+    Given a payload larger than the scan budget
+    And a key block, a bearer token or a labelled password with a cut somewhere inside it
+    When the text is redacted
+    Then the secret is replaced as it is in a short text
+
+  @unit
   Scenario: A payload past the scan budget is still scanned
     Given a payload larger than the scan budget with a credential inside it
     When the text is redacted

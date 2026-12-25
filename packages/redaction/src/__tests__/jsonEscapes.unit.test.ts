@@ -894,7 +894,7 @@ describe("redaction of JSON text", () => {
         line,
         `${line} [WARN] end`,
         JSON.stringify({ content: `x\n${line}` }),
-        JSON.stringify({ key: "acme-12345678", token: GITHUB, user: "bob" }),
+        JSON.stringify({ a: "acme-12345678", token: GITHUB, user: "bob" }),
       ];
       const policy = {
         pii: { level: "essential", entities: [], exceptPatterns: [] },

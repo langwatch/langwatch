@@ -190,6 +190,88 @@ describe("redactSecretsInText", () => {
       expect(text).not.toContain("MIIEvQIBADANBgkqh");
       expect(redactedCount).toBe(1);
     });
+
+    // A short text is never cut, so what it becomes there is what a cut must not change.
+    const acrossCut = [
+      ...["", "RSA ", "EC ", "DSA ", "OPENSSH ", "ENCRYPTED "].map((kind) => ({
+        name: `a ${kind}private key`,
+        secret: pemBlock(`${kind}PRIVATE KEY`, "MIIEvQIBADANBgkqh\nMIIEvQIBADANBgkqh"),
+      })),
+      { name: "a PGP key", secret: pemBlock("PGP PRIVATE KEY BLOCK", "lQOYBGQxMIIEvQ\n\n=aB3d") },
+      {
+        name: "a PuTTY key",
+        secret: `PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n${BODY}\nPrivate-MAC: ${HEX}\n\n`,
+      },
+      { name: "a bearer token", secret: `Bearer ${BODY}` },
+      { name: "a bearer token on the next line", secret: `Bearer \n ${BODY}` },
+      { name: "basic credentials", secret: `Basic ${BODY}` },
+      { name: "an authorization scheme", secret: `Authorization: Token ${HEX}` },
+      { name: "a labelled password", secret: "password here now: tr0ub4dor-and-3-horses" },
+      { name: "a client key", secret: `client-key-data: ${BODY}` },
+    ];
+    const surroundings = [
+      { place: "a text of one line", wrap: (text: string) => text },
+      { place: "a JSON text", wrap: (text: string) => JSON.stringify({ content: text }) },
+    ];
+
+    /** @scenario "A label and its secret on two sides of a cut are read together" */
+    it.each(
+      acrossCut.flatMap((value) =>
+        surroundings.map((surrounding) => ({ ...value, ...surrounding })),
+      ),
+    )("masks $name across every cut in $place", ({ secret, wrap }) => {
+      const short = redact(wrap(`word ${secret} tail`)).text;
+      expect(short).toContain("[SECRET]");
+      const breaks = [...secret.matchAll(/\s|-----$/g)].map(({ index }) => index);
+      const differing = breaks.flatMap((at) =>
+        [-2, 0, 2].filter((offset) => {
+          const filler = "word ".repeat(Math.floor((SCAN_BUDGET - at + offset) / 5));
+          const { text } = redact(wrap(`${filler}${secret} tail`));
+          return text !== short.replace("word ", filler);
+        }),
+      );
+      expect(differing).toEqual([]);
+    });
+
+    it("masks a key wherever the cut falls in a text without whitespace", () => {
+      const key = `ghp_${"aB3dEf7gHi2j".repeat(3)}`;
+      const start = '{"a":"","b":"'.length;
+      const survived = [2, 5, 20, 39].filter((at) => {
+        const filler = "a".repeat(SCAN_BUDGET + 4_096 - start - at);
+        const { text } = redact(`{"a":"${filler}","b":"${key}","c":"${"a".repeat(9_000)}"}`);
+        return text.includes(key);
+      });
+      expect(survived).toEqual([]);
+    });
+
+    it("scans many unfinished key blocks in time that grows with the text", () => {
+      const text = "-----BEGIN PRIVATE KEY----- words here ".repeat(50_000);
+      const before = process.cpuUsage();
+      expect(redact(text).text === text).toBe(true);
+      expect(process.cpuUsage(before).user / 1_000).toBeLessThan(6_000);
+    });
+
+    it("masks a key block that is longer than a slice", () => {
+      const lines = `${BODY}\n`.repeat(12_000);
+      for (const block of [
+        `PuTTY-User-Key-File-3: ssh-rsa\n${lines}\n`,
+        pemBlock("RSA PRIVATE KEY", lines),
+      ]) {
+        const { text } = redact(`${"word ".repeat(45_000)}${block} tail`);
+        expect(text.startsWith("word ".repeat(45_000) + "[SECRET]")).toBe(true);
+        expect(text.endsWith("tail")).toBe(true);
+        expect(text).not.toContain(BODY);
+      }
+    });
+
+    it("leaves a text without secrets as it is around a cut", () => {
+      const prose = "the bearer of the basic password reset token is a user \n ".repeat(12_000);
+      // The window around the cut starts inside a word here, where `sk-` starts no word.
+      const words = "ask-x ".repeat(90_000);
+      for (const text of [prose, words]) {
+        expect(redact(text, compileSecretPatterns(["sk-.*"])).text === text).toBe(true);
+      }
+    });
   });
 
   describe("given a modern base64url provider key", () => {
