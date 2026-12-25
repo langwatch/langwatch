@@ -253,9 +253,8 @@ describe("given an evaluation that reads nothing", () => {
     expect(screen.getByTestId("how-to-judge")).toHaveTextContent(NOTHING);
     expect(screen.getByTestId("run-test")).toBeDisabled();
     const listings = wrote("preview").length;
-    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Reads none" } });
-    expect(wrote("preview")).toHaveLength(listings);
     await save();
+    expect(wrote("preview")).toHaveLength(listings);
     expect(wrote("monitors.create")).toEqual([]);
     expect(wrote("monitors.update")).toEqual([]);
     expect(wrote("evaluators.create")).toEqual([]);

@@ -606,6 +606,31 @@ function SaveNotes({ notes }: { notes: readonly string[] }) {
   );
 }
 
+/** A picked evaluator says at once what it lacks: its card shows no field to complete. */
+function shownIssuesOf({
+  form,
+  isPicked,
+}: {
+  form: OnlineEvaluationForm;
+  isPicked: boolean;
+}): Partial<OnlineEvaluationForm["issues"]> & Pick<OnlineEvaluationForm["issues"], "judge"> {
+  if (form.hasAttempted) return form.issues;
+  return { judge: isPicked ? form.issues.judge : [] };
+}
+
+/** What a thousand calls of the judge's model cost, once estimated for this judge. */
+function modelPriceOf({
+  estimate,
+  engine,
+}: {
+  estimate: ReturnType<typeof useOnlineEvaluationEstimate>;
+  engine: string | null;
+}) {
+  if (estimate.status !== "estimated" || estimate.engine !== engine) return undefined;
+  if (estimate.engine === "code") return undefined;
+  return pricePerThousand(estimate.estimate.costPerCallUsd);
+}
+
 export function OnlineEvaluationEditor({
   projectId,
   projectSlug,
@@ -686,8 +711,7 @@ export function OnlineEvaluationEditor({
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  // A picked evaluator says at once what it lacks: its card shows no field to complete.
-  const issues = form.hasAttempted ? form.issues : { judge: picked ? form.issues.judge : [] };
+  const issues = shownIssuesOf({ form, isPicked: Boolean(picked) });
   const formPane = useRef<HTMLDivElement>(null);
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
@@ -769,13 +793,7 @@ export function OnlineEvaluationEditor({
                   savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
                   uses={pickedUses}
                   isBatch={what.isBatch}
-                  modelPrice={
-                    estimate.status === "estimated" &&
-                    estimate.engine === running.engine &&
-                    estimate.engine !== "code"
-                      ? pricePerThousand(estimate.estimate.costPerCallUsd)
-                      : undefined
-                  }
+                  modelPrice={modelPriceOf({ estimate, engine: running.engine })}
                 />
                 <SectionRule />
                 <WhenItRunsSection

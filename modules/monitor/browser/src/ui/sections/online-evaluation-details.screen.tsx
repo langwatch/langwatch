@@ -426,6 +426,20 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
+/** Since when a running evaluation has had no result, once it is read. */
+function quietOf({
+  monitor,
+  ...read
+}: {
+  monitor: { enabled: boolean; level: string } | undefined | null;
+  lastRunAt: Parameters<typeof quietSinceWordsOf>[0]["lastRunAt"];
+  timeZone: string;
+}) {
+  if (!monitor) return null;
+  const { enabled, level } = monitor;
+  return quietSinceWordsOf({ ...read, enabled, level, now: nowEpochMs() });
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -474,7 +488,8 @@ export default function OnlineEvaluationDetailsScreen() {
   if (!projectId || !projectSlug || !monitorId) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
 
-  if (editor === false || refusalOf(results.error) === "not_enabled") {
+  const refusal = refusalOf(results.error) ?? refusalOf(monitor.error);
+  if (editor === false || refusal === "not_enabled") {
     return (
       <Refused
         title="Results are not on for this project"
@@ -484,7 +499,7 @@ export default function OnlineEvaluationDetailsScreen() {
       />
     );
   }
-  if (refusalOf(monitor.error) === "not_found" || refusalOf(results.error) === "not_found") {
+  if (refusal === "not_found") {
     return (
       <Refused
         title="Online evaluation not found"
@@ -602,17 +617,7 @@ export default function OnlineEvaluationDetailsScreen() {
               timeZone={timeZone}
               matches={matchReadingOf(data?.evaluator ?? null)}
               level={resultsLevelOf({ level: data?.level, query: data?.query })}
-              quiet={
-                data
-                  ? quietSinceWordsOf({
-                      lastRunAt,
-                      enabled: data.enabled,
-                      level: data.level,
-                      now: nowEpochMs(),
-                      timeZone,
-                    })
-                  : null
-              }
+              quiet={quietOf({ monitor: data, lastRunAt, timeZone })}
               showsLabelShares={showsLabelSharesOf(data)}
               tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
               afterChart={
