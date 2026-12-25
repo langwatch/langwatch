@@ -267,6 +267,7 @@
 /api-reference/evaluations/overview
 /api-reference/evaluations/report-batch-evaluation-results
 /api-reference/evaluations/run-a-namespaced-evaluator
+/api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a
 /api-reference/evaluations/run-an-evaluator
 /api-reference/evaluations/run-an-evaluator-as-a-guardrail
 /api-reference/evaluators

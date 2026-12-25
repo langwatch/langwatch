@@ -1,14 +1,9 @@
 import {
   AZURE_SAFETY_NOT_CONFIGURED_MESSAGE,
   isAzureEvaluatorType,
-  resolveEvaluatorEngine,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import {
-  judgeEngineOnSettings,
-  readEvaluatorEngine,
-  type EvaluatorEngine,
-} from "@langwatch/evaluator-contract";
+import { judgeEngineOnSettings, type EvaluatorEngine } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import {
@@ -17,11 +12,16 @@ import {
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
+import { NOT_RUN_SKIP_REASONS } from "../../../rules/evaluation-backfill.rules.ts";
 import {
   MICROBATCH_SKIP,
   microbatchRevisionOf,
 } from "../../../rules/evaluation-microbatch.rules.ts";
 import { selectedVariablesOf } from "../../../rules/evaluation-missing-variables.rules.ts";
+import {
+  type ResolvedEvaluatorVersion,
+  resolvedVersionOf,
+} from "../../../rules/evaluation-resolved-version.rules.ts";
 import { isEvaluationSampled } from "../../../rules/evaluation-sampling.rules.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import {
@@ -65,41 +65,18 @@ export type PreparedEvaluation = {
   isHistorical?: boolean;
 };
 
-/** The engine and version a monitor that was read resolved; absent before the monitor is read. */
-export type ResolvedEvaluatorVersion = {
-  evaluatorType: string;
-  evaluatorVersion: number | null;
-  engine: EvaluatorEngine | null;
+type ReportedSkip = {
+  kind: "reported-skip";
+  details: string;
+  /** Why the evaluation could not run at all; absent for what the trace itself decided. */
+  reason?: string;
+  resolved?: ResolvedEvaluatorVersion;
 };
-
-type ReportedSkip = { kind: "reported-skip"; details: string; resolved?: ResolvedEvaluatorVersion };
 
 export type EvaluationPreparationResult =
   | { kind: "ready"; value: PreparedEvaluation }
   | ReportedSkip
   | { kind: "drop"; reason: string; resolved?: ResolvedEvaluatorVersion };
-
-/** The engine and version number of the evaluator version the monitor read. */
-function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
-  const { evaluator } = monitor;
-  // A monitor with no evaluator row reads as a built-in evaluator on its own check type.
-  const reading = readEvaluatorEngine({
-    ...(evaluator ?? {
-      type: "evaluator",
-      config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
-    }),
-    isDecisionModel: isDecisionModelId,
-  });
-  return {
-    evaluatorType: resolveEvaluatorEngine({
-      config: evaluator?.config,
-      checkType: monitor.checkType,
-      evaluator,
-    }),
-    evaluatorVersion: evaluator?.version ?? null,
-    engine: reading.kind === "engine" ? reading.engine : null,
-  };
-}
 
 /**
  * Whether a match still answers to the stored preconditions: on a row the move or a write naming
@@ -406,7 +383,9 @@ export class EvaluationExecutionPreparationService {
       "Azure Safety provider not configured — skipping evaluation",
     );
 
-    return { kind: "reported-skip", details: AZURE_SAFETY_NOT_CONFIGURED_MESSAGE, resolved };
+    const details = AZURE_SAFETY_NOT_CONFIGURED_MESSAGE;
+    const reason = NOT_RUN_SKIP_REASONS.azureNotConfigured;
+    return { kind: "reported-skip", details, reason, resolved };
   }
 
   /** ADR-220: an organization with no confirmed member runs no unattended spend. */
@@ -429,7 +408,9 @@ export class EvaluationExecutionPreparationService {
       "Skipping evaluation: the organization holds no confirmed member",
     );
 
-    return { kind: "reported-skip", details: UNCONFIRMED_ORGANIZATION_SKIP_DETAILS, resolved };
+    const details = UNCONFIRMED_ORGANIZATION_SKIP_DETAILS;
+    const reason = NOT_RUN_SKIP_REASONS.unconfirmedOrganization;
+    return { kind: "reported-skip", details, reason, resolved };
   }
 
   private isSampled({

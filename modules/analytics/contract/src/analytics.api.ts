@@ -31,6 +31,7 @@ import type {
   LangWatchQLCaller,
   LangWatchQLExecuteInput,
   LangWatchQLPassInput,
+  LangWatchQLRateBudget,
   LangWatchQLProtections,
   LangWatchQLQueryResult,
   LangWatchQLRunCaller,
@@ -44,7 +45,10 @@ import type {
   LangWatchQLAppFunctionCall,
   LangWatchQLJudgementCall,
 } from "./features/lwql/langwatch-ql-app-functions.ts";
-import type { LangWatchQLStatementDescription } from "./features/lwql/langwatch-ql-statement-description.ts";
+import type {
+  LangWatchQLStatementDescription,
+  LangWatchQLStatementSaver,
+} from "./features/lwql/langwatch-ql-statement-description.ts";
 import type { QueryReference } from "./features/lwql/query-reference.ts";
 
 /** A persisted custom-chart-playground widget, parsed from its CustomGraph row. */
@@ -181,12 +185,12 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
-   * Judges a stored statement under the project's own view, then describes it: its view, its
-   * WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a
-   * `valid: false` answer with the issues, never a throw (ADR-235).
+   * Judges a stored statement under the project's own view, less the cost a `saver` may not see.
+   * Describes its view, its WHERE's top-level AND chain and its projection: parse only, no
+   * ClickHouse; a refusal is a `valid: false` answer, never a throw (ADR-235).
    */
   describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string }>,
+    input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver }>,
   ): Promise<LangWatchQLStatementDescription>;
   /**
    * The attribute keys whose absence alone empties a statement's result, and that no row of the
@@ -252,7 +256,9 @@ export interface AnalyticsApi {
    * run is counted, for a caller that runs passes on a member's behalf.
    * Throws LangWatchQLRateLimitedError past the limit.
    */
-  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void>;
+  assertLangWatchQLWithinBounds(
+    input: Readonly<{ projectId: string; budget?: LangWatchQLRateBudget }>,
+  ): Promise<void>;
   /**
    * The extraction half of a judged plan: the same page with every judged
    * column holding the text that would be judged rather than a verdict. No

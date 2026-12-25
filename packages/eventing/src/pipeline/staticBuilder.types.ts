@@ -14,6 +14,7 @@ import type {
 } from "../projections/sealedProjection.ts";
 import type { DeduplicationStrategy } from "../queues/queue.types.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
 import type { SubscriberDispatchDefinition } from "../subscribers/subscriber.types.ts";
 import type { PipelineUpcasts } from "../upcast/eventUpcast.ts";
@@ -115,6 +116,9 @@ export interface StaticPipelineDefinition<
    * original event.
    */
   prepareEventForProjection?: (event: EventType) => EventType;
+
+  /** Which of a command's events may be stored; absent, all of them. */
+  eventStoreGate?: EventStoreGate<EventType> | undefined;
 
   /**
    * Each tenant's retention, stamped on the rows this pipeline's projections write, declared from

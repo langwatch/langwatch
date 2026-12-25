@@ -437,6 +437,26 @@ describe("ModelProviderJudgeStructuredService", () => {
     }
   });
 
+  /** @scenario "A judge call refused for its verdict still says what it cost" */
+  it("carries the cost of a paid call whose verdict was missing, invalid or cut short", async () => {
+    const paid = await harness().judge(request);
+    const invalid = JSON.stringify({ reasoning: "Fine.", verdict: "yes" });
+    for (const provider of [chatting(), answering(invalid), writing("", "length")]) {
+      const refused = await harness({ provider })
+        .judge(request)
+        .catch((error: unknown) => error as AiCallFailedError);
+
+      expect(refused).toMatchObject({ code: "ai_call_failed", costUsd: paid.costUsd });
+      expect(JSON.stringify((refused as AiCallFailedError).toResponseBody())).not.toContain("cost");
+    }
+
+    const byJson = "openai/gpt-6.2-sol";
+    const refused = await harness({ model: byJson, provider: writing(invalid) })
+      .judge(request)
+      .catch((error: unknown) => error as AiCallFailedError);
+    expect((refused as AiCallFailedError).costUsd).toBeGreaterThan(0);
+  });
+
   /** @scenario "A caller's label enum and deadline reach the model call" */
   it("sends the caller's labels as an enum with its deadline, and refuses a label outside them", async () => {
     const labelled = {

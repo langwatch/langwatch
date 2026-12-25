@@ -1,4 +1,4 @@
-import { HandledError, NotFoundError } from "@langwatch/handled-error";
+import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
 export class EvaluatorNotFoundError extends NotFoundError {
   declare readonly code: "evaluator_not_found";
@@ -293,6 +293,23 @@ export class EvaluatorTemplateNotFoundError extends NotFoundError {
   constructor(templateId: string) {
     super("evaluator_template_not_found", { resource: "EvaluatorTemplate", id: templateId });
     this.name = "EvaluatorTemplateNotFoundError";
+  }
+}
+
+/** A proposal asked for in a project without the online evaluations editor. ADR-265. */
+export class EvaluatorTemplatesNotEnabledError extends HandledError {
+  declare readonly code: "evaluator_templates_not_enabled";
+  constructor() {
+    super(
+      "evaluator_templates_not_enabled",
+      "Proposing an evaluation is not available for this project.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("evaluator_templates_not_enabled"),
+      },
+    );
+    this.name = "EvaluatorTemplatesNotEnabledError";
   }
 }
 

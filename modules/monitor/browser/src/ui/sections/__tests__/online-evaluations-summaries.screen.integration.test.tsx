@@ -35,7 +35,10 @@ const { state, calls } = vi.hoisted(() => ({
 
 type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
 /** The cache writes the list's status switch makes, and nothing more. */
-type ListUtils = { monitors: { getAllForProject: Written; getById: Written } };
+type ListUtils = {
+  monitors: { getAllForProject: Written; getById: Written };
+  evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
+};
 
 /** Records what a cache write leaves behind, applied to what the cache held. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
@@ -73,6 +76,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
               "utils.monitors",
             ),
+            evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
           },
           "utils",
         ),
@@ -168,6 +172,8 @@ const editorOn = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}
     grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]),
     ...options,
   });
+
+const DAY = 24 * 60 * 60 * 1000;
 
 const rowOf = (id: string) => screen.getByTestId(`monitor-row-${id}`);
 
@@ -475,6 +481,41 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("None");
     });
 
+    /** @scenario An older evaluation without runs this week says it had no results */
+    it("says an older evaluation had no results this week", () => {
+      state.monitors = [monitor({ createdAt: new Date(Date.now() - 30 * DAY).toISOString() })];
+      state.summaries = [];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(screen.getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
+        "No results in the last 7 days",
+      );
+    });
+
+    /** @scenario An evaluation whose traces stopped coming says since when */
+    it("says since when an evaluation judged nothing, only while traces should come", () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T10:00:00Z") });
+      const quietAt = Date.now() - 3 * DAY;
+      const ids = { mon_quiet: {}, mon_off: { enabled: false }, mon_batch: { level: "batch" } };
+      state.monitors = [
+        ...Object.entries(ids).map(([id, overrides]) => monitor({ id, ...overrides })),
+        monitor({ id: "mon_live" }),
+      ];
+      state.summaries = [
+        ...Object.keys(ids).map((monitorId) => summary({ monitorId, lastRunAt: quietAt })),
+        summary({ monitorId: "mon_live", lastRunAt: Date.now() - 2 * 60 * 60 * 1000 }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      vi.useRealTimers();
+
+      expect(screen.getByTestId("monitor-quiet-mon_quiet")).toHaveTextContent(
+        "No results since 21 Dec",
+      );
+      for (const id of ["mon_off", "mon_batch", "mon_live"]) {
+        expect(screen.queryByTestId(`monitor-quiet-${id}`)).toBeNull();
+      }
+    });
+
     /** @scenario An evaluation that is not running says so instead of waiting for traces */
     it("says an evaluation is off or paused when it has no results", () => {
       state.monitors = [
@@ -540,7 +581,7 @@ describe("given the online evaluations editor is on", () => {
       const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByTestId("monitor-result-mon_judge")).toHaveTextContent(
-        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival",
       );
       unmount();
 

@@ -190,6 +190,22 @@ describe("EvaluatorModule creation cap", () => {
     });
   });
 
+  /** @scenario The evaluators a plan still allows can be read before the refusal */
+  it("answers what the plan allows and what the organization has", async () => {
+    const repository = await organizationWithEvaluators(2);
+    const capped = createEvaluatorTestApp({ repository, plan: CLOUD_FREE }).app;
+    const uncapped = createEvaluatorTestApp({ repository }).app;
+
+    await expect(capped.getCreationAllowance({ projectId: "project-1" })).resolves.toEqual({
+      capped: true,
+      used: 2,
+      max: 3,
+    });
+    await expect(uncapped.getCreationAllowance({ projectId: "project-1" })).resolves.toEqual({
+      capped: false,
+    });
+  });
+
   describe("given a plan that sets no evaluator cap", () => {
     it("never counts", async () => {
       const repository = await organizationWithEvaluators(10);

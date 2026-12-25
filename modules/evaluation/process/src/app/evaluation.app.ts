@@ -83,6 +83,10 @@ import { createLogEvaluationResultReport } from "../eventing/log-evaluation-resu
 import { createTraceCollectorEvaluationReport } from "../eventing/trace-collector-evaluation.subscriber.ts";
 import { createTraceCustomEvaluationSync } from "../eventing/trace-custom-evaluation-sync.subscriber.ts";
 import { createTraceEvaluationTrigger } from "../eventing/trace-evaluation-trigger.subscriber.ts";
+import { EvaluationBackfillPageService } from "../features/backfill/services/evaluation-backfill-page.service.ts";
+import { EvaluationBackfillProgressService } from "../features/backfill/services/evaluation-backfill-progress.service.ts";
+import { EvaluationBackfillRunService } from "../features/backfill/services/evaluation-backfill-run.service.ts";
+import { EvaluationBackfillService } from "../features/backfill/services/evaluation-backfill.service.ts";
 import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
 import {
   EvaluationBatchItemInputsService,
@@ -115,6 +119,7 @@ import { EvaluationExecutionMetricsService } from "../features/execution/service
 import { EvaluationExecutionReceiptService } from "../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationFilterMatchingService } from "../features/execution/services/evaluation-filter-matching.service.ts";
+import { EvaluationGuardrailCallService } from "../features/execution/services/evaluation-guardrail-call.service.ts";
 import { EvaluationGuardrailCheckService } from "../features/execution/services/evaluation-guardrail-check.service.ts";
 import { FlaggedEvaluationInputsOffloadService } from "../features/execution/services/evaluation-inputs-offload-switch.service.ts";
 import {
@@ -358,6 +363,8 @@ function verdictOf(
 type EvaluationBatchLevel = Readonly<{
   clock: EvaluationBatchClockService;
   results: EvaluationBatchResultsService;
+  /** What a member does with a backfill, which runs on the same clock (ADR-277). */
+  backfills: EvaluationBackfillService;
 }>;
 
 /** The provider spend pipeline and the hand-off its sender binds. */
@@ -425,6 +432,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #runner: EvaluationRunner;
   readonly #draftTests: EvaluationDraftTests;
   readonly #guardrails: EvaluationGuardrailCheckService;
+  readonly #guardrailCalls: EvaluationGuardrailCallService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
   readonly #clustering: LangevalsClusteringService;
   readonly #piiDetection: LangevalsPiiDetectionService;
@@ -526,6 +534,13 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#guardrails = EvaluationGuardrailCheckService.create({
       runner: members.runner,
       ledger: members.ledger,
+    });
+    this.#guardrailCalls = EvaluationGuardrailCallService.create({
+      flag: EvaluationEditorFlagService.create({
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+      }),
+      traces: dependencies.traces,
     });
     this.#commands = commands;
     this.#filterMatching = EvaluationFilterMatchingService.create();
@@ -631,9 +646,41 @@ export class EvaluationModule implements EvaluationApiContract {
       organizations: dependencies.organizations,
       mail: dependencies.notifications,
     });
+    const backfillPages = EvaluationBackfillPageService.create({
+      analytics: dependencies.analytics,
+      results: repositories.onlineResults,
+    });
+    const models = EvaluationModelCascadeService.create(dependencies.modelProviders);
     const batch: EvaluationBatchLevel = {
       results: batchResults,
+      backfills: EvaluationBackfillService.create({
+        backfills: repositories.backfills,
+        flag: editorFlag,
+        monitors: dependencies.monitors,
+        traces: dependencies.traces,
+        retention: EvaluationRetentionDaysService.create(dependencies.retention),
+        results: repositories.onlineResults,
+        estimates: OnlineEvaluationEstimateService.create({
+          analytics: dependencies.analytics,
+          monitors: dependencies.monitors,
+          modelProviders: dependencies.modelProviders,
+          projects: dependencies.projects,
+          editorFlag,
+          cache: repositories.estimateCache,
+        }),
+        settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+        pages: backfillPages,
+      }),
       clock: EvaluationBatchClockService.create({
+        backfills: repositories.backfills,
+        backfillRunner: EvaluationBackfillRunService.create({
+          backfills: repositories.backfills,
+          flag: editorFlag,
+          monitors: dependencies.monitors,
+          traces: dependencies.traces,
+          pages: backfillPages,
+          dispatch: (data) => commands.sendBackfillItem(data),
+        }),
         runner: EvaluationBatchRunService.create({
           windows: repositories.batchWindows,
           flag: editorFlag,
@@ -645,6 +692,7 @@ export class EvaluationModule implements EvaluationApiContract {
           costs,
           confirmedOrganization,
           topics: channels.topics,
+          models,
           dispatch: (data) => commands.sendBatchItem(data),
         }),
         monitors: dependencies.monitors,
@@ -771,7 +819,7 @@ export class EvaluationModule implements EvaluationApiContract {
           findDatasetBySlug: (input) => datasets.findDatasetBySlug(input),
         },
         savedEvaluators: EvaluationSavedEvaluatorService.create(dependencies.evaluators),
-        models: EvaluationModelCascadeService.create(dependencies.modelProviders),
+        models,
         ledger: {
           recordCost: (input) => costs.recordEntry(input),
           recordDatasetRow: (input) => datasets.recordDatasetRow(input),
@@ -895,6 +943,10 @@ export class EvaluationModule implements EvaluationApiContract {
           flag: microbatchFlag,
         }),
         budgets,
+        backfills: EvaluationBackfillProgressService.create({
+          backfills: repositories.backfills,
+          budgets: channels.spend,
+        }),
       }),
       eventing: EvaluationProcessingStoresAdapter.create({
         runs: EvaluationRunProjectionService.create({
@@ -1043,6 +1095,11 @@ export class EvaluationModule implements EvaluationApiContract {
     return this.#batch.clock.pipeline(input);
   }
 
+  private backfills(): EvaluationBackfillService {
+    if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
+    return this.#batch.backfills;
+  }
+
   /** Binds the batch pipeline's own sender. */
   connectBatchCommands(commands: EventingCommands<EvaluationBatchPipeline>): void {
     if (!this.#batch) throw new Error("This evaluation app was composed without a batch pipeline");
@@ -1108,6 +1165,20 @@ export class EvaluationModule implements EvaluationApiContract {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
     return this.#batch.results.listBatches(input);
   };
+  getOnlineEvaluationBackfill: EvaluationApiContract["getOnlineEvaluationBackfill"] = (input, by) =>
+    this.backfills().getState(input, by);
+  previewOnlineEvaluationBackfill: EvaluationApiContract["previewOnlineEvaluationBackfill"] = (
+    input,
+    by,
+  ) => this.backfills().preview(input, by);
+  startOnlineEvaluationBackfill: EvaluationApiContract["startOnlineEvaluationBackfill"] = (
+    input,
+    by,
+  ) => this.backfills().start(input, by);
+  stopOnlineEvaluationBackfill: EvaluationApiContract["stopOnlineEvaluationBackfill"] = (
+    input,
+    by,
+  ) => this.backfills().stop(input, by);
   listOnlineEvaluationTopics: EvaluationApiContract["listOnlineEvaluationTopics"] = (input) =>
     this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
@@ -1123,6 +1194,10 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#runner.runEvaluation(input);
   checkGuardrail: EvaluationApiContract["checkGuardrail"] = (input) =>
     this.#guardrails.check(input);
+  guardrailCallsFailClosed: EvaluationApiContract["guardrailCallsFailClosed"] = (input) =>
+    this.#guardrailCalls.failsClosed(input);
+  readGuardrailConversation: EvaluationApiContract["readGuardrailConversation"] = (input) =>
+    this.#guardrailCalls.readConversation(input);
   resolveSavedEvaluator: EvaluationApiContract["resolveSavedEvaluator"] = (input) =>
     this.#savedEvaluators.resolveForExecution(input);
   findMonitorBySlug: EvaluationApiContract["findMonitorBySlug"] = (input) =>

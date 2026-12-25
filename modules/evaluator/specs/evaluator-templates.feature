@@ -13,10 +13,34 @@ Feature: Evaluator templates
     And none names a langevals evaluator type
 
   @unit
+  Scenario: Every template judges application traffic only
+    When the shipped templates are listed
+    Then each one's query keeps only what the agent's application sent, as a new evaluation's does
+    And a template that judges experiments and simulations too has to be named with its reason
+
+  @unit
+  Scenario: Every proposal judges application traffic only
+    When the model's draft reads the input and output, the whole trace or the conversation
+    Then the proposal's query keeps only what the agent's application sent
+
+  @unit
   Scenario: The conversation-level templates ship
     When the shipped templates are listed
-    Then "Task resolved" and "Caller frustration" are there at conversation level
+    Then "Task resolved" and "User frustration" are there at conversation level
     And both read the whole conversation
+
+  @unit
+  Scenario: The gallery leads with what most teams look for
+    When the shipped templates are listed
+    Then "Prompt injection", "Claims not in the sources", "User frustration", "Task resolved" and "Required tool called" come first
+    And "Confirmation code matches" comes last
+
+  @unit
+  Scenario: Every template carries the words people search for
+    When the shipped templates are listed
+    Then each one carries search words its name and question do not say
+    And "Claims not in the sources" is found by "hallucination", "groundedness" and "faithfulness"
+    And "Prompt injection" is found by "jailbreak" and "Harmful content" by "toxicity"
 
   @unit
   Scenario: The safety templates judge on the decision model
@@ -47,6 +71,34 @@ Feature: Evaluator templates
     Then an LLM judge or decision model template writes its prompt, model, result type and failing answers
     And a code template writes its code with one input per selected variable
     And a query template writes the column it reads and whether a match fails
+
+  @unit
+  Scenario: No template saves an ask the editor does not show
+    When each template is turned into an evaluator write
+    Then none carries extra questions or reasons on fail
+
+  @unit
+  Scenario: A template taken out of the gallery is still turned on by its id
+    Given "False success claim" is out of the gallery until it is tested on labelled traces
+    When an API request names it by its id
+    Then it is found as before, scoped to application traffic
+    And no list of templates and no Langy proposal example shows it
+
+  @unit
+  Scenario: Decision templates still answer the reasons field, empty
+    Given published SDKs read a decision template's reasons
+    When a client lists the templates
+    Then every template judged by a decision model answers with an empty list of reasons
+
+  @unit
+  Scenario: A tool call check leads the Deterministic templates
+    When the shipped templates are listed
+    Then "Required tool called" comes before every other template the query itself judges
+
+  @unit
+  Scenario: A reply that apologises and then answers is not a refusal
+    When "Unjustified refusal" is read
+    Then its prompt answers false for a reply that says sorry or refuses first and then answers
 
   @integration
   Scenario: An evaluator made from a template records the template
@@ -96,3 +148,62 @@ Feature: Evaluator templates
     And that span's amount, read bare and from the {"type":"json","value":…} envelope, is above 200
     And otherwise, it sets matched when that amount is not a JSON number at either place
     And it is written as a query engine evaluator that fails on Matched
+
+  # Describe it: Langy proposes an evaluation from a plain description. The
+  # model picks what to read and words the question; the statement and the
+  # judge shape come from the shipped templates.
+
+  @unit
+  Scenario: A description becomes a yes or no evaluation on what it reads
+    Given the model proposes "Wrong opening hours" reading the conversation
+    When the proposal is built
+    Then it is a conversation level evaluation on the conversation statement
+    And its judge is a pass or fail question on the decision model that fails on true
+
+  @unit
+  Scenario: A proposed prompt that names no variable is told what to read
+    Given the model proposes a prompt reading input and output that names neither
+    When the proposal is built
+    Then the prompt starts by reading {{input}} and {{output}}
+
+  @unit
+  Scenario: A proposed prompt names only what its query selects
+    Given the model proposes a prompt that reads the conversation and names {{input}}
+    When the proposal is built
+    Then the prompt reads {{conversation}} and keeps "input" as a plain word
+    And the editor can save it as it is
+
+  @unit
+  Scenario: Describe it is refused without the online evaluations editor
+    Given a project with release_online_evaluations_editor off
+    When a member asks for an evaluation from a description
+    Then it is refused with evaluator_templates_not_enabled
+    And the project's model is never called
+
+  @unit
+  Scenario: A proposal the model could not write is an AI call failure
+    When the model answers without a valid proposal, on any provider
+    Then it is refused with ai_call_failed for "Describe an evaluation", not retryable
+    And when the provider times out or is down it is refused with ai_call_failed, retryable
+
+  @unit
+  Scenario: A failure of LangWatch's own while proposing is not blamed on the model
+    When the project's model cannot be read from the database
+    Then the failure is passed on as it is, not as ai_call_failed
+
+  @unit
+  Scenario: The proposal instructions say which JSON fields to answer with
+    Given a model on OpenAI, which is asked for JSON without the schema
+    When Langy is asked to propose an evaluation
+    Then its instructions ask for a JSON object, its four fields and the three things it can read
+
+  @unit
+  Scenario: Every example is a whole answer
+    Given a model that answers in the shape of the examples it is shown
+    When Langy is asked to propose an evaluation
+    Then every example carries the name, the question, what it reads and the prompt
+
+  @unit
+  Scenario: The proposal instructions copy the shipped templates
+    When Langy is asked to propose an evaluation
+    Then its instructions carry every shipped yes or no template as an example
