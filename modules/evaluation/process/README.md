@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:102`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:103`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -310,6 +310,14 @@ One monitor by slug, or null.
 findMonitorBySlug(input: EvaluationSlugLookup): Promise<EvaluationMonitorSummary | null>;
 ```
 
+#### `isPiiGuardrailSwitchedOff`
+
+Whether a saved PII evaluator has guardrails and every one of them is switched off.
+
+```typescript
+isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean>;
+```
+
 #### `findDatasetBySlug`
 
 One dataset by slug, or null.
@@ -388,7 +396,7 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/evaluations-legacy.rest.ts:240` |
+| Declared at | `src/transport/evaluations-legacy.rest.ts:241` |
 | Base URL    | none: each route's path is its address         |
 | Addressing  | literal                                        |
 | Credential  | project                                        |
@@ -397,12 +405,12 @@ detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 
 List the built-in evaluators
 
-Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:248`.
+Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:249`.
 
 Answers at `/api/evaluations/list`, `/api/v1/evaluations/list`.
 
 ```typescript
-// Response: inline, src/transport/evaluations-legacy.rest.ts:255
+// Response: inline, src/transport/evaluations-legacy.rest.ts:256
 type Response = unknown;
 ```
 
@@ -410,7 +418,7 @@ type Response = unknown;
 
 Run an evaluator
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:276`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:277`.
 
 Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluator/evaluate`.
 
@@ -424,7 +432,7 @@ interface Body {
   thread_id?: unknown;
   [key: string]: unknown;
 }
-// Response: inline, src/transport/evaluations-legacy.rest.ts:289
+// Response: inline, src/transport/evaluations-legacy.rest.ts:290
 type Response = unknown;
 ```
 
@@ -432,7 +440,7 @@ type Response = unknown;
 
 Run a namespaced evaluator
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:319`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:320`.
 
 Answers at `/api/evaluations/:evaluator/:subpath/evaluate`, `/api/v1/evaluations/:evaluator/:subpath/evaluate`.
 
@@ -443,7 +451,7 @@ interface Params {
   subpath: string;
 }
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
-// Response: inline, src/transport/evaluations-legacy.rest.ts:335
+// Response: inline, src/transport/evaluations-legacy.rest.ts:336
 type Response = unknown;
 ```
 
@@ -451,14 +459,14 @@ type Response = unknown;
 
 Run an evaluator as a guardrail
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:366`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:367`.
 
 Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
-// Response: inline, src/transport/evaluations-legacy.rest.ts:376
+// Response: inline, src/transport/evaluations-legacy.rest.ts:377
 type Response = unknown;
 ```
 
@@ -466,14 +474,14 @@ type Response = unknown;
 
 Run a saved or namespaced evaluator as a guardrail
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:406`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:407`.
 
 Answers at `/api/guardrails/:evaluator/:subpath/evaluate`, `/api/v1/guardrails/:evaluator/:subpath/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof namespacedEvaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:29
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
-// Response: inline, src/transport/evaluations-legacy.rest.ts:419
+// Response: inline, src/transport/evaluations-legacy.rest.ts:420
 type Response = unknown;
 ```
 
@@ -798,9 +806,9 @@ Declared at `src/eventing/evaluation-provider-spend.pipeline.ts:50`. Events: `ev
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:416`           |
-| secret | `nlpInternal`                    | `LANGWATCH_NLP_INTERNAL_SECRET`            | `src/app/evaluation.app.ts:417`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:418`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:419`           |
+| secret | `nlpInternal`                    | `LANGWATCH_NLP_INTERNAL_SECRET`            | `src/app/evaluation.app.ts:420`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:421`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:47` |
 | config | `nlpServiceUrl`                  | `LANGWATCH_NLP_SERVICE`                    | `../contract/src/evaluation.config.ts:48` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:49` |

@@ -22,8 +22,6 @@ export type SavedMonitor = Pick<
   | "id"
   | "name"
   | "enabled"
-  | "autoPausedAt"
-  | "piiPriceConfirmedAt"
   | "checkType"
   | "query"
   | "endRule"
@@ -40,6 +38,9 @@ export type SavedMonitor = Pick<
   | "evaluatorLabel"
   | "parameters"
 > & {
+  /** Times, read here only as set or not: they arrive as text over the wire. */
+  autoPausedAt?: unknown;
+  piiPriceConfirmedAt?: unknown;
   evaluator: Readonly<{
     id: string;
     type: string;

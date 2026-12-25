@@ -65,6 +65,7 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
+import { PII_GUARDRAIL_OFF, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";

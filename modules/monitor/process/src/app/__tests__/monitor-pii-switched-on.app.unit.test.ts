@@ -57,7 +57,7 @@ describe("given an organization without the plan PII detection needs", () => {
     await expect(
       app.patch({ id, projectId: PROJECT_ID, changes: { enabled: true } }),
     ).rejects.toMatchObject(PLAN_REQUIRED);
-    await expect(app.update({ ...creation({ enabled: true }), id })).rejects.toMatchObject(
+    await expect(app.update({ ...creation({ enabled: true }), mappings: {}, id })).rejects.toMatchObject(
       PLAN_REQUIRED,
     );
     expect(await isOn(id)).toBe(false);
@@ -79,7 +79,7 @@ describe("given an organization without the plan PII detection needs", () => {
     const { app } = appWithPlan(NOT_PAID);
     const { id } = await app.create(judge());
 
-    await expect(app.update({ ...creation(), id })).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(app.update({ ...creation(), mappings: {}, id })).rejects.toMatchObject(PLAN_REQUIRED);
     expect((await app.getById({ id, projectId: PROJECT_ID })).evaluatorId).toBe("judge");
   });
 
@@ -137,7 +137,7 @@ describe("given an organization with the plan and the PII price", () => {
       if (write === "toggle") {
         await app.toggle({ id, projectId: PROJECT_ID, enabled: true, confirmsPiiPrice: true });
       }
-      if (write === "update") await app.update({ ...creation(), id, confirmsPiiPrice: true });
+      if (write === "update") await app.update({ ...creation(), mappings: {}, id, confirmsPiiPrice: true });
 
       expect(await confirmedAt(app, id)).toBeInstanceOf(Date);
       expect(await confirmedAt(app, other.id)).toBeNull();

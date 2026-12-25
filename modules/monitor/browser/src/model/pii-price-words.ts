@@ -1,5 +1,5 @@
 /** The price of PII detection, as the page says it before switching it on. */
-import { PII_REDACTION_NANO_USD_PER_CHARACTER } from "@langwatch/data-privacy-contract";
+import { PII_REDACTION_NANO_USD_PER_CHARACTER } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 
 import { engineBadgeOf, type PiiStatus } from "./online-evaluation-results-words.ts";
 
