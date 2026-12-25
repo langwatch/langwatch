@@ -144,3 +144,18 @@ Feature: Integration tests run in the lane their dependencies call for
       When a test reads the log to see the statements of a query
       Then it reads up to a marker statement it sent after that query
       And every line the server logged before the marker is in the answer
+
+    # A test file holds the ClickHouse server it provisions by listening on a
+    # local port. A port the kernel also gives to outgoing connections can be
+    # taken by any process on the runner.
+    @unit
+    Scenario: The hold on a ClickHouse server uses a port no other process is handed
+      Given the port a test file listens on to hold a ClickHouse server
+      When the port is worked out for any server
+      Then it is below the range Linux hands out to outgoing connections
+
+    @unit
+    Scenario: A port held by another program fails the suite with its number
+      Given another program listening on the port for a ClickHouse server
+      When a test file tries to hold that server
+      Then it fails with an error that names the port and the server
