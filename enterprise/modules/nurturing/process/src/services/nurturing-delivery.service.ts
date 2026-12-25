@@ -86,9 +86,8 @@ const MEMBER_BATCH_SIZE = 100;
 type MemberBatch = Readonly<{ userIds: readonly string[]; traits: Partial<CioPersonTraits> }>;
 
 /**
- * Sends each recorded signal once, as main sent it: Customer.io through the
- * moved billing rules, PostHog as main's trackServerEvent. A sink that fails
- * only logs. @see specs/features/customer-io-nurturing-integration.feature
+ * Sends each recorded signal once to Customer.io and PostHog. A failed sink only logs,
+ * bar claimed and once-per-person sends. @see specs/features/customer-io-nurturing-integration.feature
  */
 export class NurturingDeliveryService {
   private constructor(
@@ -136,7 +135,8 @@ export class NurturingDeliveryService {
         members: deps.members,
       }),
       erasedPeople: NurturingErasedPeopleService.create(deps.erasedUsers),
-      customerIoSender: customerIo && NurturingCustomerIoSenderService.create(customerIo),
+      customerIoSender:
+        customerIo && NurturingCustomerIoSenderService.create({ claims, customerIo }),
     });
   }
 
@@ -336,7 +336,7 @@ export class NurturingDeliveryService {
     if (!this.deps.customerIo) return false;
     const route = customerIoRouteOf(signal);
     if (route.kind === "direct") {
-      this.sendCustomerIoCalls(route.calls);
+      await this.parts.customerIoSender?.sendRoute({ signal, calls: route.calls, deliveredClaim });
       return true;
     }
     // Each call is claimed on its own; a refused one fails the delivery, so its job retries.

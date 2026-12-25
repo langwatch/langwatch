@@ -575,6 +575,7 @@ function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconci
           clusterName: target.settings?.clusterName,
           coldStorageEnabled: target.settings?.coldStorageEnabled ?? false,
           hotDayOverrides: target.settings?.hotDayOverrides ?? {},
+          managed: target.settings?.managed ?? false,
           verbose: true,
         }),
     })),
