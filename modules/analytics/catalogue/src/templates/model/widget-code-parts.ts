@@ -78,10 +78,11 @@ function bucketLabel(value) {
 }
 // The bucket's start as an ISO instant, which a click hands Langy beside the label.
 const bucketStart = (value) => utc(value).toISOString();
-// The span one point of a chart covers, in words: "hour", "day" or "week".
+// The span one point of a chart covers, in words: "minute", "hour", "day" or "week".
 function bucketUnit() {
   const seconds = LW.dashboardContext.granularitySeconds;
-  return seconds >= 604800 ? "week" : seconds >= 86400 ? "day" : "hour";
+  if (seconds >= 86400) return seconds >= 604800 ? "week" : "day";
+  return seconds >= 3600 ? "hour" : "minute";
 }`;
 
 /**
@@ -249,11 +250,22 @@ export const TRACE_LINK = `function TraceLink({ id }) {
 }`;
 
 /**
- * Rows over every bucket of the window, and the latest value a bucket has; reads `DATES`. A
- * report bucketed on other edges (a week from Monday) leaves the rows as they are.
+ * Rows over every bucket of the window, the latest value a bucket has, and which buckets are
+ * whole; reads `DATES`. A report bucketed on other edges (a week from Monday) leaves the rows
+ * as they are. `widgetCode` has every query keep its reading.
  */
-export const BUCKETS = `// series: keys, or { key, kind: "count" } for a count, whose empty bucket is a real 0.
+export const BUCKETS = `// The period rows were read for, and when they came in. A refresh
+// moves the board's period while the old rows are still drawn, and a failed one keeps them.
+const readings = new WeakMap();
+let reading;
+function keepReading(query) {
+  if (!query.data || query.isFetching || query.isRefetchError || readings.has(query.data)) return;
+  const { timeWindow, granularitySeconds } = LW.dashboardContext;
+  readings.set(query.data, { timeWindow, granularitySeconds, readAt: Date.now() });
+}
+// series: keys, or { key, kind: "count" } for a count, whose empty bucket is a real 0.
 function withBuckets(query, series, rows = query.data) {
+  reading = readings.get(query.data);
   const buckets = query.completeness?.buckets || [];
   const starts = new Set(buckets.map((bucket) => Date.parse(bucket.start)));
   const aligned = buckets.length > 0 && rows.every((row) => starts.has(utc(row.bucket).getTime()));
@@ -263,7 +275,21 @@ function withBuckets(query, series, rows = query.data) {
 // "Lately" is the last bucket with a value: an empty one never stands in for it.
 const latest = (points, key) =>
   [...points].reverse().find((point) => known(point[key]))?.[key] ?? null;
-const earliest = (points, key) => points.find((point) => known(point[key]))?.[key] ?? null;`;
+const earliest = (points, key) => points.find((point) => known(point[key]))?.[key] ?? null;
+// The window cuts today short, and often the first day. A day or a week may run up to an hour past
+// the period's end, for a period that ends at 23:59, but never past when the rows came in.
+function isWhole({ at }) {
+  if (!reading) return false;
+  const { timeWindow, granularitySeconds, readAt } = reading;
+  const slack = granularitySeconds >= 86400 ? 3600 : 0;
+  const start = Date.parse(at);
+  const end = start + granularitySeconds * 1000;
+  return start >= timeWindow.start && end <= readAt && end - slack * 1000 <= timeWindow.end;
+}
+const wholeOf = (points, key) => points.filter((point) => known(point[key]) && isWhole(point));
+// Whether a start and an end can be compared: with fewer than two whole buckets, no card shows
+// a change or flags one.
+const comparable = (points, key) => wholeOf(points, key).length > 1;`;
 
 /**
  * What a query's completeness report says about a sum or an average that reads cost. Uses
@@ -531,10 +557,18 @@ function Note({ children, color = C.faint }) {
 }
 
 /** The loading and error faces, shared by every query the widget runs. */
-function queryStatesCode(queries: readonly string[]): string {
+function queryStatesCode({
+  queries,
+  keepsReadings,
+}: {
+  queries: readonly string[];
+  /** Before any early return, so rows are stamped as they come in. */
+  keepsReadings: boolean;
+}): string {
   const calls = queries.map((name) => `  const ${name} = LW.useChartQuery("${name}", {});`);
   const pending = queries.map((name) => `!${name}.data`).join(" || ");
-  return `${calls.join("\n")}
+  const readings = keepsReadings ? `\n  [${queries.join(", ")}].forEach(keepReading);` : "";
+  return `${calls.join("\n")}${readings}
   const failed = [${queries.join(", ")}].find((query) => query.isError);
   if (failed) return <Panel><Note color={C.red}>{failed.error.message}</Note></Panel>;
   if (${pending}) return <Panel><Note>Loading</Note></Panel>;`;
@@ -615,8 +649,16 @@ function importsOf({ recharts, code }: { recharts?: readonly string[]; code: str
  * `Widget()` itself. A body that signals a problem runs as one call, so a draw that returns
  * before its own `signalProblem` (an empty period, say) clears the problem the last draw showed.
  */
-function widgetFunction({ queries, body }: { queries: readonly string[]; body: string }): string {
-  const states = queryStatesCode(queries);
+function widgetFunction({
+  queries,
+  body,
+  keepsReadings,
+}: {
+  queries: readonly string[];
+  body: string;
+  keepsReadings: boolean;
+}): string {
+  const states = queryStatesCode({ queries, keepsReadings });
   if (!/\bsignalProblem\(/.test(body)) {
     return `export default function Widget() {\n${states}\n${body}\n}`;
   }
@@ -653,7 +695,7 @@ export function widgetCode({
     panelCode(),
     ...(source ? [callToActionCode({ source, compact: compactCallToAction })] : []),
     ...(components ? [components] : []),
-    widgetFunction({ queries, body }),
+    widgetFunction({ queries, body, keepsReadings: parts.includes(BUCKETS) }),
   ];
   const code = sections.join("\n\n");
   const imports = importsOf({ recharts, code });

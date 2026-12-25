@@ -156,7 +156,10 @@ const COLOURS = [C.red, C.orange, C.pink, LW.palette.series[4], C.faint];`,
   );`,
 });
 
-/** Failure bars split into what reached the user and what the agent recovered. */
+/**
+ * Failure bars split into what reached the user and what the agent recovered. A name wraps, as
+ * its end often tells two steps apart.
+ */
 const FAILURE_ROWS = `function FailureRows({ rows }) {
   const max = Math.max(...rows.map((row) => row.failures), 1);
   const split = (value, colour) => ({ width: (value / max) * 100 + "%", background: colour });
@@ -165,13 +168,11 @@ const FAILURE_ROWS = `function FailureRows({ rows }) {
       {rows.map((row) => (
         <div key={row.step} {...askable({ kind: "step", label: row.step })} style={askCursor()}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 11.5 }}>
-            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis",
-              whiteSpace: "nowrap" }}>"{row.step}"</span>
+            <span style={{ flex: 1, minWidth: 96, overflowWrap: "anywhere" }}>"{row.step}"</span>
             <span style={{ fontSize: 10.5, color: C.faint }}>
-              fails {pct(row.failures / row.calls)} of {count(row.calls)} calls,{" "}
-              {count(row.failures - row.recovered)} times the user saw it
+              fails {pct(row.failures / row.calls)} of {count(row.calls)} calls
             </span>
-            <span style={{ width: 40, textAlign: "right", fontWeight: 600 }}>
+            <span style={{ width: 40, flexShrink: 0, textAlign: "right", fontWeight: 600 }}>
               {count(row.failures - row.recovered)}
             </span>
           </div>

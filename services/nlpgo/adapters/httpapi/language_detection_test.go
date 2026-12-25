@@ -62,9 +62,6 @@ func TestLanguageDetection_AnswersOneResultForEachEntry(t *testing.T) {
 
 // @scenario "Settings the evaluator does not know are refused"
 func TestLanguageDetection_NamesTheSettingItCannotUse(t *testing.T) {
-	core, logs := observer.New(zap.InfoLevel)
-	ctx := clog.Set(t.Context(), zap.New(core))
-
 	for settings, message := range map[string]string{
 		`{"check_for":"a private value"}`:   "check_for must be input_matches_output or output_matches_language",
 		`{"check_for":7}`:                   "check_for must be input_matches_output or output_matches_language",
@@ -76,16 +73,23 @@ func TestLanguageDetection_NamesTheSettingItCannotUse(t *testing.T) {
 		`{"min_words":1.5,"threshold":"x"}`: "min_words must be a whole number, at most 2147483647; threshold must be a number",
 	} {
 		t.Run(settings, func(t *testing.T) {
+			core, logs := observer.New(zap.InfoLevel)
+			ctx := clog.Set(t.Context(), zap.New(core))
+
 			rec := postLanguageDetection(ctx, "s3cret", `{"data":[{"output":"a private text"}],"settings":`+settings+`}`)
 
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
 			assert.Contains(t, rec.Body.String(), message)
 			assert.NotContains(t, rec.Body.String(), "a private")
-			assert.NotEmpty(t, logs.FilterField(zap.String("message", message)).All())
+
+			refusals := logs.FilterMessage("request_failed").All()
+			require.Len(t, refusals, 1)
+			assert.Equal(t, "bad_request", refusals[0].ContextMap()["code"])
+			for _, entry := range logs.All() {
+				assert.NotContains(t, fmt.Sprint(entry.ContextMap()), "a private")
+				assert.NotContains(t, fmt.Sprint(entry.ContextMap()), message)
+			}
 		})
-	}
-	for _, entry := range logs.All() {
-		assert.NotContains(t, fmt.Sprint(entry.ContextMap()), "a private")
 	}
 }
 
