@@ -73,6 +73,7 @@ import {
   type EvaluatorWorkflowArchiveCascadePipeline,
 } from "../eventing/evaluator-workflow-archive-cascade.pipeline.ts";
 import type { EvaluatorRepositories } from "../repositories/evaluator.repositories.ts";
+import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
@@ -633,6 +634,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }
       return created;
     }
+    // Before any model is resolved: with none set up, that refusal would hide this one.
+    assertNotRetired(input.config);
     const [resolvedDefault, resolvedEmbedding] = await Promise.all([
       this.#resolveDefaultModel(input.projectId, input.config),
       this.#resolveEmbeddingsModel(input.projectId, input.config),
