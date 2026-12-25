@@ -2,6 +2,7 @@
 import { QueueStagingClosedError } from "@langwatch/group-queue";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { RecordSpanCommandData } from "@langwatch/trace-contract";
 import type { Span } from "@opentelemetry/api";
 import { describe, expect, it, vi } from "vitest";
@@ -137,7 +138,7 @@ describe("given the hand-off fails for any other reason", () => {
 
     await service.ingestNormalizedSpan({
       ...spanInput("span-1"),
-      otelSpanRef: { addEvent } as unknown as Span,
+      otelSpanRef: createApiFixture<Span>({ addEvent }),
     });
 
     expect(addEvent).toHaveBeenCalledWith("span_ingestion_error", {

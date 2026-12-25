@@ -64,8 +64,8 @@ async function readUpstreamRefusal(
 }
 
 /** A provider's code when it is one word; anything longer is a sentence. */
-function wordOf(value: string | undefined): string | undefined {
-  return value !== undefined && /^[\w.-]{1,64}$/.test(value) ? value : undefined;
+function isCode(value: string | undefined): value is string {
+  return value !== undefined && /^[\w.-]{1,64}$/.test(value);
 }
 
 /**
@@ -129,8 +129,8 @@ export async function handleHttpError({
     {
       provider: context.provider,
       status: response.status,
-      reason: wordOf(reason),
-      code: wordOf(code),
+      reason: isCode(reason) ? reason : undefined,
+      code: isCode(code) ? code : undefined,
       messageLength: message?.length,
     },
     "provider refused a credential check",

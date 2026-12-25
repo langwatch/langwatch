@@ -48,7 +48,7 @@ export function createTestLogger(): { logger: PinoLogger; lines: TestLogLines } 
     },
   };
 
-  // The application logger writes an Error under `error` as well as `err`; pino alone only does `err`.
+  // The application logger writes an Error under `error` too; pino alone only does `err`.
   const logger = pino(
     { level: "trace", serializers: { error: pino.stdSerializers.err } },
     destination,

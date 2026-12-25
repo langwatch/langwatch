@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events";
 
 import type * as observabilityModule from "@langwatch/observability";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type IORedis from "ioredis";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,33 +17,38 @@ vi.mock("@langwatch/observability", async (importOriginal) => {
 
 const MARKER = "zq7marka";
 
-/** One connection whose publish is refused, and the subscriber it duplicates into. */
+/** One connection whose publish is refused, and the emitter its subscriber hears messages from. */
 function refusingRedis() {
-  const subscriber = Object.assign(new EventEmitter(), {
-    subscribe: (...args: unknown[]) => {
-      (args.at(-1) as (error: null, count: number) => void)(null, args.length - 1);
-      return Promise.resolve();
+  const messages = new EventEmitter();
+  const subscriber: IORedis = createApiFixture<IORedis>({
+    on: (event: string | symbol, handler: (...args: unknown[]) => void) => {
+      messages.on(event, handler);
+      return subscriber;
     },
-    quit: () => Promise.resolve("OK"),
+    subscribe: async (...args: unknown[]) => {
+      (args.at(-1) as (error: null, count: number) => void)(null, args.length - 1);
+      return args.length - 1;
+    },
+    quit: async () => "OK" as const,
     disconnect: () => undefined,
   });
-  const redis = {
+  const redis = createApiFixture<IORedis>({
     publish: () =>
       Promise.reject(new Error("READONLY You can't write against a read only replica")),
     duplicate: () => subscriber,
-  } as unknown as IORedis;
-  return { redis, subscriber };
+  });
+  return { redis, messages };
 }
 
 describe("RedisBroadcastRepository", () => {
   let stdout: { mock: { calls: unknown[][] } };
   let repository: RedisBroadcastRepository;
-  let subscriber: EventEmitter;
+  let messages: EventEmitter;
 
   beforeEach(async () => {
     stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
     const connection = refusingRedis();
-    subscriber = connection.subscriber;
+    messages = connection.messages;
     repository = RedisBroadcastRepository.create(connection.redis, {
       sender: MemoryBroadcastTenantRateLimiterRepository.create(),
       subscriber: MemoryBroadcastTenantRateLimiterRepository.create(),
@@ -68,8 +74,8 @@ describe("RedisBroadcastRepository", () => {
 
   /** @scenario "Text that arrived from outside is logged by its length" */
   it("logs a message it cannot read, and one it relays, without the message", () => {
-    subscriber.emit("message", "broadcast:trace_updated", `{${MARKER}`);
-    subscriber.emit(
+    messages.emit("message", "broadcast:trace_updated", `{${MARKER}`);
+    messages.emit(
       "message",
       "broadcast:trace_updated",
       JSON.stringify({ tenantId: "project-1", event: MARKER }),

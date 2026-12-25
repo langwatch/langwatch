@@ -59,7 +59,7 @@ function isSpanCall(node) {
   return SPAN_METHOD.test(callee.property.name) && SPAN_NAME.test(lastName(callee.object) ?? "");
 }
 
-/** `{ raw }`, `{ body: rawBody }` and `{ upstreamMessage: message }`, never `{ length: raw.length }`. */
+/** `{ raw }` and `{ upstreamMessage: message }`, never `{ length: raw.length }`. */
 function holdsUnreadText({ field, value }) {
   const name = lastName(value);
   if (name === undefined || name === "length") return false;
@@ -194,14 +194,16 @@ export const loggedErrorIsTheObjectRule = defineRule({
         if (!isLog && !isSpanCall(node)) return;
 
         for (const field of node.arguments.flatMap(fieldsOf)) {
-          const value = field.type === "Property" ? field.value : (field.argument ?? field);
-          if (holdsErrorText({ context, node: value })) {
-            context.report({ node: field, messageId: isLog ? "errorText" : "spanErrorText" });
-          } else if (isLog && holdsUnreadText({ field, value })) {
-            context.report({ node: field, messageId: "unreadText" });
-          }
+          const messageId = findingOf({ context, field, isLog });
+          if (messageId) context.report({ node: field, messageId });
         }
       },
     };
   },
-});
+}); /** Which text a field of the call holds, if any. */
+function findingOf({ context, field, isLog }) {
+  const value = field.type === "Property" ? field.value : (field.argument ?? field);
+  if (holdsErrorText({ context, node: value })) return isLog ? "errorText" : "spanErrorText";
+
+  return isLog && holdsUnreadText({ field, value }) ? "unreadText" : undefined;
+}

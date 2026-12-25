@@ -2,7 +2,7 @@
 import type * as observabilityModule from "@langwatch/observability";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { handleHttpError, type ProbeResponse } from "../model-provider-probe-refusal.service.ts";
+import { handleHttpError } from "../model-provider-probe-refusal.service.ts";
 
 /** The application's logger with its filter, at a level that writes every line. */
 vi.mock("@langwatch/observability", async (importOriginal) => {
@@ -17,10 +17,9 @@ describe("a credential check the provider refuses", () => {
   it("logs the provider's code and the length of its sentence", async () => {
     const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
     const body = { error: { code: "invalid_api_key", message: "Incorrect key: zq7marka" } };
-    const response = { ok: false, status: 401, text: async () => JSON.stringify(body) };
 
     const refused = await handleHttpError({
-      response: response as unknown as ProbeResponse,
+      response: Response.json(body, { status: 401 }),
       context: { provider: "openai", apiKey: "sk-test" } as Parameters<
         typeof handleHttpError
       >[0]["context"],
