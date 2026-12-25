@@ -131,6 +131,8 @@ log. An event can be stored just before the deletion and its projection refused 
 the event log then holds the content and no row names the trace. Each records what it found on its
 own erasure aggregate before it erases (`lw.coding_agent.trace_sessions_found`,
 `lw.scenario.trace_runs_found`), for the same reason as experiment, and starts at the same floor.
+That record expires with the project's retention, for traces and for scenarios; their erased and
+failed facts never do.
 Scenario reads for `traceId` and for the `traceIds` list of a snapshot or a finished run.
 Annotation finds by the event log alone (§9.11). Automation, Data Retention, Governance and Instant
 Eval keep rows by trace ID and store no event that holds a trace's content.

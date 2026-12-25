@@ -112,7 +112,16 @@ describe("a pipeline's event admission", () => {
       /** @scenario A state rebuild leaves out the history the pipeline no longer admits */
       it("builds the state from the admitted events only", async () => {
         const noted = (id: string, at: number) =>
-          createTestEvent("notes", "trace", createTenantId(TENANT), EVENT_TYPE, at, at, {}, id);
+          createTestEvent(
+            "notes",
+            "trace",
+            createTenantId(TENANT),
+            EVENT_TYPE,
+            at,
+            undefined,
+            {},
+            id,
+          );
         const missed = noted("missed", 3);
         const states: string[][] = [];
         const router = new ProjectionRouter<Event>({
