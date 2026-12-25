@@ -739,3 +739,94 @@ describe("given a join whose first hold read works and whose second fails", () =
     expect(joinedOrganizations()).toHaveLength(1);
   });
 });
+
+describe("given the hold cannot be read for a first trace or a join", () => {
+  const deliveries = {
+    "first trace": {
+      key: "first_trace_integrated:first-1",
+      sends: "first_trace_integrated",
+      signal: {
+        kind: "first_trace_integrated" as const,
+        sourceEventId: "first-1",
+        tenantId: "project-1",
+        occurredAt: 1_000,
+        userId: "user-1",
+        projectId: "project-1",
+        sdkLanguage: "python",
+        sdkFramework: "unknown",
+      },
+    },
+    "invite join": {
+      key: "invite_accepted:invite-2",
+      sends: "joined_via_invite",
+      signal: {
+        kind: "invite_accepted" as const,
+        sourceEventId: "invite-2",
+        tenantId: "org-1",
+        occurredAt: Date.UTC(2026, 10, 10),
+        userId: "user-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+      },
+    },
+    "SSO join": {
+      key: "sso_auto_added:sso-1",
+      sends: "joined_via_sso",
+      signal: {
+        kind: "sso_auto_added" as const,
+        sourceEventId: "sso-1",
+        tenantId: "org-1",
+        occurredAt: Date.UTC(2026, 10, 10),
+        userId: "user-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+      },
+    },
+  };
+  const occurrences = ({ sent, event }: { sent: unknown[]; event: string }) =>
+    JSON.stringify(sent).split(`"event":"${event}"`).length - 1;
+
+  /** @scenario A failed hold read sends nothing and the delivery is retried */
+  it.each(Object.values(deliveries))(
+    "fails $key with nothing sent, and the retry sends it once",
+    async ({ sends, ...delivered }) => {
+      let broken = true;
+      const { delivery, fetchFn, sent } = nurturing({
+        findHeldSignUps: async () => (broken ? unreadable() : []),
+      });
+
+      await expect(delivery.deliver(delivered)).rejects.toBeInstanceOf(NurturingHoldUnreadError);
+      await settle();
+      expect(fetchFn).not.toHaveBeenCalled();
+
+      broken = false;
+      await delivery.deliver(delivered);
+      await settle();
+
+      expect(occurrences({ sent: sent(), event: sends })).toBe(1);
+    },
+  );
+
+  /** @scenario A failed hold read sends nothing and the delivery is retried */
+  it.each([deliveries["invite join"], deliveries["SSO join"]])(
+    "retries $key when only the read for its own send fails",
+    async ({ sends, ...delivered }) => {
+      let broken = true;
+      // Fails only once joined_organization is out, so the failing read is the join's own send's.
+      const { delivery, sent } = nurturing({
+        findHeldSignUps: async () => (broken && sent().length > 0 ? unreadable() : []),
+      });
+
+      await expect(delivery.deliver(delivered)).rejects.toBeInstanceOf(NurturingHoldUnreadError);
+      await settle();
+      expect(occurrences({ sent: sent(), event: sends })).toBe(0);
+
+      broken = false;
+      await delivery.deliver(delivered);
+      await settle();
+
+      expect(occurrences({ sent: sent(), event: sends })).toBe(1);
+      expect(occurrences({ sent: sent(), event: "joined_organization" })).toBe(1);
+    },
+  );
+});

@@ -528,6 +528,7 @@ export function buildNurturingPipeline(deps: {
           const signal = ssoAutoAddedSignal({ data, aggregateId });
           return deliverSignal(signal);
         },
+        options: { onExhausted: "dead-letter" },
       })
       .withPeerSubscriber("organizationSignedUp", {
         eventType: ORGANIZATION_SIGNED_UP_EVENT_TYPE,
@@ -588,6 +589,7 @@ export function buildNurturingPipeline(deps: {
           const signal = inviteAcceptedSignal({ data, aggregateId });
           return deliverSignal(signal);
         },
+        options: { onExhausted: "dead-letter" },
       })
       .withPeerSubscriber("memberRoleChanged", {
         eventType: ORGANIZATION_MEMBER_ROLE_CHANGED_EVENT_TYPE,
@@ -674,6 +676,7 @@ export function buildNurturingPipeline(deps: {
           const activeDay = activeDaySignal({ source: "trace", ...data });
           await deliverSignal(activeDay);
         },
+        options: { onExhausted: "dead-letter" },
       })
       // One trace_received per batch, the latest: Customer.io debounces it per tenant anyway.
       .withPeerSubscriber(
@@ -696,6 +699,7 @@ export function buildNurturingPipeline(deps: {
         nurturingBatchLane({
           eventType: CODING_AGENT_SESSION_STORED_EVENT_TYPE,
           data: codingAgentSessionStoredEventDataSchema,
+          onExhausted: "dead-letter",
           handleBatch: (items) =>
             deps.codingSessionsStored({
               sessions: items.map(({ data }) => data),

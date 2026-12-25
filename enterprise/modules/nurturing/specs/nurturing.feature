@@ -650,6 +650,12 @@ Feature: Nurturing sends the signals its owners record
 
   # A first trace, a first coding-agent session and a join (by invite or SSO) are sent awaited.
   @unit
+  Scenario: A spent first trace, coding-agent session or join does not hold back its lane
+    Given a first trace, coding-agent session, invite join or SSO join job used up its retries
+    When the queue gives up on it
+    Then the job is dead-lettered and the later facts of its lane are delivered
+
+  @unit
   Scenario: A refused first trace, first coding-agent session or join is sent once by the retry
     Given Customer.io refuses the send of a first trace, a first coding-agent session or a join
     When the delivery runs
