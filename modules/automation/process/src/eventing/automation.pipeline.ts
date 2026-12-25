@@ -15,7 +15,8 @@ import {
   evaluationBatchWindowSettledEventDataSchema,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
-  isBackfillEvaluationReport,
+  isUnreactedEvaluationOrigin,
+  isUnreactedEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -260,13 +261,13 @@ const GRAPH_ACTIVITY_OPTIONS = {
   groupKeyFn: graphTriggerActivityGroupKey,
 };
 
-/** Evaluation reports sweep like any activity, but a backfill result holds its own dedup slot. */
+/** Evaluation reports sweep like any activity; one nothing reacts to has its own dedup slot. */
 const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
   ...GRAPH_ACTIVITY_OPTIONS,
   deduplication: {
     ...GRAPH_ACTIVITY_OPTIONS.deduplication,
     makeId: (event: Event) =>
-      isBackfillEvaluationReport(event)
+      isUnreactedEvaluationReport(event)
         ? `${graphTriggerActivityGroupKey(event)}:history:${event.aggregateId}`
         : graphTriggerActivityGroupKey(event),
   },
@@ -600,9 +601,9 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
       data: evaluationReportedEventDataSchema.pick({ origin: true }),
       options: EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS,
-      // A result written for history is no new activity, so it sweeps no graph trigger.
+      // A backfill or audit result is no new activity, so it sweeps no graph trigger.
       handle: async (data, context) => {
-        if (data.origin === "backfill") return;
+        if (isUnreactedEvaluationOrigin(data.origin)) return;
         await deps.peerReactions.handleEvaluationGraphTriggerActivity(
           { occurredAt: context.occurredAt },
           { tenantId: context.tenantId },

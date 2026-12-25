@@ -6,7 +6,7 @@ The server half of [scenario](../README.md). Scenarios and simulations: authored
 
 ## Installation
 
-`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, judgePreviewRest, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withEventing(scenarioTraceErasureEventing).withMigrations(…).withTasks(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:40`.
+`defineProcessModule("scenario").withRepositories(scenarioRepositories).withChannels(scenarioChannels).withApi(ScenarioModule).withTransports(…, …, …, judgePreviewRest, scenarioAgentTestRest, scenarioEventsRest, scenarioGenerateRest, scenarioRunExportRest, scenarioVoiceRest, scenarioTrpcTransport).provideMiddlewareContext(…).withEventing(scenarioLifecycleEventing).withEventing(simulationProcessingEventing).withEventing(scenarioTraceErasureEventing).withMigrations(…).withTasks(…).withIdIndexes(SCENARIO_ID_INDEXES, …).withIdIndexes(SCENARIO_SECOND_ID_INDEXES, …)`, `src/scenario.module.ts:41`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -1522,9 +1522,10 @@ Declared at `src/eventing/simulation-processing.pipeline.ts:118`. Events: `Simul
 
 Run by the tasks process, before serve.
 
-| Task                             | Class                     | Declared at                                  |
-| -------------------------------- | ------------------------- | -------------------------------------------- |
-| `scenario-run-metrics-recompute` | `RunMetricsRecomputeTask` | `src/tasks/run-metrics-recompute.task.ts:36` |
+| Task                             | Class                            | Declared at                                          |
+| -------------------------------- | -------------------------------- | ---------------------------------------------------- |
+| `scenario-run-metrics-recompute` | `RunMetricsRecomputeTask`        | `src/tasks/run-metrics-recompute.task.ts:36`         |
+| `scenario-redact-stored-errors`  | `ScenarioRedactStoredErrorsTask` | `src/tasks/scenario-redact-stored-errors.task.ts:11` |
 
 ## Configuration
 
