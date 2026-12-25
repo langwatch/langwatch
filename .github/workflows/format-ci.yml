@@ -38,9 +38,9 @@ jobs:
 
       # Not setup-pnpm-node: it restores the whole workspace's pnpm store, and
       # this job needs the root package's own tools only.
+      # No version here: the action reads packageManager from package.json, and
+      # fails the job when the two differ.
       - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
-        with:
-          version: 12.6.0
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
         with:
           node-version: "24.22.1"
