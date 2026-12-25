@@ -501,6 +501,27 @@ describe("NurturingService", () => {
       expect(holdErrors).toHaveLength(2);
     });
 
+    /** @scenario "A failed hold read on a direct send sends nothing and is logged" */
+    it("stops after a few single reads when every read fails, sending nobody", async () => {
+      let reads = 0;
+      const down = {
+        findHeldSignUps: async () => {
+          reads += 1;
+          throw new Error("database unavailable");
+        },
+      };
+      const { service, fetchFn, holdErrors } = createService({ holds: down });
+      const hundred = Array.from({ length: 100 }, (_, index) => `user-${index}`);
+
+      await service.batch(
+        hundred.map((userId) => ({ type: "identify" as const, userId, traits: {} })),
+      );
+
+      expect(reads).toBe(1 + 3);
+      expect(fetchFn).not.toHaveBeenCalled();
+      expect(holdErrors).toHaveLength(1);
+    });
+
     /** @scenario "A failed hold read sends nothing and the delivery is retried" */
     it("still rejects a call that retries, and sends nobody", async () => {
       const { service, fetchFn } = createService({ holds });
