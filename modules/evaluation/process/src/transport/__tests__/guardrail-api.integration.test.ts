@@ -515,4 +515,44 @@ describe("given a guardrail that must answer in time", () => {
     expect(reportEvaluation).toHaveBeenCalledTimes(2);
     expect(runEvaluator).toHaveBeenCalledOnce();
   });
+
+  describe("when the evaluator's cost cannot be written in time", () => {
+    const COSTED: SingleEvaluationResult = { ...PASSED, cost: { currency: "USD", amount: 0.01 } };
+
+    /** @scenario "A cost that cannot be written does not change the verdict" */
+    it("keeps the verdict and records it without a cost when the write is refused", async () => {
+      const { post, reportEvaluation } = door({
+        runEvaluator: async () => COSTED,
+        recordEvaluationCost: async () => {
+          throw new Error("refused");
+        },
+      });
+
+      const { body } = await post(JUDGE_PATH, { order: ORDER });
+
+      expect(body).toMatchObject({ status: "processed", passed: true });
+      expect(reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "processed", passed: true, costId: null }),
+      );
+    });
+
+    /** @scenario "A cost that cannot be written does not change the verdict" */
+    it("answers after a second and records the verdict with its cost once it is written", async () => {
+      const { post, reportEvaluation } = door({
+        runEvaluator: async () => COSTED,
+        recordEvaluationCost: ({ id }) =>
+          new Promise((resolve) => setTimeout(() => resolve({ id }), 40_000)),
+      });
+      const answered = post(JUDGE_PATH, { order: ORDER });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect((await answered).body).toMatchObject({ status: "processed", passed: true });
+      expect(reportEvaluation).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(39_000);
+      expect(reportEvaluation).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ passed: true, costId: expect.any(String) }),
+      );
+    });
+  });
 });

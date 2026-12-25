@@ -85,6 +85,12 @@ Feature: Any evaluation answers as a guardrail
     Then the conversation is named as the missing variable
 
   @unit
+  Scenario: A variable named like a built-in property is still required
+    Given an LLM judge whose prompt names {{constructor}}
+    When a guardrail call leaves it out
+    Then "constructor" is named as the missing variable
+
+  @unit
   Scenario: The first message of a thread is judged
     Given an LLM judge whose prompt names {{conversation}}
     When a guardrail call sends the newest message and a thread with no stored traces
@@ -176,6 +182,13 @@ Feature: Any evaluation answers as a guardrail
     When a guardrail call runs it
     Then it answers passed true
     And the record is tried again without running the evaluator again
+
+  @integration
+  Scenario: A cost that cannot be written does not change the verdict
+    Given an evaluator that passes the content at a cost
+    When a guardrail call runs it and the cost write is refused or takes too long
+    Then it answers passed true
+    And the verdict is recorded once the cost write settles
 
   @integration
   Scenario: A guardrail cut by a deploy can be sent again and does not pass

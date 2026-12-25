@@ -55,6 +55,33 @@ describe("guardrailVariablesOf", () => {
     });
   });
 
+  describe("given a judge written as messages", () => {
+    const asked = (messages: { role: string; content: string }[]) =>
+      guardrailVariablesOf({ config: { settings: { messages, prompt: "Is {{input}} rude?" } } });
+
+    /** @scenario "The snippets read a judge that is written as messages" */
+    it("asks for what the messages name, not the prompt", () => {
+      expect(asked([{ role: "user", content: "Judge {{output}} against {{order}}" }])).toEqual({
+        variables: ["output", "order"],
+        hasThread: false,
+      });
+    });
+
+    /** @scenario "The snippets read a judge that is written as messages" */
+    it("sends the thread when a message names the conversation", () => {
+      expect(
+        asked([
+          { role: "system", content: "You judge {{tone}}" },
+          { role: "user", content: "{{conversation}}" },
+        ]),
+      ).toEqual({ variables: ["tone"], hasThread: true });
+    });
+
+    it("reads the prompt when every message is blank", () => {
+      expect(asked([{ role: "user", content: " " }]).variables).toEqual(["input"]);
+    });
+  });
+
   describe("given an evaluator that names nothing", () => {
     it("asks for the input", () => {
       expect(guardrailVariablesOf({ config: null })).toEqual({
@@ -98,9 +125,11 @@ describe("guardrailSnippetOf", () => {
       "llmStep(message: string, message_2: unknown, class_2: unknown, order_id: unknown, order_id_2: unknown, value_2nd: unknown)",
     );
     expect(typescript).toContain("class: class_2");
+    expect(typescript).toContain('"2nd": value_2nd');
     expect(snippet("python", variables)).toContain(
       "def llm_step(user_input: str, message, class_2,",
     );
+    expect(snippet("python", ["__debug__"])).toContain("def llm_step(__debug___2):");
     expect(snippet("go", ["body", "type"])).toContain("llmStep(body_2 any, type_2 any)");
   });
 });

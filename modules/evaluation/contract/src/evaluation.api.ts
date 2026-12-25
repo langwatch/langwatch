@@ -204,9 +204,9 @@ export interface EvaluationApi {
   /** Runs one guardrail's evaluator until its deadline or the caller's abort; records its cost. */
   checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
   /**
-   * Whether the project's REST and SDK guardrails answer within a deadline and, while switched
-   * on, answer a pass only for content their evaluator judged (ADR-282). The flag is
-   * `release_online_evaluations_editor`.
+   * Whether the project's REST and SDK guardrails pass only what their evaluator judged
+   * (ADR-282, `release_online_evaluations_editor`). Two exceptions: a disabled monitor passes, and
+   * the Python SDK passes a call that got no answer, except for PII detection.
    */
   guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
   /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */

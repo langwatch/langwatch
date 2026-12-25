@@ -55,6 +55,20 @@ describe("findMissingGuardrailVariables", () => {
     ).toEqual(["output", "order"]);
   });
 
+  /** @scenario "A variable named like a built-in property is still required" */
+  it("does not take an inherited property for a variable that was sent", () => {
+    const missing = (sent: Record<string, unknown>) =>
+      findMissingGuardrailVariables({
+        checkType: JUDGE,
+        sent,
+        requiredFields: ["toString"],
+        settings: { prompt: "Check {{constructor}}" },
+      });
+
+    expect(missing({ input: "hi" })).toEqual(["toString", "constructor"]);
+    expect(missing({ toString: "a", constructor: "ACME" })).toEqual([]);
+  });
+
   it("does not take the ids the SDK adds for content", () => {
     expect(
       findMissingGuardrailVariables({

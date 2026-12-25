@@ -15,6 +15,7 @@ import {
 import {
   AVAILABLE_EVALUATORS,
   type EvaluatorTypes,
+  judgeTextOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
@@ -81,17 +82,6 @@ function isBlank(value: unknown): boolean {
   if (typeof value !== "object") return false;
 
   return Object.values(value).every(isBlank);
-}
-
-/** The text a judge is asked with: its messages when it is written as messages, else its prompt. */
-function judgeTextOf(settings: Fields | undefined): string {
-  const messages: unknown[] = Array.isArray(settings?.messages) ? settings.messages : [];
-  const texts = messages
-    .map((message) => (message as { content?: unknown } | null)?.content)
-    .filter((content): content is string => typeof content === "string" && !isBlank(content));
-  if (texts.length > 0) return texts.join("\n");
-
-  return typeof settings?.prompt === "string" ? settings.prompt : "";
 }
 
 /** Which engine keeps the evaluation off live requests, or null when it can judge one. */
@@ -172,6 +162,7 @@ export function findMissingGuardrailVariables({
   );
   const mayStartEmpty = content.length > 0 && !takesTurns(checkType);
   const has = (name: string): boolean =>
+    Object.hasOwn(sent, name) &&
     sent[name] !== undefined &&
     sent[name] !== null &&
     (name !== GUARDRAIL_CONVERSATION_VARIABLE || mayStartEmpty || !isBlank(sent[name]));

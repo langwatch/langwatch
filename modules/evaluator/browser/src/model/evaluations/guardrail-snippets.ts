@@ -2,6 +2,7 @@ import type { WireOf } from "@langwatch/api/web";
 import {
   type Evaluator,
   type EvaluatorWithFields,
+  judgeTextOf,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
@@ -40,17 +41,16 @@ export function readsStoredResults(evaluator: Pick<GuardrailEvaluator, "config">
   return type === QUERY_EVALUATOR_TYPE || type === TOPIC_CLUSTERING_EVALUATOR_TYPE;
 }
 
-/** The variables a guardrail call has to send: declared fields and the names in the prompt. */
+/** The variables a guardrail call has to send: declared fields and names in the judge's text. */
 export function guardrailVariablesOf(evaluator: Pick<GuardrailEvaluator, "config" | "fields">): {
   variables: string[];
   hasThread: boolean;
 } {
-  const settings = (evaluator.config as { settings?: { prompt?: unknown } } | null)?.settings;
-  const prompt = typeof settings?.prompt === "string" ? settings.prompt : "";
+  const settings = (evaluator.config as { settings?: Record<string, unknown> } | null)?.settings;
   const required = (evaluator.fields ?? [])
     .filter(({ optional }) => !optional)
     .map(({ identifier }) => identifier);
-  const names = [...new Set([...required, ...promptVariablesOf(prompt)])];
+  const names = [...new Set([...required, ...promptVariablesOf(judgeTextOf(settings))])];
   const hasThread = names.includes(CONVERSATION);
   const variables = names.filter((name) => name !== CONVERSATION);
 
@@ -63,7 +63,7 @@ export function guardrailVariablesOf(evaluator: Pick<GuardrailEvaluator, "config
 /** Names a snippet cannot give a value: the language's own words and what the snippet declares. */
 const TAKEN_NAMES = {
   python:
-    "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield str langwatch guardrail llm_step thread_id",
+    "False None True __debug__ and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield str langwatch guardrail llm_step thread_id",
   typescript:
     "any arguments as async await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static string super switch this throw true try typeof undefined unknown var void while with yield Promise LangWatch langwatch guardrail llmStep threadId",
   go: "any bool break byte bytes case chan const context continue default defer else err error fallthrough false fmt for func go goto http if import interface json main map nil os out package range req resp return select string struct switch true type var body ctx guardrail llmStep threadID _",
@@ -148,7 +148,7 @@ function typescriptCode({ slug, name, variables, hasThread }: GuardrailSnippet) 
   ].join(", ");
   const data = indented(
     values.map(({ variable, identifier }, index) => {
-      const key = /^\w+$/.test(variable) ? variable : JSON.stringify(variable);
+      const key = /^[A-Za-z_]\w*$/.test(variable) ? variable : JSON.stringify(variable);
       return `${key}: ${identifier}${index < values.length - 1 ? "," : ""}`;
     }),
     "          ",

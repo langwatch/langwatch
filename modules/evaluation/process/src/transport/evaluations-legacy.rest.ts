@@ -1251,7 +1251,7 @@ async function runAndReport({
   });
   if (ran === STOPPED) return stoppedAnswer({ projectId, checkType });
 
-  const costed = await withRecordedCost({
+  const costing = withRecordedCost({
     app,
     projectId,
     result: ran,
@@ -1260,15 +1260,14 @@ async function runAndReport({
     referenceId: evaluatorName ?? monitor?.id ?? checkType,
     traceId: params.trace_id,
   });
-  const costId = costed.costId;
-  let result = costed.result;
+  let result = await resultBesideCost({ ran, costing, failsClosed });
 
   // Its peers may be closed by now; recording no verdict keeps the evaluation retryable.
   if (result.status === "error" && signal.aborted) return stoppedAnswer({ projectId, checkType });
 
   result = withRedactedError(result);
 
-  const report = () =>
+  const report = async () =>
     reportVerdict({
       app,
       projectId,
@@ -1280,7 +1279,7 @@ async function runAndReport({
       params,
       isGuardrail,
       result,
-      costId,
+      costId: (await costing).costId,
     });
 
   const { callerWaiting } = wait;
@@ -1320,7 +1319,7 @@ async function untilJudgeDeadline({
   }
 }
 
-/** A guardrail's verdict waits briefly for its record, then is answered while recording goes on. */
+/** A guardrail's verdict waits briefly for its cost and record, which then go on behind it. */
 async function recordedBehindVerdict({
   report,
   projectId,
@@ -1431,6 +1430,19 @@ async function withRecordedCost({
 
     return { result: internalErrorResult(COST_NOT_RECORDED), costId: undefined };
   }
+}
+
+/** A guardrail that fails closed keeps its verdict and does not wait for its cost; others do. */
+async function resultBesideCost({
+  ran,
+  costing,
+  failsClosed,
+}: {
+  ran: SingleEvaluationResult;
+  costing: Promise<{ result: SingleEvaluationResult }>;
+  failsClosed: boolean;
+}): Promise<SingleEvaluationResult> {
+  return failsClosed ? ran : (await costing).result;
 }
 
 /** The verdict, on the pipeline every other evaluation travels on. */

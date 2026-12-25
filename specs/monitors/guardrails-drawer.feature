@@ -168,6 +168,13 @@ Feature: Guardrails Drawer
     Then each variable has its own parameter name that the language accepts
     And the request still sends the variables under their own names
 
+  @unit
+  Scenario: The snippets read a judge that is written as messages
+    Given a judge whose settings hold both messages and a prompt
+    When the code is shown
+    Then it sends the variables the messages name, not the prompt's
+    And it sends the thread's id when the messages name {{conversation}}
+
   Scenario: API key placeholder in code
     Given the guardrails code block is displayed
     Then the code should include a placeholder for the API key
