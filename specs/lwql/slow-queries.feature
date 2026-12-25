@@ -81,6 +81,13 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     And no fix asks for a time range or a filter
 
   @unit
+  Scenario: A slow read of both kinds of view keeps the ClickHouse steps first
+    Given a slow run that joins traces with prompts, whose rows PostgreSQL holds
+    Then a fix asks for a shorter time range, or for a range on traces.OccurredAt when it has none
+    And a fix asks for a filter
+    And the step for prompts, to choose only the columns needed, comes last
+
+  @unit
   Scenario: A slow read of spans that touches no attribute map is pointed at span_metrics
     Given a slow run over spans that reads no attribute map or captured text
     Then a fix says "Read span_metrics instead of spans once you have checked it covers the period you ask for"

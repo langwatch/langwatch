@@ -229,7 +229,8 @@ Feature: A query error tells the caller how to fix it
       Then the read's window is "no-effect" and the hint proposes no time bound
       And the hint is "A time range or a filter on prompt_versions does not make this read shorter: read fewer columns, and leave out ConfigData if you can."
       And with no wide column read it ends "choose only the columns you need."
-      And when every read is such a read, the hint is the only tip and meta.ignoresTimeRange is true
+      And when every read is such a read, meta.ignoresTimeRange is true and the hint is the only tip of a time or scan refusal
+      And on a memory refusal the registry's tips follow the hint, because a filter can still lower the memory used
 
     @unit
     Scenario: A timeout's advice fits the database that stopped the run

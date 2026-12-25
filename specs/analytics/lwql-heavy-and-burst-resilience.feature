@@ -62,7 +62,7 @@ Feature: LangWatchQL survives heavy reads and bursts against PostgreSQL-backed t
   @unit
   Scenario: A read PostgreSQL cancels at its statement timeout is a named timeout
     Given a statement reads a PostgreSQL-backed table
-    When PostgreSQL cancels the read at its statement timeout
+    When PostgreSQL cancels the read at its statement timeout, with or without a CONTEXT block
     Then the caller receives "query_timeout", as for ClickHouse's own time limit
     And it is not reported as an unknown error
 

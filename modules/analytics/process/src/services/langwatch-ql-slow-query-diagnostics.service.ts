@@ -140,9 +140,13 @@ function bytes(value: number): string {
 
 const count = (value: number) => value.toLocaleString("en-GB");
 
-/** The steps that cut this statement's cost, most effective first. */
+/**
+ * The steps that cut this statement's cost, most effective first. A PostgreSQL read's step leads
+ * only when every read is one: beside a ClickHouse read, which can be narrowed, it comes last.
+ */
 function tipsFor(shape: ReadShape): string[] {
-  const tips: string[] = shape.noEffect.map(noEffectAdvice);
+  const tips: string[] = [];
+  const postgresTips = shape.noEffect.map(noEffectAdvice);
   const isNarrowable = shape.noEffect.length === 0 || shape.noEffect.length < shape.views.length;
   if (shape.heavyColumns.length > 0) {
     const names = shape.heavyColumns.map(({ view, column }) => `${view}.${column}`).join(", ");
@@ -165,7 +169,7 @@ function tipsFor(shape: ReadShape): string[] {
     tips.push("Aggregate in the query (GROUP BY) rather than returning raw rows");
   if (isNarrowable)
     tips.push("Add filters that narrow the rows early, such as a model, a span type or a user");
-  return tips;
+  return isNarrowable ? [...tips, ...postgresTips] : [...postgresTips, ...tips];
 }
 
 function heavyPart(shape: ReadShape): string {

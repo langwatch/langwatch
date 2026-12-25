@@ -66,12 +66,19 @@ const POSTGRESQL_CONNECTION_FAILURE: ServerError = {
 };
 
 /**
- * ClickHouse's whole text for a read PostgreSQL cancelled at its statement timeout: a wrapped
- * driver exception with no `DB::Exception`, so `@clickhouse/client` finds no code. Anchored at
- * both ends: another PostgreSQL error may echo these words, but does not end on them.
+ * ClickHouse's whole text for a read PostgreSQL cancelled at its statement timeout: no code for the
+ * client to find. Anchored at both ends, as another error may echo the words but not end on them.
+ * PostgreSQL translates the words, so a server in another language stays an unknown error.
  */
 const POSTGRES_STATEMENT_TIMEOUT_MESSAGE =
   /^std::exception\. Code: 1001, type: pqxx::sql_error, e\.what\(\) = (?:Failure during '[\s\S]*': )?ERROR:\s+canceling statement due to statement timeout\s*(?:\(version [^\n']*\)\s*)?$/;
+
+/**
+ * The same timeout with the CONTEXT block PostgreSQL may add, whose text is open-ended. So the
+ * start alone decides: only a bracketed step, never a quoted query, may come before the words.
+ */
+const POSTGRES_STATEMENT_TIMEOUT_WITH_CONTEXT =
+  /^std::exception\. Code: 1001, type: pqxx::sql_error, e\.what\(\) = (?:Failure during '\[[^'\]]*\]': )?ERROR: {2}canceling statement due to statement timeout\nCONTEXT: /;
 
 const UNKNOWN_FUNCTION: ServerError = { code: "46", name: "UNKNOWN_FUNCTION" };
 
@@ -234,7 +241,11 @@ function serverExceptionText(message: string): string {
  */
 export function isClickHousePostgresStatementTimeoutError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  return POSTGRES_STATEMENT_TIMEOUT_MESSAGE.test(serverExceptionText(error.message));
+  const text = serverExceptionText(error.message);
+  return (
+    POSTGRES_STATEMENT_TIMEOUT_MESSAGE.test(text) ||
+    POSTGRES_STATEMENT_TIMEOUT_WITH_CONTEXT.test(text)
+  );
 }
 
 /**

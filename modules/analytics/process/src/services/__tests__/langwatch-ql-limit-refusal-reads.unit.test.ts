@@ -350,14 +350,27 @@ describe("given a timed-out read of a view no filter makes cheaper", () => {
   });
 
   /** @scenario "A limit refusal on a view no filter makes cheaper says to read fewer columns" */
-  it.each([
-    ["memory", () => new QueryMemoryExceededError()],
-    ["scan", () => new QueryScanLimitExceededError()],
-  ])("gives it alone on a %s refusal too", async (_kind, refusal) => {
-    const error = await refusalOf({ sql: "SELECT count() AS n FROM prompt_versions", refusal });
+  it("gives it alone on a scan refusal too", async () => {
+    const error = await refusalOf({
+      sql: "SELECT count() AS n FROM prompt_versions",
+      refusal: () => new QueryScanLimitExceededError(),
+    });
 
-    expect(error.code).toBe(refusal().code);
+    expect(error.code).toBe("query_scan_limit_exceeded");
     expect(error.tips).toEqual([`${NO_EFFECT}choose only the columns you need.`]);
+  });
+
+  /** @scenario "A limit refusal on a view no filter makes cheaper says to read fewer columns" */
+  it("leads the registry's tips with it on a memory refusal, which a filter can help", async () => {
+    const error = await refusalOf({ sql: "SELECT count() AS n FROM prompt_versions" });
+
+    expect(error.code).toBe("query_memory_exceeded");
+    expect(error.meta.ignoresTimeRange).toBe(true);
+    expect(error.tips).toEqual([
+      `${NO_EFFECT}choose only the columns you need.`,
+      ...new QueryMemoryExceededError().tips,
+    ]);
+    expect(error.tips).toContainEqual(expect.stringContaining("add a filter"));
   });
 });
 

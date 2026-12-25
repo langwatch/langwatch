@@ -280,17 +280,18 @@ export class LangWatchQLExecutionService {
       reasons: error.reasons,
       meta: { reads, ...(ignoresTimeRange ? { ignoresTimeRange } : {}) },
       ...(hint ? { hint } : {}),
-      // The registry's tips ask for a shorter period or a filter, which would change nothing.
-      ...(ignoresTimeRange ? { tips: [] } : {}),
     };
+    // Memory keeps the registry's tips: ClickHouse filters rows before it groups, sorts or joins.
     if (error instanceof QueryMemoryExceededError) return new QueryMemoryExceededError(options);
+    // For the others those tips, a shorter period or a filter, would change nothing.
+    const tips = ignoresTimeRange ? { tips: [] } : {};
     if (error instanceof QueryScanLimitExceededError) {
-      return new QueryScanLimitExceededError(options);
+      return new QueryScanLimitExceededError({ ...options, ...tips });
     }
     const { durationMs, hint: ownHint } = error.meta;
     return new QueryTimeoutError(Number(durationMs), {
       ...options,
-      ...(stoppedBy ? { stoppedBy } : {}),
+      ...tips,
       ...(hint || typeof ownHint !== "string" ? {} : { hint: ownHint }),
     });
   }

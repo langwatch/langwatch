@@ -990,6 +990,17 @@ describe("given PostgreSQL cancels an engine table's read at its statement timeo
       ],
       ["plain text", postgresDriverText(`Failure during '[END COPY]': ${STATEMENT_TIMEOUT}`)],
       ["plain text naming no step", postgresDriverText(STATEMENT_TIMEOUT)],
+      [
+        "text with a CONTEXT block",
+        postgresDriverText(
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}\n` +
+            'CONTEXT:  while locking a row\nSQL function "f" statement 1',
+        ),
+      ],
+      [
+        "text naming no step, with a CONTEXT block",
+        postgresDriverText(`${STATEMENT_TIMEOUT}\nCONTEXT:  parallel worker`),
+      ],
     ])("refuses with query_timeout when the error arrives as %s", async (_shape, message) => {
       queryMock.mockRejectedValueOnce(new Error(message));
 
@@ -1029,6 +1040,20 @@ describe("given a run that fails with another error", () => {
           "ERROR:  division by zero (version 25.10.2.65 (official build))",
       ],
       [
+        "a PostgreSQL error quoting a value that also holds a CONTEXT block",
+        postgresDriverText(
+          "Failure during '[END COPY]': ERROR:  invalid input syntax for type integer: " +
+            `"[x]': ${STATEMENT_TIMEOUT}\nCONTEXT:  parallel worker"\nCONTEXT:  parallel worker`,
+        ),
+      ],
+      [
+        "a PostgreSQL error quoting a query that also holds a CONTEXT block",
+        postgresDriverText(
+          `Failure during 'COPY (SELECT '[x]': ${STATEMENT_TIMEOUT}\nCONTEXT:  x') TO STDOUT': ` +
+            "ERROR:  division by zero",
+        ),
+      ],
+      [
         "a returned row",
         failedJsonBody({ exception: "Unrelated failure", data: [{ exception: timeoutText }] }),
       ],
@@ -1038,6 +1063,11 @@ describe("given a run that fails with another error", () => {
         "a PostgreSQL error that goes on after a long run of spaces",
         "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
           `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}${" ".repeat(200_000)}x`,
+      ],
+      [
+        "a PostgreSQL error that goes on after a long run of line breaks",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}${"\n".repeat(200_000)}x`,
       ],
     ])("does not refuse %s with query_timeout", async (_shape, message) => {
       queryMock.mockRejectedValueOnce(new Error(message));
