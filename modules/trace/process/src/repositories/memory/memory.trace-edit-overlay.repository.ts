@@ -1,5 +1,5 @@
 import { generate } from "@langwatch/ksuid";
-import { nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 import type { TraceEditOverlayPatch } from "@langwatch/trace-contract";
 
 import {
@@ -80,5 +80,20 @@ export class MemoryTraceEditOverlayRepository extends TraceEditOverlayRepository
 
   async delete({ projectId, traceId }: { projectId: string; traceId: string }): Promise<void> {
     this.rows.delete(rowKey(projectId, traceId));
+  }
+
+  async deleteIfUnchanged({
+    projectId,
+    traceId,
+    updatedAt,
+  }: {
+    projectId: string;
+    traceId: string;
+    updatedAt: Instant;
+  }): Promise<boolean> {
+    const key = rowKey(projectId, traceId);
+    const row = this.rows.get(key);
+    if (!row || !updatedAt.equals(row.updatedAt)) return false;
+    return this.rows.delete(key);
   }
 }

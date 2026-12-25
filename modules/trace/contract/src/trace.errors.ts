@@ -348,6 +348,20 @@ export class TraceEditHiddenValueUnclearError extends HandledError {
   }
 }
 
+/** A save that would remove a correction someone else changed after it was read. */
+export class TraceEditChangedMeanwhileError extends HandledError {
+  declare readonly code: "trace_edit_changed_meanwhile";
+
+  constructor() {
+    super(
+      "trace_edit_changed_meanwhile",
+      "Someone else changed this correction while you were saving, so nothing was saved. Reload the trace and try again.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "TraceEditChangedMeanwhileError";
+  }
+}
+
 /** The AI search operations on a process composed without a model seam. */
 export class TraceAiQueryUnavailableError extends HandledError {
   constructor() {

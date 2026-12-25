@@ -3,7 +3,9 @@ Feature: A deleted span keeps its corrections until it is restored
   Deleting a span in a trace correction hides the span, it doesn't throw away
   what was corrected on it. The correction keeps the span's name, type, input,
   output and attributes next to the deletion; while the span is deleted none of
-  that shows anywhere, and restoring the span brings all of it back.
+  that shows anywhere, and restoring the span brings all of it back. The one
+  exception is the Original view, which still marks a span the correction both
+  changes and deletes as changed (specs/traces-v2/trace-edit-mode.feature).
 
   Background:
     Given a trace with two spans, one of them an LLM span
@@ -28,17 +30,40 @@ Feature: A deleted span keeps its corrections until it is restored
     And the bar doesn't count the change while the span is deleted
 
   @unit
+  Scenario: Deleting a span saves even when a change typed on it can't be stored
+    Given the reviewer changed an attribute of the LLM span beside one hidden from them
+    And the hidden attribute holds captured input, so the change can't be stored
+    When they delete the span and save
+    Then the deletion is saved without that change
+    And a change that can be stored, and the span's stored corrections, are kept
+    And the same change on a span that isn't deleted is still refused
+
+  @unit
   Scenario: Nothing of a deleted span's correction shows while it is deleted
     Given a saved correction that corrects the LLM span and deletes it
     When the corrected trace is read
     Then the LLM span is absent and none of its corrected values appear
     And no field of that span reads as edited, in the drawer or on its row
 
+  @integration
+  Scenario: A deleted span opens as captured while the correction is being written
+    Given a saved correction of the LLM span, and the span deleted
+    When a reviewer opens the span while they write the correction
+    Then its details show the captured values and can't be typed in
+    And restoring the span shows its corrected values again, open to change
+
   @unit
   Scenario: Restoring the only corrected span leaves the trace uncorrected
     Given a saved correction whose only change is deleting the LLM span
     When the span is restored and saved
     Then the save succeeds and no correction is stored for the trace
+
+  @unit
+  Scenario: Restoring the only deleted span never removes someone else's newer correction
+    Given a saved correction whose only change is deleting the LLM span
+    When someone else saves a correction just before the restore is saved
+    Then the restore is refused, saying someone else changed the correction
+    And the other person's correction stays stored
 
   @unit
   Scenario: A save that corrects nothing on an uncorrected trace is still refused

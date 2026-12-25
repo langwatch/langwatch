@@ -1858,6 +1858,7 @@ describe("given a span whose correction the drawer deletes and restores", () => 
 
       await saveShown({ app, edit: deleting });
       expect(await storedSpan(editOverlay)).toEqual(seeded);
+      expect((await editOverlay.findByTraceId(TARGET))!.patch.deletedSpanIds).toEqual([SPAN_ID]);
       await saveShown({ app, edit: restoring });
 
       expect(await storedSpan(editOverlay)).toEqual(seeded);
@@ -1866,6 +1867,34 @@ describe("given a span whose correction the drawer deletes and restores", () => 
         params: { gen_ai: { request: { temperature: CORRECTED_TEMPERATURE } } },
       });
       expect((await editOverlay.findByTraceId(TARGET))!.patch.deletedSpanIds).toEqual([]);
+    });
+  });
+
+  describe("when someone else saves a correction while the only deletion is being restored", () => {
+    /** @scenario "Restoring the only deleted span never removes someone else's newer correction" */
+    it("refuses the save and keeps the other person's correction", async () => {
+      const { app, editOverlay } = twoSpans();
+      const onlyDeletion = { version: 1 as const, spans: [], deletedSpanIds: [SPAN_ID] };
+      await editOverlay.upsert({ ...TARGET, userId: "admin", patch: onlyDeletion });
+      const newer = { ...onlyDeletion, spans: [{ spanId: OTHER_SPAN_ID, name: "newer name" }] };
+      const read = editOverlay.findByTraceId.bind(editOverlay);
+      vi.spyOn(editOverlay, "findByTraceId").mockImplementationOnce(async (target) => {
+        const stored = await read(target);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await editOverlay.upsert({ ...TARGET, userId: "member", patch: newer });
+        return stored;
+      });
+
+      const refusal = await app
+        .saveTraceEditOverlayAsViewer({
+          ...TARGET,
+          viewerUserId: "admin",
+          patch: { ...onlyDeletion, deletedSpanIds: [] },
+        })
+        .catch((error: unknown) => error);
+
+      expect((await read(TARGET))?.patch).toEqual(newer);
+      expect(refusal).toMatchObject({ code: "trace_edit_changed_meanwhile" });
     });
   });
 

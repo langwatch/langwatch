@@ -369,6 +369,32 @@ export function holdsPlaceholder(patch: TraceEditOverlayPatch): boolean {
 }
 
 /**
+ * A deleted span's unsaved attribute change that can't be stored is left out, so deleting it
+ * still saves; the stored attributes stay as they are. Spec: trace-deleted-span-corrections.feature
+ */
+function withDeletedSpanParams({
+  spanPatch,
+  storedParams,
+  resolveParams,
+}: {
+  spanPatch: TraceEditSpanPatch;
+  storedParams: TraceEditSpanPatch["params"];
+  resolveParams: () => Record<string, unknown>;
+}): TraceEditSpanPatch[] {
+  try {
+    const params = resolveParams();
+    return [params === spanPatch.params ? spanPatch : { ...spanPatch, params }];
+  } catch (error) {
+    if (!(error instanceof TraceEditHiddenValueUnclearError)) throw error;
+    const kept = { ...spanPatch, params: storedParams };
+    const touches = Object.entries(kept).some(
+      ([key, value]) => key !== "spanId" && value !== undefined,
+    );
+    return touches ? [kept] : [];
+  }
+}
+
+/**
  * The correction to store with every placeholder at its own span and path put back. The original
  * is the trace read with nothing hidden; it never reaches an answer, an error or a log. `shown` is
  * the stored correction as the saver read it.
@@ -392,22 +418,28 @@ export function withPlaceholdersResolved({
   if (toolsHidden) refuseChangedContent(contentSides({ patch, stored, original, index }));
   const hide = createAttributeRedactor({ hidden: hiddenAttributes }) as Hide;
   const captured = original ? capturedContentOf(original) : new Set<string>();
-  const spans = patch.spans.map((spanPatch) => {
+  const deleted = new Set(patch.deletedSpanIds);
+  const spans = patch.spans.flatMap((spanPatch) => {
     const storedParams = index.stored.get(spanPatch.spanId)?.params;
     // Params carried over whole were never the saver's to change: kept as stored.
-    if (!spanPatch.params || spanPatch.params === storedParams) return spanPatch;
-    const params = resolved({
-      saved: spanPatch.params,
-      stored: storedParams,
-      shownStored: index.shown.get(spanPatch.spanId)?.params,
-      original: index.original.get(spanPatch.spanId)?.params as Source,
-      hide,
-      captured,
-      toolsHidden,
-      sparse: false,
-      field: "params",
-    });
-    return params === spanPatch.params ? spanPatch : { ...spanPatch, params };
+    if (!spanPatch.params || spanPatch.params === storedParams) return [spanPatch];
+    const resolveParams = () =>
+      resolved({
+        saved: spanPatch.params as Record<string, unknown>,
+        stored: storedParams,
+        shownStored: index.shown.get(spanPatch.spanId)?.params,
+        original: index.original.get(spanPatch.spanId)?.params as Source,
+        hide,
+        captured,
+        toolsHidden,
+        sparse: false,
+        field: "params",
+      });
+    if (!deleted.has(spanPatch.spanId)) {
+      const params = resolveParams();
+      return [params === spanPatch.params ? spanPatch : { ...spanPatch, params }];
+    }
+    return withDeletedSpanParams({ spanPatch, storedParams, resolveParams });
   });
   const metadata = patch.trace?.metadata;
   if (!patch.trace || !metadata || metadata === stored?.trace?.metadata) return { ...patch, spans };
