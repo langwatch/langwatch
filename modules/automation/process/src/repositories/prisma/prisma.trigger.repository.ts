@@ -269,10 +269,12 @@ export class PrismaTriggerRepository extends TriggerRepository {
   }
 
   async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
-    await this.database.trigger.update({
-      where: { id: input.triggerId, projectId: input.projectId },
-      data: { lastRunAt: this.clock.now().epochMilliseconds },
-    });
+    // Raw SQL, as a run is not a save: `updatedAt` stays, which the refused runs are counted by.
+    const written = await this.database.$executeRaw`
+      UPDATE "Trigger" SET "lastRunAt" = ${this.clock.now().epochMilliseconds}
+      WHERE "id" = ${input.triggerId} AND "projectId" = ${input.projectId}
+    `;
+    if (written === 0) throw new TriggerNotFoundError();
   }
   async findByIdOrThrow(input: { triggerId: string; projectId: string }): Promise<Trigger> {
     const row = await this.database.trigger.findFirst({

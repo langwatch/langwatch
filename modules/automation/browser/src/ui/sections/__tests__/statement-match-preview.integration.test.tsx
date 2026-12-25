@@ -3,7 +3,12 @@
  * What an unsaved statement matches and the message it would send, over the real client.
  * Spec: modules/automation/specs/trigger-match-preview.feature
  */
-import type { TriggerMatchPlan, TriggerMatchPreview } from "@langwatch/automation-contract";
+import {
+  automationApiPreviewMatchedEmailInputSchema,
+  renderLiquid,
+  type TriggerMatchPlan,
+  type TriggerMatchPreview,
+} from "@langwatch/automation-contract";
 import { createUiQueryClient } from "@langwatch/browser/query-client";
 import { answeringUiTransport, type UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -76,6 +81,16 @@ type Answers = {
   permissions?: string[];
 };
 
+/** The body the server draws: the automation's own template, or a default that cuts long text. */
+async function emailBodyOf(input: unknown): Promise<string> {
+  const { draft, matches } = automationApiPreviewMatchedEmailInputSchema.parse(input);
+  const { output } = await renderLiquid({
+    template: draft.emailBodyTemplate ?? "{{ matches[0].trace.output | truncate: 400 }}",
+    context: { matches: (matches ?? []).map((trace) => ({ trace })) },
+  });
+  return output;
+}
+
 /** Mounts the preview over a network answering the two reads and the email render. */
 function renderPreview(
   { matches = matched([]), traces = [], permissions = ["traces:view"] }: Answers = {},
@@ -89,7 +104,7 @@ function renderPreview(
     if (call.path === "automation.previewMatchedEmail") {
       return {
         subject: "Email subject",
-        html: "<p>Email</p>",
+        html: `<p>${await emailBodyOf(call.input)}</p>`,
         usedDefault: true,
         missingVariables: [],
         errors: [],
@@ -353,6 +368,31 @@ describe("StatementMatchPreview", () => {
         delivery: SLACK_WEBHOOK,
         templates: { slackTemplateType: "string", slackTemplate: "{{ matches[0].trace.output }}" },
       },
+      {
+        what: "an own Slack template that cuts it",
+        output: 5_000,
+        says: false,
+        delivery: SLACK_WEBHOOK,
+        templates: {
+          slackTemplateType: "string",
+          slackTemplate: "{{ matches[0].trace.output | truncate: 50 }}",
+        },
+      },
+      { what: "the default email", output: 5_000, says: false, delivery: EMAIL },
+      {
+        what: "an own email template",
+        output: 5_000,
+        says: true,
+        delivery: EMAIL,
+        templates: { emailBodyTemplate: "{{ matches[0].trace.output }}" },
+      },
+      {
+        what: "an own email template without trace text",
+        output: 5_000,
+        says: false,
+        delivery: EMAIL,
+        templates: { emailBodyTemplate: "Hey yyy, a trace matched." },
+      },
     ])("says long text is shortened only where it is: $what", async (preview) => {
       const { output, says, delivery, templates } = preview;
       renderPreview(
@@ -360,7 +400,9 @@ describe("StatementMatchPreview", () => {
         { delivery, templates },
       );
 
-      await waitFor(() => expect(message()).toHaveTextContent("yyy"));
+      const drawn = () =>
+        screen.queryByTitle("Email preview")?.getAttribute("srcdoc") ?? message().textContent;
+      await waitFor(() => expect(drawn()).toContain("yyy"));
       const lines = screen.queryAllByText(/^Long text is shortened here\./);
       expect(lines).toHaveLength(says ? 1 : 0);
     });

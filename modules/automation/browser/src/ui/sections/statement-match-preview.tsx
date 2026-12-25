@@ -133,6 +133,18 @@ function MessagePreview({
   );
 }
 
+/** The body of a drawn message, as its template left it. */
+function drawnTextOf(message: RenderedMessage): string {
+  switch (message.channel) {
+    case "email":
+      return message.html;
+    case "slack":
+      return message.text;
+    case "webhook":
+      return message.body;
+  }
+}
+
 /** Whether the trace half has settled, so the message never shows an example first. */
 function isSettled(state: TriggerMatchPreviewState): boolean {
   return state.kind !== "idle" && state.kind !== "loading";
@@ -207,8 +219,12 @@ export function StatementMatchPreview({
             isExample={isSettled(state) && matches.length === 0}
             isHiding={!isTextHiddenInMessages && hidesText(traces.slice(0, matches.length))}
             isShortened={
-              !isTextHiddenInMessages &&
-              shortensMessageText({ traces, cadence, action: delivery.action, templates })
+              message.kind === "ready" &&
+              shortensMessageText({
+                drawn: drawnTextOf(message.message),
+                action: delivery.action,
+                templates,
+              })
             }
           />
         </Titled>

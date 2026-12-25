@@ -156,7 +156,7 @@ Feature: A trigger written as one LangWatchQL statement
       When a member switches it on again
       Then it is switched on, though a save of the same query is refused
 
-    @integration
+    @unit @integration
     Scenario: A query that changes while its automation is switched on is not switched on unchecked
       Given an automation that is off and whose stored query was checked for whoever switches it on
       When another query is saved before the switch is written

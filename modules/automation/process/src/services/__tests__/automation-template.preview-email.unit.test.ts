@@ -75,6 +75,28 @@ describe("AutomationTemplateService.previewEmail", () => {
     });
   });
 
+  describe("when a match's text was shortened for the preview", () => {
+    /** @scenario "The preview says when it shortens long text" */
+    it("keeps the mark that ends it, only where the template draws the end of the text", async () => {
+      const cut = `${"y".repeat(900)}...\u2060`;
+      const preview = async (emailBodyTemplate: string) => {
+        const { html } = await makeService().previewEmail({
+          trigger: { name: "Refund requests", alertType: null },
+          project: PROJECT,
+          draft: { emailBodyTemplate },
+          graphAlert: null,
+          report: null,
+          matches: [{ traceId: "trace-1", input: "I want my money back", output: cut }],
+        });
+        return html;
+      };
+
+      expect(await preview("Said: {{ matches[0].trace.output }}")).toContain("...\u2060");
+      expect(await preview("{{ matches[0].trace.output | markdown_escape }}")).toContain("\u2060");
+      expect(await preview("A trace matched.")).not.toContain("\u2060");
+    });
+  });
+
   describe("when the automation has a configured message", () => {
     /** @scenario "The preview shows the message configured on the automation" */
     it("draws it after the matches, and in a template of its own", async () => {
@@ -92,6 +114,7 @@ describe("AutomationTemplateService.previewEmail", () => {
       };
 
       const html = await preview({});
+      expect(html).toContain("Done");
       expect(html.indexOf("Call the customer back")).toBeGreaterThan(html.indexOf("Done"));
       expect(await preview({ emailBodyTemplate: "Note: {{ message }}" })).toContain(
         "Note: Call the customer back",

@@ -377,10 +377,9 @@ export class MemoryTriggerRepository extends TriggerRepository {
   }
 
   async update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger> {
-    const stored = await this.findByIdOrThrow({
-      triggerId: input.id,
-      projectId: input.projectId,
-    });
+    // Read, checked and written with no await between: another save never lands in the middle.
+    const stored = this.memory.triggers.get(input.id);
+    if (stored?.projectId !== input.projectId) throw new TriggerNotFoundError();
     if (checked && (stored.query ?? null) !== checked.query) throw new TriggerQueryChangedError();
     const changes: Record<string, unknown> = {
       ...input,

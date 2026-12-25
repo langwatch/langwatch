@@ -220,6 +220,24 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then its Slack connection was released before, so the pause undoes no later switch on
 
     @unit
+    Scenario: A pause overtaken by a save gives the Slack connection back
+      Given an automation that posts to Slack and whose query two ticks in a row refused
+      When its Slack connection is released and a member saves another query before the pause is written
+      Then the automation stays active and holds its Slack connection again
+
+    @unit
+    Scenario: A Slack connection given back while the automation is switched off is released
+      Given an overtaken pause that is giving the Slack connection back
+      When a member switches the automation off, or deletes it, at the same moment
+      Then the connection ends released, so it can be deleted
+
+    @unit
+    Scenario: Switching off releases a Slack connection claimed again meanwhile
+      Given a member who switches an automation off or deletes it, which releases its Slack connection
+      When an overtaken pause claims the connection again before that change is written
+      Then the connection ends released, and an automation switched on again right after keeps its own
+
+    @unit
     Scenario: A Slack connection that cannot be released is tried again on the next tick
       Given an automation that posts to Slack and whose query two ticks in a row refused
       When its Slack connection cannot be released
@@ -240,6 +258,7 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then the automation is left as it is
       And a new query, or switching it on again, starts the count over
       And a run that began before the automation was last saved counts for nothing
+      And the time of a run, noted on the automation, is not a save
 
     @unit
     Scenario: A new query clears the reason its old one was paused for

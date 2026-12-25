@@ -1,4 +1,5 @@
 /** Spec: modules/automation/specs/trigger-query-microbatch.feature */
+import type { Trigger } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
 import { TRIGGER_MICROBATCH_TICK_MS } from "../../../../rules/automation-microbatch.rules.ts";
@@ -99,9 +100,58 @@ describe("AutomationQueryRefusalService", () => {
       time.now += TRIGGER_MICROBATCH_TICK_MS;
 
       expect(await refuse()).toBe("stopped");
-      expect(moves).toMatchObject([{ before: { active: true }, after: { active: false } }]);
-      expect(activeAtRelease).toEqual([true]);
+      expect(moves[0]).toMatchObject({ before: { active: true }, after: { active: false } });
+      expect(moves.some(({ after }) => after?.active)).toBe(false);
+      expect(activeAtRelease[0]).toBe(true);
       expect(rows.get("trigger-1")?.active).toBe(false);
+    });
+
+    const OTHER_QUERY = "SELECT TraceId FROM traces WHERE TotalCost > 1";
+
+    /** The connection as claimed so far, over a member who saves another query before the pause. */
+    function overtakenRig(onClaimedAgain: (rows: Map<string, Trigger>) => void = () => {}) {
+      const claim = { isHeld: true };
+      const rig = rigAt({
+        triggers: [{ id: "trigger-1", action: "SEND_SLACK_MESSAGE" }],
+        onChecked: (stored) => {
+          const row = stored.get("trigger-1");
+          if (rig.time.now > START && row) stored.set("trigger-1", { ...row, query: OTHER_QUERY });
+        },
+        slackClaim: async ({ after }) => {
+          claim.isHeld = after?.active ?? false;
+          if (claim.isHeld) onClaimedAgain(rig.rows);
+        },
+      });
+      return { ...rig, claim };
+    }
+
+    /** @scenario "A pause overtaken by a save gives the Slack connection back" */
+    it("claims its connection again when another query is saved before the pause", async () => {
+      const { rows, mails, refuse, time, claim } = overtakenRig();
+      await refuse();
+      time.now += TRIGGER_MICROBATCH_TICK_MS;
+
+      expect(await refuse()).toBe("waiting");
+      expect(rows.get("trigger-1")).toMatchObject({ active: true, query: OTHER_QUERY });
+      expect(claim.isHeld).toBe(true);
+      expect(mails).toEqual([]);
+    });
+
+    /** @scenario "A Slack connection given back while the automation is switched off is released" */
+    it.each([
+      ["switched off", { active: false }],
+      ["deleted", { active: false, deleted: true }],
+    ])("releases it again when the automation is %s as it is claimed", async (_what, change) => {
+      const { rows, refuse, time, claim } = overtakenRig((stored) => {
+        const row = stored.get("trigger-1");
+        if (row) stored.set("trigger-1", { ...row, ...change });
+      });
+      await refuse();
+      time.now += TRIGGER_MICROBATCH_TICK_MS;
+
+      expect(await refuse()).toBe("waiting");
+      expect(rows.get("trigger-1")).toMatchObject(change);
+      expect(claim.isHeld).toBe(false);
     });
 
     /** @scenario "A Slack connection that cannot be released is tried again on the next tick" */

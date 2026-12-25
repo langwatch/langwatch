@@ -173,6 +173,20 @@ describe.skipIf(!databaseUrl)("given an automation whose query the privacy setti
     expect(await next()).toEqual({ kind: "kept", firstAt: FIRST_AT + MINUTE });
   });
 
+  /** @scenario "The stored refusal pauses only the query and the refusal it was counted for" */
+  it("counts a run during which another run's time was noted", async () => {
+    const { id, next, read } = await refusedOnce();
+    const began = nowInstant().epochMilliseconds;
+    await sleep(5);
+    await triggers().updateLastRunAt({ projectId, triggerId: id });
+
+    expect(await next(QUERY, began)).toEqual({ kind: "kept", firstAt: FIRST_AT });
+    expect(await read()).toMatchObject({ lastRunAt: new Date(now.epochMilliseconds) });
+    await expect(
+      triggers().updateLastRunAt({ projectId, triggerId: "unknown" }),
+    ).rejects.toMatchObject({ code: "trigger_not_found" });
+  });
+
   /** @scenario "A pause written while a new query is being saved is cleared with it" */
   it("clears the pause that is committed while a new query waits to be saved", async () => {
     const { id, read } = await refusedOnce();
