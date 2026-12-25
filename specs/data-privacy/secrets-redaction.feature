@@ -185,6 +185,27 @@ Feature: Redacting secrets from traces
     And so is a value that a custom pattern finds by the label beside it
 
   @unit
+  Scenario: A value longer than the text read around a cut is judged whole
+    Given a payload larger than the scan budget
+    And a value that starts near a cut and is longer than the text read around it
+    When the text is redacted
+    Then a secret is replaced to its last character
+    And a value that is no secret as a whole is left alone
+
+  @unit
+  Scenario: A key block of many megabytes is masked
+    Given a payload with a closed private key block of 10 MB
+    When the text is redacted
+    Then the block is replaced whole
+
+  @unit
+  Scenario: A pattern without the global flag masks every match in a long text
+    Given a payload larger than the scan budget
+    And a caller's own pattern that has no global flag
+    When the text is redacted
+    Then every match of the pattern is replaced
+
+  @unit
   Scenario: A payload past the scan budget is still scanned
     Given a payload larger than the scan budget with a credential inside it
     When the text is redacted

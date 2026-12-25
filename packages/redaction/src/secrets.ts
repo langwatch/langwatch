@@ -497,8 +497,7 @@ const VALUE_RULES: ValueRule[] = [
     id: "pem_private_key",
     description: "PEM private key block",
     regex: new RegExp(`-----BEGIN ${PEM_KEY_LABEL}[\\s\\S]*?-----END ${PEM_KEY_LABEL}`, "g"),
-    keptLength: (match) =>
-      QUOTED_KEY_LINES.test(match) ? match.length : keptLengthAtBoundary(match),
+    keptLength: keptLengthOfKeyBlock,
   },
   {
     // PuTTY's own private-key format, which carries no PEM armour. The body
@@ -843,6 +842,14 @@ const VALUE_BOUNDARY = /["'`]/;
 /** A PEM block whose lines are strings of their own, as in an array or a concatenation. */
 const QUOTED_KEY_LINES =
   /^-----[^-]+-----(?=[^-]*[A-Za-z0-9+/=]{16})(?:[\s"'`,+A-Za-z0-9/=]|\\[nr"])*-----END /;
+
+/** Far longer than any key block. `QUOTED_KEY_LINES` runs out of stack on one of 9 MB. */
+const MAX_QUOTED_KEY_LENGTH = 1_000_000;
+
+function keptLengthOfKeyBlock(match: string): number {
+  const isQuoted = match.length <= MAX_QUOTED_KEY_LENGTH && QUOTED_KEY_LINES.test(match);
+  return isQuoted ? match.length : keptLengthAtBoundary(match);
+}
 
 /** Length of `match` up to the first structural boundary char (or its full length). */
 function keptLengthAtBoundary(match: string): number {

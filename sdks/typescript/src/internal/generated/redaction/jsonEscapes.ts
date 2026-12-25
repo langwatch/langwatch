@@ -458,7 +458,12 @@ export type ScanWindow = { from: number; to: number; seesBefore?: boolean };
 type Windows = readonly ScanWindow[];
 const wholeView = (view: string): Windows => [{ from: 0, to: view.length }];
 
-/** Every match, or the first alone for a pattern without `g`, as `String.replace` visits them. */
+type ViewMatch = { match: RegExpExecArray; at: number };
+
+/**
+ * Every match, or the first alone for a pattern without `g`, as `String.replace` visits them.
+ * A view in several pieces gives every match to either kind.
+ */
 function matchesIn({
   view,
   regex,
@@ -467,23 +472,68 @@ function matchesIn({
   view: string;
   regex: RegExp;
   windows: Windows;
-}): { match: RegExpExecArray; at: number }[] {
-  const found: { match: RegExpExecArray; at: number }[] = [];
-  for (const { from, to, seesBefore } of windows) {
-    if (regex.global) {
-      const start = seesBefore ? 0 : from;
-      const pattern = new RegExp(regex, regex.flags);
-      pattern.lastIndex = from - start;
-      for (const match of view.slice(start, to).matchAll(pattern)) {
-        found.push({ match, at: start + match.index });
-      }
+}): ViewMatch[] {
+  if (!regex.global && windows.length === 1) {
+    const match = regex.exec(view);
+    return match === null ? [] : [{ match, at: match.index }];
+  }
+  const flags = regex.global ? regex.flags : `${regex.flags}g`;
+  const found: ViewMatch[] = [];
+  let reached = 0;
+  for (const window of windows) {
+    if (window.seesBefore) {
+      reached = addWholeMatches({ found, view, regex: new RegExp(regex, flags), window, reached });
       continue;
     }
-    const slice = view.slice(from, to);
-    const match = regex.exec(slice);
-    if (match !== null) return [{ match, at: from + match.index }];
+    const { from, to } = window;
+    for (const match of view.slice(from, to).matchAll(new RegExp(regex, flags))) {
+      found.push({ match, at: from + match.index });
+    }
   }
   return found;
+}
+
+/**
+ * Adds a window's matches. One that stops only because the window does is matched again in the
+ * whole view, so no rule judges half a value. `reached` is how far such matches have read: one
+ * inside that text stays as it is, which keeps the cost in line with the length of the view.
+ */
+function addWholeMatches({
+  found,
+  view,
+  regex,
+  window: { from, to },
+  reached,
+}: {
+  found: ViewMatch[];
+  view: string;
+  regex: RegExp;
+  window: ScanWindow;
+  reached: number;
+}): number {
+  const text = view.slice(0, to);
+  const inView = new RegExp(regex, `${regex.flags.replace("y", "")}y`);
+  let next = from;
+  while (next < to) {
+    regex.lastIndex = next;
+    next = to;
+    for (const match of text.matchAll(regex)) {
+      const at = match.index;
+      if (at + match[0].length < to || to === view.length || at < reached) {
+        found.push({ match, at });
+        continue;
+      }
+      inView.lastIndex = at;
+      const whole = inView.exec(view);
+      if (whole !== null) {
+        found.push({ match: whole, at });
+        return at + whole[0].length;
+      }
+      next = at + ((view.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+      break;
+    }
+  }
+  return reached;
 }
 
 /** One match: the range it covers in the text as sent, and the edit it makes, if any. */
@@ -533,7 +583,8 @@ function sourceMatchesIn(reading: JsonReading, rule: ReplaceRule): SourceMatch[]
 function matchesInReadings(readings: readonly JsonReading[], rule: ReplaceRule): SourceMatch[] {
   let found: SourceMatch[] = [];
   for (const reading of readings) {
-    if (found.length > 0 && !rule.regex.global) break;
+    const wantsOne = !rule.regex.global && windowsIn(reading, rule.windowsOf).length === 1;
+    if (found.length > 0 && wantsOne) break;
     found = found.concat(sourceMatchesIn(reading, rule));
   }
   return found;

@@ -260,10 +260,50 @@ describe("redactSecretsInText", () => {
       expect(text).toBe(`${filler}https://svc:[SECRET]@db.example.com`);
     });
 
-    it("masks all of a token of thousands of characters after a cut", () => {
-      const token = BODY.repeat(300);
+    /** @scenario "A value longer than the text read around a cut is judged whole" */
+    it.each([300, 430, 5_000])("masks all of a token of %i keys' length after a cut", (keys) => {
+      const token = BODY.repeat(keys);
       const filler = "word ".repeat(SCAN_BUDGET / 5 - 2);
       expect(redact(`${filler}Bearer ${token} tail`).text).toBe(`${filler}Bearer [SECRET] tail`);
+    });
+
+    /** @scenario "A value longer than the text read around a cut is judged whole" */
+    it("keeps a long word that a rule would mask only half of", () => {
+      const custom = [/\bacme-[a-z]{8,40}\b/g];
+      const words = `acme_key_${HEX.repeat(8)} acme-${"word".repeat(50)} `;
+      const masked = [0, 100, 200, 300, 400].filter((shift) => {
+        const start = "word ".repeat((SCAN_BUDGET + 15_800 + shift) / 5);
+        const text = `${start}${words}${"word ".repeat(1_000)}`;
+        return redact(text, custom).text !== text;
+      });
+      expect(masked).toEqual([]);
+    });
+
+    it(
+      "scans values that run on past many cuts in time that grows with the text",
+      LARGE_TEXT,
+      () => {
+        const text = "PuTTY-User-Key-File-3: words 'here' ".repeat(500_000);
+        const before = process.cpuUsage();
+        expect(redact(text).text.startsWith("[SECRET]'here'")).toBe(true);
+        expect(process.cpuUsage(before).user / 1_000).toBeLessThan(6_000);
+      },
+    );
+
+    /** @scenario "A key block of many megabytes is masked" */
+    it("masks a closed key block of 10 MB", LARGE_TEXT, () => {
+      const { text } = redact(`a ${pemBlock("RSA PRIVATE KEY", `${BODY}\n`.repeat(210_000))} b`);
+      expect(text).toBe("a [SECRET] b");
+    });
+
+    /** @scenario "A pattern without the global flag masks every match in a long text" */
+    it("masks every match of a pattern without the global flag", () => {
+      const [filler, custom] = ["word ".repeat(60_000), [/ACME-\d+/]];
+      const { text, redactedCount } = redact(`ACME-1 ACME-2 ${filler}ACME-3 ${filler}`, custom);
+      expect(text).toBe(`[SECRET] [SECRET] ${filler}[SECRET] ${filler}`);
+      expect(redactedCount).toBe(3);
+      const json = JSON.stringify({ a: "x\nACME-1", filler, b: "ACME-2" });
+      expect(redact(json, custom).text).toBe(json.replace(/ACME-\d/g, "[SECRET]"));
     });
 
     it.each([1_000, 5_000, 20_000])("masks a token at a second cut %i characters on", (gap) => {
