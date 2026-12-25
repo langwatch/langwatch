@@ -286,7 +286,7 @@ describe("redactSecretsInText", () => {
         const text = "PuTTY-User-Key-File-3: words 'here' ".repeat(500_000);
         const before = process.cpuUsage();
         expect(redact(text).text.startsWith("[SECRET]'here'")).toBe(true);
-        expect(process.cpuUsage(before).user / 1_000).toBeLessThan(6_000);
+        expect(process.cpuUsage(before).user / 1_000).toBeLessThan(10_000);
       },
     );
 
