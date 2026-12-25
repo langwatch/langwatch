@@ -10,6 +10,8 @@ import { Box, Grid, HStack, Text } from "@langwatch/design-system/primitives";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { NEW_EVALUATOR_STEP_PARAMS } from "../../model/evaluator-page-address.ts";
+
 export type EvaluatorPageCrumb = Readonly<{ label: string; href: string }>;
 
 function Crumb({ label, href }: EvaluatorPageCrumb) {
@@ -43,7 +45,12 @@ export function EvaluatorPageFrame({
 }) {
   return (
     <>
-      {hasUnsavedChanges && <UnsavedChangesGuard hasUnsavedChanges={hasUnsavedChanges} />}
+      {hasUnsavedChanges && (
+        <UnsavedChangesGuard
+          hasUnsavedChanges={hasUnsavedChanges}
+          stepParams={NEW_EVALUATOR_STEP_PARAMS}
+        />
+      )}
       <PageLayout.Header>
         <HStack gap={1.5} minWidth={0} flex={1}>
           {crumbs.map((crumb) => (

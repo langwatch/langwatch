@@ -40,7 +40,7 @@ function HistorySide({ projectId, evaluator }: Omit<SavedProps, "listHref">) {
           size="xs"
           variant="outline"
           position="absolute"
-          top="-6px"
+          top="-1px"
           right={0}
           onClick={() => history.setIsDeployOpen(true)}
         >

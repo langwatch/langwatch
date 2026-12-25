@@ -20,7 +20,7 @@ function renderPages() {
         element: (
           <>
             <p>the editor</p>
-            <UnsavedChangesGuard hasUnsavedChanges={() => page.hasChanges} />
+            <UnsavedChangesGuard hasUnsavedChanges={() => page.hasChanges} stepParams={["type"]} />
           </>
         ),
       },
@@ -65,6 +65,15 @@ describe("given a page with unsaved changes", () => {
     const router = renderPages();
     await act(() => router.navigate("/editor?drawer.open=traceV2Details"));
     expect(router.state.location.search).toBe("?drawer.open=traceV2Details");
+  });
+
+  /** @scenario "Leaving a new evaluator that was started asks first" */
+  it("asks for a change of query that leaves the page's step", async () => {
+    page.hasChanges = true;
+    const router = renderPages();
+    await act(() => router.navigate("/editor?type=exact_match"));
+    expect(await screen.findByText("Discard unsaved changes?")).toBeInTheDocument();
+    expect(router.state.location.search).toBe("");
   });
 });
 

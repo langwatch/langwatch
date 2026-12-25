@@ -24,6 +24,9 @@ export type PagedEvaluatorDrawer =
   | "workflowSelectorForEvaluator"
   | "evaluatorHistory";
 
+/** The parameters that name a step: a change of one leaves the form that was open. */
+export const NEW_EVALUATOR_STEP_PARAMS = ["kind", "category", "type"] as const;
+
 const FIRST_STEP: NewEvaluatorStep = { step: "category" };
 
 /** The step an address opens the new evaluator page on; one it cannot read is the first. */
