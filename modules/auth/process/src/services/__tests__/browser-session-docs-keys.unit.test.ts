@@ -4,8 +4,9 @@
  * @see modules/api-key/specs/docs-session-keys.feature
  */
 import type { RevokeDocsSessionKeysInput } from "@langwatch/api-key-contract";
+import type { BrowserSessionsEnding } from "@langwatch/auth-contract";
 import { Temporal, toDate, type Instant } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { TestUserApi } from "../../app/__tests__/support/test-user-api.ts";
 import type { AuthSessionCacheRepository } from "../../repositories/auth-session-cache.repository.ts";
@@ -127,6 +128,14 @@ describe("given docs session keys minted by a browser session", () => {
 
     expect(memory.db.Session.map(({ id }) => id)).toEqual(["session-3"]);
     expect(revoked).toEqual([{ userId: "sam", browserSessionIds: ["session-1", "session-2"] }]);
+  });
+
+  it("takes the session to keep or the time to end up to, never both", () => {
+    type Both = { userId: string; exceptSessionId: string; createdUntil: Instant };
+
+    expectTypeOf<Both>().not.toExtend<BrowserSessionsEnding>();
+    expectTypeOf<Omit<Both, "createdUntil">>().toExtend<BrowserSessionsEnding>();
+    expectTypeOf<Omit<Both, "exceptSessionId">>().toExtend<BrowserSessionsEnding>();
   });
 
   it("keeps nothing of the member's when the excepted session is another person's", async () => {

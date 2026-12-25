@@ -57,6 +57,7 @@ export const prismaTableCatalogue = {
   "OrganizationInvite": "OrganizationInvite",
   "Monitor": "Monitor",
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
+  "OnlineEvaluationBackfill": "OnlineEvaluationBackfill",
   "Cost": "Cost",
   "Topic": "Topic",
   "EvaluationTopic": "EvaluationTopic",
@@ -1210,6 +1211,37 @@ export const prismaModelFieldCatalogue = {
     "startedAt",
     "finishedAt",
     "reportedAt"
+  ],
+  "OnlineEvaluationBackfill": [
+    "id",
+    "projectId",
+    "monitorId",
+    "runningMonitorId",
+    "evaluatorVersion",
+    "monitorRevision",
+    "fromAt",
+    "toAt",
+    "status",
+    "stopReason",
+    "stopDetail",
+    "cursorAt",
+    "cursorTraceId",
+    "readAll",
+    "expected",
+    "checked",
+    "matched",
+    "alreadyJudged",
+    "sent",
+    "judged",
+    "skipped",
+    "failed",
+    "errorStreak",
+    "spentUsd",
+    "limitUsd",
+    "createdById",
+    "createdAt",
+    "progressedAt",
+    "finishedAt"
   ],
   "Cost": [
     "id",
@@ -4411,6 +4443,7 @@ export const prismaRelationCatalogue = {
     "evaluator": "Evaluator"
   },
   "OnlineEvaluationBatchWindow": {},
+  "OnlineEvaluationBackfill": {},
   "Cost": {
     "project": "Project"
   },

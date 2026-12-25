@@ -458,6 +458,31 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the judge answered at a cost and its verdict is not valid", () => {
+      /** @scenario "A paid judge call without a valid verdict records its cost on the error" */
+      it("records the cost of the call on the error, and none when nothing was paid", async () => {
+        const failing = (costUsd?: number) => async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage: "The judge model answered without calling the verdict tool",
+            retryable: false,
+            ...(costUsd === undefined ? {} : { costUsd }),
+          });
+        };
+
+        const paid = await buildService({ answer: failing(0.003) }).service.execute(judgeRun);
+        const free = await buildService({ answer: failing(0) }).service.execute(judgeRun);
+        const refused = await buildService({ answer: failing() }).service.execute(judgeRun);
+
+        expect(paid).toMatchObject({ status: "error", cost: { currency: "USD", amount: 0.003 } });
+        expect(free).toMatchObject({ status: "error", cost: { currency: "USD", amount: 0 } });
+        expect(refused).toMatchObject({ status: "error" });
+        expect(refused.cost).toBeUndefined();
+      });
+    });
+
     describe("when a queued run's judge account is out of credit", () => {
       /** @scenario "An out of credit judge is not retried" */
       it("records an out of credit error at once instead of handing it back to the queue", async () => {

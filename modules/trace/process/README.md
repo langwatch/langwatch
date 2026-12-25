@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:232`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:238`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -527,6 +527,30 @@ findTraceLabels(input: { projectId: string; traceId: string }): Promise<TracePla
 
 ```typescript
 findExistingTraceIds(input: { projectId: string; traceIds: readonly string[]; }): Promise<string[]>;
+```
+
+#### `listTraceCandidates`
+
+One page of the project's stored traces in the range, newest first.
+
+```typescript
+listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+```
+
+#### `countTraceCandidates`
+
+The range's distinct stored traces.
+
+```typescript
+countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+```
+
+#### `findTraceCandidateSample`
+
+A spread of the range's stored traces by the hash of their ids, for an estimate.
+
+```typescript
+findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
 ```
 
 #### `countLateTraces`

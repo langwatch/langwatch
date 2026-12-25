@@ -130,14 +130,15 @@ export type BlockedSignUp = Readonly<{
 }>;
 
 /**
- * Whose browser sessions end. `exceptSessionId` keeps one: the session the sign-in that asks
- * minted. A sign-in that does not know it names `createdUntil`: sessions made after it stay.
+ * Whose browser sessions end, and what stays: the one session `exceptSessionId` names, or those
+ * created after `createdUntil`, for a sign-in that does not know its own. Never both.
  */
-export type BrowserSessionsEnding = Readonly<{
-  userId: string;
-  exceptSessionId?: string;
-  createdUntil?: Instant;
-}>;
+export type BrowserSessionsEnding = Readonly<
+  { userId: string } & (
+    | { exceptSessionId?: string; createdUntil?: never }
+    | { exceptSessionId?: never; createdUntil: Instant }
+  )
+>;
 
 /**
  * Everything the auth module does for a caller: the signed-in browser session,
