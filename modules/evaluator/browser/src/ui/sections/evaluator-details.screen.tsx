@@ -31,11 +31,6 @@ function crumbsTo(listHref: string) {
   return [{ label: "Evaluators", href: listHref }];
 }
 
-/** The way back to the list from settings, which asks about unsaved changes first. */
-function crumbsLeaving({ listHref, onLeave }: { listHref: string; onLeave: () => void }) {
-  return crumbsTo(listHref).map((crumb) => ({ ...crumb, onLeave }));
-}
-
 function HistorySide({ projectId, evaluator }: Omit<SavedProps, "listHref">) {
   const history = useEvaluatorHistory({ projectId, evaluatorId: evaluator.id });
   return (
@@ -88,14 +83,15 @@ function SettingsPage({ projectId, listHref, evaluator }: SavedProps) {
   });
   return (
     <EvaluatorPageFrame
-      crumbs={crumbsLeaving({ listHref, onLeave: controller.handleClose })}
+      crumbs={crumbsTo(listHref)}
       title={evaluator.name}
+      hasUnsavedChanges={() => controller.hasUnsavedChanges}
       side={<HistorySide projectId={projectId} evaluator={evaluator} />}
       actions={
         <EvaluatorPageActions
           saveLabel="Save Changes"
           onSave={controller.handleSave}
-          onCancel={controller.handleClose}
+          onCancel={() => host.navigate(listHref)}
           isSaving={controller.isSaving}
           isLoading={controller.isLoadingEvaluator}
           testId="save-evaluator-button"
@@ -119,6 +115,7 @@ function CodePage({ projectId, listHref, evaluator }: SavedProps) {
     <EvaluatorPageFrame
       crumbs={crumbsTo(listHref)}
       title={evaluator.name}
+      hasUnsavedChanges={() => form.hasUnsavedChanges}
       side={<HistorySide projectId={projectId} evaluator={evaluator} />}
       actions={
         <EvaluatorPageActions

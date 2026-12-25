@@ -6,7 +6,9 @@
 import { Box } from "@langwatch/design-system/primitives";
 import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
 import { useRef } from "react";
+import { useFormState } from "react-hook-form";
 
+import { useUnsavedPage } from "../../behavior/use-unsaved-page.ts";
 import { evaluatorCategoryNames } from "../../model/evaluator-category.ts";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
 import {
@@ -85,6 +87,7 @@ function SettingsStep({
   at,
 }: StepProps & { at: Extract<NewEvaluatorStep, { step: "settings" }> }) {
   const { goToList, goToEvaluator } = useNewEvaluatorMoves({ projectSlug });
+  const unsaved = useUnsavedPage();
   const controller = useEvaluatorEditorController({
     isOpen: true,
     isPage: true,
@@ -92,13 +95,16 @@ function SettingsStep({
     ...(at.category ? { category: at.category } : {}),
     onClose: goToList,
     onSave: (evaluator) => {
+      unsaved.leaveSaved();
       goToEvaluator(evaluator);
       return true;
     },
   });
+  const { isDirty } = useFormState({ control: controller.form.control });
   return (
     <EvaluatorPageFrame
       crumbs={crumbs}
+      hasUnsavedChanges={unsaved.asksWhen(isDirty)}
       title={AVAILABLE_EVALUATORS[at.evaluatorType as EvaluatorTypes]?.name ?? "New evaluator"}
       actions={
         <EvaluatorPageActions
@@ -119,12 +125,16 @@ function SettingsStep({
 function CodeStep({ projectSlug, crumbs }: StepProps) {
   const host = useEvaluatorHost();
   const { goToList } = useNewEvaluatorMoves({ projectSlug });
+  const unsaved = useUnsavedPage();
   const content = useRef<HTMLDivElement>(null);
   const form = useCodeEvaluatorForm(
     {
       open: true,
       isPage: true,
-      onSave: ({ id }) => host.navigate(evaluatorPageHref({ projectSlug, evaluatorId: id })),
+      onSave: ({ id }) => {
+        unsaved.leaveSaved();
+        host.navigate(evaluatorPageHref({ projectSlug, evaluatorId: id }));
+      },
     },
     () => content.current?.querySelector<HTMLInputElement>("input")?.focus(),
   );
@@ -132,6 +142,7 @@ function CodeStep({ projectSlug, crumbs }: StepProps) {
     <EvaluatorPageFrame
       crumbs={crumbs}
       title="New code evaluator"
+      hasUnsavedChanges={unsaved.asksWhen(form.hasUnsavedChanges)}
       actions={
         <EvaluatorPageActions
           saveLabel="Create evaluator"
@@ -151,11 +162,14 @@ function CodeStep({ projectSlug, crumbs }: StepProps) {
 
 function WorkflowStep({ projectSlug, crumbs }: StepProps) {
   const { goToList } = useNewEvaluatorMoves({ projectSlug });
-  const { form, isSaving, submit } = useWorkflowEvaluatorForm({});
+  const unsaved = useUnsavedPage();
+  const { form, isSaving, submit } = useWorkflowEvaluatorForm({ onSave: unsaved.leaveSaved });
+  const { isDirty } = useFormState({ control: form.control });
   return (
     <EvaluatorPageFrame
       crumbs={crumbs}
       title="New workflow evaluator"
+      hasUnsavedChanges={unsaved.asksWhen(isDirty)}
       actions={
         <EvaluatorPageActions
           saveLabel="Create & Open Editor"

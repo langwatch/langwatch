@@ -4,31 +4,19 @@
  * @see modules/evaluator/specs/evaluator-pages.feature
  */
 import { Link } from "@langwatch/browser-host/link";
+import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Box, Grid, HStack, Text } from "@langwatch/design-system/primitives";
 import { ChevronRight } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 
-export type EvaluatorPageCrumb = Readonly<{
-  label: string;
-  href: string;
-  /** Leaves the page in place of the link, so unsaved changes are asked about first. */
-  onLeave?: () => void;
-}>;
+export type EvaluatorPageCrumb = Readonly<{ label: string; href: string }>;
 
-function Crumb({ label, href, onLeave }: EvaluatorPageCrumb) {
-  const leave = (event: MouseEvent<HTMLAnchorElement>) => {
-    const opensElsewhere = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
-    if (!onLeave || opensElsewhere) return;
-    event.preventDefault();
-    onLeave();
-  };
+function Crumb({ label, href }: EvaluatorPageCrumb) {
   return (
     <>
       <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
-        <Link href={href} onClick={leave}>
-          {label}
-        </Link>
+        <Link href={href}>{label}</Link>
       </Text>
       <Box color="fg.subtle" flexShrink={0}>
         <ChevronRight size={14} aria-hidden />
@@ -42,16 +30,20 @@ export function EvaluatorPageFrame({
   title,
   actions,
   side,
+  hasUnsavedChanges,
   children,
 }: {
   crumbs: readonly EvaluatorPageCrumb[];
   title: string;
   actions?: ReactNode;
   side?: ReactNode;
+  /** On a page that edits: read when it is about to be left, which then asks first. */
+  hasUnsavedChanges?: () => boolean;
   children: ReactNode;
 }) {
   return (
     <>
+      {hasUnsavedChanges && <UnsavedChangesGuard hasUnsavedChanges={hasUnsavedChanges} />}
       <PageLayout.Header>
         <HStack gap={1.5} minWidth={0} flex={1}>
           {crumbs.map((crumb) => (

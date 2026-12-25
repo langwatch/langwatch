@@ -13,8 +13,15 @@ const calls = vi.hoisted(() => ({
   assignLabel: vi.fn(async (input: unknown) => input),
   readVersionsAgain: vi.fn(),
 }));
+const page = vi.hoisted(() => ({ hasUnsavedChanges: () => false }));
 const saved = vi.hoisted(() => ({ evaluator: undefined as unknown }));
 
+vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    page.hasUnsavedChanges = hasUnsavedChanges;
+    return null;
+  },
+}));
 vi.mock("@langwatch/browser-host/link", () => ({
   Link: ({ href, children }: { href: string; children: ReactNode }) => (
     <a href={href}>{children}</a>
@@ -96,7 +103,8 @@ vi.mock("@langwatch/evaluator-client", () => {
         create: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
         update: {
           useMutation: (options?: Options) => ({
-            mutate: update(options),
+            mutate: (input: Record<string, unknown>, own?: Options) =>
+              own?.onSuccess?.(update(options)(input)),
             mutateAsync: async (input: Record<string, unknown>) => update(options)(input),
             isPending: false,
           }),
@@ -214,19 +222,30 @@ describe("an evaluator's page", () => {
   });
 
   /** @scenario "Leaving an evaluator with unsaved changes asks first" */
-  it("asks before leaving unsaved changes and stays when declined", async () => {
+  it("has something to lose from a change until it is saved", async () => {
     const user = userEvent.setup();
     const host = open(builtIn);
+    await screen.findByTestId("evaluator-name-input");
+    expect(page.hasUnsavedChanges()).toBe(false);
     await rename(user);
-    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
-    await user.click(screen.getByTestId("evaluator-page-cancel"));
-    await user.click(screen.getByRole("link", { name: "Evaluators" }));
-    expect(ask).toHaveBeenCalledTimes(2);
-    expect(host.navigations).toEqual([]);
+    await waitFor(() => expect(page.hasUnsavedChanges()).toBe(true));
+    await user.click(screen.getByTestId("save-evaluator-button"));
+    await waitFor(() => expect(page.hasUnsavedChanges()).toBe(false));
 
-    ask.mockReturnValue(true);
     await user.click(screen.getByTestId("evaluator-page-cancel"));
     expect(host.navigations).toEqual(["/web-app/evaluators"]);
+  });
+
+  /** @scenario "Leaving an evaluator with unsaved changes asks first" */
+  it("does the same for a code evaluator", async () => {
+    const user = userEvent.setup();
+    open(code);
+    const name = await screen.findByTestId("code-evaluator-name");
+    expect(page.hasUnsavedChanges()).toBe(false);
+    await user.type(name, "s");
+    expect(page.hasUnsavedChanges()).toBe(true);
+    await user.click(screen.getByTestId("save-code-evaluator"));
+    await waitFor(() => expect(page.hasUnsavedChanges()).toBe(false));
   });
 
   /** @scenario "The page of an evaluator the project does not have says so" */

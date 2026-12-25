@@ -56,19 +56,21 @@ export type CodeEvaluatorEditorDrawerProps = {
   onRemove?: () => void;
 };
 
-function seedFromSavedEvaluator(
-  data: { name: string; config: unknown },
-  setters: {
-    setName: (name: string) => void;
-    setCode: (code: string) => void;
-    setInputs: (inputs: EditableField[]) => void;
-  },
-) {
+type CodeEvaluatorValues = { name: string; code: string; inputs: EditableField[] };
+
+const copyOf = (fields: readonly EditableField[]) => fields.map((field) => ({ ...field }));
+
+function savedValuesOf(data: { name: string; config: unknown }): CodeEvaluatorValues {
   const config = data.config as Partial<CodeEvaluatorConfig> | null;
-  setters.setName(data.name);
-  if (config?.code) setters.setCode(config.code);
-  if (config?.inputs?.length) setters.setInputs(config.inputs.map((f) => ({ ...f })));
+  const inputs = config?.inputs?.length ? config.inputs : defaultCodeEvaluatorConfig.inputs;
+  return {
+    name: data.name,
+    code: config?.code ? config.code : defaultCodeEvaluatorConfig.code,
+    inputs: copyOf(inputs),
+  };
 }
+
+const writtenOf = (values: CodeEvaluatorValues) => JSON.stringify(values);
 
 function withMapping(
   prev: Record<string, UIFieldMapping>,
@@ -173,9 +175,9 @@ export function useCodeEvaluatorForm(
 
   const [name, setName] = useState("");
   const [code, setCode] = useState(defaultCodeEvaluatorConfig.code);
-  const [inputs, setInputs] = useState<EditableField[]>(
-    defaultCodeEvaluatorConfig.inputs.map((f) => ({ ...f })),
-  );
+  const [inputs, setInputs] = useState<EditableField[]>(copyOf(defaultCodeEvaluatorConfig.inputs));
+  const written = writtenOf({ name, code, inputs });
+  const [savedAs, setSavedAs] = useState(written);
   const [mappings, setMappings] = useState<Record<string, UIFieldMapping>>(
     mappingsConfig?.initialMappings ?? {},
   );
@@ -191,7 +193,11 @@ export function useCodeEvaluatorForm(
     const data = evaluatorQuery.data;
     if (!data || seededForRef.current === data.id) return;
     seededForRef.current = data.id;
-    seedFromSavedEvaluator(data, { setName, setCode, setInputs });
+    const values = savedValuesOf(data);
+    setName(values.name);
+    setCode(values.code);
+    setInputs(values.inputs);
+    setSavedAs(writtenOf(values));
   }, [evaluatorQuery.data]);
 
   // Keep the Python __call__ signature in sync with the declared inputs, the
@@ -261,13 +267,10 @@ export function useCodeEvaluatorForm(
       createMutation.mutate({ projectId: project.id, name: trimmed, type: "code", config });
       return;
     }
-    updateMutation.mutate({
-      id: evaluatorId,
-      projectId: project.id,
-      type: "code",
-      name: trimmed,
-      config,
-    });
+    updateMutation.mutate(
+      { id: evaluatorId, projectId: project.id, type: "code", name: trimmed, config },
+      { onSuccess: () => setSavedAs(written) },
+    );
   };
 
   const isLoadingEvaluator = isEditing && evaluatorQuery.isLoading;
@@ -288,6 +291,7 @@ export function useCodeEvaluatorForm(
     handleSave,
     missing: attempted ? missing : null,
     isPending,
+    hasUnsavedChanges: written !== savedAs,
   };
 }
 

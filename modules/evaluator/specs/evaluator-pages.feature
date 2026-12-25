@@ -51,6 +51,13 @@ Feature: Evaluators are created and edited on their own pages
       When the member names it and picks Create & Open Editor
       Then the workflow and its evaluator are created and the studio opens on the workflow
 
+    @integration
+    Scenario: Leaving a new evaluator that was started asks first
+      Given the settings of a new evaluator, its name typed and not created
+      When the member picks Cancel, a link above the title or Back
+      Then the page asks before leaving, and stays when the member declines
+      And creating it asks nothing
+
   Rule: An evaluator's page edits it and shows its history
 
     @integration
@@ -75,8 +82,9 @@ Feature: Evaluators are created and edited on their own pages
     @integration
     Scenario: Leaving an evaluator with unsaved changes asks first
       Given the page of an evaluator whose name was changed and not saved
-      When the member picks Cancel or the link back to the list
+      When the member picks Cancel, the link back to the list or Back
       Then the page asks before leaving, and stays when the member declines
+      And once the changes are saved it asks nothing
 
     @integration
     Scenario: The page of an evaluator the project does not have says so

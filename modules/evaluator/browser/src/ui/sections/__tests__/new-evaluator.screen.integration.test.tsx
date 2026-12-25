@@ -14,6 +14,14 @@ const calls = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 
+const page = vi.hoisted(() => ({ hasUnsavedChanges: () => false }));
+
+vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    page.hasUnsavedChanges = hasUnsavedChanges;
+    return null;
+  },
+}));
 vi.mock("@langwatch/browser-host/link", () => ({
   Link: ({ href, children }: { href: string; children: ReactNode }) => (
     <a href={href}>{children}</a>
@@ -116,6 +124,23 @@ describe("the new evaluator page", () => {
       "href",
       "/web-app/evaluators/new",
     );
+  });
+
+  /** @scenario "Leaving a new evaluator that was started asks first" */
+  it.each([
+    [{ type: "langevals/exact_match" }, "save-evaluator-button"],
+    [{ kind: "code" }, "save-code-evaluator"],
+    [{ kind: "workflow" }, "save-evaluator-button"],
+  ])("has something to lose from %o once it is named, until it is created", async (query, save) => {
+    const user = userEvent.setup();
+    openAt(query as Record<string, string>);
+    const name = (await screen.findAllByRole("textbox"))[0]!;
+    expect(page.hasUnsavedChanges()).toBe(false);
+    await user.type(name, "Mine");
+    await waitFor(() => expect(page.hasUnsavedChanges()).toBe(true));
+    await user.click(screen.getByTestId(save));
+    await waitFor(() => expect(calls.create).toHaveBeenCalled());
+    await waitFor(() => expect(page.hasUnsavedChanges()).toBe(false));
   });
 
   /** @scenario "Creating a built-in evaluator opens its page" */
