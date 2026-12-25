@@ -8,10 +8,11 @@ import { LangWatchQLSqlTextService } from "../../../services/langwatch-ql-sql-te
 const sqlText = LangWatchQLSqlTextService.create();
 
 /**
- * Server-level ClickHouse config declaring the `custom_` settings prefix.
+ * Server-level ClickHouse config declaring both settings prefixes: `custom_` ours, `SQL_`
+ * ClickHouse's own default.
  */
 export const CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML = `<clickhouse>
-    <custom_settings_prefixes>custom_</custom_settings_prefixes>
+    <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
 </clickhouse>
 `;
 

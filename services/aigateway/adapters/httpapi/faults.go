@@ -1,18 +1,16 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 
-	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/httpmiddleware"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -120,30 +118,40 @@ func faultForCode(code herr.Code) Fault {
 
 // requestError is one failure, as the log line states it.
 type requestError struct {
-	fault   Fault
-	code    string
-	status  int
-	message string
-	// reason is the provider's own words for a forwarded rejection, when its
-	// body states something our message does not.
-	reason string
+	fault  Fault
+	code   string
+	status int
+	// cause states the error behind the failure, in codes and types.
+	cause string
+	// raisedAt is the line of ours that raised the error, which names the
+	// message the caller read.
+	raisedAt string
+	// refusal holds the facts of the provider's answer.
+	refusal logsafe.Refusal
 }
 
 // logRequestError emits the single stable failure log line CloudWatch metric
 // filters key on: msg="gateway_request_failed" with fault/code/status fields,
-// plus the calling identity when the request was authenticated.
+// plus the calling identity when the request was authenticated. It holds no
+// text of an error: see pkg/logsafe.
 func logRequestError(logger *zap.Logger, ctx context.Context, failure requestError) {
 	fields := []zap.Field{
 		zap.String("fault", string(failure.fault)),
 		zap.String("code", failure.code),
-		zap.String("message", failure.message),
 	}
 	if failure.status > 0 {
 		fields = append(fields, zap.Int("status", failure.status))
 	}
-	if failure.reason != "" {
-		fields = append(fields, zap.String("upstream_reason", failure.reason))
+	if failure.cause != "" {
+		fields = append(fields, zap.String("cause", failure.cause))
 	}
+	if failure.raisedAt != "" {
+		fields = append(fields, zap.String("raised_at", failure.raisedAt))
+	}
+	if id := httpmiddleware.GetRequestID(ctx); id != "" {
+		fields = append(fields, zap.String("request_id", id))
+	}
+	fields = append(fields, failure.refusal.LogFields()...)
 	if bundle := BundleFromContext(ctx); bundle != nil {
 		fields = append(fields,
 			zap.String("project_id", bundle.ProjectID),
@@ -154,84 +162,21 @@ func logRequestError(logger *zap.Logger, ctx context.Context, failure requestErr
 	logger.Log(failure.fault.level(), "gateway_request_failed", fields...)
 }
 
-// handledCause reads the underlying error a handled error was built from, for
-// the operator's half of the log line. The customer-facing message states what
-// happened and what to do; the cause states WHY, and only one of the two can be
-// both actionable and safe to show a customer.
-//
-// This closes the hole that made a production Vertex failure undiagnosable:
-// Bifrost splits a failure into a category ("error creating auth token source")
-// and a wrapped cause ("failed to parse auth credentials JSON: ..."), the
-// gateway carried only the category, and the category is the same string for
-// six different credential problems with different fixes.
-//
-// Capped and never quoted from a request body — a reason here is authored by
-// the engine or a provider SDK, not echoed from customer input.
-func handledCause(message string, e herr.E) string {
-	for _, reason := range e.Reasons {
-		if reason == nil {
-			continue
-		}
-		text := cappedReason(reason.Error())
-		if text == "" || strings.Contains(message, text) {
-			continue
-		}
-		return text
+// handledRefusal reads the provider and the model a handled error names, and
+// the facts of a provider's answer when one is the reason for it.
+func handledRefusal(e herr.E) logsafe.Refusal {
+	var refusal logsafe.Refusal
+	var refuser logsafe.Refuser
+	if errors.As(e, &refuser) {
+		refusal = refuser.LogRefusal()
 	}
-	return ""
-}
-
-// upstreamReasonLimit caps the reason field: long enough for any provider's
-// rejection sentence, short enough that a provider answering at length cannot
-// take the log line over.
-const upstreamReasonLimit = 256
-
-// upstreamReason reads the provider's own explanation out of a forwarded error
-// body. Providers state it in different places: OpenAI and Anthropic use
-// error.message, the codex backend answers "detail", several others use a bare
-// message or a plain error string. Each of those is a field the provider wrote
-// to explain itself, which is what the operator needs.
-//
-// A body in none of those shapes is described, never quoted. An HTML edge page
-// or a plain-text rejection can reflect the request that caused it, so quoting
-// it would put a prompt, a key or personal data on a log line. The status, the
-// code and the size still say who answered and that we could not read it.
-func upstreamReason(body []byte) string {
-	for _, path := range []string{"error.message", "detail", "message", "error"} {
-		if value := gjson.GetBytes(body, path); value.Type == gjson.String && value.Str != "" {
-			return cappedReason(value.Str)
-		}
+	if provider, ok := e.Meta["provider"].(string); ok && refusal.Provider == "" {
+		refusal.Provider = provider
 	}
-	return unreadableReason(body)
-}
-
-// unreadableReason states that a body carried no reason we can read, and how
-// big it was, with nothing of the body itself.
-func unreadableReason(body []byte) string {
-	size := len(bytes.TrimSpace(body))
-	if size == 0 {
-		return ""
+	if model, ok := e.Meta["model"].(string); ok && refusal.Model == "" {
+		refusal.Model = model
 	}
-	return fmt.Sprintf("unrecognized upstream body, %d bytes", size)
-}
-
-// unstatedReason is upstreamReason minus what the message already says, so a
-// provider whose words we forwarded as the message is not quoted twice.
-func unstatedReason(message string, body []byte) string {
-	reason := upstreamReason(body)
-	if reason == "" || strings.Contains(message, reason) {
-		return ""
-	}
-	return reason
-}
-
-func cappedReason(text string) string {
-	text = strings.TrimSpace(text)
-	if len(text) <= upstreamReasonLimit {
-		return text
-	}
-	const ellipsis = "..."
-	return strings.ToValidUTF8(text[:upstreamReasonLimit-len(ellipsis)], "") + ellipsis
+	return refusal
 }
 
 // recordClientReject counts a rejection the GATEWAY issued against the caller.
@@ -277,29 +222,28 @@ func logWriteError(logger *zap.Logger, ctx context.Context, err error) {
 			fault:   faultForUpstreamStatus(ue.StatusCode),
 			code:    "upstream_error",
 			status:  status,
-			message: ue.Message,
-			reason:  unstatedReason(ue.Message, ue.Body),
+			refusal: ue.LogRefusal(),
 		})
 		return
 	}
 	var e herr.E
 	if errors.As(err, &e) {
-		msg := ""
-		if m, ok := e.Meta["message"].(string); ok {
-			msg = m
+		failure := requestError{
+			fault:    faultForCode(e.Code),
+			code:     e.Code.String(),
+			raisedAt: logsafe.RaisedAt(e),
+			refusal:  handledRefusal(e),
 		}
-		logRequestError(logger, ctx, requestError{
-			fault:   faultForCode(e.Code),
-			code:    e.Code.String(),
-			message: msg,
-			reason:  handledCause(msg, e),
-		})
+		if len(e.Reasons) > 0 {
+			failure.cause = logsafe.Cause(e.Reasons[0])
+		}
+		logRequestError(logger, ctx, failure)
 		recordClientReject(ctx, e.Code)
 		return
 	}
 	logRequestError(logger, ctx, requestError{
-		fault:   FaultPlatform,
-		code:    "unhandled",
-		message: err.Error(),
+		fault: FaultPlatform,
+		code:  "unhandled",
+		cause: logsafe.Cause(err),
 	})
 }

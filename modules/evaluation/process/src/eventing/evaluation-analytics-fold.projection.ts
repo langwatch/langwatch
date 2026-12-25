@@ -83,6 +83,8 @@ export class EvaluationAnalyticsFoldProjection
 
   override options: FoldProjectionOptions = {
     eventOrdering: "acceptedAt",
+    // An evaluation reported again keeps one idempotency key, and its latest result.
+    lastCopyWins: true,
     refoldOnStoreMiss: true,
     trustAbsentMiss: true,
     refoldOnOutOfOrder: false,

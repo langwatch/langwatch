@@ -4,7 +4,7 @@
  * threads.
  */
 
-import { createLogger, type Logger } from "@langwatch/observability";
+import { createLogger, errorFacts, type Logger } from "@langwatch/observability";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
@@ -42,20 +42,6 @@ export interface ScenarioHttp {
     url: string;
     init: { method: string; headers: Record<string, string>; body?: string };
   }): Promise<ScenarioHttpResponse>;
-}
-
-/**
- * Truncate a response body for log inclusion. Long bodies are useless in
- * CloudWatch and explode log volume; the prefix is enough to spot the
- * upstream's failure mode.
- */
-const RESPONSE_BODY_PREVIEW_CHARS = 512;
-
-function previewResponseBody(body: string): string {
-  if (body.length <= RESPONSE_BODY_PREVIEW_CHARS) {
-    return body;
-  }
-  return `${body.slice(0, RESPONSE_BODY_PREVIEW_CHARS)}…`;
 }
 
 /**
@@ -331,7 +317,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
         method,
         statusCode: response.status,
         durationMs,
-        responseBodyPreview: previewResponseBody(responseBody),
+        responseBodyLength: responseBody.length,
         requestId: upstreamRequestId,
         headers: redactedHeaders,
       },
@@ -368,13 +354,12 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
       });
     } catch (error) {
       const errorClass = error instanceof Error ? error.constructor.name : typeof error;
-      const message = this.scrub(error instanceof Error ? error.message : String(error));
       this.logger.error(
         {
           url: loggedUrl,
           method,
           errorClass,
-          message,
+          err: error instanceof Error ? errorFacts(error) : undefined,
           durationMs: nowInstant().epochMilliseconds - startedAt,
           headers: redactedHeaders,
         },
