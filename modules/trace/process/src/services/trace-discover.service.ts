@@ -154,7 +154,7 @@ function collectDiscoverOutcomes(settled: PromiseSettledResult<Outcome>[]): {
   for (const result of settled) {
     if (result.status === "rejected") {
       discoverLogger.warn(
-        { error: String(result.reason) },
+        { error: result.reason as unknown },
         "Facet discovery query failed, omitting affected facets",
       );
       continue;
@@ -326,7 +326,7 @@ export class TraceDiscoverService {
             {
               scope: readScopeKeyOf(params.authorization),
               cacheKey,
-              error: broadcastErr instanceof Error ? broadcastErr.message : String(broadcastErr),
+              error: broadcastErr,
             },
             "discover_updated broadcast failed; clients will see new payload on next read",
           );
@@ -339,7 +339,7 @@ export class TraceDiscoverService {
         discoverLogger.warn(
           {
             cacheKey,
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
           },
           "Background discover refresh failed; cached value still served",
         );
