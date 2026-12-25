@@ -228,8 +228,7 @@ describe("duplicating a Coding agents board from the library, with a team's proj
     ]);
   });
 
-  /** @scenario "A copy of a Coding agents dashboard is kept in my personal project" */
-  it.each<{ when: string; given: Parameters<typeof duplicateAgents>[0]; says: string }>([
+  const unkept: { when: string; given: Parameters<typeof duplicateAgents>[0]; says: string }[] = [
     {
       when: "it can't be read",
       given: { answers: { "organization.getScopeGraph": new UiProcedureRefusal("unknown", 500) } },
@@ -240,7 +239,10 @@ describe("duplicating a Coding agents board from the library, with a team's proj
       given: { storeProjects: [IN_VIEW] },
       says: "You have no personal project to keep this in",
     },
-  ])("makes nothing and says why when $when", async ({ given, says }) => {
+  ];
+
+  /** @scenario "A copy of a Coding agents dashboard is kept in my personal project" */
+  it.each(unkept)("makes nothing and says why when $when", async ({ given, says }) => {
     const { host, calls } = await duplicateAgents(given);
 
     expect(await screen.findByText(says)).toBeVisible();
