@@ -6336,6 +6336,13 @@ const presentations = {
     },
   },
 
+  trigger_query_changed: {
+    title: "The query just changed",
+    describe: () =>
+      "Someone saved another query while this automation was being switched on. Check the query " +
+      "and try again.",
+  },
+
   trigger_query_conflict: {
     title: "Send the query on its own",
     describe: () =>

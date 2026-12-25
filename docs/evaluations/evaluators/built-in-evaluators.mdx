@@ -37,7 +37,8 @@ The evaluators are grouped in the same five categories the platform shows:
 
 - **Short texts:** a text shorter than `min_words` (7 by default) is skipped. The length is an estimate: the parts between spaces, or the size in bytes divided by 5, whichever is larger. Two long words, or a few words in Hindi, can count as 7.
 - **Unsure:** a text where no language passes `threshold` (0.25 by default) is skipped. A skipped guardrail returns `passed: true`.
-- **Long texts:** only the first 100 KB of each text is read.
+- **Long texts:** the NLP service reads only the first 100 KB of each text. When langevals runs the check instead, it reads the whole text and can give a different verdict.
+- **Close or mixed languages:** the two versions can also differ on a short text, for example Norwegian against Danish, or a sentence that mixes two languages.
 - **Self-hosted:** it runs in the NLP service, at `LANGWATCH_NLP_SERVICE`. langevals runs it only when that variable is not set, or when the NLP service is an older version without this evaluator. With `npx @langwatch/server`, langevals also needs `LANGWATCH_ENABLE_LINGUA=true`. If the variable is set and the service cannot be reached, the evaluation fails. Unset it to use langevals.
 
 ### PII Detection

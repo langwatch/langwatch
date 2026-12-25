@@ -41,9 +41,12 @@ type Field = { key: FieldKey; tokens: number; uses: number };
 export function llmJudgeTokenBudgetOf({
   maxTokens,
   model,
+  mediaTokens = 0,
 }: {
   maxTokens: number | undefined;
   model: string | undefined;
+  /** What the call's images and audio take of the model's window, beside the text. */
+  mediaTokens?: number | undefined;
 }): number {
   const budget = Math.min(
     maxTokens || LLM_JUDGE_DEFAULT_MAX_TOKENS,
@@ -51,7 +54,7 @@ export function llmJudgeTokenBudgetOf({
   );
   const window = model === undefined ? undefined : pickModelMetadata(model)?.contextLength;
   if (window === undefined || window <= LLM_JUDGE_ANSWER_RESERVE_TOKENS) return budget;
-  return Math.min(budget, window - LLM_JUDGE_ANSWER_RESERVE_TOKENS);
+  return Math.min(budget, Math.max(0, window - LLM_JUDGE_ANSWER_RESERVE_TOKENS - mediaTokens));
 }
 
 function contextTokensOf(context: string): number {
@@ -203,14 +206,34 @@ export type LlmJudgeFittedVariables = {
 /** Below this much room for one use of a variable, its name stays in the prompt instead. */
 const MIN_VARIABLE_TOKENS = 64;
 
-function variableTokensOf({ text, uses }: LlmJudgeVariable): number {
-  return estimateTokensFromBytes(text) * uses;
+/** What a variable's name takes in the prompt, already counted with the reserved text. */
+function placeholderBytesOf(name: string): number {
+  return Buffer.byteLength(`{{${name}}}`);
+}
+
+/** What filling a variable adds to the prompt that holds its name; negative when it shrinks it. */
+function addedTokensOf({ name, text, uses }: LlmJudgeVariable): number {
+  return Math.ceil((uses * (Buffer.byteLength(text) - placeholderBytesOf(name))) / 4);
+}
+
+/** The variable cut keeping both ends to its share; none when no useful part of it fits. */
+function findVariableCutTo({
+  variable,
+  share,
+}: {
+  variable: LlmJudgeVariable;
+  share: number;
+}): LlmJudgeVariable | undefined {
+  const maxTokens =
+    Math.floor(share / variable.uses) + Math.floor(placeholderBytesOf(variable.name) / 4);
+  if (maxTokens < MIN_VARIABLE_TOKENS) return undefined;
+  return { ...variable, text: cutKeepingEnds({ text: variable.text, maxTokens }).text };
 }
 
 /**
  * The prompt's variables fitted so they never take the content's room: it keeps what it needs, or
- * half. One over that is left out, as langevals judges, while there is an output to judge; with
- * none the variable may hold the judged text, so it is cut keeping both ends.
+ * half. The smallest go first; one that does not fit is cut keeping both ends, and left out only
+ * when no useful part of it fits.
  */
 export function llmJudgeFittedVariablesOf({
   variables,
@@ -229,32 +252,40 @@ export function llmJudgeFittedVariablesOf({
 }): LlmJudgeFittedVariables {
   const reserved = reservedTexts.reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
   const contentTokens = fieldsOf({ content, usesOf }).reduce((sum, field) => sum + field.tokens, 0);
-  const total = variables.reduce((sum, variable) => sum + variableTokensOf(variable), 0);
+  const total = variables.reduce((sum, variable) => sum + addedTokensOf(variable), 0);
   if (reserved + contentTokens + total <= budget) {
     return { sent: [...variables], cut: [], leftOut: [] };
   }
-  const room = Math.floor((budget - reserved) * (1 - TOKEN_COUNT_SLACK));
+  // A text no longer than its name is always sent, and gives back the room the name took.
+  const freed = variables.reduce((sum, variable) => sum + Math.min(0, addedTokensOf(variable)), 0);
+  const room = Math.floor((budget - reserved - freed) * (1 - TOKEN_COUNT_SLACK));
   const contentFloor =
     contentTokens > 0 ? Math.ceil(MIN_CONTENT_TOKENS / (1 - TOKEN_COUNT_SLACK)) : 0;
   let remaining = Math.max(room - contentTokens, Math.min(room / 2, room - contentFloor));
 
   const fitted: LlmJudgeFittedVariables = { sent: [], cut: [], leftOut: [] };
-  const smallestFirst = variables.toSorted((a, b) => variableTokensOf(a) - variableTokensOf(b));
+  const smallestFirst = variables.toSorted((a, b) => addedTokensOf(a) - addedTokensOf(b));
   for (const [position, variable] of smallestFirst.entries()) {
-    const tokens = variableTokensOf(variable);
-    const share = content.output ? remaining : remaining / (variables.length - position);
-    const perUse = Math.floor(share / variable.uses);
-    if (tokens <= share) {
+    const tokens = Math.max(0, addedTokensOf(variable));
+    const share = remaining / (variables.length - position);
+    // Beside an output a variable stays whole while the larger ones keep a useful part; with no
+    // output any of them may hold the judged text, so none takes more than its share.
+    const later = smallestFirst.slice(position + 1);
+    const usefulPart = later.reduce((sum, { uses }) => sum + uses * MIN_VARIABLE_TOKENS, 0);
+    const whole = content.output ? Math.max(share, remaining - usefulPart) : share;
+    if (tokens === 0 || tokens <= whole) {
       fitted.sent.push(variable);
       remaining -= tokens;
-    } else if (content.output || perUse < MIN_VARIABLE_TOKENS) {
-      fitted.leftOut.push(variable.name);
-    } else {
-      const { text } = cutKeepingEnds({ text: variable.text, maxTokens: perUse });
-      fitted.sent.push({ ...variable, text });
-      fitted.cut.push(variable.name);
-      remaining -= share;
+      continue;
     }
+    const cut = findVariableCutTo({ variable, share });
+    if (!cut) {
+      fitted.leftOut.push(variable.name);
+      continue;
+    }
+    fitted.sent.push(cut);
+    fitted.cut.push(variable.name);
+    remaining -= share;
   }
   return fitted;
 }

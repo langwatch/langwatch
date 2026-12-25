@@ -1144,6 +1144,7 @@ export const APP_ERROR_CODES = [
   "trigger_monitor_mismatch",
   "trigger_monitor_not_found",
   "trigger_not_found",
+  "trigger_query_changed",
   "trigger_query_conflict",
   "trigger_query_invalid",
   "trigger_query_unavailable",

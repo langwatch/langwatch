@@ -44,9 +44,8 @@ import type { CustomGraphRepository } from "../repositories/custom-graph.reposit
 import type { EmailSuppressionNameRepository } from "../repositories/email-suppression-name.repository.ts";
 import type { EmailSuppressionRepository } from "../repositories/email-suppression.repository.ts";
 import type { TriggerFireHistoryRepository } from "../repositories/trigger-fire-history.repository.ts";
-import type { TriggerRepository } from "../repositories/trigger.repository.ts";
+import type { CheckedTriggerQuery, TriggerRepository } from "../repositories/trigger.repository.ts";
 import { describeNextFiring } from "../rules/next-firing.rules.ts";
-import { refusalClearedByNewQuery } from "../rules/trigger-query-save.rules.ts";
 import type { UnsubscribeTokenVerifier } from "../services/unsubscribe-token.service.ts";
 import { ActiveTriggerCacheService } from "./active-trigger-cache.service.ts";
 import { AutomationEmailSuppressionService } from "./automation-email-suppression.service.ts";
@@ -223,11 +222,11 @@ export class AutomationService {
     return trigger;
   }
 
-  async update(input: UpdateTriggerCommand): Promise<Trigger> {
-    const stated = updateTriggerCommandSchema.parse(input);
-    const { id: triggerId, projectId } = stated;
+  /** `checked`: the stored query the caller checked; the write is refused over any other. */
+  async update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger> {
+    const command = updateTriggerCommandSchema.parse(input);
+    const { id: triggerId, projectId } = command;
     const before = await this.triggers.findById({ triggerId, projectId });
-    const command = { ...stated, ...refusalClearedByNewQuery({ before, command: stated }) };
     const givesUp = command.active === false || command.deleted === true;
     const movesClaim = command.action !== undefined || command.actionParams !== undefined;
     let trigger: Trigger;
@@ -242,7 +241,7 @@ export class AutomationService {
         write: () => this.triggers.update(command),
       });
     } else {
-      trigger = await this.triggers.update(command);
+      trigger = await this.triggers.update(command, checked);
       await this.slackClaims.move({ before: before ?? undefined, after: trigger });
     }
     await this.invalidate(input.projectId);

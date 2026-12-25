@@ -67,7 +67,7 @@ RUN find . ! -type d ! -name package.json -delete && find . -depth -type d -empt
 # so a lockfile change downloads only what is new.
 FROM node:24.22.1-alpine AS node-toolchain
 RUN apk --no-cache add curl python3 make gcc g++ openssl bash
-RUN npm install -g pnpm@12.6.0 && npm cache clean --force
+RUN npm install -g pnpm@12.10.1 && npm cache clean --force
 ENV pnpm_config_store_dir=/root/.local/share/pnpm/store
 
 # ── Stage 1c: production dependencies ──────────────────────────────
@@ -238,7 +238,7 @@ COPY --from=builder /app/apps/ui/dist/client/assets /assets
 # ── Stage 3: runtime ───────────────────────────────────────────────
 FROM node:24.22.1-alpine
 RUN apk --no-cache add curl openssl bash
-RUN npm install -g pnpm@12.6.0 && npm cache clean --force
+RUN npm install -g pnpm@12.10.1 && npm cache clean --force
 
 COPY --from=builder /usr/local/bin/goose /usr/local/bin/goose
 # The scenario SDK opens a voice worker's quick tunnel with a bare `cloudflared` spawn, so the
