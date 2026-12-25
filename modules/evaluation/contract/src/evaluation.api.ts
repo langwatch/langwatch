@@ -27,6 +27,8 @@ import type {
   CustomEvaluator,
   EvaluationInputs,
   EvaluationProjectScope,
+  EvaluatorTestInput,
+  EvaluatorTestResult,
   OnlineEvaluationBacktestInput,
   OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
@@ -122,6 +124,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  /** Runs an unsaved evaluator on the rows given, as the member; reports nothing. */
+  testEvaluator(options: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult>;
   /**
    * Runs an unsaved online evaluation on the latest past traces its query matched, as the member,
    * each verdict set beside the saved evaluation's stored one; reports nothing.

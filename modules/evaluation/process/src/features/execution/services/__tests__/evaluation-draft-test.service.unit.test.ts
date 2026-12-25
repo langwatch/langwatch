@@ -563,7 +563,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(result.traces[0]?.details).toBe(new OnlineEvaluationTestUnavailableError().message);
       expect(result.traces[1]?.details).toMatch(
-        /^The evaluator failed on this trace \(reference evaluation_\w+\)\.$/,
+        /^The evaluator failed \(reference evaluation_\w+\)\.$/,
       );
     });
 
@@ -582,7 +582,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(runs).toHaveLength(1);
       expect(result.traces.map((trace) => trace.status)).toEqual(["error", "processed"]);
-      expect(result.traces[0]?.details).toMatch(/^The evaluator failed on this trace/);
+      expect(result.traces[0]?.details).toMatch(/^The evaluator failed \(/);
     });
 
     /** @scenario A built-in judge reads the selected conversation transcript as written */

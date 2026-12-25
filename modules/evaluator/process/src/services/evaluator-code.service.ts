@@ -53,6 +53,9 @@ const stripValues = (fields: CodeEvaluatorConfig["inputs"]): Field[] =>
 const TRACE_KSUID_KIND = "codeevaluatortrace";
 const WORKFLOW_KSUID_KIND = "codeevaluatorworkflow";
 
+/** What a run of code no evaluator holds yet is named in its one-node graph. */
+const UNSAVED_CODE_NAME = "Unsaved code";
+
 function formatInputValue(value: unknown): string {
   if (value === null || value === void 0) return "";
   if (typeof value === "string") return value;
@@ -132,19 +135,14 @@ export class EvaluatorCodeService {
   async execute(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
     try {
       input.signal?.throwIfAborted();
-      const evaluator = await this.atVersion(input);
-      if (evaluator.type !== "code") {
-        throw new EvaluatorNotFoundError(input.evaluatorId);
-      }
-
-      const config = codeEvaluatorConfigSchema.parse(evaluator.config);
+      const { name, config } = await this.codeToRun(input);
       const { engineRun } = input;
       const missing = engineRun
         ? missingCodeVariablesOf({ inputs: config.inputs, data: input.data })
         : [];
       if (missing.length > 0) return codeVariablesMissingResultOf(missing);
 
-      const answer = await this.run({ input, name: evaluator.name, config });
+      const answer = await this.run({ input, name, config });
       if (engineRun) {
         if (answer.status !== "success") {
           return codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs });
@@ -232,6 +230,18 @@ export class EvaluatorCodeService {
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     });
+  }
+
+  /** The unsaved code the run carries, or the saved evaluator's at the version asked. */
+  private async codeToRun(
+    input: CodeEvaluatorExecutionInput,
+  ): Promise<{ name: string; config: CodeEvaluatorConfig }> {
+    if (input.unsaved) {
+      return { name: UNSAVED_CODE_NAME, config: codeEvaluatorConfigSchema.parse(input.unsaved) };
+    }
+    const evaluator = await this.atVersion(input);
+    if (evaluator.type !== "code") throw new EvaluatorNotFoundError(input.evaluatorId);
+    return { name: evaluator.name, config: codeEvaluatorConfigSchema.parse(evaluator.config) };
   }
 
   /** The row at the asked version, so the code that runs is the version the run records. */

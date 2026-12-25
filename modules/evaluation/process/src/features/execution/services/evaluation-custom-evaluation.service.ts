@@ -1,4 +1,8 @@
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type {
+  CodeEvaluatorConfig,
+  EvaluatorApi,
+  SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { getCodeEvaluatorId, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
@@ -29,6 +33,8 @@ type CustomEvaluationParams = {
   evaluatorId?: string | null;
   /** The evaluator version a code or workflow evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
+  /** A draft's code, run in place of a saved version's. */
+  unsavedCode?: CodeEvaluatorConfig | undefined;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
   /** The monitor an online run is for; its inline code engine runs with the engine's checks. */
@@ -53,6 +59,7 @@ export class EvaluationCustomEvaluationService {
       trace,
       parentCausalityDepth,
       evaluatorVersion,
+      unsavedCode,
       signal,
       monitor,
     } = params;
@@ -63,6 +70,7 @@ export class EvaluationCustomEvaluationService {
         projectId,
         evaluatorId: getCodeEvaluatorId(evaluatorType),
         ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
+        ...(unsavedCode === undefined ? {} : { unsaved: unsavedCode }),
         data,
         traceId: trace?.trace_id,
         parentCausalityDepth,

@@ -41,6 +41,16 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.backtestOnlineEvaluation({ input, by: { id: actor.id } }),
     )
 
+    /**
+     * The rows are the member's own, so nothing is read for them. The draft's code runs in the
+     * sandbox saved code runs in, so the gate is the one saving code asks.
+     */
+    .procedure("testEvaluator")
+    .spends()
+    .runsCode()
+    .withPermission("evaluations:manage")
+    .handle(({ app, input, actor }) => app.testEvaluator({ input, by: { id: actor.id } }))
+
     // The test's own gate: the past traces are read as the member, through their protections.
     .procedure("backtestOnlineEvaluationOnTraces")
     .spends()

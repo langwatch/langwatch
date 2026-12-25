@@ -33,6 +33,7 @@ describe("evaluation tRPC gating marks", () => {
       expect(
         [
           "runEvaluation",
+          "testEvaluator",
           "testOnlineEvaluation",
           "backtestOnlineEvaluation",
           "backtestOnlineEvaluationOnTraces",
