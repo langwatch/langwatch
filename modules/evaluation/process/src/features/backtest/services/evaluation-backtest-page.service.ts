@@ -16,17 +16,19 @@ import {
   type EvaluationBacktestRunRow,
   isBacktestOver,
 } from "../../../rules/evaluation-backtest-run.rules.ts";
+import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import type { EvaluationDraftBacktestService } from "../../execution/services/evaluation-draft-backtest.service.ts";
 import type { EvaluationTraceBacktestService } from "../../execution/services/evaluation-trace-backtest.service.ts";
 import type { EvaluationBacktestCommandsService } from "./evaluation-backtest-commands.service.ts";
 
 type EvaluationBacktestPageDeps = Readonly<{
   runs: Pick<EvaluationBacktestRunRepository, "findById">;
-  rows: Pick<EvaluationBacktestRowRepository, "findBetween" | "upsertRows">;
+  rows: Pick<EvaluationBacktestRowRepository, "findBetween" | "upsertRows" | "eraseTraces">;
   datasetBacktests: Pick<EvaluationDraftBacktestService, "backtest">;
   traceBacktests: Pick<EvaluationTraceBacktestService, "backtest">;
   commands: Pick<EvaluationBacktestCommandsService, "pageJudged" | "finished">;
   retention: Pick<DataRetentionApi, "getRetentionDays">;
+  erasedTraces: Pick<EvaluationErasedTraceService, "withoutErased">;
 }>;
 
 /** One page under way: where it starts and how a row it is about to judge is claimed. */
@@ -75,15 +77,21 @@ export class EvaluationBacktestPageService {
       projectId,
       category: "traces",
     });
-    const keep = (rows: readonly EvaluationBacktestRunRow[]) =>
-      this.deps.rows.upsertRows({ projectId, backtestId, rows, retentionDays });
+    const keep = async (rows: readonly EvaluationBacktestRunRow[]) => {
+      await this.deps.rows.upsertRows({ projectId, backtestId, rows, retentionDays });
+      await this.eraseLate({ projectId, rows });
+    };
     const stored = await this.deps.rows.findBetween({ projectId, backtestId, start, end });
     if (stored.length > 0) {
       const rows = stored.map(settled);
       await keep(rows);
       return this.record({ projectId, backtestId, page, rows });
     }
-    if (status === "stopping") {
+    // Read again: a stop recorded while the page was being prepared ends the run unpaid.
+    const [now] = await this.deps.runs.findById({ projectId, backtestId });
+    const statusNow = now?.state.status ?? status;
+    if (isBacktestOver(statusNow)) return;
+    if (statusNow === "stopping") {
       return this.deps.commands.finished({
         projectId,
         backtestId,
@@ -116,6 +124,28 @@ export class EvaluationBacktestPageService {
         errorCode: null,
       });
     }
+  }
+
+  /**
+   * A trace erased while its page was judged goes the same way as the runs of one: the rows just
+   * written are deleted, whichever of the write and the erasure came first (ADR-217).
+   */
+  private async eraseLate({
+    projectId,
+    rows,
+  }: {
+    projectId: string;
+    rows: readonly EvaluationBacktestRunRow[];
+  }): Promise<void> {
+    const kept = new Set(
+      await this.deps.erasedTraces.withoutErased(rows, ({ traceId }) => ({
+        tenantId: projectId,
+        traceId,
+      })),
+    );
+    const traceIds = rows.filter((row) => !kept.has(row)).flatMap(({ traceId }) => traceId ?? []);
+    if (traceIds.length === 0) return;
+    await this.deps.rows.eraseTraces({ tenantId: projectId, traceIds });
   }
 
   private record({

@@ -203,6 +203,12 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And the answer counts 1 of 2 agreeing
 
   @unit
+  Scenario: Verdicts already paid for are kept when the stored ones cannot be read
+    Given the draft has judged two past traces
+    When the read of the stored verdicts fails
+    Then both rows come back with their verdict, and neither is compared
+
+  @unit
   Scenario: Only the saved evaluation's latest finished verdict on a trace is compared
     Given the saved evaluation judged a trace twice, and another evaluation judged it too
     Then the stored verdict is the saved evaluation's latest finished run

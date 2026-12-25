@@ -32,7 +32,7 @@ type EvaluationBacktestReadDeps = Readonly<{
   rows: Pick<EvaluationBacktestRowRepository, "findJudged">;
   commands: Pick<EvaluationBacktestCommandsService, "requestStop">;
   /** Whether the member sees costs and captured content, as on the traces themselves. */
-  traces: Pick<TraceApi, "resolveViewerProtections">;
+  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceCosts">;
   now?: () => number;
 }>;
 
@@ -94,11 +94,44 @@ export class EvaluationBacktestReadService {
       limit: limit + 1,
     });
     const canSeeCosts = protections.canSeeCosts === true;
+    const listed = rows.slice(0, limit);
+    const tooOld = await this.tracesBeforeCutoff({
+      projectId,
+      rows: listed,
+      cutoffMs: protections.visibilityCutoffMs ?? null,
+    });
     const canSeeTexts = canReadCapturedContent(protections);
     return {
-      rows: rows.slice(0, limit).map((row) => rowViewOf({ row, canSeeCosts, canSeeTexts })),
+      rows: listed.map((row) =>
+        rowViewOf({
+          row,
+          canSeeCosts,
+          canSeeTexts: canSeeTexts && !(row.traceId !== null && tooOld.has(row.traceId)),
+        }),
+      ),
       hasMore: rows.length > limit,
     };
+  }
+
+  /** The traces that started before the plan's cutoff, or can no longer be found. */
+  private async tracesBeforeCutoff({
+    projectId,
+    rows,
+    cutoffMs,
+  }: {
+    projectId: string;
+    rows: readonly EvaluationBacktestRunRow[];
+    cutoffMs: number | null;
+  }): Promise<ReadonlySet<string>> {
+    const traceIds = rows.flatMap(({ traceId }) => traceId ?? []);
+    if (cutoffMs === null || traceIds.length === 0) return new Set();
+    const recent = await this.deps.traces.findTraceCosts({
+      projectId,
+      traceIds,
+      occurredAt: { from: cutoffMs, to: this.nowMs() },
+    });
+    const visible = new Set(recent.map(({ traceId }) => traceId));
+    return new Set(traceIds.filter((traceId) => !visible.has(traceId)));
   }
 
   /** Asks a run to end before its next page; one that already ended stays as it is. */

@@ -28,6 +28,11 @@ export function isBackgroundSize(size: number): boolean {
   return size > PANE_MAX_ROWS;
 }
 
+/** The rows the pane's own requests may ask for: never more than a run of the pane may hold. */
+export function paneLimitOf({ limit, size }: { limit: number; size: number }): number {
+  return isBackgroundSize(size) ? limit : Math.min(limit, PANE_MAX_ROWS);
+}
+
 /** Whether the worker may still judge rows of the run. */
 export function isBacktestActive(
   run: Pick<OnlineEvaluationBacktestRun, "status"> | undefined,

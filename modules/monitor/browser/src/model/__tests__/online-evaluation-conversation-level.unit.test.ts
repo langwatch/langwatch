@@ -295,6 +295,8 @@ describe("codeForVariables", () => {
 
     expect(isStarterCode(code)).toBe(true);
     expect(code).toContain("def __call__(self, input: str = None, answer: str = None):");
+    // It still checks what the output was renamed to, not the input beside it.
+    expect(code).toContain('passed = len((answer or "").strip()) > 0');
     expect(code).not.toContain("output");
     expect(codeForVariables({ code, variables: ["conversation"] })).toBe(DEFAULT_CONVERSATION_CODE);
   });

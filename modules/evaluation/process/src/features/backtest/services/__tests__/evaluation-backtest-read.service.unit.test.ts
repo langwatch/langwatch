@@ -48,14 +48,23 @@ function storedRun(
   };
 }
 
-function harness(protections: Partial<Protections> = allowed) {
+function harness(
+  protections: Partial<Protections> = allowed,
+  startedAt: Readonly<Record<string, number>> = {},
+) {
   const runs = MemoryEvaluationBacktestRunRepository.create();
   const rows = MemoryEvaluationBacktestRowRepository.create();
   const service = EvaluationBacktestReadService.create({
     runs,
     rows,
     commands: { requestStop: async () => {} },
-    traces: { resolveViewerProtections: async () => protections as Protections },
+    traces: {
+      resolveViewerProtections: async () => protections as Protections,
+      findTraceCosts: async ({ traceIds, occurredAt }) =>
+        traceIds
+          .filter((traceId) => (startedAt[traceId] ?? 0) >= occurredAt.from)
+          .map((traceId) => ({ traceId, totalCost: null })),
+    },
     now: () => NOW,
   });
   const latest = async ({ monitorId, by }: { monitorId: string | null; by: { id: string } }) =>
@@ -151,6 +160,30 @@ describe("Feature: Reading a background backtest", () => {
     });
     expect(listed.rows).toMatchObject([
       { passed: true, costUsd: null, details: null, excerpt: null, expected: null },
+    ]);
+  });
+
+  /** @scenario "The text of a trace older than the plan shows is hidden" */
+  it("hides the texts of the traces before the plan's cutoff, and keeps the others", async () => {
+    const { rows, service } = harness(
+      { ...allowed, visibilityCutoffMs: NOW - DAY_MS },
+      { "trace-old": NOW - DAY_MS - 1, "trace-new": NOW - MINUTE_MS },
+    );
+    await rows.upsertRows({
+      projectId: PROJECT_ID,
+      backtestId: "backtest-1",
+      rows: ["trace-old", "trace-new"].map((traceId, position) =>
+        backtestRowOf({ position, traceId }),
+      ),
+    });
+
+    const listed = await service.listRows({
+      input: { projectId: PROJECT_ID, backtestId: "backtest-1" },
+      by: STARTER,
+    });
+    expect(listed.rows).toMatchObject([
+      { rowId: "trace-old", passed: true, details: null, excerpt: null, expected: null },
+      { rowId: "trace-new", excerpt: "Can I get a refund?" },
     ]);
   });
 });

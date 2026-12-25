@@ -11,6 +11,7 @@ Feature: A long backtest runs in the background from the editor
   Scenario: Only a backtest above 100 rows runs in the background
     Then a run on 100 rows, or on 500 rows of a dataset that holds 60, stays in the pane
     And a run on 101 rows or more runs in the background
+    And a run in the pane judges 100 rows at most, even when the dataset grew since it was counted
 
   @integration
   Scenario: A long backtest asks first and shows its cost
@@ -45,6 +46,12 @@ Feature: A long backtest runs in the background from the editor
     When the member opens the editor again and goes to Backtest
     Then the dataset source is open with the run's progress
     And a finished run of another new evaluation is not shown
+
+  @integration
+  Scenario: A background backtest replaces the verdicts of an earlier short run
+    Given the member ran a backtest on 20 rows and then a background one on 500
+    When the background one has finished and the member picks 20 rows again
+    Then the background run is shown, and not the verdicts of the earlier run
 
   @integration
   Scenario: A member stops a background backtest

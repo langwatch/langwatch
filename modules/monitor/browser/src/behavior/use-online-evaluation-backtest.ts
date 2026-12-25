@@ -110,8 +110,10 @@ export function useOnlineEvaluationBacktest({ projectId }: { projectId: string }
             expectedColumn: request.expectedColumn === "" ? null : request.expectedColumn,
             ...page,
           }),
-        onAnswer: (answers) =>
-          setRun({ status: "running", result: datasetBacktestProgressOf({ answers, limit }) }),
+        onAnswer: (answers) => {
+          if (!isCurrent()) return;
+          setRun({ status: "running", result: datasetBacktestProgressOf({ answers, limit }) });
+        },
       });
       if (isCurrent()) {
         setRun({ status: "done", result: datasetBacktestProgressOf({ ...judged, limit }) });
@@ -125,7 +127,13 @@ export function useOnlineEvaluationBacktest({ projectId }: { projectId: string }
   const runFor = (request: BacktestRequest): BacktestRun =>
     ranFor === requestKeyOf(request) ? run : { status: "idle" };
 
-  return { start, runFor };
+  /** Forgets the run shown: a later background run takes its place. */
+  const clear = () => {
+    latest.current++;
+    setRun({ status: "idle" });
+  };
+
+  return { start, runFor, clear };
 }
 
 export type TraceBacktestRun =
@@ -250,7 +258,13 @@ export function useOnlineEvaluationTraceBacktest({ projectId }: { projectId: str
   const runFor = (request: TraceBacktestRequest): TraceBacktestRun =>
     ranFor === traceRequestKeyOf(request) ? run : { status: "idle" };
 
-  return { start, runFor };
+  /** Forgets the run shown: a later background run takes its place. */
+  const clear = () => {
+    latest.current++;
+    setRun({ status: "idle" });
+  };
+
+  return { start, runFor, clear };
 }
 
 /** How many rows the picked dataset holds; undefined until it is known. */

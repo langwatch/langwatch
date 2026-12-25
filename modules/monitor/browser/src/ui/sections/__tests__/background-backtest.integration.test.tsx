@@ -21,7 +21,10 @@ import { BacktestPane } from "../backtest-pane.tsx";
 type RunRead = { projectId: string; monitorId: string | null; backtestId?: string };
 type RowsRead = { backtestId: string; only: "all" | "disagrees"; page: number };
 type Polled = { state: { data?: unknown; dataUpdatedAt: number } };
-type Polling = { refetchInterval: (query: Polled) => number | false };
+type Polling = {
+  refetchInterval: (query: Polled) => number | false;
+  refetchOnMount?: boolean | "always";
+};
 
 const store = vi.hoisted(() => ({
   run: null as OnlineEvaluationBacktestRun | null,
@@ -34,6 +37,8 @@ const store = vi.hoisted(() => ({
   rowsReads: [] as RowsRead[],
   polling: undefined as Polling | undefined,
   rowsPolling: undefined as Polling | undefined,
+  /** The rows a backtest run in the pane answers with. */
+  paneRows: [] as OnlineEvaluationBacktestRunRow[],
 }));
 
 const PAGE = 50;
@@ -90,7 +95,18 @@ vi.mock("../../../behavior/monitor-api.ts", async () => {
       {
         evaluations: createApiFixture(
           {
-            backtestOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+            backtestOnlineEvaluation: {
+              useMutation: () => ({
+                mutateAsync: () =>
+                  Promise.resolve({
+                    rows: store.paneRows,
+                    rowCount: store.rowCount,
+                    agreement: { matched: 0, compared: 0 },
+                    totalCostUsd: 0.002,
+                    hasLateCosts: false,
+                  }),
+              }),
+            },
             backtestOnlineEvaluationOnTraces: { useMutation: () => ({ mutateAsync: vi.fn() }) },
             getOnlineEvaluationBacktestRun: {
               useQuery: (input: RunRead, options: Polling) => {
@@ -200,6 +216,7 @@ beforeEach(() => {
   store.refusal = undefined;
   store.runReads = [];
   store.rowsReads = [];
+  store.paneRows = [];
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -339,6 +356,29 @@ describe("given a background backtest", () => {
     renderWithMonitorHost(pane());
     expect(screen.queryByTestId("background-backtest")).toBeNull();
     expect(screen.queryByTestId("backtest-dataset")).toBeNull();
+  });
+
+  /** @scenario "A background backtest is found again after a reload" */
+  it("reads the latest run afresh each time the pane opens", () => {
+    renderWithMonitorHost(pane({ monitorId: "monitor_1" }));
+    expect(store.polling?.refetchOnMount).toBe("always");
+  });
+
+  /** @scenario "A background backtest replaces the verdicts of an earlier short run" */
+  it("shows the background run in place of an earlier run in the pane", async () => {
+    store.paneRows = [{ ...rowsOf(1, true)[0]!, rowId: "pane_1", excerpt: "Read in the pane" }];
+    renderWithMonitorHost(pane({ monitorId: "monitor_1" }));
+    await pickDatasetRows("20");
+    await user().click(screen.getByTestId("run-backtest"));
+    expect(await screen.findByText("Read in the pane")).toBeInTheDocument();
+
+    await user().selectOptions(screen.getByTestId("test-count"), "500");
+    const asked = await runLong();
+    store.run = runOf({ status: "finished", total: 500, judged: 500 });
+    await user().click(within(asked).getByRole("button", { name: "Run backtest" }));
+    await user().selectOptions(screen.getByTestId("test-count"), "20");
+    expect(screen.queryByText("Read in the pane")).toBeNull();
+    expect(screen.getByTestId("background-backtest-progress")).toHaveTextContent("500");
   });
 
   /** @scenario "A member stops a background backtest" */

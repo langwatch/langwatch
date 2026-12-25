@@ -9,6 +9,7 @@ import {
   backgroundProgressLineOf,
   backtestSizeOf,
   isBackgroundSize,
+  paneLimitOf,
 } from "../online-evaluation-background-backtest.ts";
 
 const isBackground = (run: { limit: number; rowCount?: number }) =>
@@ -21,6 +22,13 @@ describe("given a backtest's size", () => {
     expect(isBackground({ limit: 500, rowCount: 60 })).toBe(false);
     expect(isBackground({ limit: 200, rowCount: 101 })).toBe(true);
     expect(isBackground({ limit: 200 })).toBe(true);
+  });
+
+  /** @scenario "Only a backtest above 100 rows runs in the background" */
+  it("asks for 100 rows at most from the pane, should the dataset have grown meanwhile", () => {
+    expect(paneLimitOf({ limit: 500, size: 60 })).toBe(100);
+    expect(paneLimitOf({ limit: 20, size: 20 })).toBe(20);
+    expect(paneLimitOf({ limit: 500, size: 500 })).toBe(500);
   });
 
   /** @scenario "A long backtest of a judge without a price says its cost is not known" */

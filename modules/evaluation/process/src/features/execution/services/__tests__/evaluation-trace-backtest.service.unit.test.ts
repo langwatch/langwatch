@@ -137,7 +137,10 @@ function harness({
   lastDay = Number.POSITIVE_INFINITY,
   neverAnswers,
   budget = async () => ({ decision: "allow" }),
+  storedReadFails = false,
 }: {
+  /** Whether the read of the stored verdicts fails. */
+  storedReadFails?: boolean;
   /** What the gateway answers for the project's budgets. */
   budget?: () => Promise<OnlineEvaluationBudgetCheck>;
   traces?: Record<string, Record<string, unknown>>;
@@ -240,6 +243,7 @@ function harness({
     tests,
     runs: {
       findTraceEvaluations: async ({ traceIds, withoutInputs, authorization }) => {
+        if (storedReadFails) throw new Error("the store is down");
         storedReads.push({
           traceIds,
           authorization,
@@ -456,6 +460,25 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       expect(storedReads).toEqual([
         { traceIds: ["trace-a", "trace-b"], withoutInputs: true, authorization: PROOF },
       ]);
+    });
+  });
+
+  describe("given the stored verdicts cannot be read once the draft has judged", () => {
+    /** @scenario "Verdicts already paid for are kept when the stored ones cannot be read" */
+    it("answers every verdict without comparing", async () => {
+      const { backtest, runs } = harness({
+        traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
+        storedReadFails: true,
+      });
+
+      const result = await backtest(inputOf());
+
+      expect(runs).toHaveLength(2);
+      expect(result.rows).toMatchObject([
+        { traceId: "trace-a", passed: true, previous: null, agrees: null },
+        { traceId: "trace-b", passed: true, previous: null, agrees: null },
+      ]);
+      expect(result.agreement).toEqual({ matched: 0, compared: 0 });
     });
   });
 

@@ -2,7 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   backtestRowOf,
@@ -201,6 +201,8 @@ describe("Feature: Judging a background backtest", () => {
     });
     expect(opened.calls).toHaveLength(10);
     expect(await opened.rowsOf(backtestId)).toHaveLength(10);
+    // A kept reading of a moment ago could miss what the page before spent.
+    expect(opened.budgetChecks.every((check) => check.isFresh === true)).toBe(true);
   });
 
   /** @scenario "Stopping a run takes effect before the next page" */
@@ -224,6 +226,24 @@ describe("Feature: Judging a background backtest", () => {
       spentBudget: null,
     });
     expect(opened.calls).toHaveLength(30);
+  });
+
+  /** @scenario "Stopping a run takes effect before the next page" */
+  it("judges nothing when the stop is recorded while the page is prepared", async () => {
+    const opened = harness({ rows: datasetRowsOf(20) });
+    const starting = opened.start();
+    vi.spyOn(opened.rows, "findBetween").mockImplementationOnce(async () => {
+      const { backtestId } = await starting;
+      await opened.reads.stop({ projectId: PROJECT_ID, backtestId });
+      await vi.waitFor(async () =>
+        expect(await opened.getRun(backtestId)).toMatchObject({ status: "stopping" }),
+      );
+      return [];
+    });
+    const { backtestId } = await starting;
+
+    expect(await opened.ended(backtestId)).toMatchObject({ status: "stopped", judged: 0 });
+    expect(opened.calls).toHaveLength(0);
   });
 
   /** @scenario "Stopping a run that already ended changes nothing" */
@@ -270,6 +290,18 @@ describe("Feature: Judging a background backtest", () => {
 
     expect([...opened.stamped.runs]).toEqual([RETENTION_DAYS]);
     expect([...opened.stamped.rows]).toEqual([RETENTION_DAYS]);
+  });
+
+  /** @scenario "A trace erased while its page is judged leaves no row" */
+  it("deletes the row it wrote on a trace erased meanwhile, and keeps the others", async () => {
+    const traces = ["a", "b"].map((id) => judgedTraceOf(`trace-${id}`));
+    const opened = harness({ traces, erasedWhileJudged: ["trace-b"] });
+    const { backtestId } = await opened.start({
+      source: { kind: "traces", window: { days: 7 }, limit: 200 },
+    });
+
+    expect(await opened.ended(backtestId)).toMatchObject({ status: "finished" });
+    expect((await opened.rowsOf(backtestId)).map((row) => row.rowId)).toEqual(["trace-a"]);
   });
 
   it("answers a picked trace the query no longer finds as skipped, in its own place", async () => {

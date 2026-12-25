@@ -32,6 +32,7 @@ import {
   MemoryEvaluationBacktestRowRepository,
   MemoryEvaluationBacktestRunRepository,
 } from "../../repositories/memory/memory.evaluation-backtest-run.repository.ts";
+import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
 import { datasetPageOf } from "./evaluation-backtest-run.fixtures.ts";
 
 export const PROJECT_ID = "proj-1";
@@ -73,6 +74,8 @@ export type BacktestWorld = {
   traces: readonly OnlineEvaluationTestTrace[];
   /** Traces the query found at the start and no longer finds. */
   gone: readonly string[];
+  /** Traces a member erases for good while their page is judged. */
+  erasedWhileJudged: readonly string[];
   flag: boolean;
   budget: OnlineEvaluationBudgetCheck;
   protections: Partial<Protections>;
@@ -91,6 +94,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     rows: [],
     traces: [],
     gone: [],
+    erasedWhileJudged: [],
     flag: true,
     budget: { decision: "allow" },
     protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
@@ -109,12 +113,13 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
         : datasetPageOf({ input, datasetId: DATASET_ID, rows: world.rows }),
   });
   const flag = { isOn: async () => world.flag };
-  const budgets = EvaluationDraftBudgetService.create({
-    budgets: MemoryProviderSpendChannel.create({ check: async () => world.budget }),
-  });
+  const spend = MemoryProviderSpendChannel.create({ check: async () => world.budget });
+  const budgets = EvaluationDraftBudgetService.create({ budgets: spend });
   const traces = {
     resolveViewerProtections: async () => world.protections as Protections,
+    findTraceCosts: async () => [],
   };
+  const erased = new Set<string>();
   const recordEntry = async (entry: EvaluationCostRecord) => {
     costs.push(entry);
     return { id: entry.id };
@@ -141,11 +146,17 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
         stamped.rows.add(input.retentionDays);
         return rows.upsertRows(input);
       },
+      eraseTraces: (input) => rows.eraseTraces(input),
     },
     datasetBacktests,
-    traceBacktests: { backtest: listedTraceBacktest(world) },
+    traceBacktests: { backtest: listedTraceBacktest({ world, erased }) },
     commands,
     retention: { getRetentionDays: async () => RETENTION_DAYS },
+    erasedTraces: EvaluationErasedTraceService.create({
+      traces: {
+        findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => erased.has(id)),
+      },
+    }),
   });
   const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
@@ -203,6 +214,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     world,
     calls,
     costs,
+    budgetChecks: spend.checked,
     stamped,
     runs,
     rows,
@@ -233,12 +245,19 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
 }
 
 /** The trace backtest over the world's traces: the named ones that are still there. */
-function listedTraceBacktest(world: BacktestWorld): TraceBacktest {
+function listedTraceBacktest({
+  world,
+  erased,
+}: {
+  world: BacktestWorld;
+  erased: Set<string>;
+}): TraceBacktest {
   return async ({ input, run }) => {
     const found = world.traces.filter(
       ({ traceId }) => input.traceIds?.includes(traceId) && !world.gone.includes(traceId),
     );
     await run?.beforeCalls(found.map((trace) => trace.traceId));
+    for (const traceId of world.erasedWhileJudged) erased.add(traceId);
     return {
       window: { from: "2026-12-17T00:00:00Z", to: "2026-12-24T00:00:00Z" },
       rows: found.map((trace) => ({ ...trace, previous: null, agrees: null })),

@@ -44,6 +44,7 @@ import {
   backtestSizeOf,
   isBackgroundSize,
   isBacktestActive,
+  paneLimitOf,
 } from "../../model/online-evaluation-background-backtest.ts";
 import {
   agreementLineOf,
@@ -348,6 +349,7 @@ function RunBacktest({
   isRunning,
   isBlocked,
   onRun,
+  onBackgroundRun,
 }: {
   background: BackgroundBacktest;
   source: BackgroundSource;
@@ -359,6 +361,8 @@ function RunBacktest({
   isBlocked: boolean;
   /** Runs it with the pane's own requests. */
   onRun: () => void;
+  /** Forgets the pane's own run, which the background one now follows. */
+  onBackgroundRun: () => void;
 }) {
   const [isAsking, setIsAsking] = useState(false);
   const isBackground = isBackgroundSize(size);
@@ -383,6 +387,7 @@ function RunBacktest({
         onClose={() => setIsAsking(false)}
         onConfirm={() => {
           setIsAsking(false);
+          onBackgroundRun();
           background.start(source);
         }}
         title={words.title}
@@ -473,7 +478,10 @@ function DatasetBacktest({
   const dataset = listed.datasets.find((one) => one.id === datasetId);
   const columns = dataset ? columnsForDataset({ variables, columns: dataset.columns, picked }) : {};
   const expected = dataset?.columns.includes(expectedColumn) ? expectedColumn : "";
-  const request = { draft, datasetId, columns, expectedColumn: expected, limit: count };
+  const size = backtestSizeOf({ limit: count, rowCount });
+  // The pane judges no more than it was sized for, should the dataset have grown meanwhile.
+  const limit = paneLimitOf({ limit: count, size });
+  const request = { draft, datasetId, columns, expectedColumn: expected, limit };
   const run = backtest.runFor(request);
   const waiting =
     blockedReason ?? backtestWaitingWordsOf({ datasetId, variables, optional, columns });
@@ -488,7 +496,6 @@ function DatasetBacktest({
     rowCount,
     costWordsOf,
   });
-  const size = backtestSizeOf({ limit: count, rowCount });
   const start = () => void backtest.start(request);
 
   if (listed.isLoading) return <Skeleton height="32px" borderRadius="md" />;
@@ -565,6 +572,7 @@ function DatasetBacktest({
           isRunning={run.status === "running"}
           isBlocked={waiting !== ""}
           onRun={start}
+          onBackgroundRun={backtest.clear}
         />
       </HStack>
       <Text
@@ -809,6 +817,7 @@ function TracesBacktest({
           isRunning={run.status === "running"}
           isBlocked={waiting !== undefined}
           onRun={start}
+          onBackgroundRun={backtest.clear}
         />
       </HStack>
       <VStack align="stretch" gap={0.5}>

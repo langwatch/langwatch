@@ -536,10 +536,15 @@ export function withCodeInputs(code: string, variables: readonly string[]): stri
 
 const STARTER_VARIABLE = /passed = len\(\((\w+) or ""\)/;
 
+/** The variable a starter's body checks. */
+function starterCheckOf(code: string): string | undefined {
+  return STARTER_VARIABLE.exec(code.replace(CODE_ENTRY_LINE, ""))?.[1];
+}
+
 /** Whether the code is a starter nobody edited past its entry line, whatever it reads. */
 export function isStarterCode(code: string): boolean {
   const body = code.replace(CODE_ENTRY_LINE, "");
-  const variable = STARTER_VARIABLE.exec(body)?.[1];
+  const variable = starterCheckOf(code);
   return variable !== undefined && `class Code:\n    ${starterBodyOf(variable)}` === body;
 }
 
@@ -564,7 +569,7 @@ export function codeForVariables({
   return starterCodeOf({ inputs: variables, variable });
 }
 
-/** The code after one variable is renamed. A starter is written again, so it stays a starter. */
+/** The code after one variable is renamed. A starter stays one, still checking what it checked. */
 export function codeOverRename({
   code,
   rename,
@@ -577,7 +582,11 @@ export function codeOverRename({
 }): string {
   if (isReservedInPython(rename.to) || !isStarterCode(code))
     return codeWithRename({ code, rename });
-  return codeForVariables({ code, variables });
+  const checked = starterCheckOf(code);
+  const variable = checked === rename.from ? rename.to : checked;
+  if (variable === undefined || !variables.includes(variable))
+    return codeForVariables({ code, variables });
+  return starterCodeOf({ inputs: variables, variable });
 }
 
 /** Something that stops a save, on the part of How to judge it is about. */

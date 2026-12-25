@@ -65,6 +65,8 @@ export class EvaluationDraftBudgetService {
         onlineEvaluationId: DRAFT_MONITOR_ID,
         dailyCapUsd: null,
         model,
+        // The spend of the page or test just before counts, not a kept reading of a moment ago.
+        isFresh: true,
       });
     } catch (error) {
       this.logger.warn(

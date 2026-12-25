@@ -115,6 +115,7 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     Given a run judging page 3 of 30
     When a member stops it
     Then page 3 is kept, page 4 is never judged and the run ends as stopped by a member
+    And a page still being prepared when the stop is recorded is not judged either
 
   @unit
   Scenario: Stopping a run that already ended changes nothing
@@ -164,6 +165,12 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     Then the cost is empty on the run and on every row
     And every row's reasoning, excerpt and expected answer are empty
 
+  @unit
+  Scenario: The text of a trace older than the plan shows is hidden
+    Given the member's plan hides the content of traces before a cutoff
+    When they read the rows of a run on past traces
+    Then a row whose trace started before the cutoff shows its verdict without any text
+
   # Storage
 
   @integration
@@ -182,3 +189,9 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     Given a backtest row judged on a trace
     When the trace is erased
     Then the row is erased too
+
+  @unit
+  Scenario: A trace erased while its page is judged leaves no row
+    Given a page judging two traces
+    When one of them is erased before its verdict is kept
+    Then only the other trace's row is stored

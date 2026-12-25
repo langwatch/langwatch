@@ -55,6 +55,8 @@ export function useBackgroundBacktest({
   const latest = monitorApi.evaluations.getOnlineEvaluationBacktestRun.useQuery(
     { projectId, monitorId, ...(startedId === undefined ? {} : { backtestId: startedId }) },
     {
+      // The answer kept from before a run was started here must not hide that run on a reopening.
+      refetchOnMount: "always",
       refetchInterval: (query) =>
         runPollMsOf({ run: query.state.data?.run, isStarted: startedId !== undefined }),
     },

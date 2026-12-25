@@ -389,6 +389,7 @@ function backtestLaneOf({
         traceBacktests,
         commands,
         retention,
+        erasedTraces: EvaluationErasedTraceService.create({ traces }),
       }),
       commands,
     }),
