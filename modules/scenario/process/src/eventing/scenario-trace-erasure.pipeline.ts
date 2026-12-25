@@ -72,7 +72,42 @@ const scenarioTraceRowsEraseFailedEventSchema = z.object({
 });
 type ScenarioTraceRowsEraseFailedEvent = z.infer<typeof scenarioTraceRowsEraseFailedEventSchema>;
 
-type ScenarioTraceErasureEvent = ScenarioTraceRowsErasedEvent | ScenarioTraceRowsEraseFailedEvent;
+/**
+ * The runs an erasure attempt found, kept before it erases any event: one whose projection was
+ * refused has no row, so once its events are gone only this fact names it for a retry.
+ */
+export const scenarioTraceRunsFoundEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal("lw.scenario.trace_runs_found"),
+  version: z.literal(SCENARIO_TRACE_ERASURE_EVENT_VERSION),
+  data: z.object({
+    requestId: z.string().min(1),
+    projectId: z.string().min(1),
+    chunkIndex: z.number().int().nonnegative(),
+    runIds: z.array(z.string().min(1)).min(1),
+  }),
+});
+export type ScenarioTraceRunsFoundEvent = z.infer<typeof scenarioTraceRunsFoundEventSchema>;
+
+/** One event per attempt that found one no earlier attempt recorded. */
+export function scenarioTraceRunsFound(
+  data: ScenarioTraceRunsFoundEvent["data"],
+): ScenarioTraceRunsFoundEvent {
+  return EventUtils.createEvent<ScenarioTraceRunsFoundEvent>({
+    aggregateType: SCENARIO_TRACE_ERASURE_AGGREGATE_TYPE,
+    aggregateId: data.requestId,
+    tenantId: createTenantId(data.projectId),
+    type: "lw.scenario.trace_runs_found",
+    version: SCENARIO_TRACE_ERASURE_EVENT_VERSION,
+    data,
+    metadata: {},
+  });
+}
+
+type ScenarioTraceErasureEvent =
+  | ScenarioTraceRunsFoundEvent
+  | ScenarioTraceRowsErasedEvent
+  | ScenarioTraceRowsEraseFailedEvent;
 
 /** One event per request, project and chunk: a redelivered send appends nothing. */
 class RecordScenarioTraceRowsErasedCommand implements CommandHandler<
@@ -165,7 +200,11 @@ export function buildScenarioTraceErasurePipeline({
     name: SCENARIO_TRACE_ERASURE_PIPELINE_NAME,
     aggregate: defineAggregate({ type: SCENARIO_TRACE_ERASURE_AGGREGATE_TYPE }),
   })
-    .withEvents([scenarioTraceRowsErasedEventSchema, scenarioTraceRowsEraseFailedEventSchema])
+    .withEvents([
+      scenarioTraceRunsFoundEventSchema,
+      scenarioTraceRowsErasedEventSchema,
+      scenarioTraceRowsEraseFailedEventSchema,
+    ])
     .withCommand("recordTraceRowsErased", RecordScenarioTraceRowsErasedCommand)
     .withCommand("recordTraceRowsEraseFailed", RecordScenarioTraceRowsEraseFailedCommand)
     .withPeerSubscriber("eraseTraceRows", {
@@ -184,6 +223,7 @@ export function buildScenarioTraceErasurePipeline({
 
 export const scenarioTraceErasureEventing = defineEventingModule({
   pipeline: SCENARIO_TRACE_ERASURE_PIPELINE_NAME,
-  build: ({ app }: EventingSetup<never, ScenarioModule>) => app.traceErasurePipeline(),
+  build: ({ app, eventStore }: EventingSetup<never, ScenarioModule>) =>
+    app.traceErasurePipeline({ eventStore }),
   connect: ({ app, commands }) => app.connectTraceErasure(commands),
 });

@@ -336,7 +336,10 @@ export class CodingAgentModule implements CodingAgentApi {
   }
 
   /** coding_agent_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
-  traceErasurePipeline(): CodingAgentTraceErasurePipeline {
+  traceErasurePipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore | undefined } = {}): CodingAgentTraceErasurePipeline {
+    this.#traceErasure.bindErasureEvents(eventStore);
     return this.#traceErasure.pipeline;
   }
 

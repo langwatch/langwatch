@@ -5,10 +5,12 @@ import {
   type EventingSetup,
 } from "@langwatch/eventing";
 import {
+  type ErasedTraceLookup,
   TRACE_ERASURE_OWNER_DELAY_MS,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
   type TraceErasureTracesMarkedEventData,
   traceErasureTracesMarkedEventDataSchema,
+  withoutErasedTraces,
 } from "@langwatch/trace-contract";
 
 import type { AnnotationModule } from "../app/annotation.app.ts";
@@ -69,11 +71,23 @@ type AnnotationTraceErasureHandler = (delivery: AnnotationTraceErasureDelivery) 
 
 /** annotation_lifecycle records; trace folds the facts from its own side (§9, round 24 EF-1). */
 export function buildAnnotationLifecyclePipeline({
+  erasedTraces,
   eraseMarkedTraces,
 }: {
+  /** Which traces were deleted forever: no fact of an annotation on one is stored (ADR-217 §9). */
+  erasedTraces: ErasedTraceLookup;
   eraseMarkedTraces?: AnnotationTraceErasureHandler;
-} = {}): AnnotationLifecyclePipeline {
-  const pipeline = lifecycleCommands();
+}): AnnotationLifecyclePipeline {
+  // Only an annotation's own facts name `traceId`; the failed erasure's fact lists the traces it
+  // is about as `traceIds` and must be stored.
+  const pipeline = lifecycleCommands().withEventAdmission(({ tenantId, events }) =>
+    withoutErasedTraces({
+      traces: erasedTraces,
+      projectId: tenantId,
+      items: events,
+      traceIdsOf: ({ data }) => ("traceId" in data ? [data.traceId] : []),
+    }),
+  );
   if (eraseMarkedTraces) {
     // Trace's marked chunk; annotation erases only its own rows and records its fact (§9.1).
     pipeline.withPeerSubscriber("eraseTraceRows", {

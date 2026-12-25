@@ -18,6 +18,12 @@ Feature: A pipeline's event admission
     And the projections of the other aggregates are written
 
   @unit
+  Scenario: A state rebuild leaves out the history the pipeline no longer admits
+    Given an aggregate whose history holds an event the pipeline no longer admits
+    When a missed event of the aggregate rebuilds its state projection
+    Then the state is built from the admitted events only
+
+  @unit
   Scenario: A projection job whose admission cannot be answered is retried
     Given an event queued for a projection
     When the admission cannot answer on the first delivery

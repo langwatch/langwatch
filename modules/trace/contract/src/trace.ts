@@ -694,7 +694,7 @@ const erasedTraceIdsInputSchemaDefinition = z.object({
   traceIds: z.array(z.string().min(1)),
   /** Asks the removal store itself, never a remembered answer, and fails when it cannot answer. */
   strict: z.boolean().optional(),
-  /** Answers as cheaply as by default, but a failed lookup throws, for a writer that can retry. */
+  /** The default's answer, but a failed lookup throws, for a writer that can retry. */
   throwOnFailure: z.boolean().optional(),
 });
 export interface ErasedTraceIdsInputSchema extends Named<

@@ -19,6 +19,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { simulationRunState } from "../../__tests__/support/simulation-run-state.fixture.ts";
+import { scenarioTraceRunsFoundEventSchema } from "../../eventing/scenario-trace-erasure.pipeline.ts";
 import { MemorySimulationRunProcessingRepository } from "../../repositories/memory/memory.simulation-run-processing.repository.ts";
 import { MemorySimulationRepository } from "../../repositories/memory/memory.simulation.repository.ts";
 import { ScenarioTraceErasureService } from "../scenario-trace-erasure.service.ts";
@@ -95,6 +96,7 @@ async function seeded({
   service.bindRunEvents(
     eventing.ownEventStore({ name: "simulation_processing", aggregateType: "simulation_run" }),
   );
+  service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));
   service.connect(eventing.runtime.register(service.pipeline).commands);
 
   const left = async () => {
@@ -114,13 +116,33 @@ async function seeded({
       events: streams.flat().map((event) => `${event.tenantId}/${event.aggregateId}`),
     };
   };
-  const facts = () =>
+  const recorded = () =>
     eventing.eventsOf({
       tenantId: "project-1",
       aggregateType: SCENARIO_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, left, facts };
+  const isFound = (event: unknown) => scenarioTraceRunsFoundEventSchema.validate(event);
+  const stream = (runId: string) => ({
+    tenantId: "project-1",
+    aggregateType: "simulation_run",
+    aggregateId: runId,
+  });
+  return {
+    service,
+    left,
+    facts: async () => (await recorded()).filter((event) => !isFound(event)),
+    found: async () => (await recorded()).filter(isFound),
+    /** Stores a run's event whose projection was refused: no row of the run names its trace. */
+    storeUnprojected: (runId: string, data: Record<string, unknown>) =>
+      eventing.seedEvent({
+        ...stream(runId),
+        id: `${runId}-unprojected`,
+        type: SIMULATION_RUN_EVENT_TYPES.MESSAGE_SNAPSHOT,
+        data: { scenarioRunId: runId, messages: [{ content: "personal data" }], ...data },
+      }),
+    storedOf: async (runId: string) => (await eventing.eventsOf(stream(runId))).length,
+  };
 }
 
 const erasedFact = {
@@ -155,6 +177,47 @@ describe("ScenarioTraceErasureService", () => {
 
       expect(await left()).toEqual({ runs: OTHERS, events: OTHERS });
       expect(await facts()).toMatchObject([erasedFact]);
+    });
+  });
+
+  describe("given an event was stored and its projection was refused", () => {
+    /** @scenario An owner's stored event is erased although its projection was refused */
+    it("erases the events of runs no row ties to the trace", async () => {
+      const { service, facts, storeUnprojected, storedOf } = await seeded();
+      await storeUnprojected("run-naming-one", { traceId: "trace-erased" });
+      await storeUnprojected("run-naming-many", { traceIds: ["trace-kept", "trace-erased"] });
+      await storeUnprojected("run-of-kept", { traceIds: ["trace-kept"] });
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(await storedOf("run-naming-one")).toBe(0);
+      expect(await storedOf("run-naming-many")).toBe(0);
+      expect(await storedOf("run-of-kept")).toBe(1);
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+
+    /** @scenario A retry still finds what an earlier attempt erased the events of */
+    it("erases the run's row on a retry, once the event naming the trace is gone", async () => {
+      const refusing: FailingSimulations[] = [];
+      const { service, left, found, storeUnprojected } = await seeded({
+        rowsOver: (runs) => {
+          const rows = FailingSimulations.create({ runs });
+          refusing.push(rows);
+          return rows;
+        },
+      });
+      await storeUnprojected("run-kept", { traceIds: ["trace-refused"] });
+      const refused = { ...delivery, marked: { ...marked, traceIds: ["trace-refused"] } };
+      await expect(service.eraseMarkedTraces(refused)).rejects.toThrow(
+        "ClickHouse refused the delete",
+      );
+      expect(await found()).toMatchObject([{ data: { chunkIndex: 0, runIds: ["run-kept"] } }]);
+
+      for (const rows of refusing) rows.refuses = false;
+      await service.eraseMarkedTraces({ ...refused, deliveryAttempt: 2 });
+
+      expect((await left()).runs).toEqual(ALL.filter((run) => run !== "project-1/run-kept"));
+      expect(await found()).toHaveLength(1);
     });
   });
 

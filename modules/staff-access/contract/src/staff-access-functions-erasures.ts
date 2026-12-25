@@ -64,7 +64,8 @@ export const STAFF_ACCESS_ERASURE_FUNCTIONS = {
       "Finds traces of finished erasure requests that still have rows. Without start it only " +
       "counts them. With start it files a new erasure request per finished one, for those traces " +
       "only: every module erases its rows again, the request shows in the organization's Data " +
-      "deletion history, and the person who filed the first one is emailed when it is done. " +
+      "deletion history, and one email, not sent again if it fails, tells the person who filed the " +
+      "first one when it is done. " +
       COUNTED +
       "Requests still erasing or failed are left out. Read on while nextCursor is set.",
     input: z
@@ -75,7 +76,8 @@ export const STAFF_ACCESS_ERASURE_FUNCTIONS = {
         start: z.boolean().optional(),
         /** Also traces with no counted row, for rows another module may still hold. */
         everyTrace: z.boolean().optional(),
-        cursor: pageInput.cursor,
+        /** The previous answer's nextCursor. It carries a trace ID, which has no length limit. */
+        cursor: z.string().min(1).optional(),
       })
       .strict(),
     output: z

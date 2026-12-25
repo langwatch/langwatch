@@ -126,6 +126,15 @@ verdicts first and the events naming the traces after them. A retry finds the ru
 log until those events are gone, and by that record afterwards, so a run is still rebuilt when an
 attempt stopped between the erase and the rebuild.
 
+Coding Agent and Scenario find their sessions and runs in both places, their rows and the event
+log. An event can be stored just before the deletion and its projection refused after it (§9.15):
+the event log then holds the content and no row names the trace. Each records what it found on its
+own erasure aggregate before it erases (`lw.coding_agent.trace_sessions_found`,
+`lw.scenario.trace_runs_found`), for the same reason as experiment, and starts at the same floor.
+Scenario reads for `traceId` and for the `traceIds` list of a snapshot or a finished run.
+Annotation finds by the event log alone (§9.11). Automation, Data Retention, Governance and Instant
+Eval keep rows by trace ID and store no event that holds a trace's content.
+
 13. **The rebuild runs in the aggregate's own queue slot.** After the erase the owner calls
     `OwnEventStore.rebuild`. Eventing queues one refold job per unkeyed fold under the aggregate's
     group key, so no live event folds at the same time. The job deletes the fold row and its Redis
@@ -174,12 +183,17 @@ attempt stopped between the erase and the rebuild.
     erase after a slow write waits 2 seconds for the row instead.
     Every other owner starts 60 seconds after the request marks the traces. They do not wait for the
     mark's age as trace does, so a mark written more than 30 seconds late can leave a row of theirs;
-    `everyTrace` in §9.19 erases it. Coding Agent, Experiment and Scenario check their events when a queued job picks them up, before they store or project them:
-    eventing's `withEventAdmission` hands a pipeline's events to one check, and
-    `admitEventsOfKeptTraces` is that check for events that name their traces. Instant Eval checks
-    before it keeps a result, and Governance before it pushes. In all of these a failed lookup fails
-    the job, and the queue retries it. Annotation, Automation and Data Retention need only the
-    delay, because no queued job of theirs stores content of a trace. An experiment verdict and some
+    `everyTrace` in §9.19 erases it. Annotation, Coding
+    Agent, Experiment and Scenario check their events when a queued job picks them up, before they
+    store or project them: eventing's `withEventAdmission` hands a pipeline's events to one check, and
+    `admitEventsOfKeptTraces` is that check for events that name their traces. Annotation checks only
+    its annotations' own facts, whose created and updated ones carry the comment and the expected
+    output. A failed lookup fails the job, and the queue retries it. A state projection rebuilt from
+    the log leaves out the refused events too, because no erasure refolds it. Governance checks before
+    it pushes. Instant Eval checks before it keeps a judgment or a result and asks a failed lookup
+    again after 0.2 and 1 second. If the lookup still fails, a result is not kept and the failure is
+    logged: the verdict was already delivered. Automation and Data Retention need only the delay,
+    because no queued job of theirs stores content of a trace. An experiment verdict and some
     scenario events name no trace, so one that arrives later than the delay is not recognised.
 16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
     (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
@@ -217,7 +231,9 @@ attempt stopped between the erase and the rebuild.
     staff functions find them, and both are audited. `platform.erasure_leftovers` counts them for
     every organization and changes nothing. `traces.repeat_erasures` counts them for one organization
     and, only with `start`, files a new request for the traces that still have rows. The new request
-    runs every owner again, shows on the Data deletion page and emails the person who asked first.
+    runs every owner again, shows on the Data deletion page and sends the person who asked first one
+    email, which is not sent again if it fails. Its ID is made from the finished request and the
+    traces, so two people who start the same repeat file one request.
     The count reads trace's own tables and events. `everyTrace` repeats all traces of the finished
     requests, for rows only another owner holds. Running and failed requests are left out: a failed
     one has Retry. A call checks at most 5,000 traces and returns a cursor for the next.
@@ -243,8 +259,8 @@ counts its cost, so it sums lower than the ungrouped total, which the rollup kee
 A rebuild folds the events the log still holds, so an aggregate whose older events passed retention
 keeps totals for the newer ones only. Its row is missing for the moment between delete and write.
 
-Each marked chunk reads the payloads of the project's experiment run events once, from the chunk's
-floor on. A chunk marked without a floor reads them from the project's first one.
+Each marked chunk reads the payloads of the project's experiment run and coding-agent session events
+once and of its simulation run events twice, from the chunk's floor on. A chunk marked without a floor reads them from the project's first one.
 
 A project's removals are never pruned. A TTL could bring an archived trace back when its retention is
 extended or a late span arrives, and a `deleted` row has to outlive the trace. A row holds ids and

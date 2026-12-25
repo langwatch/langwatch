@@ -1,4 +1,5 @@
-import { generate } from "@langwatch/ksuid";
+import { createHash } from "node:crypto";
+
 import {
   TRACE_ERASURE_REFERENCE_MAX_LENGTH,
   TRACE_REMOVAL_EVENT_CHUNK_SIZE,
@@ -138,7 +139,7 @@ export class TraceErasureRepeatService {
     original: FinishedTraceErasure;
     traces: readonly CheckedTrace[];
   }): Promise<string> {
-    const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
+    const requestId = repeatedRequestIdOf({ original, traces });
     const byProject = groupedBy(traces, (trace) => trace.projectId);
     await this.deps.commands.erasure.requestErasure.send({
       tenantId: original.organizationId,
@@ -191,6 +192,24 @@ function groupedBy(
     else groups.set(keyOf(trace), [trace]);
   }
   return groups;
+}
+
+/**
+ * One id per finished request and traces, so two staff who start the same repeat file one request:
+ * filing it again changes nothing. Once it marked the traces, a later repeat is of this request.
+ */
+function repeatedRequestIdOf({
+  original,
+  traces,
+}: {
+  original: FinishedTraceErasure;
+  traces: readonly CheckedTrace[];
+}): string {
+  const named = traces.map(({ projectId, traceId }) => [projectId, traceId].join("/")).toSorted();
+  const digest = createHash("sha256")
+    .update(JSON.stringify([original.requestId, ...named]))
+    .digest("hex");
+  return `${TRACE_ERASURE_KSUID_RESOURCE}_${digest.slice(0, 32)}`;
 }
 
 /** Names the repeated request, and its own reference, where the history shows a reference. */

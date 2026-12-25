@@ -139,6 +139,19 @@ describe("TraceErasureRepeatService", () => {
       ]);
     });
 
+    /** @scenario Two people who repeat the same finished erasure file one request */
+    it("files the same request when two people start the same repeat", async () => {
+      const { repeats, filed } = await leftBehind();
+      const start = { organizationId: ORG, start: true };
+
+      await Promise.all([repeats.repeatErasures(start), repeats.repeatErasures(start)]);
+      await repeats.repeatErasures({ ...start, everyTrace: true });
+
+      const [first, second, everyTrace] = filed;
+      expect(second).toEqual(first);
+      expect(everyTrace?.requestId).not.toBe(first?.requestId);
+    });
+
     it("files both traces when asked for every trace", async () => {
       const { repeats, filed } = await leftBehind();
 

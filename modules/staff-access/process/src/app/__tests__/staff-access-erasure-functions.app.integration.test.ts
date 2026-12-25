@@ -148,6 +148,19 @@ describe("the erasure ops functions", () => {
       expect(w.state.audit.indexOf(writesOf(w)[0]!)).toBeLessThan(ask?.auditRowsBefore ?? 0);
     });
 
+    /** @scenario "traces.repeat_erasures goes on from a cursor of any length" */
+    it("takes back its own nextCursor when the trace ID in it is very long", async () => {
+      const w = world();
+      const nextCursor = `${ACME_PROJECT}/${"t".repeat(5_000)}`;
+      w.state.erasures.left.set(ACME.id, { ...LEFT, nextCursor });
+      const call = await supportCaller(w);
+
+      const { output } = await call({});
+      await call({ cursor: Reflect.get(Object(output), "nextCursor") });
+
+      expect(w.state.erasures.asks[1]).toMatchObject({ cursor: nextCursor });
+    });
+
     /** @scenario "traces.repeat_erasures refuses a project of another organization" */
     it("refuses another organization's project and asks trace nothing", async () => {
       const w = world();

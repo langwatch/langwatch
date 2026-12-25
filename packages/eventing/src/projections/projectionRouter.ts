@@ -1142,7 +1142,7 @@ export class ProjectionRouter<
     if (!this.aggregateHistory) throw laneNotRegistered({ kind: "state", lane: projectionName });
     const kept = await this.eventsToApply({ projectionName, events: [missed] });
     if (kept.length === 0) return;
-    const history = await this.aggregateHistory({
+    const logged = await this.aggregateHistory({
       tenantId: missed.tenantId,
       aggregateId: String(missed.aggregateId),
       occurredAtMs: missed.occurredAt,
@@ -1152,13 +1152,18 @@ export class ProjectionRouter<
     // keeps the newer row, and across partitions it never does. Waiting for the re-send's own id
     // could then never end, so a held key counts as the log holding it, and the missed event is
     // folded in at its own position: the rebuild writes what the live lane would have.
-    const held = history.some((event) => event.id === missed.id);
+    const held = logged.some((event) => event.id === missed.id);
     const missedToken = appliedTokenOf(missed);
-    if (!held && !history.some((event) => appliedTokenOf(event) === missedToken)) {
+    if (!held && !logged.some((event) => appliedTokenOf(event) === missedToken)) {
       throw new Error(`The log does not yet hold missed event ${missed.id}; retrying the rebuild`);
     }
+    const events = held ? logged : [...logged, missed];
+    // No erasure refolds a state row, so a refused event of the history stays out of it here.
+    const admitted = this.eventAdmission
+      ? await this.eventAdmission({ tenantId: String(missed.tenantId), events })
+      : events;
     let latest: StoredProjection<State> | null = null;
-    for (const event of orderEvents(held ? history : [...history, missed])) {
+    for (const event of orderEvents([...admitted])) {
       latest = applyStateEvent({ projection, latest, event });
     }
     if (!latest) return;

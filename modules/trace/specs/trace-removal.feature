@@ -483,10 +483,25 @@ Feature: Archive traces and delete them forever (GDPR)
 
   @unit
   Scenario: Another owner's late event of a deleted trace is not written
-    Given a trace of a coding session, an experiment or a simulation was deleted forever
+    Given a trace of a coding session, an experiment, a simulation or an annotation was deleted forever
     When an event naming the trace is recorded, or its queued write runs, after the deletion
     Then no event or row of it is stored
     And the events of other traces are stored as before
+
+  @integration
+  Scenario: An owner's stored event is erased although its projection was refused
+    Given an event of a coding session or a simulation was stored just before its trace was deleted
+    And its projection ran after the deletion and was refused, so no row names the trace
+    When the owner erases the trace
+    Then the event is erased
+    And the events of other traces stay
+
+  @unit
+  Scenario: A retry still finds what an earlier attempt erased the events of
+    Given an owner found a session or a run only by its stored events
+    And its erase stopped after those events were gone
+    When the erase is retried
+    Then the session or run is found again and the erase is finished
 
   @unit
   Scenario: Another owner's late write waits while the deleted traces cannot be read
@@ -845,6 +860,13 @@ Feature: Archive traces and delete them forever (GDPR)
     When staff repeat the organization's finished erasures
     Then a new request of the same requester names that trace only and the request it repeats
     And asked for every trace, the new request names both
+
+  @unit
+  Scenario: Two people who repeat the same finished erasure file one request
+    Given a finished erasure request with a trace that has rows again
+    When two people repeat it at the same time
+    Then both are answered the same new request
+    And filing it a second time changes neither its status nor its record
 
   @unit
   Scenario: An erasure that is running or failed is not repeated

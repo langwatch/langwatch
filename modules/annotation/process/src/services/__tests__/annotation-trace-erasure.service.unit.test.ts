@@ -79,7 +79,13 @@ async function annotated({
   const eventing = MemoryEventing.create();
   const queueDatabase = MemoryAnnotationQueueDatabase.create();
   const queueItems = MemoryAnnotationQueueItemRepository.create({ memory: queueDatabase });
-  const lifecycle = buildAnnotationLifecyclePipeline();
+  const deleted = new Set<string>();
+  const lifecycle = buildAnnotationLifecyclePipeline({
+    erasedTraces: {
+      findErasedTraceIds: async ({ projectId, traceIds }) =>
+        projectId === "project-1" ? traceIds.filter((traceId) => deleted.has(traceId)) : [],
+    },
+  });
   const recorder = AnnotationFactsService.create();
   recorder.connect(eventing.runtime.register(lifecycle).commands);
 
@@ -143,7 +149,7 @@ async function annotated({
       aggregateType: lifecycle.metadata.aggregateType,
       aggregateId: "request-1",
     });
-  return { service, eventing, left, facts };
+  return { service, eventing, recorder, deleted, left, facts };
 }
 
 const erasedFact = {
@@ -178,6 +184,41 @@ describe("AnnotationTraceErasureService", () => {
 
       expect(await left()).toEqual(LEFT_AFTER_ERASURE);
       expect(await facts()).toMatchObject([erasedFact]);
+    });
+  });
+
+  describe("given a write was queued before its trace was deleted", () => {
+    /** @scenario Another owner's late event of a deleted trace is not written */
+    it("stores no comment or expected output when it runs after the erasure", async () => {
+      const annotations = MemoryAnnotationRepository.create();
+      const { service, recorder, deleted, left } = await annotated({ annotations });
+      const rows = await annotations.findAll({ projectId: "project-1", anchor: "all" });
+      deleted.add("trace-erased");
+      await service.eraseMarkedTraces(delivery);
+
+      for (const annotation of rows) {
+        await recorder.annotationCreated({ annotation });
+        await recorder.annotationUpdated({ annotation });
+      }
+
+      const { events } = await left();
+      expect(events.toSorted()).toEqual(["a-kept", "a-kept", "a-other-project"]);
+    });
+
+    it("still records that erasing the trace failed", async () => {
+      const { service, deleted, facts } = await annotated({
+        annotations: FailingAnnotations.create(),
+      });
+      deleted.add("trace-erased");
+
+      await service.eraseMarkedTraces({
+        ...delivery,
+        deliveryAttempt: TRACE_ERASURE_CHUNK_ATTEMPTS,
+      });
+
+      expect(await facts()).toMatchObject([
+        { type: ANNOTATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE },
+      ]);
     });
   });
 
@@ -263,7 +304,10 @@ describe("AnnotationTraceErasureService", () => {
   describe("when trace's marked chunk is scheduled", () => {
     /** @scenario The erasure starts only once every process knows of it */
     it("runs 60 seconds later, when every process knows of the mark", async () => {
-      const pipeline = buildAnnotationLifecyclePipeline({ eraseMarkedTraces: async () => {} });
+      const pipeline = buildAnnotationLifecyclePipeline({
+        erasedTraces: { findErasedTraceIds: async () => [] },
+        eraseMarkedTraces: async () => {},
+      });
 
       expect(peerSubscriberOf({ pipeline, name: "eraseTraceRows" }).options?.delay).toBe(
         TRACE_ERASURE_OWNER_DELAY_MS,

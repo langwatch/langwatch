@@ -39,6 +39,12 @@ Feature: Erasure ops functions
     And it answers the new request beside the one it repeats
 
   @integration
+  Scenario: traces.repeat_erasures goes on from a cursor of any length
+    Given ACME has more erased traces than one answer checks, and the last one checked has a long ID
+    When the agent calls "traces.repeat_erasures" with the nextCursor it was answered
+    Then the call is accepted and trace is asked to go on from there
+
+  @integration
   Scenario: traces.repeat_erasures refuses a project of another organization
     Given a redeemed "org:support" session on ACME naming "traces.repeat_erasures"
     When the agent calls it with start for a project of Globex

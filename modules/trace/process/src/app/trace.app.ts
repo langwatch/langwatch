@@ -884,7 +884,7 @@ export interface TraceAppDependencies {
     existence: TraceExistenceRepository;
     erasedIngest: Pick<
       TraceErasedIngestService,
-      "currentErasedTraceIds" | "knownErasedTraceIds" | "confirmedErasedTraceIds"
+      "currentErasedTraceIds" | "confirmedErasedTraceIds"
     >;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
@@ -3156,8 +3156,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     const { erasedIngest } = this.#dependencies.traces;
     const lookup = { tenantId: projectId, traceIds };
     if (strict) return [...(await erasedIngest.confirmedErasedTraceIds(lookup))];
-    if (throwOnFailure) return [...(await erasedIngest.knownErasedTraceIds(lookup))];
-    return [...(await erasedIngest.currentErasedTraceIds(lookup))];
+    return [...(await erasedIngest.currentErasedTraceIds({ ...lookup, throwOnFailure }))];
   }
 
   findTraceCosts(input: {

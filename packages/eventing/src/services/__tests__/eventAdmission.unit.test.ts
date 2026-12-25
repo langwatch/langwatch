@@ -4,9 +4,11 @@ import { z } from "zod";
 
 import { defineAggregate } from "../../domain/definitions.ts";
 import { createTenantId } from "../../domain/tenantId.ts";
+import type { Event } from "../../domain/types.ts";
 import { definePipeline } from "../../pipeline/staticBuilder.ts";
+import { ProjectionRouter } from "../../projections/projectionRouter.ts";
 import { MemoryEventing } from "./memoryEventing.ts";
-import { createTestEvent, testEventSchema } from "./testHelpers.ts";
+import { createMockQueueManager, createTestEvent, testEventSchema } from "./testHelpers.ts";
 
 const TENANT = "project-1";
 const EVENT_TYPE = "test.noted";
@@ -103,6 +105,40 @@ describe("a pipeline's event admission", () => {
 
         expect(queue.failures).toEqual([]);
         expect(written()).toEqual({ folded: ["kept"], mapped: ["kept"] });
+      });
+    });
+
+    describe("when a missed event rebuilds the state of an aggregate with a refused event", () => {
+      /** @scenario A state rebuild leaves out the history the pipeline no longer admits */
+      it("builds the state from the admitted events only", async () => {
+        const noted = (id: string, at: number) =>
+          createTestEvent("notes", "trace", createTenantId(TENANT), EVENT_TYPE, at, at, {}, id);
+        const missed = noted("missed", 3);
+        const states: string[][] = [];
+        const router = new ProjectionRouter<Event>({
+          aggregateType: "trace",
+          pipelineName: "notes",
+          queueManager: createMockQueueManager(),
+          aggregateHistory: async () => [noted("kept", 1), noted("refused", 2), missed],
+          eventAdmission: async ({ events }) => events.filter(({ id }) => id !== "refused"),
+        });
+        router.registerStateProjection<string[]>({
+          name: "noteIds",
+          version: "2026-01-01",
+          eventTypes: [EVENT_TYPE],
+          init: () => [],
+          apply: (state, { id }) => [...state, id],
+          store: {
+            get: async () => ({ kind: "empty" }),
+            store: async ({ state }) => {
+              states.push(state);
+            },
+          },
+        });
+
+        await router.redeliver({ kind: "state", lane: "noteIds", event: missed });
+
+        expect(states).toEqual([["kept", "missed"]]);
       });
     });
 
