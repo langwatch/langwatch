@@ -335,6 +335,27 @@ describe("an online evaluation under a blocking budget that is spent", () => {
       expect(run.resumed).toEqual([]);
     });
 
+    /** @scenario "A stop is ended only when the budgets of every model have room now" */
+    it.each(["openai/embeds", "anthropic/names"])(
+      "stays stopped when a reading taken now says the budget of %s is spent",
+      async (freshModel) => {
+        const run = markedHarness();
+        run.gateway.fresh = budgetSpent();
+        run.gateway.freshModel = freshModel;
+        const monitor = { ...cappedMonitor(), cappedUntil };
+
+        const answer = await run.budgets.check({
+          data: { tenantId: PROJECT },
+          monitor,
+          model: "openai/embeds",
+          otherModels: ["anthropic/names"],
+        });
+
+        expect(answer.kind).toBe("stopped");
+        expect(run.resumed).toEqual([]);
+      },
+    );
+
     /** @scenario "A check that leaves out the judge's model ends no stop" */
     it("records nothing for a check before a batch page", async () => {
       const run = markedHarness();
