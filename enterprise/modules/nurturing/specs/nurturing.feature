@@ -340,6 +340,264 @@ Feature: Nurturing sends the signals its owners record
     Then it tombstones that key for one release
     And the first-trace and trace-received signals still reach nurturing through trace's "projectMetadata" lane, queued beside it under its unchanged key
 
+  # Sign-up review (ADR-223): only accepted sign-ups reach Customer.io.
+
+  @unit
+  Scenario: A held sign-up reaches Customer.io with nothing
+    Given a sign-up waits on review
+    When its account is created, and it joins, renames its organization, signs up or uses the app
+    Then Customer.io is sent no identify, group, track or trait update about that person
+
+  @unit
+  Scenario: A new account nobody holds is identified at once
+    Given no hold is recorded for the account: screening has not run yet, is switched off, or ended in its own error
+    When the account is created
+    Then the person is identified to Customer.io
+
+  @unit
+  Scenario: A failed hold read sends nothing and the delivery is retried
+    Given whether a person is held cannot be read
+    When their sign-up, a join, a claimed gateway, governance or variant fact, or another send that retries is delivered
+    Then nothing is sent or marked for that person, and the delivery fails so its job retries
+    And once the read works, a person who is not held is sent the fact exactly once
+
+  @unit
+  Scenario: A failed hold read on a direct send sends nothing and is logged
+    Given whether a person is held cannot be read
+    When a fact sent at once is delivered about them: their new account, a session, a seat change, an invite or SSO join's extra calls, a member fact, a once-only send, a coding-agent send, a milestone or a self-hosted report
+    Then nothing is sent to Customer.io for that call, and it is not retried
+    And one error is logged naming the call, the person's id, the organization's id when known and the error's class, with no email, name, trait value or error message
+    And the delivery does not fail because of it
+    And in a call about several people, only those whose own hold cannot be read are left out
+
+  @unit
+  Scenario: A one-time send dropped on a failed hold read is sent by a later fact
+    Given whether a person is held cannot be read as a once-only or coding-agent send goes out
+    When a later fact of the same kind is delivered once the read works
+    Then the send is made, since the dropped one was not recorded as sent
+    And a once-only send's failed delivery fails its job, so the job's own retry can send it too
+
+  @unit
+  Scenario: A failed hold read in a shared sweep skips only that person or organization
+    Given the email verified sync or the trace window sweep reaches two people or organizations
+    And whether one of them is held cannot be read
+    When the sweep runs
+    Then nothing is sent for that one, and the other is still sent
+    And the email verified sync completes, counting that person as skipped
+    And the trace window sweep then fails, so it retries
+    And a call Customer.io refuses still fails the trace window sweep, so it retries
+
+  @unit
+  Scenario: A failed hold read while mirroring usage onto members fails the sync
+    Given whether a member is held cannot be read
+    When an organization's usage is mirrored onto its members
+    Then the sync fails, so its job retries
+
+  @unit
+  Scenario: A failed hold read before trace_active_day fails the sync
+    Given whether a member is held cannot be read
+    When a usage sync reaches the organization's trace_active_day events
+    Then none is sent or claimed, and the sync fails so its job retries
+
+  @unit
+  Scenario: An accepted held sign-up is identified with how long it waited
+    Given a held sign-up
+    When staff accept it, clearing two screenings
+    Then the person is identified once, then "signup_accepted" is tracked once with waited_seconds
+    And no reason and no screening detail is sent
+    And a send Customer.io refuses is retried
+
+  @unit
+  Scenario: An Accept that lands before its hold is settled waits for the settlement
+    Given a held sign-up whose accepted fact arrives while organization still holds it
+    When the fact is delivered
+    Then Customer.io is sent nothing and the delivery fails, so its job retries
+    And the retry once the hold is settled sends everything once
+
+  # A job retries 25 times over about 1 to 2.5 hours, then blocks its group with the job kept.
+  @unit
+  Scenario: An Accept pressed again after its retries ran out sends the whole replay
+    Given an accepted fact whose every delivery failed while the person was still held
+    When staff accept it again and the hold is settled
+    Then the whole replay is sent once, ending with "signup_accepted"
+
+  # An Accept's claims are leased for two minutes until its replay went; the queue redelivers a dead job after 300s.
+  @unit
+  Scenario: A hung Accept does not block a later one, and both send under the same ids
+    Given an Accept's replay whose job hangs or dies after taking its claims
+    When the acceptance is delivered again once the two-minute lease has run out
+    Then it replays everything again, "joined_organization" included
+    And every track either job sends carries the same fixed message id, so Customer.io keeps one
+
+  # Each accepted fact queues in its own group, so a job whose retries ran out blocks only itself.
+  @unit
+  Scenario: A second Accept is sent while the first one's job is blocked
+    Given an Accept whose job used every retry and blocked its queue group
+    When staff accept again, publishing a second fact on the same screening
+    Then the second fact's job runs in its own group and sends the whole replay
+    And two Accepts delivered at the same moment send each call once: one replays, the other skips on its lease
+
+  @unit
+  Scenario: An Accept sends what was held back about an onboarded sign-up, in order
+    Given a held sign-up that created an organization during onboarding
+    When staff accept it
+    Then Customer.io receives the person, the organization, "signed_up" with the stored answers and "signup_accepted", each once and in that order
+
+  @unit
+  Scenario: An accepted sign-up with no organization gets the person and the acceptance only
+    Given a held sign-up in no organization
+    When staff accept it
+    Then Customer.io receives the person and "signup_accepted" only
+
+  @unit
+  Scenario: An Accept repeats no milestone already sent
+    Given "signed_up" was sent before the sign-up was held
+    When staff accept it
+    Then "signed_up" is not sent again
+
+  @unit
+  Scenario: A repeated Accept sends nothing new
+    Given an accepted sign-up
+    When the same or a second acceptance is delivered
+    Then Customer.io is sent nothing more
+
+  # The Accept's claim is given back once its replay went: the held mark is what stops a repeat.
+  @unit
+  Scenario: A person held again after an Accept is sent what the second hold held back
+    Given an accepted sign-up that a later screening holds again within a week
+    And a join is held back while they wait the second time
+    When staff accept them again
+    Then Customer.io receives the join and "joined_organization" once, then "signup_accepted"
+
+  @unit
+  Scenario: A join held back is sent once on Accept
+    Given a held sign-up that accepted an invitation
+    When staff accept it
+    Then Customer.io receives the join and "joined_organization" once
+
+  @unit
+  Scenario: An Accept keeps the person's sign-up date
+    Given a held sign-up that onboarded, or that the SSO domain match added
+    When staff accept it
+    Then every identify the Accept sends carries the date the person signed up, not the Accept's
+
+  @unit
+  Scenario: An accepted sign-up has its current usage, plan and email-verified traits
+    Given a held sign-up whose organization has a project with usage
+    When staff accept it
+    Then the person's email is told as verified, the organization's plan as free and its usage as it stands
+
+  @unit
+  Scenario: An Accept keeps a plan bought while the person waited
+    Given a held sign-up whose organization subscribed to a paid plan while it waited
+    When staff accept it after it onboarded, accepted an invitation or was added by the SSO domain match
+    Then the last plan the organization is told is the paid one, never free
+
+  @unit
+  Scenario: An accepted sign-up's current traits are told before its sign-up is
+    Given a held sign-up that sent traces while it waited
+    When staff accept it
+    Then the person is identified, then their current traits are told, then "signed_up", then "signup_accepted"
+
+  @unit
+  Scenario: A failed read sends nothing and the acceptance is retried
+    Given a held sign-up, one of whose current values cannot be read
+    When staff accept it
+    Then Customer.io is sent nothing, nothing is marked as sent and the failed step is logged with the user's id
+    And the log line and the job's error name the step and the error's class only, never its message
+    And the retry, once the read works, sends everything once
+
+  @unit
+  Scenario: A refused signed_up is sent on the retry
+    Given a sign-up that is not held
+    When Customer.io refuses "signed_up"
+    Then its delivery fails, and the retry sends it
+
+  @unit
+  Scenario: A one-off send is not used up while the person is held
+    Given a held person owed a send that happens once
+    When it comes up while they are held
+    Then it is not recorded as sent, and a later occurrence sends it
+
+  @unit
+  Scenario: Reading a mark writes nothing
+    Given a send recorded as held back
+    When the mark is read
+    Then nothing is claimed or released
+
+  @unit
+  Scenario: An Accept tells what the person did while waiting
+    Given a held sign-up whose organization used the product or subscribed while waiting
+    When staff accept it
+    Then the person's product and subscription flags are told as they stand, after the sign-up
+
+  @unit
+  Scenario: An Accept tells a coding agent used while the person waited
+    Given a held sign-up whose organization had its first coding-agent session while waiting
+    When staff accept it
+    Then uses_coding_agent, the first session time and the agent types are told after the sign-up
+
+  @unit
+  Scenario: An Accept tells the one-off facts held back while the person waited
+    Given a key's first request or a governance source's first data while the person was held
+    When staff accept it
+    Then has_app_request on the person, or has_governance_data on the organization, is told true
+    And a held-back gateway or governance event is not sent on Accept: only its flag was kept
+    And so virtual_key_created, key_budget_threshold and gateway_spend_without_budget stay unsent
+    And governance_source_connected and governance_source_live stay unsent
+
+  @unit
+  Scenario: A held owner's budget warning is not sent and its claim is left to lapse
+    Given a key whose owner is held
+    When the key's budget crosses
+    Then no key_budget_threshold is sent
+    And its claim is left unconfirmed, so a later debit tries again
+
+  # Retrying the old fact would send old spend figures, perhaps after the Accept.
+  @unit
+  Scenario: A budget warning is dropped, not retried, when the hold cannot be read
+    Given whether a key's owner is held cannot be read
+    When the key's budget crosses
+    Then nothing is sent, the delivery succeeds and its claim is given back
+    And a later debit sends the warning with its own figures
+
+  @unit
+  Scenario: An Accept tells the organization its onboarding variant
+    Given a held sign-up whose organization was given an onboarding variant
+    When staff accept it
+    Then the organization's group call carries the variant as it reads now
+
+  @unit
+  Scenario: A sign-up marked held back is greeted on Accept even if the person mark failed
+    Given the person mark could not be written while the sign-up was held
+    And the sign-up itself was marked held back
+    When staff accept it
+    Then the sign-up and signup_accepted are sent
+
+  @unit
+  Scenario: A send marked held back as the Accept settles is still sent once
+    Given a sign-up, a join or a one-off flag found held just before staff's Accept settles the hold
+    When the Accept's replay runs before the send's held mark is written
+    Then the send reads the hold again once marked, takes its mark back and is sent
+    And "signed_up" and "joined_organization" carry the replay's message id, so Customer.io keeps one
+
+  @unit
+  Scenario: A staged send Customer.io refuses fails the Accept
+    Given an Accept's identify or group call is held until its reads are done
+    When Customer.io refuses it
+    Then the Accept fails and is retried
+
+  @unit
+  Scenario: A sign-up that was not held is told nothing extra
+    Given a person signs up without being held
+    When the sign-up is identified to Customer.io
+    Then the flags are told once, as for any new sign-up
+
+  @unit
+  Scenario: An Accept greets nobody who was not waiting, or who is switched off
+    Given staff accept an account nothing was held back from, or one that is deactivated
+    Then Customer.io is sent nothing
+
   @unit
   Scenario: A sign-up is identified with the first name when the name looks like one
     Given a person signs up with the name "Jane Doe"

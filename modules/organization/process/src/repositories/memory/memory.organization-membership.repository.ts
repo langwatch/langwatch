@@ -23,6 +23,7 @@ import {
   PricingModel,
   readDirectorySeat,
   type DirectorySeat,
+  type SignUpMembership,
 } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -330,6 +331,28 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
         },
       ];
     });
+  }
+
+  /** Oldest organization first, as Postgres orders them. */
+  async findSignUpMemberships(userId: string): Promise<SignUpMembership[]> {
+    return this.memory.organizationUsers
+      .filter((row) => row.userId === userId && !row.disabledAt)
+      .flatMap((row) => {
+        const organization = this.memory.organizations.get(row.organizationId);
+        return organization ? [{ organization, role: row.role }] : [];
+      })
+      .toSorted(
+        (left, right) =>
+          left.organization.createdAt.epochMilliseconds -
+          right.organization.createdAt.epochMilliseconds,
+      )
+      .map(({ organization, role }) => ({
+        organizationId: organization.id,
+        organizationName: organization.name,
+        role,
+        signUpData: organization.signupData ?? null,
+        primaryIntent: organization.primaryIntent,
+      }));
   }
 
   async findRepresentatives(

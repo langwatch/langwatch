@@ -354,6 +354,133 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the erased trace's span is stored nowhere, with no media and no event
     And the archived trace's span is ingested as before
 
+  @unit
+  Scenario: A span still queued when its trace was deleted is never stored
+    Given a span was accepted and its first write failed
+    And its trace was then deleted forever (GDPR)
+    When the queue writes the span again, however late
+    Then no span, summary or analytics row of the trace is stored
+    And another trace's queued span is stored as before
+
+  @unit
+  Scenario: A trace event recorded after its trace was deleted is not stored
+    Given a command of a trace was queued before the trace was deleted forever
+    When the command runs after the deletion
+    Then no event of the trace is stored
+
+  @unit
+  Scenario: A write that its trace's deletion overtakes is erased once it is stored
+    Given a trace is deleted forever while a slow write of it runs
+    When the write ends after the erasure may have deleted the trace's rows
+    Then what it wrote is erased
+
+  @unit
+  Scenario: A retried write leaves nothing of a trace deleted since its first attempt
+    Given a slow write of a trace landed after the trace was deleted forever
+    And erasing what it stored fails
+    When the queue retries the write
+    Then the retry erases those rows before it succeeds, and writes none
+
+  @unit
+  Scenario: A worker that stops after storing a deleted trace leaves nothing once retried
+    Given a worker stored rows of a trace and stopped before it checked for deletions
+    And the trace is deleted forever
+    When the queue delivers the write again
+    Then those rows are erased
+    And another trace's record in the same batch is stored as before
+
+  @integration
+  Scenario: A retried write finds whatever kind of row the deleted trace still has
+    Given a deleted trace whose only stored row is an event, or an entry of the event id index
+    When the queue delivers a late write of it
+    Then that row is erased
+
+  @unit
+  Scenario: Late writes that ask during an erase get one of their own
+    Given the rows of one late write are being counted
+    When another late write of the project asks
+    Then its rows are counted and erased after that, also when the first erase fails
+
+  @unit
+  Scenario: A refused erase does not repeat the write of the batch's other traces
+    Given a batch names a deleted trace that still has rows, and a trace that exists
+    When erasing those rows fails
+    Then nothing of the batch is written until the retry has erased them
+
+  @unit
+  Scenario: A summary ClickHouse stores a moment after the write answers is erased too
+    Given a trace is deleted forever while a slow write of its summary runs
+    When ClickHouse stores the summary shortly after it answered the write
+    Then the summary is erased
+
+  @integration
+  Scenario: Over a thousand deleted traces do not hold up a write of the others
+    Given more traces were deleted forever than one delete of events may name
+    When one write names them all and a trace that still exists
+    Then the trace that still exists is stored
+    And whatever rows the deleted traces still had are erased
+
+  @unit
+  Scenario: A state cached by a write its trace's deletion overtakes is dropped
+    Given a trace is deleted forever while a slow write of its summary runs
+    When the write ends and what it stored is erased
+    Then the cached summary is dropped with it, also when that erase fails
+
+  @unit
+  Scenario: A late write of a deleted trace drops the state an earlier write cached
+    Given a trace's summary is cached and the trace is then deleted forever
+    When a late write of its summary arrives
+    Then the cached summary is dropped, also when erasing the trace's rows fails
+
+  @integration
+  Scenario: Over a thousand traces are erased in one call
+    Given more traces than one delete of events may name
+    When the worker erases them together
+    Then no row or event of any of them is left
+
+  @unit
+  Scenario: The erasure waits until every trace reads as deleted
+    Given traces were deleted forever, and one is not recorded as deleted yet
+    When the worker starts to delete their rows
+    Then it deletes nothing and tries again later
+
+  @unit
+  Scenario: Traces recorded as deleted late are erased once every process knows of it
+    Given traces were deleted forever and were recorded as deleted much later
+    When the worker starts to delete their rows
+    Then it deletes them only when no process can still take them for existing traces
+
+  @unit
+  Scenario: The traces' media waits for the same record of the deletion
+    Given traces were deleted forever, and one is not recorded as deleted yet
+    When the worker starts to delete their media
+    Then it deletes none of it until all of them have been recorded long enough
+
+  @unit
+  Scenario: Another module's late write learns of a deletion at once
+    Given a project that deleted a trace forever before
+    And another of its traces was just found not deleted
+    When that trace is deleted forever and another module asks about it
+    Then the answer names it
+
+  @unit
+  Scenario: An evaluation sent with a trace is not stored once the trace is deleted
+    Given an evaluation sent with a trace is queued
+    When the trace is deleted forever before the evaluation is recorded
+    Then no event of the evaluation is stored
+
+  @unit
+  Scenario: A late write waits while the deleted traces cannot be read
+    Given the record of deleted traces cannot be read
+    When a queued span is written
+    Then nothing is stored and the queue retries it
+
+  @unit
+  Scenario: The erasure starts only once every process knows of it
+    Given a person deletes traces forever
+    When the worker schedules the deletes of the traces' rows and media
+    Then each one runs 90 seconds after the traces were marked
+
   @integration
   Scenario: Erasing a trace removes the evaluations OpenTelemetry reported on it
     Given a trace with one evaluation from a log record and one from a span event
