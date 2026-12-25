@@ -2422,6 +2422,71 @@ describe("given a private chat's first message is still waiting for its ids", ()
     });
   });
 
+  describe("when words wait behind it, they open a team chat, the private send fails, and they send there", () => {
+    /** Whether this device's storage, which another tab or person could read back, holds `text`. */
+    const deviceStorageHolds = (text: string) =>
+      [window.localStorage, window.sessionStorage].some((storage) =>
+        Object.keys(storage).some((key) => (storage.getItem(key) ?? "").includes(text)),
+      );
+
+    /** The text of the last user message a request carries: the words of that one send. */
+    const lastUserText = (input: TurnInput) => {
+      const last = ((input.messages ?? []) as UIMessage[]).findLast(({ role }) => role === "user");
+      return (last?.parts ?? []).flatMap((part) => (part.type === "text" ? [part.text] : []));
+    };
+
+    /** @scenario "A private chat's words shown as not sent in a team chat stay out of that team chat" */
+    it("shows them as not sent in this tab alone, keeps none with the team chat, and sends only the new words", async () => {
+      const user = userEvent.setup();
+      await openNewTeamChat();
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+      const fail = failNextCreate();
+      await typeAndSend({ user, text: PRIVATE_FIRST });
+      await waitFor(() => expect(requestsCarrying(PRIVATE_FIRST)).toHaveLength(1));
+      await queueBehindFirstSend({ user });
+      listRunningOtherChat({ visibility: "team" });
+      delete server.inFlight[OTHER_CHAT];
+      await user.click(screen.getByRole("button", { name: "Recent chats" }));
+      await user.click(
+        await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }),
+      );
+      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+      await act(async () => fail());
+
+      await waitFor(() => expect(unsent()).toEqual([PRIVATE_FIRST, QUEUED]));
+      expect(screen.getByText(/These weren't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent messages" })).toBeInTheDocument();
+      expect(requestsCarrying(PRIVATE_FIRST)).toEqual([
+        expect.objectContaining({
+          path: "createConversation",
+          input: expect.objectContaining({ visibility: "private" }),
+        }),
+      ]);
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+      expect(server.log.filter(({ conversationId }) => conversationId === OTHER_CHAT)).toEqual([]);
+      expect(deviceStorageHolds(PRIVATE_FIRST) || deviceStorageHolds(QUEUED)).toBe(false);
+      expect(queued()).toEqual([]);
+      expect(setAside()).toEqual([]);
+      expect(queueHeldFor(OTHER_CHAT)).toBe(false);
+      const composer = await screen.findByRole("textbox");
+      expect(useLangyStore.getState().draft).not.toMatch(/private question|support project/);
+      const shown = "value" in composer ? String(composer.value) : (composer.textContent ?? "");
+      expect(shown).not.toMatch(/private question|support project/);
+
+      await user.clear(composer);
+      await typeAndSend({ user, text: OTHER_QUESTION });
+
+      await waitFor(() => expect(requestsCarrying(OTHER_QUESTION)).toHaveLength(1));
+      const [sent] = requestsCarrying(OTHER_QUESTION);
+      expect(sent).toMatchObject({ path: "continueConversation", conversationId: OTHER_CHAT });
+      expect(lastUserText(sent!.input)).toEqual([OTHER_QUESTION]);
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+      expect(requestsCarrying(PRIVATE_FIRST)).toHaveLength(1);
+    });
+  });
+
   describe("when they start a team chat whose send settles before the private ids arrive", () => {
     /** @scenario "A first message's late ids never open its chat over the one on screen" */
     it("stays on the team chat and only notes the private chat as theirs", async () => {

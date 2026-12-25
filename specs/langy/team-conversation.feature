@@ -623,6 +623,15 @@ Feature: Team and private Langy conversations
       And none of them is sent, and none shows in a new chat they start next
 
     @integration
+    Scenario: A private chat's words shown as not sent in a team chat stay out of that team chat
+      Given a team member's words wait in a new private chat's queue behind its first message
+      When they open a team conversation, and the first message then fails to send
+      Then the first message and the queued words show there once, marked as not sent, in their own tab alone
+      And none of them is sent, stored on the device, or kept with the team conversation
+      When they send a new message in the team conversation
+      Then it carries only the words they just typed
+
+    @integration
     Scenario: Words shown as not sent stay in the writer's own tab
       Given a team member's first message failed to send after they left its chat
       And its words show in their panel, marked as not sent
