@@ -244,6 +244,12 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then neither connection stays claimed
 
     @unit
+    Scenario: An automation switched on again while its old connection is released keeps its claim
+      Given an automation moved to another Slack connection and switched off
+      When a member switches it on again just before the connection it moved to is released
+      Then that connection is not released
+
+    @unit
     Scenario: A Slack connection that cannot be released is tried again on the next tick
       Given an automation that posts to Slack and whose query two ticks in a row refused
       When its Slack connection cannot be released
