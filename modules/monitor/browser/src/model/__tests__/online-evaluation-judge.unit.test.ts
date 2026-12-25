@@ -293,6 +293,28 @@ describe("given a saved evaluator", () => {
     expect(reading.kind).toBe("read_only");
   });
 
+  /** @scenario "A saved judge keeps its reasons on fail through an edit" */
+  it("writes back the reasons a saved decision judge holds when its prompt changes", () => {
+    const reasons = { options: [{ name: "rude", description: "" }], askWhen: "fail" as const };
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt: "Is {{output}} rude?" },
+      },
+      engine: { kind: "decision", resultType: "pass_fail", reasons },
+    });
+    if (reading.kind !== "editable") throw new Error("the saved judge is not editable");
+
+    const write = judgeWriteOf({
+      judge: { ...reading.judge, prompt: "Is {{output}} impolite?" },
+      variables: VARIABLES,
+    });
+
+    expect(write.decisionAsks).toEqual({ reasons });
+  });
+
   it("shows a workflow evaluator read only", () => {
     expect(
       judgeOfEvaluator({ id: "evaluator_1", type: "workflow", config: {}, workflowId: "wf_1" })

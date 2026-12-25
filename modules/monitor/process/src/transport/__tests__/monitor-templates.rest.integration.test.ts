@@ -178,7 +178,7 @@ describe("turning evaluator templates on over REST", () => {
       expect(evaluators).toHaveLength(3);
       for (const evaluator of evaluators) {
         expect(evaluator.templateId).toEqual(expect.any(String));
-        expect(evaluator.templateVersion).toBe(1);
+        expect(evaluator.templateVersion).toBe(2);
       }
       const monitors = await api.repository.findAll({ projectId: TEST_PROJECT.id });
       expect(monitors).toHaveLength(3);
@@ -192,6 +192,24 @@ describe("turning evaluator templates on over REST", () => {
         });
       }
       expect(monitors.find((one) => one.id === body.created[2]!.monitorId)?.level).toBe("trace");
+    });
+  });
+
+  describe("when a request names a template that is out of the gallery", () => {
+    /** @scenario "A template taken out of the gallery is still turned on by its id" */
+    it("turns it on beside a listed one", async () => {
+      const { api } = mount();
+
+      const response = await api.post(APPLY, {
+        templates: [{ templateId: "false-success-claim" }, { templateId: "task-resolved" }],
+      });
+
+      expect(response.status).toBe(201);
+      const body: Applied = await response.json();
+      expect(body.created.map((one) => one.templateId)).toEqual([
+        "false-success-claim",
+        "task-resolved",
+      ]);
     });
   });
 
