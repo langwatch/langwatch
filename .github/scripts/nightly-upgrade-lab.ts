@@ -1,9 +1,8 @@
-// The upgrade lab's dashboard section from the cell's report.json (tools/upgradelab/cell/report.go)
-// and exit code (cell/command.go). Spec: specs/ci/nightly-suite.feature
-//   node --experimental-strip-types .github/scripts/nightly-upgrade-lab.ts --cell <name> \
-//     --run-dir "$RUNNER_TEMP/cell" --exit-code 1 --markdown upgrade-lab.md
-//     [--evaluators-dir "$RUNNER_TEMP/evaluators"]   adds the saved evaluators' section
-//   ... --verdict --known-failing B1,N4,I5:inconclusive   exits 1 when the night is red
+// The upgrade lab's dashboard section from a cell's report.json and exit code.
+// Spec: specs/ci/nightly-suite.feature. nightly.yml has the full commands.
+//   --cell <name> --run-dir <dir> --exit-code 1 --markdown upgrade-lab.md   writes the section
+//   --evaluators-dir <dir>   adds the saved evaluators' section
+//   --verdict --known-failing B1,N4,I5:inconclusive   exits 1 when the night is red
 
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -25,7 +24,7 @@ const VERDICT: Record<number, string> = {
   2: "a step stopped the cell before it could judge the upgrade",
 };
 
-/** A report with an error, or without a single verdict, judged nothing whatever its exit code was. */
+/** A report with an error, or without a single verdict, judged nothing, whatever its exit code. */
 const judgedNothing = (report: CellReport | null): boolean =>
   report === null || Boolean(report.error) || (report.verdicts ?? []).length === 0;
 
@@ -67,7 +66,7 @@ export const renderUpgradeCell = ({
   return out.join("\n");
 };
 
-/** The evaluators run: its checks, how many types ended in each state, and each type that is not the same. */
+/** The evaluators run: its checks, how many types ended in each state, and each that changed. */
 export const renderEvaluators = ({ report }: { report: CellReport | null }): string => {
   const out = ["### Saved evaluators", ""];
   if (report === null) {
@@ -83,7 +82,7 @@ export const renderEvaluators = ({ report }: { report: CellReport | null }): str
     out.push("");
   }
   const types = report.evaluators ?? [];
-  const states = [...new Set(types.map(({ state }) => state))].sort();
+  const states = [...new Set(types.map(({ state }) => state))].toSorted();
   for (const state of states)
     out.push(`- ${state}: ${types.filter((each) => each.state === state).length}`);
   if (states.length > 0) out.push("");
