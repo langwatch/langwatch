@@ -17,7 +17,6 @@ import {
   BASH_MAX_TIMEOUT_SECONDS,
   collapseProgressRedraws,
   commandEnvironment,
-  excludeLogDirFromGit,
   inheritsVariable,
   killGroup,
   logPathFor,
@@ -240,31 +239,83 @@ describe("given a shared folder", () => {
   });
 
   describe("when the folder is a git repository", () => {
-    /** @scenario "The log directory is kept out of git" */
-    it("excludes the log directory through the repository's own exclude file", async () => {
-      execFileSync("git", ["init", "-q"], { cwd: root });
-      const command = startCommand({ command: "echo hi", root, callId: "call-8" });
-      await command.result;
-      const exclude = fs.readFileSync(path.join(root, ".git", "info", "exclude"), "utf8");
-      expect(exclude).toContain(".langwatch/");
-      expect(
-        execFileSync("git", ["status", "--porcelain"], {
-          cwd: root,
-          encoding: "utf8",
-        }),
-      ).not.toContain(".langwatch");
+    let away: string;
+    const git = (cwd: string, ...args: string[]): string =>
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.email=dev@acme.test",
+          "-c",
+          "user.name=acme",
+          "-c",
+          "protocol.file.allow=always",
+          ...args,
+        ],
+        { cwd, encoding: "utf8" },
+      );
+    const repository = (folder: string): void => {
+      fs.mkdirSync(folder, { recursive: true });
+      git(folder, "init", "-q");
+      fs.writeFileSync(path.join(folder, "app.py"), "print('hi')\n");
+      git(folder, "add", "app.py");
+      git(folder, "commit", "-q", "-m", "init");
+    };
+    const runIn = async (folder: string, callId: string) =>
+      startCommand({ command: "echo hi", root: folder, callId }).result;
+
+    beforeEach(() => {
+      away = fs.mkdtempSync(path.join(os.tmpdir(), "langy-away-"));
     });
 
-    it("writes the entry once, however often the session runs", () => {
-      execFileSync("git", ["init", "-q"], { cwd: root });
-      excludeLogDirFromGit(root);
-      excludeLogDirFromGit(root);
-      excludeLogDirFromGit(root);
-      const lines = fs
-        .readFileSync(path.join(root, ".git", "info", "exclude"), "utf8")
-        .split("\n")
-        .filter((line) => line.trim() === ".langwatch/");
-      expect(lines).toHaveLength(1);
+    afterEach(() => {
+      fs.rmSync(away, { recursive: true, force: true });
+    });
+
+    /** @scenario "The log directory is kept out of git" */
+    it("keeps the log folder out of git with its own ignore file, in a repository, a worktree and a submodule", async () => {
+      repository(root);
+      const exclude = fs.readFileSync(path.join(root, ".git", "info", "exclude"), "utf8");
+      expect((await runIn(root, "call-8")).logPath).toBeDefined();
+      expect(
+        fs.readFileSync(path.join(root, ".langwatch", "langy-logs", ".gitignore"), "utf8"),
+      ).toBe("*\n");
+      expect(git(root, "status", "--porcelain")).toBe("");
+      expect(fs.readFileSync(path.join(root, ".git", "info", "exclude"), "utf8")).toBe(exclude);
+
+      git(root, "worktree", "add", "-q", path.join(away, "wt"));
+      await runIn(path.join(away, "wt"), "call-9");
+      expect(git(path.join(away, "wt"), "status", "--porcelain")).toBe("");
+
+      repository(path.join(away, "lib"));
+      git(root, "submodule", "add", "-q", path.join(away, "lib"), "mod");
+      git(root, "commit", "-q", "-m", "mod");
+      await runIn(path.join(root, "mod"), "call-10");
+      expect(fs.existsSync(path.join(root, "mod", ".langwatch", "langy-logs", "call-10.log"))).toBe(
+        true,
+      );
+      expect(git(path.join(root, "mod"), "status", "--porcelain")).toBe("");
+      expect(git(root, "status", "--porcelain")).toBe("");
+      expect(fs.readFileSync(path.join(root, ".git", "info", "exclude"), "utf8")).toBe(exclude);
+    });
+
+    /** @scenario "The log directory is kept out of git" */
+    it("keeps an older exclude line and an ignore file already there, and never writes through a link", async () => {
+      repository(root);
+      fs.appendFileSync(path.join(root, ".git", "info", "exclude"), ".langwatch/\n");
+      const logs = path.join(root, ".langwatch", "langy-logs");
+      fs.mkdirSync(logs, { recursive: true });
+      fs.writeFileSync(path.join(logs, ".gitignore"), "*.log\n.gitignore\n");
+      await runIn(root, "call-11");
+      expect(fs.readFileSync(path.join(logs, ".gitignore"), "utf8")).toBe("*.log\n.gitignore\n");
+      expect(fs.readFileSync(path.join(root, ".git", "info", "exclude"), "utf8")).toContain(
+        ".langwatch/",
+      );
+      expect(git(root, "status", "--porcelain")).toBe("");
+      fs.rmSync(path.join(logs, ".gitignore"));
+      fs.symlinkSync(path.join(away, "ignored"), path.join(logs, ".gitignore"));
+      expect(await runIn(root, "call-12")).toMatchObject({ exitCode: 0, stdout: "hi\n" });
+      expect(fs.existsSync(path.join(away, "ignored"))).toBe(false);
     });
   });
 
@@ -361,6 +412,132 @@ describe("given a shared folder", () => {
         answered: true,
       }).result;
       expect(answered.exitCode).toBe(0);
+    });
+  });
+
+  describe("when the log would land outside the folder or through a link", () => {
+    let away: string;
+
+    beforeEach(() => {
+      away = fs.mkdtempSync(path.join(os.tmpdir(), "langy-away-"));
+    });
+
+    afterEach(() => {
+      fs.rmSync(away, { recursive: true, force: true });
+    });
+
+    /** @scenario "The log directory is kept out of git" */
+    it("runs the command without a log", async () => {
+      fs.symlinkSync(path.join(away, "missing"), path.join(root, ".langwatch"));
+      const missing = await startCommand({ command: "echo hi", root, callId: "call-m" }).result;
+      expect(missing).toMatchObject({ exitCode: 0, stdout: "hi\n" });
+      expect(missing.logPath).toBeUndefined();
+      expect(fs.existsSync(path.join(away, "missing"))).toBe(false);
+      fs.rmSync(path.join(root, ".langwatch"));
+      fs.symlinkSync(away, path.join(root, ".langwatch"));
+      const linked = await startCommand({ command: "echo hi", root, callId: "call-a" }).result;
+      expect(linked).toMatchObject({ exitCode: 0, stdout: "hi\n" });
+      expect(linked.logPath).toBeUndefined();
+      fs.rmSync(path.join(root, ".langwatch"));
+      fs.mkdirSync(path.join(root, ".langwatch", "langy-logs"), { recursive: true });
+      fs.symlinkSync(
+        path.join(away, "x.log"),
+        path.join(root, ".langwatch", "langy-logs", "call-b.log"),
+      );
+      const fileLink = await startCommand({ command: "echo hi", root, callId: "call-b" }).result;
+      expect(fileLink).toMatchObject({ exitCode: 0, stdout: "hi\n" });
+      for (const callId of ["../call-c", "a/b", "call d", ""]) {
+        const output = await startCommand({ command: "echo hi", root, callId }).result;
+        expect(output, callId).toMatchObject({ exitCode: 0, stdout: "hi\n" });
+        expect(output.logPath, callId).toBeUndefined();
+      }
+      const background = startCommand({
+        command: "echo hi",
+        root,
+        callId: "call-b",
+        background: true,
+      });
+      expect((await background.result).logPath).toBeUndefined();
+      expect(fs.readdirSync(away)).toEqual([]);
+    });
+  });
+
+  describe("when the log folder's ignore file is not a plain file", () => {
+    /** @scenario "The log directory is kept out of git" */
+    it("keeps no log when the ignore file is a link or a folder, and keeps a plain one as it is", async () => {
+      const logs = path.join(root, ".langwatch", "langy-logs");
+      fs.mkdirSync(logs, { recursive: true });
+      fs.symlinkSync("elsewhere", path.join(logs, ".gitignore"));
+      const linked = await startCommand({ command: "echo hi", root, callId: "call-g1" }).result;
+      expect(linked).toMatchObject({ exitCode: 0, stdout: "hi\n" });
+      expect(linked.logPath).toBeUndefined();
+      fs.rmSync(path.join(logs, ".gitignore"));
+      fs.mkdirSync(path.join(logs, ".gitignore"));
+      expect(
+        (await startCommand({ command: "echo hi", root, callId: "call-g2" }).result).logPath,
+      ).toBeUndefined();
+      fs.rmSync(path.join(logs, ".gitignore"), { recursive: true });
+      fs.writeFileSync(path.join(logs, ".gitignore"), "");
+      const plain = await startCommand({ command: "echo hi", root, callId: "call-g3" }).result;
+      expect(plain.logPath).toBeDefined();
+      expect(fs.readFileSync(path.join(logs, ".gitignore"), "utf8")).toBe("");
+    });
+  });
+
+  describe("when the folder is gone before a background command starts", () => {
+    it("makes the folder again and starts the command, as 3.4.0 did", async () => {
+      const gone = fs.mkdtempSync(path.join(os.tmpdir(), "langy-gone-"));
+      fs.rmSync(gone, { recursive: true });
+      try {
+        const command = startCommand({
+          command: "echo hi",
+          root: gone,
+          callId: "call-bg",
+          background: true,
+        });
+        const output = await command.result;
+        expect(output.pid).toEqual(expect.any(Number));
+        expect(fs.statSync(gone).isDirectory()).toBe(true);
+      } finally {
+        fs.rmSync(gone, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("when the folder is gone and cannot be made again", () => {
+    it("answers that the background command could not start", async () => {
+      // A file on the way stops the folder from being made, also for root.
+      const parent = fs.mkdtempSync(path.join(os.tmpdir(), "langy-shut-"));
+      fs.writeFileSync(path.join(parent, "file"), "x\n");
+      try {
+        const place = path.join(parent, "file", "gone");
+        const command = startCommand({
+          command: "echo hi",
+          root: place,
+          callId: "call-bs",
+          background: true,
+        });
+        await expect(command.result).rejects.toMatchObject({ code: "exec_failed" });
+      } finally {
+        fs.rmSync(parent, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("when the folder's name holds a file, so a background command cannot start", () => {
+    it("answers that the command could not start, and the CLI keeps running", async () => {
+      const place = path.join(root, "taken");
+      fs.writeFileSync(place, "x\n");
+      const command = startCommand({
+        command: "echo hi",
+        root: place,
+        callId: "call-bf",
+        background: true,
+      });
+      await expect(command.result).rejects.toMatchObject({ code: "exec_failed" });
+      expect(
+        (await startCommand({ command: "echo next", root, callId: "call-bn" }).result).stdout,
+      ).toBe("next\n");
     });
   });
 
