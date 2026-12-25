@@ -83,6 +83,7 @@ export function preview(
         projects: 1,
       },
     ],
+    paidSeatOrganizations: [],
     openSuspension: null,
     ...overrides,
   };

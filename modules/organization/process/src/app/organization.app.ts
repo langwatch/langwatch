@@ -116,6 +116,7 @@ import {
   type OrganizationInvitedMemberIds,
   type OrganizationFounding,
   type SignUpMembership,
+  type PaidSeat,
   type OrganizationMemberSeats,
   type OrganizationSeatOccupants,
   type OrganizationApiRemoveMemberInput,
@@ -293,6 +294,7 @@ import { OrganizationVisibilityService } from "../services/organization-visibili
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
 import { OverseerAccessService } from "../services/overseer-access.service.ts";
+import { PaidSeatService } from "../services/paid-seat.service.ts";
 import { PersonalProjectLooksService } from "../services/personal-project-looks.service.ts";
 import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
 import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
@@ -511,6 +513,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
     application.#infrastructure = infrastructure;
     application.#signUpMemberships = SignUpMembershipService.create(membershipRepository);
+    application.#paidSeats = PaidSeatService.create({
+      memberships: membershipRepository,
+      plans: setup.dependencies.entitlement,
+    });
     application.#signUpCards = signUpCards;
     application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
@@ -1027,6 +1033,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
   #signUpMemberships!: SignUpMembershipService;
+  #paidSeats!: PaidSeatService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
@@ -1171,7 +1178,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   async findSignUpReviews(
     input: Readonly<{ userIds: readonly string[] }>,
   ): Promise<SignUpReview[]> {
-    return (await this.#signUpReviews?.reviews(input)) ?? [];
+    return (await this.#signUpReviewHold?.reviews(input)) ?? [];
+  }
+
+  /** Where the person holds a paid seat, for the switch-off dialog's warning. */
+  findPaidSeats(input: Readonly<{ userId: string }>): Promise<PaidSeat[]> {
+    return this.#paidSeats.findPaidSeats(input);
   }
 
   /** Staff accepted the account's sign-up: every open review on it is cleared. */

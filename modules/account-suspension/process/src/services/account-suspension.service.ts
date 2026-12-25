@@ -16,6 +16,7 @@ import {
   type AccountSuspensionPreviewList,
   type AccountSuspensionResult,
   type AccountUnsuspensionResult,
+  type PaidSeatOrganization,
 } from "@langwatch/account-suspension-contract";
 import type { UserProfile } from "@langwatch/user-contract";
 
@@ -213,8 +214,11 @@ export class AccountSuspensionService {
     operatorUserId: string;
   }): Promise<AccountSuspensionPreview> {
     const user = await this.refusalsBefore({ userId, operatorUserId });
-    const standing = await this.standing.of({ userId });
-    const [open] = await this.deps.suspensions.findOpen({ userId });
+    const [standing, [open], paidSeats] = await Promise.all([
+      this.standing.of({ userId }),
+      this.deps.suspensions.findOpen({ userId }),
+      this.paidSeatsOf({ userId }),
+    ]);
     return {
       userId,
       userEmail: user.email,
@@ -225,6 +229,7 @@ export class AccountSuspensionService {
         projects: projectIds.length,
       })),
       sharedOrganizations: [...standing.shared],
+      paidSeatOrganizations: paidSeats,
       openSuspension: open ? viewOf({ row: open, userEmail: user.email }) : null,
     };
   }
@@ -322,6 +327,20 @@ export class AccountSuspensionService {
     if (unlifted.status === "lifting") throw new AccountSuspensionLiftUnfinishedError();
     return unlifted;
   }
+  /** The preview's paid-seat warning never refuses: an unreadable one is logged by id and empty. */
+  private async paidSeatsOf({ userId }: { userId: string }): Promise<PaidSeatOrganization[]> {
+    try {
+      const seats = await this.deps.organizations.findPaidSeats({ userId });
+      return seats.map(({ organizationId, organizationName }) => ({
+        organizationId,
+        organizationName,
+      }));
+    } catch {
+      this.deps.logger?.error({ userId }, "paid seats could not be read");
+      return [];
+    }
+  }
+
   private async userOf({ userId }: { userId: string }): Promise<UserProfile> {
     const user = await this.deps.users.findById({ id: userId });
     if (!user) throw new AccountSuspensionUserNotFoundError();

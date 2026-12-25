@@ -78,6 +78,8 @@ export class SuspensionWorld {
   readonly waitingOnReview = new Set<string>();
   /** Accounts holding a seat in a paying organization: the sign-up gate never holds them. */
   readonly payingMembers = new Set<string>();
+  /** Organizations on a paid plan, whose enabled seats a suspension preview names. */
+  readonly paidOrganizations = new Set<string>();
   readonly repository = MemoryAccountSuspensionRepository.create();
   #clock = T0;
   #ids = 0;
@@ -283,8 +285,19 @@ export class SuspensionWorld {
     | "setMemberDisabled"
     | "findSignUpReviews"
     | "isUnderReview"
+    | "findPaidSeats"
   > {
     return createApiFixture<OrganizationApi>({
+      findPaidSeats: async ({ userId }) => {
+        this.#fail("paidSeats");
+        return this.memberships
+          .filter((row) => row.userId === userId && row.disabledAt === null)
+          .filter((row) => this.paidOrganizations.has(row.organizationId))
+          .map((row) => ({
+            organizationId: row.organizationId,
+            organizationName: this.organizations.get(row.organizationId) ?? row.organizationId,
+          }));
+      },
       isUnderReview: async ({ userId }) =>
         this.waitingOnReview.has(userId) && !this.payingMembers.has(userId),
       findSignUpReviews: async ({ userIds }) =>

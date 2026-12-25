@@ -1230,6 +1230,28 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And a later gated door records it no second time
 
   @unit
+  Scenario: A held account that takes a paid seat leaves staff's review list
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review, linked to its account or held by its address
+    And the account takes a seat in an organization on a paid plan
+    When staff's review list is read
+    Then the account is not under review, and its accepted fact is recorded once, in the screening's name
+    And an account with no paid seat, or one staff switched off, stays under review with nothing recorded
+    And in watch, where the hold kept nothing back, no accepted fact is recorded
+
+  @unit
+  Scenario: A paid seat that cannot be read keeps the account on staff's review list
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review
+    When staff's review list is read and the account's paid seat cannot be read
+    Then the list still answers, with the account under review
+    And the failure is reported once and no accepted fact is recorded
+
+  @unit
+  Scenario: The organizations where an account holds a paid seat can be read
+    Given an account with an enabled seat in a paying and in a free organization, and a disabled seat in another paying one
+    When its paid seats are read
+    Then only the paying organization with the enabled seat is named, with its name
+
+  @unit
   Scenario: An unlinked screening that still holds its account inside the reuse window records no accepted fact
     Given SIGN_UP_SCREENING "enforce" and an unsure or refused sign-up that could not be linked to its account
     And the account holds no seat in an organization on a paid plan

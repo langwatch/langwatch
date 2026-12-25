@@ -258,6 +258,14 @@ Feature: Suspending an abusive account
     And nothing changes
 
   @unit
+  Scenario: A preview names the organizations where the person holds a paid seat
+    Given Sam holds an enabled seat in "Acme Ltd", on a paid plan
+    When Olivia previews suspending Sam
+    Then the answer names "Acme Ltd" as an organization where Sam holds a paid seat
+    And a person with no paid seat has none named
+    And when the paid seats cannot be read, the preview still answers with none named and logs the failure by the person's id
+
+  @unit
   Scenario: The Ops passkey signature applies once
     Given the challenge Olivia signed to suspend Sam
     When Sam is suspended
@@ -386,6 +394,15 @@ Feature: Suspending an abusive account
     Given Olivia opens the suspensions page in Ops
     When she enters Sam's id and a reason, reads the preview and confirms with her passkey
     Then Sam is listed as suspended with the reason and the counts
+
+  @integration
+  Scenario: The Ops switch-off dialog warns about a paid seat and still lets the operator go on
+    Given Olivia opens the suspensions page in Ops
+    When she looks up Sam, who holds a paid seat in "Acme Ltd"
+    Then the preview warns that Sam holds a paid seat and names "Acme Ltd"
+    And a person with no paid seat shows no such warning
+    And a person with paid seats in several organizations has them named in one sentence
+    And she can still give a reason and confirm with her passkey
 
   @integration
   Scenario: The Ops page suspends several accounts with one reason and one passkey

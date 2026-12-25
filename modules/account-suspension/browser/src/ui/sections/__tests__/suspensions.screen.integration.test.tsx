@@ -60,6 +60,43 @@ describe("given an operator with a passkey", () => {
     ]);
   });
 
+  /** @scenario "The Ops switch-off dialog warns about a paid seat and still lets the operator go on" */
+  it("warns that the person holds a paid seat, names the organization, and still signs", async () => {
+    backend.previews.set("user_sam", {
+      userId: "user_sam",
+      outcome: "previewed",
+      preview: preview({
+        paidSeatOrganizations: [{ organizationId: "org_acme", organizationName: "Acme Ltd" }],
+      }),
+    });
+    renderSuspensions(<SuspensionsContent />);
+    await userEvent.click(screen.getByTestId("suspension-open-button"));
+    const dialog = await screen.findByRole("alertdialog");
+
+    await userEvent.type(within(dialog).getByTestId("suspension-user-id-input"), "user_sam");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+
+    const warning = await within(dialog).findByTestId("suspension-preview-paid-seat");
+    expect(warning).toHaveTextContent("Holds a paid seat");
+    expect(warning).toHaveTextContent("This person holds a paid seat in Acme Ltd.");
+    await userEvent.type(within(dialog).getByTestId("suspension-reason-input"), "abuse report");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+    expect(await screen.findByTestId("suspension-summary")).toBeVisible();
+  });
+
+  /** @scenario "The Ops switch-off dialog warns about a paid seat and still lets the operator go on" */
+  it("shows no paid-seat warning for a person with no paid seat", async () => {
+    renderSuspensions(<SuspensionsContent />);
+    await userEvent.click(screen.getByTestId("suspension-open-button"));
+    const dialog = await screen.findByRole("alertdialog");
+
+    await userEvent.type(within(dialog).getByTestId("suspension-user-id-input"), "user_sam");
+    await userEvent.click(within(dialog).getByTestId("suspension-submit"));
+
+    await within(dialog).findByTestId("suspension-preview-own");
+    expect(within(dialog).queryByTestId("suspension-preview-paid-seat")).toBeNull();
+  });
+
   /** @scenario "The Ops page suspends an account with a reason and a passkey" */
   it("changes nothing when the passkey prompt is closed", async () => {
     passkey.startAuthentication.mockRejectedValue(

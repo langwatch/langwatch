@@ -635,6 +635,48 @@ describe("AccountSuspensionService.preview", () => {
   });
 });
 
+describe("AccountSuspensionService.preview, of a person who holds a paid seat", () => {
+  /** @scenario "A preview names the organizations where the person holds a paid seat" */
+  it("names each organization where the seat is paid, and still previews", async () => {
+    const world = withSharedOrganization(samsWorld());
+    world.paidOrganizations.add("org_shared");
+
+    const { accounts } = await world.service().preview({ userIds: [SAM], operatorUserId: OLIVIA });
+
+    const [sam] = accounts;
+    if (sam?.outcome !== "previewed") throw new Error("Sam was not previewed");
+    expect(sam.preview.paidSeatOrganizations).toEqual([
+      { organizationId: "org_shared", organizationName: "org_shared name" },
+    ]);
+  });
+
+  /** @scenario "A preview names the organizations where the person holds a paid seat" */
+  it("names none for a person with no paid seat", async () => {
+    const world = samsWorld();
+
+    const { accounts } = await world.service().preview({ userIds: [SAM], operatorUserId: OLIVIA });
+
+    const [sam] = accounts;
+    if (sam?.outcome !== "previewed") throw new Error("Sam was not previewed");
+    expect(sam.preview.paidSeatOrganizations).toEqual([]);
+  });
+
+  /** @scenario "A preview names the organizations where the person holds a paid seat" */
+  it("still previews, naming none and logging the person's id, when the paid seats cannot be read", async () => {
+    const world = samsWorld();
+    world.failing.add("paidSeats");
+
+    const { accounts } = await world.service().preview({ userIds: [SAM], operatorUserId: OLIVIA });
+
+    const [sam] = accounts;
+    if (sam?.outcome !== "previewed") throw new Error("Sam was not previewed");
+    expect(sam.preview.paidSeatOrganizations).toEqual([]);
+    const logged = world.log.lines.filter((line) => line.msg === "paid seats could not be read");
+    expect(logged).toEqual([expect.objectContaining({ level: 50, userId: SAM })]);
+    expect(logged[0]).not.toHaveProperty("error");
+  });
+});
+
 describe("AccountSuspensionService.suspend, against what changes under it", () => {
   describe("given the organizations Sam belongs to cannot be read", () => {
     /** @scenario "A suspension whose organizations cannot be read still switches the account off" */

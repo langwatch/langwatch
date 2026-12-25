@@ -3,7 +3,7 @@
  * for its organization. Enforce holds; the runner gate also refuses a free account the screening
  * refused or was unsure of at a `runsCode` door, in watch too. Spec: sign-up-screening.feature
  */
-import type { SignUpScreeningMode } from "@langwatch/organization-contract";
+import type { SignUpReview, SignUpScreeningMode } from "@langwatch/organization-contract";
 import type { UserProfile } from "@langwatch/user-contract";
 
 import type { SignUpAttemptRepository } from "../repositories/sign-up-attempt.repository.ts";
@@ -36,14 +36,17 @@ type SignUpReviewHoldDependencies = Readonly<{
   /** Screens an account with no review at its first gated door, and tells a paid seat apart. */
   screening: Pick<SignUpScreeningService, "screenExisting" | "holdsPaidMembership">;
   awaiting: Pick<SignUpAwaitingReviewService, "awaitingAmong">;
-  /** Records the accept a paid seat's release of a waiting review is, as every release is. */
-  releases: Pick<SignUpReviewService, "acceptPaidSeatRelease">;
+  /** Records the accept a paid seat's release is, as every release is; staff's review list. */
+  releases: Pick<SignUpReviewService, "acceptPaidSeatRelease" | "reviews">;
   /** Whether the account is switched off (ADR-209): a paid seat never frees one that is. */
   users: Readonly<{
     findById(input: { id: string }): Promise<Pick<UserProfile, "deactivatedAt"> | null>;
   }>;
   signals: Pick<OrganizationSignals, "reportError">;
 }>;
+
+/** The waiting accounts a read sorted: still held, or freed by a paid seat. */
+type WaitingAccounts = { held: string[]; freed: string[]; freedByAddress: string[] };
 
 export class SignUpReviewHoldService {
   static create(dependencies: SignUpReviewHoldDependencies): SignUpReviewHoldService {
@@ -90,24 +93,55 @@ export class SignUpReviewHoldService {
    */
   async findHeld({ userIds }: { userIds: readonly string[] }): Promise<string[]> {
     if (this.dependencies.mode !== "enforce" || userIds.length === 0) return [];
+    return (await this.#sortWaiting({ userIds })).held;
+  }
+
+  /**
+   * Staff's review list. In enforce an account a paid seat freed is accepted now, held by its
+   * address too, so it leaves the list at once. A failed read is reported and lists it as it was.
+   */
+  async reviews({ userIds }: { userIds: readonly string[] }): Promise<SignUpReview[]> {
+    const listed = await this.dependencies.releases.reviews({ userIds });
+    const waiting = listed.filter((entry) => entry.underReview).map((entry) => entry.userId);
+    if (this.dependencies.mode !== "enforce" || waiting.length === 0) return listed;
+    const sorted = await this.#sortWaiting({ userIds: waiting }).catch(() => null);
+    if (!sorted || sorted.freed.length === 0) return listed;
+    for (const userId of sorted.freedByAddress) {
+      await this.dependencies.releases
+        .acceptPaidSeatRelease({ userId })
+        .catch((failure: unknown) => this.#report(failure));
+    }
+    return this.dependencies.releases.reviews({ userIds });
+  }
+
+  /**
+   * The waiting accounts among these, held or freed by a paid seat; a freed review's accept is
+   * recorded, one held only by its address is named. A failed read is reported and rejects.
+   */
+  async #sortWaiting({ userIds }: { userIds: readonly string[] }): Promise<WaitingAccounts> {
     try {
       const reviews = await this.dependencies.reviews.findForUsers({ userIds });
       const reviewOf = new Map(reviews.map((review) => [review.userId, review]));
       const awaiting = await this.dependencies.awaiting.awaitingAmong({
         userIds: userIds.filter((userId) => !reviewOf.has(userId)),
       });
-      const held = await Promise.all(
+      const sorted: WaitingAccounts = { held: [], freed: [], freedByAddress: [] };
+      await Promise.all(
         userIds.map(async (userId) => {
           const review = reviewOf.get(userId);
-          if (review?.settledAt) return [];
+          if (review?.settledAt) return;
           const waits = review ? review.underReview : awaiting.has(userId);
-          if (!waits) return [];
-          if (!(await this.#paidSeatFrees({ userId }))) return [userId];
+          if (!waits) return;
+          if (!(await this.#paidSeatFrees({ userId }))) {
+            sorted.held.push(userId);
+            return;
+          }
+          sorted.freed.push(userId);
           if (review) await this.#release({ review });
-          return [];
+          else sorted.freedByAddress.push(userId);
         }),
       );
-      return held.flat();
+      return { ...sorted, held: userIds.filter((userId) => sorted.held.includes(userId)) };
     } catch (failure) {
       this.#report(failure);
       throw failure;

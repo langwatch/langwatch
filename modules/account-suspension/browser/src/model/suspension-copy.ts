@@ -7,6 +7,7 @@ import type {
   AccountSuspensionStatus,
   AccountSuspensionStep,
   AccountSuspensionView,
+  PaidSeatOrganization,
 } from "@langwatch/account-suspension-contract";
 
 export const STATUS_LABEL: Readonly<Record<AccountSuspensionStatus, string>> = {
@@ -131,4 +132,19 @@ export function userIdsIn(typed: string): string[] {
         .filter((id) => id.length > 0),
     ),
   ];
+}
+
+/** The suspend dialog's warning that the person holds a paid seat: it warns, never blocks. */
+export function paidSeatWarning({
+  organizations,
+}: {
+  organizations: readonly Pick<PaidSeatOrganization, "organizationName">[];
+}): { title: string; body: string } {
+  const names = new Intl.ListFormat("en-GB", { type: "conjunction" }).format(
+    organizations.map((org) => org.organizationName),
+  );
+  return {
+    title: "Holds a paid seat",
+    body: `This person holds a paid seat in ${names}. They may be a paying customer. You can still suspend them.`,
+  };
 }

@@ -132,6 +132,17 @@ export interface OwnOrganizationSchema extends Named<typeof ownOrganizationSchem
 export const ownOrganizationSchema: OwnOrganizationSchema = ownOrganizationSchemaDefinition;
 export type OwnOrganization = z.infer<typeof ownOrganizationSchema>;
 
+/** An organization where the person holds a paid seat: the preview warns, it never refuses. */
+const paidSeatOrganizationSchemaDefinition = z
+  .object({ organizationId: z.string(), organizationName: z.string() })
+  .strict();
+export interface PaidSeatOrganizationSchema extends Named<
+  typeof paidSeatOrganizationSchemaDefinition
+> {}
+export const paidSeatOrganizationSchema: PaidSeatOrganizationSchema =
+  paidSeatOrganizationSchemaDefinition;
+export type PaidSeatOrganization = z.infer<typeof paidSeatOrganizationSchema>;
+
 const accountSuspensionViewSchemaDefinition = z
   .object({
     id: z.string(),
@@ -169,6 +180,7 @@ const accountSuspensionPreviewSchemaDefinition = z
     userName: z.string().nullable(),
     ownOrganizations: z.array(ownOrganizationSchema),
     sharedOrganizations: z.array(sharedOrganizationSchema),
+    paidSeatOrganizations: z.array(paidSeatOrganizationSchema),
     openSuspension: accountSuspensionViewSchema.nullable(),
   })
   .strict();

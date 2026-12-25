@@ -5,6 +5,8 @@ import { Banner } from "@langwatch/design-system/banner";
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 
+import { paidSeatWarning } from "../../model/suspension-copy.ts";
+
 function projects(count: number): string {
   return count === 1 ? "1 project" : `${count} projects`;
 }
@@ -19,6 +21,9 @@ export function SuspensionPreview({ preview }: { preview: AccountSuspensionPrevi
         {preview.userName && <Text color="fg.muted">{preview.userName}</Text>}
         <InlineCode variant="neutral">{preview.userId}</InlineCode>
       </HStack>
+      {preview.paidSeatOrganizations.length > 0 && (
+        <PaidSeatBanner organizations={preview.paidSeatOrganizations} />
+      )}
       {preview.openSuspension && (
         <Banner status="info" placement="inline" title="Already suspended">
           Suspending again finishes any step the last run could not.
@@ -69,5 +74,23 @@ export function SuspensionPreview({ preview }: { preview: AccountSuspensionPrevi
         </VStack>
       )}
     </VStack>
+  );
+}
+
+function PaidSeatBanner({
+  organizations,
+}: {
+  organizations: AccountSuspensionPreview["paidSeatOrganizations"];
+}) {
+  const { title, body } = paidSeatWarning({ organizations });
+  return (
+    <Banner
+      status="warning"
+      placement="inline"
+      title={title}
+      data-testid="suspension-preview-paid-seat"
+    >
+      {body}
+    </Banner>
   );
 }

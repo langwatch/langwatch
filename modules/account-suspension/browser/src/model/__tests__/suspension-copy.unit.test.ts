@@ -6,7 +6,7 @@ import type { AccountSuspensionBatchResult } from "@langwatch/account-suspension
 import { describe, expect, it } from "vitest";
 
 import { suspension } from "../../testing.tsx";
-import { suspendResultTitle } from "../suspension-copy.ts";
+import { paidSeatWarning, suspendResultTitle } from "../suspension-copy.ts";
 
 type Outcome = AccountSuspensionBatchResult["outcomes"][number];
 
@@ -60,5 +60,17 @@ describe("suspendResultTitle", () => {
     [[lifted(), lifted()], "No accounts suspended"],
   ] as [Outcome[], string][])("heads lifted case %#", (outcomes, title) => {
     expect(suspendResultTitle({ outcomes })).toBe(title);
+  });
+});
+
+describe("paidSeatWarning()", () => {
+  /** @scenario "The Ops switch-off dialog warns about a paid seat and still lets the operator go on" */
+  it("names several organizations in one sentence", () => {
+    const organizations = [{ organizationName: "Acme Ltd" }, { organizationName: "Beta Corp" }];
+
+    expect(paidSeatWarning({ organizations })).toEqual({
+      title: "Holds a paid seat",
+      body: "This person holds a paid seat in Acme Ltd and Beta Corp. They may be a paying customer. You can still suspend them.",
+    });
   });
 });

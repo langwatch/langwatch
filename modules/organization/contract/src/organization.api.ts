@@ -309,6 +309,12 @@ export interface OrganizationUsageCount {
   readonly secondMemberJoinedAt?: number;
 }
 
+/** An organization on a paid plan where the person holds an enabled seat. */
+export interface PaidSeat {
+  organizationId: string;
+  organizationName: string;
+}
+
 /** One organization a person is an active member of, with the sign-up answers it stores. */
 export interface SignUpMembership {
   organizationId: string;
@@ -381,8 +387,14 @@ export interface OrganizationApi {
    * not, so erasing the account finds a refusal card. Never throws: a link that fails is reported.
    */
   linkSignUpAccount(input: Readonly<{ userId: string; email: string }>): Promise<void>;
-  /** Each named account's latest screening, for the Ops users list; unscreened ones are absent. */
+  /**
+   * Each named account's latest screening, for the Ops users list; unscreened ones are absent. In
+   * enforce a waiting account a paid seat freed has its accept recorded first, so it is not listed
+   * under review. Not read-only, as `findHeldSignUps`.
+   */
   findSignUpReviews(input: Readonly<{ userIds: readonly string[] }>): Promise<SignUpReview[]>;
+  /** The organizations where the person holds an enabled seat on a paid plan, by name. */
+  findPaidSeats(input: Readonly<{ userId: string }>): Promise<PaidSeat[]>;
   /**
    * Staff accepted the account's sign-up: every open review on it is cleared and recorded as an
    * accepted fact (ADR-223 decision 3). Answers how many reviews it cleared.

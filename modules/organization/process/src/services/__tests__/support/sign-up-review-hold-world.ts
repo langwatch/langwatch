@@ -38,7 +38,7 @@ export type HoldOptions = {
   /** `SIGN_UP_RUNNER_GATE`; on unless a test turns it off. */
   runnerGate?: boolean;
   /** Staff review recording a paid seat's release; the world's own unless a test swaps it. */
-  releases?: Pick<SignUpReviewService, "acceptPaidSeatRelease">;
+  releases?: Pick<SignUpReviewService, "acceptPaidSeatRelease" | "reviews">;
 };
 
 /** The decision model gives no answer unless a test scripts one. */
