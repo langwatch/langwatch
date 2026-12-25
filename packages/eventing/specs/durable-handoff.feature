@@ -200,6 +200,58 @@ Feature: Durable hand-off from an append to its lanes
     Then the append succeeds
     And the loss is counted as unrecorded
 
+  # No tenant label: Prometheus holds no customer ids. ADR-202, amendment 2026-12-24.
+  @unit
+  Scenario Outline: A kept hand-off is counted by its lane and why it was refused
+    Given a fold lane that cannot be staged because <refusal>
+    When an event is appended and the hand-off outbox records it
+    Then "es_handoff_total" counts the event as recorded for that lane, with reason "<reason>"
+
+    Examples:
+      | refusal                         | reason       |
+      | the tenant's backlog is full    | backlog_full |
+      | its drain finished on shutdown  | queue_closed |
+      | it threw any other error        | error        |
+
+  @unit
+  Scenario: A refused batch of commands is counted once per command
+    Given a batch of two commands the queue refuses
+    When the hand-off outbox records the batch and drains
+    Then "es_handoff_total" counts two recorded and two redriven
+
+  @unit
+  Scenario: A re-driven hand-off is counted by its lane
+    Given a recorded hand-off
+    When the hand-off outbox drains
+    Then "es_handoff_total" counts it as redriven for that lane, with reason "none"
+
+  # Counted as the history read starts, so a rebuild its job retries is counted again.
+  @unit
+  Scenario Outline: Every rebuild from an aggregate's history is counted by projection and reason
+    Given a projection whose aggregate has a history in the event log
+    When it is folded again from that history because of <cause>
+    Then "es_projection_rebuild_total" counts one rebuild for that projection, with reason "<reason>"
+
+    Examples:
+      | cause                          | reason         |
+      | a missed hand-off              | missed_handoff |
+      | a store that holds no state    | store_miss     |
+      | an event older than its state  | out_of_order   |
+      | an erasure                     | erasure        |
+
+  @unit
+  Scenario: One rebuild for several missed events is counted once
+    Given a backlog of missed events on one aggregate
+    When the hand-off outbox drains and one rebuild covers them all
+    Then "es_handoff_total" counts every missed event as recorded and as redriven
+    And "es_projection_rebuild_total" counts one rebuild
+
+  @unit
+  Scenario: A rebuild that never reaches the history is not counted
+    Given a projection store whose read fails
+    When a missed hand-off asks for a rebuild
+    Then "es_projection_rebuild_total" counts nothing
+
   @unit
   Scenario: A crash replay of a command without a declared key collapses onto the first append
     Given a command handler that declares no event key

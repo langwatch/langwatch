@@ -12,6 +12,7 @@ import {
 } from "@langwatch/automation-contract";
 import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { DispatchError } from "@langwatch/eventing";
+import { nowInstant } from "@langwatch/time";
 
 import { TRIGGER_MICROBATCH_WINDOW_LEAD_MS } from "../../../rules/automation-microbatch.rules.ts";
 import {
@@ -117,6 +118,7 @@ export class TriggerQueryRowsService {
     occurredAtMs: number;
   }): Promise<readonly Record<string, unknown>[]> {
     const { analytics } = this.deps;
+    const readAt = nowInstant().epochMilliseconds;
     const [project, protections] = await Promise.all([
       analytics.resolveApiKeyRunCaller({ projectId: input.tenantId }),
       analytics.resolveSavedBackgroundQueryProtections({ projectId: input.tenantId }),
@@ -149,7 +151,7 @@ export class TriggerQueryRowsService {
         isInstantEvalsEnabled: false,
       });
     } catch (error) {
-      throw await this.refusedRead({ ...input, trigger, protections, error });
+      throw await this.refusedRead({ ...input, trigger, protections, readAt, error });
     }
     await this.deps.refusals.clear({ projectId: input.tenantId, trigger });
     // A truncated page would land as success with rows missing; the same read truncates again.
@@ -175,6 +177,8 @@ export class TriggerQueryRowsService {
     tenantId: string;
     traceId: string;
     protections: LangWatchQLProtections;
+    /** When the refused read began. */
+    readAt: number;
     error: unknown;
   }): Promise<unknown> {
     const { error, protections } = input;
@@ -185,6 +189,7 @@ export class TriggerQueryRowsService {
         projectId: input.tenantId,
         trigger: input.trigger,
         gates: refusal.gates,
+        readAt: input.readAt,
       });
       if (outcome === "stopped") return error;
     }

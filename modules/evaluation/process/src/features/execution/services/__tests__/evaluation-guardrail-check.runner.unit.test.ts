@@ -13,6 +13,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import {
   EvaluationExecutionService,
@@ -69,6 +70,7 @@ function guardrailsOver({
     judges: createApiFixture<InstantEvalJudgeApi>({}),
     decisionModels: createApiFixture<ModelProviderApi>({}),
     privacy: createApiFixture<DataPrivacyApi>({}),
+    media: judgeFiles(),
     judgeRouting: {
       isRouted: unused("judgeRouting.isRouted"),
       isInstantRouted: unused("judgeRouting.isInstantRouted"),

@@ -258,7 +258,7 @@ const onlineEvaluationTestPreviewSchemaDefinition = z.object({
   traces: z.array(onlineEvaluationTestPreviewTraceSchema),
   /** Whether the query matched more traces than the preview lists. */
   hasMore: z.boolean(),
-  /** The matches the conditions were checked on, when others went unchecked and too few met them. */
+  /** The matches the conditions were checked on, when others went unchecked and too few met. */
   checkedMatches: z.number().int().positive().optional(),
 });
 export interface OnlineEvaluationTestPreviewSchema extends Named<

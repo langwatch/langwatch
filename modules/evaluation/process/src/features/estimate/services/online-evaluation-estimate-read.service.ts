@@ -6,6 +6,7 @@
 import type {
   AnalyticsApi,
   LangWatchQLPass,
+  LangWatchQLQueryResult,
   LangWatchQLRunCaller,
 } from "@langwatch/analytics-contract";
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
@@ -73,7 +74,7 @@ export class OnlineEvaluationEstimateReadService {
     sql: string;
     window: { start: Instant; end: Instant };
     pass: LangWatchQLPass;
-  }) {
+  }): Promise<LangWatchQLQueryResult> {
     await this.analytics.assertLangWatchQLWithinBounds({ projectId: run.projectId });
     return this.analytics.executeLangWatchQLPass({
       project: run.caller.project,

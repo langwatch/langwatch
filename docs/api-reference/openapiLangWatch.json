@@ -22407,7 +22407,7 @@
             "name": "device_code",
             "schema": {
               "type": "string",
-              "minLength": 1
+              "pattern": "^[\\w-]+$"
             },
             "required": true
           }

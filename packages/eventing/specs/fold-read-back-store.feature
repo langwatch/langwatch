@@ -157,8 +157,15 @@ Feature: Fold projections read back their own state
   Scenario: a fold whose last copy wins folds the newest copy sent under one key
     Given a fold that declares its last copy wins
     When two events carrying one idempotency key arrive in one batch or one after the other
-    Then both are folded in the order the log accepted them, so the newest has the last word
+    Then a batch folds both in the order the log accepted them, so the newest has the last word
+    And events that arrive one after the other are folded as they arrive
     And a fold that declares nothing keeps the first
+
+  @unit
+  Scenario: an event applied again is remembered by its latest delivery
+    Given a fold that remembers a limited number of the events it applied last
+    When an event is applied again after others and the oldest are forgotten
+    Then the event applied again is still remembered
 
   @unit
   Scenario: a rebuild folds the same copies as the live fold did

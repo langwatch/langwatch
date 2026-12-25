@@ -356,6 +356,15 @@ Feature: Test an unsaved online evaluation on the project's own traces
   # --- An evaluation the upgrade moved: no variables, its own mappings (ADR-274) ---
 
   @unit
+  Scenario: A draft that selects its own variables is judged with the trace's files
+    Given a trace whose user message holds text and an image, and a draft that selects its input
+    When the member tests it with an LLM judge at trace level
+    Then the judge gets the image with the input, as an online run does
+    And the trace is read with the member's own permissions
+    And a trace that cannot be read is an error, never judged as if it held no file
+    And a preview, a conversation and an evaluator that reads no files read no trace
+
+  @unit
   Scenario: A draft without variables is judged on the evaluation's own mappings
     Given a trace-level and a conversation-level draft whose query selects no variables, sent with the saved mappings
     When the member tests it

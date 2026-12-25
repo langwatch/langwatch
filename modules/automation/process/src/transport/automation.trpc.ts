@@ -153,6 +153,7 @@ export const automationTrpcTransport: TrpcRouterDeclaration<AutomationApi, typeo
     .handle(({ app, input }) => app.previewTriggerEmail(input))
 
     .procedure("previewMatchedEmail")
+    .withoutAudit("a preview drawn from trace text: it saves and sends nothing")
     .withPermission("triggers:update")
     .handle(({ app, input }) => app.previewTriggerEmail(input))
 

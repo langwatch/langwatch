@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Callbacks = { onSuccess?: (value: unknown) => void; onError?: (error: unknown) => void };
 
 const reads = vi.hoisted(() => ({
-  trigger: undefined as Record<string, unknown> | undefined,
+  trigger: undefined as Record<string, unknown> | null | undefined,
   nextFiring: undefined as Record<string, unknown> | undefined,
   matchesPerDay: 40,
   previewError: undefined as unknown,
@@ -510,6 +510,17 @@ describe("RegisteredAutomationStatementDrawer", () => {
       isEnabled.mockReturnValue(true);
       renderWithAutomationHost(drawer(), { host });
       expectLoading();
+    });
+
+    /** @scenario "A link to a deleted automation says it is gone" */
+    it("says the automation no longer exists once its read answers nothing", () => {
+      reads.trigger = null;
+      openLink(["release_online_evaluations_editor"]);
+
+      expect(screen.getByText("This automation no longer exists.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /try again|retry/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByText("the old automation editor")).not.toBeInTheDocument();
     });
 
     /** @scenario "The statement editor says from when a paused automation stopped" */
