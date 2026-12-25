@@ -47,6 +47,7 @@ vi.mock("../managed-server.app-user.ts", async (importOriginal) => ({
 
 import {
   ClickHouseMigrateTask,
+  migrateClickHouseEndpoint,
   resolveClickHouseMigrationTaskConfig,
   resolveStagedClickHouseEndpoints,
 } from "../clickhouse-migrate.task.ts";
@@ -225,6 +226,11 @@ describe("clickhouse-migrate task", () => {
         source.CLICKHOUSE_ADMIN_URL__acme__org_1,
         source.CLICKHOUSE_URL__beta__org_2,
       ]);
+      expect(stubs.runMigrations.mock.calls.map(([options]) => options.managed)).toEqual([
+        undefined,
+        true,
+        undefined,
+      ]);
       expect(stubs.provisionManagedAppUser).toHaveBeenCalledExactlyOnceWith({
         adminUrl: source.CLICKHOUSE_ADMIN_URL__acme__org_1,
         appUrl: source.CLICKHOUSE_URL__acme__org_1,
@@ -232,6 +238,21 @@ describe("clickhouse-migrate task", () => {
       expect(stubs.provisionManagedAppUser.mock.invocationCallOrder[0]).toBeGreaterThan(
         stubs.reconcileTTL.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
       );
+    });
+
+    /** @scenario "Tasks sign in to a managed server as its administrator" */
+    it("makes the app's user for the copy too, only where it is given the app's URL", async () => {
+      const [url, appUrl] = [
+        source.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        source.CLICKHOUSE_URL__acme__org_1,
+      ];
+      const endpoint = { url, source: {}, serverKind: "managed" as const };
+
+      await migrateClickHouseEndpoint({ ...endpoint, lock: privateLock() });
+      expect(stubs.provisionManagedAppUser).not.toHaveBeenCalled();
+
+      await migrateClickHouseEndpoint({ ...endpoint, appUrl, lock: privateLock() });
+      expect(stubs.provisionManagedAppUser.mock.calls).toEqual([[{ adminUrl: url, appUrl }]]);
     });
 
     /** @scenario "Without an administrator every task signs in with the route" */
@@ -402,6 +423,15 @@ describe("clickhouse-migrate task", () => {
       expect(config.privateEndpoints).toEqual([]);
       expect(resolveStagedClickHouseEndpoints(source)).toEqual([
         { organizationId: "org_1", url: "https://u:p@managed:8443/langwatch" },
+      ]);
+    });
+
+    /** @scenario "The upgrade stops when a managed server's administrator is not set" */
+    it("names the administrator's variable of a staged managed server", () => {
+      const kind = { CLICKHOUSE_SERVER_KIND__acme__org_1: "managed" };
+
+      expect(resolveStagedClickHouseEndpoints({ ...source, ...kind })).toMatchObject([
+        { adminVariable: "CLICKHOUSE_ADMIN_URL__acme__org_1" },
       ]);
     });
 

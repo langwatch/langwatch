@@ -608,6 +608,19 @@ function stepSchemaTo({ inputs }: { inputs: ImageUpgradeInputs }): StepSchemaTo 
   };
 }
 
+/** Each user the app signs in as on a server this run administers, once however many routes do. */
+function appUsersOf(
+  config: MigrationTaskConfig,
+): { target: string; adminUrl: string; appUrl: string }[] {
+  const users = new Map<string, { target: string; adminUrl: string; appUrl: string }>();
+  for (const endpoint of config.buildTime ? [] : config.privateEndpoints) {
+    const { url: adminUrl, appUrl } = endpoint;
+    if (appUrl === undefined || users.has(appUrl)) continue;
+    users.set(appUrl, { target: privateTargetOf(endpoint), adminUrl, appUrl });
+  }
+  return [...users.values()];
+}
+
 /**
  * Each ClickHouse target's TTL, the app's user of each managed server this run administers, then
  * the module work the entry point hands in. A target only read has none of its own.
@@ -618,7 +631,6 @@ export function imageReconcilers({
   inputs: Pick<ImageUpgradeInputs, "environment" | "readOnlyTargets" | "reconcilers">;
 }): UpgradeReconciler[] {
   const { config, targets } = clickhouseTargets(inputs);
-  const appUsers = config.buildTime ? [] : config.privateEndpoints;
   const changed = targets.filter(({ name }) => !inputs.readOnlyTargets?.has(name));
   return [
     ...changed.map((target) => ({
@@ -634,17 +646,13 @@ export function imageReconcilers({
           verbose: true,
         }),
     })),
-    ...appUsers.flatMap(({ organizationId, url, appUrl }) => {
-      if (appUrl === undefined) return [];
-      const target = privateTargetOf({ organizationId });
-      return {
-        name: `clickhouse-app-user:${target}`,
-        target,
-        run: async ({ isRolledOut = false }: { isRolledOut?: boolean }) => {
-          await provisionManagedAppUser({ adminUrl: url, appUrl, isRolledOut });
-        },
-      };
-    }),
+    ...appUsersOf(config).map(({ target, adminUrl, appUrl }) => ({
+      name: `clickhouse-app-user:${target}`,
+      target,
+      run: async () => {
+        await provisionManagedAppUser({ adminUrl, appUrl });
+      },
+    })),
     ...(inputs.reconcilers ?? []),
   ];
 }

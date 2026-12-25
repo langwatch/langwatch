@@ -18,7 +18,7 @@ import { readImageCodeSteps } from "../../gate/image-code-steps.ts";
 import { inProcessUpgrade } from "../../gate/in-process-upgrade.ts";
 import { assertCurrent } from "../../gate/serving-gate.ts";
 import { upgradeGateOver } from "../../gate/serving-upgrade-gate.ts";
-import { createLedgerTables, ledgerTables } from "../../ledger-tables.ts";
+import { createLedgerTables } from "../../ledger-tables.ts";
 import { UpgradeLedgerRepository } from "../../ledger.repository.ts";
 import type { ManifestStep, ReleaseManifest } from "../../manifest/manifest.ts";
 import type { UpgradeClickHouse } from "../../ports.ts";
@@ -2196,37 +2196,5 @@ describe.skipIf(!DB_URL)("the upgrade runner reading goose's history back", () =
         lastError: null,
       });
     });
-  });
-});
-
-describe("the reconcilers of an upgrade after another", () => {
-  /** @scenario "A reconciler is told that a rollout ended, unless the upgrade before it failed" */
-  it("are told of a rollout an hour after a success, not after a failure or on a first run", async () => {
-    const told: (boolean | undefined)[] = [];
-    let isFailing = false;
-    const reconciler: UpgradeReconciler = {
-      name: "app-user",
-      run: async ({ isRolledOut }) => {
-        told.push(isRolledOut);
-        if (isFailing) throw new Error("refused");
-      },
-    };
-    const applier = fakeApplier({ release: "3.21.0" });
-    const upgradeAnHourLater = async () => {
-      await run(runnerFor({ release: "3.21.0", applier, reconcilers: [reconciler] }));
-      const { run: runs } = await ledgerTables({ postgres: scratch.postgres });
-      await scratch.postgres.query(
-        `UPDATE ${runs} SET "started_at" = "started_at" - interval '61 minutes',
-          "finished_at" = "finished_at" - interval '61 minutes'`,
-      );
-    };
-
-    await upgradeAnHourLater();
-    isFailing = true;
-    await upgradeAnHourLater();
-    isFailing = false;
-    await upgradeAnHourLater();
-
-    expect(told).toEqual([false, true, false]);
   });
 });

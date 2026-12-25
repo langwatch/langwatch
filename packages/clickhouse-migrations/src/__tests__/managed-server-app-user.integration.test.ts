@@ -8,7 +8,8 @@ import { randomBytes } from "node:crypto";
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { MOVE_NAME_PREFIX } from "@langwatch/clickhouse-client";
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type * as Observability from "@langwatch/observability";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ClickHouseMigrateTask,
@@ -20,8 +21,25 @@ import {
   provisionManagedAppUser,
 } from "../managed-server.app-user.ts";
 
+const warn = vi.hoisted(() => vi.fn((_fields: object, _message: string) => undefined));
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof Observability>();
+  const createLogger: typeof actual.createLogger = (...args) =>
+    Object.assign(actual.createLogger(...args), { warn });
+  return { ...actual, createLogger };
+});
+
 const ACCESS_DENIED = "497";
 const AUTHENTICATION_FAILED = "516";
+const APP_SYSTEM_TABLES = [
+  "disks",
+  "mutations",
+  "parts",
+  "parts_columns",
+  "replicas",
+  "server_settings",
+  "storage_policies",
+];
 
 describe("given the app's user the upgrade made on a managed server", () => {
   let admin: ClickHouseClient;
@@ -59,7 +77,8 @@ describe("given the app's user the upgrade made on a managed server", () => {
           toString(granted_role_is_default), if(with_admin_option, ' to give', '')) AS line
         FROM system.role_grants WHERE user_name = '${user}' OR role_name = '${role}'`,
     });
-    const isSystemRead = (line: string) => line.startsWith(`${user} SELECT system.`);
+    const isSystemRead = (line: string) =>
+      APP_SYSTEM_TABLES.some((table) => line === `${user} SELECT system.${table}`);
     return rows
       .map(({ line }) => line)
       .filter((line) => !isSystemRead(line))
@@ -80,8 +99,7 @@ describe("given the app's user the upgrade made on a managed server", () => {
     return grants.flat(2).filter((grant) => /\w\*/.test(grant));
   }
 
-  const provision = ({ isRolledOut = true } = {}) =>
-    provisionManagedAppUser({ adminUrl, appUrl, isRolledOut });
+  const provision = () => provisionManagedAppUser({ adminUrl, appUrl });
   const ownAccess = () =>
     [
       `${user} SELECT ${database}.*`,
@@ -120,6 +138,7 @@ describe("given the app's user the upgrade made on a managed server", () => {
       await admin.command({ query });
     }
     await provision();
+    warn.mockClear();
     app = createClient({ url: appUrl });
   }, 120_000);
 
@@ -225,6 +244,27 @@ describe("given the app's user the upgrade made on a managed server", () => {
       ["a right to give its role on", () => [`GRANT ${role} TO ${user} WITH ADMIN OPTION`]],
       ["a wildcard beside its database", () => [`GRANT SELECT ON org_a*.* TO ${user}`]],
       ["a wildcard over its database", () => [`GRANT SELECT ON managed_app_*.* TO ${user}`]],
+      ["a wildcard after its database's name", () => [`GRANT SELECT ON ${database}*.* TO ${user}`]],
+      [
+        "a wildcard after its database's name on the role",
+        () => [`GRANT INSERT ON ${database}*.* TO ${role}`],
+      ],
+      [
+        "a read of a system table it has no use for",
+        () => [`GRANT SELECT ON system.users TO ${user}`],
+      ],
+      [
+        "a right to give a read of a system table on",
+        () => [`GRANT SELECT ON system.parts TO ${user} WITH GRANT OPTION`],
+      ],
+      [
+        "a read of another database's table with a system table's name",
+        () => [`GRANT SELECT ON org_a.parts TO ${user}`],
+      ],
+      ["a right its role lost", () => [`REVOKE ALTER DELETE ON ${database}.* FROM ${role}`]],
+      ["a default role taken away", () => [`ALTER USER ${user} DEFAULT ROLE NONE`]],
+      ["another right on a system table", () => [`GRANT INSERT ON system.parts TO ${user}`]],
+      ["a read of a system table on the role", () => [`GRANT SELECT ON system.parts TO ${role}`]],
       ["a wildcard on the role", () => [`GRANT INSERT ON org_a*.* TO ${role}`]],
       ["every right the administrator has", () => [`GRANT CURRENT GRANTS ON *.* TO ${user}`]],
     ])("corrects %s when nothing else changed", async (_drift, statements) => {
@@ -239,13 +279,14 @@ describe("given the app's user the upgrade made on a managed server", () => {
 
     /** @scenario "The app's user is brought back to its rights" */
     it("takes another role from the user", async () => {
-      await admin.command({ query: `CREATE ROLE ${user}_other` });
-      await admin.command({ query: `GRANT ${user}_other TO ${user}` });
+      const other = `\`${user} odd \\\`role\``;
+      await admin.command({ query: `CREATE ROLE ${other}` });
+      await admin.command({ query: `GRANT ${other} TO ${user}` });
 
       await provision();
 
       expect(await accessOf()).toEqual(ownAccess());
-      await admin.command({ query: `DROP ROLE ${user}_other` });
+      await admin.command({ query: `DROP ROLE ${other}` });
     });
 
     /** @scenario "The roles of a move stay with the app's user" */
@@ -283,6 +324,28 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await accessOf()).toEqual(ownAccess());
     });
 
+    /** @scenario "The app's user is brought back to its rights" */
+    it.each([
+      ["one right too many", () => `GRANT INSERT ON ${database}.* TO ${user}`],
+      ["a read of every table", () => `GRANT SELECT ON *.* TO ${user}`],
+      ["every right on the system tables", () => `GRANT ALL ON *.* TO ${user}`],
+    ])("refuses no read of a system table while it takes %s", async (_drift, statement) => {
+      await admin.command({ query: statement() });
+      let isDone = false;
+      const answers = new Set<unknown>();
+      const readers = APP_SYSTEM_TABLES.map(async (table) => {
+        while (!isDone) answers.add(await answerTo(`SELECT 1 FROM system.${table} LIMIT 0`));
+      });
+
+      const { statements } = await provision();
+      isDone = true;
+      await Promise.all(readers);
+
+      expect([...answers]).toEqual(["accepted"]);
+      expect(statements).toBe(1);
+      expect(await accessOf()).toEqual(ownAccess());
+    });
+
     /** @scenario "A system table the administrator may not give does not stop the upgrade" */
     it("goes on without the system tables an administrator may not give", async () => {
       const limited = new URL(adminUrl);
@@ -294,6 +357,8 @@ describe("given the app's user the upgrade made on a managed server", () => {
         `CREATE USER ${user}_admin IDENTIFIED BY 'made-up'`,
         `GRANT ACCESS MANAGEMENT ON *.* TO ${user}_admin`,
         `GRANT SELECT ON system.* TO ${user}_admin`,
+        `GRANT SELECT ON system.disks TO ${user}_admin WITH GRANT OPTION`,
+        `GRANT INSERT ON system.parts TO ${user}_admin WITH GRANT OPTION`,
         `GRANT SELECT, INSERT, ALTER, OPTIMIZE ON ${database}.* TO ${user}_admin WITH GRANT OPTION`,
       ]) {
         await admin.command({ query });
@@ -304,6 +369,14 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await accessOf()).toEqual(ownAccess());
       expect(await answerTo("INSERT INTO spans VALUES ('t', 'f', 1)")).toBe("accepted");
       expect(await answerTo("SELECT count() FROM system.parts")).toBe(ACCESS_DENIED);
+      expect(await answerTo("SELECT count() FROM system.disks")).toBe("accepted");
+      expect(warn.mock.calls.map(([fields]) => fields)).toEqual([
+        { user, tables: APP_SYSTEM_TABLES.filter((table) => table !== "disks") },
+      ]);
+      // A later correction asks for no read the user did not have.
+      await admin.command({ query: `GRANT INSERT ON system.parts TO ${user}` });
+      await provisionManagedAppUser({ adminUrl: limited.toString(), appUrl });
+      expect(await accessOf()).toEqual(ownAccess());
       await admin.command({ query: `DROP USER ${user}_admin` });
     });
 
@@ -316,15 +389,34 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await accessOf()).toEqual(ownAccess());
       expect(await answerTo("INSERT INTO spans VALUES ('t', 'e', 1)")).toBe("accepted");
     });
+  });
 
-    /** @scenario "A new password does not stop the running app" */
-    it("keeps the old password until the app has restarted with the new one", async () => {
+  describe("when the route names a new password", () => {
+    let running: URL;
+
+    beforeEach(async () => {
       await app.close();
       // The running app has the old password, and signs in anew for each of its reads.
       app = createClient({ url: appUrl, keep_alive: { enabled: false } });
+      running = new URL(appUrl);
       const moved = new URL(appUrl);
       moved.password = randomBytes(12).toString("hex");
       appUrl = moved.toString();
+    });
+
+    /** What the user a URL names is called by the server it signs in to. */
+    async function nameAt(url: string) {
+      const client = createClient({ url });
+      const rows = await rowsOf<{ name: string }>({
+        client,
+        query: "SELECT currentUser() AS name",
+      });
+      await client.close();
+      return rows.map(({ name }) => name);
+    }
+
+    /** @scenario "A new password does not stop the running app" */
+    it("adds it beside the old one, and no later upgrade takes either away", async () => {
       let isDone = false;
       const answers = new Set<unknown>();
       const reads = (async () => {
@@ -332,23 +424,38 @@ describe("given the app's user the upgrade made on a managed server", () => {
       })();
 
       const added = await provision();
+      const repeated = [await provision(), await provision()];
+      const names = await nameAt(appUrl);
+      // The route goes back to the password the app still runs with.
+      appUrl = running.toString();
+      repeated.push(await provision());
       isDone = true;
       await reads;
-      const restarted = createClient({ url: appUrl });
-      const readsNow = await rowsOf({ client: restarted, query: "SELECT currentUser() AS name" });
-      const repeated = await provision({ isRolledOut: false });
-      const oldAnswer = await answerTo("SELECT count() FROM spans");
-      const replaced = await provision();
 
-      expect([...answers]).toEqual(["accepted"]);
       expect(added).toEqual({ statements: 1 });
-      expect(readsNow).toEqual([{ name: user }]);
-      expect([repeated, oldAnswer]).toEqual([{ statements: 0 }, "accepted"]);
-      expect(replaced).toEqual({ statements: 1 });
+      expect(repeated).toEqual(Array.from({ length: 3 }, () => ({ statements: 0 })));
+      expect(names).toEqual([user]);
+      expect([...answers]).toEqual(["accepted"]);
+    });
+
+    /** @scenario "A new password does not stop the running app" */
+    it("names the user in the log, with the statement that ends the old password", async () => {
+      await provision();
+      await provision();
+      const told = warn.mock.calls.map(([fields, message]) => ({ fields, message }));
+      const statement = `ALTER USER ${user} IDENTIFIED BY '`;
+      await admin.command({ query: `${statement}${new URL(appUrl).password}'` });
+      warn.mockClear();
+      await provision();
+
+      const line = {
+        fields: { user, passwords: 2 },
+        message: expect.stringContaining(statement),
+      };
+      expect(told).toEqual([line, line]);
+      expect(warn).not.toHaveBeenCalled();
+      expect(await nameAt(appUrl)).toEqual([user]);
       expect(await answerTo("SELECT count() FROM spans")).toBe(AUTHENTICATION_FAILED);
-      expect(await provision()).toEqual({ statements: 0 });
-      expect(await rowsOf({ client: restarted, query: "SELECT 1 AS n" })).toEqual([{ n: 1 }]);
-      await restarted.close();
     });
   });
 
