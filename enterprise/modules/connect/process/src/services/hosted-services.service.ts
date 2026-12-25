@@ -74,6 +74,7 @@ export class HostedServicesService {
     );
     const { costUsd, priceUsd } = this.collaborators.judge.priceOf({
       inputTokens: judgement.inputTokens,
+      ...(judgement.costNanoUsd === undefined ? {} : { costNanoUsd: judgement.costNanoUsd }),
     });
 
     // A skipped judgement billed no tokens, so there is nothing to meter.
@@ -183,5 +184,8 @@ export interface HostedJudge {
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement>;
   /** What one judgement cost LangWatch, and what the customer is charged. */
-  priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
+  priceOf(input: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  };
 }

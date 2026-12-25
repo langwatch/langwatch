@@ -6,7 +6,10 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-pricing.feature
  */
 
-import type { InstantEvalJudgeRoutePricing } from "./instant-eval-judge-route.ts";
+import type {
+  InstantEvalJudgeRoutePricing,
+  InstantEvalSearchCeilingRates,
+} from "./instant-eval-judge-route.ts";
 import type { InstantEvalPricing } from "./instant-eval-judge.api.ts";
 
 /** The shipped rate, measured September 2026. The markup applies to every plan. */
@@ -115,22 +118,27 @@ export function instantEvalRoutedQueryCeilingNanoUsd({
 /**
  * A routed run's cost ceiling in nano-USD, frozen at creation (ADR-190 decision 14): a query's
  * rate per million judged tokens plus one row's worst case, so a one-row run can hold its first
- * send. `judgedTokens` counts the text once per question.
+ * send. `judgedTokens` counts the text once per question; `rates` are the deployed prices' own.
  */
 export function instantEvalRoutedRunCeilingNanoUsd({
   judgedTokens,
+  askedQuestions = 0,
   oneRowHeadroomNanoUsd,
+  rates = {
+    usdPerMillionTokens: INSTANT_EVAL_ROUTED_CEILING_USD_PER_MILLION,
+    usdPerMillionQuestions: 0,
+  },
 }: {
   judgedTokens: number;
+  /** Questions times rows: an LLM leg pays its prompt and answer once for each. */
+  askedQuestions?: number;
   oneRowHeadroomNanoUsd: number;
+  rates?: InstantEvalSearchCeilingRates | undefined;
 }): number {
-  return (
-    Math.round(
-      (judgedTokens / TOKENS_PER_MILLION) *
-        INSTANT_EVAL_ROUTED_CEILING_USD_PER_MILLION *
-        NANO_USD_PER_USD,
-    ) + Math.ceil(oneRowHeadroomNanoUsd)
-  );
+  const usd =
+    (judgedTokens / TOKENS_PER_MILLION) * rates.usdPerMillionTokens +
+    (askedQuestions / TOKENS_PER_MILLION) * rates.usdPerMillionQuestions;
+  return Math.round(usd * NANO_USD_PER_USD) + Math.ceil(oneRowHeadroomNanoUsd);
 }
 
 /**

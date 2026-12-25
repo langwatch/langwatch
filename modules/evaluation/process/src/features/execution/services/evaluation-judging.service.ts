@@ -55,7 +55,7 @@ import type {
 } from "./evaluation-monitor-judgments.service.ts";
 
 type EvaluationJudgingDeps = Readonly<{
-  /** `routedSearchCall` is read only with the routed Instant flag on. */
+  /** `routedSearchCall` is read only with a routed Instant flag on. */
   judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
@@ -368,8 +368,7 @@ export class EvaluationJudgingService {
 
   /**
    * Decides routing first, then recalls, so a verdict is recalled only from the judge used.
-   * One route at most: `llm_judge`, else `search` for yes or no questions (ADR-190 decision 14),
-   * else none.
+   * One route at most: a guardrail's own, else `llm_judge`, else `search` (ADR-190 decision 18).
    */
   private async recalled({
     resolved,

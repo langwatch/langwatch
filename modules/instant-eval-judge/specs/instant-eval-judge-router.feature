@@ -101,7 +101,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a configured route table whose routes, fallbacks and turn decision reach no hosted classifier backend
     When a routed call is judged, or a call with no route arrives
     Then the hosted classifier is never called
-    And the call with no route, or a question the table cannot route, is skipped as not configured
+    And the call with no route takes the search route, whatever it asks
+    And a kind the table names no slot for is skipped as not configured, and start logs it as an error
     And the judge still reports itself configured while the entry the router selects for some search slot can be called, and not configured when none can
 
   @unit
@@ -448,6 +449,12 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it is still a product flag, off everywhere, that routes judged queries alone
     And its text says the routed Instant flag routes queries too
 
+  @unit
+  Scenario: Every Instant call has its own routing flag, off everywhere by default
+    Given the feature flag registry
+    When the every-call flag is read with no targeting rule, on LangWatch Cloud or self-hosted
+    Then it is off, so no score, category, mixed or guardrail call is routed until a rule turns it on
+
   # --- The routed search call: one read every caller asks before it sends the route ---
 
   @unit
@@ -473,8 +480,43 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit
   Scenario: Score, category and mixed calls send no route
     Given a call with a score question, a category question, a mix of kinds, no question or more than 20
-    When it asks whether it routes
-    Then the answer is unrouted, so it keeps today's single classifier call
+    When it asks whether it routes as a yes or no call, on an install with a hosted classifier
+    Then the answer is unrouted, so it keeps the single classifier call
+
+  @unit
+  Scenario: Every kind of call routes when the caller asks for every call
+    Given a route table with score and category slots
+    When a score, a category, a mix of kinds or more than 20 questions asks whether it routes as every call
+    Then the answer is routed, at the summed worst case of each kind's own plan
+    And no question, or a kind the table names no slot for, is still unrouted
+
+  @unit
+  Scenario: Every call routes where no hosted classifier can answer
+    Given a route table that names no hosted classifier
+    When any call asks whether it routes
+    Then the answer is routed whatever the caller's flags say, and says it is the only answer there is
+
+  @unit
+  Scenario: A routed guardrail asks one backend and never escalates
+    Given a route table whose slots gate, pair or escalate
+    When a guardrail check of any kind is planned
+    Then it asks the table's guardrail backend, or the slot's primary where the table names none
+    And only that backend's own fallbacks follow it
+    And its ceiling counts only those sends
+
+  @unit
+  Scenario: A table's guardrail backend is checked at start
+    Given a route table that names a guardrail backend
+    When the table is read
+    Then an unknown backend is refused, naming it
+    And a known one no slot asks is still checked for a price and a key
+
+  @unit
+  Scenario: The deployed prices may set the rates of a routed run's maximum
+    Given route prices that name a rate per judged token and an amount per question
+    When a routed call is asked for
+    Then the answer carries those rates, and a run's maximum is made of them
+    And prices that name none keep the shipped token rate
 
   @unit
   Scenario: A routed call is held at its worst case
@@ -683,18 +725,32 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
 
   @unit
   Scenario: A guardrail on LangWatch Instant sends no route
-    Given the routed Instant flag is on for the project's organization
+    Given the routed Instant flag is on for the project's organization and the every-call flag is off
     And a request or response guardrail whose judge is LangWatch Instant (preview)
     When the guardrail runs
     Then the judge call carries no route
-    And neither the flag nor the table is read, because a guardrail has 0.8 s or 5 s to answer
+    And the routed flag is not read, because it never routes a guardrail
+
+  @unit
+  Scenario: A guardrail sends the guardrail route with the every-call flag, or with no classifier
+    Given the every-call flag is on for the project's organization, or the table names no hosted classifier
+    When a guardrail runs on LangWatch Instant (preview) or on LangWatch Evals (preview)
+    Then the judge call carries the search route marked as a guardrail
+    And its own 0.8 s or 5 s limit still ends it
+    And with no hosted classifier no flag is read
+
+  @unit
+  Scenario: With the every-call flag a score or category judge sends the search route
+    Given the every-call flag is on for the project's organization and the routed flag is off
+    When a score or category judge runs on LangWatch Instant (preview)
+    Then the table is asked about every call, and the judge call carries the "search" route
 
   @unit
   Scenario: With the routed Instant flag off a judge on LangWatch Instant sends no route
     Given the routed Instant flag is off for the project's organization
     When an LLM judge evaluation whose model is LangWatch Instant (preview) runs
     Then the judge call carries no route
-    And the table is not asked
+    But where the table names no hosted classifier it carries the "search" route, since it is routed anyway
 
   @unit
   Scenario: A judge with a reason or other non-yes/no question keeps the single call

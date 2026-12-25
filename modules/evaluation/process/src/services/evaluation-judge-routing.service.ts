@@ -7,6 +7,7 @@
 import type { FeatureFlagApi, FeatureFlagKey } from "@langwatch/feature-flag-contract";
 import {
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
+  INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
 } from "@langwatch/instant-eval-judge-contract";
 
@@ -18,9 +19,9 @@ export type EvaluationJudgeRouting = Readonly<{
   isRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
   /**
    * The routed Instant flag (ADR-190 decision 14): yes or no questions on LangWatch Instant
-   * (preview) send the search route.
+   * (preview). With `isEveryCall`, the flag that routes the rest too (decision 18).
    */
-  isInstantRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
+  isInstantRouted: (input: EvaluationFlagTarget & { isEveryCall?: true }) => Promise<boolean>;
   /** Whether LangWatch switched its hosted model off for the organization, whatever its plan. */
   isHostedOff: (input: EvaluationFlagTarget) => Promise<boolean>;
 }>;
@@ -38,11 +39,20 @@ export class EvaluationJudgeRoutingService implements EvaluationJudgeRouting {
   }): Promise<boolean> =>
     this.isOrganizationFlagged({ flagKey: "release_instant_evals_judge_router", ...input });
 
-  readonly isInstantRouted = (input: {
+  readonly isInstantRouted = ({
+    projectId,
+    organizationId,
+    isEveryCall,
+  }: {
     projectId: string;
     organizationId: string | undefined;
+    isEveryCall?: true;
   }): Promise<boolean> =>
-    this.isOrganizationFlagged({ flagKey: INSTANT_EVALS_ROUTED_FLAG, ...input });
+    this.isOrganizationFlagged({
+      flagKey: isEveryCall ? INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG : INSTANT_EVALS_ROUTED_FLAG,
+      projectId,
+      organizationId,
+    });
 
   readonly isHostedOff = (input: {
     projectId: string;

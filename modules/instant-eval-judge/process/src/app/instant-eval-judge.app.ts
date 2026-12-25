@@ -27,6 +27,7 @@ import {
   type InstantEvalScenarioJudgeCall,
   isInstantEvalGeminiDecisionsModel,
   isLangWatchJudgeHost,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -183,6 +184,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#classifier = classifier;
     this.#isRouterAnswering =
       isTableConfigured && this.#isCloud && isSearchReachingAnLlm({ table: routeTable });
+    // With no hosted classifier here, a call that carries no route takes the search route.
+    const defaultRoute =
+      classifier === undefined && this.#isRouterAnswering ? SEARCH_ROUTE : undefined;
+    if (defaultRoute) InstantEvalJudgeModule.logUnroutedKinds({ setup, table: routeTable });
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
@@ -205,8 +210,15 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       ownModelUsageHandOff: this.#ownModelSpendHandOff,
       limiter,
       isCloud: this.#isCloud,
-      routedSearchCeilingNanoUsd: (input) => {
-        const call = this.#searchCall(input);
+      defaultRoute,
+      // The call already carries its route, so the ceiling is asked for whatever it asks.
+      routedSearchCeilingNanoUsd: ({ text, questions, route }) => {
+        const call = this.#searchCall({
+          text,
+          questions,
+          coverage: "every_call",
+          isGuardrail: route?.isGuardrail === true,
+        });
         return call.outcome === "routed" ? call.ceilingNanoUsd : undefined;
       },
       recordSpendPriced: async (fact) => {
@@ -373,8 +385,27 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       table: this.#routeTable,
       pricing: this.#routePricing,
       isCloud: this.#isCloud,
+      hasHostedClassifier: this.#classifier !== undefined,
       ...input,
     });
+  }
+
+  /** A kind with no slot is skipped where no hosted classifier can answer it; start says so. */
+  private static logUnroutedKinds({
+    setup,
+    table,
+  }: {
+    setup: InstantEvalJudgeSetup;
+    table: InstantEvalJudgeRouteTable;
+  }): void {
+    const logger = setup.channels.logger ?? defaultLogger;
+    for (const kind of ["score", "category"] as const) {
+      if (table.kinds[kind]) continue;
+      logger.error(
+        { problem: "route_kind_unanswered", kind },
+        `Instant Evals route: no slot for ${kind} questions and no hosted classifier; they skip`,
+      );
+    }
   }
 
   classify(input: InstantEvalClassification): Promise<InstantEvalJudgement> {

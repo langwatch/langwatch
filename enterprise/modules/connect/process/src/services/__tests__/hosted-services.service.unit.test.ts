@@ -55,8 +55,9 @@ class RecordingJudge implements HostedJudge {
     return this.judgement;
   }
 
-  priceOf({ inputTokens }: { inputTokens: number }) {
-    const costUsd = (inputTokens / 1_000_000) * 0.042;
+  priceOf({ inputTokens, costNanoUsd }: { inputTokens: number; costNanoUsd?: number }) {
+    const costUsd =
+      costNanoUsd === undefined ? (inputTokens / 1_000_000) * 0.042 : costNanoUsd / 1e9;
     return { costUsd, priceUsd: costUsd * 1.3 };
   }
 }
@@ -130,6 +131,26 @@ describe("HostedServicesService.classify", () => {
     expect(answer).not.toHaveProperty("cost_usd");
     expect(spend[0]?.costUsd).toBeCloseTo(0.042, 10);
     expect(spend[0]?.priceUsd).toBeCloseTo(0.042 * 1.3, 10);
+  });
+
+  /** @scenario "A hosted judgement that was routed is charged at the summed cost of its calls" */
+  it("charges a routed judgement its calls' summed cost at the markup", async () => {
+    const { service, spend } = harness({
+      judgement: {
+        verdicts: [],
+        inputTokens: 1_000_000,
+        costNanoUsd: 115_500_000,
+        isTextTruncated: false,
+      },
+    });
+
+    const answer = await service.classify({
+      caller: CALLER,
+      payload: { text: "hello", questions: [QUESTION] },
+    });
+
+    expect(answer.charged_usd).toBeCloseTo(0.1155 * 1.3, 10);
+    expect(spend[0]?.costUsd).toBeCloseTo(0.1155, 10);
   });
 
   /** @scenario "A connected customer is governed by its contract budget, not the free allowance" */

@@ -1,13 +1,14 @@
 /**
  * Whether a project's judged queries and runs send the `search` route: its rollout flags, read
- * for the project within its organization (ADR-190 decisions 13 and 14). The routed flag routes
- * only where the leaf says the questions really route.
+ * for the project within its organization (ADR-190 decisions 13, 14 and 18). A routed flag routes
+ * only where the leaf says the questions really route; with no hosted classifier none is needed.
  * @see specs/lwql/eval-functions.feature
  */
 
 import { INSTANT_EVALS_SEARCH_ROUTER_FLAG } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_ROUTING_PROBE_TEXT,
+  INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
   type InstantEvalJudgeApi,
   type InstantEvalQuestion,
@@ -35,7 +36,7 @@ export class InstantEvalSearchRoutingService {
     return new InstantEvalSearchRoutingService(deps);
   }
 
-  /** The queries-only flag, or the routed flag where the leaf says the questions route. */
+  /** The queries-only flag, or a routed flag where the leaf says the questions route. */
   async isQueryRouted({
     projectId,
     questions,
@@ -50,7 +51,7 @@ export class InstantEvalSearchRoutingService {
   }
 
   /**
-   * A run routes when the routed flag is on for its project, it is not on an own decision model,
+   * A run routes when a routed flag is on for its project, it is not on an own decision model,
    * and the leaf says its questions route. A read that throws is an unrouted run, never a refused
    * one: the flag only ever adds a bound.
    */
@@ -87,12 +88,17 @@ export class InstantEvalSearchRoutingService {
     questions: readonly InstantEvalQuestion[];
   }): Promise<boolean> {
     try {
-      if (!(await this.deps.flags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, scope))) return false;
-      const call = await this.deps.judges.routedSearchCall({
+      const { flags, judges } = this.deps;
+      const isEveryCall = await flags.isEnabled(INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG, scope);
+      const isFlagged = isEveryCall || (await flags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, scope));
+      const call = await judges.routedSearchCall({
         text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
         questions,
+        ...(isEveryCall ? { coverage: "every_call" } : {}),
       });
-      return call.outcome === "routed";
+      if (call.outcome !== "routed") return false;
+      // With no hosted classifier here the call is routed anyway: price and bound it as one.
+      return isFlagged || call.isOnlyAnswer === true;
     } catch (error) {
       logger.error(
         { projectId: scope.projectId, error },

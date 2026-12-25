@@ -35,6 +35,12 @@ Feature: Hosted services on the gateway host
     And the response carries no provider cost
 
   @unit
+  Scenario: A hosted judgement that was routed is charged at the summed cost of its calls
+    Given LangWatch Cloud's route table names no hosted classifier, so the call was routed
+    When the judgement names what its calls cost
+    Then the customer is charged that cost at the markup, not its input tokens at the list rate
+
+  @unit
   Scenario: A license without the entitlement is refused
     Given the license is not entitled to "instant_evals"
     When the install calls the classify route
