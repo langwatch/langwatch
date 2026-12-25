@@ -864,7 +864,10 @@ export interface TraceAppDependencies {
   annotationCommands?: TraceAnnotationCommands;
   traces: Readonly<{
     existence: TraceExistenceRepository;
-    erasedIngest: Pick<TraceErasedIngestService, "erasedTraceIds" | "confirmedErasedTraceIds">;
+    erasedIngest: Pick<
+      TraceErasedIngestService,
+      "currentErasedTraceIds" | "confirmedErasedTraceIds"
+    >;
     /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
@@ -1691,6 +1694,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       }),
       job: TraceErasureJobService.create({
         storage: repositories.erasureStorage,
+        removals: repositories.removals,
         requests: repositories.erasureRequests,
         commands,
         storedObjects: dependencies.storedObjects,
@@ -3056,7 +3060,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     const lookup = { tenantId: projectId, traceIds };
     const erased = strict
       ? await erasedIngest.confirmedErasedTraceIds(lookup)
-      : await erasedIngest.erasedTraceIds(lookup);
+      : await erasedIngest.currentErasedTraceIds(lookup);
     return [...erased];
   }
 

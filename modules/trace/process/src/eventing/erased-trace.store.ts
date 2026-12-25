@@ -48,8 +48,8 @@ export class ErasedTraceAppendStore<Row extends { traceId: string }> implements 
 }
 
 /**
- * A trace fold's durable store that writes no state of an erased trace (ADR-217 §9). It goes
- * under the fold cache, so a replay, which writes past the cache, keeps an erased trace erased.
+ * A trace fold's store that writes no state of an erased trace (ADR-217 §9). It goes around the
+ * fold cache, so a refused state is not cached either, and around the tier a replay writes.
  */
 export function erasedTraceFoldStore<State>({
   store,
@@ -58,7 +58,7 @@ export function erasedTraceFoldStore<State>({
   store: FoldProjectionStore<State>;
   erasedWrites: ErasedWrites;
 }): FoldProjectionStore<State> {
-  const { storeBatch } = store;
+  const { replayTier, storeBatch } = store;
   return {
     get: (aggregateId, context) => store.get(aggregateId, context),
     store: async (state, context) => {
@@ -85,6 +85,9 @@ export function erasedTraceFoldStore<State>({
           });
         }
       },
+    }),
+    ...(replayTier && {
+      replayTier: () => erasedTraceFoldStore({ store: replayTier.call(store), erasedWrites }),
     }),
     ...(store.getWithApplied && { getWithApplied: store.getWithApplied.bind(store) }),
     ...(store.delete && { delete: store.delete.bind(store) }),

@@ -18,6 +18,7 @@ import type {
   TraceErasureRequestRecord,
 } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceErasureStorageRepository } from "../repositories/trace-erasure-storage.repository.ts";
+import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import { isErasureComplete } from "../rules/trace-erasure-request.rules.ts";
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
 
@@ -36,8 +37,17 @@ export class TraceErasureRequestBehindError extends Error {
   }
 }
 
+/** The traces' `deleted` rows are not written yet, so a late write could still store them. */
+export class TraceErasureMarksBehindError extends Error {
+  constructor(requestId: string) {
+    super(`The traces of the erasure request ${requestId} are not all marked deleted yet`);
+    this.name = "TraceErasureMarksBehindError";
+  }
+}
+
 type TraceErasureJobServiceDeps = {
-  storage: TraceErasureStorageRepository;
+  storage: Pick<TraceErasureStorageRepository, "eraseTraces">;
+  removals: Pick<TraceRemovalRepository, "findErasedTraceIds">;
   requests: TraceErasureRequestReader;
   commands: TraceRemovalCommandsService;
   storedObjects: Pick<StoredObjectApi, "deleteOwnerObjects">;
@@ -55,10 +65,15 @@ export class TraceErasureJobService {
     return new TraceErasureJobService(deps);
   }
 
+  /** Erases only once late writes can see the marks: another job writes them, and may be late. */
   async eraseMarkedChunk(marked: TraceErasureTracesMarkedEventData): Promise<void> {
     const { erasure } = this.deps.commands;
     const { organizationId, requestId, projectId, traceIds, chunk } = marked;
     if (!isMarkedForOwner({ marked, owner: TRACE_ERASURE_OWNER })) return;
+    const seen = await this.deps.removals.findErasedTraceIds({ tenantId: projectId, traceIds });
+    if (traceIds.some((traceId) => !seen.has(traceId))) {
+      throw new TraceErasureMarksBehindError(requestId);
+    }
     await erasure.recordErasingStarted.send({
       tenantId: organizationId,
       requestId,

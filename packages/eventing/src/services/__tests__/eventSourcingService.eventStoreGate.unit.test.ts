@@ -2,10 +2,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { Event } from "../../domain/types.ts";
+import { sealMapProjection } from "../../projections/sealedProjection.ts";
 import type { EventStoreGate } from "../../stores/eventStoreGate.types.ts";
 import { EventSourcingService } from "../eventSourcingService.ts";
 import {
   createMockEventStore,
+  createMockMapProjectionDefinition,
   createTestAggregateType,
   createTestEvent,
   createTestEventStoreReadContext,
@@ -21,22 +23,31 @@ const eventOf = (aggregateId: string) =>
 
 function serviceWith(eventStoreGate?: EventStoreGate<Event>) {
   const eventStore = createMockEventStore<Event>();
+  const mapped: string[] = [];
+  const projection = createMockMapProjectionDefinition("test-map", {
+    eventTypes: [TEST_CONSTANTS.EVENT_TYPE_1],
+    map: (event) => {
+      mapped.push(String(event.aggregateId));
+      return null;
+    },
+  });
   const service = new EventSourcingService<Event>({
     parseEvent: parseTestEvent,
     pipelineName: TEST_CONSTANTS.PIPELINE_NAME,
     aggregateType: createTestAggregateType(),
     allowedEventTypes: [TEST_CONSTANTS.EVENT_TYPE_1, TEST_CONSTANTS.EVENT_TYPE_2],
     eventStore,
+    mapProjections: [sealMapProjection(projection)],
     ...(eventStoreGate && { eventStoreGate }),
   });
-  return { service, eventStore };
+  return { service, eventStore, mapped };
 }
 
 describe("EventSourcingService event store gate", () => {
   describe("given a pipeline whose gate leaves out one aggregate", () => {
     /** @scenario A pipeline's gate decides which events are stored */
-    it("stores the events the gate admits and no other", async () => {
-      const { service, eventStore } = serviceWith(async ({ events, store }) =>
+    it("stores and dispatches the events the gate admits and no other", async () => {
+      const { service, eventStore, mapped } = serviceWith(async ({ events, store }) =>
         store(events.filter(({ aggregateId }) => aggregateId !== "gone")),
       );
 
@@ -48,6 +59,7 @@ describe("EventSourcingService event store gate", () => {
         context,
         createTestAggregateType(),
       );
+      expect(mapped).toEqual(["kept"]);
     });
 
     it("never reaches the store when the gate admits nothing", async () => {

@@ -158,6 +158,12 @@ export interface FoldProjectionStore<State> {
    */
   store: (state: State, context: ProjectionStoreContext) => Promise<State | void>;
 
+  /**
+   * What a replay writes instead of this store: a store behind a cache answers its durable tier,
+   * and a store wrapping one answers that tier wrapped. Absent, a replay writes this store.
+   */
+  replayTier?: () => FoldProjectionStore<State>;
+
   /** Optional batch store for persisting multiple fold states at once. */
   storeBatch?: (entries: { state: State; context: ProjectionStoreContext }[]) => Promise<void>;
 

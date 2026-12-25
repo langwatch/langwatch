@@ -93,6 +93,26 @@ export class TraceErasedIngestService extends TraceIngressErasures {
     if (!oldest.done) this.#present.delete(oldest.value);
   }
 
+  /**
+   * For another module's late writes: once the tenant has an erasure the store is asked every
+   * time, since not every owner waits out this process's memory of a trace before it erases.
+   */
+  async currentErasedTraceIds({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<ReadonlySet<string>> {
+    try {
+      if (traceIds.length === 0 || !(await this.#hasErasures(tenantId))) return NONE;
+      return await this.confirmedErasedTraceIds({ tenantId, traceIds });
+    } catch (error) {
+      this.#logger.warn({ error, tenantId }, "Erased-trace lookup failed; admitting the data");
+      return NONE;
+    }
+  }
+
   /** The asked traces deleted forever, from the removal store itself; a failed lookup throws. */
   async confirmedErasedTraceIds({
     tenantId,

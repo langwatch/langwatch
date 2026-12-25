@@ -62,6 +62,32 @@ export class EventLogErasure {
     return [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE];
   }
 
+  /** Per aggregate that still has any, its stored events: what an erase left, or was too late for. */
+  async countEvents({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  }): Promise<Map<string, number>> {
+    if (aggregateIds.length === 0) return new Map();
+    assertErasable({ tenantId, aggregateType, aggregateIds });
+    const { rows } = await this.client.query<{ aggregateId: string; total: string | number }>({
+      tenantId,
+      table: EVENT_LOG_TABLE,
+      kind: "read",
+      // ID_BOUND_SKIP: an event left behind can be of any age.
+      sql:
+        `SELECT AggregateId AS aggregateId, count() AS total FROM ${EVENT_LOG_TABLE} ` +
+        "WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
+        "AND AggregateId IN {aggregateIds:Array(String)} GROUP BY AggregateId",
+      params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
+    });
+    return new Map(rows.map((row) => [row.aggregateId, Number(row.total)]));
+  }
+
   /**
    * Deletes only the events of these aggregates whose payload names one of `traceIds` at
    * `traceIdPath` (JSON keys from the payload root); the aggregates' other events stay. The id

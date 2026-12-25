@@ -36,6 +36,7 @@ import type {
 } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import { chunkTraceIds, TRACE_ERASURE_KSUID_RESOURCE } from "../rules/trace-removal.rules.ts";
+import { TraceErasedWriteService } from "../services/trace-erased-write.service.ts";
 import { TraceRemovalService } from "../services/trace-removal.service.ts";
 import { TraceRemovalStorage } from "./support/trace-removal.clickhouse.ts";
 import { traceRemovalHarness, type TraceRemovalHarness } from "./support/trace-removal.harness.ts";
@@ -295,6 +296,33 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await summariesLeft(deleted)).toBe(0);
         expect(await summariesLeft(traceIds)).toBe(8);
         expect(await storage.billedUsage(organizationId)).toEqual({ events: 10, traces: 10 });
+      });
+    });
+
+    describe("when an attempt stored rows after the erasure and never checked", () => {
+      /** @scenario A worker that stops after storing a deleted trace leaves nothing once retried */
+      it("erases them when the write is delivered again", async () => {
+        const { deleteForever, settle } = compose();
+        const [late, other] = (await seeded("late", 2)) as [string, string];
+        await deleteForever([late]);
+        await settle();
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: [late] });
+        expect(await summariesLeft([late])).toBe(1);
+        const written: string[] = [];
+
+        await TraceErasedWriteService.create({
+          removals,
+          storage: ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)),
+        }).write({
+          tenantId: SUPPORT,
+          records: [late, other],
+          traceIdOf: (traceId) => traceId,
+          write: async (kept) => void written.push(...kept),
+        });
+
+        expect(await summariesLeft([late])).toBe(0);
+        expect(await summariesLeft([other])).toBe(1);
+        expect(written).toEqual([other]);
       });
     });
 

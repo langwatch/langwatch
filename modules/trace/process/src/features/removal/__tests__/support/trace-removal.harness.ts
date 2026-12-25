@@ -71,6 +71,7 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
         erasedByTrace.push(input.traceIds);
       },
     },
+    removals,
     requests,
     commands,
     storedObjects: media.storedObjects,

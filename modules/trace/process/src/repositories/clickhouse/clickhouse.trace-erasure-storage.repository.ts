@@ -50,4 +50,35 @@ export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorage
       await this.#eventLog.eraseAggregates({ tenantId, aggregateType, aggregateIds: traceIds });
     }
   }
+
+  async countRows({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<Map<string, number>> {
+    if (traceIds.length === 0) return new Map();
+    const params = { tenantId, traceIds: [...traceIds] };
+    const counted = await Promise.all([
+      ...TRACE_ERASURE_TABLES.map(async (table) => {
+        const { rows } = await this.#clickhouse.query<{ traceId: string; total: string | number }>({
+          tenantId,
+          table,
+          // ID_BOUND_SKIP: a row left behind can be of any age, and may be missing from the index.
+          sql: `SELECT TraceId AS traceId, count() AS total FROM ${table} WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)} GROUP BY TraceId`,
+          params,
+        });
+        return new Map(rows.map((row) => [row.traceId, Number(row.total)]));
+      }),
+      ...TRACE_KEYED_AGGREGATE_TYPES.map((aggregateType) =>
+        this.#eventLog.countEvents({ tenantId, aggregateType, aggregateIds: traceIds }),
+      ),
+    ]);
+    const totals = new Map<string, number>();
+    for (const [traceId, rows] of counted.flatMap((perTrace) => [...perTrace])) {
+      totals.set(traceId, (totals.get(traceId) ?? 0) + rows);
+    }
+    return totals;
+  }
 }

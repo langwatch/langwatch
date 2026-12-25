@@ -241,7 +241,7 @@ exports[`the @langwatch/eventing public surface > given the ./server entry > exp
   "EVENT_LOG_SELECT_COLUMNS: string",
   "EVENT_TABLES: object",
   "EVENT_TABLE_DECLARATIONS: object",
-  "EventLogErasure: class [eraseAggregates, eraseEvents, eraseEventsOfTraces, holdsIdIndex]",
+  "EventLogErasure: class [countEvents, eraseAggregates, eraseEvents, eraseEventsOfTraces, holdsIdIndex]",
   "EventLogRetention: class [aggregateTypesWhere, assertCategory, categoryOfMutation, finiteEventTypeGuard, holdsIdIndex, indefiniteEventTypeTerms, indefinitePredicate, keepIndefiniteIndexRows, keepIndefiniteRows, raiseCategory, raiseIdIndexRetention, retainCategory, rewriteCategory]",
   "EventingClickHouseEventExplorer: class [findAggregates, findEventsByAggregate, searchAggregates]",
   "EventingClickHouseEventRepository: class [buildPagedQuery, countEventRecords, eraseEventRecordsOfAggregates, findAggregateIdsOfTraces, findEventRecordsOfAggregates, getClient, getEventRecord, getEventRecords, getEventRecordsUpTo, getEventRecordsUpToPaged, insertEventLog, insertEventRecords, occurredAtFloor, occurredAtFloorOfAggregates, probeEventRecordsBefore]",

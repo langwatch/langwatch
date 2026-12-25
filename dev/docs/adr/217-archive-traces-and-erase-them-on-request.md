@@ -154,8 +154,14 @@ attempt stopped between the erase and the rebuild.
     accepted before the mark can run, or be retried, hours after the erasure. The check drops the
     erased traces' records. Here a failed lookup fails the write, and the queue retries it. A write
     that took 30 seconds or more may land after the delete, so it is checked again once it is stored
-    and the erased traces' rows are deleted. A trace found not erased is believed for 30 seconds too,
-    so its event, spans and folds share one lookup.
+    and the erased traces' rows are deleted. That check and delete are tried three times before the
+    write itself is retried. A write whose trace is erased also counts the rows the trace still has
+    and deletes them before it succeeds, because an earlier attempt may have stored them and then
+    failed, or its worker may have stopped, before the check. A trace found not erased is believed for
+    30 seconds too, so its event, spans and folds share one lookup. Only trace's own writes and the
+    ingest door use that memory: another module's question goes to the store each time once the
+    project has an erasure. Trace's erase waits until every trace of the chunk reads as deleted,
+    since another job writes those rows and may be late.
 16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
     (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
     The list of requests charged to the budget (`gateway_budget_ledger_events`) holds the ID with each
@@ -195,7 +201,9 @@ project holding removed traces reads the slim tables instead of the rollups, whi
 exact. For §9 each process probes a project that ingests once per 30 seconds while it holds no
 'deleted' row, and remembers it once it holds one; only such a project then pays one primary-key
 lookup over `(TenantId, TraceId)` per batch of up to 100 spans, which leaves out the traces it found
-not erased in the last 30 seconds. The worker's own writes ask the same way. A lookup
+not erased in the last 30 seconds. The worker's own writes ask the same way, and the ingest door,
+the trace pipeline and the collector evaluations pipeline each keep an answer of their own. A late
+write of an erased trace costs one count per trace table, and a delete only when it finds rows. A lookup
 that fails admits the spans, which stay hidden by the fence, so ClickHouse never gates ingest. A
 trace erased under 30 seconds ago can still take a span on a process that probed just before; owners
 start 60 seconds after the mark, so they erase it too. A trace's `trace_removals` row outlives an erasure so late-arriving spans of that trace stay

@@ -375,6 +375,40 @@ Feature: Archive traces and delete them forever (GDPR)
     Then what it wrote is erased
 
   @unit
+  Scenario: A retried write leaves nothing of a trace deleted since its first attempt
+    Given a slow write of a trace landed after the trace was deleted forever
+    And erasing what it stored fails
+    When the queue retries the write
+    Then the retry erases those rows before it succeeds, and writes none
+
+  @unit
+  Scenario: A worker that stops after storing a deleted trace leaves nothing once retried
+    Given a worker stored rows of a trace and stopped before it checked for deletions
+    And the trace is deleted forever
+    When the queue delivers the write again
+    Then those rows are erased
+    And another trace's record in the same batch is stored as before
+
+  @unit
+  Scenario: The erasure waits until every trace reads as deleted
+    Given traces were deleted forever, and one is not recorded as deleted yet
+    When the worker starts to delete their rows
+    Then it deletes nothing and tries again later
+
+  @unit
+  Scenario: Another module's late write learns of a deletion at once
+    Given a project that deleted a trace forever before
+    And another of its traces was just found not deleted
+    When that trace is deleted forever and another module asks about it
+    Then the answer names it
+
+  @unit
+  Scenario: An evaluation sent with a trace is not stored once the trace is deleted
+    Given an evaluation sent with a trace is queued
+    When the trace is deleted forever before the evaluation is recorded
+    Then no event of the evaluation is stored
+
+  @unit
   Scenario: A late write waits while the deleted traces cannot be read
     Given the record of deleted traces cannot be read
     When a queued span is written

@@ -104,6 +104,33 @@ describe("TraceErasedIngestService", () => {
     });
   });
 
+  describe("given another module that asks before its own late write", () => {
+    /** @scenario Another module's late write learns of a deletion at once */
+    it("answers a trace deleted a moment after it was found present", async () => {
+      const { removals, erasures } = gate();
+      await removals.insertRows({ tenantId: "project-1", rows: [deletedRow("trace-old")] });
+      const lookup = { tenantId: "project-1", traceIds: ["trace-gone"] };
+      expect((await erasures.currentErasedTraceIds(lookup)).size).toBe(0);
+      expect((await ask(erasures, ["trace-gone"])).size).toBe(0);
+
+      await removals.insertRows({ tenantId: "project-1", rows: [deletedRow("trace-gone")] });
+
+      expect([...(await erasures.currentErasedTraceIds(lookup))]).toEqual(["trace-gone"]);
+    });
+
+    it("admits the data when the store cannot answer", async () => {
+      const { removals, erasures } = gate();
+      removals.failing = true;
+
+      const answer = await erasures.currentErasedTraceIds({
+        tenantId: "project-1",
+        traceIds: ["trace-a"],
+      });
+
+      expect(answer.size).toBe(0);
+    });
+  });
+
   describe("given a trace of such a project, written several times in a row", () => {
     it("looks it up once per window, and again once an erasure of it could begin", async () => {
       const { removals, erasures, advance } = gate();

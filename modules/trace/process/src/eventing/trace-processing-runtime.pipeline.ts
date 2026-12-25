@@ -154,19 +154,19 @@ export class TraceProcessingRuntimeAdapter {
         store: SpanStorageStore.create({ storage: repositories.spanStorage, defaultRetentionDays }),
         erasedWrites,
       }),
-      summaryStore: repositories.summaryFoldCache.cached(
-        erasedTraceFoldStore({
-          store: TraceSummaryStore.create({
+      summaryStore: erasedTraceFoldStore({
+        store: repositories.summaryFoldCache.cached(
+          TraceSummaryStore.create({
             storage: repositories.summaryProjection,
             defaultRetentionDays,
             authorize: authorizeFoldRead,
           }),
-          erasedWrites,
-        }),
-      ),
-      derivedStore: repositories.analyticsFoldCache.cached(
-        erasedTraceFoldStore({
-          store: TraceAnalyticsStore.create({
+        ),
+        erasedWrites,
+      }),
+      derivedStore: erasedTraceFoldStore({
+        store: repositories.analyticsFoldCache.cached(
+          TraceAnalyticsStore.create({
             storage: repositories.analyticsProjection,
             evaluationAnalytics: TraceEvaluationAnalyticsStore.create({
               storage: repositories.evaluationAnalytics,
@@ -176,9 +176,9 @@ export class TraceProcessingRuntimeAdapter {
             defaultRetentionDays,
             authorize: authorizeFoldRead,
           }),
-          erasedWrites,
-        }),
-      ),
+        ),
+        erasedWrites,
+      }),
       rollupStore: TraceAnalyticsRollupStore.create({
         storage: repositories.analyticsRollup,
         defaultRetentionDays,
