@@ -101,6 +101,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And no server is migrated
     And a route that names the administrator itself is migrated as before
 
+  @unit
+  Scenario: The upgrade fails when it cannot migrate a server only it can reach
+    Given the upgrade has the administrator of a managed server that does not answer
+    When it runs
+    Then every other server is migrated, and the upgrade then fails with that server's name
+    And an upgrade without the administrator holds the server back as before
+
   @integration
   Scenario: The app's user of a managed server reads and writes rows and nothing more
     Given the upgrade made the app's user on a managed server

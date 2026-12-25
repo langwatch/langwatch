@@ -10,6 +10,7 @@ import {
   BUSY_READ_WAIT_MS,
   clickHouseRunOptions,
   clickhouseTargets,
+  heldAsFailure,
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
   noClickHouseLine,
@@ -280,6 +281,34 @@ describe("clickHouseRunOptions()", () => {
     expect(config.privateEndpoints).toMatchObject([
       { url: admin, appUrl: "https://app:pw@managed:443/langwatch" },
     ]);
+  });
+
+  /** @scenario "The upgrade fails when it cannot migrate a server only it can reach" */
+  it("fails a run that held back a server it is the administrator of, and no other run", () => {
+    const outcome = upgradeOutcome({
+      code: "done",
+      message: "upgraded",
+      runId: "run_1",
+      detail: { heldTargets: ["private:org_1"] },
+    });
+    const routes = {
+      CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+    };
+    const administered = {
+      ...routes,
+      CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@managed:443/langwatch",
+    };
+
+    expect(heldAsFailure({ inputs: { environment: administered }, outcome })).toMatchObject({
+      exitCode: 1,
+      code: "schema_failed",
+      message: expect.stringContaining("private:org_1"),
+      runId: "run_1",
+    });
+    expect(heldAsFailure({ inputs: { environment: routes }, outcome })).toBe(outcome);
+    const clean = { ...outcome, detail: {} };
+    expect(heldAsFailure({ inputs: { environment: administered }, outcome: clean })).toBe(clean);
   });
 
   /** @scenario "A private ClickHouse target is waited for briefly before it is held" */
