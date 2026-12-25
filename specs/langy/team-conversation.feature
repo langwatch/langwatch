@@ -544,10 +544,18 @@ Feature: Team and private Langy conversations
       And they have opened another conversation whose answer is still running
       When that first message fails to send
       Then that conversation's answer still shows as running, with its Stop
-      And the first message shows there once, marked as not sent, with a way to copy it
-      And it is not sent there, and cannot be edited into its composer
+      And the page's words and the first message show there once, marked as not sent, with a way to copy them
+      And they are not sent there, and cannot be edited into its composer
       And neither the first message's words nor the page's wait in that conversation's queue
       And none of them shows or waits in a new chat they start next
+
+    @integration
+    Scenario: Words sent in a page's chat before it sent anything show as not sent in the chat opened next
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it, so it waits behind that message
+      When they open another conversation
+      Then the page's words show there once, marked as not sent, with a way to copy them
+      And they are not sent there, and wait in no conversation's queue
 
     @integration
     Scenario: Words waiting in a new chat stay there when another chat is opened
@@ -648,6 +656,13 @@ Feature: Team and private Langy conversations
       Then the panel stays on the team chat
       And the private chat is noted as theirs and private, never opened
 
+    @integration
+    Scenario: Words sent in a private chat never come back in another chat's composer
+      Given a team member's first message in a new private chat is still waiting for its id
+      When they open a team conversation whose last answer failed, before or after that id arrives
+      Then the private chat's words are not put back in the team conversation's composer
+      And they do not wait in the team conversation's queue
+
     @unit @integration
     Scenario: A new chat is recorded as the kind it was sent as
       Given a team member's first message in a new private chat is still waiting for its id
@@ -712,6 +727,14 @@ Feature: Team and private Langy conversations
       When a page adds only its context, or writes a draft while they are typing their own words
       Then none of the page is added to that chat
       And what they then send goes on in the team conversation with nothing from the page
+
+    @integration
+    Scenario: A page's draft never joins a new team chat whose first message waits behind an older one
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft, so that message is left to its own chat
+      When they start another new team chat, send its first message, and a page writes a draft while it waits
+      Then the draft goes into a new private chat with the page's context
+      And neither team conversation gets anything from the page
 
     # Late ids reopening the team chat here is as on main: langwatch/tasks#1438.
     @integration

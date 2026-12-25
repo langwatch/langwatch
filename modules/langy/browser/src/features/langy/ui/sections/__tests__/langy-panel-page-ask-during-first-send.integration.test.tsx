@@ -206,7 +206,7 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
                       createdAtMs: 0,
                     },
                   ],
-                  lastError: null,
+                  lastError: server.lastError[readId] ?? null,
                   isTurnInFlight: readId in server.inFlight,
                   inFlightTurnId: server.inFlight[readId] ?? null,
                   shouldAskFeedback: false,
@@ -351,6 +351,8 @@ const server = {
   history: {} as Record<string, string>,
   /** The turn the durable record has in flight for a conversation; null before it names one. */
   inFlight: {} as Record<string, string | null>,
+  /** How a conversation's last answer failed, as its durable record reads it back. */
+  lastError: {} as Record<string, string>,
   /** A chat whose read is still on its way, and the chat whose answer stands in meanwhile. */
   placeholderFrom: {} as Record<string, string>,
   /** The person's chats in Recent chats. */
@@ -888,6 +890,7 @@ beforeEach(() => {
   server.stopAnswer = {};
   server.history = {};
   server.inFlight = {};
+  server.lastError = {};
   server.placeholderFrom = {};
   server.listed = [];
   server.failedCreates = [];
@@ -1785,8 +1788,9 @@ describe("given a team member's first message in a new team chat is still sendin
       await typeAndSend({ user, text: "" });
       await waitFor(() => expect(useLangyStore.getState().draft).toBe(""));
       await openRunningOtherChat({ user });
-      // The page's words were written in the page's chat, so they wait with it.
+      // The page's chat had sent nothing, so its words show here as not sent, never queued.
       expect(queued()).toEqual([]);
+      expect(unsent()).toEqual([expect.stringContaining("Costs doubled")]);
 
       await act(async () => fail());
       await waitFor(() => expect(useLangyStore.getState().awaitingFirstSend).toBeNull());
@@ -1797,9 +1801,9 @@ describe("given a team member's first message in a new team chat is still sendin
       expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
       expect(queued()).toEqual([]);
       // What they typed is not lost: it shows here once, to copy, and is never sent here.
-      expect(unsent()).toEqual([OWN]);
-      expect(screen.getByText(/This wasn't sent/)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Copy the unsent message" })).toBeInTheDocument();
+      expect(unsent()).toEqual([expect.stringContaining("Costs doubled"), OWN]);
+      expect(screen.getByText(/These weren't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent messages" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Edit queued message" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
       expect(requestsCarrying(OWN)).toHaveLength(1);
@@ -1811,6 +1815,57 @@ describe("given a team member's first message in a new team chat is still sendin
       expect(unsent()).toEqual([]);
       expect(screen.queryByText(/wasn't sent/)).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when a page writes a draft, they send it, and they then open another chat", () => {
+    /** @scenario "Words sent in a page's chat before it sent anything show as not sent in the chat opened next" */
+    it("shows the page's words there once as not sent, with a way to copy them, and sends none", async () => {
+      // review r5052956297
+      const user = userEvent.setup();
+      await sendOwnFirstMessageAndHold({ user });
+      seedPageDraft(createLangyAsk());
+      await typeAndSend({ user, text: "" });
+      await waitFor(() => expect(queued()).toEqual([[null, expect.stringContaining("Costs")]]));
+
+      await openRunningOtherChat({ user });
+
+      expect(queued()).toEqual([]);
+      expect(unsent()).toEqual([expect.stringContaining("Costs doubled")]);
+      expect(screen.getByText(/Costs doubled/)).toBeInTheDocument();
+      expect(screen.getByText(/This wasn't sent/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Copy the unsent message" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send now" })).not.toBeInTheDocument();
+      expect(ledger().filter((row) => row.carriesPage)).toEqual([]);
+    });
+  });
+
+  describe("when a page writes a draft, they start a new team chat whose first message waits, and a page writes again", () => {
+    /** @scenario "A page's draft never joins a new team chat whose first message waits behind an older one" */
+    it("puts the draft in a new private chat, so nothing of the page reaches either team chat", async () => {
+      // review r5052956305
+      const user = userEvent.setup();
+      await sendOwnFirstMessageAndHold({ user });
+      seedPageDraft(createLangyAsk());
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /New team conversation/ }));
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+      await user.clear(await screen.findByRole("textbox"));
+      const releaseNewTeamSend = holdNextCreate();
+      await typeAndSend({ user, text: TYPED });
+      await waitFor(() => expect(requestsCarrying(TYPED)).toHaveLength(1));
+      const newTeamChat = requestsCarrying(TYPED)[0]!.conversationId;
+
+      seedPageDraft(createLangyAsk());
+      await typeAndSend({ user, text: "" });
+      await landHeldIds(releaseNewTeamSend);
+
+      await waitFor(() => expect(ledger().filter((row) => row.carriesPage)).toHaveLength(1));
+      expectPageContentOnlyInPrivate();
+      expect(server.createdAs.get(newTeamChat)).toBe("team");
+      expect(ledger().filter((row) => row.conversationId === newTeamChat)).toEqual([
+        expect.objectContaining({ path: "createConversation", carriesPage: false }),
+      ]);
     });
   });
 
@@ -2206,6 +2261,66 @@ describe("given a private chat's first message is still waiting for its ids", ()
     await waitFor(() => expect(requestsCarrying(PRIVATE_FIRST)).toHaveLength(1));
     return { release, privateChat: requestsCarrying(PRIVATE_FIRST)[0]!.conversationId };
   }
+
+  /** A team chat's last answer failed, as its durable record reads it back. */
+  const FAILED_ANSWER = JSON.stringify({ code: "langy_dispatch_rejected" });
+
+  /** The failure a chat's record reads back shows on screen, and with it the draft restore runs. */
+  const failureShows = () => waitFor(() => expect(screen.queryAllByRole("alert")).not.toEqual([]));
+
+  /** Nothing of the private chat's words is in the open chat's composer or queue. */
+  function expectNoPrivateWordsHere() {
+    expect(useLangyStore.getState().draft).not.toContain(PRIVATE_FIRST);
+    expect(queued()).toEqual([]);
+    expect(requestsCarrying(PRIVATE_FIRST)).toHaveLength(1);
+  }
+
+  describe("when they open a team chat whose last answer failed", () => {
+    /** @scenario "Words sent in a private chat never come back in another chat's composer" */
+    it("gives none of the private chat's words to the team chat's composer or queue", async () => {
+      // review r5052956296
+      const user = userEvent.setup();
+      await sendPrivateFirstAndHold({ user });
+      expect(screen.queryAllByRole("alert")).toEqual([]);
+      listRunningOtherChat({ visibility: "team" });
+      delete server.inFlight[OTHER_CHAT];
+      server.lastError[OTHER_CHAT] = FAILED_ANSWER;
+
+      await user.click(screen.getByRole("button", { name: "Recent chats" }));
+      await user.click(
+        await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }),
+      );
+      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+      await failureShows();
+
+      expectNoPrivateWordsHere();
+    });
+  });
+
+  describe("when they open a running team chat, the private ids arrive, and its answer then fails", () => {
+    /** @scenario "Words sent in a private chat never come back in another chat's composer" */
+    it("gives none of the private chat's words to the team chat's composer or queue", async () => {
+      // review r5052956296
+      const user = userEvent.setup();
+      const { release, privateChat } = await sendPrivateFirstAndHold({ user });
+      await openRunningOtherChat({ user, visibility: "team" });
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+      await act(async () => release());
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[privateChat]).toBe(true),
+      );
+      expect(screen.queryAllByRole("alert")).toEqual([]);
+
+      delete server.inFlight[OTHER_CHAT];
+      server.lastError[OTHER_CHAT] = FAILED_ANSWER;
+      act(() => reads.bump());
+      await failureShows();
+
+      expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+      expectNoPrivateWordsHere();
+    });
+  });
 
   describe("when they start a team chat whose send settles before the private ids arrive", () => {
     /** @scenario "A first message's late ids never open its chat over the one on screen" */

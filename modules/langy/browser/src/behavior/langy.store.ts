@@ -619,9 +619,11 @@ function firstSendLeft(state: LangyState): LangyAwaitingFirstSend | null {
 
 /**
  * A page draft's own chat keeps the turn phase of the first send it leaves, so its Stop stays on
- * screen, and a Stop pressed before or after the draft is kept for that send's ids.
+ * screen, and a Stop pressed before or after the draft is kept for that send's ids. A page chat's
+ * own waiting send keeps its phase to itself, as when a page asks a question.
  */
 function draftChatStarted(state: LangyState): Partial<LangyState> {
+  if (state.pageChatFirstSendId !== null) return pageChatStarted(state);
   const { turnPhase, activeTurnId, settledTurnId, backendSawTurnInFlight, stopPending } = state;
   return {
     ...pageChatStarted(state),

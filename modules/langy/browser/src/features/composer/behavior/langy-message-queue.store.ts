@@ -43,8 +43,11 @@ interface LangyMessageQueueState {
   adopt: (conversationId: string) => void;
   /** The panel left the new chat on screen: its queue, and its hold, wait with its first send. */
   setAsideNewChat: (firstSendId: number) => void;
-  /** The panel left a new chat no send will ever name: its words can reach no chat, so go. */
-  dropNewChat: () => void;
+  /**
+   * The panel left a new chat no send will ever name: its words show once as not sent. Words it
+   * already offered as not sent, held for Send now, go.
+   */
+  showNewChatUnsent: () => void;
   /** A left first send got its ids: its own words go with it, held for Send now. */
   adoptLeftFirstSend: (args: { firstSendId: number; conversationId: string }) => void;
   /** A first send failed after its chat was left: it and its set-aside words show as not sent. */
@@ -108,6 +111,17 @@ function withNewChatDropped(state: LangyMessageQueueState): Partial<LangyMessage
   for (const message of newChat) discardQueuedMessage(message);
   const { [holdKey(null)]: _dropped, ...held } = state.held;
   return { messages: state.messages.filter((queued) => queued.conversationId !== null), held };
+}
+
+/** A left new chat's words, out of its queue and shown as not sent, unless already offered so. */
+function withNewChatUnsent(state: LangyMessageQueueState): Partial<LangyMessageQueueState> {
+  if (isQueueHeld({ held: state.held, conversationId: null })) return withNewChatDropped(state);
+  const newChat = state.messages.filter((queued) => queued.conversationId === null);
+  if (newChat.length === 0) return {};
+  return {
+    messages: state.messages.filter((queued) => queued.conversationId !== null),
+    unsent: [...state.unsent, ...newChat],
+  };
 }
 
 /** One first send's set-aside words join `conversationId`'s queue, held: never sent alone. */
@@ -204,7 +218,7 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
       }),
     adopt: (conversationId) => set((s) => withAdopted({ state: s, conversationId })),
     setAsideNewChat: (firstSendId) => set((s) => withSetAside({ state: s, firstSendId })),
-    dropNewChat: () => set(withNewChatDropped),
+    showNewChatUnsent: () => set(withNewChatUnsent),
     adoptLeftFirstSend: ({ firstSendId, conversationId }) =>
       set((s) => withSetAsideMovedTo({ state: s, firstSendId, conversationId })),
     showUnsent: ({ firstSendId, text }) =>
@@ -216,8 +230,8 @@ export const useLangyMessageQueue = defineSlice<LangyMessageQueueState>({
 
 /**
  * The queue belongs to the panel's scope and each chat. A left new chat's words wait with its first
- * send while that may name it, else go; words shown as not sent go once their chat is left.
- * Spec: specs/langy/team-conversation.feature
+ * send while that may name it, else show once as not sent; words shown as not sent go once their
+ * chat is left. Spec: specs/langy/team-conversation.feature
  */
 useLangyStore.subscribe((state, previous) => {
   if (state.activeConversationScope !== previous.activeConversationScope) {
@@ -230,7 +244,7 @@ useLangyStore.subscribe((state, previous) => {
   if (previous.activeConversationId !== null) return;
   const shown = shownFirstSendId(previous);
   if (shown !== null) queue.setAsideNewChat(shown);
-  else queue.dropNewChat();
+  else queue.showNewChatUnsent();
 });
 
 /** Drops a removed message's image previews, which nothing else holds. */
