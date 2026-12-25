@@ -11,6 +11,7 @@ import { generate } from "@langwatch/ksuid";
 import { nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
+import { startsRefusalsOver } from "../../rules/trigger-query-save.rules.ts";
 import {
   TriggerRepository,
   type ReportScheduleTarget,
@@ -291,7 +292,10 @@ export class MemoryTriggerRepository extends TriggerRepository {
       row.filterQuery === expected.filterQuery &&
       JSON.stringify(row.filters) === JSON.stringify(expected.filters) &&
       (row.query ?? null) === expected.query;
-    if (row && unchanged) this.write({ ...row, ...input.write });
+    if (row && unchanged) {
+      this.write({ ...row, ...input.write });
+      this.memory.queryRefusedAt.delete(row.id);
+    }
     return Promise.resolve(unchanged);
   }
 
@@ -375,6 +379,7 @@ export class MemoryTriggerRepository extends TriggerRepository {
     });
     const row = triggerSchema.parse({ ...stored, ...changes, updatedAt: toDate(nowInstant()) });
     this.write(row);
+    if (startsRefusalsOver(input)) this.memory.queryRefusedAt.delete(row.id);
     this.dropJsonText({
       triggerId: row.id,
       columns: (["filters", "actionParams"] as const).filter(

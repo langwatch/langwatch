@@ -307,6 +307,11 @@ export interface ModelProviderApi {
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
   ): Promise<ModelProviderEvaluatorModelEnv>;
+  /**
+   * Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose
+   * provider is unconfigured, disabled or does not serve it.
+   */
+  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**

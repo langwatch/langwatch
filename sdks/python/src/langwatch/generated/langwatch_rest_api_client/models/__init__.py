@@ -1652,6 +1652,35 @@ from .get_api_gateway_v1_end_users_by_id_spend_response_500_trace import (
     GetApiGatewayV1EndUsersByIdSpendResponse500Trace,
 )
 from .get_api_gateway_v1_end_users_by_id_spend_window import GetApiGatewayV1EndUsersByIdSpendWindow
+from .get_api_gateway_v1_langwatch_models_response_200 import GetApiGatewayV1LangwatchModelsResponse200
+from .get_api_gateway_v1_langwatch_models_response_200_data_item import (
+    GetApiGatewayV1LangwatchModelsResponse200DataItem,
+)
+from .get_api_gateway_v1_langwatch_models_response_200_data_item_pricing_type_0 import (
+    GetApiGatewayV1LangwatchModelsResponse200DataItemPricingType0,
+)
+from .get_api_gateway_v1_langwatch_models_response_200_data_item_pricing_type_0_tiers_item import (
+    GetApiGatewayV1LangwatchModelsResponse200DataItemPricingType0TiersItem,
+)
+from .get_api_gateway_v1_langwatch_models_response_200_data_item_pricing_type_1 import (
+    GetApiGatewayV1LangwatchModelsResponse200DataItemPricingType1,
+)
+from .get_api_gateway_v1_langwatch_models_response_400 import GetApiGatewayV1LangwatchModelsResponse400
+from .get_api_gateway_v1_langwatch_models_response_400_fault import GetApiGatewayV1LangwatchModelsResponse400Fault
+from .get_api_gateway_v1_langwatch_models_response_400_meta import GetApiGatewayV1LangwatchModelsResponse400Meta
+from .get_api_gateway_v1_langwatch_models_response_400_trace import GetApiGatewayV1LangwatchModelsResponse400Trace
+from .get_api_gateway_v1_langwatch_models_response_401 import GetApiGatewayV1LangwatchModelsResponse401
+from .get_api_gateway_v1_langwatch_models_response_401_fault import GetApiGatewayV1LangwatchModelsResponse401Fault
+from .get_api_gateway_v1_langwatch_models_response_401_meta import GetApiGatewayV1LangwatchModelsResponse401Meta
+from .get_api_gateway_v1_langwatch_models_response_401_trace import GetApiGatewayV1LangwatchModelsResponse401Trace
+from .get_api_gateway_v1_langwatch_models_response_403 import GetApiGatewayV1LangwatchModelsResponse403
+from .get_api_gateway_v1_langwatch_models_response_403_fault import GetApiGatewayV1LangwatchModelsResponse403Fault
+from .get_api_gateway_v1_langwatch_models_response_403_meta import GetApiGatewayV1LangwatchModelsResponse403Meta
+from .get_api_gateway_v1_langwatch_models_response_403_trace import GetApiGatewayV1LangwatchModelsResponse403Trace
+from .get_api_gateway_v1_langwatch_models_response_500 import GetApiGatewayV1LangwatchModelsResponse500
+from .get_api_gateway_v1_langwatch_models_response_500_fault import GetApiGatewayV1LangwatchModelsResponse500Fault
+from .get_api_gateway_v1_langwatch_models_response_500_meta import GetApiGatewayV1LangwatchModelsResponse500Meta
+from .get_api_gateway_v1_langwatch_models_response_500_trace import GetApiGatewayV1LangwatchModelsResponse500Trace
 from .get_api_gateway_v1_providers_response_400 import GetApiGatewayV1ProvidersResponse400
 from .get_api_gateway_v1_providers_response_400_fault import GetApiGatewayV1ProvidersResponse400Fault
 from .get_api_gateway_v1_providers_response_400_meta import GetApiGatewayV1ProvidersResponse400Meta
@@ -7313,6 +7342,7 @@ from .post_api_dataset_evaluate_response_200_type_1 import PostApiDatasetEvaluat
 from .post_api_dataset_evaluate_response_200_type_1_cost import PostApiDatasetEvaluateResponse200Type1Cost
 from .post_api_dataset_evaluate_response_200_type_2 import PostApiDatasetEvaluateResponse200Type2
 from .post_api_dataset_evaluate_response_200_type_2_kind import PostApiDatasetEvaluateResponse200Type2Kind
+from .post_api_dataset_evaluate_response_200_type_2_meta import PostApiDatasetEvaluateResponse200Type2Meta
 from .post_api_dataset_evaluate_response_400 import PostApiDatasetEvaluateResponse400
 from .post_api_dataset_evaluate_response_401 import PostApiDatasetEvaluateResponse401
 from .post_api_dataset_evaluate_response_403 import PostApiDatasetEvaluateResponse403
@@ -7409,6 +7439,9 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2 
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2_kind import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2_meta import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Meta,
+)
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_400 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400,
 )
@@ -7473,6 +7506,9 @@ from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2 import (
 )
 from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2_kind import (
     PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2_meta import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Meta,
 )
 from .post_api_evaluations_by_evaluator_evaluate_response_400 import PostApiEvaluationsByEvaluatorEvaluateResponse400
 from .post_api_evaluations_by_evaluator_evaluate_response_400_meta import (
@@ -8940,6 +8976,76 @@ from .post_api_groups_by_id_bindings_response_201_scope_type import PostApiGroup
 from .post_api_groups_by_id_members_body import PostApiGroupsByIdMembersBody
 from .post_api_groups_by_id_members_response_201 import PostApiGroupsByIdMembersResponse201
 from .post_api_groups_response_201 import PostApiGroupsResponse201
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_body import PostApiGuardrailsByEvaluatorBySubpathEvaluateBody
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_body_data import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_body_settings_type_0 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateBodySettingsType0,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_0 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_0_cost import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0Cost,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_1 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_1_cost import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1Cost,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_2 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_2_kind import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Kind,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_2_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_400 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_400_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_401 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_401_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_403 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_403_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_404 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_404_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_499 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_499_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504_fault import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Fault,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504_trace import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Trace,
+)
 from .post_api_guardrails_by_evaluator_evaluate_body import PostApiGuardrailsByEvaluatorEvaluateBody
 from .post_api_guardrails_by_evaluator_evaluate_body_data import PostApiGuardrailsByEvaluatorEvaluateBodyData
 from .post_api_guardrails_by_evaluator_evaluate_body_settings_type_0 import (
@@ -8962,6 +9068,9 @@ from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2 import (
 )
 from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2_kind import (
     PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2_meta import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Meta,
 )
 from .post_api_guardrails_by_evaluator_evaluate_response_400 import PostApiGuardrailsByEvaluatorEvaluateResponse400
 from .post_api_guardrails_by_evaluator_evaluate_response_400_meta import (
@@ -13818,6 +13927,27 @@ __all__ = (
     "GetApiGatewayV1EndUsersByIdSpendResponse500Meta",
     "GetApiGatewayV1EndUsersByIdSpendResponse500Trace",
     "GetApiGatewayV1EndUsersByIdSpendWindow",
+    "GetApiGatewayV1LangwatchModelsResponse200",
+    "GetApiGatewayV1LangwatchModelsResponse200DataItem",
+    "GetApiGatewayV1LangwatchModelsResponse200DataItemPricingType0",
+    "GetApiGatewayV1LangwatchModelsResponse200DataItemPricingType0TiersItem",
+    "GetApiGatewayV1LangwatchModelsResponse200DataItemPricingType1",
+    "GetApiGatewayV1LangwatchModelsResponse400",
+    "GetApiGatewayV1LangwatchModelsResponse400Fault",
+    "GetApiGatewayV1LangwatchModelsResponse400Meta",
+    "GetApiGatewayV1LangwatchModelsResponse400Trace",
+    "GetApiGatewayV1LangwatchModelsResponse401",
+    "GetApiGatewayV1LangwatchModelsResponse401Fault",
+    "GetApiGatewayV1LangwatchModelsResponse401Meta",
+    "GetApiGatewayV1LangwatchModelsResponse401Trace",
+    "GetApiGatewayV1LangwatchModelsResponse403",
+    "GetApiGatewayV1LangwatchModelsResponse403Fault",
+    "GetApiGatewayV1LangwatchModelsResponse403Meta",
+    "GetApiGatewayV1LangwatchModelsResponse403Trace",
+    "GetApiGatewayV1LangwatchModelsResponse500",
+    "GetApiGatewayV1LangwatchModelsResponse500Fault",
+    "GetApiGatewayV1LangwatchModelsResponse500Meta",
+    "GetApiGatewayV1LangwatchModelsResponse500Trace",
     "GetApiGatewayV1ProvidersResponse400",
     "GetApiGatewayV1ProvidersResponse400Fault",
     "GetApiGatewayV1ProvidersResponse400Meta",
@@ -16563,6 +16693,7 @@ __all__ = (
     "PostApiDatasetEvaluateResponse200Type1Cost",
     "PostApiDatasetEvaluateResponse200Type2",
     "PostApiDatasetEvaluateResponse200Type2Kind",
+    "PostApiDatasetEvaluateResponse200Type2Meta",
     "PostApiDatasetEvaluateResponse400",
     "PostApiDatasetEvaluateResponse401",
     "PostApiDatasetEvaluateResponse403",
@@ -16617,6 +16748,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401",
@@ -16640,6 +16772,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse401",
@@ -17344,6 +17477,30 @@ __all__ = (
     "PostApiGroupsByIdMembersBody",
     "PostApiGroupsByIdMembersResponse201",
     "PostApiGroupsResponse201",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateBody",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateBodySettingsType0",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0Cost",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1Cost",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Kind",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Fault",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Trace",
     "PostApiGuardrailsByEvaluatorEvaluateBody",
     "PostApiGuardrailsByEvaluatorEvaluateBodyData",
     "PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0",
@@ -17353,6 +17510,7 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse401",

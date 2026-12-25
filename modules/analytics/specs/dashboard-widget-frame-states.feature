@@ -51,7 +51,7 @@ Feature: A dashboard widget frame shows what its queries report
       When its query fails with "query_memory_exceeded", "query_timeout" or "query_scan_limit_exceeded"
       Then the card says "Couldn't load"
       And it says "Nothing is broken. This widget needed more memory than LangWatch allows. A shorter time range may help." on memory
-      And it says "Nothing is broken. This widget took longer than the 60 s LangWatch allows. Pick a shorter time range." on time
+      And it says "Nothing is broken. This widget took longer than LangWatch allows. Pick a shorter time range." on time
       And it says "Nothing is broken. This widget had to read more data than LangWatch allows. Pick a shorter time range." on data read
       And it offers Retry and no edit action
 
@@ -73,7 +73,7 @@ Feature: A dashboard widget frame shows what its queries report
     Scenario: An editable widget that fails on time says its query ran too long
       Given a stored widget on a board the reader can edit
       When its query fails with "query_timeout"
-      Then the card says "Nothing is broken. This widget took longer than the 60 s LangWatch allows. Pick a shorter time range or add a filter."
+      Then the card says "Nothing is broken. This widget took longer than LangWatch allows. Pick a shorter time range or add a filter."
 
     @integration
     Scenario: An editable widget that reads too much data says so
@@ -105,11 +105,19 @@ Feature: A dashboard widget frame shows what its queries report
       And it says "Ask someone who can edit this dashboard to change the query."
       And it offers no edit action
 
+    @unit @integration
+    Scenario: A card proposes no time range when the server says none helps
+      Given a built-in widget, or a stored widget on a board the reader cannot edit
+      When its query fails on a limit and the refusal's meta holds ignoresTimeRange
+      Then the card says nothing is broken and what happened, with no time range step
+      And it does so when the refusal also lists a read that a time range would shorten
+      And an editor whose refusal carries no hint gets no time range step either
+
     @integration
     Scenario: A failed limit card carries short words beside the full words
       Given a stored widget that fails on a limit
       When the card shows the failure
-      Then it holds "Hit the memory limit.", "Took longer than 60 s." or "Read too much data." hidden from screen readers
+      Then it holds "Hit the memory limit.", "Took too long." or "Read too much data." hidden from screen readers
       And a reader who cannot edit also has "Ask someone to edit it." in the same way
       And the full message and note stay in the title and are what a screen reader reads
 

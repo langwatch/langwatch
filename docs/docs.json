@@ -1327,7 +1327,8 @@
               "api-reference/evaluations/run-an-evaluator",
               "api-reference/evaluations/run-a-namespaced-evaluator",
               "api-reference/evaluations/run-an-evaluator-as-a-guardrail",
-              "api-reference/evaluations/report-batch-evaluation-results"
+              "api-reference/evaluations/report-batch-evaluation-results",
+              "api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a"
             ]
           },
           {
@@ -1900,6 +1901,13 @@
               "api-reference/gateway-budgets/update-budget",
               "api-reference/gateway-budgets/reset-budget-period",
               "api-reference/gateway-budgets/archive-budget"
+            ]
+          },
+          {
+            "group": "Gateway: LangWatch Models",
+            "pages": [
+              "api-reference/gateway-langwatch-models/overview",
+              "api-reference/gateway-langwatch-models/list-the-langwatch-models-and-their-prices"
             ]
           },
           {

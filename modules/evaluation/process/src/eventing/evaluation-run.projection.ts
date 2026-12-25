@@ -22,6 +22,7 @@ import {
   type FoldEventHandlers,
 } from "@langwatch/eventing";
 
+import { holdsLaterReport } from "../rules/evaluation-reported-again.rules.ts";
 import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
 
 /** The result columns a terminal event carries; an event written before them records none. */
@@ -85,7 +86,8 @@ export class EvaluationRunFoldProjection
   readonly name = "evaluationRun";
   readonly version = EVALUATION_PROJECTION_VERSIONS.STATE;
   readonly store: FoldProjectionStore<EvaluationRunData>;
-  readonly options = { eventOrdering: "acceptedAt" } as const;
+  /** An evaluation reported again keeps one idempotency key, and its latest result. */
+  readonly options = { eventOrdering: "acceptedAt", lastCopyWins: true } as const;
 
   protected readonly events = evaluationRunEvents;
 
@@ -202,6 +204,7 @@ export class EvaluationRunFoldProjection
     event: EvaluationReportedEvent,
     state: EvaluationRunData,
   ): EvaluationRunData {
+    if (holdsLaterReport({ run: state, reportedAt: event.occurredAt })) return state;
     return {
       ...state,
       evaluationId: event.data.evaluationId,

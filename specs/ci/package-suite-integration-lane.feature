@@ -146,6 +146,15 @@ Feature: A package's integration suite runs in CI when it declares one
       And the package's other scripts weigh what is left of the package
       And a split script without its own line weighs its package's even share
 
+    # Vitest divides the files by count, not by time: part 3/3 of analytics-process ran 413
+    # to 670s while the other two ran 145 to 337s, on the slice that was already the longest.
+    @unit
+    Scenario: A part with a measured line of its own weighs that
+      Given a weights file with a line for one part of a split script
+      When the units are weighed
+      Then that part weighs its own seconds
+      And a part without a line, or measured under another part count, weighs its share
+
     @unit
     Scenario: A part runs its script with vitest's shard argument, uncached
       Given one part of a split script
@@ -407,13 +416,18 @@ Feature: A package's integration suite runs in CI when it declares one
       Given a file named *.integration.test.ts that every script CI runs in its package leaves out
       When the package suites job starts
       Then it fails, naming the file
-      And a test:browser script, or a config that picks files by a variable, counts as collecting none
+      And a config that picks files by a variable, or is made by a builder the check does not know, counts as collecting none
+      And a test:browser script counts for what its browser config picks, by default only *.browser.test files
 
     @unit
     Scenario: A registered script its workflow does not run fails the job
       Given a register line whose reason names a workflow with no step for one of its scripts
       When the package suites job starts
       Then it fails, naming the workflow and the script
+      And a step that runs the script of another package only does not count
+      And a step that names a file or folder to run does not count
+      And a path that is an option's value, such as a config or an output file, narrows nothing
+      And a step that takes its package from a row of the job's matrix counts
 
     @unit
     Scenario: An integration script no single report covers fails the job

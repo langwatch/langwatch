@@ -8807,6 +8807,277 @@
       ]
     },
     {
+      "name": "OnlineEvaluationBackfill",
+      "tableName": "OnlineEvaluationBackfill",
+      "documentation": "One backfill of an online evaluation over the traces a project already stores: where it stands,\nwhat it counted and spent, and how it ended (ADR-277).",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "runningMonitorId",
+          "columnName": "runningMonitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The evaluation while the backfill runs, null once it ended: one runs per evaluation at a time"
+        },
+        {
+          "name": "evaluatorVersion",
+          "columnName": "evaluatorVersion",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The evaluator version that judges, null for an evaluation with no saved evaluator"
+        },
+        {
+          "name": "monitorRevision",
+          "columnName": "monitorRevision",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The evaluation's updatedAt when the backfill started; an edit since stops it"
+        },
+        {
+          "name": "fromAt",
+          "columnName": "fromAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "toAt",
+          "columnName": "toAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "status",
+          "columnName": "status",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "running, done or stopped"
+        },
+        {
+          "name": "stopReason",
+          "columnName": "stopReason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "user, amount, budget, changed, errors, limit, not_enabled, off, removed or stalled"
+        },
+        {
+          "name": "stopDetail",
+          "columnName": "stopDetail",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The budget that stopped it by name, or the last error after 50 in a row"
+        },
+        {
+          "name": "cursorAt",
+          "columnName": "cursorAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The last trace read, newest first; null before the first page"
+        },
+        {
+          "name": "cursorTraceId",
+          "columnName": "cursorTraceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "readAll",
+          "columnName": "readAll",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Every page was read; it ends once the sent traces settled"
+        },
+        {
+          "name": "expected",
+          "columnName": "expected",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "How many traces the preview said it would judge"
+        },
+        {
+          "name": "checked",
+          "columnName": "checked",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "matched",
+          "columnName": "matched",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "alreadyJudged",
+          "columnName": "alreadyJudged",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "sent",
+          "columnName": "sent",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "judged",
+          "columnName": "judged",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "skipped",
+          "columnName": "skipped",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "failed",
+          "columnName": "failed",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "errorStreak",
+          "columnName": "errorStreak",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "spentUsd",
+          "columnName": "spentUsd",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "limitUsd",
+          "columnName": "limitUsd",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The most it spends; null only for an evaluation that pays no judge"
+        },
+        {
+          "name": "createdById",
+          "columnName": "createdById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "progressedAt",
+          "columnName": "progressedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "When a page was read or a trace settled last"
+        },
+        {
+          "name": "finishedAt",
+          "columnName": "finishedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "Cost",
       "tableName": "Cost",
       "documentation": "",
@@ -12153,6 +12424,15 @@
         {
           "name": "pausedAt",
           "columnName": "pausedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "queryRefusedAt",
+          "columnName": "queryRefusedAt",
           "type": "DateTime",
           "kind": "scalar",
           "isList": false,

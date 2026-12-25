@@ -127,6 +127,17 @@ const str = (error: HandledErrorShape, key: string, fallback: string): string =>
   return typeof value === "string" && value.length > 0 ? value : fallback;
 };
 
+/** What a `trace_edit_hidden_value_unclear` calls each field it may name in `meta.field`. */
+const TRACE_EDIT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  name: "name",
+  type: "type",
+  input: "input",
+  output: "output",
+  params: "attributes",
+  error: "error",
+  metadata: "metadata",
+};
+
 /** Whose limit a `budget_exceeded` names, by the gateway's `budget_scope`. */
 const BUDGET_SCOPE_OWNERS: Readonly<Record<string, string>> = {
   organization: "Your organization's",
@@ -287,6 +298,15 @@ const num = (error: HandledErrorShape, key: string, fallback: number): number =>
   const value = error.meta[key];
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 };
+
+/**
+ * A limit refusal's body: the step that narrows the read, or only what happened when the server
+ * says no time range or filter shortens it. The reader may be unable to edit the query.
+ */
+const limitCopy =
+  ({ step, reason }: { step: string; reason: string }) =>
+  (error: HandledErrorShape): string =>
+    error.meta.ignoresTimeRange === true ? reason : step;
 
 const VIEW_PERSONAL_PROJECTS = "personalProjects:view";
 
@@ -550,6 +570,15 @@ const presentations = {
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
   },
+  trace_edit_hidden_value_unclear: {
+    title: "Some values are hidden",
+    describe: (error) => {
+      const field = str(error, "field", "");
+      const known = Object.hasOwn(TRACE_EDIT_FIELD_LABELS, field);
+      const where = known ? ` in the ${TRACE_EDIT_FIELD_LABELS[field]}` : "";
+      return `This change would replace a hidden value${where}, so nothing was saved. Ask someone who can see every value on this span to make it.`;
+    },
+  },
   scenario_run_has_many_traces: {
     title: "That is a scenario run id",
     describe: () => "The run produced several traces. Pick one of the listed trace ids to open it.",
@@ -615,15 +644,24 @@ const presentations = {
   // ---- querying & filtering ----
   query_timeout: {
     title: "This search took too long",
-    describe: () => "Narrow the time range or add a filter, then try again.",
+    describe: limitCopy({
+      step: "Narrow the time range or add a filter, then try again.",
+      reason: "This query took longer than LangWatch allows.",
+    }),
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the search so it reads less, then try again.",
+    describe: limitCopy({
+      step: "Narrow the search so it reads less, then try again.",
+      reason: "This query needed more memory than LangWatch allows.",
+    }),
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",
-    describe: () => "Narrow the time range or add filters so the query reads less.",
+    describe: limitCopy({
+      step: "Narrow the time range or add filters so the query reads less.",
+      reason: "This query had to read more data than LangWatch allows.",
+    }),
   },
   page_too_deep: {
     title: "That page is too deep to open by number",
@@ -1417,6 +1455,10 @@ const presentations = {
   evaluator_template_not_found: {
     title: "That evaluator template doesn't exist",
     describe: () => "Pick a template from the gallery, then try again.",
+  },
+  evaluator_templates_not_enabled: {
+    title: "Describing an evaluation isn't available here",
+    describe: () => "Proposing an online evaluation isn't turned on for this project yet.",
   },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
@@ -3441,6 +3483,11 @@ const presentations = {
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
   },
+  engine_not_realtime: {
+    title: "This evaluation cannot run as a guardrail",
+    describe: () =>
+      "It reads stored traces, so it cannot answer while a request is running. Use an LLM judge, a decision, code or a specialised evaluator as the guardrail.",
+  },
   evaluation_response_timeout: {
     title: "The judge took too long to answer",
     describe: () =>
@@ -3598,6 +3645,32 @@ const presentations = {
     title: "The service isn't configured correctly",
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
+  },
+  online_evaluation_backfill_amount_required: {
+    title: "An amount is needed",
+    describe: () => "Enter the most this backfill may spend, then start it again.",
+  },
+  online_evaluation_backfill_changed: {
+    title: "The evaluation changed",
+    describe: () =>
+      "It was edited after its traces were counted. Check the new count and cost, then start it again.",
+  },
+  online_evaluation_backfill_not_found: {
+    title: "Backfill not found",
+    describe: () => "This backfill does not exist. Reload the page to see the latest one.",
+  },
+  online_evaluation_backfill_preview_busy: {
+    title: "The traces were counted too often",
+    describe: () => "Wait a minute, then count them again.",
+  },
+  online_evaluation_backfill_refused: {
+    title: "This evaluation cannot be backfilled",
+    describe: () =>
+      "Only an evaluation that is turned on, has a query and judges arriving traces can be backfilled.",
+  },
+  online_evaluation_backfill_running: {
+    title: "A backfill is already running",
+    describe: () => "Stop the running backfill or wait until it is done, then start a new one.",
   },
   online_evaluation_backtest_column_missing: {
     title: "A column is missing",

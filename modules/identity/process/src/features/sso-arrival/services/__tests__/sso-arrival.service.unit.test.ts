@@ -20,7 +20,7 @@ import {
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type UsersOverMemory, usersOverMemory } from "@langwatch/user-process/testing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }));
 vi.mock("@langwatch/observability", () => ({ createLogger: () => log }));
@@ -100,6 +100,7 @@ function serviceOver({
   sessions = browserSessionsOverMemory(),
   retired = async () => ({ retired: 0, complete: true }),
   failingEnding,
+  beforeEnding,
 }: {
   row: SsoConnectionState | null;
   member?: boolean;
@@ -120,6 +121,8 @@ function serviceOver({
   retired?: () => Promise<AdoptionRetirement>;
   /** Which ending of the sessions, counted from one, fails once. */
   failingEnding?: number;
+  /** Holds each ending up between its start and the sessions' deletion. */
+  beforeEnding?: () => Promise<void>;
 }) {
   let pending = pendingAdmission;
   /** What the arrival did to the organization, in order. */
@@ -200,9 +203,11 @@ function serviceOver({
     });
   });
   let endings = 0;
-  const endSessions = {
-    revokeAllBrowserSessions: async (input: { userId: string; exceptSessionId?: string }) => {
+  const endSessions: BrowserSessionsOverMemory["sessions"] = {
+    listBrowserSessions: (input) => sessions.sessions.listBrowserSessions(input),
+    revokeAllBrowserSessions: async (input) => {
       endings += 1;
+      await beforeEnding?.();
       if (endings === failingEnding) throw new Error("the session store blinked");
       return sessions.sessions.revokeAllBrowserSessions(input);
     },
@@ -1644,6 +1649,167 @@ describe("given a person who changed their address to another on the connection'
 
       expect((await users.users.findById({ id: account.id }))?.emailVerified).toBe(true);
     });
+  });
+});
+
+describe("given an arrival whose collaborators stop answering", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Whether the sign-in is let through by the time its limit has passed. */
+  async function signsInWithinTheLimit(arrival: Promise<void>): Promise<boolean> {
+    let done = false;
+    void arrival.then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(7_900);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    return done;
+  }
+
+  /** @scenario "A single sign-on arrival has one time limit, and the person still gets in" */
+  it("lets them in at the limit, and the next sign-in finishes the admission", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+    parts.attachBindings.mockReturnValueOnce(new Promise(() => {}));
+
+    expect(await signsInWithinTheLimit(admit(parts))).toBe(true);
+    expect(log.error).toHaveBeenCalledOnce();
+    expect(parts.adopt).not.toHaveBeenCalled();
+
+    await admit(parts);
+    expect(parts.attachBindings).toHaveBeenCalledTimes(2);
+    expect(parts.completeAdmission).toHaveBeenCalledOnce();
+    expect(parts.adopt).toHaveBeenCalledExactlyOnceWith({ userId: USER.id });
+  });
+
+  /** @scenario "A single sign-on arrival has one time limit, and the person still gets in" */
+  it("counts slow steps together, not one by one", async () => {
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });
+    const slow = () => new Promise<void>((resolve) => setTimeout(resolve, 5_000));
+    parts.joinedAutomatically.mockImplementation(slow);
+    parts.adopt.mockImplementation(slow);
+
+    expect(await signsInWithinTheLimit(admit(parts))).toBe(true);
+  });
+
+  /** @scenario "An arrival past its time limit does not end the session the sign-in just created" */
+  it("ends no session once the sign-in went on, and the next sign-in confirms the address", async () => {
+    let answer: (value: AdoptionRetirement) => void = () => {};
+    const retired = vi
+      .fn<() => Promise<AdoptionRetirement>>()
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue({ retired: 0, complete: true });
+    const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), retired });
+
+    expect(await signsInWithinTheLimit(admit(parts))).toBe(true);
+    const session = parts.sessions.seedLiveSession({ userId: USER.id });
+    answer({ retired: 0, complete: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(parts.sessions.liveSessionIds({ userId: USER.id })).toHaveLength(1);
+    expect(parts.createMembership).not.toHaveBeenCalled();
+    expect((await parts.users.users.findById({ id: USER.id }))?.emailVerified).toBe(false);
+
+    await parts.service.admit({
+      ...arrivalOf(USER),
+      domain: "acme.com",
+      mintedSessionId: session,
+    });
+    expect(parts.createMembership).toHaveBeenCalledOnce();
+    expect((await parts.users.users.findById({ id: USER.id }))?.emailVerified).toBe(true);
+  });
+});
+
+describe("given an arrival that goes on after its sign-in stopped waiting", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A promise the test settles, so a step answers only after the limit. */
+  function held<T>() {
+    let answer: (value: T) => void = () => {};
+    const promise = new Promise<T>((resolve) => (answer = resolve));
+    return { promise, answer };
+  }
+
+  const signIn = (parts: ReturnType<typeof serviceOver>, mintedSessionId?: string) =>
+    parts.service.admit({ ...arrivalOf(USER), domain: "acme.com", mintedSessionId });
+
+  const isConfirmed = async (parts: ReturnType<typeof serviceOver>) =>
+    (await parts.users.users.findById({ id: USER.id }))?.emailVerified;
+
+  /** @scenario "A late arrival that knows its own session finishes the sign-in" */
+  it("ends the earlier session, keeps its own, and confirms and admits the person", async () => {
+    const retirement = held<AdoptionRetirement>();
+    const parts = serviceOver({
+      row: connection({ arrivalPolicy: "admit" }),
+      retired: () => retirement.promise,
+    });
+    parts.sessions.seedLiveSession({ userId: USER.id });
+    const own = parts.sessions.seedLiveSession({ userId: USER.id });
+
+    const signedIn = signIn(parts, own);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await signedIn;
+    expect(parts.createMembership).not.toHaveBeenCalled();
+    retirement.answer({ retired: 0, complete: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(parts.sessions.liveSessionIds({ userId: USER.id })).toEqual([own]);
+    expect(await isConfirmed(parts)).toBe(true);
+    expect(parts.createMembership).toHaveBeenCalledOnce();
+  });
+
+  /** @scenario "A late arrival does not end the session of a newer sign-in" */
+  it("ends no session once a newer sign-in ended its own", async () => {
+    const first = held<AdoptionRetirement>();
+    const parts = serviceOver({
+      row: connection({ arrivalPolicy: "admit" }),
+      retired: vi
+        .fn<() => Promise<AdoptionRetirement>>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue({ retired: 0, complete: true }),
+    });
+    const older = signIn(parts, parts.sessions.seedLiveSession({ userId: USER.id }));
+    await vi.advanceTimersByTimeAsync(8_000);
+    await older;
+
+    const newer = parts.sessions.seedLiveSession({ userId: USER.id });
+    await signIn(parts, newer);
+    first.answer({ retired: 0, complete: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(parts.sessions.liveSessionIds({ userId: USER.id })).toEqual([newer]);
+    expect(await isConfirmed(parts)).toBe(true);
+    expect(parts.createMembership).toHaveBeenCalledOnce();
+  });
+
+  /** @scenario "The limit passing while the sessions are being ended spares the sign-in's own" */
+  it("keeps the session made after the ending began, and ends the earlier one", async () => {
+    const ending = held<void>();
+    const parts = serviceOver({
+      row: connection({ arrivalPolicy: "admit" }),
+      beforeEnding: () => ending.promise,
+    });
+    parts.sessions.seedLiveSession({ userId: USER.id });
+
+    const signedIn = signIn(parts);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await signedIn;
+    const own = parts.sessions.seedLiveSession({ userId: USER.id });
+    ending.answer();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(parts.sessions.liveSessionIds({ userId: USER.id })).toEqual([own]);
+    expect(await isConfirmed(parts)).toBe(true);
   });
 });
 

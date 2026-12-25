@@ -85,6 +85,8 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
         .optional(),
     })
     .optional(),
+  // Sent by a backfill over stored traces (ADR-277): its row, and the monitor it was read at
+  backfill: z.object({ id: z.string().min(1), monitorRevision: z.number().int() }).optional(),
   // The result this run reads, when its monitor runs after another evaluation's (ADR-254)
   dependency: z
     .object({

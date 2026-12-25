@@ -129,6 +129,11 @@ export interface FoldProjectionOptions<E extends Event = Event> {
   // Re-fold aggregate history for out-of-order events; set false when apply
   // is order-insensitive (sum, counter) and commutes on event data not arrival order.
   refoldOnOutOfOrder?: boolean;
+  // Every copy sent under one idempotency key is folded, in the order the log accepted them, live
+  // and on a rebuild, not only the first. Needs `eventOrdering: "acceptedAt"` and an apply that
+  // tells an older copy arriving late and changes nothing for a repeated one. The log merges the
+  // copies of one week into the last accepted; copies from different weeks both stay.
+  lastCopyWins?: boolean;
   // Keyed folds can't rebuild from one aggregate, so a missed hand-off retires dead.
   // True re-sends the single event onto the live lane instead: only safe when applying
   // an event twice changes nothing. Ignored for unkeyed folds, which always rebuild.
@@ -157,6 +162,15 @@ export interface FoldProjectionStore<State> {
    * would decode; answering nothing means the state handed in was persisted as is.
    */
   store: (state: State, context: ProjectionStoreContext) => Promise<State | void>;
+
+  /**
+   * What a replay writes instead of this store: a store behind a cache answers its durable tier,
+   * and a store wrapping one answers that tier wrapped. Absent, a replay writes this store.
+   */
+  replayTier?: () => FoldProjectionStore<State>;
+
+  /** Drops the cached states and keeps the durable rows; a store that caches nothing has none. */
+  evict?: (contexts: readonly ProjectionStoreContext[]) => Promise<void>;
 
   /** Optional batch store for persisting multiple fold states at once. */
   storeBatch?: (entries: { state: State; context: ProjectionStoreContext }[]) => Promise<void>;
