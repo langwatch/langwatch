@@ -136,6 +136,28 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     Then the answer is exactly that object
     And a text request with the same message keeps the model's usual answer
 
+  # Bound by services/sims/llmsim/fields_test.go. One text steers two judges whose prompts and
+  # schemas differ, so a run can compare them on the same answer.
+  @unit
+  Scenario: A fields script fills the properties it names and leaves the rest to the model
+    Given the request asks for a JSON schema or forces a tool
+    When a user message holds a "/fields <object>" script anywhere in its text, quoted as JSON or not
+    Then each property the object names takes its value where the property's schema allows it
+    And the other properties keep the model's usual values
+
+  @unit
+  Scenario: A fields script gives a prompt's own JSON shape an answer
+    Given a "/fields <object>" script and no JSON schema in the request itself
+    When the prompt's text holds a JSON schema, or a tool is offered that nothing forces
+    Then the answer has that shape, with the script's values
+    And a JSON object request with no schema anywhere answers the script's object
+
+  @unit
+  Scenario: A fields script answers each kind of System One question
+    When a System One classify call's text holds a "/fields <object>" script
+    Then a yes or no question answers its "yes", a score question its "score" and a choice question its "label"
+    And a choice question without that category keeps the refuse probability the settings name
+
   # Bound by services/sims/llmsim/llmsim_test.go. Steers a JSON call whose prompt the
   # person cannot write, such as the trace search router behind the search bar.
   Scenario: A queued JSON answer is the next JSON request's answer, once
