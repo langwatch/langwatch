@@ -46736,9 +46736,11 @@ The query declares bound parameters the request did not supply values for.
 ## The query timed out or read too much data
 
 ```text
-Query timed out (X.Xs)
+An unknown error occurred
 Query would read more data than its scan limit allows and was aborted
 ```
+
+The first one, when it comes with status 504, means the query ran past the run time limit in [Limits](/features/langwatchql/limits-and-cost#limits), or one of the tables it reads took too long to answer. On a table such as `prompt_versions`, a time range or a filter does not make the read shorter: choose only the columns you need.
 
 If the query reads captured input or output, leave those columns out until the other filters have narrowed the rows. Narrow the time filter, filter on the view's time column if the query does not yet, or move a count or sum over time to `trace_metrics_by_minute` or `model_usage_by_minute`, which hold data already summed per minute.
 
@@ -47044,7 +47046,7 @@ description: How many rows a query returns, how large and long it can be, how ma
 | Result size | About 8,000,000 bytes | 413 `lwql_result_too_large`, with no partial result |
 | Response size with extraction functions | About 32,000,000 bytes after the content is read | Trailing rows are dropped, and the response includes the `APP_FUNCTION_RESULT_TRUNCATED` diagnostic |
 | Statement length | 50,000 characters | 422 `validation_error` |
-| Run time | 60 seconds | 504 `query_timeout` |
+| Run time | 60 seconds | 504 `internal_error` |
 | Memory | 1 GB | 422 `query_memory_exceeded` |
 | Data read | 1,000,000,000 rows or 30,000,000,000 bytes | 422 `query_scan_limit_exceeded` |
 | Threads | 4 per query | |
@@ -47112,7 +47114,7 @@ A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnost
 
 A read whose only bound applies after the whole-history read is refused the same way, with a hint to move the bound into `WHERE`. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
 
-A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip says how to fix it.
+A `query_memory_exceeded` or `query_scan_limit_exceeded` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip says how to fix it.
 
 ## What does a query cost
 
@@ -47151,7 +47153,7 @@ Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered 
 | 503 | `lwql_source_unavailable` | A table the query reads could not be reached right now. The query itself is fine: retry it in a few seconds |
 | 503 | `lwql_unavailable` | LangWatchQL is not set up on this deployment. Contact support, or your administrator if you self-host |
 | 503 | `clickhouse_unavailable` | The database is down for a moment. Retry in a few seconds |
-| 504 | `query_timeout` | The query ran past the run time limit in [Limits](#limits) |
+| 504 | `internal_error` | The query ran past the run time limit in [Limits](#limits), or one of the tables it reads took too long to answer. A dashboard widget says it took too long |
 {/* lwql-error-codes-end */}
 
 [Common questions](/features/langwatchql/common-questions) has the exact messages and how to fix each one.
@@ -72997,7 +72999,7 @@ Every action runs on your machine, inside the shared folder, through the CLI. La
 | Read what can show other files: `diff` of anything but two files (`diff src docs`), a wildcard that leads outside the folder, a file read on the same line as a git step that can change files (`git pull && cat README.md`), `git diff` with a wildcard, on two existing paths of which one is a folder, or where git finds no repository, the version of `pnpm`, `yarn` or `cargo`, or a program the folder provides | Yes |
 | Run a line longer than the rules read: over 4,000 characters, 50 parts, 50 wildcards, or 5,000 files its wildcards match together | Yes |
 | Move files with `git mv`, add a worktree, or run a git command that changes files with a wildcard (`git add *.ts`) | Yes |
-| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar) | Yes, even to read |
+| Read a secret file (`.env`, `.envrc`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `.netrc`, `.npmrc`, `.git-credentials`, and similar), also through a link that leads to one, a link that cannot be followed, a command that follows links while it walks a folder (`tree -l`, `du -L`), or a read that prints a file after a folder change other than one plain `cd` | Yes, even to read |
 | Reach a path outside the folder, or use `sudo` | Refused in every mode |
 
 A command that runs without a question runs git with the repository's hooks turned off. When the repository has a hook that command would have run, the terminal and Langy both get one sentence naming it, so you can run the command yourself or allow it on the card, which runs git the way your own git does.
