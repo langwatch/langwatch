@@ -319,14 +319,28 @@ describe("given a shared folder with a link that leaves it", () => {
       expect(found).toContain("notes.md:1:acme-secret in the docs");
       expect(found).not.toContain("TOKEN");
       expect(found).not.toContain(".aws/credentials:");
-      expect(found).toContain("2 files that may hold secrets were left out");
+      expect(found).toMatch(
+        /2 files that may hold secrets were left out: (\.env, \.aws\/credentials|\.aws\/credentials, \.env);/,
+      );
+      expect(grep({ params: { pattern: "acme-secret", limit: 1 }, root })).toMatch(
+        /\[stopped at 1 matches\]\n\[\d files? that may hold secrets/,
+      );
+      expect(grep({ params: { pattern: "acme-secret", glob: "*.md" }, root })).not.toContain(
+        "left out",
+      );
       expect(grep({ params: { pattern: "acme-secret", path: ".aws" }, root })).not.toContain(
         ".aws/credentials:",
       );
       fs.writeFileSync(path.join(root, ".aws", "config"), "acme-secret\n");
       fs.symlinkSync(".aws", path.join(root, "conf"));
-      expect(grep({ params: { pattern: "acme-secret", path: "conf" }, root })).not.toContain(
-        "conf/config:",
+      const scoped = grep({ params: { pattern: "acme-secret", path: "conf" }, root });
+      expect(scoped).toMatch(/^No line matches acme-secret\./);
+      expect(scoped).not.toMatch(/:\d+:acme-secret|\.aws\/config:|conf\/config:/);
+      for (let index = 0; index < 11; index += 1) {
+        fs.writeFileSync(path.join(root, `k${index}.pem`), "acme-secret\n");
+      }
+      expect(grep({ params: { pattern: "nothing-here" }, root })).toMatch(
+        /\[14 files that may hold secrets were left out: ([^,]+, ){9}[^,]+ and 4 more; /,
       );
     });
   });

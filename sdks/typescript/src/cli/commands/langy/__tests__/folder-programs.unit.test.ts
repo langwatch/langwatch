@@ -724,7 +724,7 @@ describe("given a shared folder on disk", () => {
         "cat -- -- -x",
         "diff README.md -- -x",
         "cmp README.md -- -x",
-        "git log -- -x",
+        "git log -- -k.pem",
         "cat *",
         "head ./-x",
         "cat -- --k=v",
@@ -1002,6 +1002,226 @@ function layOut({
   folders.forEach((name) => fs.mkdirSync(path.join(root, name)));
   files.forEach((name) => fs.writeFileSync(path.join(root, name), "x\n"));
 }
+
+describe("given a shared folder whose links lead elsewhere in it", () => {
+  let top: string;
+  let root: string;
+
+  beforeEach(() => {
+    top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "langy-links-")));
+    root = path.join(top, "acme");
+    fs.mkdirSync(path.join(root, "src"), { recursive: true });
+    fs.mkdirSync(path.join(root, "docs"));
+    fs.writeFileSync(path.join(root, "src", "app.ts"), "x\n");
+    fs.writeFileSync(path.join(top, "notes.txt"), "outside\n");
+  });
+
+  afterEach(() => {
+    fs.rmSync(top, { recursive: true, force: true });
+  });
+
+  const decideWith = ({
+    command,
+    grants = [],
+    skipPermissions = false,
+  }: {
+    command: string;
+    grants?: string[];
+    skipPermissions?: boolean;
+  }): PolicyDecision =>
+    decide({
+      call: { tool: "local_bash", params: { command } },
+      root,
+      grants: new Set(grants),
+      skipPermissions,
+    });
+
+  const bash = (command: string): PolicyDecision => decideWith({ command });
+  const expectAsk = (commands: readonly string[]): void => {
+    for (const command of commands) expect(bash(command).kind, command).toBe("ask");
+  };
+  const expectRun = (commands: readonly string[]): void => {
+    for (const command of commands) expect(bash(command), command).toEqual({ kind: "run" });
+  };
+
+  describe("when a path goes up through a link or the line changes folders", () => {
+    beforeEach(() => {
+      fs.writeFileSync(path.join(root, ".env"), "TOKEN=acme\n");
+      fs.writeFileSync(path.join(root, "README.md"), "hello\n");
+      fs.mkdirSync(path.join(root, "sub", "deep"), { recursive: true });
+      fs.symlinkSync("sub/deep", path.join(root, "in"));
+      fs.symlinkSync(".env", path.join(root, "n1"));
+      fs.symlinkSync("../.env", path.join(root, "sub", "n2"));
+      fs.symlinkSync("src", path.join(root, "pk"));
+      fs.mkdirSync(path.join(top, "other"));
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("refuses a path that leaves the folder in either reading, in every mode", () => {
+      for (const command of [
+        "cd in/../.. && cat notes.txt",
+        "cd ./in/../../ && cat acme/src/app.ts",
+        "pushd in/../..",
+        "cd -L in/../..",
+        "cd in/../../other && cat n.txt",
+        "git -C in/../.. status",
+        "cat in/../../notes.txt",
+        "ls in/../..",
+      ]) {
+        expect(decideWith({ command }).kind, command).toBe("refuse");
+        expect(decideWith({ command, skipPermissions: true }).kind, command).toBe("refuse");
+      }
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("refuses a path through a link that leads out, and a word after -- that leaves", () => {
+      fs.mkdirSync(path.join(top, "out", "below"), { recursive: true });
+      fs.symlinkSync("../out", path.join(root, "away"));
+      fs.symlinkSync(path.join(top, "out"), path.join(root, "sub", "far"));
+      fs.mkdirSync(path.join(root, "-d"));
+      fs.writeFileSync(path.join(root, "-d", ".env"), "x\n");
+      fs.symlinkSync("../.env", path.join(root, "-d", "n3"));
+      for (const command of [
+        "git -C away/.. status",
+        "git -C away/below/../.. status",
+        "cat -- -d/../../notes.txt",
+        "cd sub && cat far/below",
+      ]) {
+        expect(decideWith({ command }).kind, command).toBe("refuse");
+        expect(decideWith({ command, skipPermissions: true }).kind, command).toBe("refuse");
+      }
+      expectAsk(["cat -- -d/.env", "cat -- -d/n3"]);
+      expect(decideWith({ command: "cat n1", skipPermissions: true }).kind).toBe("run");
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("judges a later word from the folder the line changed to", () => {
+      const grants = [patternOf(bash("cd sub"))];
+      for (const command of ["cd sub && cat n2", "cd sub; head n2", "cd sub && cat n2*"]) {
+        expect(decideWith({ command, grants }), command).toMatchObject({
+          kind: "ask",
+          reason: expect.stringContaining("may hold secrets"),
+        });
+      }
+      expect(
+        decideWith({ command: "cd src && cat app.ts", grants: [patternOf(bash("cd src"))] }),
+      ).toMatchObject({ kind: "run" });
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("asks for a later read when the folder the line changes to is unknown", () => {
+      fs.mkdirSync(path.join(root, "-"));
+      const grants = [
+        patternOf(bash("cd -")),
+        patternOf(bash("cd in")),
+        patternOf(bash("cd sub/..")),
+      ];
+      for (const command of [
+        "cd - && cat README.md",
+        "cd && cat README.md",
+        "cd in && cat README.md",
+        "cd docs && cd src && cat README.md",
+        "cd sub/.. && cat README.md",
+        "pushd src && cat README.md",
+      ]) {
+        expect(decideWith({ command, grants }), command).toMatchObject({
+          kind: "ask",
+          reason: expect.stringContaining("may hold secrets"),
+        });
+      }
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("decides a long path that goes up and down within a second", () => {
+      fs.symlinkSync(".", path.join(root, "loop"));
+      for (const word of [
+        `${"x/".repeat(900)}${"../".repeat(600)}a`,
+        `${"loop/".repeat(500)}${"../".repeat(100)}a`,
+        `${"in/../".repeat(300)}a`,
+      ]) {
+        const started = Date.now();
+        bash(`cat ${word}`);
+        expect(Date.now() - started, word.slice(0, 20)).toBeLessThan(1000);
+      }
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("runs a read of a missing file under a linked folder", () => {
+      fs.symlinkSync("missing.txt", path.join(root, "dangling.txt"));
+      expectRun(["cat pk/missing.ts", "wc -l pk/missing.ts", "cat nope/../dangling.txt"]);
+      expectAsk(["cat n1", "cat in/../n2", "cat in/../n1", "cat dangling.txt"]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("does not count the name of the shared folder", () => {
+      root = path.join(top, "secrets");
+      fs.mkdirSync(root);
+      fs.writeFileSync(path.join(root, "a.ts"), "x\n");
+      execFileSync("git", ["init", "-q"], { cwd: root });
+      expectRun(["git add .", "git status .", "cat a.ts", "ls ."]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("judges by the link itself a command or a git step that prints no content", () => {
+      execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.email=a@example.com",
+          "-c",
+          "user.name=A",
+          "commit",
+          "-q",
+          "--allow-empty",
+          "-m",
+          "i",
+        ],
+        { cwd: root },
+      );
+      expectRun([
+        "ls -l n1",
+        "stat n1",
+        "tree n1",
+        "du n1",
+        "df n1",
+        "realpath n1",
+        "dirname n1",
+        "basename n1",
+        ..."pwd which uname id whoami true false".split(" ").map((name) => `${name} n1`),
+        "git add n1",
+        "git status n1",
+        "git diff n1",
+        "git log -- n1",
+        "git show HEAD -- n1",
+      ]);
+      fs.mkdirSync(path.join(root, ".aws"));
+      fs.writeFileSync(path.join(root, ".aws", "config"), "[default]\n");
+      fs.symlinkSync(".aws", path.join(root, "conf"));
+      expectAsk([
+        "git diff --no-index conf/config README.md",
+        "git log -- conf/config",
+        "cat n1",
+        "file n1",
+      ]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("judges every word after -- as a path, whatever its shape", () => {
+      fs.symlinkSync(".env", path.join(root, "A=b"));
+      fs.mkdirSync(path.join(root, "h:"));
+      fs.symlinkSync("../.env", path.join(root, "h:", "x"));
+      expectAsk(["cat -- A=b", "cat -- h://x", "head -- A=b"]);
+    });
+
+    /** @scenario "A secret file asks even for a read" */
+    it("judges every match of a wildcard, not only the first", () => {
+      fs.writeFileSync(path.join(root, "a.txt"), "x\n");
+      fs.symlinkSync(".env", path.join(root, "z.txt"));
+      expectAsk(["cat *.txt", "cat a.txt z*"]);
+    });
+  });
+});
 
 /** The pattern an asking decision would grant; fails the test for any other decision. */
 function patternOf(decision: PolicyDecision): string {

@@ -415,15 +415,18 @@ export function grepMatcher(params: Pick<LocalGrepParams, "pattern" | "literal" 
   }
 }
 
-/** Text search over the folder, with the matching lines and their numbers. */
-/** The line that says how many files a search left out, empty when none. */
-function leftOutNote(count: number): string {
-  if (count === 0) return "";
+/** The line that names the files a search left out, up to ten, empty when none. */
+function leftOutNote(leftOut: string[]): string {
+  if (leftOut.length === 0) return "";
   const files =
-    count === 1 ? "1 file that may hold secrets was" : `${count} files that may hold secrets were`;
-  return `\n[${files} left out; reading one asks first]`;
+    leftOut.length === 1
+      ? "1 file that may hold secrets was"
+      : `${leftOut.length} files that may hold secrets were`;
+  const more = leftOut.length > 10 ? ` and ${leftOut.length - 10} more` : "";
+  return `\n[${files} left out: ${leftOut.slice(0, 10).join(", ")}${more}; reading one asks first]`;
 }
 
+/** Text search over the folder, with the matching lines and their numbers. */
 export function grep({ params, root }: { params: LocalGrepParams; root: string }): string {
   const from = insideRoot({ target: params.path ?? ".", root });
   const { matcher, fallbackNote } = grepMatcher(params);
@@ -432,14 +435,14 @@ export function grep({ params, root }: { params: LocalGrepParams; root: string }
   const context = params.context ?? 0;
   const rules = loadIgnoreRules(root);
   const found: string[] = [];
-  let leftOut = 0;
+  const leftOut: string[] = [];
 
   for (const relative of walkFiles({ from, root, rules })) {
     if (found.length >= limit) break;
     if (glob && !glob.test(relative)) continue;
     // Links are not walked and the start is its real path, so the name is the file read.
     if (isSecretPath(relative)) {
-      leftOut += 1;
+      leftOut.push(relative);
       continue;
     }
     const lines = searchableLines(path.join(root, relative));
