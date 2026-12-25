@@ -211,6 +211,21 @@ Feature: Domain auto-join - walking straight in, where the organization asked fo
     Then the same grant identity and timestamp are retried
     And admission is completed and announced only once
 
+  @unit @regression
+  Scenario: A single sign-on arrival has one time limit, and the person still gets in
+    Given a first sign-in through a connection that admits new arrivals
+    And the steps that admit the person take longer than 8 seconds together
+    When 8 seconds have passed
+    Then the person is signed in
+    And the next sign-in through the connection finishes what is left
+
+  @unit @regression
+  Scenario: An arrival past its time limit does not end the session the sign-in just created
+    Given an arrival that confirms an address and is still retiring the older ways in after 8 seconds
+    When the person is signed in and the arrival goes on
+    Then it ends no session and admits nobody
+    And the next sign-in confirms the address and admits them
+
   @unit
   Scenario: An SSO admission retry never restores revoked access
     Given an administrator revoked an SSO member's grant

@@ -96,6 +96,14 @@ The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model`
 prepareEvaluatorModelEnv(input: ModelProviderEvaluatorModelEnvInput): Promise<ModelProviderEvaluatorModelEnv>;
 ```
 
+#### `assertEvaluatorModelEnabled`
+
+Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose provider is unconfigured, disabled or does not serve it.
+
+```typescript
+assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+```
+
 #### `generateStructured`
 
 Resolves a feature's configured model and returns schema-validated structured data.
