@@ -206,6 +206,12 @@ export {
 } from "./schema-lock.ts";
 
 export {
+  administeredRouteOf,
+  ADMIN_ROUTE_ENV_PREFIX,
+  AdminRouteUnusableError,
+  type AdministeredRoute,
+} from "./adminUrl.ts";
+export {
   MANAGED_SERVER_CLUSTER,
   MANAGED_SERVER_QUERY_SETTINGS,
   parseServerKinds,

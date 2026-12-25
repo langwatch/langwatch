@@ -15,6 +15,11 @@ export type {
   ClickHouseMigrationEndpoint,
   ClickHouseMigrationTaskConfig,
 } from "./clickhouse-migrate.task.ts";
+export {
+  MANAGED_APP_WRITE_RIGHTS,
+  managedAppWriteRoleOf,
+  provisionManagedAppUser,
+} from "./managed-server.app-user.ts";
 
 export {
   appliedMigrationVersions,

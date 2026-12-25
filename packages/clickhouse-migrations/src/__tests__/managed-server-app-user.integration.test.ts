@@ -1,0 +1,212 @@
+/**
+ * @vitest-environment node
+ * The app's own user of a managed server, on a real ClickHouse whose users are made through SQL.
+ * Spec: specs/private-dataplane/clickhouse-managed-server.feature
+ */
+import { randomBytes } from "node:crypto";
+
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  MANAGED_APP_WRITE_RIGHTS,
+  managedAppWriteRoleOf,
+  provisionManagedAppUser,
+} from "../managed-server.app-user.ts";
+
+const ACCESS_DENIED = "497";
+
+describe("given the app's user the upgrade made on a managed server", () => {
+  let admin: ClickHouseClient;
+  let app: ClickHouseClient;
+  let adminUrl: string;
+  let appUrl: string;
+  let database: string;
+  let user: string;
+  let role: string;
+
+  /** The error code ClickHouse answers the app's statement with, or "accepted". */
+  async function answerTo(query: string): Promise<unknown> {
+    try {
+      await app.command({ query, clickhouse_settings: { mutations_sync: "2" } });
+      return "accepted";
+    } catch (error) {
+      return (error as { code?: unknown }).code;
+    }
+  }
+
+  async function rowsOf<Row>({ client, query }: { client: ClickHouseClient; query: string }) {
+    const result = await client.query({ query, format: "JSONEachRow" });
+    return result.json<Row>();
+  }
+
+  /** Every right and role the user and its role hold, in one comparable list. */
+  async function accessOf(): Promise<string[]> {
+    const rows = await rowsOf<{ line: string }>({
+      client: admin,
+      query: `SELECT concat(ifNull(user_name, ''), ifNull(role_name, ''), ' ', toString(access_type),
+          ' ', ifNull(database, '*'), '.', ifNull(table, '*')) AS line
+        FROM system.grants WHERE user_name = '${user}' OR role_name = '${role}'
+        UNION ALL SELECT concat(ifNull(user_name, ''), ' holds ', granted_role_name, ' ',
+          toString(granted_role_is_default)) AS line
+        FROM system.role_grants WHERE user_name = '${user}'`,
+    });
+    return rows.map(({ line }) => line).toSorted();
+  }
+
+  const provision = () => provisionManagedAppUser({ adminUrl, appUrl });
+  const ownAccess = () =>
+    [
+      `${user} SELECT ${database}.*`,
+      `${user} holds ${role} 1`,
+      ...MANAGED_APP_WRITE_RIGHTS.map((right) => `${role} ${right} ${database}.*`),
+    ].toSorted();
+
+  beforeEach(async () => {
+    const [endpoint] = await startTestClickHouseEndpoints({
+      suite: "managed-app-user",
+      names: ["server"],
+      environment: process.env,
+    });
+    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
+    // A stable endpoint name reuses one server; each test still gets its own database and user.
+    const run = randomBytes(5).toString("hex");
+    database = `managed_app_user_${run}`;
+    user = `langwatch_app_${run}`;
+    role = managedAppWriteRoleOf({ user });
+    const setup = createClient({ url: endpoint.url });
+    await setup.command({ query: `CREATE DATABASE ${database}` });
+    await setup.close();
+    const named = new URL(endpoint.url);
+    named.pathname = `/${database}`;
+    adminUrl = named.toString();
+    named.username = user;
+    named.password = `${randomBytes(12).toString("hex")}@/:`;
+    appUrl = named.toString();
+    admin = createClient({ url: adminUrl });
+    for (const query of [
+      `CREATE TABLE spans (TenantId String, Id String, Cost UInt64) ENGINE = MergeTree
+        ORDER BY (TenantId, Id)`,
+      "CREATE TABLE totals (TenantId String, Cost UInt64) ENGINE = MergeTree ORDER BY TenantId",
+      "CREATE MATERIALIZED VIEW totals_mv TO totals AS SELECT TenantId, Cost FROM spans",
+    ]) {
+      await admin.command({ query });
+    }
+    await provision();
+    app = createClient({ url: appUrl });
+  }, 120_000);
+
+  afterEach(async () => {
+    await app?.close();
+    await admin.command({ query: `DROP USER IF EXISTS ${user}` });
+    await admin.command({ query: `DROP ROLE IF EXISTS ${role}` });
+    await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+    await admin.close();
+  });
+
+  describe("when the app uses the server", () => {
+    /** @scenario "The app's user of a managed server reads and writes rows and nothing more" */
+    it("accepts every write and read of rows, and fills a view", async () => {
+      for (const query of [
+        "INSERT INTO spans VALUES ('t', 'a', 1), ('t', 'b', 2), ('t', 'c', 4)",
+        "ALTER TABLE spans UPDATE Cost = 8 WHERE Id = 'a'",
+        "ALTER TABLE spans DELETE WHERE Id = 'b'",
+        "DELETE FROM spans WHERE Id = 'c'",
+        "OPTIMIZE TABLE spans FINAL",
+      ]) {
+        expect([query, await answerTo(query)]).toEqual([query, "accepted"]);
+      }
+
+      expect(
+        await rowsOf({ client: app, query: "SELECT Id, toString(Cost) AS Cost FROM spans" }),
+      ).toEqual([{ Id: "a", Cost: "8" }]);
+      expect(
+        await rowsOf({ client: app, query: "SELECT toString(sum(Cost)) AS Cost FROM totals" }),
+      ).toEqual([{ Cost: "7" }]);
+    });
+
+    /** @scenario "The app's user of a managed server reads and writes rows and nothing more" */
+    it("refuses the schema, users, rights, other databases and an export", async () => {
+      for (const query of [
+        "CREATE TABLE other (Id String) ENGINE = MergeTree ORDER BY Id",
+        "ALTER TABLE spans ADD COLUMN Extra String",
+        "ALTER TABLE spans MODIFY TTL now() + INTERVAL 1 DAY",
+        "TRUNCATE TABLE spans",
+        "DROP TABLE spans",
+        "CREATE USER another",
+        "CREATE ROLE another",
+        `GRANT SELECT ON ${database}.* TO ${role}`,
+        "SELECT * FROM system.users",
+        "INSERT INTO FUNCTION remote('127.0.0.1:9000', 'default', 'x') SELECT * FROM spans",
+        "INSERT INTO FUNCTION url('http://127.0.0.1:1/x', 'CSV', 'a String') SELECT 'a'",
+        "INSERT INTO FUNCTION s3('http://127.0.0.1:1/bucket/x', 'CSV', 'a String') SELECT 'a'",
+      ]) {
+        expect([query, await answerTo(query)]).toEqual([query, ACCESS_DENIED]);
+      }
+    });
+  });
+
+  describe("when the upgrade runs again and nothing changed", () => {
+    /** @scenario "The app's user is left alone when it is right" */
+    it("sends no statement", async () => {
+      expect(await provision()).toEqual({ statements: 0 });
+      expect(await accessOf()).toEqual(ownAccess());
+    });
+  });
+
+  describe("when the user is not as the upgrade made it", () => {
+    /** @scenario "The app's user is brought back to its rights" */
+    it("takes away what it was given and gives back what it lost", async () => {
+      for (const query of [
+        `GRANT INSERT ON ${database}.* TO ${user}`,
+        `GRANT CREATE TABLE ON *.* TO ${role}`,
+        `REVOKE ALTER DELETE ON ${database}.* FROM ${role}`,
+        `REVOKE INSERT ON ${database}.spans FROM ${role}`,
+        `ALTER USER ${user} DEFAULT ROLE NONE`,
+      ]) {
+        await admin.command({ query });
+      }
+      expect(await answerTo("ALTER TABLE spans DELETE WHERE Id = 'a'")).toBe(ACCESS_DENIED);
+
+      await provision();
+
+      expect(await accessOf()).toEqual(ownAccess());
+      expect(await provision()).toEqual({ statements: 0 });
+    });
+
+    /** @scenario "The app's user is brought back to its rights" */
+    it("signs in with the password the route names now", async () => {
+      const moved = new URL(appUrl);
+      moved.password = randomBytes(12).toString("hex");
+      appUrl = moved.toString();
+
+      expect(await provision()).toEqual({ statements: 1 });
+
+      const client = createClient({ url: appUrl });
+      expect(await rowsOf({ client, query: "SELECT currentUser() AS name" })).toEqual([
+        { name: user },
+      ]);
+      await client.close();
+    });
+  });
+
+  describe("when the write rights are taken from its role", () => {
+    /** @scenario "The app's user can write only through its one role" */
+    it("refuses its next insert, update and delete and still answers its reads", async () => {
+      await admin.command({
+        query: `REVOKE ${MANAGED_APP_WRITE_RIGHTS.join(", ")} ON ${database}.* FROM ${role}`,
+      });
+
+      for (const query of [
+        "INSERT INTO spans VALUES ('t', 'd', 1)",
+        "ALTER TABLE spans UPDATE Cost = 8 WHERE Id = 'a'",
+        "ALTER TABLE spans DELETE WHERE Id = 'a'",
+        "DELETE FROM spans WHERE Id = 'a'",
+      ]) {
+        expect([query, await answerTo(query)]).toEqual([query, ACCESS_DENIED]);
+      }
+      expect(await rowsOf({ client: app, query: "SELECT 1 AS one" })).toEqual([{ one: 1 }]);
+    });
+  });
+});

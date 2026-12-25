@@ -261,6 +261,7 @@ async function copyOut({
     prepare: () =>
       migrateClickHouseEndpoint({
         url: endpoints.targetUrl,
+        appUrl: endpoints.targetAppUrl,
         source: { ...input.environment },
         serverKind: endpoints.targetKind,
       }),

@@ -283,6 +283,33 @@ describe("given an organization whose server is declared managed", () => {
     });
   });
 
+  describe("when the server has an administrator", () => {
+    const admin = { CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:root@m:12/lw" };
+
+    /** @scenario "Tasks sign in to a managed server as its administrator" */
+    it("copies both ways as the administrator, and names the app's URL for the target", () => {
+      expect(
+        resolveOrganizationCopyEndpoints({
+          source: { ...staged, ...admin, CLICKHOUSE_COPY_TARGET_ADDRESS: "native.m:9440" },
+          ...organization,
+        }),
+      ).toMatchObject({
+        targetUrl: admin.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        targetAppUrl: staged.CLICKHOUSE_STAGED_URL__acme__org_1,
+        access: { user: "admin", password: "root" },
+      });
+      expect(
+        resolveOrganizationCopyBackEndpoints({
+          source: { ...live, ...admin, CLICKHOUSE_COPY_SOURCE_ADDRESS: "native.m:9440" },
+          ...organization,
+        }),
+      ).toMatchObject({
+        sourceUrl: admin.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        access: { user: "admin", password: "root" },
+      });
+    });
+  });
+
   describe("when the copy back resolves its endpoints", () => {
     /** @scenario "A managed target is dialled by shared at the address the operator names" */
     it("asks for the managed server's native address instead of assuming its port", () => {

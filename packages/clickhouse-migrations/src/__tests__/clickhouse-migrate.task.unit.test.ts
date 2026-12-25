@@ -14,6 +14,9 @@ const stubs = vi.hoisted(() => ({
     async (_options: { connectionUrl?: string; managed?: boolean }) => undefined,
   ),
   waitForClickHouse: vi.fn(async () => undefined),
+  provisionManagedAppUser: vi.fn(async (_urls: { adminUrl: string; appUrl: string }) => ({
+    statements: 0,
+  })),
   warn: vi.fn((_fields: { envVar?: string }, _message: string) => undefined),
 }));
 
@@ -36,6 +39,11 @@ vi.mock("../ttl.reconciler.ts", async (importOriginal) => ({
   reconcileTTL: stubs.reconcileTTL,
 }));
 
+vi.mock("../managed-server.app-user.ts", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  provisionManagedAppUser: stubs.provisionManagedAppUser,
+}));
+
 import {
   ClickHouseMigrateTask,
   resolveClickHouseMigrationTaskConfig,
@@ -55,6 +63,7 @@ describe("clickhouse-migrate task", () => {
     stubs.runMigrations.mockClear();
     stubs.reconcileTTL.mockClear();
     stubs.waitForClickHouse.mockClear();
+    stubs.provisionManagedAppUser.mockClear();
   });
 
   it("waits for the shared endpoint before it queues on the schema lock", async () => {
@@ -194,6 +203,47 @@ describe("clickhouse-migrate task", () => {
       for (const [options] of stubs.reconcileTTL.mock.calls) {
         expect(options.managedTables).toEqual(["stored_spans", "trace_summaries"]);
       }
+    });
+  });
+
+  describe("when a managed server has an administrator", () => {
+    const source = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
+      CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+      CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@managed:443/langwatch",
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      CLICKHOUSE_URL__beta__org_2: "http://default:pw@private:8123/langwatch",
+    };
+
+    /** @scenario "Tasks sign in to a managed server as its administrator" */
+    it("migrates as the administrator, then makes the app's user on that server alone", async () => {
+      await ClickHouseMigrateTask.create({ lock: privateLock(), source }).execute();
+
+      expect(stubs.runMigrations.mock.calls.map(([options]) => options.connectionUrl)).toEqual([
+        source.CLICKHOUSE_URL,
+        source.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        source.CLICKHOUSE_URL__beta__org_2,
+      ]);
+      expect(stubs.provisionManagedAppUser).toHaveBeenCalledExactlyOnceWith({
+        adminUrl: source.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        appUrl: source.CLICKHOUSE_URL__acme__org_1,
+      });
+      expect(stubs.provisionManagedAppUser.mock.invocationCallOrder[0]).toBeGreaterThan(
+        stubs.reconcileTTL.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
+      );
+    });
+
+    /** @scenario "Without an administrator every task signs in with the route" */
+    it("uses each route as it is and makes no user where none is set", async () => {
+      const { CLICKHOUSE_ADMIN_URL__acme__org_1: _admin, ...routes } = source;
+      await ClickHouseMigrateTask.create({ lock: privateLock(), source: routes }).execute();
+
+      expect(stubs.runMigrations.mock.calls.map(([options]) => options.connectionUrl)).toEqual([
+        source.CLICKHOUSE_URL,
+        source.CLICKHOUSE_URL__acme__org_1,
+        source.CLICKHOUSE_URL__beta__org_2,
+      ]);
+      expect(stubs.provisionManagedAppUser).not.toHaveBeenCalled();
     });
   });
 

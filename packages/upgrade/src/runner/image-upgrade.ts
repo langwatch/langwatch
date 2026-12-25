@@ -17,6 +17,7 @@ import {
   parseConnectionUrl,
   reconcileTTL,
   clickHouseSettingsFor,
+  provisionManagedAppUser,
   resolveClickHouseMigrationTaskConfig,
   runMigrations,
 } from "@langwatch/clickhouse-migrations";
@@ -564,7 +565,8 @@ function stepSchemaTo({ inputs }: { inputs: ImageUpgradeInputs }): StepSchemaTo 
 
 /** Each ClickHouse target's TTL, then the module work the entry point hands in. */
 function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconciler[] {
-  const { targets } = clickhouseTargets(inputs);
+  const { config, targets } = clickhouseTargets(inputs);
+  const appUsers = config.buildTime ? [] : config.privateEndpoints;
   return [
     ...targets.map((target) => ({
       name: `clickhouse-ttl:${target.name}`,
@@ -578,6 +580,16 @@ function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconci
           verbose: true,
         }),
     })),
+    ...appUsers.flatMap(({ organizationId = "unknown", url, appUrl }) => {
+      if (appUrl === undefined) return [];
+      return {
+        name: `clickhouse-app-user:${PRIVATE_TARGET_PREFIX}${organizationId}`,
+        target: `${PRIVATE_TARGET_PREFIX}${organizationId}`,
+        run: async () => {
+          await provisionManagedAppUser({ adminUrl: url, appUrl });
+        },
+      };
+    }),
     ...(inputs.reconcilers ?? []),
   ];
 }

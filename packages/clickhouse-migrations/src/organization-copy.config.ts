@@ -4,6 +4,7 @@
  * never their values. Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import {
+  administeredRouteOf,
   parseRetiredRoutingTable,
   parseRoutingTable,
   parseStagedRoutingTable,
@@ -30,6 +31,8 @@ export interface OrganizationCopyEndpoints {
   readonly sourceUrl: string;
   readonly sourceDatabase: string;
   readonly targetUrl: string;
+  /** The app's own URL where `targetUrl` signs in as the managed target's administrator. */
+  readonly targetAppUrl?: string;
   readonly targetDatabase: string;
   /** The variable the target came from, by name. */
   readonly targetVariable: string;
@@ -228,7 +231,8 @@ export function resolveOrganizationCopyEndpoints({
     label,
     bothSet: "remove the staged one once the route is live",
   });
-  const targetUrl = parsed({ value: target.url, variable: target.variable });
+  const administered = administeredRouteOf({ organizationId, route: target.url, env: source });
+  const targetUrl = parsed({ value: administered.url, variable: target.variable });
   if (sameServer({ left: shared, right: targetUrl })) {
     throw new OrganizationCopyConfigurationError(`${target.variable} names the shared server`);
   }
@@ -237,6 +241,7 @@ export function resolveOrganizationCopyEndpoints({
     sourceUrl: shared.toString(),
     sourceDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
     targetUrl: targetUrl.toString(),
+    ...(administered.appUrl === undefined ? {} : { targetAppUrl: administered.appUrl }),
     targetDatabase: databaseOf({ url: targetUrl, variable: target.variable }),
     targetVariable: target.variable,
     targetStaged: target.first,
@@ -277,7 +282,8 @@ export function resolveOrganizationCopyBackEndpoints({
     label,
     bothSet: "rename the live one to the retired one when the route flips back",
   });
-  const sourceUrl = parsed({ value: route.url, variable: route.variable });
+  const administered = administeredRouteOf({ organizationId, route: route.url, env: source });
+  const sourceUrl = parsed({ value: administered.url, variable: route.variable });
   if (sameServer({ left: shared, right: sourceUrl })) {
     throw new OrganizationCopyConfigurationError(`${route.variable} names the shared server`);
   }
