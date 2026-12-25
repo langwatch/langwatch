@@ -169,6 +169,27 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
     });
   });
 
+  describe("when the plan names no currency", () => {
+    /** @scenario "The price currency is the subscription's, else the one detected for the reader" */
+    it.each(["EUR", "USD"] as const)("reads the detected %s", (currency) => {
+      api.activePlan.mockReturnValue({
+        isLoading: false,
+        isError: false,
+        data: { type: "FREE" },
+        refetch: noRefetch,
+      });
+      api.detectedCurrency.mockReturnValueOnce({
+        isLoading: false,
+        data: { currency, country: "NL" },
+        refetch: noRefetch,
+      });
+
+      renderOnCloud();
+
+      expect(screen.getByTestId("currency")).toHaveTextContent(currency);
+    });
+  });
+
   describe("when the plan read fails", () => {
     /** @scenario "A Strict rule save waits for the subscription's currency" */
     it("reads the currency as unknown, never dollars", () => {

@@ -94,6 +94,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           "utils",
         ),
       plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
+      currency: {
+        detectCurrency: { useQuery: () => ({ data: { currency: "USD" }, isLoading: false }) },
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({

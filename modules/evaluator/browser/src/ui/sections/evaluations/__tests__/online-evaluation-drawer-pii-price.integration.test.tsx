@@ -12,7 +12,7 @@ import "@testing-library/jest-dom/vitest";
 function PiiPriceQuestionDouble({ onConfirm, onClose }: PiiPriceQuestionProps) {
   return (
     <div data-testid="pii-price-question">
-      <button onClick={onConfirm}>Switch on</button>
+      <button onClick={() => onConfirm({ confirmsPiiPrice: true })}>Switch on</button>
       <button onClick={onClose}>Not now</button>
     </div>
   );

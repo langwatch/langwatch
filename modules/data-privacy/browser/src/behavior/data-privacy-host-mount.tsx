@@ -14,6 +14,7 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { creditsClient } from "@langwatch/enterprise-billing-client";
+import { needsDetectedCurrency, usageCurrencyOf } from "@langwatch/enterprise-billing-contract";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import type { ReactNode } from "react";
 
@@ -27,7 +28,7 @@ import {
   type PrivacyRouteReading,
   type PrivacySuccessNotice,
 } from "../model/data-privacy-host.ts";
-import { billingCurrencyOf, mayReadSubscriptionPlan } from "../model/privacy-billing-currency.ts";
+import { mayReadSubscriptionPlan } from "../model/privacy-billing-currency.ts";
 import { licenceOf, mayReadPlan } from "../model/privacy-licence.ts";
 import {
   FAILED_CREDITS,
@@ -186,7 +187,12 @@ function PrivacyHostMount({
     { enabled: mayRead || mayReadCurrency, retry: false },
   );
   const licence = licenceOf({ mayRead, plan });
-  const billingCurrency = billingCurrencyOf({ mayRead: mayReadCurrency, plan });
+  const isDetected = needsDetectedCurrency({ mayReadPlan: mayReadCurrency, plan });
+  const detected = dataPrivacyApi.currency.detectCurrency.useQuery(
+    {},
+    { enabled: isSaaS && !!organizationId && isDetected, retry: false },
+  );
+  const billingCurrency = usageCurrencyOf({ mayReadPlan: mayReadCurrency, plan, detected });
   const mayManageLicence = session.hasPermission("organization:manage");
 
   const host = new HostServiceDataPrivacyHost({
@@ -199,7 +205,7 @@ function PrivacyHostMount({
     licence,
     mayManageLicence,
     billingCurrency,
-    readPlanAgain: () => plan.refetch(),
+    readPlanAgain: () => (isDetected ? detected.refetch() : plan.refetch()),
   });
   return <DataPrivacyHostProvider value={host}>{children}</DataPrivacyHostProvider>;
 }

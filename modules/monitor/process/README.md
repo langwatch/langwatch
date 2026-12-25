@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:59`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:60`; nothing else in this package is public.
 
 #### `list`
 
@@ -104,10 +104,10 @@ findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvalu
 
 #### `findByEvaluator`
 
-The project's monitors that run one evaluator, by id and name.
+The project's monitors that run one evaluator, by id and name; of one mode when named.
 
 ```typescript
-findByEvaluator(input: { projectId: string; evaluatorId: string; }): Promise<{ id: string; name: string }[]>;
+findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]>;
 ```
 
 #### `isNameAvailable`

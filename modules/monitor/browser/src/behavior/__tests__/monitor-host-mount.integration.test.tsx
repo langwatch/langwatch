@@ -11,6 +11,7 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import MonitorHostMount from "../monitor-host-mount.tsx";
 
 const drawer = vi.hoisted(() => ({ openDrawer: vi.fn(), closeDrawer: vi.fn() }));
+const billing = vi.hoisted(() => ({ isSaaS: false, isFree: false }));
 const onCreated = vi.fn();
 
 vi.mock("@langwatch/browser-host/drawer", async (importOriginal) => ({
@@ -21,8 +22,14 @@ vi.mock("@langwatch/browser-host/capabilities", () => ({
   useUiHostServices: () => ({ session: {}, navigation: {}, route: {}, feedback: {} }),
   useUiCopyTargets: () => ({}),
   useUiScope: () => ({ scopeHost: () => undefined }),
+  useUiDeployment: () => ({ isSaaS: billing.isSaaS }),
 }));
-vi.mock("@langwatch/browser-host/feature-flag", () => ({ useUiFlags: () => ({}) }));
+vi.mock("@langwatch/browser-host/feature-flag", () => ({
+  useUiFlags: () => ({
+    flag: ({ name }: { name: string }) =>
+      name === "release_pii_redaction_model_free" && billing.isFree,
+  }),
+}));
 
 function CreateButton() {
   const host = useMonitorHost();
@@ -33,7 +40,28 @@ function CreateButton() {
   );
 }
 
+function PricedReader() {
+  return <span data-testid="priced">{String(useMonitorHost().isPiiPriced())}</span>;
+}
+
 afterEach(() => vi.clearAllMocks());
+
+describe("whether PII detection has a price", () => {
+  /** @scenario "Where PII detection has no price it is switched on without a question" */
+  it.each([
+    { isSaaS: true, isFree: false, isPriced: "true" },
+    { isSaaS: true, isFree: true, isPriced: "false" },
+    { isSaaS: false, isFree: false, isPriced: "false" },
+  ])("is $isPriced on Cloud: $isSaaS, free: $isFree", ({ isPriced, ...where }) => {
+    Object.assign(billing, where);
+    render(
+      <MonitorHostMount>
+        <PricedReader />
+      </MonitorHostMount>,
+    );
+    expect(screen.getByTestId("priced")).toHaveTextContent(isPriced);
+  });
+});
 
 describe("creating an evaluator from the editor", () => {
   /** @scenario "A new workflow evaluator reads what the query selects" */

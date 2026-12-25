@@ -1,13 +1,11 @@
 /** Asks for a yes to the price before PII detection is switched on; anything else goes ahead. */
-
+import type { PiiPriceAnswer } from "@langwatch/monitor-client";
 import { useState } from "react";
 
 /** What is asked about: a switch on, or the price of one that is on already. */
 type PiiPriceQuestion = {
-  run: () => void;
+  run: (answer: PiiPriceAnswer) => void;
   isOn?: boolean | undefined;
-  /** A guardrail that is off now, which the dialog says checks nothing. */
-  isOffGuardrail?: boolean | undefined;
 };
 
 export function usePiiPriceConfirm() {
@@ -16,11 +14,11 @@ export function usePiiPriceConfirm() {
     pending,
     ask: ({ isPii, ...question }: PiiPriceQuestion & { isPii: boolean }) => {
       if (isPii) setPending(question);
-      else question.run();
+      else question.run({});
     },
-    confirm: () => {
+    confirm: (answer: PiiPriceAnswer) => {
       setPending(null);
-      pending?.run();
+      pending?.run(answer);
     },
     close: () => setPending(null),
   };
@@ -33,18 +31,16 @@ export function pricedSwitchOf({
   ask,
   setEnabled,
 }: {
-  monitor: { enabled: boolean; executionMode: string } | undefined;
+  monitor: { enabled: boolean } | undefined;
   isPii: boolean;
   ask: ReturnType<typeof usePiiPriceConfirm>["ask"];
-  setEnabled: (change: { id: string; enabled: boolean; confirmsPiiPrice?: true }) => void;
+  setEnabled: (change: { id: string; enabled: boolean } & PiiPriceAnswer) => void;
 }) {
   return (change: { id: string; enabled: boolean }) => {
-    const asks = change.enabled && isPii;
     ask({
-      isPii: asks,
+      isPii: change.enabled && isPii,
       isOn: monitor?.enabled,
-      isOffGuardrail: monitor?.enabled === false && monitor.executionMode === "AS_GUARDRAIL",
-      run: () => setEnabled({ ...change, ...(asks ? { confirmsPiiPrice: true as const } : {}) }),
+      run: (answer) => setEnabled({ ...change, ...answer }),
     });
   };
 }

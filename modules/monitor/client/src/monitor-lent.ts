@@ -35,10 +35,14 @@ export const OnlineEvaluationFollowUpActionsToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationFollowUpActionsProps>("onlineEvaluationFollowUpActions");
 
+/** The yes to the price as a save carries it; empty where PII detection has no price. */
+export type PiiPriceAnswer = { confirmsPiiPrice?: true };
+
 /** The price of PII detection, asked before a peer's form saves one that is on. */
 export type PiiPriceQuestionProps = {
   projectId: string;
-  onConfirm: () => void;
+  /** Called at once where there is no price to agree to. */
+  onConfirm: (answer: PiiPriceAnswer) => void;
   onClose: () => void;
 };
 

@@ -124,8 +124,30 @@ Feature: PII detection runs only once someone switches it on with its price know
   # --- On the page ---
 
   @integration
+  Scenario: The price is quoted in the currency the organization pays in
+    Given PII detection on LangWatch Cloud, for an organization with a subscription or without one
+    When a member switches it on
+    Then a euro subscription reads "PII detection costs €0.425 per 1M characters it reads, excl. VAT."
+    And a dollar subscription reads "PII detection costs $0.50 per 1M characters it reads."
+    And without a subscription the currency is the one the plans page detects for the member
+    And while the currency loads Switch on waits, and one that cannot be read offers to try again
+
+  @integration
+  Scenario: Where PII detection has no price it is switched on without a question
+    Given a self-hosted server with the Enterprise licence, or an organization that has PII detection free
+    When a member switches PII detection on
+    Then no dialog opens, it is on, and no yes to a price is saved
+    And nothing offers to confirm a price
+
+  @integration
+  Scenario: A self-hosted server without the licence says only what it needs
+    Given a self-hosted server without the Enterprise licence
+    When a member switches PII detection on
+    Then the dialog says "PII detection needs an Enterprise licence." and names no price
+
+  @integration
   Scenario: PII detection that is on without a yes offers its price again
-    Given PII detection that is on with no yes to its price
+    Given PII detection on LangWatch Cloud that is on with no yes to its price
     When a member opens the list or its page
     Then it offers to confirm the price, in the same dialog
     And confirming saves the yes and leaves it on
@@ -133,7 +155,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   @integration
   Scenario: A PII guardrail that is off says what that means
     Given a PII guardrail that is off
-    When a member opens its page or the price dialog
+    When a member opens its page, or points at its status in the list
     Then it says "Off. This guardrail checks nothing and lets everything through."
     And an evaluation that is off does not say it
 
@@ -172,6 +194,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     And it is not asked when PII detection was already on, with a yes or without, or when it is off
 
   @integration
+  Scenario: Picking an evaluator that detects personal data asks for the price too
+    Given an evaluator of the project that runs PII detection
+    When the member picks it in the editor for a new evaluation, or for one that is on, and saves
+    Then the price is asked before anything is written, and the save carries the yes
+
+  @integration
   Scenario: Turning an evaluation into PII detection asks for the price, then for the version
     Given an evaluation that is on with an LLM judge
     When the member changes the judge to PII detection and saves
@@ -180,7 +208,7 @@ Feature: PII detection runs only once someone switches it on with its price know
 
   @integration
   Scenario: The previous drawer shows the price before it switches PII detection on
-    Given the drawer the editor opens for a guardrail, a specialised model or an evaluation without a query
+    Given a project where the online evaluations editor is off, so evaluations open in the drawer
     When the member saves PII detection there and that switches it on
     Then the same dialog shows the price and nothing is written until the yes
     And saving PII detection that is already on asks nothing

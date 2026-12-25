@@ -497,14 +497,18 @@ function stoppedAtPropOf({
 /** Beside a PII guardrail that is off, what that means; on without a yes, its price again. */
 function PiiStatusLine({
   monitor,
+  isPriced,
   canManage,
   onConfirm,
 }: {
-  monitor: (Parameters<typeof piiStatusOf>[0] & { id: string; name: string }) | undefined;
+  monitor:
+    | (Omit<Parameters<typeof piiStatusOf>[0], "isPriced"> & { id: string; name: string })
+    | undefined;
+  isPriced: boolean;
   canManage: boolean;
   onConfirm: (change: { id: string; enabled: boolean }) => void;
 }) {
-  const status = monitor ? piiStatusOf(monitor) : null;
+  const status = monitor ? piiStatusOf({ ...monitor, isPriced }) : null;
   if (!monitor || !status) return null;
   if (status === "off_guardrail") {
     return (
@@ -659,7 +663,12 @@ export default function OnlineEvaluationDetailsScreen() {
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
           <EditLookupError target={editTarget} />
-          <PiiStatusLine monitor={data} canManage={canManage} onConfirm={switchTo} />
+          <PiiStatusLine
+            monitor={data}
+            isPriced={host.isPiiPriced()}
+            canManage={canManage}
+            onConfirm={switchTo}
+          />
           {!data && monitor.isError && (
             <Box data-testid="monitor-details-error">
               <HandledErrorAlert

@@ -5327,8 +5327,12 @@ const presentations = {
   },
   pii_model_plan_required: {
     title: "PII detection needs a paid plan",
-    describe: () =>
-      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+    titleFor: (error) =>
+      error.meta.selfHosted === true ? "PII detection needs an Enterprise licence" : undefined,
+    describe: (error) =>
+      error.meta.selfHosted === true
+        ? "Add an Enterprise licence to this server to use it."
+        : "Upgrade your plan to use it.",
   },
   pii_text_too_long: {
     title: "That text is too long for PII detection",

@@ -58,6 +58,13 @@ export const api = {
     data: { type: "FREE" },
     refetch: async () => ({}),
   })),
+  detectedCurrency: vi.fn(() => ({
+    isLoading: false,
+    data: { currency: "USD", country: "US" } as
+      | { currency: "USD" | "EUR"; country: string }
+      | undefined,
+    refetch: async () => ({}),
+  })),
   acceptPiiRedactionModel: vi.fn(async (_input: unknown) => undefined),
 };
 
@@ -101,6 +108,14 @@ export function fakeDataPrivacyApi(): Api {
         },
       })) as never,
       dataPrivacy: procedures,
+      currency: createApiFixture<Api["currency"]>(
+        {
+          detectCurrency: createApiFixture<Api["currency"]["detectCurrency"]>({
+            useQuery: (() => api.detectedCurrency()) as never,
+          }),
+        },
+        "dataPrivacyApi.currency",
+      ),
       plan: createApiFixture<Api["plan"]>(
         {
           getActivePlan: createApiFixture<Api["plan"]["getActivePlan"]>({

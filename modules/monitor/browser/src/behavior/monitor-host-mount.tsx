@@ -7,6 +7,7 @@
 import {
   useUiHostServices,
   useUiCopyTargets,
+  useUiDeployment,
   useUiScope,
   type UiCopyTargets,
   type UiFeedback,
@@ -41,6 +42,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
   private readonly uiRoute: UiRoute;
   private readonly feedback: UiFeedback;
   private readonly flags: UiFlags;
+  private readonly isSaaS: boolean;
   private readonly drawer: ReturnType<typeof useDrawer>;
 
   constructor({
@@ -51,6 +53,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     uiRoute,
     feedback,
     flags,
+    isSaaS,
     drawer,
   }: {
     hostScope: MonitorScope;
@@ -60,6 +63,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     uiRoute: UiRoute;
     feedback: UiFeedback;
     flags: UiFlags;
+    isSaaS: boolean;
     drawer: ReturnType<typeof useDrawer>;
   }) {
     super();
@@ -70,6 +74,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.uiRoute = uiRoute;
     this.feedback = feedback;
     this.flags = flags;
+    this.isSaaS = isSaaS;
     this.drawer = drawer;
   }
 
@@ -105,6 +110,10 @@ class HostServiceMonitorHost extends MonitorHostApi {
 
   isEditorEnabled(): boolean | undefined {
     return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
+  }
+
+  isPiiPriced(): boolean {
+    return this.isSaaS && this.flags.flag(FrontendFlags.release_pii_redaction_model_free) !== true;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {
@@ -152,6 +161,7 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const lent = useUiCopyTargets();
   const scopeHost = useUiScope().scopeHost();
   const flags = useUiFlags();
+  const { isSaaS } = useUiDeployment();
   const drawer = useDrawer();
 
   const hostScope = useMemo<MonitorScope>(
@@ -173,9 +183,10 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
         uiRoute: route,
         feedback,
         flags,
+        isSaaS,
         drawer,
       }),
-    [hostScope, session, lent, navigation, route, feedback, flags, drawer],
+    [hostScope, session, lent, navigation, route, feedback, flags, isSaaS, drawer],
   );
 
   return <MonitorHostProvider value={host}>{children}</MonitorHostProvider>;

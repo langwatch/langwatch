@@ -24,6 +24,7 @@ export * from "./seat-purchase.ts";
 export * from "./stripe-price-catalog.ts";
 export * from "./stripe-prices.ts";
 export * from "./subscription.trpc.ts";
+export * from "./usage-currency.ts";
 export * from "./billing.config.ts";
 
 export * from "./billing-lifecycle-events.ts";

@@ -142,9 +142,14 @@ export class PiiModelPlanRequiredError extends HandledError {
     super(
       "pii_model_plan_required",
       selfHosted
-        ? "PII detection runs on the LangWatch PII model, which needs an Enterprise licence."
-        : "PII detection runs on the LangWatch PII model, which needs a paid plan.",
-      { httpStatus: 402, fault: "customer", ...remediation("pii_model_plan_required") },
+        ? "PII detection needs an Enterprise licence."
+        : "PII detection needs a paid plan.",
+      {
+        httpStatus: 402,
+        fault: "customer",
+        meta: { selfHosted },
+        ...remediation("pii_model_plan_required"),
+      },
     );
     this.name = "PiiModelPlanRequiredError";
   }

@@ -35,6 +35,13 @@ const SAFETY = {
   ],
 };
 
+const PERSONAL_DATA = {
+  ...SAFETY,
+  id: "evaluator_pii",
+  name: "Personal data",
+  config: { evaluatorType: "presidio/pii_detection", settings: {} },
+};
+
 const WORKFLOW = {
   id: "evaluator_workflow",
   name: "Refund policy",
@@ -120,6 +127,24 @@ describe("given Specialised model on a new evaluation", () => {
     });
     expect(wrote("evaluators.create")).toEqual([]);
     expect(wrote("evaluators.update")).toEqual([]);
+  });
+
+  /** @scenario "Picking an evaluator that detects personal data asks for the price too" */
+  it("shows the price before it saves on a picked PII evaluator", async () => {
+    store.evaluators = [PERSONAL_DATA];
+    await openNew();
+    await pick(PERSONAL_DATA.id);
+    await save();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(wrote("monitors.create")).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      evaluatorId: PERSONAL_DATA.id,
+      confirmsPiiPrice: true,
+    });
+    expect(wrote("evaluators.create")).toEqual([]);
   });
 
   /** @scenario "Save asks for an evaluator while none is picked" */

@@ -4,7 +4,7 @@
  */
 import { useLent } from "@langwatch/browser-host/lent";
 import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
-import { PiiPriceQuestionToken } from "@langwatch/monitor-client";
+import { type PiiPriceAnswer, PiiPriceQuestionToken } from "@langwatch/monitor-client";
 import { useState } from "react";
 
 /** The saved evaluation as the drawer read it; undefined for a new one. */
@@ -31,24 +31,24 @@ export function usePiiPriceAsk({
   saved: SavedSwitch | undefined;
 }) {
   const Question = useLent(PiiPriceQuestionToken);
-  const [confirmed, setConfirmed] = useState<(() => void) | null>(null);
+  const [confirmed, setConfirmed] = useState<((answer: PiiPriceAnswer) => void) | null>(null);
   return {
-    /** Sends the save, once the price has a yes where it needs one. */
+    /** Sends the save, once monitor lets it go ahead. */
     ask: <Payload extends { checkType: string }>(
       payload: Payload,
-      send: (payload: Payload & { confirmsPiiPrice?: true }) => void,
+      send: (payload: Payload & PiiPriceAnswer) => void,
     ) => {
       if (!Question || !switchesPiiOn({ checkType: payload.checkType, saved }))
         return send(payload);
-      setConfirmed(() => () => send({ ...payload, confirmsPiiPrice: true }));
+      setConfirmed(() => (answer: PiiPriceAnswer) => send({ ...payload, ...answer }));
     },
     question:
       Question && confirmed && projectId ? (
         <Question
           projectId={projectId}
-          onConfirm={() => {
+          onConfirm={(answer) => {
             setConfirmed(null);
-            confirmed();
+            confirmed(answer);
           }}
           onClose={() => setConfirmed(null)}
         />

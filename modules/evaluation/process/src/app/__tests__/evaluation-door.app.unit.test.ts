@@ -156,7 +156,7 @@ describe("given an organization without a paid plan", () => {
       }).listEvaluators({ projectId: "project-1" });
 
       expect(catalogue["presidio/pii_detection"]?.unavailable).toEqual({
-        reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+        reason: "PII detection needs a paid plan.",
         howToEnable: "Upgrade your plan to use it.",
         upgrade: true,
       });

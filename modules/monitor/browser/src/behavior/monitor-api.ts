@@ -5,6 +5,7 @@
 
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type { dataPrivacyTrpc } from "@langwatch/data-privacy-contract";
+import type { currencyTrpc } from "@langwatch/enterprise-billing-contract";
 import type { planTrpc } from "@langwatch/entitlement-contract";
 import type { evaluationTrpc } from "@langwatch/evaluation-contract";
 import type { evaluatorTrpc } from "@langwatch/evaluator-contract";
@@ -78,6 +79,7 @@ export type MonitorApiMap = ContractApiMap<typeof monitorTrpc> &
   ContractApiMap<typeof dataPrivacyTrpc> &
   ContractApiMap<typeof tracesTrpc> &
   ContractApiMap<typeof planTrpc> &
+  ContractApiMap<typeof currencyTrpc> &
   BorrowedProcedures;
 
 /**

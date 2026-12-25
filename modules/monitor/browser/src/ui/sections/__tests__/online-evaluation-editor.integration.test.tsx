@@ -456,6 +456,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           ),
         })) as never,
         dataPrivacy: dataPrivacyFixture() as never,
+        plan: { getActivePlan: { useQuery: () => answeredRead({ type: "FREE" }) } } as never,
+        currency: {
+          detectCurrency: { useQuery: () => answeredRead({ currency: "USD" }) },
+        } as never,
         monitors: createApiFixture(
           {
             getAllForProject: {
@@ -3786,7 +3790,7 @@ describe("given PII detection", () => {
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */
   it("says a paid plan is needed and Save writes nothing", async () => {
     store.piiUnavailable = {
-      reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+      reason: "PII detection needs a paid plan.",
       howToEnable: "Upgrade your plan to use it.",
       upgrade: true,
     };
@@ -3794,7 +3798,9 @@ describe("given PII detection", () => {
     await name("Personal data");
     await pickEngine("pii");
 
-    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("which needs a paid plan.");
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+      "PII detection needs a paid plan.",
+    );
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");

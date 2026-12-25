@@ -483,7 +483,7 @@
     "kind": "tenant",
     "mode": "background",
     "owner": "monitor",
-    "description": "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match. Each is kept on or off as it was, except PII detection, which is paid and is switched off until someone switches it on.",
+    "description": "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match. Each is kept on or off as it was, except PII detection, which is switched off until someone switches it on.",
     "needsOldWritersGone": true
   },
   {

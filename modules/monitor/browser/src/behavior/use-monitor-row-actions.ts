@@ -14,9 +14,7 @@ export function useMonitorRowActions({
 }: {
   monitorById: ReadonlyMap<
     string,
-    { id: string; name: string; enabled: boolean; executionMode: string } & Parameters<
-      typeof engineBadgeOf
-    >[0]
+    { id: string; name: string; enabled: boolean } & Parameters<typeof engineBadgeOf>[0]
   >;
   /** Runs the switch at once, or after a yes to the price where it is PII detection. */
   askPrice: Parameters<typeof pricedSwitchOf>[0]["ask"];

@@ -74,6 +74,7 @@ type DetailsClient = {
   };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
+  currency: { detectCurrency: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
     listOnlineEvaluationSummaries: Query;
@@ -142,6 +143,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           },
         },
         "monitorApi.plan",
+      ),
+      currency: createApiFixture<DetailsClient["currency"]>(
+        {
+          detectCurrency: {
+            useQuery: () => ({ data: { currency: "USD" }, isError: false, refetch: () => {} }),
+          },
+        },
+        "monitorApi.currency",
       ),
       experiments: createApiFixture<DetailsClient["experiments"]>(
         {
@@ -839,13 +848,13 @@ describe("given PII detection that is switched off", () => {
   });
 
   /** @scenario "A PII guardrail that is off says what that means" */
-  it("says a guardrail that is off lets everything through, on the page and in the dialog", async () => {
+  it("says a guardrail that is off lets everything through, on the page and not in the dialog", async () => {
     const line = "Off. This guardrail checks nothing and lets everything through.";
     state.monitor = { ...state.monitor, executionMode: "AS_GUARDRAIL" };
     const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
 
     expect(screen.getByTestId("pii-guardrail-off")).toHaveTextContent(line);
-    expect(dialog).toHaveTextContent(line);
+    expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
   });
 
   /** @scenario "A PII guardrail that is off says what that means" */
@@ -900,13 +909,14 @@ describe("given PII detection that is switched off", () => {
   /** @scenario "The dialog says why PII detection cannot be switched on" */
   it("says it needs a paid plan, with no button to switch it on", async () => {
     state.piiUnavailable = {
-      reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+      reason: "PII detection needs a paid plan.",
       howToEnable: "Upgrade your plan to use it.",
       upgrade: true,
     };
     const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
 
-    expect(dialog).toHaveTextContent("which needs a paid plan. Upgrade your plan to use it.");
+    expect(dialog).toHaveTextContent("PII detection needs a paid plan.");
+    expect(dialog).not.toHaveTextContent("Upgrade your plan");
     expect(within(dialog).queryByRole("button", { name: "Switch on" })).not.toBeInTheDocument();
   });
 });
