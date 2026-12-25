@@ -62,7 +62,7 @@ export class EventLogErasure {
     return [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE];
   }
 
-  /** Per aggregate that still has any, its stored events: what an erase left, or was too late for. */
+  /** Per aggregate that still has any, its stored events: what an erase left or missed. */
   async countEvents({
     tenantId,
     aggregateType,

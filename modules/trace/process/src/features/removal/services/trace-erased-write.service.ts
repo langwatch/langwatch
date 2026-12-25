@@ -12,7 +12,7 @@ import { TraceErasedLeftoverService } from "./trace-erased-leftover.service.ts";
 /** A write done within this time of its check landed before the delete of any mark it missed. */
 export const ERASED_RECHECK_AFTER_MS = TRACE_ERASURE_OWNER_DELAY_MS - NO_ERASURES_TTL_MS;
 
-/** How often the check and erase after a slow write are tried before the write itself is retried. */
+/** Tries of the check and erase after a slow write, before the write itself is retried. */
 export const ERASED_CLEANUP_ATTEMPTS = 3;
 const CLEANUP_RETRY_WAIT_MS = 1_000;
 
@@ -97,15 +97,15 @@ export class TraceErasedWriteService {
     tenantId: string;
     traceIds: readonly string[];
   }): Promise<void> {
-    for (let attempt = 1; ; attempt += 1) {
+    for (let attempt = 1; attempt < ERASED_CLEANUP_ATTEMPTS; attempt += 1) {
       try {
         return await this.eraseIfMarked(marked);
       } catch (error) {
-        if (attempt >= ERASED_CLEANUP_ATTEMPTS) throw error;
         logger.warn({ error, tenantId: marked.tenantId, attempt }, "erasing a late write failed");
         await this.deps.wait(CLEANUP_RETRY_WAIT_MS * attempt);
       }
     }
+    await this.eraseIfMarked(marked);
   }
 
   private async eraseIfMarked({
