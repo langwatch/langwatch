@@ -134,6 +134,8 @@ export function fireSignup({
         ...signUpData,
         primary_intent: primaryIntent?.toLowerCase(),
       }),
+      // The Accept's replay uses the same id, so Customer.io drops whichever lands second.
+      messageId: `signed_up:${userId}:${organizationId}`,
     },
   ];
 }

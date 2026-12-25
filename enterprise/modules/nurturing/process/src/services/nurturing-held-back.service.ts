@@ -42,11 +42,17 @@ export class NurturingHeldBackService {
     await this.markPerson(send);
   }
 
-  /** The true flags of a call not made for a held person, so the Accept sends them. */
-  async markCall(call: CioBatchCall): Promise<void> {
+  /** The true flags of a call not made for a held person, so the Accept sends them. True: any. */
+  async markCall(call: CioBatchCall): Promise<boolean> {
     const flags = heldFlagsOf(call);
     for (const flag of flags) await this.claims.claim(flagKeyOf(flag), HELD_BACK_WINDOW_SECONDS);
     if (flags.length > 0) await this.markPerson(call);
+    return flags.length > 0;
+  }
+
+  /** Called once the call goes after all: its flags are no longer owed. */
+  async clearCall(call: CioBatchCall): Promise<void> {
+    for (const flag of heldFlagsOf(call)) await this.clearFlag(flag);
   }
 
   isFlagMarked(flag: HeldFlag): Promise<boolean> {

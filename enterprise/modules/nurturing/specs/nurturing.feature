@@ -536,6 +536,13 @@ Feature: Nurturing sends the signals its owners record
     Then the sign-up and signup_accepted are sent
 
   @unit
+  Scenario: A send marked held back as the Accept settles is still sent once
+    Given a sign-up, a join or a one-off flag found held just before staff's Accept settles the hold
+    When the Accept's replay runs before the send's held mark is written
+    Then the send reads the hold again once marked, takes its mark back and is sent
+    And "signed_up" and "joined_organization" carry the replay's message id, so Customer.io keeps one
+
+  @unit
   Scenario: A staged send Customer.io refuses fails the Accept
     Given an Accept's identify or group call is held until its reads are done
     When Customer.io refuses it

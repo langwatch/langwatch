@@ -639,3 +639,53 @@ describe("given a claimed signal about a held person", () => {
     expect(JSON.stringify(sent())).toContain("onboarding_variant");
   });
 });
+
+describe("given the hold is settled as a claimed call's flag is marked", () => {
+  /** @scenario A send marked held back as the Accept settles is still sent once */
+  it("sends the call with its flag and leaves no flag mark", async () => {
+    let holding = true;
+    const { customerIo, sent } = nurturing({
+      findHeldSignUps: async () => (holding ? ["user-1"] : []),
+    });
+    const taken = new Set<string>();
+    const flagMark = "nurturing:held_back:flag:has_governance_source:user-1:org-1";
+    const claimedCalls = NurturingClaimedCallsDeliveryService.create({
+      claims: {
+        claim: async (key) => {
+          // The Accept settles and replays here, before the flag is marked.
+          if (key === flagMark) holding = false;
+          return !taken.has(key) && Boolean(taken.add(key));
+        },
+        exists: async (key) => taken.has(key),
+        release: async (key) => void taken.delete(key),
+        confirm: async () => undefined,
+      },
+      customerIo,
+    });
+
+    await claimedCalls.deliver({
+      deliveredClaim: "nurturing:governance_source_connected:source-1:connected",
+      windowSeconds: 60,
+      signal: {
+        kind: "governance_source_connected",
+        sourceEventId: "source-1:connected",
+        tenantId: "org-1",
+        occurredAt: 1_000,
+        userId: "user-1",
+        organizationId: "org-1",
+        sourceId: "source-1",
+        sourceType: "otel",
+      },
+    });
+
+    expect(sent().flatMap((body) => body.batch)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "group",
+          traits: expect.objectContaining({ has_governance_source: true }),
+        }),
+      ]),
+    );
+    expect(taken.has(flagMark)).toBe(false);
+  });
+});

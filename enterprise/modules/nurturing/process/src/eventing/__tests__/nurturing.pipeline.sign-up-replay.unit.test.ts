@@ -266,6 +266,66 @@ describe("given the accepted fact lands before organization settles the hold", (
   });
 });
 
+/** Staff's Accept runs to the end the moment `mark` is about to be written: after its hold read. */
+function acceptWhileMarking({
+  repositories,
+  accept,
+  mark,
+}: Readonly<{ repositories: Repositories; accept: () => Promise<void>; mark: string }>) {
+  const claim = repositories.claims.claim.bind(repositories.claims);
+  let raced = false;
+  vi.spyOn(repositories.claims, "claim").mockImplementation(async (key, ttlSeconds) => {
+    if (key === mark && !raced) {
+      raced = true;
+      await accept();
+    }
+    return claim(key, ttlSeconds);
+  });
+}
+
+describe("given the hold is settled between a send's hold read and its held mark", () => {
+  /** @scenario A send marked held back as the Accept settles is still sent once */
+  it("sends signed_up itself, under the replay's message id, and leaves no mark", async () => {
+    const { accept, onboard, repositories, sent } = await world({ memberships: [membership] });
+    const mark = "nurturing:held_back:signed_up:user-1:org-1";
+    acceptWhileMarking({ repositories, accept, mark });
+
+    await onboard();
+
+    expect(sent().filter((call) => call.event === "signed_up")).toEqual([
+      expect.objectContaining({ messageId: "signed_up:user-1:org-1" }),
+    ]);
+    expect(names(sent())).toContain("signup_accepted");
+    await expect(repositories.claims.exists(mark)).resolves.toBe(false);
+  });
+
+  /** @scenario A send marked held back as the Accept settles is still sent once */
+  it("sends joined_organization itself, under its fixed message id, and leaves no mark", async () => {
+    const { accept, deliver, repositories, sent } = await world({
+      memberships: [{ ...membership, role: "MEMBER" }],
+    });
+    const mark = "nurturing:held_back:invite_accepted:user-1:org-1";
+    acceptWhileMarking({ repositories, accept, mark });
+
+    await deliver({
+      type: INVITE_ACCEPTED_EVENT_TYPE,
+      data: {
+        tenantId: "user-1",
+        organizationId: "org-1",
+        organizationName: "Acme",
+        inviteId: "invite-1",
+        role: "MEMBER",
+        occurredAt: Date.UTC(2026, 11, 1),
+      },
+    });
+
+    expect(sent().filter((call) => call.event === "joined_organization")).toEqual([
+      expect.objectContaining({ messageId: "joined_organization:user-1:org-1" }),
+    ]);
+    await expect(repositories.claims.exists(mark)).resolves.toBe(false);
+  });
+});
+
 describe("given a held sign-up in no organization", () => {
   /** @scenario An accepted sign-up with no organization gets the person and the acceptance only */
   it("sends the person and signup_accepted", async () => {

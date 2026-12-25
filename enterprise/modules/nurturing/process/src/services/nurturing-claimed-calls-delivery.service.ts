@@ -82,12 +82,18 @@ export class NurturingClaimedCallsDeliveryService {
     try {
       // Asked before the claim, so a held person's call is not recorded as sent; its flags are
       // marked for the Accept, and its event is not kept (nurturing.feature says which). Not
-      // sent, so a confirmed signal's claim stays unconfirmed and lapses.
-      const { userId } = call;
-      const organizationId = call.type === "group" ? call.groupId : undefined;
-      if (await customerIo.isHeldOrThrow({ userId, organizationId, path: pathOf([call]) })) {
-        await NurturingHeldBackService.create(claims).markCall(call);
-        return false;
+      // sent, so a confirmed signal's claim stays unconfirmed and lapses. Asked again once flags
+      // are marked: an Accept settled in between replayed without them, so the call goes here.
+      const recipient = {
+        userId: call.userId,
+        organizationId: call.type === "group" ? call.groupId : undefined,
+        path: pathOf([call]),
+      };
+      if (await customerIo.isHeldOrThrow(recipient)) {
+        const heldBack = NurturingHeldBackService.create(claims);
+        if (!(await heldBack.markCall(call))) return false;
+        if (await customerIo.isHeldOrThrow(recipient)) return false;
+        await heldBack.clearCall(call);
       }
       const heldSeconds = confirms ? UNCONFIRMED_WINDOW_SECONDS : windowSeconds;
       claimed = await claims.claim(callClaim, heldSeconds);

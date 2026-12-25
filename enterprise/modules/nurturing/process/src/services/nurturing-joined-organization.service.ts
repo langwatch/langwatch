@@ -39,9 +39,13 @@ export class NurturingJoinedOrganizationService {
   async deliver(signal: NurturingSignal): Promise<boolean> {
     if (signal.kind !== "invite_accepted" && signal.kind !== "sso_auto_added") return true;
     const { claims, customerIo } = this.dependencies;
-    if (await customerIo.isHeldOrThrow({ ...signal, path: "joined_organization" })) {
-      await NurturingHeldBackService.create(claims).mark(signal);
-      return true;
+    const path = "joined_organization";
+    if (await customerIo.isHeldOrThrow({ ...signal, path })) {
+      // Read again after the mark: an Accept settled in between replayed without it.
+      const heldBack = NurturingHeldBackService.create(claims);
+      await heldBack.mark(signal);
+      if (await customerIo.isHeldOrThrow({ ...signal, path })) return true;
+      await heldBack.clear(signal);
     }
     const [call] = fireJoinedOrganization(signal);
     if (!call) return true;

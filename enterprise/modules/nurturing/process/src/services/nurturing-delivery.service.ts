@@ -436,12 +436,20 @@ export class NurturingDeliveryService {
     });
   }
 
-  /** A held person's sign-up is only marked: staff's Accept sends it. */
+  /**
+   * A held person's sign-up is only marked: staff's Accept sends it. The hold is read again after
+   * the mark, as an Accept settled in between replayed without it: the mark is taken back and the
+   * sign-up sent here, under the replay's message id.
+   */
   private async sendSignupUnlessHeld(signal: NurturingSignalOf<"signed_up">): Promise<void> {
     const customerIo = this.deps.customerIo;
     if (!customerIo) return;
-    if (await customerIo.isHeldOrThrow({ ...signal, path: signal.kind })) {
-      return NurturingHeldBackService.create(this.deps.claims).mark({ ...signal });
+    const path = signal.kind;
+    if (await customerIo.isHeldOrThrow({ ...signal, path })) {
+      const heldBack = NurturingHeldBackService.create(this.deps.claims);
+      await heldBack.mark({ ...signal });
+      if (await customerIo.isHeldOrThrow({ ...signal, path })) return;
+      await heldBack.clear({ ...signal });
     }
     // The email has one home: read fresh from the user module at send time, never stored.
     const [user, traces] = await Promise.all([
