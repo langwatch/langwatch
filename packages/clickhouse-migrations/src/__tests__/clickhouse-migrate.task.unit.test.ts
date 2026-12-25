@@ -326,12 +326,14 @@ describe("clickhouse-migrate task", () => {
         expect(ttlFor(host)).toMatchObject({
           clusterName: "shared_cluster",
           coldStorageEnabled: true,
+          managed: undefined,
         });
       }
       expect(optionsFor("managed:8443")).toMatchObject({ clusterName: "default", managed: true });
       expect(ttlFor("managed:8443")).toMatchObject({
         clusterName: "default",
         coldStorageEnabled: false,
+        managed: true,
       });
     });
 

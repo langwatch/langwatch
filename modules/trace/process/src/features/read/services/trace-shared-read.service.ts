@@ -33,7 +33,7 @@ import {
   mapLegacySpanSummaryToTreeNode,
   mapSpansToDetailDtos,
   mapTraceSummaryToHeader,
-  redactV2Content,
+  redactTraceHeader,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
 import {
@@ -211,14 +211,23 @@ export class TraceSharedReadService {
         reads.readEvaluations({ projectId, traceIds: [traceId], protections }),
       ]);
 
+    const isSpanDetailTruncated = fullSpans.length > SHARE_MAX_FULL_SPANS;
+    const spansFull = mapSpansToDetailDtos({
+      spans: isSpanDetailTruncated ? fullSpans.slice(0, SHARE_MAX_FULL_SPANS) : fullSpans,
+      protections,
+      ports: mappers,
+    });
     const rawHeader = mapTraceSummaryToHeader(summary);
     const header = gateHeaderCost({
-      header: redactV2Content(rawHeader, protections, mappers.contentPrivacy),
+      header: redactTraceHeader({
+        header: rawHeader,
+        shownSteps: isSpanDetailTruncated ? [] : spansFull,
+        protections,
+        contentPrivacy: mappers.contentPrivacy,
+      }),
       protections,
     });
     header.privacy = await deriveTraceDropPrivacy(rawHeader, projectId, mappers.contentPrivacy);
-
-    const isSpanDetailTruncated = fullSpans.length > SHARE_MAX_FULL_SPANS;
 
     return {
       // `langwatch.user_id` is end-user PII the share page never renders (ADR-057).
@@ -227,11 +236,7 @@ export class TraceSharedReadService {
         nodes: summaryRows.map(mapLegacySpanSummaryToTreeNode),
         protections,
       }),
-      spansFull: mapSpansToDetailDtos(
-        isSpanDetailTruncated ? fullSpans.slice(0, SHARE_MAX_FULL_SPANS) : fullSpans,
-        protections,
-        mappers,
-      ),
+      spansFull,
       spanSignals: signalRows.map((row) => ({ spanId: row.spanId, signals: row.signals })),
       resources: gateResources({ resources: resourceInfoOf(resourceRows), protections }),
       events: mappers.spanProtection.applyDerivedTraceEventProtections(eventRows, protections),

@@ -116,6 +116,7 @@ export class GooseClickHouseMigrationExecutor {
       coldStorageEnabled,
       hotDayOverrides,
       managedTables,
+      managed: settings.managed,
       verbose: true,
     });
   }
