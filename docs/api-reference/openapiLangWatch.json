@@ -58826,6 +58826,15 @@
                       "security": {
                         "type": "boolean"
                       },
+                      "searchWords": {
+                        "maxItems": 30,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        }
+                      },
                       "query": {
                         "type": "string",
                         "minLength": 1
@@ -59037,6 +59046,7 @@
                       "level",
                       "useCases",
                       "security",
+                      "searchWords",
                       "query",
                       "span",
                       "judge"

@@ -205342,14 +205342,15 @@ type GetApiEvaluatorsTemplatesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *[]struct {
-		Id       string                                             `json:"id"`
-		Judge    GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
-		Level    GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
-		Name     string                                             `json:"name"`
-		Query    string                                             `json:"query"`
-		Question string                                             `json:"question"`
-		Security bool                                               `json:"security"`
-		Span     *struct {
+		Id          string                                             `json:"id"`
+		Judge       GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
+		Level       GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
+		Name        string                                             `json:"name"`
+		Query       string                                             `json:"query"`
+		Question    string                                             `json:"question"`
+		SearchWords []string                                           `json:"searchWords"`
+		Security    bool                                               `json:"security"`
+		Span        *struct {
 			Example string                                               `json:"example"`
 			Kind    GetApiEvaluatorsTemplates200JSONResponseBodySpanKind `json:"kind"`
 		} `json:"span"`
@@ -246344,14 +246345,15 @@ func ParseGetApiEvaluatorsTemplatesResponse(rsp *http.Response) (*GetApiEvaluato
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest []struct {
-			Id       string                                             `json:"id"`
-			Judge    GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
-			Level    GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
-			Name     string                                             `json:"name"`
-			Query    string                                             `json:"query"`
-			Question string                                             `json:"question"`
-			Security bool                                               `json:"security"`
-			Span     *struct {
+			Id          string                                             `json:"id"`
+			Judge       GetApiEvaluatorsTemplates200JSONResponseBody_Judge `json:"judge"`
+			Level       GetApiEvaluatorsTemplates200JSONResponseBodyLevel  `json:"level"`
+			Name        string                                             `json:"name"`
+			Query       string                                             `json:"query"`
+			Question    string                                             `json:"question"`
+			SearchWords []string                                           `json:"searchWords"`
+			Security    bool                                               `json:"security"`
+			Span        *struct {
 				Example string                                               `json:"example"`
 				Kind    GetApiEvaluatorsTemplates200JSONResponseBodySpanKind `json:"kind"`
 			} `json:"span"`

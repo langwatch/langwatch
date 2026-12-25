@@ -7,7 +7,7 @@ import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 
 import {
   askedForPersonTemplate,
-  callerFrustrationTemplate,
+  userFrustrationTemplate,
   readBackBeforeActingTemplate,
   taskResolvedTemplate,
 } from "./conversation-templates.rules.ts";
@@ -26,24 +26,34 @@ import {
   unjustifiedRefusalTemplate,
 } from "./trace-templates.rules.ts";
 
+/** What most teams look for first leads; checks for one kind of agent come last. */
 export const EVALUATOR_TEMPLATES: readonly EvaluatorTemplate[] = [
-  taskResolvedTemplate,
-  callerFrustrationTemplate,
-  readBackBeforeActingTemplate,
-  askedForPersonTemplate,
-  confirmationCodeMatchesTemplate,
-  falseSuccessClaimTemplate,
-  unjustifiedRefusalTemplate,
-  claimsNotInSourcesTemplate,
   promptInjectionTemplate,
+  claimsNotInSourcesTemplate,
+  userFrustrationTemplate,
+  taskResolvedTemplate,
+  requiredToolCalledTemplate,
   harmfulContentTemplate,
+  unjustifiedRefusalTemplate,
+  askedForPersonTemplate,
   secretsInRepliesTemplate,
   toolLoopTemplate,
-  requiredToolCalledTemplate,
+  readBackBeforeActingTemplate,
   toolArgumentLimitTemplate,
+  confirmationCodeMatchesTemplate,
 ];
 
-/** The shipped template with this id, if any. */
+/**
+ * Templates found by id only: no list, gallery or proposal shows them, and API requests that name
+ * one keep working. One not yet tested on labelled traces waits here; to list it, move it above.
+ */
+export const UNLISTED_EVALUATOR_TEMPLATES: readonly EvaluatorTemplate[] = [
+  falseSuccessClaimTemplate,
+];
+
+/** The shipped template with this id, listed or not, if any. */
 export function findEvaluatorTemplate(templateId: string): EvaluatorTemplate[] {
-  return EVALUATOR_TEMPLATES.filter((template) => template.id === templateId);
+  return [...EVALUATOR_TEMPLATES, ...UNLISTED_EVALUATOR_TEMPLATES].filter(
+    (template) => template.id === templateId,
+  );
 }
