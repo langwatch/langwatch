@@ -1,11 +1,8 @@
 import { ApiKeyPermissionDeniedError } from "@langwatch/api-key-contract";
 import { HandledError } from "@langwatch/handled-error";
-import {
-  ModelNotConfiguredError,
-  type PrivateEndpointsHeaders,
-} from "@langwatch/model-provider-contract";
+import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
-import { resolveRunModels, resolveRunTraceWait } from "@langwatch/scenario-contract";
+import { resolveRunTraceWait } from "@langwatch/scenario-contract";
 import type {
   ResolvedRunTraceWait,
   ScenarioExecutionPrefetchInput,
@@ -22,6 +19,10 @@ import { type ScenarioModelParametersService } from "../../../services/scenario-
 import type { ScenarioRunKeyService } from "../../../services/scenario-run-key.service.ts";
 import type { JudgePreviewModelParametersService } from "../../judge-preview/services/judge-preview-model-parameters.service.ts";
 import type { ScenarioExecutionPrefetchConfig } from "./scenario-execution-prefetcher.service.ts";
+import {
+  ScenarioPrefetchModelResolutionService,
+  type ResolvedModels,
+} from "./scenario-prefetch-model-resolution.service.ts";
 import {
   ScenarioPrefetchModelsService,
   type PreparedModels,
@@ -73,15 +74,6 @@ type ValidatedLookups =
     }
   | { success: false; result: ScenarioExecutionPrefetchResult };
 
-type ResolvedModels =
-  | {
-      success: true;
-      adapter: string | undefined;
-      simulator: string;
-      judge: string;
-    }
-  | { success: false; result: ScenarioExecutionPrefetchResult };
-
 type CompletionOptions = {
   config: ScenarioExecutionPrefetchConfig;
   lookups: ScenarioExecutionLookupService;
@@ -101,9 +93,11 @@ export class ScenarioPrefetchCompletionService {
   }
 
   private readonly modelPreparation: ScenarioPrefetchModelsService;
+  private readonly modelResolution: ScenarioPrefetchModelResolutionService;
 
   private constructor(private readonly options: CompletionOptions) {
     this.modelPreparation = ScenarioPrefetchModelsService.create(options);
+    this.modelResolution = ScenarioPrefetchModelResolutionService.create(options);
   }
 
   async complete(input: {
@@ -131,16 +125,9 @@ export class ScenarioPrefetchCompletionService {
       return validated.result;
     }
 
-    let runKey: string | undefined;
-    try {
-      runKey = await input.runKey;
-    } catch (error) {
-      // A starter who lacks what the target needs is refused before the run, not partway in.
-      if (error instanceof ApiKeyPermissionDeniedError)
-        return { success: false, error: error.message };
-      throw error;
-    }
-    if (runKey === undefined) throw new Error("A scenario run key was not minted");
+    const minted = await this.awaitRunKey({ runKey: input.runKey });
+    if (!minted.success) return minted.result;
+    const { runKey } = minted;
 
     this.applyPromptMappings(validated.adapter, input.target);
     await this.applySandboxKey({
@@ -149,7 +136,12 @@ export class ScenarioPrefetchCompletionService {
       startedByUserId: input.startedByUserId,
       startedByApiKeyId: input.startedByApiKeyId,
     });
-    const models = await this.resolveModels(input.context, validated, input.plan);
+    const models = await this.modelResolution.resolve({
+      projectId: input.context.projectId,
+      adapter: validated.adapter,
+      scenario: validated.scenario,
+      plan: input.plan,
+    });
     if (!models.success) {
       return models.result;
     }
@@ -192,6 +184,24 @@ export class ScenarioPrefetchCompletionService {
         input.context.projectId,
       ),
     });
+  }
+
+  /** A starter who lacks what the target needs is refused before the run, not partway in. */
+  private async awaitRunKey(input: {
+    runKey: Promise<string | undefined>;
+  }): Promise<
+    { success: true; runKey: string } | { success: false; result: ScenarioExecutionPrefetchResult }
+  > {
+    let runKey: string | undefined;
+    try {
+      runKey = await input.runKey;
+    } catch (error) {
+      if (error instanceof ApiKeyPermissionDeniedError)
+        return { success: false, result: { success: false, error: error.message } };
+      throw error;
+    }
+    if (runKey === undefined) throw new Error("A scenario run key was not minted");
+    return { success: true, runKey };
   }
 
   /** Only targets whose judge fetches remote traces wait; plan, then scenario, then project. */
@@ -351,64 +361,6 @@ export class ScenarioPrefetchCompletionService {
         { projectId: input.projectId, error },
         "could not get an agent sandbox key; the run continues without the agent cache",
       );
-    }
-  }
-
-  private async resolveModels(
-    context: ScenarioExecutionPrefetchInput["context"],
-    lookups: Extract<ValidatedLookups, { success: true }>,
-    plan: ScenarioExecutionPrefetchInput["plan"],
-  ): Promise<ResolvedModels> {
-    try {
-      let adapter: string | undefined;
-      if (lookups.adapter.type === "prompt") {
-        adapter =
-          lookups.adapter.model ??
-          (await this.options.lookups.resolveModel({
-            featureKey: "scenarios.agent_under_test",
-            projectId: context.projectId,
-          }));
-      }
-      // The plan's pick, else the case's, else the project default — and each
-      // answer expanded, because a `latest` alias is stored verbatim and no
-      // provider understands it as a model id.
-      const { simulatorModel, judgeModel } = await resolveRunModels({
-        plan: { simulatorModel: plan?.simulatorModel, judgeModel: plan?.judgeModel },
-        scenario: {
-          simulatorModel: lookups.scenario.simulatorModel,
-          judgeModel: lookups.scenario.judgeModel,
-        },
-        resolveFeatureModel: (featureKey) =>
-          this.options.lookups.resolveModel({ featureKey, projectId: context.projectId }),
-      });
-
-      return { success: true, adapter, simulator: simulatorModel, judge: judgeModel };
-    } catch (error) {
-      // A project with no model set for scenarios is the customer's to fix and carries its own
-      // remediation message, so it is named rather than left reasonless — otherwise the caller
-      // cannot tell it from a fault of ours. Any other failure here is ours. `error` reaches the
-      // customer as the reason a run was refused, so only a message LangWatch authored may go in
-      // it.
-      if (!(error instanceof HandledError)) {
-        logger.error(
-          { projectId: context.projectId, error },
-          "Model resolution failed for a scenario run",
-        );
-      }
-
-      return {
-        success: false,
-        result: {
-          success: false,
-          error:
-            error instanceof HandledError
-              ? error.message
-              : "The models this run needs could not be resolved",
-          ...(error instanceof ModelNotConfiguredError
-            ? { reason: "model_not_configured" as const }
-            : {}),
-        },
-      };
     }
   }
 

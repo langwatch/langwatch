@@ -135,8 +135,12 @@ export class ScenarioExecutionLookupService {
       return resolved.model;
     }
 
-    throw new Error(
-      `No model configured for "${featureKey}" (role: DEFAULT, project: ${projectId}).`,
-    );
+    // No default is set. The resolver owns the feature registry, so ask it for its
+    // named error: ModelNotConfiguredError with the role and display name filled in.
+    const resolution = await this.options.modelProviders.resolveModelForFeature({
+      projectId,
+      featureKey,
+    });
+    return resolution.model;
   }
 }

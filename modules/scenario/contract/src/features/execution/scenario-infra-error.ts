@@ -14,6 +14,8 @@ export const ScenarioInfraErrorCode = {
   ModelProviderError: "scenario_model_provider_error",
   /** The provider answered, but the model wrote no text at all. */
   ModelEmptyResponse: "scenario_model_empty_response",
+  /** The project has no model set for one of the roles the run needs. */
+  ModelNotConfigured: "scenario_model_not_configured",
   /** Model licensed for coding-assistant only, can't run other simulations. */
   ModelNotAllowedForSurface: "scenario_model_not_allowed_for_surface",
   /** The judge combined a forced function tool with incompatible reasoning. */
@@ -474,6 +476,38 @@ function modelEndpointUnreachableRule(): ClassificationRule {
   };
 }
 
+/**
+ * `ModelNotConfiguredError`'s own message, which is the whole of a refused run's error.
+ * Anchored, so an agent that quotes the same words mid-reply is not read as this project's.
+ */
+const MODEL_NOT_CONFIGURED = /^No model configured for "(scenarios\.[a-z_]+)"/;
+
+/** Whose model is missing, and the Default models columns that can supply it. */
+const MODEL_NOT_CONFIGURED_COPY: Record<string, { subject: string; column: string }> = {
+  "scenarios.user_simulator": { subject: "the simulated user", column: "Default" },
+  "scenarios.judge": { subject: "the judge", column: "Judge or Default" },
+  "scenarios.agent_under_test": { subject: "the prompt being tested", column: "Default" },
+};
+
+function modelNotConfiguredRule(): ClassificationRule {
+  return {
+    needles: ["No model configured for"],
+    alsoRequires: (text) => MODEL_NOT_CONFIGURED.test(text),
+    build: (text) => {
+      const featureKey = MODEL_NOT_CONFIGURED.exec(text)?.[1] ?? "";
+      const { subject, column } = MODEL_NOT_CONFIGURED_COPY[featureKey] ?? {
+        subject: "this simulation",
+        column: "Default",
+      };
+      return {
+        code: ScenarioInfraErrorCode.ModelNotConfigured,
+        message: `No model is set for ${subject}, so the simulation could not start.`,
+        hint: `Go to Settings > Model providers, set a ${column} model under Default models, then run again.`,
+      };
+    },
+  };
+}
+
 const CLASSIFICATION_RULES: ClassificationRule[] = [
   // Connected agent failures with code in brackets; must precede user-code
   // rule so agent function errors don't read as infrastructure failures.
@@ -527,6 +561,7 @@ const CLASSIFICATION_RULES: ClassificationRule[] = [
       hint: "Choose a different judge model. If you manage this model request directly, use the Responses API or disable reasoning for Chat Completions.",
     }),
   },
+  modelNotConfiguredRule(),
   {
     // A terms-restricted model (codex) ran outside the coding-assistant
     // surfaces its plan licenses for — the resolver only lets a saved value
@@ -793,6 +828,8 @@ export function scenarioErrorTitle(code: ScenarioInfraErrorCode): string {
       return "Model provider error";
     case ScenarioInfraErrorCode.ModelEmptyResponse:
       return "Model answered with no text";
+    case ScenarioInfraErrorCode.ModelNotConfigured:
+      return "Choose a model first";
     case ScenarioInfraErrorCode.ModelNotAllowedForSurface:
       return "Model not allowed for this simulation";
     case ScenarioInfraErrorCode.ModelToolReasoningConflict:

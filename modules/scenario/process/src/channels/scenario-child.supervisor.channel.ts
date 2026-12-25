@@ -30,6 +30,9 @@ export type ChildLog = (
   extra?: Record<string, unknown>,
 ) => void;
 
+/** Set when the processor stops a child on purpose, so its exit is not read as a failure. */
+type ChildRelease = { released: boolean };
+
 type ScenarioChildProcessResult = {
   success: boolean;
   error?: string;
@@ -62,11 +65,13 @@ export function superviseScenarioChild(input: {
   log: ChildLog;
 }): ScenarioChildExecutionSession {
   input.pool.registerChild(input.jobData.scenarioRunId, input.child);
-  const completion = observeChild(input);
+  const release = { released: false };
+  const completion = observeChild({ ...input, release });
   return NodeScenarioChildExecutionSession.create({
     child: input.child,
     completion,
     log: input.log,
+    release,
   });
 }
 
@@ -75,6 +80,7 @@ function observeChild(input: {
   jobData: ExecutionJobData;
   pool: ScenarioChildRunPool;
   log: ChildLog;
+  release: ChildRelease;
 }): Promise<ScenarioExecutionResult> {
   return new Promise((resolve) => {
     const { child, log, pool } = input;
@@ -87,6 +93,7 @@ function observeChild(input: {
       settled = true;
       log("error", "Child process timed out", { timeoutMs: CHILD_PROCESS.TIMEOUT_MS });
       child.kill();
+      endStdin({ child, log });
       resolve({ success: false, error: "Scenario execution timed out" });
     }, CHILD_PROCESS.TIMEOUT_MS);
 
@@ -107,7 +114,7 @@ function observeChild(input: {
       stderr += chunk;
       stderrLines.write(chunk);
     });
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       clearTimeout(timeout);
       stdoutLines.flush();
       stderrLines.flush();
@@ -122,6 +129,8 @@ function observeChild(input: {
           stderr,
           log,
           cancelled: pool.wasCancelled(input.jobData.scenarioRunId),
+          signal,
+          released: input.release.released && endedByTheRelease(signal),
         }),
       );
     });
@@ -149,6 +158,7 @@ class NodeScenarioChildExecutionSession implements ScenarioChildExecutionSession
       message: string,
       extra?: Record<string, unknown>,
     ) => void;
+    release: ChildRelease;
   }): NodeScenarioChildExecutionSession {
     return new NodeScenarioChildExecutionSession(options);
   }
@@ -164,6 +174,7 @@ class NodeScenarioChildExecutionSession implements ScenarioChildExecutionSession
         message: string,
         extra?: Record<string, unknown>,
       ) => void;
+      release: ChildRelease;
     },
   ) {}
 
@@ -184,8 +195,21 @@ class NodeScenarioChildExecutionSession implements ScenarioChildExecutionSession
   }
 
   async abort(): Promise<void> {
-    this.options.child.kill("SIGTERM");
+    this.options.release.released = this.options.child.kill("SIGTERM");
+    endStdin({ child: this.options.child, log: this.options.log });
     await this.options.completion;
+  }
+}
+
+// A child still reading its job blocks on stdin and ignores SIGTERM, so a
+// stop closes it too. Ending an already-ended stream must not throw.
+function endStdin({ child, log }: { child: ChildProcess; log: ChildLog }): void {
+  try {
+    child.stdin?.end();
+  } catch (error) {
+    log("warn", "Child stdin end failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 
@@ -210,37 +234,59 @@ function parseResultLine(line: string): ScenarioChildProcessResult | null {
   }
 }
 
+// The Node child dies of SIGTERM; the Go runner traps it and exits with a
+// code, so its signal is null. Any other signal (SIGKILL, SIGSEGV) is no release.
+function endedByTheRelease(signal: NodeJS.Signals | null): boolean {
+  return signal === null || signal === "SIGTERM";
+}
+
 function childExitResult({
   code,
   stdout,
   stderr,
   log,
   cancelled,
+  released,
+  signal,
 }: {
   code: number | null;
   stdout: string;
   stderr: string;
   log: ChildLog;
   cancelled: boolean;
+  released: boolean;
+  signal: NodeJS.Signals | null;
 }): ScenarioExecutionResult {
   if (cancelled) {
     log("info", "Job cancelled via cancel broadcast");
     return { success: false, error: "Job was cancelled", cancelled: true };
   }
+  // A released Go child that got no job exits 0, which is a release, not a completed run.
+  if (released) {
+    log("info", "Child process stopped after its run was released", {
+      exitCode: code,
+      signal,
+      stderr: redactSecretFragments(stderr),
+    });
+  } else if (code !== 0) {
+    log("error", `Child process exited with code ${code}`, {
+      exitCode: code,
+      signal,
+      stderr: redactSecretFragments(stderr),
+    });
+  } else {
+    log("info", "Scenario completed successfully", { exitCode: code });
+  }
+
   if (code !== 0) {
     const childResult = parseChildProcessResult(stdout);
     const error = childResult?.error?.trim()
       ? childResult.error
       : `Child process exited with code ${code}: ${stderr}`;
-    log("error", `Child process exited with code ${code}`, {
-      exitCode: code,
-      stderr: redactSecretFragments(stderr),
-    });
     // A failed run still ran its teardown, and its record matters most then.
     return { success: false, error, ...(childResult?.hooks ? { hooks: childResult.hooks } : {}) };
   }
 
-  log("info", "Scenario completed successfully", { exitCode: code });
   // The last JSON line the child wrote is the only place the connected
   // agent instance that answered the run is named; without reading it
   // here a finished run records no instance at all.
