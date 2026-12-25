@@ -33,14 +33,14 @@ export const MANAGED_APP_WRITE_RIGHTS = [
   "OPTIMIZE",
 ] as const;
 
-/** Roles a move of the organization gives the user for its own time; they are not this step's. */
-const MOVE_ROLE_PREFIX = "langwatch_move_";
 const AUTHENTICATION_FAILED = "516";
 const ACCESS_DENIED = "497";
 /** A new user or right reaches every replica within a second or two. */
 const REPLICA_WAITS = 20;
 const REPLICA_WAIT_MS = 500;
-/** Each corrects what the one before it brought to light, as a table the new user cannot read. */
+/** Longer than an insert waits in a server's buffer; it is stored with the rights it came with. */
+const BUFFERED_INSERTS_MS = 3_000;
+/** Each corrects what the one before it brought to light. */
 const ROUNDS = 3;
 
 /** The role that holds the app's write rights. */
@@ -67,14 +67,21 @@ function quoted(name: string): string {
   return `\`${name.replaceAll("\\", "\\\\").replaceAll("`", "\\`")}\``;
 }
 
-/** One right as `system.grants` lists it; `isRole` where the write role holds it. */
+/**
+ * A name cut short by `*` in what `SHOW GRANTS` answers. `system.grants` lists such a right as one
+ * on the plain name, and says otherwise only in later versions of ClickHouse.
+ */
+const WILDCARD = /[^.\s]\*/;
+
+/**
+ * One right as `system.grants` lists it, or a part taken back from a wider one, which is a row of
+ * its own; `isRole` where the write role holds it.
+ */
 interface HeldRight {
   readonly isRole: boolean;
   readonly right: string;
   readonly database: string | null;
   readonly table: string | null;
-  /** A right taken back from a wider one, which `system.grants` lists as a row of its own. */
-  readonly isTakenBack: boolean;
   /** Held with the right to give it on. */
   readonly isGrantable: boolean;
 }
@@ -94,78 +101,70 @@ interface ManagedAppUserState {
   readonly hasRole: boolean;
   readonly rights: readonly HeldRight[];
   readonly roles: readonly HeldRole[];
-}
-
-/** What a right is held on, as a statement names it. */
-function scopeOf({ database, table }: HeldRight): string {
-  return [database, table].map((name) => (name === null ? "*" : quoted(name))).join(".");
+  /** Which holder has a right on every name that starts alike, as `org_*.*`. */
+  readonly hasWildcard: { readonly user: boolean; readonly role: boolean };
 }
 
 /**
- * What gives one holder its rights on the database and takes every other right from it. Taking a
- * wider right takes the wanted one inside it too, so all are then given again.
+ * What gives one holder its rights on the database and no other, in one statement: a write that
+ * runs meanwhile is never without them.
  */
 function rightsStatements({
   holder,
   wanted,
   held,
+  hasWildcard,
   database,
 }: {
   holder: string;
   wanted: readonly string[];
   held: readonly HeldRight[];
+  hasWildcard: boolean;
   database: string;
 }): string[] {
   const isWanted = (each: HeldRight) =>
-    each.database === database && each.table === null && wanted.includes(each.right);
+    !each.isGrantable &&
+    each.database === database &&
+    each.table === null &&
+    wanted.includes(each.right);
   const isSystemRead = (each: HeldRight) =>
+    !each.isGrantable &&
     !each.isRole &&
     each.right === "SELECT" &&
     each.database === "system" &&
     APP_SYSTEM_TABLES.includes(each.table ?? "");
-  const given = held.filter((each) => !each.isTakenBack);
-  const kept = given.filter((each) => isWanted(each) || isSystemRead(each));
-  const extra = given.filter((each) => !kept.includes(each));
-  const isHeld = (right: string) =>
-    kept.some((each) => each.right === right && isWanted(each)) &&
-    !held.some((each) => each.right === right && each.isTakenBack);
-  const missing = extra.length > 0 ? wanted : wanted.filter((right) => !isHeld(right));
-  return [
-    ...kept
-      .filter(({ isGrantable }) => isGrantable)
-      .map((each) => `REVOKE GRANT OPTION FOR ${each.right} ON ${scopeOf(each)} FROM ${holder}`),
-    ...extra.map((each) => `REVOKE ${each.right} ON ${scopeOf(each)} FROM ${holder}`),
-    ...(missing.length === 0 ? [] : [`GRANT ${missing.join(", ")} ON ${database}.* TO ${holder}`]),
-  ];
+  const isRight =
+    !hasWildcard &&
+    held.every((each) => isWanted(each) || isSystemRead(each)) &&
+    wanted.every((right) => held.some((each) => each.right === right && isWanted(each)));
+  if (isRight) return [];
+  return [`GRANT ${wanted.join(", ")} ON ${database}.* TO ${holder} WITH REPLACE OPTION`];
 }
 
-/**
- * What leaves the write role, with no role inside it, as the user's one default role. A move's
- * roles stay as they are.
- */
-function roleStatements({
+/** What makes the write role the user's one default role, before any right of its own is taken. */
+function writeRoleStatements({
   user,
   role,
-  roles,
+  own,
 }: {
   user: string;
   role: string;
-  roles: ManagedAppUserState["roles"];
+  own: readonly HeldRole[];
 }): string[] {
-  const inside = roles.filter(({ isRole }) => isRole);
-  const own = roles.filter(({ isRole }) => !isRole);
   const write = own.find(({ name }) => name === role);
   const isOnlyDefault =
     write !== undefined && own.every(({ name, isDefault }) => isDefault === (name === role));
   return [
-    ...inside.map(({ name }) => `REVOKE ${quoted(name)} FROM ${role}`),
-    ...own
-      .filter(({ name }) => name !== role && !name.startsWith(MOVE_ROLE_PREFIX))
-      .map(({ name }) => `REVOKE ${quoted(name)} FROM ${user}`),
-    ...(write?.isGrantable ? [`REVOKE ADMIN OPTION FOR ${role} FROM ${user}`] : []),
     ...(write === undefined ? [`GRANT ${role} TO ${user}`] : []),
+    ...(write?.isGrantable ? [`REVOKE ADMIN OPTION FOR ${role} FROM ${user}`] : []),
     ...(isOnlyDefault ? [] : [`ALTER USER ${user} DEFAULT ROLE ${role}`]),
   ];
+}
+
+/** What gives the app its writes, and what may take a right a running insert came with. */
+interface Correction {
+  readonly given: readonly string[];
+  readonly taken: readonly string[];
 }
 
 /** The statements that bring the user to its rights and nothing more; none when all is right. */
@@ -179,25 +178,42 @@ function managedAppUserStatements({
   passwordSha256Hex: string;
   database: string;
   state: ManagedAppUserState;
-}): string[] {
+}): Correction {
   assertAccessIdentifier({ value: user, role: "user" });
   assertAccessIdentifier({ value: database, role: "database" });
   const role = managedAppWriteRoleOf({ user });
   const heldBy = (isRole: boolean) => state.rights.filter((right) => right.isRole === isRole);
-  return [
+  const own = state.roles.filter(({ isRole }) => !isRole);
+  const inside = state.roles.filter(({ isRole }) => isRole);
+  const given = [
     ...(state.hasUser
       ? []
       : [`CREATE USER ${user} IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`]),
     ...(state.hasRole ? [] : [`CREATE ROLE ${role}`]),
-    ...rightsStatements({ holder: user, wanted: ["SELECT"], held: heldBy(false), database }),
     ...rightsStatements({
       holder: role,
       wanted: MANAGED_APP_WRITE_RIGHTS,
       held: heldBy(true),
+      hasWildcard: state.hasWildcard.role,
       database,
     }),
-    ...roleStatements({ user, role, roles: state.roles }),
+    ...writeRoleStatements({ user, role, own }),
   ];
+  const taken = [
+    ...rightsStatements({
+      holder: user,
+      wanted: ["SELECT"],
+      held: heldBy(false),
+      hasWildcard: state.hasWildcard.user,
+      database,
+    }),
+    ...inside.map(({ name }) => `REVOKE ${quoted(name)} FROM ${role}`),
+    ...own
+      .filter(({ name }) => name !== role)
+      .map(({ name }) => `REVOKE ${quoted(name)} FROM ${user}`),
+  ];
+  // Nothing runs yet as a user that is new.
+  return state.hasUser ? { given, taken } : { given: [...given, ...taken], taken: [] };
 }
 
 async function stateOf({
@@ -222,7 +238,7 @@ async function stateOf({
   );
   const rights = await rows<HeldRight>(
     `SELECT role_name IS NOT NULL AS isRole, toString(access_type) AS right, database, table,
-      is_partial_revoke AS isTakenBack, grant_option AS isGrantable
+      grant_option AS isGrantable
       FROM system.grants WHERE user_name = {user:String} OR role_name = {role:String}`,
   );
   const roles = await rows<HeldRole>(
@@ -231,13 +247,24 @@ async function stateOf({
       FROM system.role_grants WHERE user_name = {user:String} OR role_name = {role:String}
       ORDER BY name`,
   );
+  const hasWildcard = async (isThere: boolean | undefined, holder: string) => {
+    if (!isThere) return false;
+    const result = await client.query({
+      query: `SHOW GRANTS FOR ${holder}`,
+      format: "JSONCompactEachRow",
+    });
+    return (await result.json<string[]>()).some(([grant = ""]) => WILDCARD.test(grant));
+  };
   return {
     hasUser: Boolean(known?.hasUser),
     hasRole: Boolean(known?.hasRole),
+    hasWildcard: {
+      user: await hasWildcard(known?.hasUser, user),
+      role: await hasWildcard(known?.hasRole, role),
+    },
     rights: rights.map((each) => ({
       ...each,
       isRole: Boolean(each.isRole),
-      isTakenBack: Boolean(each.isTakenBack),
       isGrantable: Boolean(each.isGrantable),
     })),
     roles: roles.map((each) => ({
@@ -318,26 +345,56 @@ async function refusalOf({
   }
 }
 
-/** Whether the app's URL signs in, and the system tables the server then refuses it. */
-async function appAccessOf({
-  appUrl,
-}: {
-  appUrl: string;
-}): Promise<{ signsIn: boolean; unreadable: readonly string[] }> {
+/** Whether the app's URL signs in; false where the server refuses its password. */
+async function signsIn({ appUrl }: { appUrl: string }): Promise<boolean> {
   const client = createClient({ url: appUrl, log: { level: ClickHouseLogLevel.OFF } });
   try {
     const refusal = await refusalOf({ client, query: "SELECT 1" });
-    if (refusal === AUTHENTICATION_FAILED) return { signsIn: false, unreadable: [] };
-    if (refusal !== undefined) throw new Error(`The app's user cannot read: code ${refusal}`);
-    const unreadable: string[] = [];
-    for (const table of APP_SYSTEM_TABLES) {
-      const query = `SELECT 1 FROM system.${table} LIMIT 0`;
-      if ((await refusalOf({ client, query })) === ACCESS_DENIED) unreadable.push(table);
-    }
-    return { signsIn: true, unreadable };
+    if (refusal === undefined || refusal === AUTHENTICATION_FAILED) return refusal === undefined;
+    throw new Error(`The app's user cannot read: code ${refusal}`);
   } finally {
     await client.close();
   }
+}
+
+/**
+ * Lets the app read the system tables the server refuses it, and answers how many. Its rows need
+ * none of them, so one the administrator may not give is named in the log and left out.
+ */
+async function grantSystemReads({
+  client,
+  appUrl,
+  user,
+}: {
+  client: ClickHouseClient;
+  appUrl: string;
+  user: string;
+}): Promise<number> {
+  const app = createClient({ url: appUrl, log: { level: ClickHouseLogLevel.OFF } });
+  const refused: string[] = [];
+  let given = 0;
+  try {
+    for (const table of APP_SYSTEM_TABLES) {
+      const read = `SELECT 1 FROM system.${table} LIMIT 0`;
+      if ((await refusalOf({ client: app, query: read })) !== ACCESS_DENIED) continue;
+      try {
+        await client.command({ query: `GRANT SELECT ON system.${table} TO ${user}` });
+        given += 1;
+      } catch (error) {
+        if (!(error instanceof ClickHouseError && error.code === ACCESS_DENIED)) throw error;
+        refused.push(table);
+      }
+    }
+  } finally {
+    await app.close();
+  }
+  if (refused.length > 0) {
+    logger.warn(
+      { user, tables: refused },
+      "The administrator of a managed ClickHouse may not let the app read these system tables",
+    );
+  }
+  return given;
 }
 
 /**
@@ -358,38 +415,38 @@ export async function provisionManagedAppUser({
     .digest("hex");
   const database = app.pathname.replace(/^\//, "");
   const client = createClient({ url: adminUrl });
-  const statementsNow = async (): Promise<string[]> => {
+  const correctionNow = async (): Promise<Correction> => {
     const state = await stateOf({ client, user });
-    const statements = managedAppUserStatements({ user, passwordSha256Hex, database, state });
-    if (!state.hasUser) return statements;
-    const { signsIn, unreadable } = await appAccessOf({ appUrl });
-    if (!signsIn) {
-      statements.push(`ALTER USER ${user} IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`);
-    }
-    return [
-      ...statements,
-      ...unreadable.map((table) => `GRANT SELECT ON system.${table} TO ${user}`),
-    ];
+    const { given, taken } = managedAppUserStatements({ user, passwordSha256Hex, database, state });
+    if (!state.hasUser || (await signsIn({ appUrl }))) return { given, taken };
+    const password = `ALTER USER ${user} IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`;
+    return { given, taken: [...taken, password] };
+  };
+  const send = async (statements: readonly string[]) => {
+    for (const query of statements) await client.command({ query });
   };
   try {
-    let left = await statementsNow();
+    let { given, taken } = await correctionNow();
     let sent = 0;
-    for (let round = 1; left.length > 0; round += 1) {
+    for (let round = 1; given.length + taken.length > 0; round += 1) {
       if (round > ROUNDS) {
         throw new Error(
           `The app's user "${user}" of a managed ClickHouse server still lacks or exceeds its rights after ${sent} statements`,
         );
       }
-      const sending = left;
-      for (const query of sending) await client.command({ query });
-      sent += sending.length;
-      left = await statementsNow();
+      const sending = new Set([...given, ...taken]);
+      await send(given);
+      if (given.length > 0 && taken.length > 0) await sleep(BUFFERED_INSERTS_MS);
+      await send(taken);
+      sent += sending.size;
       // A replica the change has not reached asks for the same statements again.
-      for (let wait = 1; wait < REPLICA_WAITS && left.some((q) => sending.includes(q)); wait += 1) {
-        await sleep(REPLICA_WAIT_MS);
-        left = await statementsNow();
+      for (let wait = 0; wait < REPLICA_WAITS; wait += 1) {
+        if (wait > 0) await sleep(REPLICA_WAIT_MS);
+        ({ given, taken } = await correctionNow());
+        if (![...given, ...taken].some((query) => sending.has(query))) break;
       }
     }
+    sent += await grantSystemReads({ client, appUrl, user });
     if (sent > 0) {
       logger.info(
         { user, statements: sent },

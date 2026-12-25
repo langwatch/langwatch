@@ -64,6 +64,20 @@ describe("given the app's user the upgrade made on a managed server", () => {
       .toSorted();
   }
 
+  /** The rights of the user and its role on every name that starts alike. */
+  async function wildcardsOf(): Promise<string[]> {
+    const grants = await Promise.all(
+      [user, role].map(async (holder) => {
+        const result = await admin.query({
+          query: `SHOW GRANTS FOR ${holder}`,
+          format: "JSONCompactEachRow",
+        });
+        return result.json<string[]>();
+      }),
+    );
+    return grants.flat(2).filter((grant) => /\w\*/.test(grant));
+  }
+
   const provision = () => provisionManagedAppUser({ adminUrl, appUrl });
   const ownAccess = () =>
     [
@@ -189,10 +203,90 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await answerTo("ALTER TABLE spans DELETE WHERE Id = 'a'")).toBe(ACCESS_DENIED);
 
       await provision();
-      await admin.command({ query: `DROP ROLE ${role}_inner` });
 
       expect(await accessOf()).toEqual(ownAccess());
       expect(await provision()).toEqual({ statements: 0 });
+      await admin.command({ query: `DROP ROLE ${role}_inner` });
+    });
+
+    /** @scenario "The app's user is brought back to its rights" */
+    it.each([
+      [
+        "a right taken back on one table",
+        () => [`REVOKE INSERT ON ${database}.spans FROM ${role}`],
+      ],
+      [
+        "a right to give its reads on",
+        () => [`GRANT SELECT ON ${database}.* TO ${user} WITH GRANT OPTION`],
+      ],
+      ["a right to give its role on", () => [`GRANT ${role} TO ${user} WITH ADMIN OPTION`]],
+      ["a wildcard beside its database", () => [`GRANT SELECT ON org_a*.* TO ${user}`]],
+      ["a wildcard over its database", () => [`GRANT SELECT ON managed_app_*.* TO ${user}`]],
+      ["a wildcard on the role", () => [`GRANT INSERT ON org_a*.* TO ${role}`]],
+      ["every right the administrator has", () => [`GRANT CURRENT GRANTS ON *.* TO ${user}`]],
+    ])("corrects %s when nothing else changed", async (_drift, statements) => {
+      for (const query of statements()) await admin.command({ query });
+
+      await provision();
+
+      expect(await accessOf()).toEqual(ownAccess());
+      expect(await wildcardsOf()).toEqual([]);
+      expect(await provision()).toEqual({ statements: 0 });
+    });
+
+    /** @scenario "The app's user is brought back to its rights" */
+    it("takes another role from the user", async () => {
+      await admin.command({ query: `CREATE ROLE ${user}_other` });
+      await admin.command({ query: `GRANT ${user}_other TO ${user}` });
+
+      await provision();
+
+      expect(await accessOf()).toEqual(ownAccess());
+      await admin.command({ query: `DROP ROLE ${user}_other` });
+    });
+
+    /** @scenario "The app writes while its user is corrected" */
+    it("refuses no insert while the write rights go from the user to its role", async () => {
+      await admin.command({ query: `GRANT INSERT ON ${database}.* TO ${user}` });
+      await admin.command({ query: `DROP ROLE ${role}` });
+      const buffered =
+        "INSERT INTO spans SETTINGS async_insert = 1, wait_for_async_insert = 1, async_insert_use_adaptive_busy_timeout = 0, async_insert_busy_timeout_max_ms = 1000";
+      let isDone = false;
+      const answers = new Set<unknown>();
+      const writers = Array.from({ length: 4 }, async (_each, writer) => {
+        while (!isDone) answers.add(await answerTo(`${buffered} VALUES ('t', 'w${writer}', 1)`));
+      });
+
+      await provision();
+      isDone = true;
+      await Promise.all(writers);
+
+      expect([...answers]).toEqual(["accepted"]);
+      expect(await accessOf()).toEqual(ownAccess());
+    });
+
+    /** @scenario "A system table the administrator may not give does not stop the upgrade" */
+    it("goes on without the system tables an administrator may not give", async () => {
+      const limited = new URL(adminUrl);
+      limited.username = `${user}_admin`;
+      limited.password = "made-up";
+      for (const query of [
+        `DROP USER ${user}`,
+        `DROP ROLE ${role}`,
+        `CREATE USER ${user}_admin IDENTIFIED BY 'made-up'`,
+        `GRANT ACCESS MANAGEMENT ON *.* TO ${user}_admin`,
+        `GRANT SELECT ON system.* TO ${user}_admin`,
+        `GRANT SELECT, INSERT, ALTER, OPTIMIZE ON ${database}.* TO ${user}_admin WITH GRANT OPTION`,
+      ]) {
+        await admin.command({ query });
+      }
+
+      await provisionManagedAppUser({ adminUrl: limited.toString(), appUrl });
+
+      expect(await accessOf()).toEqual(ownAccess());
+      expect(await answerTo("INSERT INTO spans VALUES ('t', 'f', 1)")).toBe("accepted");
+      expect(await answerTo("SELECT count() FROM system.parts")).toBe(ACCESS_DENIED);
+      await admin.command({ query: `DROP USER ${user}_admin` });
     });
 
     /** @scenario "The app's user is brought back to its rights" */

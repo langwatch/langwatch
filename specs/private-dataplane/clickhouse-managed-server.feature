@@ -135,6 +135,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
   Scenario: Two organizations cannot share one user of a managed server
     Given an administrator for a managed server that a second organization's route names too
     And both routes sign in as the same user, with another database or password
+    And, on another port, the shared server's own URL signs in as that user
     When the tasks resolve that server
     Then they stop with the names of both routes, before any server is touched
     And a user for each organization is accepted
@@ -159,6 +160,19 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Given the app's user was given more, may give its rights on, lost some, or has another password
     When the upgrade runs again
     Then it has exactly its own rights and signs in with the route's password
+
+  @integration
+  Scenario: The app writes while its user is corrected
+    Given the app's user holds its write rights itself and has no role
+    When the upgrade runs while the app inserts
+    Then no insert is refused, because the role is given before the user's own rights are taken
+
+  @integration
+  Scenario: A system table the administrator may not give does not stop the upgrade
+    Given an administrator without the right to give a read of a system table
+    When the upgrade makes the app's user
+    Then the app reads and writes its rows
+    And the tables it cannot read are named in the log
 
   # The rights to write are on one role, so taking them from it stops every write at once.
   @integration
