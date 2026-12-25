@@ -36,6 +36,13 @@ Feature: Personal access token on the onboarding setup screens
     Then I stay on the manual setup
 
   @integration
+  Scenario: An empty organization list restored from disk waits for the fresh one
+    Given an empty organization list was restored from disk
+    When I open the manual setup and the fresh list carries my organization
+    Then I stay on the manual setup
+    And I am never sent to the welcome flow
+
+  @integration
   Scenario: The organization graph carries no project key and keeps each creation time
     Given the organization graph lists two projects
     When the onboarding host reads the graph

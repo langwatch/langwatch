@@ -18,12 +18,13 @@ const PRODUCT_BOUNDARY = "onboarding_product";
 
 export const ProductScreen: React.FC = () => {
   const { currentScreenIndex, flow, navigation, canGoBack, handleSelectProduct } = useProductFlow();
-  const { organization, organizations, isLoading } = useOrganizationTeamProject();
+  const { organization, organizations, isLoading, isOrganizationListUnconfirmed } =
+    useOrganizationTeamProject();
   const { project: resolvedProject, slug: skipSlug } = useProjectBySlugOrLatest(organization);
   const host = useOnboardingHost();
   // The shell exempts this route from its no-organization redirect, and every screen here
-  // needs one. Loaded and empty only: a failed read is not a new sign-up.
-  const needsOrganization = organizations?.length === 0;
+  // needs one. A failed read, or an empty list restored from disk, is not a new sign-up.
+  const needsOrganization = !isOrganizationListUnconfirmed && organizations?.length === 0;
   useEffect(() => {
     if (needsOrganization) host.replace("/onboarding/welcome");
   }, [needsOrganization, host]);
