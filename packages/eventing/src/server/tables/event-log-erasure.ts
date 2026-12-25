@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { ValidationError } from "../../services/errorHandling.ts";
 import type { EventLogRetentionClient } from "./event-log-retention.ts";
 import { EVENT_TABLES } from "./event-table-declarations.ts";
@@ -8,6 +10,10 @@ const EVENT_LOG_ID_INDEX_TABLE = EVENT_TABLES[1].table;
 export const EVENT_LOG_ERASURE_MAX_AGGREGATES = 1000;
 /** The most event ids one erase statement names: they travel as one query parameter. */
 const EVENT_IDS_PER_ERASE = 1000;
+
+const eventCountRowsSchema = z.array(
+  z.object({ aggregateId: z.string(), total: z.union([z.string(), z.number()]) }),
+);
 
 /**
  * Erases the stored events of named aggregates on one tenant for a GDPR request (ADR-217); other
@@ -74,7 +80,7 @@ export class EventLogErasure {
   }): Promise<Map<string, number>> {
     if (aggregateIds.length === 0) return new Map();
     assertErasable({ tenantId, aggregateType, aggregateIds });
-    const { rows } = await this.client.query<{ aggregateId: string; total: string | number }>({
+    const { rows } = await this.client.query({
       tenantId,
       table: EVENT_LOG_TABLE,
       kind: "read",
@@ -85,7 +91,9 @@ export class EventLogErasure {
         "AND AggregateId IN {aggregateIds:Array(String)} GROUP BY AggregateId",
       params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
     });
-    return new Map(rows.map((row) => [row.aggregateId, Number(row.total)]));
+    return new Map(
+      eventCountRowsSchema.parse(rows).map((row) => [row.aggregateId, Number(row.total)]),
+    );
   }
 
   /**
