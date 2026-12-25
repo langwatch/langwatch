@@ -5,7 +5,7 @@ import type {
   FoldStateRead,
 } from "@langwatch/eventing";
 
-import { holdsEvaluation } from "../rules/evaluation-fold-state.rules.ts";
+import { holdsEvaluation } from "../rules/evaluation-reported-again.rules.ts";
 import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EVALUATION_ANALYTICS_PROJECTION_VERSION_LATEST } from "./evaluation-analytics-fold.projection.ts";
 import {

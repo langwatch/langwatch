@@ -9,7 +9,7 @@ import {
 
 import type { EvaluationRunProjectionRepository } from "../repositories/evaluation-run-projection.repository.ts";
 import type { TraceRunsErasure } from "../repositories/evaluation.repository.ts";
-import { holdsEvaluation } from "../rules/evaluation-fold-state.rules.ts";
+import { holdsEvaluation } from "../rules/evaluation-reported-again.rules.ts";
 import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 
 type EvaluationRunUpsert = UpsertEvaluationRunCommand & { data: EvaluationRunData };
