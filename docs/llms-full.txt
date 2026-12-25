@@ -12937,6 +12937,10 @@ Decision models do not check streamed chunks, so that combination is not availab
 
 LangWatch checks the version at the label on every request. When the label moves to an LLM judge, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
 
+A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read.
+
+An evaluator that skips the call has not judged it, so the failure mode decides then as well.
+
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 
 ## Audit and permissions

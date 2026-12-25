@@ -27,7 +27,7 @@ import { GuardrailVariablesFields } from "../blocks/guardrail-variables-fields.t
 const MOMENTS: readonly GatewayGuardrailDirection[] = ["PRE", "POST", "STREAM_CHUNK"];
 const FAILURES: readonly GatewayGuardrailFailureMode[] = ["FAIL_CLOSED", "FAIL_OPEN"];
 
-/** A guardrail that names its evaluator and label itself (ADR-282). */
+/** A guardrail that names its evaluator and label itself (ADR-283). */
 export function EvaluatorGuardrailDrawer({
   projectId,
   guardrail,

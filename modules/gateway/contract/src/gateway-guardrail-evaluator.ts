@@ -1,7 +1,7 @@
 /**
  * What a gateway guardrail may run and what its evaluator reads, shared by the save, the check
  * and the drawer.
- * @see dev/docs/adr/282-a-gateway-guardrail-names-its-evaluator-and-label.md
+ * @see dev/docs/adr/283-a-gateway-guardrail-names-its-evaluator-and-label.md
  */
 import type { Named } from "@langwatch/module";
 import { z } from "zod";

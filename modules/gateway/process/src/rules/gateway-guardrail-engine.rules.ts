@@ -1,12 +1,14 @@
 /**
  * Whether an evaluator version may hold a request open: decision models, specialised models and
- * code may, anything that waits on a language model or a query may not (ADR-282).
+ * code may, anything that waits on a language model or a query may not (ADR-283).
  */
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
   type Evaluator,
   type EvaluatorEngine,
   type EvaluatorField,
+  promptVariablesOf,
   readEvaluatorEngine,
   takesProjectModel,
 } from "@langwatch/evaluator-contract";
@@ -59,15 +61,47 @@ export function guardrailEngineOf(
   return { engineKind: reading.engine.kind, ...engineRefusal(reading.engine) };
 }
 
-/** The variables a call can fill: any a program declares, only input and output on a built-in. */
-export function guardrailFieldsOf({
-  type,
-  fields,
-}: {
-  type: Evaluator["type"];
+type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"> & {
   fields: readonly EvaluatorField[];
-}): GatewayGuardrailField[] {
-  return fields
-    .filter(({ identifier }) => type !== "evaluator" || CALL_FIELDS.has(identifier))
-    .map(({ identifier, optional }) => ({ name: identifier, isOptional: optional === true }));
+};
+
+/** The names in a decision judge's prompt; none on another engine. */
+function promptNamesOf(evaluator: FieldsReading): string[] {
+  if (guardrailEngineOf(evaluator).engineKind !== "decision") return [];
+  const prompt = guardrailSettingsOf(evaluator).prompt;
+  return typeof prompt === "string" ? promptVariablesOf(prompt) : [];
+}
+
+/**
+ * The variables a call can fill: any a program declares, input and output on a built-in, and
+ * every name in a decision judge's prompt, which it then requires.
+ */
+export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailField[] {
+  const required = new Set(promptNamesOf(evaluator));
+  const declared = evaluator.fields
+    .filter(({ identifier }) => evaluator.type !== "evaluator" || CALL_FIELDS.has(identifier))
+    .map(({ identifier, optional }) => ({
+      name: identifier,
+      isOptional: optional === true && !required.has(identifier),
+    }));
+  const known = new Set(declared.map(({ name }) => name));
+  const others = [...required].filter((name) => !known.has(name));
+  return [...declared, ...others.map((name) => ({ name, isOptional: false }))];
+}
+
+/** The settings an evaluator's version runs with. */
+export function guardrailSettingsOf({
+  type,
+  config,
+}: Pick<Evaluator, "type" | "config">): Record<string, unknown> {
+  const { settings } = resolveEvaluatorEffectiveSettings({
+    config: guardrailConfigOf(config),
+    parameters: null,
+    evaluatorRecordType: type,
+  });
+  return settings ?? {};
+}
+
+export function guardrailConfigOf(config: Evaluator["config"]) {
+  return config !== null && typeof config === "object" && !Array.isArray(config) ? config : null;
 }

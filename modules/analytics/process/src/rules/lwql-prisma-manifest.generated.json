@@ -25243,7 +25243,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "The deploy label the evaluator runs at; null runs its latest version (ADR-282)."
+          "documentation": "The deploy label the evaluator runs at; null runs its latest version (ADR-283)."
         },
         {
           "name": "variables",
@@ -25261,7 +25261,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-282."
+          "documentation": "Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-283."
         },
         {
           "name": "direction",

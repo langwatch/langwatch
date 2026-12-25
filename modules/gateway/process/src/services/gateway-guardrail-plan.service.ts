@@ -1,6 +1,6 @@
 /**
  * Decides what each guardrail of a check runs and what its evaluator reads of the call: its own
- * evaluator at its label, or, on one made on a monitor, what that monitor says (ADR-282).
+ * evaluator at its label, or, on one made on a monitor, what that monitor says (ADR-283).
  */
 
 import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
@@ -10,6 +10,7 @@ import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-con
 import type { GatewayGuardrailCheckRow } from "../repositories/gateway-guardrail.repository.ts";
 import {
   type GuardrailCheckContent,
+  type GuardrailEvaluatorData,
   guardrailCallTextOf,
   guardrailEvaluatorDataOf,
   guardrailReadsRequest,
@@ -24,7 +25,7 @@ import type {
 export type RunnableGuardrailPlan = {
   kind: "runs";
   run: GuardrailEvaluatorRun;
-  data: { input: string; output: string };
+  data: GuardrailEvaluatorData;
   mappings: unknown;
   referenceId: string;
 };

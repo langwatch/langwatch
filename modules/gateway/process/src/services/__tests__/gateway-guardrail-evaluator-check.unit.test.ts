@@ -115,6 +115,11 @@ function checkerOf({
   return { check, ran };
 }
 
+const judgeAsking = (prompt: string) => ({
+  type: "evaluator",
+  config: { ...decisionJudge.config, settings: { ...decisionJudge.config.settings, prompt } },
+});
+
 const FAILURE_MODES = [
   ["FAIL_CLOSED", "block"],
   ["FAIL_OPEN", "allow"],
@@ -194,6 +199,51 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
 
       await expect(check()).resolves.toMatchObject({ verdict: { decision } });
       expect(ran).toEqual([]);
+    },
+  );
+
+  /** @scenario "The names in a decision judge's prompt are its variables" */
+  it("gives a decision judge the parts of the call its prompt names", async () => {
+    const { check, ran } = checkerOf({
+      evaluator: { versions: [judgeAsking("Does {{output}} break {{policy}}?")] },
+      guardrail: { direction: "POST", variables: { output: "output", policy: "input" } },
+    });
+
+    await check(REPLY);
+
+    expect(ran).toMatchObject([
+      { data: { input: "", output: REPLY.output, policy: REPLY.messages } },
+    ]);
+  });
+
+  /** @scenario "The names in a decision judge's prompt are its variables" */
+  it("does not run a decision judge whose prompt names a variable nothing fills", async () => {
+    const { check, ran } = checkerOf({
+      evaluator: { versions: [judgeAsking("Does {{output}} break {{policy}}?")] },
+      guardrail: { direction: "POST", variables: { output: "output" } },
+    });
+
+    await expect(check(REPLY)).resolves.toMatchObject({
+      verdict: { decision: "block", reason: expect.stringContaining("policy") },
+    });
+    expect(ran).toEqual([]);
+  });
+
+  /** @scenario "An evaluator that skips the call has not judged it" */
+  it.each([
+    ["FAIL_CLOSED", false, { decision: "block", policies_triggered: ["gr-1"] }],
+    ["FAIL_OPEN", false, { decision: "allow", failed_open: [{ id: "gr-1" }] }],
+    ["FAIL_CLOSED", true, { decision: "allow", failed_open: [] }],
+  ] as const)(
+    "follows the failure mode when the evaluator skips, %s, on a monitor: %s",
+    async (failureMode, usesMonitor, verdict) => {
+      const { check } = checkerOf({
+        evaluator: { versions: [decisionJudge] },
+        guardrail: { failureMode, usesMonitor },
+        outcome: { status: "evaluated", result: { status: "skipped", details: "too long" } },
+      });
+
+      await expect(check()).resolves.toMatchObject({ verdict });
     },
   );
 

@@ -10,6 +10,8 @@ import type {
 } from "@langwatch/gateway-contract";
 
 type CallText = Readonly<{ input: string; output: string }>;
+/** What an evaluator is given: the parts of the call, and each other variable by its name. */
+export type GuardrailEvaluatorData = CallText & Readonly<Record<string, string>>;
 
 /** The parts of a call the data plane sends with a check. */
 export type GuardrailCheckContent = {
@@ -40,8 +42,8 @@ export function guardrailReadsRequest({
 
 /**
  * A program reads its variables by the names it declares, so they travel as mappings beside only
- * the parts of the call they read. A built-in evaluator has only input and output, so each is
- * filled here. A part no variable maps stays empty.
+ * the parts of the call they read. A built-in evaluator has input, output and the names in a
+ * judge's prompt, so each is filled here. A part no variable maps stays empty.
  */
 export function guardrailEvaluatorDataOf({
   checkType,
@@ -51,7 +53,7 @@ export function guardrailEvaluatorDataOf({
   checkType: string;
   variables: GatewayGuardrailVariables | null;
   call: CallText;
-}): { data: CallText; mappings: { mapping: Record<string, { source: string }> } | null } {
+}): { data: GuardrailEvaluatorData; mappings: { mapping: Record<string, { source: string }> } | null } {
   const mapped = variables ?? {};
   if (passesEvaluatorDataThrough(checkType)) {
     const read = new Set(Object.values(mapped));
@@ -69,8 +71,9 @@ export function guardrailEvaluatorDataOf({
   }
   return {
     data: {
-      input: mapped.input ? call[mapped.input] : "",
-      output: mapped.output ? call[mapped.output] : "",
+      input: "",
+      output: "",
+      ...Object.fromEntries(Object.entries(mapped).map(([name, source]) => [name, call[source]])),
     },
     mappings: null,
   };

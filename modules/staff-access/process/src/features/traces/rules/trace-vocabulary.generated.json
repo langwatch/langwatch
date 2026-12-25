@@ -445,6 +445,7 @@
     "GatewayEgressConfigurationError",
     "GatewayExternalIdConflictError",
     "GatewayGroupBudgetUnsupportedError",
+    "GatewayGuardrailChangedError",
     "GatewayGuardrailEngineNotAllowedError",
     "GatewayGuardrailEvaluatorInvalidError",
     "GatewayGuardrailNotFoundError",

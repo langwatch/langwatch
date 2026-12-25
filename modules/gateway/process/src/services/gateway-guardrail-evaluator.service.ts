@@ -1,7 +1,4 @@
-import {
-  resolveEvaluatorEffectiveSettings,
-  resolveEvaluatorEngine,
-} from "@langwatch/evaluation-contract";
+import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import {
   type Evaluator,
   type EvaluatorApi,
@@ -23,7 +20,12 @@ import {
 } from "@langwatch/gateway-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
-import { guardrailEngineOf, guardrailFieldsOf } from "../rules/gateway-guardrail-engine.rules.ts";
+import {
+  guardrailConfigOf,
+  guardrailEngineOf,
+  guardrailFieldsOf,
+  guardrailSettingsOf,
+} from "../rules/gateway-guardrail-engine.rules.ts";
 
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
@@ -178,19 +180,15 @@ function choiceOf(evaluator: EvaluatorWithFields): GatewayGuardrailEvaluator {
 }
 
 function runOf(evaluator: Evaluator): GuardrailEvaluatorRun {
-  const { config } = evaluator;
-  const record =
-    config !== null && typeof config === "object" && !Array.isArray(config) ? config : null;
-  const { settings } = resolveEvaluatorEffectiveSettings({
-    config: record,
-    parameters: null,
-    evaluatorRecordType: evaluator.type,
-  });
   const verdict = readVerdictEngine(evaluator);
   return {
     evaluatorId: evaluator.id,
-    checkType: resolveEvaluatorEngine({ config: record, checkType: "", evaluator }),
-    settings: settings ?? {},
+    checkType: resolveEvaluatorEngine({
+      config: guardrailConfigOf(evaluator.config),
+      checkType: "",
+      evaluator,
+    }),
+    settings: guardrailSettingsOf(evaluator),
     workflowId: evaluator.type === "workflow" ? evaluator.workflowId : null,
     evaluatorVersion: evaluator.version ?? null,
     verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,

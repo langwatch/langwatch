@@ -1,7 +1,7 @@
 /**
  * Runs the guardrails a virtual key references and aggregates them into the single verdict the Go
  * data plane consumes, within each one's deadline. GatewayGuardrailPlanService decides what each
- * one runs (ADR-282).
+ * one runs (ADR-283).
  */
 
 import {
@@ -22,7 +22,10 @@ import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import type { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.repository.ts";
+import type {
+  GatewayGuardrailCheckRow,
+  GatewayGuardrailRepository,
+} from "../repositories/gateway-guardrail.repository.ts";
 import {
   type GuardrailCheckContent,
   GUARDRAIL_STORED_DIRECTION,
@@ -287,7 +290,7 @@ export class GatewayGuardrailEvaluationService {
     run,
     deadline,
   }: {
-    guardrail: { id: string; name: string; failureMode: string };
+    guardrail: GatewayGuardrailCheckRow;
     plan: RunnableGuardrailPlan;
     direction: GuardrailWireDirection;
     projectId: string;
@@ -357,7 +360,7 @@ export class GatewayGuardrailEvaluationService {
     guardrail,
     result,
   }: {
-    guardrail: { id: string; name: string; failureMode: string };
+    guardrail: GatewayGuardrailCheckRow;
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {

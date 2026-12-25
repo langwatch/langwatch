@@ -18,7 +18,12 @@ export type GuardrailCheckVerdict = {
 };
 
 /** The guardrail a verdict is for, as far as its verdict reads it. */
-type GuardrailIdentity = { id: string; name: string; failureMode: string };
+type GuardrailIdentity = {
+  id: string;
+  name: string;
+  failureMode: string;
+  usesMonitor: boolean;
+};
 
 export const GUARDRAIL_ALLOW: GuardrailCheckVerdict = {
   decision: "allow",
@@ -74,7 +79,13 @@ export function guardrailVerdictOf({
   }
 
   if (result.status === "skipped") {
-    return GUARDRAIL_ALLOW;
+    // One made on a monitor keeps passing what its evaluator skipped.
+    if (guardrail.usesMonitor) return GUARDRAIL_ALLOW;
+    const why = result.details ? `: ${result.details}` : "";
+    return guardrailFailureVerdict({
+      guardrail,
+      reason: `Guardrail "${guardrail.name}" did not judge the call${why}`,
+    });
   }
 
   if (result.passed === false) {
