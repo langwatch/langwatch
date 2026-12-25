@@ -122,6 +122,25 @@ describe("the shipped evaluator templates", () => {
     });
   });
 
+  /** @scenario "The language check compares the reply with the person's last message" */
+  it("ships Replies in the right language on the decision model, failing on another language", () => {
+    const template = templateOf("right-language");
+    expect(template.query).toBe(templateOf("unjustified-refusal").query);
+    expect(template.judge).toMatchObject({ engine: "decision", failOn: ["true"] });
+    expect(templateEvaluatorWriteOf({ template, models: MODELS }).config).toMatchObject({
+      settings: { model: MODELS.decision },
+    });
+    const { prompt } = template.judge as { prompt: string };
+    expect(prompt).toContain("another language than the person's last message");
+    expect(prompt).toContain(
+      "Names, titles, code, quotes and single words in another language do not count",
+    );
+    expect(prompt).toContain("asks for a reply, a text or a translation in another language");
+    for (const word of ["language detection", "translation"]) {
+      expect(template.searchWords).toContain(word);
+    }
+  });
+
   /** @scenario "The conversation-level templates ship" */
   it("ships Task resolved and User frustration at conversation level", () => {
     for (const name of ["Task resolved", "User frustration"]) {

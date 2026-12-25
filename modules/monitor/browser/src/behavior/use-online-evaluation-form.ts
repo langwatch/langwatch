@@ -108,6 +108,8 @@ export type OnlineEvaluationForm = Readonly<{
   hasAttempted: boolean;
   /** Whether How to judge differs from the saved evaluator; always true for a new evaluation. */
   isJudgeChanged: boolean;
+  /** Whether Save keeps the saved evaluator this one started from, creating none. */
+  reusesEvaluator: boolean;
   save: (version?: SaveVersionInput) => Promise<boolean>;
   saveState: SaveState;
   /** Whether a save is writing, or waiting on the query check to write. */
@@ -541,6 +543,7 @@ export function useOnlineEvaluationForm({
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
+    reusesEvaluator: keptEvaluatorOf({ write, reused, savedEvaluator }) !== undefined,
     save,
     saveState,
     write,
@@ -711,6 +714,20 @@ function reusedEvaluatorOf(start: TemplateStart | undefined): WrittenEvaluator |
   return { id: evaluatorId, write: judgeWriteOf({ judge: start.judge, variables, base }) };
 }
 
+/** The reused evaluator while Save would keep it: its judge as saved and none written yet. */
+function keptEvaluatorOf({
+  write,
+  reused,
+  savedEvaluator,
+}: {
+  write: JudgeWrite;
+  reused: WrittenEvaluator | undefined;
+  savedEvaluator: WrittenEvaluator | undefined;
+}): WrittenEvaluator | undefined {
+  if (savedEvaluator || !reused) return undefined;
+  return isSameJudge(write, reused.write) ? reused : undefined;
+}
+
 /** A version an edit appended, kept until the whole edit is saved. */
 type AppendedVersion = Readonly<{ write: JudgeWrite; version: number | null }>;
 
@@ -767,9 +784,8 @@ async function createEvaluatorOnce({
   savedEvaluator: WrittenEvaluator | undefined;
 }): Promise<WrittenEvaluator | undefined> {
   const { write } = writer;
-  if (!savedEvaluator && writer.reused && isSameJudge(write, writer.reused.write)) {
-    return writer.reused;
-  }
+  const kept = keptEvaluatorOf({ write, reused: writer.reused, savedEvaluator });
+  if (kept) return kept;
   if (savedEvaluator) {
     if (isSameJudge(write, savedEvaluator.write)) return savedEvaluator;
     try {

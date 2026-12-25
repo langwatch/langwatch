@@ -417,7 +417,7 @@ function EditorHeader({
         <EditableName form={form} nameError={nameError} />
       </HStack>
       <HStack gap={1}>
-        {evaluatorsLeft && (
+        {evaluatorsLeft && !form.reusesEvaluator && (
           <Text
             textStyle="xs"
             color="fg.muted"

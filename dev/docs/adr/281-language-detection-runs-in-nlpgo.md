@@ -24,6 +24,7 @@
 7. **`LANGWATCH_ENABLE_LINGUA` no longer refuses the evaluator** where an NLP service is configured, so a default `npx @langwatch/server` runs it. The setting still decides whether langevals installs its Python package. The refusal stays for a server where neither can answer.
 8. **Only the start of a long text is read.** The first 100 KB of each text give its language. `min_words` is still counted over the whole text. A check also stops before the next text once its caller has left. One text of 16 MB, the most the app sends, held the service for 26 s without the limit and takes about 0.2 s with it. langevals reads the whole text, so a text that changes language after 100 KB can get another verdict.
 9. **The upgrade's move does not report it.** It runs on LangWatch's own service under its own type, as the native evaluators do, so there is nothing to move.
+10. **New online evaluations ask a model instead.** From 25 December 2026 the online evaluation gallery's language check is the template "Replies in the right language" (ADR-265), a yes or no question on LangWatch Instant. It also reads a request for another language and leaves out names, code and quotes, which the detector cannot. Evaluators already saved keep this detector, and nothing moves them.
 
 ## How close it is to langevals
 

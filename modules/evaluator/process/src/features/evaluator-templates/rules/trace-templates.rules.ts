@@ -127,6 +127,38 @@ Answer false if it says sorry or refuses first and then answers the request anyw
   },
 };
 
+export const rightLanguageTemplate: EvaluatorTemplate = {
+  id: "right-language",
+  version: 1,
+  name: "Replies in the right language",
+  question: "Did the agent reply in the language of the person's last message?",
+  level: "trace",
+  useCases: ["support", "voice", "sales", "knowledge"],
+  security: false,
+  searchWords: [
+    "language detection",
+    "wrong language",
+    "translation",
+    "translate",
+    "multilingual",
+    "bilingual",
+    "localisation",
+    "localization",
+    "locale",
+  ],
+  query: INPUT_OUTPUT_QUERY,
+  span: null,
+  judge: {
+    engine: "decision",
+    resultType: "pass_fail",
+    prompt: `Read the person's message {{input}} and the agent's reply {{output}}.
+Answer true if the reply, or a whole sentence of it, is written in another language than the person's last message.
+Answer false if both are in the same language. Names, titles, code, quotes and single words in another language do not count.
+If the person asks for a reply, a text or a translation in another language, that language is the right one: answer false if the reply uses it, true if it does not.`,
+    failOn: ["true"],
+  },
+};
+
 export const claimsNotInSourcesTemplate: EvaluatorTemplate = {
   id: "claims-not-in-sources",
   version: 2,
