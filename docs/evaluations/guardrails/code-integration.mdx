@@ -156,7 +156,7 @@ const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topi
 
 A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
 
-An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the whole conversation, with the newest turn last, instead of a `thread_id`:
+An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
 
 ```json
 {"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
