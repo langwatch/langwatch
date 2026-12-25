@@ -151,17 +151,24 @@ export class SignUpReviewService {
   async acceptFreedAddressHold({
     userId,
     freedBy,
+    reused = false,
   }: {
     userId: string;
-    /** The newer screening, which does not count as what held the account. */
+    /** The screening whose review frees the account; a new one never counts as what held it. */
     freedBy: string;
+    /** `freedBy` answered again from an earlier attempt, which may itself have held the account. */
+    reused?: boolean;
   }): Promise<void> {
     if (await this.dependencies.holds.find({ userId })) return;
-    const holding = await this.dependencies.awaiting.holdingAttemptsAmong({
-      userIds: [userId],
-      freedBy,
-    });
-    const held = holding.get(userId);
+    const { awaiting } = this.dependencies;
+    // Inside the reuse window a paid seat frees the very attempt that held the account.
+    const own = reused
+      ? (await awaiting.holdingAttemptsAmong({ userIds: [userId] })).get(userId)
+      : undefined;
+    const held =
+      own?.screeningId === freedBy
+        ? own
+        : (await awaiting.holdingAttemptsAmong({ userIds: [userId], freedBy })).get(userId);
     if (!held) return;
     await this.#connected().acceptSignUpScreening.send({
       tenantId: PLATFORM_TENANT_ID,

@@ -1210,6 +1210,14 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the decision model is not asked
 
   @unit
+  Scenario: A paid seat that frees an unlinked screening's hold inside the reuse window records its accepted fact
+    Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
+    And the account takes a seat in an organization on a paid plan
+    When its first gated door answers again from that screening, inside the reuse window
+    Then that screening's accepted fact is recorded, in the screening's name, before the account is freed
+    And a later gated door records it no second time
+
+  @unit
   Scenario: An unlinked allow that frees an older unlinked screening's hold records its accepted fact once the account is screened
     Given SIGN_UP_SCREENING "enforce" and a sign-up under review that could not be linked to its account
     And a newer sign-up for the same address is allowed, and is not linked either

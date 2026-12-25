@@ -200,6 +200,31 @@ describe("SignUpReviewHoldService", () => {
       expect(w.modelAsked).toBe(0);
     });
 
+    /** @scenario "A paid seat that frees an unlinked screening's hold inside the reuse window records its accepted fact" */
+    it("records the unlinked screening accepted when the first gated door reuses it inside the window", async () => {
+      await unlinkedAttempt();
+      w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
+      w.member({ userId: "user_sam", organizationId: "org_paid" });
+      w.paidOrganizations.add("org_paid");
+      w.clock = START.add({ minutes: 5 });
+
+      // The door answers again from the held attempt itself, which the paid seat now exempts.
+      await expect(w.hold().isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+
+      const fact = {
+        tenantId: "platform",
+        screeningId: "scr_unlinked",
+        userId: "user_sam",
+        operatorId: "sign_up_screening",
+        occurredAt: w.clock.epochMilliseconds,
+      };
+      expect(w.accepted).toEqual([fact]);
+      expect(w.screened).toEqual([]);
+      w.clock = START.add({ minutes: 31 });
+      await expect(w.hold().isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+      expect(w.accepted).toEqual([fact]);
+    });
+
     /** @scenario "A member who joins a paying organization after sign-up is not held" */
     it("holds no key of a free organization for that member", async () => {
       await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
