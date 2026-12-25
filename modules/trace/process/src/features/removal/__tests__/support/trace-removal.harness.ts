@@ -31,6 +31,7 @@ import {
   type PeerTraceErasureOwner,
   TRACE_ERASURE_OWNER_FACTS,
 } from "../../rules/trace-erasure-owners.rules.ts";
+import { TRACE_ERASURE_MARK_AGE_MS } from "../../rules/trace-removal.rules.ts";
 import { TraceErasureJobService } from "../../services/trace-erasure-job.service.ts";
 import { TraceErasureMarkingService } from "../../services/trace-erasure-marking.service.ts";
 import { TraceErasureRecoveryService } from "../../services/trace-erasure-recovery.service.ts";
@@ -75,6 +76,8 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
     requests,
     commands,
     storedObjects: media.storedObjects,
+    // The stepped queue skips the delays, so the job's clock runs ahead by the marks' age.
+    now: () => Date.now() + TRACE_ERASURE_MARK_AGE_MS,
   });
   const recovery = TraceErasureRecoveryService.create({ job, commands });
   const marking = TraceErasureMarkingService.create({

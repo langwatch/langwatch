@@ -1,5 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
+import { nowInstant } from "@langwatch/time";
 import {
   hasErasureAttemptsLeft,
   isMarkedForOwner,
@@ -20,6 +21,7 @@ import type {
 import type { TraceErasureStorageRepository } from "../repositories/trace-erasure-storage.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import { isErasureComplete } from "../rules/trace-erasure-request.rules.ts";
+import { TRACE_ERASURE_MARK_AGE_MS } from "../rules/trace-removal.rules.ts";
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
 
 /** The owner this module records progress as; peers record their own (ADR-217, §9.1). */
@@ -37,10 +39,12 @@ export class TraceErasureRequestBehindError extends Error {
   }
 }
 
-/** The traces' `deleted` rows are not written yet, so a late write could still store them. */
+/** The traces' `deleted` rows are missing or too new, so a late write could still store them. */
 export class TraceErasureMarksBehindError extends Error {
   constructor(requestId: string) {
-    super(`The traces of the erasure request ${requestId} are not all marked deleted yet`);
+    super(
+      `The traces of the erasure request ${requestId} have not all been marked deleted for long enough`,
+    );
     this.name = "TraceErasureMarksBehindError";
   }
 }
@@ -51,6 +55,7 @@ type TraceErasureJobServiceDeps = {
   requests: TraceErasureRequestReader;
   commands: TraceRemovalCommandsService;
   storedObjects: Pick<StoredObjectApi, "deleteOwnerObjects">;
+  now: () => number;
 };
 
 /**
@@ -61,19 +66,41 @@ type TraceErasureJobServiceDeps = {
 export class TraceErasureJobService {
   private constructor(private readonly deps: TraceErasureJobServiceDeps) {}
 
-  static create(deps: TraceErasureJobServiceDeps): TraceErasureJobService {
-    return new TraceErasureJobService(deps);
+  static create({
+    now = () => nowInstant().epochMilliseconds,
+    ...deps
+  }: Omit<TraceErasureJobServiceDeps, "now"> & { now?: () => number }): TraceErasureJobService {
+    return new TraceErasureJobService({ ...deps, now });
   }
 
-  /** Erases only once late writes can see the marks: another job writes them, and may be late. */
+  /**
+   * Throws until no process can still take these traces for present: another job writes the marks
+   * and may be late, and a process believes what it read before them for a while (ADR-217 §9.15).
+   */
+  private async assertMarksSettled({
+    requestId,
+    projectId,
+    traceIds,
+  }: Pick<
+    TraceErasureTracesMarkedEventData,
+    "requestId" | "projectId" | "traceIds"
+  >): Promise<void> {
+    const settled = await this.deps.removals.findErasedTraceIds({
+      tenantId: projectId,
+      traceIds,
+      markedBy: this.deps.now() - TRACE_ERASURE_MARK_AGE_MS,
+    });
+    if (traceIds.some((traceId) => !settled.has(traceId))) {
+      throw new TraceErasureMarksBehindError(requestId);
+    }
+  }
+
+  /** Trace's own rows and events of a marked chunk, once its marks have settled. */
   async eraseMarkedChunk(marked: TraceErasureTracesMarkedEventData): Promise<void> {
     const { erasure } = this.deps.commands;
     const { organizationId, requestId, projectId, traceIds, chunk } = marked;
     if (!isMarkedForOwner({ marked, owner: TRACE_ERASURE_OWNER })) return;
-    const seen = await this.deps.removals.findErasedTraceIds({ tenantId: projectId, traceIds });
-    if (traceIds.some((traceId) => !seen.has(traceId))) {
-      throw new TraceErasureMarksBehindError(requestId);
-    }
+    await this.assertMarksSettled(marked);
     await erasure.recordErasingStarted.send({
       tenantId: organizationId,
       requestId,
@@ -112,6 +139,7 @@ export class TraceErasureJobService {
     const { organizationId, requestId, projectId, traceIds, chunk } = marked;
     if (!isMarkedForOwner({ marked, owner: STORED_OBJECT_ERASURE_OWNER })) return;
     try {
+      await this.assertMarksSettled(marked);
       await this.deps.storedObjects.deleteOwnerObjects({
         projectId,
         ownerKind: TRACE_CONTENT_MEDIA.ownerKind,

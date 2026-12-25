@@ -49,7 +49,8 @@ export class ErasedTraceAppendStore<Row extends { traceId: string }> implements 
 
 /**
  * A trace fold's store that writes no state of an erased trace (ADR-217 §9). It goes around the
- * fold cache, so a refused state is not cached either, and around the tier a replay writes.
+ * fold cache and the tier a replay writes, so a refused state is not cached either, and one cached
+ * by a write that the deletion overtook is dropped with its row.
  */
 export function erasedTraceFoldStore<State>({
   store,
@@ -59,6 +60,9 @@ export function erasedTraceFoldStore<State>({
   erasedWrites: ErasedWrites;
 }): FoldProjectionStore<State> {
   const { replayTier, storeBatch } = store;
+  const evict = async (contexts: readonly ProjectionStoreContext[]): Promise<void> => {
+    await store.evict?.(contexts);
+  };
   return {
     get: (aggregateId, context) => store.get(aggregateId, context),
     store: async (state, context) => {
@@ -70,6 +74,7 @@ export function erasedTraceFoldStore<State>({
         write: async () => {
           stored = await store.store(state, context);
         },
+        forget: () => evict([context]),
       });
       return stored;
     },
@@ -82,6 +87,7 @@ export function erasedTraceFoldStore<State>({
             records: entries.filter(({ context }) => String(context.tenantId) === tenantId),
             traceIdOf: ({ context }) => String(context.aggregateId),
             write: (kept) => storeBatch.call(store, kept),
+            forget: (erased) => evict(erased.map(({ context }) => context)),
           });
         }
       },
@@ -89,6 +95,7 @@ export function erasedTraceFoldStore<State>({
     ...(replayTier && {
       replayTier: () => erasedTraceFoldStore({ store: replayTier.call(store), erasedWrites }),
     }),
+    ...(store.evict && { evict }),
     ...(store.getWithApplied && { getWithApplied: store.getWithApplied.bind(store) }),
     ...(store.delete && { delete: store.delete.bind(store) }),
   };

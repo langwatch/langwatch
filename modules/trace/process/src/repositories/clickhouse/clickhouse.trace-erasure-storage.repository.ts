@@ -1,17 +1,19 @@
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
-import { EventLogErasure } from "@langwatch/eventing/server";
+import { EVENT_LOG_ERASURE_MAX_AGGREGATES, EventLogErasure } from "@langwatch/eventing/server";
 
 import {
   TRACE_ERASURE_TABLES,
   TraceErasureStorageRepository,
 } from "../../features/removal/repositories/trace-erasure-storage.repository.ts";
+import { chunkTraceIds } from "../../features/removal/rules/trace-removal.rules.ts";
 
 /** Trace's aggregates whose id is the trace id: the spans, and the evaluations sent with them. */
 const TRACE_KEYED_AGGREGATE_TYPES = ["trace", "trace_collector_evaluation"] as const;
 
 /**
  * Deletes a trace's rows from each trace-owned table, waiting for every replica, then erases the
- * trace-keyed aggregates' events through eventing's own operation, which owns the event log.
+ * trace-keyed aggregates' events through eventing's own operation, which owns the event log. Any
+ * number of traces may be asked for: each pass takes as many as one event-log erase names.
  */
 export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorageRepository {
   readonly #clickhouse: ClickHouseQueryClient;
@@ -34,8 +36,35 @@ export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorage
     tenantId: string;
     traceIds: readonly string[];
   }): Promise<void> {
-    if (traceIds.length === 0) return;
-    const params = { tenantId, traceIds: [...traceIds] };
+    for (const chunk of chunkTraceIds(traceIds, EVENT_LOG_ERASURE_MAX_AGGREGATES)) {
+      await this.#eraseChunk({ tenantId, traceIds: chunk });
+    }
+  }
+
+  async countRows({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<Map<string, number>> {
+    const totals = new Map<string, number>();
+    for (const chunk of chunkTraceIds(traceIds, EVENT_LOG_ERASURE_MAX_AGGREGATES)) {
+      for (const [traceId, rows] of await this.#countChunk({ tenantId, traceIds: chunk })) {
+        totals.set(traceId, (totals.get(traceId) ?? 0) + rows);
+      }
+    }
+    return totals;
+  }
+
+  async #eraseChunk({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: string[];
+  }): Promise<void> {
+    const params = { tenantId, traceIds };
     for (const table of TRACE_ERASURE_TABLES) {
       await this.#clickhouse.command({
         tenantId,
@@ -51,15 +80,15 @@ export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorage
     }
   }
 
-  async countRows({
+  /** Each trace's rows, one entry per table or event stream that still has any. */
+  async #countChunk({
     tenantId,
     traceIds,
   }: {
     tenantId: string;
-    traceIds: readonly string[];
-  }): Promise<Map<string, number>> {
-    if (traceIds.length === 0) return new Map();
-    const params = { tenantId, traceIds: [...traceIds] };
+    traceIds: string[];
+  }): Promise<[string, number][]> {
+    const params = { tenantId, traceIds };
     const counted = await Promise.all([
       ...TRACE_ERASURE_TABLES.map(async (table) => {
         const { rows } = await this.#clickhouse.query<{ traceId: string; total: string | number }>({
@@ -75,10 +104,6 @@ export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorage
         this.#eventLog.countEvents({ tenantId, aggregateType, aggregateIds: traceIds }),
       ),
     ]);
-    const totals = new Map<string, number>();
-    for (const [traceId, rows] of counted.flatMap((perTrace) => [...perTrace])) {
-      totals.set(traceId, (totals.get(traceId) ?? 0) + rows);
-    }
-    return totals;
+    return counted.flatMap((perTrace) => [...perTrace]);
   }
 }

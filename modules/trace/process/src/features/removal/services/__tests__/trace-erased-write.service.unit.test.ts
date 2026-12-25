@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { MemoryTraceErasureStorageRepository } from "../../../../repositories/memory/memory.trace-erasure-storage.repository.ts";
 import { MemoryTraceRemovalRepository } from "../../../../repositories/memory/memory.trace-removal.repository.ts";
 import {
+  BUFFERED_INSERT_LANDS_WITHIN_MS,
   ERASED_CLEANUP_ATTEMPTS,
   ERASED_RECHECK_AFTER_MS,
   TraceErasedWriteService,
@@ -19,11 +20,12 @@ function setup() {
   const removals = MemoryTraceRemovalRepository.create();
   const storage = MemoryTraceErasureStorageRepository.create();
   let now = 1_000;
+  let whileWaiting = (_ms: number): void => undefined;
   const writes = TraceErasedWriteService.create({
     removals,
     storage,
     now: () => now,
-    wait: async () => undefined,
+    wait: async (ms) => whileWaiting(ms),
   });
   const rowsLeft = async (traceId: string) =>
     (await storage.countRows({ tenantId: TENANT, traceIds: [traceId] })).get(traceId) ?? 0;
@@ -33,6 +35,9 @@ function setup() {
     storage,
     written,
     rowsLeft,
+    onWait: (react: (ms: number) => void) => {
+      whileWaiting = react;
+    },
     markDeleted: (traceId: string, tenantId = TENANT) =>
       removals.insertRows({
         tenantId,
@@ -125,6 +130,25 @@ describe("TraceErasedWriteService", () => {
       expect(storage.erased).toEqual([]);
     });
 
+    /** @scenario A summary ClickHouse stores a moment after the write answers is erased too */
+    it("erases a row that lands a moment after the write was answered", async () => {
+      const { storage, markDeleted, onWait, write, rowsLeft } = setup();
+      const waits: number[] = [];
+      onWait((ms) => {
+        waits.push(ms);
+        storage.seedRows({ tenantId: TENANT, traceId: "trace-gone", rows: 1 });
+      });
+
+      await write({
+        traceIds: ["trace-gone"],
+        takesMs: ERASED_RECHECK_AFTER_MS,
+        meanwhile: () => markDeleted("trace-gone"),
+      });
+
+      expect(waits).toEqual([BUFFERED_INSERT_LANDS_WITHIN_MS]);
+      expect(await rowsLeft("trace-gone")).toBe(0);
+    });
+
     it("erases what a slow write stored before it failed", async () => {
       const { markDeleted, write, rowsLeft } = setup();
 
@@ -209,6 +233,70 @@ describe("TraceErasedWriteService", () => {
 
       expect(storage.erased.length).toBeLessThanOrEqual(2);
       expect(await Promise.all(traceIds.map(rowsLeft))).toEqual([0, 0, 0, 0]);
+    });
+  });
+
+  describe("given a late write that asks while another's rows are being counted", () => {
+    /** Holds the first count open, so a second write asks while it runs. */
+    async function countHeldOpen() {
+      const over = setup();
+      await over.markDeleted("trace-1");
+      await over.markDeleted("trace-2");
+      over.storage.seedRows({ tenantId: TENANT, traceId: "trace-1", rows: 1 });
+      const counting = Promise.withResolvers<void>();
+      const held = Promise.withResolvers<void>();
+      const countRows = over.storage.countRows.bind(over.storage);
+      over.storage.countRows = async (input) => {
+        const counted = await countRows(input);
+        counting.resolve();
+        await held.promise;
+        return counted;
+      };
+      const first = over.write({ traceIds: ["trace-1"] });
+      await counting.promise;
+      over.storage.seedRows({ tenantId: TENANT, traceId: "trace-2", rows: 1 });
+      const second = over.write({ traceIds: ["trace-2"] });
+      return { ...over, first, second, release: held.resolve };
+    }
+
+    /** @scenario Late writes that ask during an erase get one of their own */
+    it("counts again for it, since the running count may have missed its rows", async () => {
+      const { first, second, release, storage, rowsLeft } = await countHeldOpen();
+
+      release();
+      await Promise.all([first, second]);
+
+      expect(await rowsLeft("trace-2")).toBe(0);
+      expect(storage.erased.map(({ traceIds }) => traceIds)).toEqual([["trace-1"], ["trace-2"]]);
+    });
+
+    /** @scenario Late writes that ask during an erase get one of their own */
+    it("does not fail it when the first one's erase fails", async () => {
+      const { first, second, release, storage, rowsLeft } = await countHeldOpen();
+      storage.failNext();
+
+      release();
+
+      await expect(first).rejects.toThrow("did not answer the delete");
+      await second;
+      expect(await rowsLeft("trace-2")).toBe(0);
+    });
+  });
+
+  describe("given a batch whose deleted trace still has rows that cannot be erased", () => {
+    /** @scenario A refused erase does not repeat the write of the batch's other traces */
+    it("writes nothing on that attempt, and the others once on the next", async () => {
+      const { storage, markDeleted, write, written } = setup();
+      storage.seedRows({ tenantId: TENANT, traceId: "trace-gone", rows: 1 });
+      await markDeleted("trace-gone");
+      storage.failNext();
+      const batch = { traceIds: ["trace-gone", "trace-kept"] };
+
+      await expect(write(batch)).rejects.toThrow("did not answer the delete");
+      expect(written).toEqual([]);
+      await write(batch);
+
+      expect(written).toEqual(["trace-kept"]);
     });
   });
 

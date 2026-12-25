@@ -6,7 +6,6 @@ import {
   type RetentionPolicyResolver,
 } from "@langwatch/eventing";
 import {
-  TRACE_ERASURE_OWNER_DELAY_MS,
   traceRowsErasedEventDataSchema,
   traceRowsEraseFailedEventDataSchema,
 } from "@langwatch/trace-contract";
@@ -17,6 +16,7 @@ import {
   peerTraceErasureOwners,
   TRACE_ERASURE_OWNER_FACTS,
 } from "../rules/trace-erasure-owners.rules.ts";
+import { TRACE_ERASURE_FIRST_RUN_MS } from "../rules/trace-removal.rules.ts";
 import type { TraceErasureJobService } from "../services/trace-erasure-job.service.ts";
 import type { TraceErasureMarkingService } from "../services/trace-erasure-marking.service.ts";
 import type { TraceErasureNotificationService } from "../services/trace-erasure-notification.service.ts";
@@ -199,7 +199,7 @@ function erasurePipeline({
           deliveryAttempt: context.deliveryAttempt,
         });
       },
-      options: { delay: TRACE_ERASURE_OWNER_DELAY_MS },
+      options: { delay: TRACE_ERASURE_FIRST_RUN_MS },
     })
     .withEventSubscriber(COMPLETE_ERASED_REQUEST_SUBSCRIBER, {
       events: [traceErasureTracesErasedEventSchema.shape.type.value],
@@ -229,7 +229,7 @@ function erasurePipeline({
           deliveryAttempt: context.deliveryAttempt,
         });
       },
-      options: { delay: TRACE_ERASURE_OWNER_DELAY_MS },
+      options: { delay: TRACE_ERASURE_FIRST_RUN_MS },
     });
   // Each peer owner's own facts, folded as its progress or failure; owners react to
   // `traces_marked` (§9.1).

@@ -168,6 +168,9 @@ export interface FoldProjectionStore<State> {
    */
   replayTier?: () => FoldProjectionStore<State>;
 
+  /** Drops the cached states and keeps the durable rows; a store that caches nothing has none. */
+  evict?: (contexts: readonly ProjectionStoreContext[]) => Promise<void>;
+
   /** Optional batch store for persisting multiple fold states at once. */
   storeBatch?: (entries: { state: State; context: ProjectionStoreContext }[]) => Promise<void>;
 

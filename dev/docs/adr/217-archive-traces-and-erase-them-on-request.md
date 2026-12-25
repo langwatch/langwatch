@@ -160,8 +160,16 @@ attempt stopped between the erase and the rebuild.
     failed, or its worker may have stopped, before the check. A trace found not erased is believed for
     30 seconds too, so its event, spans and folds share one lookup. Only trace's own writes and the
     ingest door use that memory: another module's question goes to the store each time once the
-    project has an erasure. Trace's erase waits until every trace of the chunk reads as deleted,
-    since another job writes those rows and may be late.
+    project has an erasure. Trace's erase of the rows and of the media waits until every trace of the
+    chunk has been marked for 70 seconds, since another job writes the marks and may be late. A
+    `deleted` row's `UpdatedAt` is therefore the time it was written. After 70 seconds the 30 of
+    memory and the 30 of an unchecked write are over, with 10 to spare for the row's own insert. The
+    erase first runs 90 seconds after the request marks the traces, and is retried until then.
+    A fold state that such a write cached in Redis is dropped with its row. Counts and deletes take at
+    most 1,000 traces per pass, the most one event-log erase names.
+    ClickHouse answers a single trace summary's insert before it flushes the row, 200 ms later by
+    default. Waiting for the flush took one local insert from 3 to 70 ms, so ingest does not wait. The
+    erase after a slow write waits 2 seconds for the row instead.
 16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
     (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
     The list of requests charged to the budget (`gateway_budget_ledger_events`) holds the ID with each
@@ -202,12 +210,13 @@ exact. For §9 each process probes a project that ingests once per 30 seconds wh
 'deleted' row, and remembers it once it holds one; only such a project then pays one primary-key
 lookup over `(TenantId, TraceId)` per batch of up to 100 spans, which leaves out the traces it found
 not erased in the last 30 seconds. The worker's own writes ask the same way, and the ingest door,
-the trace pipeline and the collector evaluations pipeline each keep an answer of their own. A late
-write of an erased trace costs one count per trace table, and a delete only when it finds rows. A lookup
-that fails admits the spans, which stay hidden by the fence, so ClickHouse never gates ingest. A
+the trace pipeline and the collector evaluations pipeline each keep an answer of their own. A trace
+found erased is not remembered, so each late write of one costs a lookup, a count of each of the six
+trace tables and of the event log and its id index for both kinds of event, and a delete only when a
+count finds rows. A lookup that fails admits the spans, which stay hidden by the fence, so ClickHouse never gates ingest. A
 trace erased under 30 seconds ago can still take a span on a process that probed just before; owners
-start 60 seconds after the mark, so they erase it too. A trace's `trace_removals` row outlives an erasure so late-arriving spans of that trace stay
-hidden. LangWatch SQL may list removed traces for up to 5 minutes after a release first grants its
+start 60 seconds after the mark and trace itself after 90, so they erase it too. A trace's
+`trace_removals` row outlives an erasure so late-arriving spans of that trace stay hidden. LangWatch SQL may list removed traces for up to 5 minutes after a release first grants its
 reader `trace_removals`. Once a trace is deleted forever, a grouped or filtered cost chart no longer
 counts its cost, so it sums lower than the ungrouped total, which the rollup keeps.
 

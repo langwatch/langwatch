@@ -12,7 +12,11 @@ import {
 import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it } from "vitest";
 
-import { TraceErasedWriteService } from "../../features/removal/services/trace-erased-write.service.ts";
+import {
+  ERASED_CLEANUP_ATTEMPTS,
+  ERASED_RECHECK_AFTER_MS,
+  TraceErasedWriteService,
+} from "../../features/removal/services/trace-erased-write.service.ts";
 import { MemoryTraceErasureStorageRepository } from "../../repositories/memory/memory.trace-erasure-storage.repository.ts";
 import { MemoryTraceRemovalRepository } from "../../repositories/memory/memory.trace-removal.repository.ts";
 import { erasedTraceFoldStore } from "../erased-trace.store.ts";
@@ -30,33 +34,40 @@ const at = ({ traceId, tenantId = TRIAGE }: { traceId: string; tenantId?: string
 /** The guard as the pipeline composes it: around the fold cache, around the durable store. */
 async function cachedStore() {
   const durable: string[] = [];
-  const keep = (state: State, context: { aggregateId: string; tenantId: unknown }) =>
+  const storage = MemoryTraceErasureStorageRepository.create();
+  let now = 0;
+  let meanwhile = async () => {};
+  const keep = async (state: State, context: { aggregateId: string; tenantId: unknown }) => {
+    await meanwhile();
     durable.push(`${String(context.tenantId)}/${context.aggregateId}`);
+  };
   const keyspace = memoryRedisStore();
   const removals = MemoryTraceRemovalRepository.create();
-  await removals.insertRows({
-    tenantId: TRIAGE,
-    rows: [
-      {
-        tenantId: TRIAGE,
-        traceId: "trace-gone",
-        state: "deleted",
-        occurredAt: 0,
-        removedAt: 0,
-        removedByUserId: "user-ana",
-        eraseAt: null,
-        requestId: "traceerasure_1",
-        updatedAt: 0,
-      },
-    ],
-  });
+  const markDeleted = (traceId: string) =>
+    removals.insertRows({
+      tenantId: TRIAGE,
+      rows: [
+        {
+          tenantId: TRIAGE,
+          traceId,
+          state: "deleted",
+          occurredAt: 0,
+          removedAt: 0,
+          removedByUserId: "user-ana",
+          eraseAt: null,
+          requestId: "traceerasure_1",
+          updatedAt: 0,
+        },
+      ],
+    });
+  await markDeleted("trace-gone");
   const guarded = erasedTraceFoldStore<State>({
     store: new RedisCachedFoldStore<State>(
       {
         get: async () => ({ kind: "empty" }),
-        store: async (state, context) => void keep(state, context),
+        store: async (state, context) => keep(state, context),
         storeBatch: async (entries) => {
-          for (const { state, context } of entries) keep(state, context);
+          for (const { state, context } of entries) await keep(state, context);
         },
       },
       memoryRedisDouble({ store: keyspace }),
@@ -64,10 +75,24 @@ async function cachedStore() {
     ),
     erasedWrites: TraceErasedWriteService.create({
       removals,
-      storage: MemoryTraceErasureStorageRepository.create(),
+      storage,
+      now: () => now,
+      wait: async () => undefined,
     }),
   });
-  return { guarded, durable, cached: () => [...keyspace.strings.keys()] };
+  return {
+    guarded,
+    durable,
+    storage,
+    cached: () => [...keyspace.strings.keys()],
+    /** The next writes take long enough for a deletion to overtake them, and one does. */
+    deleteDuringWrites: (traceId: string) => {
+      meanwhile = async () => {
+        now += ERASED_RECHECK_AFTER_MS;
+        await markDeleted(traceId);
+      };
+    },
+  };
 }
 
 /** A store that stamps what it wrote on the state it answers, as the analytics fold's does. */
@@ -128,6 +153,40 @@ describe("erasedTraceFoldStore", () => {
       const kept = ["sales/trace-gone", "triage/trace-kept"];
       expect(durable.toSorted()).toEqual(kept);
       expect(cached().toSorted()).toEqual(kept.map((key) => `fold:test:${key.replace("/", ":")}`));
+    });
+  });
+
+  describe("given a trace deleted while its state is being stored", () => {
+    /** @scenario A state cached by a write its trace's deletion overtakes is dropped */
+    it("drops the state the write cached, live and on a replay", async () => {
+      const { guarded, storage, cached, deleteDuringWrites } = await cachedStore();
+      deleteDuringWrites("trace-late");
+      const late = { state: { spans: 1 }, context: at({ traceId: "trace-late" }) };
+
+      await guarded.store(late.state, late.context);
+      expect(cached()).toEqual([]);
+      deleteDuringWrites("trace-replayed");
+      await guarded
+        .replayTier?.()
+        .storeBatch?.([{ ...late, context: at({ traceId: "trace-replayed" }) }]);
+
+      expect(cached()).toEqual([]);
+      expect(storage.erased.map(({ traceIds }) => traceIds)).toEqual([
+        ["trace-late"],
+        ["trace-replayed"],
+      ]);
+    });
+
+    it("drops it when the stored rows could not be erased", async () => {
+      const { guarded, storage, cached, deleteDuringWrites } = await cachedStore();
+      deleteDuringWrites("trace-late");
+      storage.failNext(ERASED_CLEANUP_ATTEMPTS);
+
+      await expect(guarded.store({ spans: 1 }, at({ traceId: "trace-late" }))).rejects.toThrow(
+        "did not answer the delete",
+      );
+
+      expect(cached()).toEqual([]);
     });
   });
 });

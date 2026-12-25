@@ -68,7 +68,10 @@ export class EventLogErasure {
     return [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE];
   }
 
-  /** Per aggregate that still has any, its stored events: what an erase left or missed. */
+  /**
+   * Per aggregate that still has any, its stored events and id index rows: what an erase left or
+   * missed. The index counts too, since its delete runs second and can fail alone.
+   */
   async countEvents({
     tenantId,
     aggregateType,
@@ -80,20 +83,27 @@ export class EventLogErasure {
   }): Promise<Map<string, number>> {
     if (aggregateIds.length === 0) return new Map();
     assertErasable({ tenantId, aggregateType, aggregateIds });
-    const { rows } = await this.client.query({
-      tenantId,
-      table: EVENT_LOG_TABLE,
-      kind: "read",
-      // ID_BOUND_SKIP: an event left behind can be of any age.
-      sql:
-        `SELECT AggregateId AS aggregateId, count() AS total FROM ${EVENT_LOG_TABLE} ` +
-        "WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
-        "AND AggregateId IN {aggregateIds:Array(String)} GROUP BY AggregateId",
-      params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
-    });
-    return new Map(
-      eventCountRowsSchema.parse(rows).map((row) => [row.aggregateId, Number(row.total)]),
-    );
+    const tables = (await this.holdsIdIndex({ tenantId }))
+      ? [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE]
+      : [EVENT_LOG_TABLE];
+    const totals = new Map<string, number>();
+    for (const table of tables) {
+      const { rows } = await this.client.query({
+        tenantId,
+        table,
+        kind: "read",
+        // ID_BOUND_SKIP: a row left behind can be of any age.
+        sql:
+          `SELECT AggregateId AS aggregateId, count() AS total FROM ${table} ` +
+          "WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
+          "AND AggregateId IN {aggregateIds:Array(String)} GROUP BY AggregateId",
+        params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
+      });
+      for (const { aggregateId, total } of eventCountRowsSchema.parse(rows)) {
+        totals.set(aggregateId, (totals.get(aggregateId) ?? 0) + Number(total));
+      }
+    }
+    return totals;
   }
 
   /**

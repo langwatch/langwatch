@@ -16,7 +16,20 @@ export const ERASED_RECHECK_AFTER_MS = TRACE_ERASURE_OWNER_DELAY_MS - NO_ERASURE
 export const ERASED_CLEANUP_ATTEMPTS = 3;
 const CLEANUP_RETRY_WAIT_MS = 1_000;
 
+/**
+ * A trace summary's insert is answered before ClickHouse flushes it, within 200 ms by default, so
+ * ingest does not wait for the flush. The erase after a slow write waits for it instead.
+ */
+export const BUFFERED_INSERT_LANDS_WITHIN_MS = 2_000;
+
 const logger = createLogger("langwatch:trace:erased-write");
+
+/** Traces a slow write stored, which may have been deleted while it ran. */
+type MaybeMarked = {
+  tenantId: string;
+  traceIds: readonly string[];
+  forget: (erased: ReadonlySet<string>) => Promise<void>;
+};
 
 /**
  * Keeps an erased trace erased (ADR-217 §9): work queued or retried from before the deletion
@@ -55,20 +68,22 @@ export class TraceErasedWriteService {
   }
 
   /**
-   * Runs `write` with the records of traces that still exist, or not at all. The erased traces'
-   * leftovers go first: an attempt before this one may have stored rows and failed or stopped
-   * before its own check, and a refused erase must not repeat the write of the others.
+   * Runs `write` with the records of traces that still exist, or not at all. Erased traces' rows
+   * from an earlier attempt go first, so a refused erase does not repeat the write of the others.
+   * `forget` drops what the writer cached of erased records, before their rows are erased.
    */
   async write<Item>({
     tenantId,
     records,
     traceIdOf,
     write,
+    forget = async () => undefined,
   }: {
     tenantId: string;
     records: readonly Item[];
     traceIdOf: (record: Item) => string;
     write: (kept: Item[]) => Promise<void>;
+    forget?: (erased: Item[]) => Promise<void>;
   }): Promise<void> {
     const { erasures, leftovers, now } = this.deps;
     const checkedAt = now();
@@ -80,6 +95,7 @@ export class TraceErasedWriteService {
         { tenantId, droppedCount: records.length - kept.length },
         "dropped late writes of erased traces",
       );
+      await forget(records.filter((record) => erased.has(traceIdOf(record))));
       await leftovers.eraseLeftovers({ tenantId, traceIds: [...erased] });
     }
     if (kept.length === 0) return;
@@ -87,16 +103,17 @@ export class TraceErasedWriteService {
       await write(kept);
     } finally {
       if (now() - checkedAt >= ERASED_RECHECK_AFTER_MS) {
-        await this.eraseMarkedMeanwhile({ tenantId, traceIds: [...new Set(kept.map(traceIdOf))] });
+        await this.eraseMarkedMeanwhile({
+          tenantId,
+          traceIds: [...new Set(kept.map(traceIdOf))],
+          forget: (marked) => forget(kept.filter((record) => marked.has(traceIdOf(record)))),
+        });
       }
     }
   }
 
   /** Tried again in place, so a check or erase refused once does not repeat a write that landed. */
-  private async eraseMarkedMeanwhile(marked: {
-    tenantId: string;
-    traceIds: readonly string[];
-  }): Promise<void> {
+  private async eraseMarkedMeanwhile(marked: MaybeMarked): Promise<void> {
     for (let attempt = 1; attempt < ERASED_CLEANUP_ATTEMPTS; attempt += 1) {
       try {
         return await this.eraseIfMarked(marked);
@@ -108,16 +125,12 @@ export class TraceErasedWriteService {
     await this.eraseIfMarked(marked);
   }
 
-  private async eraseIfMarked({
-    tenantId,
-    traceIds,
-  }: {
-    tenantId: string;
-    traceIds: readonly string[];
-  }): Promise<void> {
+  private async eraseIfMarked({ tenantId, traceIds, forget }: MaybeMarked): Promise<void> {
     const erased = await this.deps.erasures.confirmedErasedTraceIds({ tenantId, traceIds });
     if (erased.size === 0) return;
     logger.info({ tenantId, traceCount: erased.size }, "erasing a write its deletion overtook");
+    await forget(erased);
+    await this.deps.wait(BUFFERED_INSERT_LANDS_WITHIN_MS);
     await this.deps.storage.eraseTraces({ tenantId, traceIds: [...erased] });
   }
 }
