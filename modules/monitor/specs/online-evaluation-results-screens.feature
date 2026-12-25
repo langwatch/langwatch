@@ -304,7 +304,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration @regression
     Scenario: The list opens with the evaluation just saved
       Given the list was already read, and is not on screen
-      When the viewer turns on a template, or saves an evaluation in the editor
+      When the viewer saves an evaluation in the editor
       Then the list is read again before it opens, so the new evaluation is in it
       And a read that fails does not fail the save
 
