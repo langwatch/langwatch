@@ -192,7 +192,7 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
           findOrganizationId: async () => "organization_1",
         }),
       }),
-      preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
+      preconditions: { pickInTime: async () => ({ ids: [], checked: 0 }) },
       cache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       now: () => NOW,
     });

@@ -90,7 +90,7 @@ type OnlineEvaluationEstimateDeps = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationId">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Which matches the draft's kept conditions let through, as a live run decides it. */
-  preconditions: Pick<EvaluationDraftPreconditionService, "pick">;
+  preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
   cache: OnlineEvaluationEstimateCacheRepository;
   now?: () => Instant;
 }>;
@@ -416,7 +416,7 @@ export class OnlineEvaluationEstimateService {
       },
       limit: DRAFT_PRECONDITION_SCAN,
     });
-    const { ids, checked } = await this.deps.preconditions.pick({
+    const { ids, checked } = await this.deps.preconditions.pickInTime({
       projectId: run.projectId,
       preconditions,
       protections: run.caller.protections,

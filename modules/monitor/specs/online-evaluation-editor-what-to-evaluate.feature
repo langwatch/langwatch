@@ -156,8 +156,10 @@ Feature: What to evaluate in the online evaluation editor
 
   @integration
   Scenario: The cost strip says when a figure is a floor, under a cent or not priced
-    When the estimate was counted on the last 24 hours, with counts that are floors and a cost under a cent
-    Then the strip shows "at least" before the counts, "under $0.01 a day" and the last 24 hours
+    When the estimate was counted on the last 24 hours, with counts that are floors
+    Then the strip shows "at least" before the counts and the cost, and the last 24 hours
+    And calls that cost nothing show "$0.00 a day" without "at least"
+    And an exact cost under a cent shows "under $0.01 a day"
     And an estimate with no price shows "Not priced"
 
   @integration

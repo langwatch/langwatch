@@ -245,10 +245,12 @@ describe("a backfill's preview", () => {
 });
 
 describe("the preview of an evaluation that keeps its own conditions", () => {
-  const KEPT = {
-    preconditions: [{ field: "input", rule: "contains", value: "order" }],
+  // As a save stores it: the conditions, and the mark that keeps the old path from judging.
+  const keeping = (condition: Record<string, unknown>) => ({
+    preconditions: [condition, { field: "traces.error", rule: "is", value: "query_only" }],
     preconditionsAfterQuery: true,
-  };
+  });
+  const KEPT = keeping({ field: "input", rule: "contains", value: "order" });
   const everyNth = (nth: number) => (traceId: string) =>
     indexOf(traceId) % nth === 0 ? "my order" : "hello";
 
@@ -284,8 +286,64 @@ describe("the preview of an evaluation that keeps its own conditions", () => {
 
     expect(harness.conditionReads).toHaveLength(200);
     expect(harness.conditionReads.map(indexOf).slice(0, 3)).toEqual([0, 5, 10]);
+    expect(harness.conditionReadTimes.slice(0, 2)).toEqual(
+      [0, 5].map((index) => storedTraces({ count: 6 })[index]?.occurredAt),
+    );
     expect(indexOf(harness.conditionReads.at(-1) ?? "")).toBe(995);
     expect(toJudge).toEqual({ count: 500, precision: "about" });
+  });
+
+  /** @scenario "A backfill judges the traces its preview counted" */
+  it.each([
+    {
+      condition: { field: "traces.origin", rule: "is", value: "application" },
+      attribute: "langwatch.origin",
+      met: "application",
+      other: "simulation",
+    },
+    {
+      condition: { field: "metadata.labels", rule: "contains", value: "billing" },
+      attribute: "langwatch.labels",
+      met: '["billing"]',
+      other: '["search"]',
+    },
+  ])("judges what the preview counts on $condition.field", async (example) => {
+    const { condition, attribute, met, other } = example;
+    const harness = backfillHarness({
+      monitor: traceMonitor(keeping(condition)),
+      traces: storedTraces({ count: 8 }),
+      attributesOf: (traceId) => ({ [attribute]: indexOf(traceId) % 4 === 0 ? met : other }),
+    });
+
+    const { toJudge } = await harness.preview(WEEK_AGO);
+    await harness.start(WEEK_AGO);
+    await harness.run();
+
+    expect(toJudge).toEqual({ count: 2, precision: "exact" });
+    expect(harness.sent).toHaveLength(8);
+    expect(await harness.judged()).toEqual(["trace-0", "trace-4"]);
+  });
+
+  /** @scenario "The preview of an evaluation with only its query counts every match" */
+  it("counts every match when the mark is the only stored condition", async () => {
+    const { preconditions } = KEPT;
+    const harness = backfillHarness({
+      monitor: traceMonitor({ ...KEPT, preconditions: preconditions.slice(1) }),
+      traces: storedTraces({ count: 10 }),
+    });
+
+    expect((await harness.preview(WEEK_AGO)).toJudge).toEqual({ count: 10, precision: "exact" });
+    expect(harness.conditionReads).toEqual([]);
+  });
+
+  /** @scenario "The preview counts nothing for conditions stored in a shape no run reads" */
+  it("counts none when the stored conditions are not a list", async () => {
+    const harness = backfillHarness({
+      monitor: traceMonitor({ ...KEPT, preconditions: {} }),
+      traces: storedTraces({ count: 10 }),
+    });
+
+    expect((await harness.preview(WEEK_AGO)).toJudge).toEqual({ count: 0, precision: "exact" });
   });
 });
 

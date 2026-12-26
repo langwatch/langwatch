@@ -110,6 +110,13 @@ Feature: Batch level in the online evaluation editor
     Then the query is saved as written, with only the bounds of the batch's window added
     And the judge still reads the variables the query selects
 
+  @integration
+  Scenario: Simple opens once the batch item is the one the typed query reads
+    Given the member picked Batch over traces and typed a query over conversations that Simple can show in full
+    Then Simple is closed, since the item is a trace
+    When the member picks Conversation as the item
+    Then Simple opens and the query stays as typed
+
   @unit
   Scenario: A saved evaluation left without a query gains no condition when its level changes
     Given a saved evaluation whose query was emptied

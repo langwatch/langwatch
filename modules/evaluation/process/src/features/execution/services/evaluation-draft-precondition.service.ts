@@ -2,14 +2,18 @@ import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 import type { CheckPreconditions, TraceApi } from "@langwatch/trace-contract";
 
 import { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
+import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
 import { EvaluationPreconditionService } from "./evaluation-precondition.service.ts";
 
 /** The most matches a draft's preconditions are checked on: each one costs a read or more. */
 export const DRAFT_PRECONDITION_SCAN = 200;
 const CHECKS_AT_ONCE = 10;
+/** How long a count waits for its matches to be checked. */
+const CHECK_DEADLINE_MS = 30_000;
 
 type EvaluationDraftPreconditionDeps = Readonly<{
   traces: Pick<TraceApi, "findSummary" | "getEvaluationSpans" | "getEvaluationEvents">;
+  deadlineMs?: number;
 }>;
 
 type Check = Readonly<{
@@ -17,6 +21,8 @@ type Check = Readonly<{
   preconditions: CheckPreconditions;
   /** Text the viewer may not read is checked as absent, so a condition never reveals it. */
   protections: Pick<LangWatchQLProtections, "canSeeCapturedInput" | "canSeeCapturedOutput">;
+  /** When each trace occurred, where the caller knows it: its reads skip looking that up. */
+  occurredAtMs?: ReadonlyMap<string, number>;
 }>;
 
 /**
@@ -60,16 +66,28 @@ export class EvaluationDraftPreconditionService {
     return { ids: want === undefined ? ids : ids.slice(0, want), checked };
   }
 
+  /** `pick` for a count, which has no deadline of its own: refused as too slow past this one. */
+  pickInTime(
+    input: Check & Readonly<{ traceIds: readonly string[] }>,
+  ): Promise<{ ids: string[]; checked: number }> {
+    const deadlineMs = this.deps.deadlineMs ?? CHECK_DEADLINE_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
+    return beforeDeadline({ read: this.pick({ ...input, signal }), signal, deadlineMs });
+  }
+
   private async isMet({
     projectId,
     preconditions,
     protections,
+    occurredAtMs,
     traceId,
   }: Check & Readonly<{ traceId: string }>): Promise<boolean> {
     const { traces } = this.deps;
-    const read = { tenantId: projectId, traceId };
+    const time = occurredAtMs?.get(traceId);
+    const at = time === undefined ? {} : { occurredAtMs: time };
+    const read = { tenantId: projectId, traceId, ...at };
     const [summary, spans, events] = await Promise.all([
-      traces.findSummary({ projectId, traceId }),
+      traces.findSummary({ projectId, traceId, ...at }),
       preconditions.some(({ field }) => field.startsWith("spans."))
         ? traces.getEvaluationSpans(read)
         : [],

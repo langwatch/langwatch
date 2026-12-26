@@ -129,6 +129,33 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a member previews a backfill
     Then 200 of them are checked, spread evenly over the date range
     And it says about 500 traces will be judged
+    And each check is told when its trace occurred, so it does not look that up first
+
+  @unit
+  Scenario: A backfill judges the traces its preview counted
+    Given an evaluation that keeps a condition on the trace's origin, or on its labels
+    And 8 stored traces match the query and 2 of them meet the condition
+    When a member previews a backfill and starts it
+    Then it says 2 traces will be judged
+    And the runs of those same 2 traces judge, and the others are left out
+
+  @unit
+  Scenario: The preview of an evaluation with only its query counts every match
+    Given an evaluation whose only stored condition is the mark a save adds beside its query
+    When a member previews a backfill
+    Then every match is counted
+
+  @unit
+  Scenario: The preview counts nothing for conditions stored in a shape no run reads
+    Given an evaluation whose stored conditions are not a list
+    When a member previews a backfill
+    Then it says no trace will be judged, as its runs would judge none
+
+  @unit
+  Scenario: A count gives up on conditions that take too long to check
+    Given the reads that check the kept conditions do not answer
+    When a preview or a cost estimate counts the matches that meet them
+    Then it is refused as too slow once 30 seconds pass
 
   # --- Starting and stopping ---
 

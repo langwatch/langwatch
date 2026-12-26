@@ -9,7 +9,11 @@ import type {
   ExecuteEvaluationCommandData,
   OnlineEvaluationEstimate,
 } from "@langwatch/evaluation-contract";
-import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  type MonitorWithEvaluator,
+  withoutQueryOnlyPrecondition,
+} from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi, TraceCandidate } from "@langwatch/trace-contract";
 
@@ -25,6 +29,8 @@ import type {
 } from "../../../../repositories/online-evaluation-results.repository.ts";
 import { backfillRevisionOf } from "../../../../rules/evaluation-backfill.rules.ts";
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
+import { EvaluationQueryMatchService } from "../../../execution/services/evaluation-query-match.service.ts";
+import { EvaluationTracePreconditionCheckService } from "../../../execution/services/evaluation-trace-precondition-check.service.ts";
 import { EvaluationBackfillPageService } from "../evaluation-backfill-page.service.ts";
 import { EvaluationBackfillRunService } from "../evaluation-backfill-run.service.ts";
 import { EvaluationBackfillService } from "../evaluation-backfill.service.ts";
@@ -129,6 +135,8 @@ type HarnessInput = Readonly<{
   matches?: (traceId: string) => boolean;
   /** The input of a stored trace, which a kept condition reads. */
   inputOf?: (traceId: string) => string;
+  /** The attributes of a stored trace's summary, such as its origin and labels. */
+  attributesOf?: (traceId: string) => Record<string, string>;
   judged?: readonly JudgedTrace[];
   retentionDays?: number;
   buckets?: OnlineEvaluationResultBucket[];
@@ -156,6 +164,7 @@ export function backfillHarness(input: HarnessInput = {}) {
   const sent: ExecuteEvaluationCommandData[] = [];
   const waits: number[] = [];
   const conditionReads: string[] = [];
+  const conditionReadTimes: (number | undefined)[] = [];
 
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
@@ -203,10 +212,11 @@ export function backfillHarness(input: HarnessInput = {}) {
     }),
   });
   const traces = createApiFixture<TraceApi>({
-    findSummary: async ({ traceId }) => {
+    findSummary: async ({ traceId, occurredAtMs }) => {
       conditionReads.push(traceId);
+      conditionReadTimes.push(occurredAtMs);
       return {
-        attributes: {},
+        attributes: input.attributesOf?.(traceId) ?? {},
         models: [],
         occurredAt: NOW,
         totalDurationMs: 0,
@@ -255,6 +265,14 @@ export function backfillHarness(input: HarnessInput = {}) {
     waits.push(ms);
   };
   const pages = EvaluationBackfillPageService.create({ analytics, results, wait });
+  const checks = EvaluationTracePreconditionCheckService.create({
+    traces,
+    queryMatch: EvaluationQueryMatchService.create({
+      flags: { isEnabled: async () => state.flag },
+      projects: { findOrganizationId: async () => "organization-test" },
+      traces,
+    }),
+  });
   const service = EvaluationBackfillService.create({
     backfills,
     flag,
@@ -302,6 +320,22 @@ export function backfillHarness(input: HarnessInput = {}) {
     waits,
     /** The traces whose own content a kept condition was checked on, in order. */
     conditionReads,
+    /** The time each of those reads was given, so it does not look the trace up first. */
+    conditionReadTimes,
+    /** The sent traces whose run meets the evaluation's own conditions, as the run decides it. */
+    judged: async () => {
+      const { preconditions, ...monitor } = state.monitor ?? traceMonitor();
+      const met = await Promise.all(
+        sent.map((data) =>
+          checks.decide({
+            data,
+            monitor: { ...monitor, preconditions: withoutQueryOnlyPrecondition(preconditions) },
+            spans: [],
+          }),
+        ),
+      );
+      return sent.filter((_, index) => met[index]?.kind === "met").map(({ traceId }) => traceId);
+    },
     read,
     preview: (from: number) => service.preview({ ...key, from }, MEMBER),
     start: (from: number, limitUsd: number | null = 5) =>

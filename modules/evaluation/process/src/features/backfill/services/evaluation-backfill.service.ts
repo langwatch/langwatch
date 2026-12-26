@@ -18,7 +18,7 @@ import {
 import { type EvaluatorEngine, judgeEngineOnSettings } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import { type MonitorApi, withoutQueryOnlyPrecondition } from "@langwatch/monitor-contract";
 import type { CheckPreconditions, TraceApi, TraceCandidate } from "@langwatch/trace-contract";
 
 import type {
@@ -88,7 +88,7 @@ type EvaluationBackfillDeps = Readonly<{
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
   pages: Pick<EvaluationBackfillPageService, "openReads" | "check">;
   /** Which matches the evaluation's kept conditions let through, as its runs decide it. */
-  preconditions: Pick<EvaluationDraftPreconditionService, "pick">;
+  preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
   now?: () => number;
 }>;
 
@@ -301,22 +301,26 @@ export class EvaluationBackfillService {
     target: BackfillTarget;
     toJudge: readonly TraceCandidate[];
   }): Promise<{ met: number; checked: number }> {
-    const { preconditions } = monitor;
-    const isUnconditional =
-      monitor.preconditionsAfterQuery !== true ||
-      preconditions === null ||
-      (Array.isArray(preconditions) && preconditions.length === 0);
-    if (isUnconditional) return { met: toJudge.length, checked: toJudge.length };
-    const step = Math.max(1, toJudge.length / DRAFT_PRECONDITION_SCAN);
-    const traceIds = Array.from(
-      { length: Math.min(toJudge.length, DRAFT_PRECONDITION_SCAN) },
-      (_, index) => toJudge[Math.floor(index * step)]?.traceId ?? [],
+    const found = toJudge.length;
+    // As a run reads them once its query matched: without the mark a query's own save adds.
+    const preconditions: unknown = withoutQueryOnlyPrecondition(monitor.preconditions);
+    if (monitor.preconditionsAfterQuery !== true || preconditions == null) {
+      return { met: found, checked: found };
+    }
+    // An older row can hold another shape, which no run reads as met.
+    if (!Array.isArray(preconditions)) return { met: 0, checked: found };
+    if (preconditions.length === 0) return { met: found, checked: found };
+    const step = Math.max(1, found / DRAFT_PRECONDITION_SCAN);
+    const traces = Array.from(
+      { length: Math.min(found, DRAFT_PRECONDITION_SCAN) },
+      (_, index) => toJudge[Math.floor(index * step)] ?? [],
     ).flat();
-    const { ids, checked } = await this.deps.preconditions.pick({
+    const { ids, checked } = await this.deps.preconditions.pickInTime({
       projectId: monitor.projectId,
       preconditions: preconditions as CheckPreconditions,
       protections: { canSeeCapturedInput: true, canSeeCapturedOutput: true },
-      traceIds,
+      traceIds: traces.map(({ traceId }) => traceId),
+      occurredAtMs: new Map(traces.map(({ traceId, occurredAt }) => [traceId, occurredAt])),
     });
     return { met: ids.length, checked };
   }

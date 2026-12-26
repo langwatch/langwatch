@@ -355,7 +355,11 @@ describe("given a new online evaluation", () => {
     expect(segment("batch-period", "Weekly")).toHaveAttribute("data-state", "unchecked");
     expect(segment("batch-item", "Trace")).toHaveAttribute("data-state", "checked");
     expect(segment("batch-item", "Conversation")).toBeInTheDocument();
-    expect(screen.getByTestId("batch-hour")).toHaveValue(String(nowSlot().hour));
+    const hour = screen.getByTestId<HTMLSelectElement>("batch-hour");
+    expect(hour).toHaveValue(String(nowSlot().hour));
+    expect(hour.selectedOptions[0]?.textContent).toMatch(
+      new RegExp(`:${String(MINUTE).padStart(2, "0")}$`),
+    );
     expect(screen.queryByTestId("batch-hint")).toBeNull();
     await user().click(within(settings).getByText("Hourly"));
     expect(screen.getByTestId("batch-hint")).toHaveTextContent("Every hour");
@@ -395,6 +399,24 @@ describe("given a new online evaluation", () => {
     await pick("batch-item", "Trace");
     await openTab("Query");
     expect(statement()).toBe(traceStatement);
+  });
+
+  /** @scenario "Simple opens once the batch item is the one the typed query reads" */
+  it("opens Simple when the item picked is the one the query reads", async () => {
+    renderNew();
+    await pickBatch();
+    await openTab("Query");
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: { value: CONVERSATION_BATCH_STATEMENT },
+    });
+    await pause();
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled();
+
+    await openTab("Variables");
+    await pick("batch-item", "Conversation");
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled();
+    await openTab("Query");
+    expect(statement()).toBe(CONVERSATION_BATCH_STATEMENT);
   });
 
   /** @scenario "Saving a batch-level evaluation sends the level, the statement and the schedule" */

@@ -923,23 +923,40 @@ describe("given a project with the editor on", () => {
   describe("when the estimate is a floor, under a cent, unpriced or counted on one day", () => {
     /** @scenario "The cost strip says when a figure is a floor, under a cent or not priced" */
     it("says at least, under $0.01, Not priced and the last 24 hours", async () => {
-      state.estimate = {
+      const floor = {
         ...ESTIMATE,
         window: { days: 1, start: "2026-12-12T09:00:00Z", end: "2026-12-13T09:00:00Z" },
         matched: { perDay: 5000, isAtLeast: true },
         calls: { perDay: 5000, isAtLeast: true },
-        costPerDayUsd: 0.004,
+        costPerDayUsd: 0,
       };
+      state.estimate = floor;
       const { unmount } = renderEditor();
       const strip = screen.getByTestId("cost-strip");
       await waitFor(() => expect(strip).toHaveTextContent("at least 5,000 a day"), {
         timeout: 3000,
       });
-      expect(strip).toHaveTextContent("under $0.01 a day");
+      expect(strip).toHaveTextContent("at least $0.00 a day");
       expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
         "Estimated on the last 24 hours",
       );
       unmount();
+
+      // Calls that cost nothing cost exactly nothing, however many there are.
+      state.estimate = { ...floor, costPerCallUsd: 0 };
+      const free = renderEditor();
+      const freeStrip = screen.getByTestId("cost-strip");
+      await waitFor(() => expect(freeStrip).toHaveTextContent("$0.00 a day"), { timeout: 3000 });
+      expect(freeStrip).not.toHaveTextContent("at least $0.00 a day");
+      free.unmount();
+
+      state.estimate = { ...ESTIMATE, costPerDayUsd: 0.004 };
+      const small = renderEditor();
+      await waitFor(
+        () => expect(screen.getByTestId("cost-strip")).toHaveTextContent("under $0.01 a day"),
+        { timeout: 3000 },
+      );
+      small.unmount();
 
       state.estimate = { ...ESTIMATE, costPerCallUsd: null, costPerDayUsd: null };
       renderEditor();
