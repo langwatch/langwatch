@@ -91,7 +91,8 @@ function useSavedVersion({
   const evaluatorId = guardrail?.evaluatorId ?? "";
   const atLabelQuery = api.gatewayGuardrails.evaluatorAtLabel.useQuery(
     { projectId, evaluatorId, label },
-    { enabled: !!projectId && label !== null, refetchOnWindowFocus: false },
+    // The label may have moved since it was last read, and what it runs decides the question.
+    { enabled: !!projectId && label !== null, refetchOnWindowFocus: false, staleTime: 0 },
   );
   return label === null ? evaluators.find(({ id }) => id === evaluatorId) : atLabelQuery.data;
 }

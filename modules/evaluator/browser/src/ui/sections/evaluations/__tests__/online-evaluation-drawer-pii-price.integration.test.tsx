@@ -202,6 +202,20 @@ describe("given the previous drawer saves PII detection", () => {
       expect(error === null).toBe(read === "reading");
     });
 
+    /** @scenario "The previous drawer asks the price by the version the deploy label points at" */
+    it("holds the save of one that paused itself until its label's version is read", async () => {
+      state.versionsRead = "failed";
+      await saveStoredAs({
+        enabled: false,
+        checkType: EXACT_MATCH,
+        autoPausedAt: "2026-12-26T10:00:00.000Z",
+        evaluatorLabel: "production",
+      });
+
+      expect(readVersionsAgain).toHaveBeenCalledOnce();
+      expect(mockUpdateMutate).not.toHaveBeenCalled();
+    });
+
     /** @scenario "The previous drawer reads no label of an evaluator that was taken off" */
     it("asks for an evaluator, not for its versions, once the evaluator is removed", async () => {
       state.versionsRead = "failed";

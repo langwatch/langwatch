@@ -397,12 +397,9 @@ function VersionDialogs({
   onHistoryClose,
   uses,
   versions,
-  wasPii,
 }: {
   projectId: string;
   evaluatorId: string;
-  /** Whether the evaluation being edited runs PII detection already. */
-  wasPii: boolean;
   uses: UsesVersion;
   versions: ReturnType<typeof useEvaluatorVersions>;
   form: OnlineEvaluationForm;
@@ -434,7 +431,6 @@ function VersionDialogs({
           projectId={projectId}
           evaluatorId={evaluatorId}
           versions={versions}
-          wasPii={wasPii}
         />
       ) : (
         <SaveVersionDialog {...saveVersion} />
@@ -815,7 +811,6 @@ export function OnlineEvaluationEditor({
             onHistoryClose={() => setIsHistoryOpen(false)}
             uses={usesVersionOf({ form, versions })}
             versions={versions}
-            wasPii={origin.judge.engine === "pii"}
           />
         )}
       </Box>

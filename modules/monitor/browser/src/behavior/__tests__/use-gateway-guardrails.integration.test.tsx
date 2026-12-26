@@ -27,15 +27,20 @@ const versionOf = (version: number, config: unknown) => ({
 });
 
 describe("given gateway guardrails that could not be read", () => {
-  const mayStartPii = ({ movedLabels }: { movedLabels: string[] }) =>
+  const mayStartPii = ({
+    movedLabels,
+    versions = [versionOf(2, PII), versionOf(1, LLM_JUDGE)],
+  }: {
+    movedLabels: string[];
+    versions?: ReturnType<typeof versionOf>[];
+  }) =>
     renderHook(() =>
       useGatewayGuardrails({ projectId: "project_1", enabled: true }),
     ).result.current.mayStartPii({
       evaluatorId: "evaluator_1",
       isPii: true,
-      wasPii: true,
       movedLabels,
-      versions: [versionOf(2, PII), versionOf(1, LLM_JUDGE)],
+      versions,
       labels: [{ label: "production", version: 1 }],
     });
 
@@ -47,5 +52,10 @@ describe("given gateway guardrails that could not be read", () => {
   /** @scenario "The evaluator page asks the price when it cannot read the gateway guardrails" */
   it("starts nothing when the latest version detected PII and no label moves", () => {
     expect(mayStartPii({ movedLabels: [] })).toBe(false);
+  });
+
+  /** @scenario "The evaluator page asks the price when it cannot read the gateway guardrails" */
+  it("may start PII detection when the versions could not be read either", () => {
+    expect(mayStartPii({ movedLabels: [], versions: [] })).toBe(true);
   });
 });

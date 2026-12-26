@@ -7,7 +7,7 @@ import { gatewayClient } from "@langwatch/gateway-client";
 
 import { startsPiiIn } from "../model/evaluator-uses.ts";
 
-type NewVersion = Omit<Parameters<typeof startsPiiIn>[0], "monitors">;
+type NewVersion = Omit<Parameters<typeof startsPiiIn>[0], "monitors" | "wasPii">;
 
 export function useGatewayGuardrails({
   projectId,
@@ -26,7 +26,8 @@ export function useGatewayGuardrails({
       const monitors = data
         ? data.filter(({ usesMonitor }) => !usesMonitor).map((row) => ({ ...row, enabled: true }))
         : everyUseOf(version);
-      return startsPiiIn({ ...version, monitors }).length > 0;
+      // Versions that could not be read count as another judge: asking once too often is safe.
+      return startsPiiIn({ ...version, wasPii: false, monitors }).length > 0;
     },
   };
 }

@@ -12,15 +12,12 @@ import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 export function SavePiiVersionDialog({
   projectId,
   evaluatorId,
-  wasPii,
   versions: { versions, labels },
   onSave,
   ...dialog
 }: Parameters<typeof SaveVersionDialog>[0] & {
   projectId: string;
   evaluatorId: string;
-  /** Whether the evaluation runs PII detection already. */
-  wasPii: boolean;
   versions: ReturnType<typeof useEvaluatorVersions>;
 }) {
   const gateway = useGatewayGuardrails({ projectId, enabled: true });
@@ -31,7 +28,7 @@ export function SavePiiVersionDialog({
         {...dialog}
         onSave={(input) => {
           const movedLabels = input.moveLabel && dialog.label ? [dialog.label] : [];
-          const version = { evaluatorId, isPii: true, wasPii, movedLabels, versions, labels };
+          const version = { evaluatorId, isPii: true, movedLabels, versions, labels };
           piiPrice.ask({ isPii: gateway.mayStartPii(version), run: () => onSave(input) });
         }}
       />

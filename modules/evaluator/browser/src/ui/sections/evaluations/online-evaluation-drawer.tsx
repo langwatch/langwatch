@@ -897,6 +897,8 @@ function keptVersionOf({
   if (!isUnread || !saved?.evaluatorLabel || !selectedEvaluator) return undefined;
   if (saved.evaluatorId !== selectedEvaluator.id) return undefined;
   if (saved.evaluatorLabel !== evaluatorLabel) return undefined;
+  // Saving one that paused itself switches it on again, so what it runs has to be known.
+  if (saved.autoPausedAt && !saved.enabled) return undefined;
   const { checkType, parameters } = saved;
   return {
     type: selectedEvaluator.type,
@@ -909,6 +911,8 @@ type SavedCheck = {
   evaluatorId?: string | null | undefined;
   evaluatorLabel?: string | null | undefined;
   parameters?: unknown;
+  enabled?: boolean;
+  autoPausedAt?: unknown;
 };
 
 /** The saved evaluation with the check type its own deploy label runs. */
