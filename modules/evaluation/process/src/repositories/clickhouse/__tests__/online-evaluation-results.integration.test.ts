@@ -483,7 +483,9 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
     it("counts the other evaluations the same with and without a window in the range", async () => {
       const others = async (service: ReturnType<typeof serviceOver>) => {
         const { evaluations } = await service.listSummaries({ projectId: tenantId });
-        return evaluations.filter(({ monitorId }) => monitorId !== BATCHED);
+        return evaluations.flatMap(({ monitorId, totals, days }) =>
+          monitorId === BATCHED ? [] : [{ monitorId, totals, days }],
+        );
       };
       const alone = await others(serviceOver(queryClient()));
       const windows = await batchWindows();

@@ -277,9 +277,8 @@ export class EvaluationBatchRunService {
   private async judgeRefusedTraces({ latestEndMs, ...run }: LateRun): Promise<void> {
     if (latestEndMs === undefined) return;
     try {
-      await this.deps.lateTraces.judgeRefused(
-        this.lateInputOf({ ...run, latestEndMs, read: true }),
-      );
+      const input = this.lateInputOf({ ...run, latestEndMs, read: true });
+      await this.deps.lateTraces.judgeRefused(input);
     } catch (error) {
       if (!(error instanceof BatchWindowHaltedError)) throw error;
       const { projectId, id: monitorId } = run.batch.monitor;
