@@ -480,6 +480,19 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
     });
 
     /** @scenario "A batch item sent again counts once in the results" */
+    it("counts the other evaluations the same with and without a window in the range", async () => {
+      const others = async (service: ReturnType<typeof serviceOver>) => {
+        const { evaluations } = await service.listSummaries({ projectId: tenantId });
+        return evaluations.filter(({ monitorId }) => monitorId !== BATCHED);
+      };
+      const alone = await others(serviceOver(queryClient()));
+      const windows = await batchWindows();
+
+      expect(alone).toHaveLength(5);
+      expect(await others(serviceOver(queryClient(), { windows }))).toEqual(alone);
+    });
+
+    /** @scenario "A batch item sent again counts once in the results" */
     it("reads the scores, the reasons and the latest results over the same runs", async () => {
       const repository = repositoryOver(queryClient());
       const query = {

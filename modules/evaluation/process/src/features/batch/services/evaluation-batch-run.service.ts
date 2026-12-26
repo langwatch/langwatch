@@ -39,6 +39,7 @@ import {
   batchTimeWindowOf,
   batchWindowStatusOf,
   dueBatchWindows,
+  isLastBatchSlotOfDay,
   topicTextOf,
   type BatchWindow,
 } from "../../../rules/evaluation-batch.rules.ts";
@@ -207,7 +208,8 @@ export class EvaluationBatchRunService {
         });
       }
     }
-    if (late) await this.judgeRefusedTraces(lateRun);
+    const isLast = isLastBatchSlotOfDay({ schedule: batch.schedule, nowMs });
+    if (late && isLast) await this.judgeRefusedTraces(lateRun);
   }
 
   /** Whether the project has the editor on and its organization, looked up once, stands. */
