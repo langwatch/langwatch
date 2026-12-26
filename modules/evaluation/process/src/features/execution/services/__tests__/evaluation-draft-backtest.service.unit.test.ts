@@ -1,10 +1,13 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-backtest.feature
+ * @see modules/evaluation/specs/evaluator-test-on-rows.feature
  */
 import type { DatasetApi, DatasetPage, DatasetPageInput } from "@langwatch/dataset-contract";
 import {
   type EvaluationCostRecord,
+  type EvaluatorTestInput,
+  evaluatorTestInputSchema,
   onlineEvaluationBacktestInputSchema,
   type OnlineEvaluationBacktestInput,
 } from "@langwatch/evaluation-contract";
@@ -13,7 +16,9 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { backtestAgreementOf } from "../../../../rules/evaluation-backtest.rules.ts";
+import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
 import { EvaluationDraftBacktestService } from "../evaluation-draft-backtest.service.ts";
+import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -56,7 +61,10 @@ function harness({
     passed: true,
     cost: { amount: 0.002, currency: "USD" },
   }),
+  files = {},
 }: {
+  /** The files of each trace the project can read; any other trace cannot be read. */
+  files?: Record<string, JudgeTraceMedia>;
   rows?: Record<string, Record<string, unknown>>;
   rowCount?: number;
   exists?: boolean;
@@ -68,6 +76,7 @@ function harness({
   const reads: DatasetPageInput[] = [];
   const runs: DraftRun[] = [];
   const costs: EvaluationCostRecord[] = [];
+  const fileReads: Parameters<EvaluationExecutionService["readTraceMedia"]>[0][] = [];
   const datasets = createApiFixture<DatasetApi>({
     findDatasetPage: async (input) => {
       reads.push(input);
@@ -109,8 +118,16 @@ function harness({
       },
     },
     traces: { resolveViewerProtections: async () => (await protections()) as never },
+    execution: {
+      readTraceMedia: async (input) => {
+        fileReads.push(input);
+        const media = files[input.traceId];
+        if (media === undefined) throw new Error("the trace cannot be read");
+        return media;
+      },
+    },
   });
-  return { service, reads, runs, costs };
+  return { service, reads, runs, costs, fileReads };
 }
 
 async function codeOf(promise: Promise<unknown>): Promise<unknown> {
@@ -337,5 +354,201 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
       "online_evaluation_test_unavailable",
     );
     expect(reads).toHaveLength(0);
+  });
+});
+
+const TYPED: EvaluatorTestInput["rows"] = [
+  { id: "a", variables: { input: "Refund?", output: "Yes." }, expected: "yes" },
+  { id: "b", variables: { input: "Order?", output: "Shipped." }, expected: "no" },
+];
+
+function testOf(overrides: Partial<EvaluatorTestInput> = {}): EvaluatorTestInput {
+  return {
+    projectId: PROJECT_ID,
+    draft: {
+      evaluatorType: "langevals/llm_boolean",
+      settings: { prompt: "Was a refund given?" },
+      engine: { kind: "llm_judge", resultType: "pass_fail" },
+    },
+    rows: TYPED,
+    ...overrides,
+  };
+}
+
+describe("Feature: Test an unsaved evaluator on rows", () => {
+  /** @scenario "The unsaved evaluator runs on each row's own variables" */
+  it("runs each row's own variables and reads no dataset", async () => {
+    const { service, runs, reads } = harness();
+    const result = await service.testRows({ input: testOf(), by: USER });
+
+    expect(runs.map((run) => run.data)).toMatchObject([
+      { data: { input: "Refund?", output: "Yes." } },
+      { data: { input: "Order?", output: "Shipped." } },
+    ]);
+    expect(result.rows.map((row) => [row.rowId, row.variables, row.passed])).toEqual([
+      ["a", { input: "Refund?", output: "Yes." }, true],
+      ["b", { input: "Order?", output: "Shipped." }, true],
+    ]);
+    expect(reads).toHaveLength(0);
+  });
+
+  /** @scenario "Each verdict is compared with the row's expected answer" */
+  it("compares each verdict with its row's expected answer", async () => {
+    const { service } = harness();
+    const rows = [...TYPED, { id: "c", variables: { input: "Hi" }, expected: null }];
+    const result = await service.testRows({ input: testOf({ rows }), by: USER });
+
+    expect(result.rows.map((row) => row.agrees)).toEqual([true, false, null]);
+    expect(result.agreement).toEqual({ matched: 1, compared: 2 });
+  });
+
+  /** @scenario "Edited code is tested as edited" */
+  it("hands the runner the code as edited", async () => {
+    const { service, runs } = harness();
+    const code = {
+      code: "class Code: ...",
+      inputs: [{ identifier: "input", type: "str" }],
+      outputs: [{ identifier: "passed", type: "bool" }],
+    };
+    const draft = {
+      evaluatorType: "code/evaluator-1",
+      evaluatorVersion: 3,
+      engine: { kind: "code" as const, source: "inline" as const },
+      code,
+    };
+    await service.testRows({ input: testOf({ draft }), by: USER });
+
+    expect(runs[0]).toMatchObject({ evaluatorType: "code/evaluator-1", unsavedCode: code });
+    expect(runs[0]?.data).toEqual({ type: "custom", data: { input: "Refund?", output: "Yes." } });
+  });
+
+  describe("given a row read from a trace whose input holds an image", () => {
+    const image = {
+      kind: "image",
+      source: { type: "stored", projectId: PROJECT_ID, id: "receipt" },
+    } as const;
+    const media = {
+      input: { text: "Refund this?", files: [image] },
+      output: { text: "Yes.", files: [] },
+    };
+    const traced = {
+      id: "trace-a",
+      traceId: "trace-a",
+      variables: { input: "Refund this?", output: "Yes." },
+    };
+
+    /** @scenario "A row read from a trace is judged with the trace's files" */
+    it("hands the judge the trace's files, read as the member", async () => {
+      const { service, runs, fileReads } = harness({ files: { "trace-a": media } });
+      await service.testRows({ input: testOf({ rows: [traced, ...TYPED] }), by: USER });
+
+      // The rows are judged side by side, so the one with files can start last.
+      const withFiles = runs.filter((run) => run.traceMedia !== undefined);
+      expect(runs).toHaveLength(3);
+      expect(withFiles).toHaveLength(1);
+      expect(withFiles[0]?.traceMedia).toEqual(media);
+      expect(withFiles[0]?.data.data).toMatchObject(traced.variables);
+      expect(fileReads).toEqual([
+        { projectId: PROJECT_ID, traceId: "trace-a", protections: { canSeeCosts: true } },
+      ]);
+    });
+
+    /** @scenario "A changed cell keeps the files of the text it had" */
+    it("hands the judge the text a changed variable had in the trace", async () => {
+      const { service, runs } = harness({ files: { "trace-a": media } });
+      const captured = { input: "Refund this?" };
+      const edited = { ...traced, variables: { input: "Refund it all?" }, captured };
+      await service.testRows({ input: testOf({ rows: [edited] }), by: USER });
+
+      expect(runs[0]?.traceMedia).toEqual({ ...media, capturedAs: captured });
+      expect(runs[0]?.data.data).toMatchObject({ input: "Refund it all?" });
+    });
+
+    /** @scenario "A row read from a trace is judged with the trace's files" */
+    it("reads no trace for an engine that takes no files", async () => {
+      const { service, runs, fileReads } = harness({ files: { "trace-a": media } });
+      const draft = { evaluatorType: "presidio/pii_detection", settings: {} };
+      await service.testRows({ input: testOf({ draft, rows: [traced] }), by: USER });
+
+      expect(runs).toHaveLength(1);
+      expect(fileReads).toEqual([]);
+    });
+
+    /** @scenario "A trace whose files cannot be read fails its own row" */
+    it("answers as that row's error and judges the others", async () => {
+      const { service, runs } = harness();
+      const input = testOf({ rows: [traced, ...TYPED.slice(0, 1)] });
+      const result = await service.testRows({ input, by: USER });
+
+      expect(runs).toHaveLength(1);
+      expect(result.rows.map((row) => row.status)).toEqual(["error", "processed"]);
+    });
+  });
+
+  /** @scenario "A priced call on a typed row writes a test cost row" */
+  it("writes an EVALUATION_TEST cost row with the row's id", async () => {
+    const { service, costs } = harness();
+    await service.testRows({ input: testOf(), by: USER });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(costs).toMatchObject([{ costType: "EVALUATION_TEST", amount: 0.002 }, {}]);
+    expect(costs.map((cost) => cost.extraInfo)).toEqual([
+      { row_id: "a", user_id: USER.id },
+      { row_id: "b", user_id: USER.id },
+    ]);
+  });
+
+  /** @scenario "A member without cost view sees no cost when testing rows" */
+  it("hides every cost from a member without cost:view", async () => {
+    const { service } = harness({ canSeeCosts: false });
+    const result = await service.testRows({ input: testOf(), by: USER });
+
+    expect(result.totalCostUsd).toBeNull();
+    expect(result.rows.map((row) => row.costUsd)).toEqual([null, null]);
+  });
+
+  /** @scenario "A failing row does not fail the others" */
+  it("answers a failed call as that row's error", async () => {
+    const { service } = harness({
+      run: async (input) => {
+        if (JSON.stringify(input.data).includes("Order?")) throw new Error("boom");
+        return { status: "processed", passed: true };
+      },
+    });
+    const result = await service.testRows({ input: testOf(), by: USER });
+
+    expect(result.rows.map((row) => row.status)).toEqual(["processed", "error"]);
+  });
+
+  /** @scenario "A test on rows takes between 1 and 50 rows" */
+  it("refuses no rows and more than 50", () => {
+    const rowsOf = (length: number) =>
+      Array.from({ length }, (_, index) => ({ id: `${index}`, variables: { input: "x" } }));
+
+    expect(evaluatorTestInputSchema.validate(testOf({ rows: rowsOf(50) }))).toBe(true);
+    expect(evaluatorTestInputSchema.validate(testOf({ rows: rowsOf(51) }))).toBe(false);
+    expect(evaluatorTestInputSchema.validate(testOf({ rows: [] }))).toBe(false);
+  });
+
+  /** @scenario "A topic clustering evaluator cannot be tested on rows" */
+  it("refuses a topic clustering evaluator", async () => {
+    const { service, runs } = harness();
+    const evaluatorType = "langwatch/topic_clustering";
+    const draft = { evaluatorType, engine: { kind: "specialised" as const, evaluatorType } };
+
+    expect(await codeOf(service.testRows({ input: testOf({ draft }), by: USER }))).toBe(
+      "online_evaluation_backtest_topics_unsupported",
+    );
+    expect(runs).toHaveLength(0);
+  });
+
+  /** @scenario "A test on rows is refused while the editor is off for the project" */
+  it("refuses while the editor flag is off", async () => {
+    const { service, runs } = harness({ flag: false });
+
+    expect(await codeOf(service.testRows({ input: testOf(), by: USER }))).toBe(
+      "online_evaluation_test_unavailable",
+    );
+    expect(runs).toHaveLength(0);
   });
 });

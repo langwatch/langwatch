@@ -30,6 +30,8 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type EvaluatorTestInput,
+  type EvaluatorTestResult,
   type OnlineEvaluationBacktestInput,
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationTraceBacktestInput,
@@ -193,13 +195,14 @@ function draftTestsOf({
   traceBacktests,
 }: {
   tests: Pick<EvaluationDraftTests, "test" | "preview">;
-  backtests: Pick<EvaluationDraftTests, "backtest">;
+  backtests: Pick<EvaluationDraftTests, "backtest" | "testRows">;
   traceBacktests: Pick<EvaluationTraceBacktestService, "backtest">;
 }): EvaluationDraftTests {
   return {
     test: (input) => tests.test(input),
     preview: (input) => tests.preview(input),
     backtest: (input) => backtests.backtest(input),
+    testRows: (input) => backtests.testRows(input),
     backtestOnTraces: (input) => traceBacktests.backtest(input),
   };
 }
@@ -243,6 +246,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       test: async () => unavailable("online evaluation test runtime"),
       preview: async () => unavailable("online evaluation test runtime"),
       backtest: async () => unavailable("online evaluation test runtime"),
+      testRows: async () => unavailable("online evaluation test runtime"),
       backtestOnTraces: async () => unavailable("online evaluation test runtime"),
     },
   };
@@ -319,6 +323,10 @@ interface EvaluationDraftTests {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  testRows(input: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult>;
   backtestOnTraces(input: {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
@@ -876,6 +884,7 @@ export class EvaluationModule implements EvaluationApiContract {
             runner,
             costs,
             traces: dependencies.traces,
+            execution,
           }),
           tests: draftTests,
           traceBacktests: EvaluationTraceBacktestService.create({
@@ -1301,6 +1310,13 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult> {
     return this.#draftTests.backtest({ input, by });
+  }
+
+  testEvaluator(options: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult> {
+    return this.#draftTests.testRows(options);
   }
 
   backtestOnlineEvaluationOnTraces(options: {

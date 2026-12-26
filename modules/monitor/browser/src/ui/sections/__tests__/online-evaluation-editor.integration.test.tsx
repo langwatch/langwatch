@@ -1528,25 +1528,33 @@ describe("given Test it", () => {
     expect(screen.getByTestId("test-blocked")).toHaveTextContent("Finish How to judge to test it.");
   });
 
-  /** @scenario "Code is tested from its saved version" */
-  it("asks to save new code before testing it", async () => {
+  /** @scenario "Code is tested before it is saved" */
+  it("tests new code as written", async () => {
     renderNew();
     await pickEngine("code");
-    expect(screen.getByTestId("run-test")).toBeDisabled();
-    expect(screen.getByTestId("test-blocked")).toHaveTextContent(
-      "Save the evaluation to test its code.",
-    );
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: {
+        evaluatorType: "code/",
+        code: { code: expect.stringContaining("def __call__(self, input") },
+      },
+    });
   });
 
-  /** @scenario "Code is tested at the version the editor shows" */
-  it("tests saved code at the version its label shows", async () => {
+  /** @scenario "Code is tested as the editor shows it" */
+  it("tests saved code as its label shows it", async () => {
     store.saved = { kind: "found", monitor: savedCodeMonitor() };
     renderEdit();
     await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(1));
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
-      draft: { evaluatorType: "code/evaluator_saved", evaluatorVersion: 1 },
+      draft: {
+        evaluatorType: "code/evaluator_saved",
+        code: { code: SAVED_CODE },
+      },
     });
   });
 
@@ -2197,6 +2205,7 @@ describe("given Save on a new evaluation", () => {
     expect(field).toHaveFocus();
     await user().keyboard("{Enter}");
     expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Tone");
+    expect(screen.getByTestId("edit-evaluation-name")).toHaveFocus();
   });
 
   /** @scenario "A new evaluation is on from its first save" */
