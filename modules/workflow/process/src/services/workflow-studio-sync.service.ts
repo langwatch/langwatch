@@ -26,15 +26,17 @@ const PAYLOAD_TOO_LARGE = 413;
 
 /** An invoke refused before the engine ran, as the status an engine over HTTP would answer. */
 function refusedInvokeOf(error: unknown): unknown {
-  const isTooLarge = error instanceof InvokePayloadTooLargeError;
-  if (!isTooLarge && !isInvokeThrottled(error)) return error;
-  if (!(error instanceof Error)) return error;
+  if (error instanceof InvokePayloadTooLargeError) {
+    const { bytes, limit: limitBytes, name: errorType } = error;
+    return new WorkflowExecutionFailedError({
+      reasons: [error],
+      meta: { upstreamStatus: PAYLOAD_TOO_LARGE, errorType, bytes, limitBytes },
+    });
+  }
+  if (!(error instanceof Error) || !isInvokeThrottled(error)) return error;
   return new WorkflowExecutionFailedError({
     reasons: [error],
-    meta: {
-      upstreamStatus: isTooLarge ? PAYLOAD_TOO_LARGE : TOO_MANY_REQUESTS,
-      errorType: error.name,
-    },
+    meta: { upstreamStatus: TOO_MANY_REQUESTS, errorType: error.name },
   });
 }
 

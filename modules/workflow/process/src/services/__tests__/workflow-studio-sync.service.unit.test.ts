@@ -113,9 +113,9 @@ describe("WorkflowStudioSyncService", () => {
 
     /** @scenario "An invoke refused before the engine runs names why" */
     it.each([
-      { refusal: throttled, upstreamStatus: 429 },
-      { refusal: tooLarge, upstreamStatus: 413 },
-    ])("throws $refusal.name as status $upstreamStatus", async ({ refusal, upstreamStatus }) => {
+      { refusal: throttled, meta: { upstreamStatus: 429 } },
+      { refusal: tooLarge, meta: { upstreamStatus: 413, bytes: 2, limitBytes: 1 } },
+    ])("throws $refusal.name with $meta", async ({ refusal, meta }) => {
       const service = WorkflowStudioSyncService.create({
         runtime: { dispatch: () => Promise.reject(refusal) },
         logger: createTestLogger().logger,
@@ -125,7 +125,7 @@ describe("WorkflowStudioSyncService", () => {
         service.execute({ projectId: "project_1", event, origin: "evaluation" }),
       ).rejects.toMatchObject({
         code: "workflow_execution_failed",
-        meta: { upstreamStatus, errorType: refusal.name },
+        meta: { ...meta, errorType: refusal.name },
       });
     });
   });

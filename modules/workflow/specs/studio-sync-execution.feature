@@ -36,6 +36,7 @@ Feature: A peer's synchronous Studio event runs on the project's engine with a d
     When the event is dispatched
     Then the run is refused as workflow_execution_failed
     And its upstream status is 429 for the load and 413 for the size
+    And the size refusal carries the event's size and the limit
 
   @integration
   Scenario: An engine 4xx or 5xx answer is a failure, never a success
