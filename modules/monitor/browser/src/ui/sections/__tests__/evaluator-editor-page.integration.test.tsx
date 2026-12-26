@@ -957,11 +957,9 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     });
 
     /** @scenario "An online evaluation's conditions show under its query" */
-    it("says when they do not apply yet, and what applies them", async () => {
+    it("says when they do not apply yet", async () => {
       await open({ preconditionsAfterQuery: false });
-      expect(await screen.findByTestId("only-when-note")).toHaveTextContent(
-        "They are not applied yet: everything the query matches is judged. Saving the online evaluation in its own editor applies them.",
-      );
+      expect(await screen.findByTestId("only-when-note")).toHaveTextContent("Not active yet");
     });
 
     /** @scenario "An online evaluation's conditions show under its query" */

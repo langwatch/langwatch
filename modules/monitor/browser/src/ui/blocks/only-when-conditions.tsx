@@ -195,11 +195,11 @@ export function OnlyWhenConditions({
   );
 }
 
-/** Said on an evaluator's page, whose save leaves the conditions as they are. */
-const READ_ONLY_NOTES: typeof APPLY_NOTES = {
-  ...APPLY_NOTES,
-  not_yet:
-    "They are not applied yet: everything the query matches is judged. Saving the online evaluation in its own editor applies them.",
+/** What the conditions do to the rows on an evaluator's page, in as few words as it takes. */
+const SUMMARY_STATES: typeof APPLY_NOTES = {
+  applied: undefined,
+  not_yet: "Not active yet",
+  batch: "Not used at Batch level",
 };
 
 /** The same conditions where only the query can change, with the way to the editor they are in. */
@@ -233,9 +233,9 @@ export function OnlyWhenSummary({
           </Text>
         ))}
       </VStack>
-      {READ_ONLY_NOTES[apply] && (
+      {SUMMARY_STATES[apply] && (
         <Text textStyle="xs" color="fg.muted" marginTop={1} data-testid="only-when-note">
-          {READ_ONLY_NOTES[apply]}
+          {SUMMARY_STATES[apply]}
         </Text>
       )}
     </Box>
