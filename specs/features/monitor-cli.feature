@@ -281,6 +281,63 @@ Feature: Online Evaluation Monitor CLI Commands
     Then I see each topic's items, share and how many the other evaluation passed
 
   @unit
+  Scenario: Preview the traces an online evaluation picks
+    When I run "langwatch monitor preview <id>"
+    Then I see the newest traces it picks with the variables its evaluator would read
+    And the next command tests it, leaving the spending limit for me to choose
+
+  @unit
+  Scenario: Preview a query that is not saved
+    When I run "langwatch monitor preview --query <sql> --evaluator-id <id> --days 3"
+    Then the traces that query picks are shown
+    And the next command carries the same flags
+
+  @unit
+  Scenario: Test an online evaluation before saving a change to it
+    When I run "langwatch monitor test <id> --query <sql> --limit-usd 0.5"
+    Then I see each trace with its verdict and cost, and the total beside the limit
+    And nothing is saved
+
+  @unit
+  Scenario: A test without a spending limit is left to the platform to refuse
+    When I run "langwatch monitor test <id>"
+    Then the request has no limit, and the command fills none in
+
+  @unit
+  Scenario: A test whose cost cannot be read says so
+    Given a workflow evaluator that answers no cost
+    When I run "langwatch monitor test <id> --limit-usd 0.5"
+    Then I see that the cost is unknown and that the limit cannot stop such calls
+
+  @unit
+  Scenario: A test that stopped at its limit says what was not judged
+    When the judge calls of a test reach its limit
+    Then I see that the skipped rows were not judged
+
+  @unit
+  Scenario: A flag of a test that cannot be right is refused before any request
+    When I run "langwatch monitor test <id> --limit-usd 0"
+    Then the command fails with validation_error and names the flag
+    And nothing is requested
+
+  @unit
+  Scenario: Backtest an online evaluation on past traces
+    When I run "langwatch monitor backtest <id> --days 14 --limit-usd 0.5"
+    Then I see each verdict beside the stored one, and how many match
+    And the next command opens the first trace that differs
+
+  @unit
+  Scenario: Backtest a judge on a dataset
+    When I run "langwatch monitor backtest --evaluator-id <id> --dataset answers --column input=question --expected verdict"
+    Then I see each row's verdict beside its expected answer, and how many match
+
+  @unit
+  Scenario: Trace flags and dataset flags are not mixed
+    When I run "langwatch monitor backtest <id> --dataset answers --days 7"
+    Then the command fails with validation_error and names the flag to leave out
+    And nothing is requested
+
+  @unit
   Scenario: The evaluator commands' examples name models that still answer
     When I run "langwatch evaluator create --help" or "langwatch evaluator update --help"
     Then the example settings name no model its provider has shut down or is about to

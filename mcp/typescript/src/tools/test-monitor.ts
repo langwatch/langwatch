@@ -1,0 +1,188 @@
+import {
+  backtestMonitor,
+  backtestMonitorOnDataset,
+  type MonitorPreviewBody,
+  type MonitorTestBody,
+  type MonitorTestSpending,
+  previewMonitor,
+  testMonitor,
+} from "../langwatch-api-monitors.ts";
+import { monitorToolError, monitorToolText, type MonitorToolResult } from "./create-monitor.ts";
+import { HIDDEN_CONTENT, verdictOf } from "./get-monitor-results.ts";
+
+const VALUE_SHOWN = 300;
+
+/** The tool's parameters: the request's fields, with the last days as a number. */
+type PreviewMonitorParams = Omit<MonitorPreviewBody, "window"> & { days?: number };
+type TestMonitorParams = Omit<MonitorTestBody, "window"> & { days?: number };
+type BacktestMonitorParams = TestMonitorParams & {
+  datasetId?: string;
+  columns?: Record<string, string>;
+  expectedColumn?: string;
+};
+
+const bodyOf = <Params extends { days?: number }>({ days, ...params }: Params) => ({
+  ...params,
+  ...(days === undefined ? {} : { window: { days } }),
+});
+
+/** One value on one line, cut to what is worth an agent's context. */
+function valueText(value: unknown): string {
+  const text = (typeof value === "string" ? value : (JSON.stringify(value) ?? ""))
+    .replaceAll(/\s+/g, " ")
+    .trim();
+  return text.length > VALUE_SHOWN ? `${text.slice(0, VALUE_SHOWN)}...` : text;
+}
+
+/** A small amount keeps its first digits: one judge call often costs less than a cent. */
+function usdText(amount: number): string {
+  const digits = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 }).format(amount);
+  return `${digits} USD`;
+}
+
+function spendingLines(spending: MonitorTestSpending): string[] {
+  const { limitUsd, totalCostUsd, judgeCalls, unknownCostCalls } = spending;
+  const limit = limitUsd === null ? "" : `, limit ${usdText(limitUsd)}`;
+  const known = totalCostUsd === null ? "unknown" : usdText(totalCostUsd);
+  const total = totalCostUsd !== null && unknownCostCalls > 0 ? `at least ${known}` : known;
+  return [
+    `- Cost: ${total} (${judgeCalls} judge calls${limit})`,
+    ...(unknownCostCalls > 0
+      ? [
+          `- ${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown, not zero. limitUsd cannot stop such calls: only limit, the number of rows, caps them.`,
+        ]
+      : []),
+    ...(spending.stoppedAtLimit
+      ? ["- Stopped at limitUsd: the rows marked skipped were not judged."]
+      : []),
+    ...(spending.hasLateCosts
+      ? ["- A call was still running when the request ended. Its cost is recorded later."]
+      : []),
+    ...(spending.contentHidden ? [HIDDEN_CONTENT] : []),
+  ];
+}
+
+const detailsOf = (details: string | null): string => (details ? `: ${valueText(details)}` : "");
+
+const NO_MATCH =
+  "The query matched no trace in this window, so nothing was judged. Raise days, or check the query with platform_check_monitor_query.";
+
+/** Handles platform_preview_monitor: the newest traces a query picks. Runs no judge. */
+export async function handlePreviewMonitor(
+  params: PreviewMonitorParams,
+): Promise<MonitorToolResult> {
+  const { traces, hasMore, cutToDays, contentHidden } = await previewMonitor(bodyOf(params));
+  if (traces.length === 0) return monitorToolText(NO_MATCH);
+  const lines = traces.flatMap(({ traceId, conversationId, variables }) => [
+    `- trace ${traceId}${conversationId ? `, conversation ${conversationId}` : ""}`,
+    ...Object.entries(variables).map(([name, value]) => `  ${name}: ${valueText(value)}`),
+  ]);
+  return monitorToolText(
+    [
+      `The newest ${traces.length} it picks:`,
+      ...lines,
+      ...(hasMore ? ["- More traces match."] : []),
+      ...(cutToDays === null ? [] : [`- The project keeps traces for ${cutToDays} days.`]),
+      ...(contentHidden ? [HIDDEN_CONTENT] : []),
+      "Next: platform_test_monitor with the same fields and a limitUsd the user agreed to",
+    ].join("\n"),
+  );
+}
+
+/** Handles platform_test_monitor: the judge on the newest matches, storing no result. */
+export async function handleTestMonitor(params: TestMonitorParams): Promise<MonitorToolResult> {
+  const result = await testMonitor(bodyOf(params));
+  if (result.traces.length === 0) return monitorToolText(NO_MATCH);
+  return monitorToolText(
+    [
+      "Judged, and stored no result:",
+      ...result.traces.map(
+        (trace) => `- ${verdictOf(trace)}, trace ${trace.traceId}${detailsOf(trace.details)}`,
+      ),
+      ...spendingLines(result),
+    ].join("\n"),
+  );
+}
+
+const agreementLine = (
+  { matched, compared }: { matched: number; compared: number },
+  comparedWith: string,
+): string =>
+  compared === 0
+    ? `- Agreement: no ${comparedWith} to compare with`
+    : `- Agreement: ${matched} of ${compared} match the ${comparedWith}`;
+
+async function backtestOnTraces(params: TestMonitorParams): Promise<MonitorToolResult> {
+  const result = await backtestMonitor(bodyOf(params));
+  if (result.rows.length === 0) return monitorToolText(NO_MATCH);
+  return monitorToolText(
+    [
+      "Judged past traces, and stored no result:",
+      ...result.rows.map((row) => {
+        const stored = row.previous ? ` (stored: ${verdictOf(row.previous)})` : "";
+        return `- ${verdictOf(row)}${stored}, trace ${row.traceId}${detailsOf(row.details)}`;
+      }),
+      agreementLine(result.agreement, "stored results"),
+      ...spendingLines(result),
+    ].join("\n"),
+  );
+}
+
+const TRACE_FIELDS = [
+  "query",
+  "level",
+  "schedule",
+  "days",
+  "traceIds",
+  "conversationIds",
+] as const satisfies readonly (keyof BacktestMonitorParams)[];
+
+/**
+ * Handles platform_backtest_monitor: past traces beside the results the saved evaluation stored,
+ * or, with datasetId, a dataset's rows beside their expected answers.
+ */
+export async function handleBacktestMonitor(
+  params: BacktestMonitorParams,
+): Promise<MonitorToolResult> {
+  const { datasetId, columns, expectedColumn, ...onTraces } = params;
+  if (datasetId === undefined) {
+    if (columns === undefined && expectedColumn === undefined) return backtestOnTraces(onTraces);
+    return monitorToolError("columns and expectedColumn need datasetId. Nothing was judged.");
+  }
+  const refused = TRACE_FIELDS.filter((name) => params[name] !== undefined);
+  if (refused.length > 0) {
+    return monitorToolError(
+      `${refused.join(", ")} chooses traces. Leave it out with datasetId. Nothing was judged.`,
+    );
+  }
+  if (columns === undefined) {
+    return monitorToolError(
+      "datasetId needs columns, the dataset column each of the evaluator's variables reads. Nothing was judged.",
+    );
+  }
+  const { monitorId, evaluatorId, evaluatorLabel, evaluatorVersion, evaluator } = params;
+  const { limit, limitUsd } = params;
+  const result = await backtestMonitorOnDataset({
+    monitorId,
+    evaluatorId,
+    evaluatorLabel,
+    evaluatorVersion,
+    evaluator,
+    datasetId,
+    columns,
+    expectedColumn,
+    limit,
+    limitUsd,
+  });
+  return monitorToolText(
+    [
+      "Judged the dataset's rows, and stored no result:",
+      ...result.rows.map((row) => {
+        const expected = row.expected === null ? "" : ` (expected: ${valueText(row.expected)})`;
+        return `- ${verdictOf(row)}${expected}, row ${row.rowId}${detailsOf(row.details)}`;
+      }),
+      agreementLine(result.agreement, "expected answers"),
+      ...spendingLines(result),
+    ].join("\n"),
+  );
+}

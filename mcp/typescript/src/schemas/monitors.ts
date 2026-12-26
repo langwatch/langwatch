@@ -48,6 +48,76 @@ export const monitorScheduleInputSchema = z
   })
   .describe("When a batch runs. Needed at level batch, refused at the others.");
 
+const MONITOR_TEST_MAX_ROWS = 50;
+
+/** What a preview or a test runs on: a saved online evaluation, changes to it, or a new one. */
+export const monitorPreviewFields = {
+  monitorId: z
+    .string()
+    .optional()
+    .describe(
+      "A saved online evaluation, from platform_list_monitors. The other fields change what is run; nothing is saved.",
+    ),
+  query: z
+    .string()
+    .optional()
+    .describe(
+      "The LangWatchQL query, as platform_check_monitor_query takes it. Needed without monitorId.",
+    ),
+  level: monitorLevelSchema.optional(),
+  schedule: monitorScheduleInputSchema.optional(),
+  days: z.number().int().min(1).max(90).optional().describe("The last days to read (default: 7)"),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(MONITOR_TEST_MAX_ROWS)
+    .optional()
+    .describe("How many of the newest to read (default: 5, a backtest 20)"),
+};
+
+/** The fields of a run that judges, on top of a preview's. */
+export const monitorTestFields = {
+  ...monitorPreviewFields,
+  evaluatorId: z
+    .string()
+    .optional()
+    .describe("A saved evaluator, in place of the online evaluation's own"),
+  evaluatorLabel: z.string().optional().describe("The evaluator's deploy label to run"),
+  evaluatorVersion: z.number().int().positive().optional().describe("The version to run"),
+  evaluator: z
+    .object({
+      evaluatorType: z.string().describe("A built-in evaluator, e.g. langevals/llm_boolean"),
+      settings: z.record(z.string(), z.unknown()).optional().describe("E.g. model and prompt"),
+    })
+    .optional()
+    .describe("An evaluator that is not saved, in place of evaluatorId"),
+  limitUsd: z
+    .number()
+    .positive()
+    .max(1000)
+    .optional()
+    .describe(
+      "The most this call may spend, in USD. Needed when the evaluator can cost money. Ask the user for the amount. It cannot stop calls that answer no cost, such as a workflow's or custom code's: there only limit caps the run.",
+    ),
+  traceIds: z
+    .array(z.string())
+    .min(1)
+    .max(MONITOR_TEST_MAX_ROWS)
+    .optional()
+    .describe("Judge these traces of the preview, in place of the newest matches"),
+  conversationIds: z
+    .array(z.string())
+    .min(1)
+    .max(MONITOR_TEST_MAX_ROWS)
+    .optional()
+    .describe("At level conversation, the conversations of traceIds"),
+};
+
+/** Said on both paid tools: a retry is judged and paid again. */
+export const MONITOR_PAID_RUN_DESCRIPTION =
+  "The judge calls are paid. If the call times out or the connection drops, do not call it again on your own: it may have run, and a second call is a new paid run. Tell the user and ask first.";
+
 export const MONITOR_UPDATE_END_RULE_DESCRIPTION =
   "When a conversation counts as ended; it replaces the saved rule as a whole. Left out keeps the saved one, null clears it. Leaving level conversation clears it.";
 

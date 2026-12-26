@@ -1,0 +1,742 @@
+/**
+ * @vitest-environment node
+ * The preview, test and backtest routes over the runtime a process mounts them on, with the
+ * services the page runs: only the query engine, the judge and the peers are stood in for.
+ * @see modules/evaluation/specs/online-evaluation-test-api.feature
+ */
+import type { AnalyticsApi, LangWatchQLPassInput } from "@langwatch/analytics-contract";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
+import { PermissionDeniedError, sealAuthorization } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DatasetApi, DatasetPage } from "@langwatch/dataset-contract";
+import type {
+  EvaluationApi,
+  EvaluationCostRecord,
+  EvaluationRunData,
+  OnlineEvaluationEstimate,
+} from "@langwatch/evaluation-contract";
+import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
+import {
+  type MonitorApi,
+  type MonitorMatchPlan,
+  MonitorNotFoundError,
+} from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
+import { nowInstant } from "@langwatch/time";
+import type { Protections, TraceApi } from "@langwatch/trace-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { buildMonitor } from "../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationTopicsChannel } from "../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../channels/memory/memory.provider-spend.channel.ts";
+import { EvaluationDraftPreconditionService } from "../../features/execution/services/evaluation-draft-precondition.service.ts";
+import type { EvaluationVerdictRunService } from "../../features/execution/services/evaluation-verdict-run.service.ts";
+import { OnlineEvaluationKeyRunnerService } from "../../features/execution/services/online-evaluation-key-runner.service.ts";
+import { OnlineEvaluationKeyTestService } from "../../features/execution/services/online-evaluation-key-test.service.ts";
+import { OnlineEvaluationTestSpendingService } from "../../features/execution/services/online-evaluation-test-spending.service.ts";
+import { OnlineEvaluationTestSubjectService } from "../../features/execution/services/online-evaluation-test-subject.service.ts";
+import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.evaluation.repositories.ts";
+import { DRAFT_TEST_CONCURRENCY } from "../../rules/evaluation-draft-test.rules.ts";
+import { EvaluationConfiguredJudgeService } from "../../services/evaluation-configured-judge.service.ts";
+import { OnlineEvaluationReaderService } from "../../services/online-evaluation-reader.service.ts";
+import { onlineEvaluationReaderCredential } from "../online-evaluation-estimate.rest.ts";
+import { onlineEvaluationTestRest } from "../online-evaluation-test.rest.ts";
+
+const PROJECT = "project_1";
+const KEY = "key_1";
+const NOW_MS = nowInstant().epochMilliseconds;
+const HOUR_MS = 60 * 60 * 1000;
+const SAVED_QUERY = "SELECT TraceId, ComputedInput AS input FROM traces";
+const OTHER_QUERY = "SELECT TraceId, ComputedInput AS input FROM traces WHERE TraceCount > 1";
+const JUDGE = {
+  evaluatorType: "langevals/llm_boolean",
+  settings: { model: "openai/gpt-5-mini", prompt: "Is the customer angry?" },
+};
+const CREDENTIAL = {
+  kind: "apiKey",
+  apiKeyId: KEY,
+  userId: null,
+  organizationId: "organization_1",
+  projectId: PROJECT,
+  teamId: "team_1",
+} as const;
+const SEES_ALL: Protections = {
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+};
+const PLAN: MonitorMatchPlan = {
+  version: 2,
+  mode: "streaming",
+  conditions: [],
+  end: null,
+  reads: ["trace"],
+  dependsOn: [],
+  variables: [{ name: "input", appFunction: null, text: "ComputedInput", source: "trace_input" }],
+};
+const PROOF = sealAuthorization({
+  actor: { type: "user", id: "user_1" },
+  principal: { type: "user", id: "user_1" },
+  scope: { organizationId: "organization_1" },
+  grants: [{ projectId: PROJECT, permissions: ["traces:view"], via: [], kind: "own" }],
+  expiresAt: NOW_MS + HOUR_MS,
+  purpose: { kind: "operator", entry: "EvaluationTraceBacktestService.backtest" },
+});
+
+type DraftRun = Parameters<EvaluationVerdictRunService["runDraft"]>[0];
+type Judge = (input: DraftRun) => Promise<SingleEvaluationResult>;
+
+const passesFor =
+  (amount: number): Judge =>
+  async () => ({ status: "processed", passed: true, cost: { amount, currency: "USD" } });
+
+const evaluatorRow = ({ version = 3, ...overrides }: Record<string, unknown> = {}) => ({
+  id: "evaluator_1",
+  projectId: PROJECT,
+  config: { evaluatorType: JUDGE.evaluatorType, settings: JUDGE.settings },
+  version,
+  ...overrides,
+});
+
+const MONITORS = [
+  buildMonitor({
+    id: "angry",
+    projectId: PROJECT,
+    evaluatorId: "evaluator_1",
+    checkType: JUDGE.evaluatorType,
+    query: SAVED_QUERY,
+    evaluator: evaluatorRow(),
+  }),
+  buildMonitor({ id: "before-queries", projectId: PROJECT, checkType: JUDGE.evaluatorType }),
+  buildMonitor({
+    id: "workflow",
+    projectId: PROJECT,
+    evaluatorId: "evaluator_2",
+    query: SAVED_QUERY,
+    evaluator: evaluatorRow({ id: "evaluator_2", type: "workflow", workflowId: "workflow_1" }),
+  }),
+];
+
+const tracesNamed = (count: number): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [`trace-${index}`, `question ${index}`]),
+  );
+
+const DATASET_PAGE: DatasetPage = {
+  id: "dataset_1",
+  name: "Answers",
+  columnTypes: ["question", "expected"].map((name) => ({ name, type: "string" })),
+  datasetRecords: [
+    { question: "Where is my order?", expected: "true" },
+    { question: "Refund me now!", expected: "false" },
+  ].map((entry, index) => ({
+    id: `row-${index}`,
+    datasetId: "dataset_1",
+    projectId: PROJECT,
+    entry,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  })),
+  count: 2,
+  page: 1,
+  limit: 20,
+  totalPages: 1,
+};
+
+/** The query engine over these traces, hiding their text from a reader who may not see it. */
+function analyticsOver({
+  traces,
+  protections,
+  statements,
+}: {
+  traces: Record<string, string>;
+  protections: Protections;
+  statements: string[];
+}) {
+  const shown = {
+    canSeeCapturedInput: protections.canSeeCapturedInput,
+    canSeeCapturedOutput: protections.canSeeCapturedOutput,
+    catalogue: { permissions: [] },
+  };
+  return createApiFixture<AnalyticsApi>({
+    resolveApiKeyRunCaller: async () => ({ id: PROJECT, lwqlKey: "key" }),
+    resolveApiKeyProtections: async () => shown,
+    describeLangWatchQLStatement: async () => ({
+      valid: true,
+      view: "traces",
+      conditions: [],
+      selections: [
+        { text: "TraceId", alias: null, appFunction: null },
+        { text: "ComputedInput", alias: "input", appFunction: null },
+      ],
+      parameters: [],
+      hasLimit: false,
+    }),
+    validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
+    assertLangWatchQLWithinBounds: async () => undefined,
+    executeLangWatchQLPass: async (input: LangWatchQLPassInput) => {
+      statements.push(input.sql);
+      const limit = input.pass.kind === "keys" ? input.pass.limit : 0;
+      return {
+        columns: [{ name: "TraceId", type: "String" }],
+        rows: Object.keys(traces)
+          .slice(0, limit)
+          .map((TraceId) => ({ TraceId })),
+      } as never;
+    },
+    hydrateLangWatchQLTextPage: async ({ traceIds, protections: asked }) => ({
+      rows: traceIds.map((TraceId) => ({
+        TraceId,
+        input: asked.canSeeCapturedInput ? traces[TraceId] : "[hidden]",
+      })),
+      isComplete: true,
+    }),
+  });
+}
+
+/** The routes over a project with these traces, this judge and what the key may do. */
+async function mount({
+  traces = tracesNamed(2),
+  judge = passesFor(0.02),
+  protections = SEES_ALL,
+  editorOn = true,
+  denied,
+  costPerCallUsd = null,
+  budget = { decision: "allow" },
+  stored = [],
+}: {
+  traces?: Record<string, string>;
+  judge?: Judge;
+  protections?: Protections;
+  editorOn?: boolean;
+  /** A permission the key does not hold. */
+  denied?: string;
+  costPerCallUsd?: number | null;
+  budget?: OnlineEvaluationBudgetCheck;
+  stored?: EvaluationRunData[];
+} = {}) {
+  const statements: string[] = [];
+  const judged: DraftRun[] = [];
+  const costs: EvaluationCostRecord[] = [];
+  const versionsRead: unknown[] = [];
+  const repositories = MemoryEvaluationRepositories.create();
+  for (const data of stored) await repositories.runs.upsert({ tenantId: PROJECT, data });
+  const stores = vi.spyOn(repositories.runs, "upsert");
+  const analytics = analyticsOver({ traces, protections, statements });
+  const flag = { isOn: async () => editorOn };
+  const readers = OnlineEvaluationReaderService.create({
+    analytics,
+    traces: createApiFixture<TraceApi>({ resolveApiKeyProtections: async () => protections }),
+  });
+  const monitors = createApiFixture<MonitorApi>({
+    describeQuery: async () => ({ valid: true, matchPlan: PLAN }) as never,
+    findById: async ({ id }) => MONITORS.find((candidate) => candidate.id === id),
+    getById: async ({ id }) => {
+      const found = MONITORS.find((candidate) => candidate.id === id);
+      if (!found) throw new MonitorNotFoundError(id);
+      return found;
+    },
+  });
+  const tests = OnlineEvaluationKeyTestService.create({
+    flag,
+    readers,
+    subjects: OnlineEvaluationTestSubjectService.create({
+      monitors,
+      evaluators: createApiFixture<EvaluatorApi>({
+        getById: async (input) => {
+          versionsRead.push(input);
+          const { evaluator } = buildMonitor({
+            evaluator: evaluatorRow({ version: input.version }),
+          });
+          if (!evaluator) throw new Error("The fixture has no evaluator");
+          return evaluator;
+        },
+      }),
+      judges: EvaluationConfiguredJudgeService.create({
+        settingsRecovery: { isDisabled: async () => false },
+      }),
+    }),
+    spending: OnlineEvaluationTestSpendingService.create({
+      budgets: MemoryProviderSpendChannel.create({ check: async () => budget }),
+      estimates: {
+        estimate: async () => ({ valid: true, costPerCallUsd }) as OnlineEvaluationEstimate,
+      },
+    }),
+    runner: OnlineEvaluationKeyRunnerService.create({
+      flag,
+      readers,
+      monitors,
+      analytics,
+      preconditions: EvaluationDraftPreconditionService.create({
+        traces: createApiFixture<TraceApi>({}),
+      }),
+      runner: {
+        runDraft: (input) => {
+          judged.push(input);
+          return judge(input);
+        },
+      },
+      execution: {
+        readInputs: async () => ({ kind: "skipped", details: "Nothing to read" }),
+        readTraceMedia: async () => ({}),
+      },
+      costs: {
+        recordEntry: async (entry) => {
+          costs.push(entry);
+          return { id: entry.id };
+        },
+      },
+      topics: MemoryEvaluationTopicsChannel.create(),
+      retention: { getRetentionDays: async () => 0 },
+      runs: repositories.runs,
+      datasets: createApiFixture<DatasetApi>({ findDatasetPage: async () => DATASET_PAGE }),
+      authz: createApiFixture<AuthzApi>({ authorizeInternal: async () => PROOF }),
+    }),
+  });
+  const app = createApiFixture<EvaluationApi>({
+    previewOnlineEvaluationForKey: (request) => tests.preview(request),
+    testOnlineEvaluationForKey: (request) => tests.test(request),
+    backtestOnlineEvaluationForKey: (request) => tests.backtest(request),
+    backtestOnlineEvaluationOnDatasetForKey: (request) => tests.backtestOnDataset(request),
+  });
+  const runtime = createRestRuntime({
+    authorization: restTestAuthorization(),
+    audit: { record: () => {} },
+    identity: {
+      authenticate: ({ permissions }) => {
+        const permission = permissions.find((candidate) => candidate === denied);
+        if (permission) {
+          const scope = { type: "project" as const, id: PROJECT };
+          throw new PermissionDeniedError({ permission, scope, denialReason: "no-grant" });
+        }
+        return {
+          actor: { type: "user", id: "user_1" },
+          scope: { tier: "project", id: PROJECT },
+        };
+      },
+    },
+  });
+  const hono = runtime.mount(onlineEvaluationTestRest.router(), {
+    app: () => app,
+    credential: "project",
+    onError: canonicalErrorResponse,
+    middlewareContext: [bindMiddlewareContext(onlineEvaluationReaderCredential, () => CREDENTIAL)],
+  });
+  const send = async (path: string, body: unknown, signal?: AbortSignal) => {
+    const response = await hono.fetch(
+      new Request(`http://api.test/api/v1/monitors${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        ...(signal ? { signal } : {}),
+      }),
+    );
+    return { status: response.status, body: await response.json() };
+  };
+  return { send, statements, judged, costs, versionsRead, stores };
+}
+
+const DATASET_BODY = {
+  datasetId: "dataset_1",
+  columns: { input: "question" },
+  expectedColumn: "expected",
+  limitUsd: 1,
+};
+
+describe("POST /api/v1/monitors/preview", () => {
+  /** @scenario "A key previews the traces a saved evaluation picks" */
+  it("lists the traces with the evaluator's variables, and judges none", async () => {
+    const { send, judged, costs } = await mount();
+
+    const { status, body } = await send("/preview", { monitorId: "angry" });
+
+    expect(status).toBe(200);
+    expect(body.traces).toEqual([
+      { traceId: "trace-0", variables: { input: "question 0" } },
+      { traceId: "trace-1", variables: { input: "question 1" } },
+    ]);
+    expect(body).not.toHaveProperty("contentHidden");
+    expect([judged, costs]).toEqual([[], []]);
+  });
+
+  /** @scenario "A key previews a query that is not saved" */
+  it("reads a query sent on its own", async () => {
+    const { send, statements } = await mount();
+
+    const { status, body } = await send("/preview", { query: OTHER_QUERY, limit: 1 });
+
+    expect(status).toBe(200);
+    expect(body.traces).toHaveLength(1);
+    expect(body.hasMore).toBe(true);
+    expect(statements).toEqual([OTHER_QUERY]);
+  });
+
+  /** @scenario "A query sent beside a saved evaluation is the one previewed" */
+  it("reads the query sent in place of the saved one", async () => {
+    const { send, statements } = await mount();
+
+    await send("/preview", { monitorId: "angry", query: OTHER_QUERY });
+
+    expect(statements).toEqual([OTHER_QUERY]);
+  });
+
+  /** @scenario "A saved evaluation without a query asks for one" */
+  it("asks for a query when the saved evaluation has none", async () => {
+    const { send } = await mount();
+
+    const { status, body } = await send("/preview", { monitorId: "before-queries" });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("online_evaluation_test_query_missing");
+  });
+});
+
+describe("POST /api/v1/monitors/test", () => {
+  /** @scenario "A key tests a saved evaluation and reads the verdicts and the cost" */
+  it("answers each verdict with its cost, the total and one cost row a call", async () => {
+    const { send, costs } = await mount();
+
+    const { status, body } = await send("/test", { monitorId: "angry", limitUsd: 1 });
+
+    expect(status).toBe(200);
+    expect(body.traces).toEqual([
+      expect.objectContaining({ traceId: "trace-0", passed: true, costUsd: 0.02 }),
+      expect.objectContaining({ traceId: "trace-1", passed: true, costUsd: 0.02 }),
+    ]);
+    expect(body).toMatchObject({
+      limitUsd: 1,
+      totalCostUsd: 0.04,
+      judgeCalls: 2,
+      unknownCostCalls: 0,
+      stoppedAtLimit: false,
+      hasLateCosts: false,
+    });
+    expect(costs).toEqual([
+      expect.objectContaining({
+        costType: "EVALUATION_TEST",
+        amount: 0.02,
+        extraInfo: { trace_id: "trace-0", api_key_id: KEY },
+      }),
+      expect.objectContaining({ extraInfo: { trace_id: "trace-1", api_key_id: KEY } }),
+    ]);
+  });
+
+  /** @scenario "A key tests a judge that is not saved" */
+  it("judges with the evaluator the request describes", async () => {
+    const { send, judged } = await mount({ traces: tracesNamed(1) });
+
+    const { status } = await send("/test", {
+      query: SAVED_QUERY,
+      evaluator: JUDGE,
+      limitUsd: 1,
+    });
+
+    expect(status).toBe(200);
+    expect(judged).toEqual([expect.objectContaining(JUDGE)]);
+  });
+
+  /** @scenario "A key tests a saved evaluator at a version" */
+  it("judges with the version asked for", async () => {
+    const { send, judged, versionsRead } = await mount({ traces: tracesNamed(1) });
+
+    await send("/test", {
+      query: SAVED_QUERY,
+      evaluatorId: "evaluator_1",
+      evaluatorVersion: 2,
+      limitUsd: 1,
+    });
+
+    expect(versionsRead).toEqual([{ id: "evaluator_1", projectId: PROJECT, version: 2 }]);
+    expect(judged).toEqual([expect.objectContaining({ evaluatorVersion: 2 })]);
+  });
+
+  /** @scenario "A test that can cost money is refused without a limit" */
+  it("refuses before a trace is read, and says what to send", async () => {
+    const { send, statements, judged } = await mount();
+
+    const { status, body } = await send("/test", { monitorId: "angry" });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("online_evaluation_test_limit_required");
+    expect(JSON.stringify(body)).toContain("limitUsd");
+    expect([statements, judged]).toEqual([[], []]);
+  });
+
+  /** @scenario "A workflow or custom code evaluator always needs a limit" */
+  it.each([
+    { monitorId: "workflow" },
+    { query: SAVED_QUERY, evaluator: { evaluatorType: "code/1" } },
+  ])("refuses %o without a limit", async (subject) => {
+    const { send } = await mount();
+
+    const { status, body } = await send("/test", subject);
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("online_evaluation_test_limit_required");
+  });
+
+  /** @scenario "A check that calls no model needs no limit" */
+  it("runs a rule-based check without a limit, at no cost", async () => {
+    const { send } = await mount({ judge: async () => ({ status: "processed", passed: true }) });
+
+    const { status, body } = await send("/test", {
+      query: SAVED_QUERY,
+      evaluator: { evaluatorType: "langevals/exact_match" },
+    });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ limitUsd: null, totalCostUsd: 0, unknownCostCalls: 0 });
+  });
+
+  /** @scenario "The judge calls stop at the spending limit" */
+  it("starts no call the limit has no room for", async () => {
+    const { send, judged } = await mount({ traces: tracesNamed(10), judge: passesFor(0.1) });
+
+    const { body } = await send("/test", { monitorId: "angry", limit: 10, limitUsd: 0.35 });
+
+    expect(judged).toHaveLength(3);
+    expect(body.totalCostUsd).toBeCloseTo(0.3);
+    expect(body).toMatchObject({ judgeCalls: 3, stoppedAtLimit: true });
+    const left = body.traces.filter((trace: { status: string }) => trace.status === "skipped");
+    expect(left).toHaveLength(7);
+    expect(left[0].details).toContain("spending limit");
+  });
+
+  /** @scenario "A limit below the price of one call is refused" */
+  it("refuses a limit no call fits in", async () => {
+    const { send, judged } = await mount({ costPerCallUsd: 0.2 });
+
+    const { status, body } = await send("/test", { monitorId: "angry", limitUsd: 0.05 });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("online_evaluation_test_limit_too_low");
+    expect(JSON.stringify(body)).toMatch(/0\.2 USD.*0\.05 USD/);
+    expect(judged).toEqual([]);
+  });
+
+  /** @scenario "A cost that cannot be read is never answered as zero" */
+  it("answers an unknown cost as unknown", async () => {
+    const { send, costs } = await mount({
+      traces: tracesNamed(3),
+      judge: async () => ({ status: "processed", passed: true }),
+    });
+
+    const { body } = await send("/test", { monitorId: "workflow", limitUsd: 0.01 });
+
+    expect(body.traces).toHaveLength(3);
+    expect(body).toMatchObject({
+      totalCostUsd: null,
+      judgeCalls: 3,
+      unknownCostCalls: 3,
+      stoppedAtLimit: false,
+    });
+    expect(costs).toEqual([]);
+  });
+
+  /** @scenario "A spent budget that blocks refuses the test" */
+  it("refuses while a budget that blocks is spent, and names it", async () => {
+    const { send, statements, judged } = await mount({
+      budget: {
+        decision: "stop",
+        stop: {
+          budget: { kind: "budget", id: "budget_1", name: "Monthly AI", scope: "ORGANIZATION" },
+          limitUsd: 10,
+          spentUsd: 10,
+          resumesAt: null,
+        },
+      },
+    });
+
+    const { status, body } = await send("/test", { monitorId: "angry", limitUsd: 1 });
+
+    expect(status).toBe(402);
+    expect(JSON.stringify(body)).toContain("Monthly AI");
+    expect([statements, judged]).toEqual([[], []]);
+  });
+
+  /** @scenario "A caller that hangs up starts no new judge calls" */
+  it("lets running calls finish and starts no other", async () => {
+    const caller = new AbortController();
+    const { send, judged, costs } = await mount({
+      traces: tracesNamed(10),
+      costPerCallUsd: 0.01,
+      judge: async (input) => {
+        caller.abort();
+        return passesFor(0.01)(input);
+      },
+    });
+
+    await send("/test", { monitorId: "angry", limit: 10, limitUsd: 1 }, caller.signal).catch(
+      () => undefined,
+    );
+
+    expect(judged).toHaveLength(DRAFT_TEST_CONCURRENCY);
+    expect(costs).toHaveLength(DRAFT_TEST_CONCURRENCY);
+  });
+
+  /** @scenario "A test leaves no evaluation result behind" */
+  it("stores no evaluation result", async () => {
+    const { send, stores } = await mount();
+
+    await send("/test", { monitorId: "angry", limitUsd: 1 });
+
+    expect(stores).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Content the project hides from a key is not judged" */
+  it("hands the judge only what the key may read, and says so", async () => {
+    const { send, judged } = await mount({
+      traces: { "trace-a": "my card number" },
+      protections: { ...SEES_ALL, canSeeCapturedInput: false },
+    });
+
+    const { body } = await send("/test", { monitorId: "angry", limitUsd: 1 });
+
+    expect(JSON.stringify([judged, body])).not.toContain("my card number");
+    expect(body.contentHidden).toBe(true);
+  });
+});
+
+describe("POST /api/v1/monitors/backtest", () => {
+  const storedRun = ({ traceId, passed }: { traceId: string; passed: boolean }) =>
+    ({
+      evaluationId: `run-${traceId}`,
+      evaluatorId: "angry",
+      evaluatorType: JUDGE.evaluatorType,
+      evaluatorName: null,
+      evaluatorVersion: 3,
+      traceId,
+      isGuardrail: false,
+      status: "processed",
+      score: null,
+      passed,
+      label: null,
+      details: null,
+      inputs: null,
+      error: null,
+      errorDetails: null,
+      createdAt: NOW_MS - HOUR_MS,
+      updatedAt: NOW_MS - HOUR_MS,
+      LastEventOccurredAt: NOW_MS - HOUR_MS,
+      archivedAt: null,
+      startedAt: NOW_MS - HOUR_MS,
+      completedAt: NOW_MS - HOUR_MS,
+      scheduledAt: NOW_MS - HOUR_MS,
+      costId: null,
+      origin: "online",
+    }) satisfies EvaluationRunData;
+
+  /** @scenario "A backtest compares with the results the saved evaluation stored" */
+  it("sets each verdict beside the stored one", async () => {
+    const { send } = await mount({
+      stored: [
+        storedRun({ traceId: "trace-0", passed: true }),
+        storedRun({ traceId: "trace-1", passed: false }),
+      ],
+    });
+
+    const { status, body } = await send("/backtest", { monitorId: "angry", limitUsd: 1 });
+
+    expect(status).toBe(200);
+    expect(body.agreement).toEqual({ matched: 1, compared: 2 });
+    expect(body.rows.map((row: { agrees: boolean }) => row.agrees)).toEqual([true, false]);
+    expect(body).toMatchObject({ limitUsd: 1, totalCostUsd: 0.04, judgeCalls: 2 });
+  });
+
+  /** @scenario "A dataset backtest compares with the expected answers" */
+  it("sets each verdict beside the dataset's expected answer", async () => {
+    const { send, judged } = await mount();
+
+    const { status, body } = await send("/backtest/dataset", {
+      ...DATASET_BODY,
+      evaluator: JUDGE,
+    });
+
+    expect(status).toBe(200);
+    expect(judged).toHaveLength(2);
+    expect(body.rows).toEqual([
+      expect.objectContaining({ rowId: "row-0", expected: "true", agrees: true }),
+      expect.objectContaining({ rowId: "row-1", expected: "false", agrees: false }),
+    ]);
+    expect(body).toMatchObject({
+      rowCount: 2,
+      agreement: { matched: 1, compared: 2 },
+      totalCostUsd: 0.04,
+    });
+  });
+});
+
+describe("what a key may do", () => {
+  const paid = { monitorId: "angry", limitUsd: 1 };
+
+  /** @scenario "Each missing permission refuses the request" */
+  it.each([
+    ["/preview", "evaluations:manage", { monitorId: "angry" }],
+    ["/preview", "traces:view", { monitorId: "angry" }],
+    ["/test", "evaluations:manage", paid],
+    ["/test", "traces:view", paid],
+    ["/test", "cost:view", paid],
+    ["/backtest", "evaluations:manage", paid],
+    ["/backtest", "traces:view", paid],
+    ["/backtest", "cost:view", paid],
+    ["/backtest/dataset", "evaluations:manage", { ...DATASET_BODY, evaluator: JUDGE }],
+    ["/backtest/dataset", "datasets:view", { ...DATASET_BODY, evaluator: JUDGE }],
+    ["/backtest/dataset", "cost:view", { ...DATASET_BODY, evaluator: JUDGE }],
+  ])("refuses %s without %s", async (path, denied, body) => {
+    const { send, judged } = await mount({ denied });
+
+    expect((await send(path, body)).status).toBe(403);
+    expect(judged).toEqual([]);
+  });
+
+  /** @scenario "An evaluation of another project is not found by a test" */
+  it.each(["/preview", "/test", "/backtest"])("answers 404 on %s", async (path) => {
+    const { send } = await mount();
+
+    const { status, body } = await send(path, { monitorId: "elsewhere" });
+
+    expect(status).toBe(404);
+    expect(JSON.stringify(body)).toContain("monitor_not_found");
+  });
+
+  /** @scenario "A test is refused while the editor is off" */
+  it.each(["/preview", "/test", "/backtest"])("refuses %s with the editor off", async (path) => {
+    const { send } = await mount({ editorOn: false });
+
+    const { status, body } = await send(path, { monitorId: "angry" });
+
+    expect(status).toBe(403);
+    expect(JSON.stringify(body)).toContain("online_evaluation_test_unavailable");
+  });
+
+  /** @scenario "A body that names no query or judge says what to send" */
+  it.each([
+    [{}, "Send monitorId for a saved online evaluation, or a query."],
+    [{ query: SAVED_QUERY }, "Send evaluatorId for a saved evaluator"],
+    [
+      { query: SAVED_QUERY, evaluatorId: "evaluator_1", evaluator: JUDGE },
+      "Send evaluatorId or evaluator, not both.",
+    ],
+    [
+      { monitorId: "angry", evaluatorLabel: "production", evaluatorVersion: 2 },
+      "Send evaluatorLabel or evaluatorVersion, not both.",
+    ],
+    [
+      { query: SAVED_QUERY, evaluator: JUDGE, evaluatorVersion: 2 },
+      "A label or a version needs a saved evaluator.",
+    ],
+  ])("refuses %o", async (body, reason) => {
+    const { send } = await mount();
+
+    const answer = await send("/test", body);
+
+    expect(answer.status).toBe(422);
+    expect(JSON.stringify(answer.body)).toContain(reason);
+  });
+});

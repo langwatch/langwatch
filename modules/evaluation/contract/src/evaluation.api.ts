@@ -93,11 +93,29 @@ import type {
   OnlineEvaluationBackfillStateInput,
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
+import type {
+  OnlineEvaluationRestBacktestInput,
+  OnlineEvaluationRestBacktestResult,
+  OnlineEvaluationRestDatasetBacktestInput,
+  OnlineEvaluationRestDatasetBacktestResult,
+  OnlineEvaluationRestPreview,
+  OnlineEvaluationRestPreviewInput,
+  OnlineEvaluationRestTestInput,
+  OnlineEvaluationRestTestResult,
+} from "./online-evaluation-test-rest.ts";
 
 /** Who reads an online evaluation: a signed-in member, or the credential of a REST request. */
 export type OnlineEvaluationReader =
   | Readonly<{ id: string }>
   | Readonly<{ credential: RestProjectCredentialPrincipal }>;
+
+/** One request of an API key that tests an online evaluation; the signal ends when it hangs up. */
+export type OnlineEvaluationKeyRequest<Input> = Readonly<{
+  projectId: string;
+  input: Input;
+  by: Extract<OnlineEvaluationReader, { credential: unknown }>;
+  signal?: AbortSignal | undefined;
+}>;
 
 /** The complete callable Evaluation capability shared by process peers. */
 export interface EvaluationApi {
@@ -141,6 +159,25 @@ export interface EvaluationApi {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview>;
+  /** The traces a saved evaluation or a query picks, as the API key; no judge runs. */
+  previewOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestPreviewInput>,
+  ): Promise<OnlineEvaluationRestPreview>;
+  /**
+   * Test it as an API key: the page's run under a spending limit, with what it cost. Refused
+   * without a limit when the evaluator can cost money, and while a budget blocks.
+   */
+  testOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestTestInput>,
+  ): Promise<OnlineEvaluationRestTestResult>;
+  /** The same on past traces, beside the verdicts the saved evaluation stored for them. */
+  backtestOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestBacktestInput>,
+  ): Promise<OnlineEvaluationRestBacktestResult>;
+  /** The same on a dataset's first rows, beside the expected answers. */
+  backtestOnlineEvaluationOnDatasetForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetBacktestInput>,
+  ): Promise<OnlineEvaluationRestDatasetBacktestResult>;
   /** Nudges the evaluator runtime ahead of a run. */
   warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup>;
   executeForTrace(input: ExecuteEvaluationCommand): Promise<EvaluationExecutionResult>;

@@ -117,6 +117,74 @@ export class OnlineEvaluationTestUnavailableError extends HandledError {
   }
 }
 
+/** A test over an API key whose evaluator can cost money, sent without the most it may spend. */
+export class OnlineEvaluationTestLimitRequiredError extends HandledError {
+  declare readonly code: "online_evaluation_test_limit_required";
+
+  constructor() {
+    super(
+      "online_evaluation_test_limit_required",
+      'Judging these rows can cost money. Send limitUsd with the most this request may spend in USD, for example "limitUsd": 0.5.',
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationTestLimitRequiredError";
+  }
+}
+
+/** A spending limit below what one judge call is expected to cost: no row could be judged. */
+export class OnlineEvaluationTestLimitTooLowError extends HandledError {
+  declare readonly code: "online_evaluation_test_limit_too_low";
+
+  constructor({ limitUsd, costPerCallUsd }: { limitUsd: number; costPerCallUsd: number }) {
+    super(
+      "online_evaluation_test_limit_too_low",
+      `One judge call is expected to cost about ${usdText(costPerCallUsd)} USD, more than the limitUsd of ${usdText(limitUsd)}. Send a higher limitUsd.`,
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationTestLimitTooLowError";
+  }
+}
+
+/** An amount in plain digits, which a small number's own text writes with an exponent. */
+function usdText(amount: number): string {
+  return new Intl.NumberFormat("en-US", {
+    maximumSignificantDigits: 3,
+    useGrouping: false,
+  }).format(amount);
+}
+
+/** A budget of the organization, team or project that blocks spending and is spent. */
+export class OnlineEvaluationTestBudgetSpentError extends HandledError {
+  declare readonly code: "online_evaluation_test_budget_spent";
+
+  constructor({ budgetName, resumesAt }: { budgetName: string; resumesAt: string | null }) {
+    const next =
+      resumesAt === null
+        ? "Raise or reset the budget"
+        : `Raise the budget, or wait until it resets at ${resumesAt}`;
+    super(
+      "online_evaluation_test_budget_spent",
+      `The budget "${budgetName}" is spent, so nothing was judged. ${next}, then send the request again.`,
+      { httpStatus: 402, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationTestBudgetSpentError";
+  }
+}
+
+/** A saved evaluation made before queries, tested without sending one. */
+export class OnlineEvaluationTestQueryMissingError extends HandledError {
+  declare readonly code: "online_evaluation_test_query_missing";
+
+  constructor() {
+    super(
+      "online_evaluation_test_query_missing",
+      "This online evaluation has no query yet. Send the query to test with it.",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationTestQueryMissingError";
+  }
+}
+
 /** An evaluation a backfill cannot count, or that is turned off (ADR-277). */
 export class OnlineEvaluationBackfillRefusedError extends HandledError {
   declare readonly code: "online_evaluation_backfill_refused";

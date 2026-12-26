@@ -40,6 +40,15 @@ import {
   type OnlineEvaluationTestPreview,
   type OnlineEvaluationTestPreviewInput,
   type OnlineEvaluationTestResult,
+  type OnlineEvaluationKeyRequest,
+  type OnlineEvaluationRestBacktestInput,
+  type OnlineEvaluationRestBacktestResult,
+  type OnlineEvaluationRestDatasetBacktestInput,
+  type OnlineEvaluationRestDatasetBacktestResult,
+  type OnlineEvaluationRestPreview,
+  type OnlineEvaluationRestPreviewInput,
+  type OnlineEvaluationRestTestInput,
+  type OnlineEvaluationRestTestResult,
   type RunTraceEvaluationInput,
   type WarmupEvaluatorsInput,
 } from "@langwatch/evaluation-contract";
@@ -144,6 +153,10 @@ import { EvaluationStuckRunSweepService } from "../features/execution/services/e
 import { EvaluationTraceBacktestService } from "../features/execution/services/evaluation-trace-backtest.service.ts";
 import { EvaluationVerdictRunService } from "../features/execution/services/evaluation-verdict-run.service.ts";
 import { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
+import { OnlineEvaluationKeyRunnerService } from "../features/execution/services/online-evaluation-key-runner.service.ts";
+import { OnlineEvaluationKeyTestService } from "../features/execution/services/online-evaluation-key-test.service.ts";
+import { OnlineEvaluationTestSpendingService } from "../features/execution/services/online-evaluation-test-spending.service.ts";
+import { OnlineEvaluationTestSubjectService } from "../features/execution/services/online-evaluation-test-subject.service.ts";
 import { EvaluationMicrobatchClockService } from "../features/microbatch/services/evaluation-microbatch-clock.service.ts";
 import { EvaluationMicrobatchFlagService } from "../features/microbatch/services/evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchQueueService } from "../features/microbatch/services/evaluation-microbatch-queue.service.ts";
@@ -158,6 +171,7 @@ import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversatio
 import { resultReasonFieldOf } from "../rules/evaluation-failure-cause.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
+import { EvaluationConfiguredJudgeService } from "../services/evaluation-configured-judge.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
 import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
@@ -186,6 +200,8 @@ export type EvaluationInfrastructure = Readonly<{
   ledger: EvaluationLedger;
   runner: EvaluationRunner;
   draftTests: EvaluationDraftTests;
+  /** The same runs for an API key, under its spending limit. */
+  keyTests: EvaluationKeyTests;
 }>;
 
 /** A test, a preview and a backtest of an unsaved online evaluation, as one capability. */
@@ -248,6 +264,12 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       backtest: async () => unavailable("online evaluation test runtime"),
       testRows: async () => unavailable("online evaluation test runtime"),
       backtestOnTraces: async () => unavailable("online evaluation test runtime"),
+    },
+    keyTests: {
+      preview: async () => unavailable("online evaluation test runtime"),
+      test: async () => unavailable("online evaluation test runtime"),
+      backtest: async () => unavailable("online evaluation test runtime"),
+      backtestOnDataset: async () => unavailable("online evaluation test runtime"),
     },
   };
 }
@@ -332,6 +354,12 @@ interface EvaluationDraftTests {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult>;
 }
+
+/** Previews, tests and backtests an online evaluation for an API key. */
+type EvaluationKeyTests = Pick<
+  OnlineEvaluationKeyTestService,
+  "preview" | "test" | "backtest" | "backtestOnDataset"
+>;
 
 type EvaluationSetup = FeatureSetup<
   typeof EvaluationModule.dependencies,
@@ -443,6 +471,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #ledger: EvaluationLedger;
   readonly #runner: EvaluationRunner;
   readonly #draftTests: EvaluationDraftTests;
+  readonly #keyTests: EvaluationKeyTests;
   readonly #guardrails: EvaluationGuardrailCheckService;
   readonly #guardrailCalls: EvaluationGuardrailCallService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
@@ -546,6 +575,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#ledger = members.ledger;
     this.#runner = members.runner;
     this.#draftTests = members.draftTests;
+    this.#keyTests = members.keyTests;
     this.#guardrails = EvaluationGuardrailCheckService.create({
       runner: members.runner,
       ledger: members.ledger,
@@ -669,6 +699,20 @@ export class EvaluationModule implements EvaluationApiContract {
     const preconditions = EvaluationDraftPreconditionService.create({
       traces: dependencies.traces,
     });
+    const settingsRecovery = EvaluationSettingsRecoverySwitchService.create(
+      dependencies.featureFlags,
+    );
+    const readers = OnlineEvaluationReaderService.create(dependencies);
+    const estimates = OnlineEvaluationEstimateService.create({
+      analytics: dependencies.analytics,
+      readers,
+      monitors: dependencies.monitors,
+      modelProviders: dependencies.modelProviders,
+      projects: dependencies.projects,
+      editorFlag,
+      preconditions,
+      cache: repositories.estimateCache,
+    });
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       backfills: EvaluationBackfillService.create({
@@ -678,17 +722,8 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         retention: EvaluationRetentionDaysService.create(dependencies.retention),
         results: repositories.onlineResults,
-        estimates: OnlineEvaluationEstimateService.create({
-          analytics: dependencies.analytics,
-          readers: OnlineEvaluationReaderService.create(dependencies),
-          monitors: dependencies.monitors,
-          modelProviders: dependencies.modelProviders,
-          projects: dependencies.projects,
-          editorFlag,
-          preconditions,
-          cache: repositories.estimateCache,
-        }),
-        settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+        estimates,
+        settingsRecovery,
         pages: backfillPages,
         preconditions,
       }),
@@ -804,6 +839,34 @@ export class EvaluationModule implements EvaluationApiContract {
       traces: dependencies.traces,
       retention: dependencies.retention,
     });
+    const keyTests = OnlineEvaluationKeyTestService.create({
+      flag: editorFlag,
+      readers,
+      subjects: OnlineEvaluationTestSubjectService.create({
+        monitors: dependencies.monitors,
+        evaluators: dependencies.evaluators,
+        judges: EvaluationConfiguredJudgeService.create({ settingsRecovery }),
+      }),
+      spending: OnlineEvaluationTestSpendingService.create({
+        budgets: channels.spend,
+        estimates,
+      }),
+      runner: OnlineEvaluationKeyRunnerService.create({
+        flag: editorFlag,
+        preconditions,
+        monitors: dependencies.monitors,
+        analytics: dependencies.analytics,
+        runner,
+        execution,
+        costs,
+        topics: channels.topics,
+        readers,
+        retention: dependencies.retention,
+        runs: repositories.runs,
+        datasets: dependencies.datasets,
+        authz: dependencies.authz,
+      }),
+    });
     const microbatchFlag = EvaluationMicrobatchFlagService.create({
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
@@ -886,6 +949,7 @@ export class EvaluationModule implements EvaluationApiContract {
             traces: dependencies.traces,
           }),
         }),
+        keyTests,
         warmup: {
           probe: ({ projectId }) =>
             dependencies.workflows.postStudioEvent({
@@ -1329,6 +1393,30 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
     return this.#draftTests.preview({ input, by });
+  }
+
+  previewOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestPreviewInput>,
+  ): Promise<OnlineEvaluationRestPreview> {
+    return this.#keyTests.preview(request);
+  }
+
+  testOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestTestInput>,
+  ): Promise<OnlineEvaluationRestTestResult> {
+    return this.#keyTests.test(request);
+  }
+
+  backtestOnlineEvaluationForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestBacktestInput>,
+  ): Promise<OnlineEvaluationRestBacktestResult> {
+    return this.#keyTests.backtest(request);
+  }
+
+  backtestOnlineEvaluationOnDatasetForKey(
+    request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetBacktestInput>,
+  ): Promise<OnlineEvaluationRestDatasetBacktestResult> {
+    return this.#keyTests.backtestOnDataset(request);
   }
 
   async warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup> {

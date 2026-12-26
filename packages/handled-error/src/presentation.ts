@@ -3702,6 +3702,25 @@ const presentations = {
     describe: () =>
       "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
   },
+  online_evaluation_test_budget_spent: {
+    title: "The budget is spent",
+    describe: () =>
+      "A budget that blocks spending is used up, so nothing was judged. Raise it or wait until it resets, then test again.",
+  },
+  online_evaluation_test_limit_required: {
+    title: "A spending limit is needed",
+    describe: () =>
+      "Judging can cost money. Send limitUsd with the most this request may spend in USD.",
+  },
+  online_evaluation_test_limit_too_low: {
+    title: "The spending limit is too low",
+    describe: () =>
+      "One judge call is expected to cost more than the limit. Send a higher limitUsd.",
+  },
+  online_evaluation_test_query_missing: {
+    title: "The online evaluation has no query",
+    describe: () => "Send the query to test with it, or add one to the online evaluation first.",
+  },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
     describe: () =>

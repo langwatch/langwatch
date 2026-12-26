@@ -31,7 +31,7 @@ export function estimateInputOf({
   engine,
   settings,
 }: {
-  monitor: MonitorWithEvaluator;
+  monitor: Pick<MonitorWithEvaluator, "projectId">;
   query: string;
   byConversation: boolean;
   resolved: ResolvedEvaluatorVersion;

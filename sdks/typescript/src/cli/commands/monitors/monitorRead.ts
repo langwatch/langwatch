@@ -32,17 +32,23 @@ export const readWholeNumber = ({
 export const readMonitor = async <Monitor extends MonitorRow, Answer>({
   reference,
   what,
+  progress = `Fetching the ${what} of "${reference}"`,
+  action = `fetch the ${what}`,
   read,
 }: {
   reference: string;
   /** What is read, as the spinner and a failure name it, e.g. "results". */
   what: string;
+  /** The spinner's words, when the command does more than read. */
+  progress?: string;
+  /** What a failure names. */
+  action?: string;
   read: (input: { service: MonitorsApiService; monitor: Monitor }) => Promise<Answer>;
 }): Promise<{ monitor: Monitor; answer: Answer }> => {
   await resolveCredentials();
   const apiKey = scopedApiKey() ?? process.env.LANGWATCH_API_KEY ?? "";
   const endpoint = resolveControlPlaneUrl();
-  const spinner = createSpinner(`Fetching the ${what} of "${reference}"...`).start();
+  const spinner = createSpinner(`${progress}...`).start();
   try {
     const found = await findMonitor<Monitor>({ endpoint, apiKey, reference });
     if ("failed" in found) {
@@ -54,7 +60,7 @@ export const readMonitor = async <Monitor extends MonitorRow, Answer>({
     spinner.succeed(`${monitor.name} (${monitor.id})`);
     return { monitor, answer };
   } catch (error) {
-    failSpinner({ spinner, error, action: `fetch the ${what}` });
+    failSpinner({ spinner, error, action });
     process.exit(1);
   }
 };

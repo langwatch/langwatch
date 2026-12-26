@@ -149,6 +149,43 @@ Feature: MCP online evaluation tools
     Then each line has the result, runs and cost of the last 7 days
 
   @unit
+  Scenario: Agent previews the traces an online evaluation picks
+    When the agent calls platform_preview_monitor with an id or a query
+    Then the answer lists the newest traces with the variables the evaluator would read
+    And it names the tool that tests them
+
+  @unit
+  Scenario: Agent tests an online evaluation under a spending limit
+    When the agent calls platform_test_monitor with a query, an evaluator and limitUsd
+    Then the answer has each verdict and what the calls cost beside the limit
+
+  @unit
+  Scenario: Agent tests an evaluator whose cost cannot be read
+    Given a workflow evaluator that answers no cost
+    When the agent calls platform_test_monitor
+    Then the answer says the cost is unknown, not zero, and that the limit cannot stop such calls
+
+  @unit
+  Scenario: The paid tools tell the agent not to repeat a call that was lost
+    When the agent lists the tools
+    Then the test and the backtest say that a second call is a new paid run
+
+  @unit
+  Scenario: Agent backtests an online evaluation on past traces
+    When the agent calls platform_backtest_monitor with an id
+    Then each verdict is beside the stored one, and the answer counts the matches
+
+  @unit
+  Scenario: Agent backtests a judge on a dataset
+    When the agent calls platform_backtest_monitor with a dataset and its columns
+    Then each verdict is beside the expected answer, and the answer counts the matches
+
+  @unit
+  Scenario: Agent mixes trace and dataset fields in a backtest
+    When the agent calls platform_backtest_monitor with a dataset and days
+    Then it is refused, naming the field, before any judge call
+
+  @unit
   Scenario: Agent creates an evaluator with the answers that fail
     When the agent calls platform_create_evaluator with failOn
     Then the platform receives it

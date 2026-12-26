@@ -13,12 +13,15 @@ import { createDatasetSchema, datasetColumnDefinitionSchema } from "./schemas/cr
 import {
   MONITOR_DAILY_CAP_DESCRIPTION,
   MONITOR_EVALUATOR_LABEL_DESCRIPTION,
+  MONITOR_PAID_RUN_DESCRIPTION,
   MONITOR_QUERY_DESCRIPTION,
   MONITOR_UPDATE_END_RULE_DESCRIPTION,
   MONITOR_UPDATE_SCHEDULE_DESCRIPTION,
   monitorEndRuleInputSchema,
   monitorLevelSchema,
+  monitorPreviewFields,
   monitorScheduleInputSchema,
+  monitorTestFields,
 } from "./schemas/monitors.ts";
 import { runExperimentSchema } from "./schemas/run-experiment.ts";
 import {
@@ -2395,6 +2398,55 @@ function registerMonitorTools(server: McpServer): void {
       requireApiKey();
       const { handleGetMonitorResults } = await import("./tools/get-monitor-results.ts");
       return handleGetMonitorResults(params);
+    }),
+  );
+
+  server.tool(
+    "platform_preview_monitor",
+    "List the newest traces an online evaluation picks, with the variables its evaluator would read: a saved one, a saved one with changes, or a query that is not saved. Runs no judge, costs nothing and saves nothing.",
+    monitorPreviewFields,
+    withToolLogging("platform_preview_monitor", async (params) => {
+      requireApiKey();
+      const { handlePreviewMonitor } = await import("./tools/test-monitor.ts");
+      return handlePreviewMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_test_monitor",
+    `Judge the newest traces an online evaluation picks, before it is saved or turned on, and answer each verdict and what it cost. Preview first with platform_preview_monitor. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
+    monitorTestFields,
+    withToolLogging("platform_test_monitor", async (params) => {
+      requireApiKey();
+      const { handleTestMonitor } = await import("./tools/test-monitor.ts");
+      return handleTestMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_backtest_monitor",
+    `Judge past traces and compare each verdict with the result the online evaluation stored, or, with datasetId, judge a dataset's rows and compare with their expected answers. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
+    {
+      ...monitorTestFields,
+      datasetId: z
+        .string()
+        .optional()
+        .describe("Judge this dataset's rows in place of traces: its id or slug"),
+      columns: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe(
+          'With datasetId, the column each variable of the evaluator reads, e.g. {"input":"question"}',
+        ),
+      expectedColumn: z
+        .string()
+        .optional()
+        .describe("With datasetId, the column with the expected answer"),
+    },
+    withToolLogging("platform_backtest_monitor", async (params) => {
+      requireApiKey();
+      const { handleBacktestMonitor } = await import("./tools/test-monitor.ts");
+      return handleBacktestMonitor(params);
     }),
   );
 

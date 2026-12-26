@@ -9,6 +9,7 @@ import {
   type MonitorResults,
   type MonitorResultsSummaries,
   type MonitorResultTotals,
+  type MonitorVerdict,
 } from "../langwatch-api-monitors.ts";
 import { monitorToolError, monitorToolText, type MonitorToolResult } from "./create-monitor.ts";
 
@@ -16,7 +17,7 @@ type MonitorResultView = "overview" | "latest" | "batches" | "topics";
 
 const DEFAULT_DAYS = 7;
 const LABELS_SHOWN = 3;
-const HIDDEN_CONTENT =
+export const HIDDEN_CONTENT =
   "- Hidden: the project hides captured content from this API key, so details, errors and reasons are left out";
 
 interface GetMonitorResultsParams {
@@ -111,7 +112,8 @@ async function overview({ id, days = DEFAULT_DAYS }: GetMonitorResultsParams): P
   return [`Results of ${id} over ${overLast(days)}:`, ...overviewLines(results), `Next: ${next}`];
 }
 
-function verdictOf({ status, passed, score, label }: MonitorLatestResult): string {
+/** What one result answered: pass, fail, error or skipped, then its score and label. */
+export function verdictOf({ status, passed, score, label }: MonitorVerdict): string {
   if (status !== "processed") return status;
   const verdict = passed === null ? [] : [passed ? "pass" : "fail"];
   const scored = score === null ? [] : [String(Number(score.toFixed(2)))];

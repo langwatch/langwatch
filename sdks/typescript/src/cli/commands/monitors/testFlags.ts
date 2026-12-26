@@ -1,0 +1,202 @@
+/**
+ * The flags of `monitor preview`, `monitor test` and `monitor backtest`, read into the fields the
+ * REST API takes. A malformed flag fails here, before any request and before any judge call.
+ */
+import type {
+  MonitorTestJudge,
+  MonitorTestSubject,
+  TestMonitorBody,
+} from "@/client-sdk/services/monitors";
+
+import { readWholeNumber } from "./monitorRead";
+import {
+  type MonitorQueryFlags,
+  readLevel,
+  readQuery,
+  readSchedule,
+  refuseFlag,
+} from "./queryFlags";
+
+const MAX_ROWS = 50;
+const MAX_DAYS = 90;
+const MAX_LIMIT_USD = 1000;
+
+export interface MonitorSubjectFlags extends Pick<
+  MonitorQueryFlags,
+  "query" | "queryFile" | "level" | "schedule" | "timezone" | "windowDays"
+> {
+  evaluatorId?: string;
+  evaluatorLabel?: string;
+  evaluatorVersion?: string;
+  evaluatorType?: string;
+  settings?: string;
+}
+
+export interface MonitorTestFlags extends MonitorSubjectFlags {
+  days?: string;
+  limit?: string;
+  limitUsd?: string;
+  traceIds?: string;
+  conversationIds?: string;
+}
+
+const readSettings = (settings: string | undefined): Record<string, unknown> => {
+  if (settings === undefined) return {};
+  try {
+    const parsed: unknown = JSON.parse(settings);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // refused below, as any other value that is not an object
+    void 0;
+  }
+  return refuseFlag("--settings must be a JSON object", ["settings"]);
+};
+
+/** The judge the flags name; empty when the saved evaluation's own runs. */
+export const readJudge = (flags: MonitorSubjectFlags): MonitorTestJudge => {
+  const { evaluatorId, evaluatorLabel, evaluatorType, settings } = flags;
+  if (settings !== undefined && evaluatorType === undefined) {
+    refuseFlag("--settings needs --evaluator-type", ["settings"]);
+  }
+  const evaluatorVersion = readWholeNumber({
+    flag: "evaluator-version",
+    value: flags.evaluatorVersion,
+    max: Number.MAX_SAFE_INTEGER,
+  });
+  return {
+    ...(evaluatorId === undefined ? {} : { evaluatorId }),
+    ...(evaluatorLabel === undefined ? {} : { evaluatorLabel }),
+    ...(evaluatorVersion === undefined ? {} : { evaluatorVersion }),
+    ...(evaluatorType === undefined
+      ? {}
+      : { evaluator: { evaluatorType, settings: readSettings(settings) } }),
+  };
+};
+
+/** The query, level, schedule and judge the flags name, beside a saved evaluation or alone. */
+export const readSubject = (flags: MonitorSubjectFlags): Omit<MonitorTestSubject, "monitorId"> => {
+  const query = readQuery(flags);
+  const level = readLevel(flags.level);
+  const schedule = readSchedule(flags, null);
+  return {
+    ...(query === undefined ? {} : { query }),
+    ...(level === undefined ? {} : { level }),
+    ...(schedule === undefined ? {} : { schedule }),
+    ...readJudge(flags),
+  };
+};
+
+/** `--limit-usd 0.5`; left out, the platform refuses an evaluator that can cost money. */
+const readLimitUsd = (value: string | undefined): number | undefined => {
+  if (value === undefined) return undefined;
+  const limitUsd = value.trim() === "" ? Number.NaN : Number(value);
+  if (!(limitUsd > 0 && limitUsd <= MAX_LIMIT_USD)) {
+    refuseFlag(
+      `--limit-usd must be an amount in USD above 0 and at most ${MAX_LIMIT_USD}, not "${value}"`,
+      ["limitUsd"],
+    );
+  }
+  return limitUsd;
+};
+
+/** How many rows are judged and the most they may cost. */
+export const readTestLimits = ({
+  limit,
+  limitUsd,
+}: Pick<MonitorTestFlags, "limit" | "limitUsd">): Pick<TestMonitorBody, "limit" | "limitUsd"> => {
+  const rows = readWholeNumber({ flag: "limit", value: limit, max: MAX_ROWS });
+  const spending = readLimitUsd(limitUsd);
+  return {
+    ...(rows === undefined ? {} : { limit: rows }),
+    ...(spending === undefined ? {} : { limitUsd: spending }),
+  };
+};
+
+export const readWindow = (days: string | undefined): Pick<TestMonitorBody, "window"> => {
+  const count = readWholeNumber({ flag: "days", value: days, max: MAX_DAYS });
+  return count === undefined ? {} : { window: { days: count } };
+};
+
+const readIds = (value: string | undefined): string[] =>
+  (value ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+
+/** The previewed traces to judge in place of the newest matches. */
+export const readPickedTraces = ({
+  traceIds,
+  conversationIds,
+}: MonitorTestFlags): Pick<TestMonitorBody, "traceIds" | "conversationIds"> => {
+  const traces = readIds(traceIds);
+  const conversations = readIds(conversationIds);
+  return {
+    ...(traces.length === 0 ? {} : { traceIds: traces }),
+    ...(conversations.length === 0 ? {} : { conversationIds: conversations }),
+  };
+};
+
+/** `--column input=question`, once for each variable the evaluator reads. */
+export const readColumns = (pairs: readonly string[] | undefined): Record<string, string> => {
+  const columns = (pairs ?? []).map((pair) => {
+    const at = pair.indexOf("=");
+    const variable = pair.slice(0, at).trim();
+    const column = pair.slice(at + 1).trim();
+    if (at < 1 || !variable || !column) {
+      refuseFlag(`--column must be <variable>=<dataset column>, not "${pair}"`, ["column"]);
+    }
+    return [variable, column] as const;
+  });
+  if (columns.length === 0) {
+    refuseFlag(
+      "--dataset needs --column <variable>=<dataset column> for each variable the evaluator reads",
+      ["column"],
+    );
+  }
+  return Object.fromEntries(columns);
+};
+
+const FLAG_NAMES = {
+  query: "--query",
+  queryFile: "--query-file",
+  level: "--level",
+  schedule: "--schedule",
+  timezone: "--timezone",
+  windowDays: "--window-days",
+  evaluatorId: "--evaluator-id",
+  evaluatorLabel: "--evaluator-label",
+  evaluatorVersion: "--evaluator-version",
+  evaluatorType: "--evaluator-type",
+  settings: "--settings",
+} as const satisfies Record<keyof MonitorSubjectFlags, string>;
+
+const quoted = (value: string): string =>
+  /^[\w./:@-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+
+const WIDER_DAYS = 30;
+
+/** What to run when nothing matched: the same over more days, else a look at the query itself. */
+export const nextWithoutMatches = ({
+  monitorId,
+  flags,
+}: {
+  monitorId: string | undefined;
+  flags: MonitorTestFlags;
+}): string => {
+  if (Number(flags.days ?? 0) < WIDER_DAYS) {
+    const subject = `${monitorId ? ` ${monitorId}` : ""}${subjectFlagsText(flags)}`;
+    return `langwatch monitor preview${subject} --days ${WIDER_DAYS}`;
+  }
+  return monitorId ? `langwatch monitor get ${monitorId}` : "langwatch monitor check-query --help";
+};
+
+/** The subject's flags as they were typed, for the command that carries on with it. */
+export const subjectFlagsText = (flags: MonitorSubjectFlags): string =>
+  (Object.keys(FLAG_NAMES) as (keyof MonitorSubjectFlags)[])
+    .flatMap((name) => {
+      const value = flags[name];
+      return value === undefined ? [] : [` ${FLAG_NAMES[name]} ${quoted(value)}`];
+    })
+    .join("");

@@ -651,6 +651,162 @@ describe("platform_get_monitor_results", () => {
   });
 });
 
+const SPENT = {
+  limitUsd: 0.5,
+  totalCostUsd: 0.0008,
+  judgeCalls: 2,
+  unknownCostCalls: 0,
+  stoppedAtLimit: false,
+  hasLateCosts: false,
+};
+const VERDICT = {
+  traceId: "trace_1",
+  status: "processed",
+  passed: false,
+  score: null,
+  label: null,
+  details: "The customer is angry.",
+  costUsd: 0.0004,
+};
+
+describe("platform_preview_monitor", () => {
+  /** @scenario Agent previews the traces an online evaluation picks */
+  it("lists each trace with its variables and names the test to run next", async () => {
+    answers["POST /api/v1/monitors/preview"] = () => ({
+      traces: [{ traceId: "trace_1", variables: { input: "Where is my order?" } }],
+      hasMore: true,
+      cutToDays: null,
+    });
+
+    const { text } = await call("platform_preview_monitor", { monitorId: "monitor_1", days: 3 });
+
+    expect(bodyOf("POST /api/v1/monitors/preview")).toEqual({
+      monitorId: "monitor_1",
+      window: { days: 3 },
+    });
+    expect(text).toContain("trace trace_1");
+    expect(text).toContain("input: Where is my order?");
+    expect(text).toContain("More traces match");
+    expect(text).toContain("platform_test_monitor");
+  });
+});
+
+describe("platform_test_monitor", () => {
+  const TEST = "POST /api/v1/monitors/test";
+
+  /** @scenario Agent tests an online evaluation under a spending limit */
+  it("sends the limit and answers the verdicts and the cost", async () => {
+    answers[TEST] = () => ({ traces: [VERDICT], ...SPENT });
+
+    const { text } = await call("platform_test_monitor", {
+      query: OWN_QUERY,
+      level: "conversation",
+      evaluatorId: "evaluator_1",
+      limitUsd: 0.5,
+    });
+
+    expect(bodyOf(TEST)).toEqual({
+      query: OWN_QUERY,
+      level: "conversation",
+      evaluatorId: "evaluator_1",
+      limitUsd: 0.5,
+    });
+    expect(text).toContain("fail, trace trace_1: The customer is angry.");
+    expect(text).toContain("Cost: 0.0008 USD (2 judge calls, limit 0.5 USD)");
+  });
+
+  /** @scenario Agent tests an evaluator whose cost cannot be read */
+  it("says the cost is unknown, not zero, and what the limit cannot stop", async () => {
+    answers[TEST] = () => ({
+      traces: [{ ...VERDICT, costUsd: null }],
+      ...SPENT,
+      totalCostUsd: null,
+      unknownCostCalls: 2,
+    });
+
+    const { text } = await call("platform_test_monitor", { monitorId: "monitor_1", limitUsd: 0.5 });
+
+    expect(text).toContain("Cost: unknown");
+    expect(text).toContain("2 of 2 calls answered no cost");
+    expect(text).toContain("limitUsd cannot stop such calls");
+  });
+
+  /** @scenario The paid tools tell the agent not to repeat a call that was lost */
+  it("says a second call is a new paid run", async () => {
+    const { tools } = await client.listTools();
+    const described = (name: string) => tools.find((tool) => tool.name === name)?.description;
+
+    for (const name of ["platform_test_monitor", "platform_backtest_monitor"]) {
+      expect(described(name)).toContain("do not call it again on your own");
+      expect(described(name)).toContain("a second call is a new paid run");
+    }
+    expect(described("platform_preview_monitor")).toContain("Runs no judge");
+  });
+});
+
+describe("platform_backtest_monitor", () => {
+  /** @scenario Agent backtests an online evaluation on past traces */
+  it("sets each verdict beside the stored one", async () => {
+    answers["POST /api/v1/monitors/backtest"] = () => ({
+      rows: [
+        {
+          ...VERDICT,
+          previous: { status: "processed", passed: true, score: null, label: null },
+          agrees: false,
+        },
+      ],
+      agreement: { matched: 0, compared: 1 },
+      ...SPENT,
+    });
+
+    const { text } = await call("platform_backtest_monitor", {
+      monitorId: "monitor_1",
+      limitUsd: 0.5,
+    });
+
+    expect(text).toContain("fail (stored: pass), trace trace_1");
+    expect(text).toContain("0 of 1 match the stored results");
+  });
+
+  /** @scenario Agent backtests a judge on a dataset */
+  it("sends the columns and sets each verdict beside the expected answer", async () => {
+    answers["POST /api/v1/monitors/backtest/dataset"] = () => ({
+      rows: [{ ...VERDICT, rowId: "row_1", expected: "false", agrees: true }],
+      agreement: { matched: 1, compared: 1 },
+      ...SPENT,
+    });
+    const dataset = {
+      evaluatorId: "evaluator_1",
+      datasetId: "dataset_1",
+      columns: { input: "question" },
+      expectedColumn: "verdict",
+      limitUsd: 0.5,
+    };
+
+    const { text } = await call("platform_backtest_monitor", dataset);
+
+    expect(bodyOf("POST /api/v1/monitors/backtest/dataset")).toEqual(dataset);
+    expect(text).toContain("fail (expected: false), row row_1");
+    expect(text).toContain("1 of 1 match the expected answers");
+  });
+
+  /** @scenario Agent mixes trace and dataset fields in a backtest */
+  it.each([
+    [{ datasetId: "dataset_1", columns: { input: "question" }, days: 7 }, "days chooses traces"],
+    [{ datasetId: "dataset_1" }, "datasetId needs columns"],
+    [{ columns: { input: "question" } }, "need datasetId"],
+  ])("refuses %o before any judge call", async (args, message) => {
+    const { text, isError } = await call("platform_backtest_monitor", {
+      monitorId: "monitor_1",
+      ...args,
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toContain(message);
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("platform_list_monitors", () => {
   /** @scenario Agent lists the online evaluations with their results */
   it("adds the last 7 days to each line when asked", async () => {

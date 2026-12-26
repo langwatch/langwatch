@@ -22,3 +22,17 @@ export {
   type MonitorQueryIssue,
   type MonitorSchedule,
 } from "./monitors-api.service";
+export type {
+  BacktestMonitorOnDatasetBody,
+  MonitorBacktest,
+  MonitorDatasetBacktest,
+  MonitorPreview,
+  MonitorTestJudge,
+  MonitorTestResult,
+  MonitorTestSpending,
+  MonitorTestSubject,
+  MonitorTestVerdict,
+  MonitorTestWindow,
+  PreviewMonitorBody,
+  TestMonitorBody,
+} from "./monitor-tests.types";

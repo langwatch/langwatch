@@ -44173,6 +44173,9 @@ An online evaluation has a query that chooses what to judge, a level that says w
 |------|-----|----------|
 | Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
 | Check the query | `langwatch monitor check-query` | `platform_check_monitor_query` |
+| See which traces it picks | `langwatch monitor preview` | `platform_preview_monitor` |
+| Try the judge on them | `langwatch monitor test` | `platform_test_monitor` |
+| Compare with past results | `langwatch monitor backtest` | `platform_backtest_monitor` |
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
 | Read its results | `langwatch monitor results` | `platform_get_monitor_results` |
 | Change it | `langwatch monitor update` | `platform_update_monitor` |
@@ -44210,6 +44213,18 @@ langwatch monitor check-query --level conversation \
 The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and does not save the evaluation.
 </Step>
 
+<Step title="Try it before you save it">
+`preview` lists the conversations the query picks, at no cost. `test` judges them and shows each verdict and what it cost.
+
+```bash
+langwatch monitor preview --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId>
+
+langwatch monitor test --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId> --limit-usd 0.5
+```
+</Step>
+
 <Step title="Create it">
 ```bash
 langwatch monitor create "Request solved" --level conversation \
@@ -44233,6 +44248,37 @@ langwatch trigger create "Request not solved" \
 A trace that names no origin is judged about five minutes after it arrives, once LangWatch counts it as application traffic.
 
 Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
+
+## Test before you save
+
+A test runs the evaluator on the newest matching traces and answers the verdicts. It does not store an evaluation result. Name a saved online evaluation, add flags to try a change to it, or pass a query and an evaluator that are not saved.
+
+```bash
+langwatch monitor preview <monitorId> --days 3
+langwatch monitor test <monitorId> --evaluator-version 4 --limit-usd 0.5
+langwatch monitor backtest <monitorId> --query-file new-query.sql --limit-usd 1
+langwatch monitor backtest --evaluator-id <evaluatorId> --dataset answers \
+  --column input=question --column output=answer --expected verdict --limit-usd 1
+```
+
+| To do | CLI | MCP tool | REST API |
+|-------|-----|----------|----------|
+| See the traces and variables, no judge | `monitor preview` | `platform_preview_monitor` | `POST /api/v1/monitors/preview` |
+| Judge the newest matches | `monitor test` | `platform_test_monitor` | `POST /api/v1/monitors/test` |
+| Judge past traces beside the stored results | `monitor backtest` | `platform_backtest_monitor` | `POST /api/v1/monitors/backtest` |
+| Judge a dataset beside its expected answers | `monitor backtest --dataset` | `platform_backtest_monitor` with `datasetId` | `POST /api/v1/monitors/backtest/dataset` |
+
+One run judges at most 50 rows and answers within about a minute. For more rows, [run an experiment](/evaluations/experiments/overview).
+
+### What a test costs
+
+Judge calls are paid. An evaluator that can cost money needs a spending limit: `--limit-usd`, or `limitUsd` over MCP and REST. Without one the request is refused before any trace is read. No call starts once the calls made and still running could pass the limit; the rows left out come back as `skipped` and `stoppedAtLimit` is true. Budgets that block apply as well.
+
+- **Unknown cost**: LangWatch cannot read what a workflow or custom code evaluator spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows, `--limit`, is the only cap.
+- **A lost connection**: do not send the request again without checking. It may have run, and a second request is a new paid run. A client that disconnects stops new judge calls; those already running finish and are paid.
+- **A call still running**: `hasLateCosts` is true when a call had not answered in time. Its cost is recorded later.
+
+A preview needs `evaluations:manage` and `traces:view` on the API key. A test and a backtest also need `cost:view`, and a dataset backtest needs `datasets:view` in place of `traces:view`. The evaluator reads only what the key may see: hidden content is not judged.
 
 ## Read the results
 
@@ -50386,6 +50432,7 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 
 ```bash
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
+langwatch monitor test --level conversation --query-file conversations.sql --evaluator-id <id> --limit-usd 0.5
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor update <id> --daily-cap 5
 langwatch monitor list --results
@@ -50393,6 +50440,8 @@ langwatch monitor results <id> --failed
 ```
 
 `check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
+
+`preview` lists the traces a query picks, at no cost. `test` judges them and `backtest` compares the verdicts with stored results or a dataset's expected answers. Neither stores a result. The judge calls are paid, so both need `--limit-usd`, and running the command again pays again.
 
 `results` shows the pass rate or score, the runs, the cost and why results failed, and `--failed` lists the traces that failed. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
@@ -54824,6 +54873,9 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
 | `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and why results failed, the newest or failed results with their traces, its batches, or its topics |
 | `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
+| `platform_preview_monitor` | List the traces an online evaluation or a query picks, with the evaluator's variables. Runs no judge |
+| `platform_test_monitor` | Judge the newest matching traces before saving, under a spending limit. The answer says what it cost |
+| `platform_backtest_monitor` | Judge past traces or a dataset's rows, under a spending limit, and compare with the stored results or the expected answers |
 | `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
 | `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
@@ -91333,7 +91385,16 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+4. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself.
+
+   ```bash
+   langwatch monitor preview --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
+   ```
+
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow or custom code evaluator: tell the user it is unknown, not zero, and that only `--limit` caps such a run. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -91341,7 +91402,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -91428,6 +91489,7 @@ If the LangWatch MCP server is connected, `platform_get_monitor_results` reads t
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
 - Do not save a query you have not checked with `langwatch monitor check-query`.
+- Do not repeat a `monitor test` or `monitor backtest` that failed or timed out without asking: each run is paid.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 ````
@@ -95171,7 +95233,16 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+4. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself.
+
+   ```bash
+   langwatch monitor preview --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
+   ```
+
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow or custom code evaluator: tell the user it is unknown, not zero, and that only `--limit` caps such a run. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -95179,7 +95250,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -95266,6 +95337,7 @@ If the LangWatch MCP server is connected, `platform_get_monitor_results` reads t
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
 - Do not save a query you have not checked with `langwatch monitor check-query`.
+- Do not repeat a `monitor test` or `monitor backtest` that failed or timed out without asking: each run is paid.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
 
