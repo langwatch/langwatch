@@ -336,9 +336,10 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     isPersonal: false,
     departmentId: null,
   };
+  const repositories = MemoryDataPrivacyRepositories.create();
   const app = await DataPrivacyModule.create({
     repositories: {
-      ...MemoryDataPrivacyRepositories.create(),
+      ...repositories,
       outcomes,
       directory: MemoryDataPrivacyDirectoryRepository.create({
         scopeOrganizationId: ORGANIZATION_ID,
@@ -368,6 +369,8 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     app,
     ...spendOverMemory(app),
     outcomes,
+    /** Who LangWatch pays for, and which notices were claimed; a suite may fail a write. */
+    financing: repositories.financing,
     /** The notices operators were sent about the maximum of its checks. */
     checksNotices: peers.checksNotices,
     /** When its admins accepted each price; a suite may set one. */

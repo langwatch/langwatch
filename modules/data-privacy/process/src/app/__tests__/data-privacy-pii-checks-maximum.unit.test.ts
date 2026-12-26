@@ -659,6 +659,37 @@ describe("given an organization told that its free checks paused", () => {
     ]);
   });
 
+  /** @scenario "An acceptance whose notices cannot be renewed is not saved" */
+  it.each([
+    {
+      way: "for the whole organization",
+      accept: (org: Organization) => org.app.acceptPiiRedactionModel(ACCEPT_ALL),
+    },
+    {
+      way: "for checks alone",
+      accept: (org: Organization) => org.app.acceptPiiChecksPrice(ACCEPT),
+    },
+  ])(
+    "saves no acceptance $way whose notices stay, and gives both when tried again",
+    async (example) => {
+      const org = await dataPrivacyOverMemory({ checksUsedUsd: 2.35 });
+      await org.app.setPiiCheckTerms(KEEP_FREE);
+      await org.app.evaluatePiiOnModel(CHECK);
+      await settled();
+      vi.spyOn(org.financing, "clearChecksNotice").mockRejectedValueOnce(new Error("no database"));
+
+      await expect(example.accept(org)).rejects.toThrow("no database");
+      expect(org.acceptances).toEqual({ organizationAcceptedAt: null, checksAcceptedAt: null });
+      await example.accept(org);
+      await checkAfterUsing(org, 80);
+
+      expect(alertsOf(org)).toEqual([
+        ["maximum", 2.35],
+        ["warning", 100],
+      ]);
+    },
+  );
+
   /** @scenario "The price for the whole organization gives the maximum notices of its own" */
   it("says nothing twice when the price is accepted again", async () => {
     const org = await dataPrivacyOverMemory({ accepted: true, checksUsedUsd: 80 });

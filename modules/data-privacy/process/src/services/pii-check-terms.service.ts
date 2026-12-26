@@ -136,8 +136,12 @@ export class PiiCheckTermsService {
     const plan = await this.deps.entitlements.getActivePlan({ organizationId });
     if (plan.free) throw new PiiModelPlanRequiredError({ selfHosted: false });
     await this.#charge.assertChargeable({ organizationId });
-    await this.deps.organizations.recordPiiChecksPriceAcceptance({ organizationId, userId });
-    return this.#changed({ organizationId });
+    await this.#recordFirstPrice({
+      organizationId,
+      record: () =>
+        this.deps.organizations.recordPiiChecksPriceAcceptance({ organizationId, userId }),
+    });
+    return this.#describe({ organizationId });
   }
 
   /**
@@ -153,8 +157,21 @@ export class PiiCheckTermsService {
   }): Promise<void> {
     if (this.deps.selfHosted) return record();
     const { terms } = await this.#termsOf({ organizationId });
+    if (terms.kind === "charged") return record();
+    await this.#recordFirstPrice({ organizationId, record });
+  }
+
+  /** Notices first: a failure there saves no acceptance, so accepting again does all of it. */
+  async #recordFirstPrice({
+    organizationId,
+    record,
+  }: {
+    organizationId: string;
+    record: () => Promise<void>;
+  }): Promise<void> {
+    await this.deps.repository.clearChecksNotice({ organizationId });
     await record();
-    if (terms.kind !== "charged") await this.#renewNotices({ organizationId });
+    this.#states.clear();
   }
 
   /** What staff set, in place of what they set before. */
@@ -171,13 +188,9 @@ export class PiiCheckTermsService {
 
   /** After a write: a new maximum is read at once here, and has notices of its own. */
   async #changed({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {
-    await this.#renewNotices({ organizationId });
-    return this.#describe({ organizationId });
-  }
-
-  async #renewNotices({ organizationId }: { organizationId: string }): Promise<void> {
     this.#states.clear();
     await this.deps.repository.clearChecksNotice({ organizationId });
+    return this.#describe({ organizationId });
   }
 
   async #describe({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {
