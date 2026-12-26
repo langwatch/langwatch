@@ -6,6 +6,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-background-backtest.feature
  */
 import type {
+  OnlineEvaluationBacktestResult,
   OnlineEvaluationBacktestRun,
   OnlineEvaluationBacktestRunRow,
 } from "@langwatch/evaluation-contract";
@@ -47,7 +48,7 @@ const store = vi.hoisted(() => ({
   polling: undefined as Polling | undefined,
   rowsPolling: undefined as Polling | undefined,
   /** The rows a backtest run in the pane answers with. */
-  paneRows: [] as OnlineEvaluationBacktestRunRow[],
+  paneRows: [] as OnlineEvaluationBacktestResult["rows"],
 }));
 
 const PAGE = 50;
@@ -287,9 +288,16 @@ async function confirmLong() {
   await user().click(within(await runLong()).getByRole("button", { name: "Run backtest" }));
 }
 
+/** A verdict of a short run, which answers the variables it was judged with. */
+const PANE_ROW = {
+  ...rowsOf(1, true)[0]!,
+  rowId: "pane_1",
+  variables: { input: "Read in the pane" },
+};
+
 /** A short run on 20 rows, answered with one verdict titled "Read in the pane". */
 async function runShort() {
-  store.paneRows = [{ ...rowsOf(1, true)[0]!, rowId: "pane_1", excerpt: "Read in the pane" }];
+  store.paneRows = [PANE_ROW];
   await user().selectOptions(screen.getByTestId("test-count"), "20");
   await user().click(screen.getByTestId("run-backtest"));
   expect(await screen.findByTestId("backtest-row-pane_1")).toBeInTheDocument();
@@ -581,7 +589,7 @@ describe("given a background backtest", () => {
 
   /** @scenario "A background backtest replaces the verdicts of an earlier short run" */
   it("shows the background run in place of an earlier run in the pane", async () => {
-    store.paneRows = [{ ...rowsOf(1, true)[0]!, rowId: "pane_1", excerpt: "Read in the pane" }];
+    store.paneRows = [PANE_ROW];
     renderWithMonitorHost(pane({ monitorId: "monitor_1" }));
     await pickDatasetRows("20");
     await user().click(screen.getByTestId("run-backtest"));

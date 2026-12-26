@@ -740,7 +740,11 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       });
       const window = { from: "2026-12-15T12:00:00Z", to: "2026-12-22T12:00:00Z" };
       const picks = Object.keys(traces).map((traceId) => ({ traceId }));
-      const definition = { draft: DRAFT, source: { kind: "traces" as const, window, picks } };
+      const { draft } = onlineEvaluationTestInputSchema.parse({
+        projectId: PROJECT_ID,
+        draft: DRAFT,
+      });
+      const definition = { draft, source: { kind: "traces" as const, window, picks } };
       await runs.upsert({
         projectId: PROJECT_ID,
         run: storedBacktestOf({ state: { definition, total: 2, startedAt: NOW }, updatedAt: NOW }),
