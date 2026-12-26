@@ -13,6 +13,8 @@ import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
 
 /** The node error type the code block reports for a run it stopped at its time limit. */
 const CODE_BLOCK_TIMEOUT = "code_block_timeout";
+/** The node error type for code that never started, because too many runs were in progress. */
+const CODE_RUNNER_BUSY = "code_runner_busy";
 /** The node error type for a failure inside the run; a raise leads its message with the class. */
 const CODE_RUNNER_ERROR = "code_runner_error";
 const PYTHON_CLASS = /^[A-Za-z_][A-Za-z0-9_.]*: /;
@@ -63,10 +65,18 @@ export function codeVariablesMissingResultOf(missing: readonly string[]): CodeEn
   });
 }
 
+function codeRunnerBusyResultOf(): CodeEngineError {
+  return errorOf({
+    type: CODE_ENGINE_ERROR_TYPES.busy,
+    details: "Too many code evaluators are running at once. Try again in a moment.",
+  });
+}
+
 /** A failed run outside the code engine, in the code's own words; a stopped one is a timeout. */
 export function codeRunFailureOf(
   error: { type: string; message: string; traceback?: string | undefined } | undefined,
 ): CodeEngineError {
+  if (error?.type === CODE_RUNNER_BUSY) return codeRunnerBusyResultOf();
   const isTimeout = error?.type === CODE_BLOCK_TIMEOUT;
   return errorOf({
     type: isTimeout ? CODE_ENGINE_ERROR_TYPES.timeout : CODE_EVALUATOR_ERROR_TYPE,
@@ -101,6 +111,7 @@ export function codeEngineFailureOf({
   error: { type: string; message: string; traceback?: string | undefined } | undefined;
   timeoutMs: number;
 }): CodeEngineError {
+  if (error?.type === CODE_RUNNER_BUSY) return codeRunnerBusyResultOf();
   if (error?.type === CODE_BLOCK_TIMEOUT) {
     const seconds = Math.round(timeoutMs / 100) / 10;
     return errorOf({
