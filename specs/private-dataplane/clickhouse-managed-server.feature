@@ -127,6 +127,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And no server is migrated
     And a route that names the administrator itself is migrated as before
 
+  @unit
+  Scenario: A managed server that is slow to answer does not hide its missing administrator
+    Given a managed server with no administrator set, which answers after six seconds
+    When the upgrade runs alone
+    Then it waits for the answer, and stops with the name of the administrator's variable
+    And a worker does not wait that long, and goes on with the other servers
+
   @integration
   Scenario: The upgrade fails when it cannot migrate a server only it can reach
     Given the upgrade has the administrator of a managed server that does not answer
