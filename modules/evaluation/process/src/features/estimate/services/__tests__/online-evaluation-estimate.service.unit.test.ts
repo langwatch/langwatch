@@ -1065,6 +1065,26 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(estimatedCalls[0]?.text).toHaveLength(roomBytes);
       });
 
+      /** @scenario "A decision call is priced on the text the judge sends" */
+      it("prices a language model that reads the whole text no higher than the room allows", async () => {
+        const usdPerCharacter = 0.000_001;
+        const { service } = serviceOf({
+          flagsOn,
+          analytics: analyticsOf({
+            sampleRows: [{ TraceId: "t1", input: "x".repeat(300_000), output: "" }],
+          }),
+          judgeEstimate: async ({ text }) => ({
+            outcome: "estimated",
+            judgedTokens: text.length,
+            priceUsd: text.length * usdPerCharacter,
+          }),
+        });
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+
+        const roomBytes = instantEvalJudgeTextRoomBytes({ questions: [question] });
+        expect(estimate.costPerCallUsd).toBeCloseTo(roomBytes * usdPerCharacter, 9);
+      });
+
       /** @scenario "A draft the judge would route is priced at the judge's own expected charge" */
       it("leaves the call unpriced where the judge knows no price for it", async () => {
         const { service } = serviceOf({

@@ -46019,7 +46019,7 @@ A routed run is held at a cost ceiling that is set when it is created, from the 
 
 The cost estimate in the online evaluation editor is an expected price, not a maximum. A check on LangWatch Instant (preview) that is routed is shown at the current price of the models that answer it, plus 30%.
 
-The text is counted once for each question, and each question adds the price of its answer. Yes or no, score and category questions are all priced this way when they are routed.
+A decision model reads the text once, however many questions the check asks. A language model reads it once for each question, and each answer adds its own price. Yes or no, score and category questions are all priced this way when they are routed.
 
 A check that needs a second model can cost more than the estimate shows, and the note under the estimate says how it was priced.
 
