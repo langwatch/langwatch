@@ -10,6 +10,22 @@ const EVENT_LOG_ID_INDEX_TABLE = EVENT_TABLES[1].table;
 export const EVENT_LOG_ERASURE_MAX_AGGREGATES = 1000;
 /** The most event ids one erase statement names: they travel as one query parameter. */
 const EVENT_IDS_PER_ERASE = 1000;
+const OF_AGGREGATES =
+  "TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
+  "AND AggregateId IN {aggregateIds:Array(String)}";
+
+/** What an erase runs on: the routed client, which sends each delete once and waits for it. */
+export interface EventLogErasureClient extends EventLogRetentionClient {
+  mutate(input: {
+    mutations: readonly {
+      tenantId: string;
+      table: string;
+      change: string;
+      where: string;
+      params: Record<string, string | readonly string[]>;
+    }[];
+  }): Promise<void>;
+}
 
 const eventCountRowsSchema = z.array(
   z.object({ aggregateId: z.string(), total: z.union([z.string(), z.number()]) }),
@@ -17,18 +33,18 @@ const eventCountRowsSchema = z.array(
 
 /**
  * Erases the stored events of named aggregates on one tenant for a GDPR request (ADR-217); other
- * aggregate types, the request's own record included, stay. Waits for the delete, so a caller
- * records "erased" only after it. Spec: modules/trace/specs/trace-removal.feature
+ * aggregate types stay. Returns once the delete is done, or throws that it still runs: called
+ * again, it waits for that delete. Spec: modules/trace/specs/trace-removal.feature
  */
 export class EventLogErasure {
-  static create(options: { client: EventLogRetentionClient }): EventLogErasure {
+  static create(options: { client: EventLogErasureClient }): EventLogErasure {
     return new EventLogErasure(options.client);
   }
 
   /** The tables an erase touches, so a caller lists their mutations without naming them. */
   readonly tables: readonly string[] = [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE];
 
-  private constructor(private readonly client: EventLogRetentionClient) {}
+  private constructor(private readonly client: EventLogErasureClient) {}
 
   /** Deletes every event of these `aggregateType` aggregates on `tenantId`; answers the tables. */
   async eraseAggregates({
@@ -42,35 +58,22 @@ export class EventLogErasure {
   }): Promise<string[]> {
     if (aggregateIds.length === 0) return [];
     assertErasable({ tenantId, aggregateType, aggregateIds });
-    const params = { tenantId, aggregateType, aggregateIds: [...aggregateIds] };
-    const where =
-      "WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
-      "AND AggregateId IN {aggregateIds:Array(String)}";
-
-    await this.client.command({
-      tenantId,
-      table: EVENT_LOG_TABLE,
-      kind: "write",
-      sql: `ALTER TABLE ${EVENT_LOG_TABLE} DELETE ${where}`,
-      params,
-      settings: { mutations_sync: 2 },
+    const tables = await this.heldTables({ tenantId });
+    await this.client.mutate({
+      mutations: tables.map((table) => ({
+        tenantId,
+        table,
+        change: "DELETE",
+        where: OF_AGGREGATES,
+        params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
+      })),
     });
-    if (!(await this.holdsIdIndex({ tenantId }))) return [EVENT_LOG_TABLE];
-
-    await this.client.command({
-      tenantId,
-      table: EVENT_LOG_ID_INDEX_TABLE,
-      kind: "write",
-      sql: `ALTER TABLE ${EVENT_LOG_ID_INDEX_TABLE} DELETE ${where}`,
-      params,
-      settings: { mutations_sync: 2 },
-    });
-    return [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE];
+    return tables;
   }
 
   /**
    * Per aggregate that still has any, its stored events and id index rows: what an erase left or
-   * missed. The index counts too, since its delete runs second and can fail alone.
+   * missed. The index counts too, since its delete can fail alone.
    */
   async countEvents({
     tenantId,
@@ -83,9 +86,7 @@ export class EventLogErasure {
   }): Promise<Map<string, number>> {
     if (aggregateIds.length === 0) return new Map();
     assertErasable({ tenantId, aggregateType, aggregateIds });
-    const tables = (await this.holdsIdIndex({ tenantId }))
-      ? [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE]
-      : [EVENT_LOG_TABLE];
+    const tables = await this.heldTables({ tenantId });
     const totals = new Map<string, number>();
     for (const table of tables) {
       const { rows } = await this.client.query({
@@ -95,8 +96,7 @@ export class EventLogErasure {
         // ID_BOUND_SKIP: a row left behind can be of any age.
         sql:
           `SELECT AggregateId AS aggregateId, count() AS total FROM ${table} ` +
-          "WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
-          "AND AggregateId IN {aggregateIds:Array(String)} GROUP BY AggregateId",
+          `WHERE ${OF_AGGREGATES} GROUP BY AggregateId`,
         params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
       });
       for (const { aggregateId, total } of eventCountRowsSchema.parse(rows)) {
@@ -134,22 +134,22 @@ export class EventLogErasure {
     }
     const pathParams = Object.fromEntries(traceIdPath.map((key, i) => [`path${i}`, key]));
     const pathArgs = traceIdPath.map((_, i) => `{path${i}:String}`).join(", ");
-    await this.client.command({
-      tenantId,
-      table: EVENT_LOG_TABLE,
-      kind: "write",
-      sql:
-        `ALTER TABLE ${EVENT_LOG_TABLE} DELETE WHERE TenantId = {tenantId:String} ` +
-        "AND AggregateType = {aggregateType:String} AND AggregateId IN {aggregateIds:Array(String)} " +
-        `AND JSONExtractString(EventPayload, ${pathArgs}) IN {traceIds:Array(String)}`,
-      params: {
-        tenantId,
-        aggregateType,
-        aggregateIds: [...aggregateIds],
-        traceIds: [...traceIds],
-        ...pathParams,
-      },
-      settings: { mutations_sync: 2 },
+    await this.client.mutate({
+      mutations: [
+        {
+          tenantId,
+          table: EVENT_LOG_TABLE,
+          change: "DELETE",
+          where: `${OF_AGGREGATES} AND JSONExtractString(EventPayload, ${pathArgs}) IN {traceIds:Array(String)}`,
+          params: {
+            tenantId,
+            aggregateType,
+            aggregateIds: [...aggregateIds],
+            traceIds: [...traceIds],
+            ...pathParams,
+          },
+        },
+      ],
     });
     return [EVENT_LOG_TABLE];
   }
@@ -168,28 +168,26 @@ export class EventLogErasure {
   }): Promise<string[]> {
     if (aggregateIds.length === 0 || eventIds.length === 0) return [];
     assertErasable({ tenantId, aggregateType, aggregateIds });
-    for (let at = 0; at < eventIds.length; at += EVENT_IDS_PER_ERASE) {
-      await this.client.command({
+    const statements = Math.ceil(eventIds.length / EVENT_IDS_PER_ERASE);
+    await this.client.mutate({
+      mutations: Array.from({ length: statements }, (_, i) => ({
         tenantId,
         table: EVENT_LOG_TABLE,
-        kind: "write",
-        sql:
-          `ALTER TABLE ${EVENT_LOG_TABLE} DELETE WHERE TenantId = {tenantId:String} ` +
-          "AND AggregateType = {aggregateType:String} AND AggregateId IN {aggregateIds:Array(String)} " +
-          "AND EventId IN {eventIds:Array(String)}",
+        change: "DELETE",
+        where: `${OF_AGGREGATES} AND EventId IN {eventIds:Array(String)}`,
         params: {
           tenantId,
           aggregateType,
           aggregateIds: [...aggregateIds],
-          eventIds: eventIds.slice(at, at + EVENT_IDS_PER_ERASE),
+          eventIds: eventIds.slice(i * EVENT_IDS_PER_ERASE, (i + 1) * EVENT_IDS_PER_ERASE),
         },
-        settings: { mutations_sync: 2 },
-      });
-    }
+      })),
+    });
     return [EVENT_LOG_TABLE];
   }
 
-  private async holdsIdIndex({ tenantId }: { tenantId: string }): Promise<boolean> {
+  /** The event log, and its id index where the routed server holds one. */
+  private async heldTables({ tenantId }: { tenantId: string }): Promise<string[]> {
     const { rows } = await this.client.query({
       tenantId,
       table: "system.tables",
@@ -199,7 +197,7 @@ export class EventLogErasure {
       // System.tables carries no tenant column: this asks what the routed server holds.
       SKIP_TENANT_CHECK: true,
     });
-    return rows.length > 0;
+    return rows.length > 0 ? [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE] : [EVENT_LOG_TABLE];
   }
 }
 

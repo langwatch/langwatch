@@ -31,6 +31,7 @@ export function testClickHouseConfigured(): boolean {
 }
 
 let localClient: ClickHouseClient | undefined;
+let migratedUrl: string | undefined;
 
 /**
  * A client on a ClickHouse carrying the shipped migrations. Throws when none is
@@ -86,9 +87,17 @@ export async function startMigratedTraceClickHouse(): Promise<ClickHouseClient> 
   return localClient;
 }
 
-function clientFor(url: string): ClickHouseClient {
+/** An impatient second client on the server {@link startMigratedTraceClickHouse} names. */
+export function migratedTraceClickHouseWithTimeout(requestTimeoutMs: number): ClickHouseClient {
+  if (!migratedUrl) throw new Error("Start the migrated ClickHouse before a second client on it");
+  return clientFor(migratedUrl, requestTimeoutMs);
+}
+
+function clientFor(url: string, requestTimeoutMs?: number): ClickHouseClient {
+  migratedUrl = url;
   return createClient({
     url,
+    ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
     clickhouse_settings: { date_time_input_format: "best_effort" },
   });
 }

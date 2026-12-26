@@ -3,7 +3,7 @@
 import type { EventingCommands } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   traceErasureFailureReason,
 } from "@langwatch/trace-contract";
@@ -64,7 +64,7 @@ export class GovernanceTraceErasureService {
       await this.rows.eraseTraces({ tenantId: projectId, traceIds });
       await this.pushes.eraseTraces({ organizationId, projectId, traceIds, tracesFromMs });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index },
         "gave up erasing OCSF events of traces deleted forever",

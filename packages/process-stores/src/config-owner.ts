@@ -4,7 +4,7 @@ import {
   STAGED_ROUTE_ENV_PREFIX,
   SERVER_KIND_ENV_PREFIX,
 } from "@langwatch/clickhouse-client";
-import { Config, type ProcessConfigOf } from "@langwatch/config";
+import { clickhouseCluster, Config, type ProcessConfigOf } from "@langwatch/config";
 import {
   DATABASE_PRESSURE_MODES,
   DEFAULT_DATABASE_PRESSURE_FLOOR_MS,
@@ -96,6 +96,7 @@ export const storesOwner = {
         ),
       ),
     },
+    clickhouseCluster,
     /** A file holding the shared ClickHouse password, re-read while running (ADR-198). */
     clickhousePasswordFile: c.env("CLICKHOUSE_PASSWORD_FILE", unsetWhenBlank),
     clickhousePool: {

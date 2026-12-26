@@ -1,7 +1,7 @@
 import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   type TraceErasureTracesMarkedEventData,
   traceErasureFailureReason,
@@ -94,7 +94,7 @@ export class ExperimentTraceErasureService {
     try {
       await this.#erase(marked);
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index },
         "gave up erasing run items of traces deleted forever",

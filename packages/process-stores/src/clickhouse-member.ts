@@ -20,6 +20,7 @@ import {
   DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
   DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
+  MANAGED_SERVER_CLUSTER,
   MANAGED_SERVER_QUERY_SETTINGS,
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
@@ -138,6 +139,11 @@ export function vendorClickHouseClientOptions({
     },
     log: { LoggerClass: vendorLoggerClassFor(logSink) },
   };
+}
+
+/** The name a server's replicas are asked together by: its own on a managed server. */
+function clusterNameOf(server: { config: ClickHouseConfig; instance: string }): string | undefined {
+  return isManagedServer(server) ? MANAGED_SERVER_CLUSTER : server.config.cluster;
 }
 
 function isManagedServer({
@@ -876,6 +882,7 @@ export function buildClickHouse(options: {
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
     placementOf: (tenantId) => connection.placementOf(tenantId),
+    clusterOf: (target) => clusterNameOf({ config, instance: target }),
   });
 
   return {

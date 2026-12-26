@@ -1,7 +1,7 @@
 import type { OwnEventStore } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   traceErasureFailureReason,
   type TraceRowsEraseFailedEventData,
@@ -57,7 +57,7 @@ export class AnnotationTraceErasureService {
       await this.deps.queueItems.eraseTraces({ projectId, traceIds });
       await this.deps.annotations.eraseTraces({ projectId, traceIds });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index, deliveryAttempt },
         "gave up erasing annotations of a marked chunk; the request reads failed",

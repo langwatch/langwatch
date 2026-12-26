@@ -239,6 +239,21 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
     The count reads trace's own tables and events. `everyTrace` repeats all traces of the finished
     requests, for rows only another owner holds. Running and failed requests are left out: a failed
     one has Retry. A call checks at most 5,000 traces and returns a cursor for the next.
+20. **A ClickHouse delete is sent once and waited for across deliveries.** It rewrites every part it
+    touches, which can take longer than the client's request timeout. An owner sends its statement
+    with `mutations_sync = 0` and a mark in its text, a hash of the tenant, table and condition, and
+    reads `system.mutations` until it is done on every replica (`trackedMutations.ts`). One still
+    running after 10 seconds puts the job back in the queue as a planned wait, which spends no
+    delivery. The next one finds the statement by its mark, on any worker, and sends no other. A
+    delete that is done is sent again only when rows it names were stored since. One the server
+    reports as failing, or that ran for 24 hours, is an error and spends deliveries. On a replicated
+    server the replicas are asked together by `CLICKHOUSE_CLUSTER`; without it only the answering
+    replica is asked.
+21. **A failure is emailed and alerted.** The person who filed the request gets one email per try,
+    however many owners failed, asking them to press Retry. `trace_erasure_failures_total`, by owner,
+    and one error line per failure are for the operator's own alerts, and are written even when the
+    email cannot be sent. A Retry marks the traces again with the start date they were first marked
+    with, so the owners still search from there.
 
 ## Consequences
 

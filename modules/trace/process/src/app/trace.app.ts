@@ -30,6 +30,7 @@ import {
   type EventingParticipation,
   type FoldProjectionStore,
   type FoldReadAuthorizer,
+  type PriorEventsRead,
   type RetentionPolicyResolver,
   createTenantId,
 } from "@langwatch/eventing";
@@ -459,6 +460,7 @@ import {
 import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
 import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
 import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
+import { TraceErasureAlertService } from "../features/removal/services/trace-erasure-alert.service.ts";
 import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
 import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
 import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
@@ -616,6 +618,11 @@ import type {
 const logger = createLogger("langwatch:trace:app");
 
 const FACETS_DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Stands in where a hand-built setup hands the erasure pipeline no event log. */
+const refuseWithoutEventLog: PriorEventsRead = async ({ aggregateId }) => {
+  throw new Error(`No event log to read the erasure request ${aggregateId} from`);
+};
 
 /** One facets window bound as epoch milliseconds, whichever way it was written. */
 function facetWindowBound(value: string): number {
@@ -1121,6 +1128,7 @@ type TraceRemovalComposition = {
   recovery: TraceErasureRecoveryService;
   marking: TraceErasureMarkingService;
   notifications: TraceErasureNotificationService;
+  alerts: TraceErasureAlertService;
   erasedWrites: TraceErasedWriteService;
 };
 
@@ -1741,6 +1749,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         renderer: ReactEmailMailRenderer.create(),
         publicBaseUrl: setup.config.publicBaseUrl,
       }),
+      alerts: TraceErasureAlertService.create(),
       erasedWrites: TraceErasedWriteService.create({
         removals: repositories.removals,
         storage: repositories.erasureStorage,
@@ -1768,8 +1777,10 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   /** trace_erasure: the request's record, its marks, and the worker's erase job. */
-  traceErasurePipeline(): TraceErasurePipelineDefinition {
-    return buildTraceErasurePipeline(this.#removalComposition());
+  traceErasurePipeline({
+    priorEvents = refuseWithoutEventLog,
+  }: { priorEvents?: PriorEventsRead | undefined } = {}): TraceErasurePipelineDefinition {
+    return buildTraceErasurePipeline({ ...this.#removalComposition(), priorEvents });
   }
 
   connectTraceErasure(commands: EventingCommands<TraceErasurePipelineDefinition>): void {

@@ -693,6 +693,23 @@ export function heldWriteIn(error: unknown): Error | undefined {
   return causeGraphOf({ error, depth: 0 }).find((node): node is Error => isHeldWrite(node));
 }
 
+/** A mutation ClickHouse still runs, and when to look again. */
+export type RunningMutation = Error & { retryAfterMs: number };
+
+function isRunningMutation(error: unknown): error is RunningMutation {
+  if (!(error instanceof Error) || error.name !== "ClickHouseMutationRunningError") return false;
+  return typeof Reflect.get(error, "retryAfterMs") === "number";
+}
+
+/**
+ * The wait for a mutation sent and not finished, through causes and handled reasons and by name as
+ * {@link heldWriteIn}: the work runs again later and finds the same mutation.
+ * Spec: packages/clickhouse-client/specs/tracked-mutations.feature
+ */
+export function runningMutationIn(error: unknown): RunningMutation | undefined {
+  return causeGraphOf({ error, depth: 0 }).find(isRunningMutation);
+}
+
 /** ClickHouse's TOO_MANY_SIMULTANEOUS_QUERIES, by code or by the message an HTTP answer carries. */
 const SIMULTANEOUS_QUERIES_FRAGMENTS = [
   "Too many simultaneous queries",

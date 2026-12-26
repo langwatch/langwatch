@@ -803,16 +803,15 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     tenantId: string;
     sessionId: string;
   }): Promise<void> {
-    for (const table of [TABLE_NAME, `${TABLE_NAME}_id_index`]) {
-      await this.clickhouse.command({
+    await this.clickhouse.mutate({
+      mutations: [TABLE_NAME, `${TABLE_NAME}_id_index`].map((table) => ({
         tenantId,
         table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}`,
+        change: "DELETE",
+        where: "TenantId = {tenantId:String} AND SessionId = {sessionId:String}",
         params: { tenantId, sessionId },
-        settings: { mutations_sync: 2 },
-      });
-    }
+      })),
+    });
   }
 
   /**

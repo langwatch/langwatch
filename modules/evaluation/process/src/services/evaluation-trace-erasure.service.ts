@@ -1,6 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   type TraceErasureTracesMarkedEventData,
   traceErasureFailureReason,
@@ -55,7 +55,7 @@ export class EvaluationTraceErasureService {
     try {
       await this.eraseTraces({ tenantId: projectId, traceIds });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index, deliveryAttempt },
         "gave up erasing evaluation's rows of a marked chunk; the request reads failed",

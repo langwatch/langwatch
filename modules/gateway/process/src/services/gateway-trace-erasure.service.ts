@@ -1,7 +1,7 @@
 import type { EventingCommands } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   traceErasureFailureReason,
 } from "@langwatch/trace-contract";
@@ -65,7 +65,7 @@ export class GatewayTraceErasureService {
       await this.sessions.eraseTraces({ projectId, traceIds });
       await this.spend.eraseTraces({ tenantId: projectId, traceIds, tracesFromMs });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index, deliveryAttempt },
         "gave up erasing voice sessions and spend of a marked chunk; the request reads failed",

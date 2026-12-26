@@ -1,6 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   TRACE_REMOVAL_EVENT_CHUNK_SIZE,
   type TraceErasureMarkingCursor,
   type TraceErasureRequestedEventData,
@@ -119,7 +119,7 @@ export class TraceErasureMarkingService {
       try {
         await this.markPage({ subject, cursor });
       } catch (error) {
-        if (hasErasureAttemptsLeft(delivery)) failures.push(error);
+        if (isErasureRetried({ error, ...delivery })) failures.push(error);
         else await this.recordFailed({ subject, cursor, error, delivery });
       }
     }

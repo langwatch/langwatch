@@ -21,9 +21,9 @@ import type { EventingRetentionConfiguration } from "../../eventing-server-runti
 import {
   EVENT_LOG_ERASURE_MAX_AGGREGATES,
   EventLogErasure,
+  type EventLogErasureClient,
 } from "../../tables/event-log-erasure.ts";
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
-import type { EventLogRetentionClient } from "../../tables/event-log-retention.ts";
 import { EventLogAppendFold, type EventLogInsert } from "./event-log-append-fold.ts";
 
 const NUMERIC_STRING_REGEX = /^-?\d+(\.\d+)?$/;
@@ -168,7 +168,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     retention?: EventingRetentionConfiguration;
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
-    erasureClient?: EventLogRetentionClient;
+    erasureClient?: EventLogErasureClient;
   }) {
     this.resolveClient = options.resolveClient;
     this.erasure =
@@ -203,7 +203,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
     /** The routed member's write client; with it the store can erase its aggregates. */
-    erasureClient?: EventLogRetentionClient;
+    erasureClient?: EventLogErasureClient;
   }): EventingClickHouseEventRepository {
     return new EventingClickHouseEventRepository(options);
   }

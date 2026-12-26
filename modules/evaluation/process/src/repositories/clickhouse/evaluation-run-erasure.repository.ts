@@ -88,15 +88,14 @@ export class EvaluationRunClickHouseErasureRepository {
         aggregateIds: evaluationIds.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES),
       });
     }
-    for (const table of TABLES) {
-      await clickhouse.command({
+    await clickhouse.mutate({
+      mutations: TABLES.map((table) => ({
         tenantId,
         table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        change: "DELETE",
+        where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
         params,
-        settings: { mutations_sync: 2 },
-      });
-    }
+      })),
+    });
   }
 }

@@ -274,16 +274,18 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
   }): Promise<void> {
     const holding = await this.findRequestIdsHoldingCallerData({ tenantId, gatewayRequestIds });
     for (const requestIds of erasureChunks(holding)) {
-      await this.erasure().command({
-        tenantId,
-        table: TABLE,
-        kind: "write",
-        sql:
-          `ALTER TABLE ${TABLE} UPDATE EndUserId = '', Metadata = '', Labels = [] ` +
-          "WHERE TenantId = {tenantId:String} " +
-          `AND GatewayRequestId IN {requestIds:Array(String)} AND ${HOLDS_CALLER_DATA}`,
-        params: { tenantId, requestIds },
-        settings: { mutations_sync: 2 },
+      await this.erasure().mutate({
+        mutations: [
+          {
+            tenantId,
+            table: TABLE,
+            change: "UPDATE EndUserId = '', Metadata = '', Labels = []",
+            where:
+              "TenantId = {tenantId:String} " +
+              `AND GatewayRequestId IN {requestIds:Array(String)} AND ${HOLDS_CALLER_DATA}`,
+            params: { tenantId, requestIds },
+          },
+        ],
       });
     }
   }

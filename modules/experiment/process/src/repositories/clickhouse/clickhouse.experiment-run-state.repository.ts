@@ -129,15 +129,18 @@ export class ClickHouseExperimentRunStateRepository<
       throw new Error("The experiment run state repository was built without its routed client");
     }
     const { experimentId, runId } = parseExperimentRunKey(aggregateId);
-    await this.erasureClient.command({
-      tenantId: context.tenantId,
-      table: TABLE_NAME,
-      kind: "write",
-      sql:
-        `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} ` +
-        "AND RunId = {runId:String} AND ExperimentId = {experimentId:String}",
-      params: { tenantId: context.tenantId, runId, experimentId },
-      settings: { mutations_sync: 2 },
+    await this.erasureClient.mutate({
+      mutations: [
+        {
+          tenantId: context.tenantId,
+          table: TABLE_NAME,
+          change: "DELETE",
+          where:
+            "TenantId = {tenantId:String} AND RunId = {runId:String} " +
+            "AND ExperimentId = {experimentId:String}",
+          params: { tenantId: context.tenantId, runId, experimentId },
+        },
+      ],
     });
   }
 

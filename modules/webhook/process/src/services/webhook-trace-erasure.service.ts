@@ -1,7 +1,7 @@
 import type { EventingCommands } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   traceErasureFailureReason,
 } from "@langwatch/trace-contract";
@@ -64,7 +64,7 @@ export class WebhookTraceErasureService {
     try {
       await this.deliveries.eraseTraces({ organizationId, projectId, traceIds, tracesFromMs });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index },
         "gave up clearing webhook deliveries of traces deleted forever",

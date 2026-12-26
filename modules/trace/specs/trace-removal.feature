@@ -252,6 +252,52 @@ Feature: Archive traces and delete them forever (GDPR)
     And retrying it a second time while it is erasing changes nothing
 
   @integration
+  Scenario: A delete that outlasts one attempt keeps the request erasing until it is done
+    Given an erasure request with one storage delete that runs for longer than an attempt waits
+    When the erasure job asks again on its last attempt and the delete still runs
+    Then the request stays "Erasing" and no attempt is spent
+    And it is "Done" once the delete is done, without a Retry
+
+  @integration
+  Scenario: A retry keeps the date the traces start from
+    Given an erasure request that reads "Failed" and whose traces were marked with the date they start from
+    When Ana retries it
+    Then the failed traces are marked again with the same date
+
+  @unit
+  Scenario: A retry of traces marked without a start date names none
+    Given an erasure request that reads "Failed" and whose traces were marked without a start date
+    When Ana retries it
+    Then the failed traces are marked again without a start date
+
+  @unit
+  Scenario: The requester is emailed when an erasure fails
+    Given Ana filed an erasure request for user ID "cust_8812" with the reference "DSR-2291"
+    When an owner gives up on its traces
+    Then Ana gets an email saying some data is not deleted yet and to press Retry on the request's record
+    And the email says the traces stay hidden and holds no trace content or server error
+
+  @unit
+  Scenario: A request that fails in several places is one email until it is retried
+    Given an erasure request on which two owners give up
+    When both failures are recorded
+    Then both ask for the same email, so Ana gets one
+    And a failure after a Retry is a new email
+
+  @unit
+  Scenario: No email goes out for a failure that a Retry already took up
+    Given an erasure request that failed and was retried before its failure email was sent
+    When the failure is handled
+    Then no email is sent
+
+  @unit
+  Scenario: Every failed erasure is counted and logged for our own alerts
+    Given an erasure request on which evaluation gives up, filed by someone with no live address
+    When the failure is recorded
+    Then the count of failed erasures goes up for evaluation
+    And one error line names the request and evaluation, even though no email is sent
+
+  @integration
   Scenario: A failed request shows Failed with a Retry action
     Given an erasure request that reads "Failed"
     When Ana opens Data deletion and the request's record

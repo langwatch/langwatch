@@ -69,16 +69,15 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
     traceIds: readonly string[];
   }): Promise<void> {
     if (traceIds.length === 0) return;
-    for (const table of ERASED_TABLES) {
-      await this.clickhouse.command({
+    await this.clickhouse.mutate({
+      mutations: ERASED_TABLES.map((table) => ({
         tenantId,
         table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        change: "DELETE",
+        where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
         params: { tenantId, traceIds: [...traceIds] },
-        settings: { mutations_sync: 2 },
-      });
-    }
+      })),
+    });
   }
 
   async sessionIdsOfTraces({

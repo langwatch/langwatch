@@ -1,7 +1,7 @@
 import type { EventingCommands } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   traceErasureFailureReason,
 } from "@langwatch/trace-contract";
@@ -64,7 +64,7 @@ export class InstantEvalTraceErasureService {
       await this.judgments.eraseTraces({ tenantId: projectId, traceIds });
       await this.results.eraseTraces({ tenantId: projectId, traceIds });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index, deliveryAttempt },
         "gave up erasing judgments of a marked chunk; the request reads failed",

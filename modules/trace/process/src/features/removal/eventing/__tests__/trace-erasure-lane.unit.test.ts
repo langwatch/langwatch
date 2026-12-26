@@ -14,6 +14,8 @@ const pipeline = buildTraceErasurePipeline({
   recovery: {} as never,
   marking: {} as never,
   notifications: {} as never,
+  alerts: {} as never,
+  priorEvents: async () => [],
 });
 
 describe("given the erasure requests' pipeline", () => {

@@ -9,10 +9,13 @@ import {
 } from "@langwatch/eventing/server";
 import { describe, expect, it, vi } from "vitest";
 
+import type { EventLogErasureClient } from "../../../tables/event-log-erasure.ts";
+
 const retention = createEventingRetentionConfiguration({ defaultRetentionDays: 49 });
 
 function repositoryWithErasure() {
   const command = vi.fn(async (_request: Record<string, unknown>) => undefined);
+  const mutate = vi.fn<EventLogErasureClient["mutate"]>(async () => undefined);
   const query = vi.fn(async (_request: Record<string, unknown>) => ({
     rows: [{ name: "event_log_id_index" }],
   }));
@@ -20,16 +23,17 @@ function repositoryWithErasure() {
   const repository = EventingClickHouseEventRepository.create({
     resolveClient,
     retention,
-    erasureClient: { command, query },
+    erasureClient: { command, mutate, query },
   });
-  return { repository, command };
+  const mutations = () => mutate.mock.calls.flatMap(([input]) => input.mutations);
+  return { repository, mutations };
 }
 
 describe("EventingClickHouseEventRepository.eraseEventRecordsOfAggregates", () => {
   describe("when a pipeline erases its own aggregates", () => {
     /** @scenario "An erase on ClickHouse deletes through the event-log erasure" */
     it("deletes the event log and its id index for that tenant, aggregate type and ids alone", async () => {
-      const { repository, command } = repositoryWithErasure();
+      const { repository, mutations } = repositoryWithErasure();
 
       await repository.eraseEventRecordsOfAggregates({
         tenantId: "project-1",
@@ -37,14 +41,14 @@ describe("EventingClickHouseEventRepository.eraseEventRecordsOfAggregates", () =
         aggregateIds: ["annotation-1", "annotation-2"],
       });
 
-      expect(command).toHaveBeenCalledTimes(2);
-      for (const [request] of command.mock.calls) {
-        expect(String(request.sql)).toContain(
-          "DELETE WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
-            "AND AggregateId IN {aggregateIds:Array(String)}",
-        );
-        expect(request).toMatchObject({
+      for (const mutation of mutations()) {
+        expect(mutation).toEqual({
           tenantId: "project-1",
+          table: expect.any(String),
+          change: "DELETE",
+          where:
+            "TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
+            "AND AggregateId IN {aggregateIds:Array(String)}",
           params: {
             tenantId: "project-1",
             aggregateType: "annotation",
@@ -52,15 +56,12 @@ describe("EventingClickHouseEventRepository.eraseEventRecordsOfAggregates", () =
           },
         });
       }
-      expect(command.mock.calls.map(([request]) => request.table)).toEqual([
-        "event_log",
-        "event_log_id_index",
-      ]);
+      expect(mutations().map(({ table }) => table)).toEqual(["event_log", "event_log_id_index"]);
     });
 
     /** @scenario "A trace-scoped erase on ClickHouse deletes through the event-log trace erasure" */
     it("deletes only the event log rows naming the traces, leaving the id index", async () => {
-      const { repository, command } = repositoryWithErasure();
+      const { repository, mutations } = repositoryWithErasure();
 
       await repository.eraseEventRecordsOfAggregates({
         tenantId: "project-1",
@@ -70,9 +71,9 @@ describe("EventingClickHouseEventRepository.eraseEventRecordsOfAggregates", () =
         traceIds: ["trace-1"],
       });
 
-      expect(command).toHaveBeenCalledTimes(1);
-      const request = command.mock.calls[0]?.[0];
-      expect(request).toMatchObject({
+      expect(mutations()).toHaveLength(1);
+      const [mutation] = mutations();
+      expect(mutation).toMatchObject({
         table: "event_log",
         params: {
           tenantId: "project-1",
@@ -82,13 +83,13 @@ describe("EventingClickHouseEventRepository.eraseEventRecordsOfAggregates", () =
           path0: "traceId",
         },
       });
-      expect(String(request?.sql)).toContain(
+      expect(mutation?.where).toContain(
         "AND JSONExtractString(EventPayload, {path0:String}) IN {traceIds:Array(String)}",
       );
     });
 
     it("erases nothing for a trace scope naming no traces", async () => {
-      const { repository, command } = repositoryWithErasure();
+      const { repository, mutations } = repositoryWithErasure();
 
       await repository.eraseEventRecordsOfAggregates({
         tenantId: "project-1",
@@ -98,7 +99,7 @@ describe("EventingClickHouseEventRepository.eraseEventRecordsOfAggregates", () =
         traceIds: [],
       });
 
-      expect(command).not.toHaveBeenCalled();
+      expect(mutations()).toEqual([]);
     });
 
     it("refuses by name when composed without an erasure client", async () => {
