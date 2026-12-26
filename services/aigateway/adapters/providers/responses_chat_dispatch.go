@@ -106,5 +106,8 @@ func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c cha
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
 	}
+	if ch == nil {
+		return nil, emptyProviderStream(ctx, c.call.req.Type)
+	}
 	return newTranslatedResponsesIterator(ch, c.call.model), nil
 }
