@@ -363,7 +363,7 @@ export class MoveHarness {
   private copyBetween({
     source,
     target,
-    request: { kind, tenantIds, window, only, replaced, limit, signal },
+    request: { kind, tenantIds, window, only, written, replaced, limit, signal },
     memory,
     push,
   }: {
@@ -390,6 +390,7 @@ export class MoveHarness {
       signal,
       ...(kind === "last" ? {} : { memory }),
       ...(only === undefined ? {} : { only }),
+      ...(written === undefined ? {} : { written }),
       ...(replaced === undefined ? {} : { replaced }),
       ...(limit === undefined ? {} : { limit }),
     });

@@ -412,7 +412,7 @@ function copyOf({
   memory: ServerMemoryGate;
   parsed: MoveOrganizationArguments;
 }): ClickHouseOrganizationCopy {
-  const { kind, tenantIds, window, only, replaced, limit, signal } = request;
+  const { kind, tenantIds, window, only, written, replaced, limit, signal } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({
@@ -436,6 +436,7 @@ function copyOf({
     ...(isLast ? {} : { memory, minFreeDiskPercent }),
     ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
     ...(only === undefined ? {} : { only }),
+    ...(written === undefined ? {} : { written }),
     ...(replaced === undefined ? {} : { replaced }),
     ...(limit === undefined ? {} : { limit }),
   });

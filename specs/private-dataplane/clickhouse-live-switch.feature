@@ -269,6 +269,54 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When its status differs, or its label is empty on one of them only
     Then the partition of that evaluation differs
 
+  # Merges and the writes of other organizations go on all the time. A comparison that takes them
+  # for changes reads most weeks of most tables while the writes of this one wait.
+  @integration
+  Scenario Outline: The hold compares every partition where rows of the organization changed
+    Given both servers were compared and hold the same rows
+    When <change> before writes stop
+    Then the hold compares the partition of that row
+
+    Examples:
+      | change                                                        |
+      | a row is deleted                                              |
+      | a row gets a new version                                      |
+      | a row arrives in an old week                                  |
+      | a row with another key and the same time arrives              |
+      | a row arrives and a merge joins it to older ones              |
+      | an insert ends that got its number before the comparison      |
+      | another organization deletes rows of the same week            |
+      | a week is dropped and another organization fills it again     |
+
+  @integration
+  Scenario Outline: The hold does not compare what did not change for the organization
+    Given both servers were compared and hold the same rows
+    When <event> before writes stop
+    Then the hold does not compare that partition
+
+    Examples:
+      | event                                                         |
+      | a merge joins the rows of a week                              |
+      | another organization writes to a week the organization has    |
+
+  @integration
+  Scenario: Where the parts do not tell what changed, the hold compares every recent partition
+    Given a table without a version, one with a delete that still runs, or a project made since
+    When the hold compares the servers
+    Then it compares each partition with a part that was written lately
+
+  @integration
+  Scenario Outline: A change in an old week during the hold is not lost
+    Given a move that is about to stop the writes of the old server
+    When <change> in an old week, with an old write time
+    Then the hold finds that the servers differ, and opens the writes again
+    And the move copies that week again and switches with every row
+
+    Examples:
+      | change               |
+      | a row arrives        |
+      | a row changes        |
+
   # A service may keep a system table from its administrator. Found in the middle of a move, that
   # would hold writes for nothing, or make a wait run to its end.
   @integration @unit
@@ -498,6 +546,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the driver only plans the move
     Then it says how long writes are expected to wait and how long they may
     And it writes nothing
+
+  @integration
+  Scenario: The last delta says how long the last copy takes
+    Given a last delta that copied for less time than the plan of the last copy tells
+    When the driver says how long writes would wait
+    Then it counts the time of that delta
 
   @integration
   Scenario: A hold that is expected to take too long is refused

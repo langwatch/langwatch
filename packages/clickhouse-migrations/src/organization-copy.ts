@@ -124,6 +124,7 @@ export class ClickHouseOrganizationCopy {
       push: boolean;
       targetReplicas: number | undefined;
       only: readonly string[] | undefined;
+      written: ReadonlyMap<string, readonly string[]>;
       replaced: ReplacedRows;
       tablesAtOnce: number;
       isComparedLater: boolean;
@@ -182,6 +183,8 @@ export class ClickHouseOrganizationCopy {
     targetReplicas?: number;
     /** The tables written since the last delta, where that is known: no other one is read. */
     only?: readonly string[] | undefined;
+    /** The partitions written since the window began, by table: a table named reads no other. */
+    written?: ReadonlyMap<string, readonly string[]>;
     /** What a delta to a target that takes no writes copies again, whatever its time. */
     replaced?: ReplacedRows;
     /** Tables counted and copied beside each other; one unless given. */
@@ -226,6 +229,7 @@ export class ClickHouseOrganizationCopy {
       push: options.push ?? false,
       targetReplicas: options.targetReplicas,
       only: options.only,
+      written: options.written ?? new Map(),
       replaced: options.replaced ?? new Map(),
       tablesAtOnce: options.tablesAtOnce ?? 1,
       isComparedLater: options.isComparedLater ?? false,
@@ -1065,6 +1069,11 @@ export class ClickHouseOrganizationCopy {
       clauses.push(partitions.length === 0 ? isLater : `(${isLater} OR ${IN_PARTITIONS})`);
       params.since = since;
       params.partitions = [...partitions];
+      const written = this.options.written.get(plan.table);
+      if (written !== undefined) {
+        clauses.push("_partition_id IN {written:Array(String)}");
+        params.written = [...written];
+      }
     }
     if (timeColumn !== null && until !== undefined) {
       clauses.push(
