@@ -1,14 +1,21 @@
 import { markForeignText } from "./ai-sdk-error.ts";
 
-const MAX_CAUSES = 8;
+/** What a log line writes under an error: its cause, a handled error's reasons, an aggregate's. */
+function errorsUnder(error: Error): unknown[] {
+  const reasons = "reasons" in error && Array.isArray(error.reasons) ? error.reasons : [];
+  const errors = "errors" in error && Array.isArray(error.errors) ? error.errors : [];
+  return [error.cause, ...reasons, ...errors];
+}
 
-/** The sentences of an error and of the errors under it, which a log line writes together. */
+/** The sentences of an error and of every error under it. */
 function sentencesOf(error: Error): string[] {
+  const seen = new Set<unknown>([error]);
   const sentences: string[] = [];
-  let next: unknown = error;
-  while (next instanceof Error && sentences.length < MAX_CAUSES) {
+  for (const next of seen) {
+    if (typeof next === "string") sentences.push(next);
+    if (!(next instanceof Error)) continue;
     sentences.push(next.message);
-    next = next.cause;
+    for (const under of errorsUnder(next)) seen.add(under);
   }
   return sentences;
 }

@@ -31,6 +31,7 @@ describe("given production code", () => {
           'logger.error({ error, stack: (error as Error).stack }, "failed");',
           'logger.warn({ firstError: result.errors[0]?.message }, "refused");',
           'logger.warn({ notes: [result.reason.message] }, "refused");',
+          'this.diagnostics.warn("refused", { error: error.message });',
         ]),
       ).toEqual([
         ["errorText", 1],
@@ -40,6 +41,7 @@ describe("given production code", () => {
         ["errorText", 5],
         ["errorText", 6],
         ["errorText", 7],
+        ["errorText", 8],
       ]);
     });
   });

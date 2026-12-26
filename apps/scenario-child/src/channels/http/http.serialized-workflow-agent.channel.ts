@@ -6,6 +6,7 @@
 import { randomBytes } from "crypto";
 
 import { type PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
+import { markForeignText } from "@langwatch/observability";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
@@ -245,11 +246,12 @@ export class HttpSerializedWorkflowAgentChannel extends SerializedAgentChannel {
         } catch {
           errorMessage = "";
         }
-        throw new Error(
+        const refusal = new Error(
           `Workflow execution failed: HTTP ${response.status}${
             errorMessage ? ` - ${errorMessage}` : ""
           }`,
         );
+        throw markForeignText(refusal);
       }
 
       const result = JSON.parse(await response.text()) as {

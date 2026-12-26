@@ -129,7 +129,7 @@ describe("IngestionPullLifecycleService", () => {
     });
     expect(diagnostics.warn).toHaveBeenCalledWith(expect.stringContaining("next boot retries"), {
       sourceId: "source-failed",
-      error: "pipeline unavailable",
+      error: new Error("pipeline unavailable"),
     });
   });
 

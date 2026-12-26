@@ -4,7 +4,7 @@
  * threads.
  */
 
-import { createLogger, errorFacts, type Logger } from "@langwatch/observability";
+import { createLogger, errorFacts, type Logger, markForeignText } from "@langwatch/observability";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
@@ -323,11 +323,12 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
       },
       "http call failed",
     );
-    throw new Error(
+    const refusal = new Error(
       `HTTP ${response.status}: ${response.statusText} from ${loggedUrl} (request-id: ${
         upstreamRequestId ?? "none"
       }): ${previewErrorBody(responseBody)}`,
     );
+    throw markForeignText(refusal);
   }
 
   private async executeHttpRequest(

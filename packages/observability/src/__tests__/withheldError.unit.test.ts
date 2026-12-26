@@ -17,12 +17,22 @@ function logged(error: unknown): string {
   return written;
 }
 
+/** A handled error keeps the errors under it in a list. */
+class HandledRefusal extends TypeError {
+  readonly reasons = [new Error("refused", { cause: new Error(`bad key ${KEY}`) })];
+}
+
 describe("given a thrown value that goes into a log line", () => {
   describe("when its sentence, or the one under it, holds a key", () => {
     /** @scenario "An evaluator's error that holds a key is logged without its sentence" */
     it.each([
       ["its own", new TypeError(`refused ${KEY}`)],
       ["its cause's", new TypeError("refused", { cause: new Error(`bad key ${KEY}`) })],
+      ["a reason's", new HandledRefusal("refused")],
+      [
+        "an aggregate's",
+        new TypeError("refused", { cause: new AggregateError([new Error(`bad key ${KEY}`)]) }),
+      ],
     ])("withholds %s and keeps the type", (_whose, error) => {
       const line = logged(error);
 

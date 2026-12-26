@@ -790,7 +790,7 @@ describe("given a pull where person discovery itself breaks", () => {
     expect(identityMatch).not.toHaveBeenCalled();
     expect(diagnostics.error).toHaveBeenCalledWith(
       "could not record discovered people; the pulled events are still delivered",
-      { ingestionSourceId: "source-1", error: "relation does not exist" },
+      { ingestionSourceId: "source-1", error: new Error("relation does not exist") },
     );
   });
 });
@@ -834,7 +834,7 @@ describe("given a pull that discovers people", () => {
     });
     expect(diagnostics.error).toHaveBeenCalledWith(
       "identity match pass failed; the discovered people are kept and the next pull retries",
-      { ingestionSourceId: "source-1", error: "scorer down" },
+      { ingestionSourceId: "source-1", error: new Error("scorer down") },
     );
   });
 

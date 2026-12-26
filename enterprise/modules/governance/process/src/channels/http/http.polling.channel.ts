@@ -154,7 +154,7 @@ async function refuseIfRateLimited({
 }): Promise<void> {
   if (response.status !== 429) return;
   throw new DispatchError({
-    message: `HTTP 429 ${response.statusText} (${url})`,
+    message: `HTTP 429 (${url})`,
     retryable: true,
     retryAfterMs: parseRetryAfterMs(response.headers?.get("retry-after")),
   });
@@ -248,7 +248,7 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
           adapter: this.id,
           url: config.url,
           cursor,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         // Cursor unchanged — caller leaves IngestionSource.pollerCursor
         // at its prior value so the next run resumes from the last
@@ -335,10 +335,10 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
         await refuseIfRateLimited({ response, url });
         if (response.status >= 500) {
           // Retryable — fall through to the retry-delay branch
-          lastError = new Error(`HTTP ${response.status} ${response.statusText}`);
+          lastError = new Error(`HTTP ${response.status}`);
         } else if (response.status >= 400) {
           // 4xx fails fast — no retry
-          throw new Error(`HTTP ${response.status} ${response.statusText} (${url})`);
+          throw new Error(`HTTP ${response.status} (${url})`);
         } else {
           return response;
         }

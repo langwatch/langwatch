@@ -9,8 +9,10 @@ const SPAN_METHOD = /^(?:addEvent|setAttribute|setAttributes|setStatus)$/;
 const SPAN_NAME = /(?:^s|S)pan(?:Ref)?$/;
 // `child` and `setBindings` put their fields on every later line.
 const LOG_METHOD = /^(?:fatal|error|warn|info|debug|trace|child|setBindings)$/;
-// `logger`, `log`, `appLogger`, `request_log`; never `catalog` or `dialog`.
-const LOGGER_NAME = /(?:^|_)(?:log|logger|Log|Logger|LOG|LOGGER)$|[\da-z](?:Log|Logger)$/;
+// `logger`, `log`, `appLogger`, `request_log`, and a `diagnostics` sink in front of one;
+// never `catalog` or `dialog`.
+const LOGGER_NAME =
+  /^diagnostics$|(?:^|_)(?:log|logger|Log|Logger|LOG|LOGGER)$|[\da-z](?:Log|Logger)$/;
 const ERROR_NAME =
   /^(?:e|ex|err|error|cause|caught|exception|failure|raised|thrown)$|[\da-z](?:Err|Error|Exception|Failure)$/;
 const ERROR_TEXT_FIELD = /^(?:message|stack)$/;

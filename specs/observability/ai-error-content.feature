@@ -333,6 +333,20 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And the workspace's own status text is not part of the error
 
   @unit
+  Scenario: A refusal of another service is logged by its status
+    Given another service, an agent or a customer's endpoint that refuses a call
+    When the refusal is logged
+    Then the line holds the status, or our own sentence with it
+    And the answer's text is not in the line
+    And a person who is shown the answer still is
+
+  @unit
+  Scenario: A migration that failed on too few replicas logs their counts
+    Given a ClickHouse cluster with fewer live replicas than a write waits for
+    When the migration run fails on it
+    Then the line holds how many replicas are alive and how many are needed
+
+  @unit
   Scenario: A blocked job's handler stack names the handler, never its message
     Given a handler's error with a two-line message, wrapped by the queue
     When the group is blocked and the line about it is written

@@ -8,7 +8,7 @@ import {
   type PullRunOptions,
 } from "@langwatch/enterprise-governance-contract";
 import { DispatchError, parseRetryAfterMs } from "@langwatch/eventing";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import { toEpochMs } from "@langwatch/time";
 import type { z } from "zod";
 
@@ -291,7 +291,8 @@ export class AnthropicAdminReportPageService {
   ): Promise<Error> {
     const detail = await AdminUsageReportAdapter.safeResponseText(response);
     const suffix = detail ? `: ${detail}` : "";
-    return new Error(`HTTP ${response.status} (anthropic ${report}_report)${suffix}`);
+    const error = new Error(`HTTP ${response.status} (anthropic ${report}_report)${suffix}`);
+    return markForeignText(Object.assign(error, { status: response.status }));
   }
 
   /**

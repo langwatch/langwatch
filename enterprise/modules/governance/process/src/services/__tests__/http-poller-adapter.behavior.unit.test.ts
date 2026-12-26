@@ -325,6 +325,27 @@ describe("HttpPollingPullerAdapter", () => {
       expect(capturedCalls).toHaveLength(1); // no retry on 4xx
     });
 
+    /** @scenario "A refusal of another service is logged by its status" */
+    it.each([
+      [401, "HTTP 401 (https://"],
+      [503, "HTTP 503"],
+    ])("logs a %i by its status", async (status, sentence) => {
+      const error = vi.fn();
+      const diagnostics = { info: vi.fn(), warn: vi.fn(), error, capture: vi.fn() };
+      const adapter = HttpPollingPullerAdapter.create({ http: new TestHttp(), diagnostics });
+      responseQueue.push(...Array.from({ length: 3 }, () => ({ status, body: {} })));
+
+      await adapter.runOnce(
+        { cursor: null, credentials: { token: "x" } },
+        adapter.validateConfig(VALID_CONFIG),
+      );
+
+      const logged = error.mock.calls[0]?.[1].error;
+      expect(logged).toBeInstanceOf(Error);
+      expect(logged.message).toContain(sentence);
+      expect(logged.message).not.toContain("failed");
+    });
+
     it("5xx retries up to twice; if all fail, errorCount=1 + cursor unchanged", async () => {
       const adapter = makeAdapter();
       responseQueue.push({ status: 503, body: { error: "down" } });

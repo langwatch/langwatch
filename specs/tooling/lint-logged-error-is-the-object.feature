@@ -9,6 +9,7 @@ Feature: The logged-error-is-the-object lint rule
   @unit
   Scenario: An error's message in a log field is refused
     Given log calls whose fields hold `error.message`, `error.stack`, `String(error)`, an entry of `result.errors` and the usual instanceof choice between them
+    And one of them is made through a `diagnostics` sink in front of the logger
     When the logged-error-is-the-object rule runs over them
     Then it reports errorText on each field
 

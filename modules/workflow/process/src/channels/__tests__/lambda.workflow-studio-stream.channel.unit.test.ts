@@ -4,6 +4,7 @@
  *
  * @see modules/workflow/specs/studio-lambda-stream.feature
  */
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { describe, expect, it } from "vitest";
 
 import { LambdaWorkflowStudioStreamChannel } from "../aws.lambda-workflow-studio-stream.channel.ts";
@@ -194,6 +195,20 @@ describe("given a project whose studio runs on its own Lambda", () => {
       await expect(drain(await subject.open(INPUT))).rejects.toMatchObject({
         code: "workflow_execution_failed",
       });
+    });
+
+    /** @scenario "A refusal of another service is logged by its status" */
+    it("logs the engine's refusal by its status", async () => {
+      const invoke = new ScriptedInvoke([
+        { kind: "payload", bytes: framed(422, '{"detail":"invalid graph"}') },
+      ]);
+      const { subject } = adapter({ invoke });
+      const failure = await drain(await subject.open(INPUT)).catch((error: unknown) => error);
+
+      const line = JSON.stringify(NODE_LOG_SERIALIZERS.error(failure));
+
+      expect(line).toContain('"status":422');
+      expect(line).not.toContain("invalid graph");
     });
   });
 
