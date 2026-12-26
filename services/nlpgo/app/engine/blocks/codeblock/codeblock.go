@@ -91,6 +91,9 @@ type Options struct {
 	RunnerPath string
 	// DefaultTimeout caps execution when the request doesn't specify one.
 	DefaultTimeout time.Duration
+	// MaxConcurrentRuns caps how many runs may be in progress at once. A
+	// non-positive number means runsPerCPU for each CPU the process may use.
+	MaxConcurrentRuns int
 	// EnvAllowlist names the environment variables propagated into the
 	// user-code subprocess. Anything not named here is withheld — the
 	// runner never inherits the pod environment, so AWS credentials, the
@@ -193,6 +196,8 @@ type Executor struct {
 	// where there is no channel and the payload goes on stdin.
 	payload *payloadChannel
 	egress  *egressProxy
+	// slots bounds how many runs are in progress at once.
+	slots *runSlots
 	// confined: the platform accepts the seccomp filter that makes the egress
 	// proxy the only way out. Independent of how runs are torn down.
 	confined bool
@@ -342,6 +347,7 @@ func New(opts Options) (*Executor, error) {
 		scratchRoot:    scratchRoot,
 		payload:        channel,
 		egress:         egress,
+		slots:          newRunSlots(maxRunsFor(opts.MaxConcurrentRuns)),
 		confined:       confined,
 	}, nil
 }
@@ -496,6 +502,25 @@ type Error struct {
 	// Message it holds nothing the code printed, so it can be logged. It is
 	// never read from the result file, which the code can write.
 	Exit string `json:"-"`
+	// NotStarted says why the run never started, "" for one that did. Only this
+	// package sets it, never the result file, so an exception class of the
+	// customer's own cannot pass for it.
+	NotStarted NotStarted `json:"-"`
+}
+
+// NotStarted is why a run ended before its interpreter started.
+type NotStarted string
+
+const (
+	// NotStartedBusy marks a run no slot came free for in time.
+	NotStartedBusy NotStarted = "busy"
+	// NotStartedCanceled marks a run whose caller went away while it waited.
+	NotStartedCanceled NotStarted = "canceled"
+)
+
+// notStarted is the result of a run whose code never ran.
+func notStarted(why NotStarted) *Result {
+	return &Result{Error: &Error{Type: RunnerErrorType, Message: "the code did not start: " + string(why), NotStarted: why}}
 }
 
 // TimeoutType and RunnerErrorType are the only two Error.Type values this
@@ -524,6 +549,12 @@ func (e *Executor) DefaultTimeout() time.Duration {
 	return e.opts.DefaultTimeout
 }
 
+// MaxConcurrentRuns reports how many runs may be in progress at once. Exported
+// for the same reason as DefaultTimeout.
+func (e *Executor) MaxConcurrentRuns() int {
+	return e.slots.limit
+}
+
 // egressSocket names the proxy the runner routes through, or nothing where the
 // platform refuses the seccomp filter that makes it the only way out (AWS
 // Lambda). There the network is bounded by the function's own network
@@ -537,11 +568,11 @@ func (e *Executor) egressSocket() string {
 
 // egressRun registers the execution with the proxy when the runner will route
 // through it; its token travels in the payload, never in the environment.
-func (e *Executor) egressRun() (string, func(), error) {
+func (e *Executor) egressRun(slot *runSlot) (string, func(), error) {
 	if !e.confined {
 		return "", func() {}, nil
 	}
-	return e.egress.openRun()
+	return e.egress.openRun(slot)
 }
 
 // childEnv builds the environment handed to the user-code subprocess from
@@ -622,6 +653,19 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	if req.Timeout > 0 && req.Timeout < timeout {
 		timeout = req.Timeout
 	}
+
+	slot, ok := e.slots.acquire(ctx, patienceOf(ctx, timeout))
+	if ok {
+		defer slot.end()
+	}
+	if ctx.Err() != nil {
+		return notStarted(NotStartedCanceled), nil
+	}
+	if !ok {
+		return notStarted(NotStartedBusy), nil
+	}
+	// The run's own limit starts with its turn, so a wait never makes code that
+	// fits it time out. The caller's deadline, on ctx, still bounds both.
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -648,7 +692,7 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
-	egressToken, endEgress, err := e.egressRun()
+	egressToken, endEgress, err := e.egressRun(slot)
 	if err != nil {
 		return nil, err
 	}

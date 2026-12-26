@@ -197,16 +197,22 @@ async function withRowsOf({
   tenantIds: readonly string[];
 }): Promise<string[]> {
   if (later.length === 0) return [];
+  const isLater = `arrayExists((id, first, last) -> id = _partition_id
+      AND toInt64(splitByChar('_', _part)[2]) <= last
+      AND first <= toInt64(splitByChar('_', _part)[3]),
+    {partitions:Array(String)}, {firsts:Array(Int64)}, {lasts:Array(Int64)})`;
   // The rows name their own part: one looked up first can be merged away before they are read.
+  // The hint skips the other parts; the condition is then asked of each part and not of each row,
+  // where it takes a copy of every row for each of the later inserts.
   const rows = await rowsOf<{ partition: string }>({
     client: server.client,
-    query: `SELECT DISTINCT _partition_id AS partition FROM ${server.named(table.table)}
-      WHERE _partition_id IN {partitions:Array(String)}
-        AND arrayExists((id, first, last) -> id = _partition_id
-              AND toInt64(splitByChar('_', _part)[2]) <= last
-              AND first <= toInt64(splitByChar('_', _part)[3]),
-            {partitions:Array(String)}, {firsts:Array(Int64)}, {lasts:Array(Int64)})
-        AND ${quoted({ identifier: table.tenantColumn })} IN {tenants:Array(String)}`,
+    query: `SELECT DISTINCT _partition_id AS partition FROM (
+        SELECT _partition_id, _part FROM ${server.named(table.table)}
+        WHERE _partition_id IN {partitions:Array(String)} AND indexHint(${isLater})
+          AND ${quoted({ identifier: table.tenantColumn })} IN {tenants:Array(String)}
+        GROUP BY _partition_id, _part)
+      WHERE ${isLater}`,
+    settings: { query_plan_filter_push_down: 0 },
     params: {
       partitions: later.map(({ partition }) => partition),
       firsts: later.map(({ from }) => from),

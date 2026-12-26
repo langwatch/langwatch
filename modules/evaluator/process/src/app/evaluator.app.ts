@@ -51,6 +51,8 @@ import {
   type EvaluatorLabel,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
+  type JudgeExample,
+  type JudgeExamplesHeld,
   type RemoveEvaluatorLabelInput,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
@@ -83,6 +85,7 @@ import {
   type EngineMoveTenantOutcome,
 } from "../services/evaluator-engine-move.service.ts";
 import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
+import { EvaluatorExampleService } from "../services/evaluator-example.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
@@ -148,6 +151,8 @@ type EvaluatorAppParts = Readonly<{
   workflowVersions: EvaluatorWorkflowVersionService;
   /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
   engineMoves: EvaluatorEngineMoveService;
+  /** The corrected results a judge learns from. */
+  examples: EvaluatorExampleService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -250,6 +255,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         models: dependencies.modelProviders,
         isSaas: config.isSaas,
       }),
+      examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
     });
   }
 
@@ -390,6 +396,36 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   /** The evaluator at a label, or the latest when no label is given or the label points nowhere. */
   atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     return this.#dependencies.versions.atLabelOrLatest(input);
+  }
+
+  /** Keeps a corrected result on the judge as an example, as a new version (ADR-283). */
+  addJudgeExample(input: {
+    projectId: string;
+    evaluatorId: string;
+    example: JudgeExample;
+    caller: EvaluatorCaller;
+  }): Promise<JudgeExamplesHeld> {
+    return this.#dependencies.examples.add(input);
+  }
+
+  /** Brings the examples made from a correction in line with it, on every judge that holds one. */
+  followJudgeExample(input: {
+    projectId: string;
+    annotationId: string;
+    correction: Pick<JudgeExample, "expected" | "note"> | null;
+    caller: EvaluatorCaller;
+  }): Promise<void> {
+    return this.#dependencies.examples.follow(input);
+  }
+
+  /** Takes the example made from this correction off the judge, as a new version. */
+  removeJudgeExample(input: {
+    projectId: string;
+    evaluatorId: string;
+    annotationId: string;
+    caller: EvaluatorCaller;
+  }): Promise<JudgeExamplesHeld> {
+    return this.#dependencies.examples.remove(input);
   }
 
   /** The evaluator as given, with the variables the version it holds reads. */

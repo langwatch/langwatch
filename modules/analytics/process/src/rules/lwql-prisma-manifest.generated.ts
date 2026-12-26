@@ -818,6 +818,8 @@ export interface LwqlPrismaRows {
     readonly systemCreated: "Boolean";
     readonly batchStartsAt: "DateTime?";
     readonly evaluatorSince: "DateTime?";
+    readonly piiEnabledAt: "DateTime?";
+    readonly piiPriceConfirmedAt: "DateTime?";
     readonly preconditionsAfterQuery: "Boolean";
   };
   readonly OnlineEvaluationBatchWindow: {
@@ -838,6 +840,18 @@ export interface LwqlPrismaRows {
     readonly lateAfterTraceId: "String?";
     readonly lateSinceAt: "DateTime?";
     readonly byConversation: "Boolean?";
+  };
+  readonly EvaluationReviewBatch: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly evaluatorVersion: "Int?";
+    readonly items: "Json";
+    readonly reviews: "Json";
+    readonly createdById: "String";
+    readonly createdAt: "DateTime";
+    readonly closedAt: "DateTime?";
+    readonly openMonitorId: "String?";
   };
   readonly OnlineEvaluationBackfill: {
     readonly id: "String";
@@ -1370,6 +1384,7 @@ export interface LwqlPrismaRows {
     readonly anchorKind: "String?";
     readonly anchorId: "String?";
     readonly anchorPath: "String?";
+    readonly correction: "Json?";
   };
   readonly ModelProvider: {
     readonly id: "String";

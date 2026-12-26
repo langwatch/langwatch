@@ -22,6 +22,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
+import { llmJudgeExampleTurnsOf } from "../../../rules/evaluation-judge-examples.rules.ts";
 import {
   type JudgeTraceMedia,
   judgeMediaScanOf,
@@ -35,6 +36,7 @@ import {
 } from "../../../rules/evaluation-judge-media.rules.ts";
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
+import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
 import {
   callEngineReadingOf,
   callResultOf,
@@ -153,7 +155,7 @@ type LlmJudgeAsk = Pick<
   "projectId" | "data" | "monitorId" | "promptCache" | "signal" | "onlineEvaluation"
 > &
   Readonly<{
-    resultType: EvaluatorJudgeEngine["resultType"];
+    engine: EvaluatorJudgeEngine;
     settings: LlmJudgeSettings;
     queued: boolean;
     view: JudgeMediaView;
@@ -404,7 +406,7 @@ export class EvaluationLlmJudgeService {
     if (unread.kind === "skip") return skippedResultOf(unread);
 
     const ask = (view: JudgeMediaView) =>
-      this.ask({ ...call, queued, resultType: engine.resultType, settings: judgeSettings, view });
+      this.ask({ ...call, queued, engine, settings: judgeSettings, view });
     const first = await ask(judgeMediaViewOf(media));
     const deaf = first.kind === "refused" ? deafJudgeModelOf({ ...media, ...first }) : HEARS;
     const asked =
@@ -438,7 +440,7 @@ export class EvaluationLlmJudgeService {
   /** One model call over the content as the judge reads it, or why there is nothing to ask. */
   private async ask({
     projectId,
-    resultType,
+    engine,
     settings,
     data,
     view,
@@ -448,9 +450,11 @@ export class EvaluationLlmJudgeService {
     onlineEvaluation,
     signal,
   }: LlmJudgeAsk): Promise<LlmJudgeAsked> {
+    const budget = llmJudgeTokenBudgetOf({ ...settings, mediaTokens: view.tokens });
+    const examples = llmJudgeExampleTurnsOf({ engine, budget });
     const request = llmJudgeRequestOf({
-      resultType,
-      settings,
+      resultType: engine.resultType,
+      settings: { ...settings, maxTokens: budget - examples.tokens },
       data: { ...data, ...view.values },
       stableVariables: promptCache?.stableVariables,
       contextOnly: promptCache?.contextOnly,
@@ -468,7 +472,7 @@ export class EvaluationLlmJudgeService {
         featureKey: LLM_JUDGE_FEATURE_KEY,
         ...(settings.model === undefined ? {} : { model: settings.model }),
         system: request.system,
-        messages: request.messages,
+        messages: [...examples.messages, ...request.messages],
         schema: request.schema,
         timeoutMs: LLM_JUDGE_TIMEOUT_MS,
         deterministic: true,

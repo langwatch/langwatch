@@ -3,6 +3,7 @@
  * evaluator at its label, or, on one made on a monitor, what that monitor says (ADR-285).
  */
 
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import type { GuardrailWireDirection } from "@langwatch/gateway-contract";
 import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
@@ -29,7 +30,11 @@ export type RunnableGuardrailPlan = {
   mappings: unknown;
   referenceId: string;
 };
-export type GuardrailPlan = RunnableGuardrailPlan | { kind: "refused"; reason: string };
+export type GuardrailPlan =
+  | RunnableGuardrailPlan
+  | { kind: "refused"; reason: string }
+  /** PII detection whose guardrail monitors are all switched off: it lets the call through. */
+  | { kind: "switched_off" };
 
 /** A guardrail made on a monitor whose evaluator has no enabled guardrail monitor any more. */
 const NO_GUARDRAIL_MONITOR: GuardrailPlan = {
@@ -45,15 +50,18 @@ const NO_REQUEST: GuardrailPlan = {
 
 type GuardrailPlanDependencies = {
   monitors: MonitorApi;
+  evaluations: Pick<EvaluationApi, "isPiiGuardrailSwitchedOff">;
   guardrailEvaluators: Pick<GatewayGuardrailEvaluatorService, "readForCheck">;
 };
 
 export class GatewayGuardrailPlanService {
   private readonly monitors: MonitorApi;
+  private readonly evaluations: GuardrailPlanDependencies["evaluations"];
   private readonly guardrailEvaluators: GuardrailPlanDependencies["guardrailEvaluators"];
 
-  private constructor({ monitors, guardrailEvaluators }: GuardrailPlanDependencies) {
+  private constructor({ monitors, evaluations, guardrailEvaluators }: GuardrailPlanDependencies) {
     this.monitors = monitors;
+    this.evaluations = evaluations;
     this.guardrailEvaluators = guardrailEvaluators;
   }
 
@@ -88,9 +96,12 @@ export class GatewayGuardrailPlanService {
     return guardrails.map((guardrail) => ({
       guardrail,
       plan: guardrail.usesMonitor
-        ? monitors.then((found) =>
-            monitorPlanOf({ monitor: found.get(guardrail.evaluatorId), direction, content }),
-          )
+        ? monitors.then((found) => {
+            const monitor = found.get(guardrail.evaluatorId);
+            return monitor
+              ? monitorPlanOf({ monitor, direction, content })
+              : this.withoutMonitor({ projectId, evaluatorId: guardrail.evaluatorId });
+          })
         : this.evaluatorPlanOf({ projectId, guardrail, direction, content }),
     }));
   }
@@ -134,6 +145,15 @@ export class GatewayGuardrailPlanService {
     return { ...reading, ...read, referenceId: guardrail.id };
   }
 
+  /** Without an enabled monitor: PII detection that is switched off, or a monitor that is gone. */
+  private async withoutMonitor(input: {
+    projectId: string;
+    evaluatorId: string;
+  }): Promise<GuardrailPlan> {
+    const isSwitchedOff = await this.evaluations.isPiiGuardrailSwitchedOff(input);
+    return isSwitchedOff ? { kind: "switched_off" } : NO_GUARDRAIL_MONITOR;
+  }
+
   private async guardrailMonitors({
     projectId,
     evaluatorIds,
@@ -174,11 +194,10 @@ function monitorPlanOf({
   direction,
   content,
 }: {
-  monitor: EnabledGuardrailMonitor | undefined;
+  monitor: EnabledGuardrailMonitor;
   direction: GuardrailWireDirection;
   content: GuardrailCheckContent | undefined;
 }): GuardrailPlan {
-  if (!monitor) return NO_GUARDRAIL_MONITOR;
   const { checkType } = monitor;
   return {
     kind: "runs",

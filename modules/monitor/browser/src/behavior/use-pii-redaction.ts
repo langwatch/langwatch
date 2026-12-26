@@ -16,19 +16,37 @@ import { monitorApi } from "./monitor-api.ts";
 /** Where the Data privacy settings live, where the Turn on redaction action lands. */
 export const DATA_PRIVACY_SETTINGS_PATH = "/settings/data-privacy";
 
-/** Why the PII model cannot run for this project; undefined while unknown or when it can. */
-export function usePiiModelUnavailability({
+export type PiiModelAccess =
+  | Readonly<{ status: "loading" }>
+  | Readonly<{ status: "error"; retry: () => void }>
+  /** Without `unavailable` the model runs for this project. */
+  | Readonly<{ status: "ready"; unavailable: EvaluatorUnavailability | undefined }>;
+
+/** Whether the PII model runs for this project, or that it is not known. */
+export function usePiiModelAccess({
   projectId,
   enabled,
 }: {
   projectId: string;
   enabled: boolean;
-}): EvaluatorUnavailability | undefined {
+}): PiiModelAccess {
   const catalogue = monitorApi.evaluations.availableEvaluators.useQuery({ projectId }, { enabled });
+  if (!catalogue.data) {
+    if (!catalogue.isError) return { status: "loading" };
+    return { status: "error", retry: () => void catalogue.refetch() };
+  }
   const read = evaluatorUnavailabilitySchema.safeParse(
-    catalogue.data?.[PII_DETECTION_EVALUATOR]?.unavailable,
+    catalogue.data[PII_DETECTION_EVALUATOR]?.unavailable,
   );
-  return read.success ? read.data : undefined;
+  return { status: "ready", unavailable: read.success ? read.data : undefined };
+}
+
+/** Why the PII model cannot run for this project; undefined while unknown or when it can. */
+export function usePiiModelUnavailability(
+  scope: Parameters<typeof usePiiModelAccess>[0],
+): EvaluatorUnavailability | undefined {
+  const access = usePiiModelAccess(scope);
+  return access.status === "ready" ? access.unavailable : undefined;
 }
 
 export type PiiRedaction =

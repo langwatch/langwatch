@@ -132,7 +132,7 @@ export const state = {
   mockQuery: {} as Record<string, string>,
   /** What `evaluators.listVersions` answers for the selected evaluator. */
   mockVersions: {
-    versions: [] as { version: number }[],
+    versions: [] as { version: number; type: string; config: unknown }[],
     labels: [] as { label: string; version: number }[],
     availableLabels: [] as string[],
   },
