@@ -141,7 +141,7 @@ export class GroupQueueDispatcher {
     this.params.logger.error(
       {
         queueName: this.params.queueName,
-        error: errorMessage,
+        error,
       },
       "Dispatcher loop error",
     );
@@ -544,7 +544,7 @@ export class GroupQueueDispatcher {
             queueName: this.params.queueName,
             groupIds: claims.map((claim) => claim.groupId),
             stagedJobIds: claims.map((claim) => claim.stagedJobId),
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
           },
           "fastq push error (already handled in processWithRetries)",
         );

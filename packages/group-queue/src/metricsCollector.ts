@@ -256,7 +256,7 @@ export class GroupQueueMetricsCollector {
       this.params.logger.debug(
         {
           queueName: this.params.queueName,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to collect group queue metrics",
       );
@@ -362,7 +362,7 @@ export class GroupQueueMetricsCollector {
       this.params.logger.debug(
         {
           queueName: this.params.queueName,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to scan blocked groups for metrics",
       );
@@ -503,7 +503,7 @@ export class GroupQueueMetricsCollector {
           {
             queueName: this.params.queueName,
             groups: batch.length,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Failed to read when blocked groups were blocked; blocked ages keep their last value",
         );
@@ -568,7 +568,7 @@ export class GroupQueueMetricsCollector {
           {
             queueName: this.params.queueName,
             groups: batch.length,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Failed to resolve group routing labels for metrics",
         );
@@ -636,7 +636,7 @@ export class GroupQueueMetricsCollector {
         {
           queueName: this.params.queueName,
           groups: groupIds.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to read group head job ages for metrics",
       );

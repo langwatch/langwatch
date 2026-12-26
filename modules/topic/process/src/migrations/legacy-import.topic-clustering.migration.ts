@@ -332,7 +332,7 @@ export class LegacyImportTopicClusteringMigration {
       logger.warn(
         {
           projectId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Seeding this project's topics failed; the next wake retries it",
       );
@@ -430,10 +430,7 @@ export class LegacyImportTopicClusteringMigration {
       return await this.claims.claim({ key: claimKey, ttlSeconds: SEED_CLAIM_TTL_SECONDS });
     } catch (error) {
       // Coordination is best-effort; the seed itself is idempotent.
-      log.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Seed claim failed; seeding anyway",
-      );
+      log.warn({ error }, "Seed claim failed; seeding anyway");
       return true;
     }
   }
