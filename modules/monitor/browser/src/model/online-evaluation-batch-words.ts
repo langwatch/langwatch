@@ -6,7 +6,7 @@
 import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
 import { Temporal } from "@langwatch/time";
 
-import { periodNounOf, type BatchSchedule } from "./online-evaluation-batch.ts";
+import { batchItemOf, periodNounOf, type BatchSchedule } from "./online-evaluation-batch.ts";
 
 const count = (value: number) => value.toLocaleString("en-US");
 
@@ -22,6 +22,11 @@ export type BatchStatusWords = Readonly<{
 
 /** The reason a failed window shows when it recorded none. */
 const UNKNOWN_FAILURE = "Stopped before it finished";
+
+/** The header over how far each window got: the items its counts are in. */
+export function batchItemsHeaderOf(query: string | null | undefined): string {
+  return batchItemOf(query ?? undefined) === "conversation" ? "Conversations" : "Traces";
+}
 
 /** A window's status in one line: how many of its matches were judged, or why it stopped. */
 export function batchStatusOf({ batch }: { batch: OnlineEvaluationBatch }): BatchStatusWords {

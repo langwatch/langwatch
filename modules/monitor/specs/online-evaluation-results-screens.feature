@@ -481,7 +481,8 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
       And the chart marks the bar where version 8 started
-      And under "By evaluator version" each version has its own row with its runs, result and cost
+      And under "By evaluator version" each version has its own row with when it ran, its result and its cost
+      And no column there repeats how many were judged
 
     @integration
     Scenario: A scored evaluation shows how its scores spread

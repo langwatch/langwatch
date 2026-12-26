@@ -421,8 +421,7 @@ function Versions({
           <ListTable.Row>
             <ListTable.ColumnHeader width="14%">Evaluator version</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="24%">Ran</ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="12%">Judged</ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="36%">Result</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="48%">Result</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="14%">Cost</ListTable.ColumnHeader>
           </ListTable.Row>
         </ListTable.Header>
@@ -442,11 +441,6 @@ function Versions({
                       at: version.lastRunAt,
                       timeZone,
                     })}`}
-                  </Text>
-                </ListTable.Cell>
-                <ListTable.Cell>
-                  <Text textStyle="sm" fontVariantNumeric="tabular-nums">
-                    {formatCount(version.totals.runs)}
                   </Text>
                 </ListTable.Cell>
                 <ListTable.Cell>
