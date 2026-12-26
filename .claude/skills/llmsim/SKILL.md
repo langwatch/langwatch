@@ -46,6 +46,8 @@ gets the same answer, at no cost. Code: `services/sims/llmsim`, console `apps/si
   `/tool A` `/next` `/tool B` `/next` text runs A, then B, then answers, in one turn (githubsim: LANGY-09).
 - A `/json <object>` line in the last user message is the exact answer to a JSON request;
   settings `nextJson` queues one exact answer for the next JSON request (PUT replaces all settings).
+- A `/fields <object>` script anywhere in a user message fills the properties it names in a JSON
+  answer or a forced tool call, and leaves the rest to the model: `/fields {"passed":false}`.
 - `POST /v1/systemone` answers TypeSafe's System One classify call (the sign-up AI judge, through the
   gateway): each choice question gets settings `systemOneRefuse` (default 0.1) as its refuse
   probability. The seed adds a TypeSafe row at llmsim offering `sign-up-screening`.

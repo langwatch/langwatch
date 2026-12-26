@@ -23,6 +23,10 @@ class RecordingRowRepository extends WorkflowRowRepository {
   countUsage(): Promise<{ workflows: number }> {
     return Promise.resolve({ workflows: this.created.length });
   }
+
+  countByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
 }
 
 const copiedDataset = { id: "dataset-copy", name: "Copied set" } as Dataset;

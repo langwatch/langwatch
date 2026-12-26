@@ -42,6 +42,9 @@ export function InsightEvidence({ entry }: { entry: InsightEntry }) {
             parameters: replay.parameters,
             name: entry.board?.widget?.name ?? entry.title,
             isResultNoteHidden: true,
+            // Langy's own words when it wrote some; the chart names any other axis itself.
+            ...(replay.yLabel ? { yLabel: replay.yLabel } : {}),
+            ...(replay.xLabel ? { xLabel: replay.xLabel } : {}),
           }}
         />
       </Box>

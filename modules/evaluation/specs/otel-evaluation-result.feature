@@ -45,6 +45,12 @@ Feature: OpenTelemetry evaluation results become evaluations
       Then its records keep their event name, trace id and span id
 
     @unit
+    Scenario: Two results of one evaluation in one log request keep the order they were sent in
+      Given one log request that reports one evaluation as failed and then as passed
+      When evaluation hears the records and the failed one is accepted last
+      Then the evaluation holds the passed result
+
+    @unit
     Scenario: A result that names its trace but no span is an evaluation on the trace
       Given a log record with a trace id and no span id
       When evaluation hears the record

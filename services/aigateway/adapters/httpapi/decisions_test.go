@@ -33,7 +33,7 @@ const decisionsRequest = `{"model":"openai/gpt-6-luna","input":"Release the key 
 const decisionsAnswer = `{"answers":[{"type":"choice","name":"release","choice":"allow",` +
 	`"probabilities":[{"value":"allow","probability":0.9},{"value":"deny","probability":0.1}],"confidence":0.9},` +
 	`{"type":"predicate","name":"requester_backs_it","probability":0.8}],` +
-	`"usage":{"input_tokens":1234,"input_tokens_details":{"cached_tokens":1000},"output_tokens":7}}`
+	`"usage":{"input_tokens":1234,"input_tokens_details":{"cached_tokens":1000,"cache_write_tokens":200},"output_tokens":7}}`
 
 // decisionsVendor stands in for OpenAI and records what reached it.
 type decisionsVendor struct {
@@ -177,6 +177,7 @@ func TestDecisions_RelayedAndMetered(t *testing.T) {
 	assert.Equal(t, 1234, confirms[0].Usage.PromptTokens)
 	assert.Equal(t, 7, confirms[0].Usage.CompletionTokens)
 	assert.Equal(t, 1000, confirms[0].Usage.CacheReadTokens)
+	assert.Equal(t, 200, confirms[0].Usage.CacheCreationTokens)
 	assert.Equal(t, "gpt-6-luna", confirms[0].Model)
 }
 

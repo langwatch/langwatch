@@ -74,14 +74,16 @@ export const searchRouteSchema = z.discriminatedUnion("route", [
   z.object({ route: z.literal("langy") }),
 ]);
 
+const EMPTY_QUERY = "Empty query.";
+
 /** The query the previous attempt wrote and why it did not parse. */
 export type QueryRetry = { lastQuery: string; lastError: string };
 
 export function validateQuery(query: string): { ok: true } | { ok: false; error: string } {
-  if (!query) return { ok: false, error: "Empty query." };
+  if (!query) return { ok: false, error: EMPTY_QUERY };
   try {
     const ast = parse(query);
-    if (isEmptyAST(ast)) return { ok: false, error: "Empty query." };
+    if (isEmptyAST(ast)) return { ok: false, error: EMPTY_QUERY };
     const semanticError = describeAstProblem(ast);
     if (semanticError) return { ok: false, error: semanticError };
     return { ok: true };
@@ -159,6 +161,34 @@ export function summarizeProviderError(
     ...(model ? { model } : {}),
     ...(httpStatus ? { httpStatus } : {}),
   };
+}
+
+/**
+ * What a query that did not parse may put in the log. The model writes it from the person's
+ * sentence and a parse error can quote it, so only its size and where it broke are kept.
+ */
+export function failedQueryLogPayload({
+  projectId,
+  attempt,
+  retry,
+}: {
+  projectId: string;
+  attempt: number;
+  retry: QueryRetry;
+}): {
+  projectId: string;
+  attempt: number;
+  problem: "empty" | "syntax" | "unsupported";
+  position?: string;
+  queryLength: number;
+} {
+  const facts = { projectId, attempt, queryLength: retry.lastQuery.length };
+  if (retry.lastError === EMPTY_QUERY) return { ...facts, problem: "empty" };
+  if (!/^(?:Syntax error|Invalid query syntax)/.test(retry.lastError)) {
+    return { ...facts, problem: "unsupported" };
+  }
+  const position = /line \d+ column \d+/.exec(retry.lastError)?.[0];
+  return { ...facts, problem: "syntax", ...(position ? { position } : {}) };
 }
 
 /** What a provider failure may put in the log: the curated fields, none of its text. */

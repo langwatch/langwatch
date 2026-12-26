@@ -64,6 +64,9 @@ const LATE_COLUMNS = new Set([
 /** A conversation-level evaluation: each conversation counts once, at its latest run. */
 const CONVERSED = `conversed-${suffix}`;
 
+/** A correction written days after the run it corrects. */
+const CORRECTED_LATER_MS = 3 * 24 * 60 * 60 * 1000;
+
 type Seed = {
   tenant?: string;
   evaluatorId: string;
@@ -181,7 +184,7 @@ const SEEDS: Seed[] = [
     version: 8,
     costUsd: 0.04,
     evaluationId: CORRECTED,
-    updatedLaterMs: 1_000,
+    updatedLaterMs: CORRECTED_LATER_MS,
   },
   {
     evaluatorId: SCORED,
@@ -445,6 +448,22 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
 
       expect(results.totals.passed).toBe(4);
       expect(results.totals.passRate).toBeCloseTo(0.8);
+    });
+
+    /** @scenario "The list says when each evaluation last ran" */
+    it("reads when the newest result was written, apart from the time of its trace", async () => {
+      const buckets = await repositoryOver(queryClient()).findBuckets({
+        tenantId,
+        monitorIds: [VERDICT],
+        startMs: window.start,
+        endMs: window.end,
+        granularity: "day",
+        timeZone: "UTC",
+        byVersion: false,
+      });
+
+      const lags = buckets.map((bucket) => bucket.lastJudgedAt - bucket.lastRunAt);
+      expect(Math.max(...lags)).toBeGreaterThan(CORRECTED_LATER_MS - 24 * 60 * 60 * 1000);
     });
 
     /** @scenario "Another project's runs are never read" */

@@ -13,6 +13,7 @@ import {
   input,
   NoModel,
   PROOF,
+  PROTECTIONS,
   ProviderDisabled,
   RANGE,
 } from "./trace-search-router.harness.ts";
@@ -42,6 +43,7 @@ describe("given no classification", () => {
       expect(d.routeWithModel).toHaveBeenCalledWith({
         projectId: "project-1",
         authorization: PROOF,
+        protections: PROTECTIONS,
         text: "failing calls",
         timeRange: RANGE,
         target: "traces",
