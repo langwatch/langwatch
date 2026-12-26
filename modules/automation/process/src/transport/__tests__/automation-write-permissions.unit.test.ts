@@ -35,12 +35,13 @@ function askedInTheApp(
   return asked;
 }
 
-/** The same for both REST families, by method and operation. */
+/** The same for both REST families, by operation; a read sent as a POST sets nothing up. */
 function askedByRest(): Record<string, readonly string[]> {
   const asked: Record<string, readonly string[]> = {};
   for (const transport of [createAutomationRest(), slackAutomationRest]) {
-    for (const { method, operation, permission, permissions } of transport.router().routes) {
-      if (method.toUpperCase() === "GET") continue;
+    for (const route of transport.router().routes) {
+      const { method, operation, permission, permissions, auditExempt } = route;
+      if (method.toUpperCase() === "GET" || auditExempt === "read sent as a POST") continue;
       asked[operation] = permissions ?? (permission ? [permission] : []);
     }
   }

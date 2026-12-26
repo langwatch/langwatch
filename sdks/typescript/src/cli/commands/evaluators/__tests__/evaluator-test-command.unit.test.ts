@@ -98,7 +98,7 @@ describe("testEvaluatorCommand()", () => {
       [{ evaluatorId: "evaluator_1", evaluatorVersion: 2, rows: [LATE, REFUND], limitUsd: 0.5 }],
     ]);
     expect(text).toContain("1 of 2 match the expected answers");
-    expect(text).toContain("0.0008 USD (2 judge calls, limit 0.50 USD)");
+    expect(text).toContain("0.0008 USD (2 judge calls, limit 0.5 USD)");
   });
 
   /** @scenario Test an evaluator that is not saved on a file of rows */

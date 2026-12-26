@@ -101,6 +101,7 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   })
   .withInput(onlineEvaluationRestTestInputSchema)
   .withPermission(["evaluations:manage", "traces:view", "cost:view"])
+  .keepsRecords()
   .spends()
   .confirmsSpending(runSpends({ action: "test", body: onlineEvaluationRestTestInputSchema }))
   .runsCode()
@@ -125,6 +126,7 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   })
   .withInput(onlineEvaluationRestBacktestInputSchema)
   .withPermission(["evaluations:manage", "traces:view", "cost:view"])
+  .keepsRecords()
   .spends()
   .confirmsSpending(
     runSpends({ action: "backtest", body: onlineEvaluationRestBacktestInputSchema }),
@@ -151,6 +153,7 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   })
   .withInput(onlineEvaluationRestDatasetBacktestInputSchema)
   .withPermission(["evaluations:manage", "datasets:view", "cost:view"])
+  .keepsRecords()
   .spends()
   .confirmsSpending(
     runSpends({ action: "backtest", body: onlineEvaluationRestDatasetBacktestInputSchema }),

@@ -275,6 +275,8 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       test: async () => unavailable("online evaluation test runtime"),
       backtest: async () => unavailable("online evaluation test runtime"),
       backtestOnDataset: async () => unavailable("online evaluation test runtime"),
+      testEvaluator: async () => unavailable("online evaluation test runtime"),
+      startOf: async () => unavailable("online evaluation test runtime"),
     },
   };
 }
@@ -363,7 +365,7 @@ interface EvaluationDraftTests {
 /** Previews, tests and backtests an online evaluation for an API key. */
 type EvaluationKeyTests = Pick<
   OnlineEvaluationKeyTestService,
-  "preview" | "test" | "backtest" | "backtestOnDataset" | "testEvaluator"
+  "preview" | "test" | "backtest" | "backtestOnDataset" | "testEvaluator" | "startOf"
 >;
 
 type EvaluationSetup = FeatureSetup<

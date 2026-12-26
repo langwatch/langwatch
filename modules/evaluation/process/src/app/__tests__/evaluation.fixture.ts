@@ -194,6 +194,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
       backtest: unreachable("online evaluation test runtime"),
       backtestOnDataset: unreachable("online evaluation test runtime"),
       testEvaluator: unreachable("online evaluation test runtime"),
+      startOf: unreachable("online evaluation test runtime"),
     },
   };
 }

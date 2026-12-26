@@ -42,14 +42,3 @@ Feature: Trigger (Automation) CLI Commands
     Given my project has a trigger
     When I run "langwatch trigger delete <trigger-id>"
     Then the trigger is deleted and I see confirmation
-
-  @unit
-  Scenario: Check a trigger's query before saving it
-    When I run "langwatch trigger check-query --query <sql> --monitor-id <id>"
-    Then I see the newest traces the query matched in the last 7 days
-    And nothing is saved and no trigger fires
-
-  @unit
-  Scenario: A trigger query a save would refuse fails the check
-    When I run "langwatch trigger check-query" with a query about another evaluation
-    Then the command fails and shows the issue a save would give

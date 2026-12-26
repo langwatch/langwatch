@@ -1,3 +1,5 @@
+import type { TopicWindowSignal } from "@langwatch/topic-contract";
+
 import type { TestCallCost } from "../../../rules/online-evaluation-test-spending.rules.ts";
 
 /** Why a call was not started. */
@@ -66,7 +68,7 @@ export class OnlineEvaluationSpendingGate {
     call: () => Promise<Result>;
     costOf: (result: Result) => TestCallCost;
     refused: (reason: SpendingRefusal) => Result;
-    deadline?: AbortSignal | undefined;
+    deadline?: TopicWindowSignal | undefined;
   }): Promise<Result> {
     const refusal = await this.turn(deadline);
     if (refusal !== null) return refused(refusal);
@@ -92,7 +94,7 @@ export class OnlineEvaluationSpendingGate {
   }
 
   /** Waits for room; null once the call counts as running. */
-  private async turn(deadline: AbortSignal | undefined): Promise<SpendingRefusal | null> {
+  private async turn(deadline: TopicWindowSignal | undefined): Promise<SpendingRefusal | null> {
     const { closed } = this.options;
     while (!closed?.aborted && !deadline?.aborted) {
       const room = this.room();
@@ -138,7 +140,7 @@ export class OnlineEvaluationSpendingGate {
   }
 
   /** Settles once a call ends, the caller hangs up or the deadline passes. */
-  private change(deadline: AbortSignal | undefined): Promise<void> {
+  private change(deadline: TopicWindowSignal | undefined): Promise<void> {
     return new Promise((resolve) => {
       this.waiting.push(resolve);
       deadline?.addEventListener("abort", () => resolve(), { once: true });

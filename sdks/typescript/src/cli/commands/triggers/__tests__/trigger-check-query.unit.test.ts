@@ -1,11 +1,16 @@
 /**
  * `trigger check-query` against a stand-in for the REST answers.
- * @see specs/features/trigger-cli.feature
+ * @see modules/automation/specs/trigger-match-preview.feature
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../utils/apiKey", () => ({
   resolveCredentials: vi.fn(async () => ({ apiKey: "test-key", source: "env" })),
+}));
+
+const { failed } = vi.hoisted(() => ({ failed: vi.fn() }));
+vi.mock("ora", () => ({
+  default: () => ({ start: vi.fn().mockReturnThis(), succeed: vi.fn(), fail: failed }),
 }));
 
 import { checkTriggerQueryCommand } from "../checkQuery";
@@ -37,10 +42,13 @@ const answering = (body: unknown) => {
 };
 
 const said = (): string =>
-  [...vi.mocked(console.log).mock.calls, ...vi.mocked(console.error).mock.calls].flat().join("\n");
+  [console.log, console.error, failed]
+    .flatMap((print) => vi.mocked(print).mock.calls.flat())
+    .join("\n");
 
 beforeEach(() => {
   sent = [];
+  failed.mockClear();
   vi.stubEnv("LANGWATCH_API_KEY", "test-key");
   vi.stubEnv("LANGWATCH_ENDPOINT", "http://localhost:5560");
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -56,7 +64,7 @@ afterEach(() => {
 });
 
 describe("checkTriggerQueryCommand()", () => {
-  /** @scenario Check a trigger's query before saving it */
+  /** @scenario "The CLI checks an automation's query before it is saved" */
   it("lists the newest traces the query matched", async () => {
     answering(CHECKED);
 
@@ -83,7 +91,7 @@ describe("checkTriggerQueryCommand()", () => {
     expect(said()).toContain("It reads one value, so it is an alert");
   });
 
-  /** @scenario A trigger query a save would refuse fails the check */
+  /** @scenario "The CLI fails the check of a query a save would refuse" */
   it("fails with the issues", async () => {
     answering({ valid: false, issues: [{ code: "monitor_mismatch", message: "Name monitor_1." }] });
 

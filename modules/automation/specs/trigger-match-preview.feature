@@ -90,6 +90,17 @@ Feature: The statement editor previews what an automation matches, before it is 
       Then the answer has what it reads, the time looked at and the trace ids
       And an empty query is refused with 422
 
+    @unit
+    Scenario: The CLI checks an automation's query before it is saved
+      When I run "langwatch trigger check-query --query <sql> --monitor-id <id>"
+      Then I see the newest traces the query matched in the last 7 days
+      And nothing is saved and no trigger fires
+
+    @unit
+    Scenario: The CLI fails the check of a query a save would refuse
+      When I run "langwatch trigger check-query" with a query about another evaluation
+      Then the command fails and shows the issue a save would give
+
   Rule: The editor shows the matched traces before saving
 
     @integration
