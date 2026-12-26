@@ -122,6 +122,16 @@ describe("useRunSuite View run toast action (#3363 founder follow-up)", () => {
         });
       });
 
+      it("gives the success toast a description so the action has a body above it", async () => {
+        await renderUseRunSuite({ onViewRun: vi.fn() });
+        expect(capturedRunOnSuccess.current).not.toBeNull();
+        capturedRunOnSuccess.current!(successResult, { id: "suite_target" });
+        const [toastArg] = mockToasterCreate.mock.calls[0]!;
+        expect(toastArg.type).toBe("success");
+        expect(toastArg.description).toEqual(expect.any(String));
+        expect(toastArg.description.trim()).not.toBe("");
+      });
+
       it("delegates the View run action to onViewRun with the scheduled suite id", async () => {
         const onViewRun = vi.fn();
         await renderUseRunSuite({ onViewRun });
