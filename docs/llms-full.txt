@@ -67145,7 +67145,7 @@ You need eve 1.28 or newer and Node 24 or newer.
 npx eve add https://langwatch.ai/r/eve.json
 ```
 
-This installs `@langwatch/eve` and `@vercel/otel`, and creates `agent/instrumentation/langwatch.ts`, which exports the traces. It works next to other instrumentation files.
+This installs `@langwatch/scenario` and `@vercel/otel`, and creates `agent/instrumentation/langwatch.ts`, which exports the traces. It works next to other instrumentation files.
 
 Create an [API key](https://app.langwatch.ai/settings/api-keys) and set it in `.env.local`:
 
@@ -67166,7 +67166,7 @@ Describe what the user wants. The model plays that user in one eve session, and 
 
 ```typescript evals/cancel-order.eval.ts
 import { defineEval } from "eve/evals";
-import { simulateUser } from "@langwatch/eve/simulate-user";
+import { simulateUser } from "@langwatch/scenario/eve";
 
 export default defineEval({
   description: "A customer finds and cancels an order",
@@ -67209,7 +67209,7 @@ Add the reporter to your eval config:
 
 ```typescript evals/evals.config.ts
 import { defineEvalConfig } from "eve/evals";
-import { langwatchReporter } from "@langwatch/eve";
+import { langwatchReporter } from "@langwatch/scenario/eve";
 
 export default defineEvalConfig({ reporters: [langwatchReporter()] });
 ```
@@ -67220,7 +67220,7 @@ The run ends with a link to its results page, where every eval is a row with its
 langwatchReporter({ experiment: "support-agent" });
 ```
 
-The conversations of simulated users are under **Simulations**.
+The conversations of simulated users are under **Agent Testing**. The run prints their link when it starts.
 
 A problem with LangWatch never fails the eval run. The reporter prints one line and waits at most 10 seconds.
 
@@ -67234,9 +67234,9 @@ A problem with LangWatch never fails the eval run. The reporter prints one line 
 langwatchReporter({ redact: true });
 ```
 
-`simulateUser` follows this setting and then sends nothing.
+`simulateUser` follows this setting: the conversation then stays in the eval process.
 
-Each eval run you send is tagged as coming from eve, with the add-on version. We count how many projects send such runs and in which weeks. We do not read your evals to do this.
+Each eval run you send is tagged as coming from eve, with the Scenario version. We count how many projects send such runs and in which weeks. We do not read your evals to do this.
 
 ## Check it worked
 
