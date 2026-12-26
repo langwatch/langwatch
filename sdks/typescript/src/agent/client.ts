@@ -857,14 +857,18 @@ let hooksInstalled = false;
 const noticesGiven = new Set<string>();
 let testOverrides: Partial<AgentClientConfig> = {};
 
+// The CJS and ESM builds can both be connected in one process.
+const SDK_SIGNAL_HANDLER = Symbol.for("langwatch.agent.signalHandler");
 const signalHandlers = new Map<ShutdownSignal, () => void>();
 
 const onShutdownSignal = (signal: ShutdownSignal): void => {
   const client = shared;
   // Node removes once listeners as it invokes them. Count them before dispatch continues.
-  const hasAppListener = process.listenerCount(signal) > 1;
+  const hasAppListener = process
+    .listeners(signal)
+    .some((listener) => !(SDK_SIGNAL_HANDLER in listener));
+  const handler = signalHandlers.get(signal);
   const finish = () => {
-    const handler = signalHandlers.get(signal);
     if (handler) process.removeListener(signal, handler);
     if (!hasAppListener && process.listenerCount(signal) === 0) {
       process.kill(process.pid, signal);
@@ -885,7 +889,16 @@ const installShutdownHooks = (): void => {
   if (hooksInstalled) return;
   hooksInstalled = true;
   for (const signal of SHUTDOWN_SIGNALS) {
-    const handler = () => onShutdownSignal(signal);
+    let disconnecting = false;
+    const handler = Object.assign(
+      () => {
+        // Stay installed until disconnect completes, even if another signal arrives.
+        if (disconnecting) return;
+        disconnecting = true;
+        onShutdownSignal(signal);
+      },
+      { [SDK_SIGNAL_HANDLER]: true },
+    );
     signalHandlers.set(signal, handler);
     process.prependListener(signal, handler);
   }
@@ -933,6 +946,10 @@ export function getSharedClient(config: AgentClientConfig): AgentClient {
         message:
           "connectAgent: this process already has an agent connection with other credentials or endpoint; the first ones are used",
       });
+    }
+    if (shared.isStopped) {
+      removeShutdownHooks();
+      installShutdownHooks();
     }
     return shared;
   }

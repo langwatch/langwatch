@@ -1008,8 +1008,8 @@ describe("the agent client, given a fake platform", () => {
       expect(platform.connections).toHaveLength(1);
     });
 
-    /** @scenario "SIGINT and SIGTERM send deregister" */
     describe.each(["SIGINT", "SIGTERM"] as const)("on %s", (signal) => {
+      /** @scenario "SIGINT and SIGTERM send deregister" */
       it.each([
         ["once", "before"],
         ["once", "after"],
@@ -1040,15 +1040,91 @@ describe("the agent client, given a fake platform", () => {
         }
       });
 
-      it("re-sends the signal after deregistering when the app has no listener", async () => {
+      /** @scenario "SIGINT and SIGTERM send deregister" */
+      it("keeps a one-time handler in control across repeated signals during disconnect", async () => {
+        const { connection } = await connectSupport(async () => "ok");
         const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+        const cleanup = vi.fn();
+        process.once(signal, cleanup);
         try {
-          const { connection } = await connectSupport(async () => "ok");
+          process.emit(signal, signal);
           process.emit(signal, signal);
           await connection.nextFrame("deregister");
-          await until(() => kill.mock.calls.length > 0);
+          await until(() => process.listenerCount(signal) === 0);
+          expect(cleanup).toHaveBeenCalledOnce();
+          expect(kill).not.toHaveBeenCalled();
+        } finally {
+          process.removeListener(signal, cleanup);
+          kill.mockRestore();
+        }
+      });
+
+      /** @scenario "SIGINT and SIGTERM send deregister" */
+      it.each([1, 2])(
+        "re-sends once after %i signals without an application listener",
+        async (count) => {
+          const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+          try {
+            const { connection } = await connectSupport(async () => "ok");
+            for (let i = 0; i < count; i++) process.emit(signal, signal);
+            await connection.nextFrame("deregister");
+            await until(() => kill.mock.calls.length > 0);
+            expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, signal);
+          } finally {
+            kill.mockRestore();
+          }
+        },
+      );
+
+      /** @scenario "SIGINT and SIGTERM send deregister" */
+      it("re-sends once after two SDK copies have both deregistered", async () => {
+        const { connection } = await connectSupport(async () => "ok");
+        vi.resetModules();
+        const other = await import("../client.js");
+        const { connectAgent: connectOther } = await import("../define.js");
+        const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+        try {
+          connectOther(
+            {
+              name: "other",
+              enabled: true,
+              apiKey: "sk-lw-test",
+              endpoint: platform.endpoint,
+              logger: logs.logger,
+            },
+            async () => "ok",
+          );
+          const second = await platform.nextConnection();
+          second.accept(await second.nextFrame<RegisterFrame>("register"));
+          await until(() => other.sharedClientForTests()?.isRegistered === true);
+
+          process.emit(signal, signal);
+          await Promise.all([connection.nextFrame("deregister"), second.nextFrame("deregister")]);
+          await until(() => process.listenerCount(signal) === 0);
           expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, signal);
         } finally {
+          await other.resetSharedClient();
+          kill.mockRestore();
+        }
+      });
+
+      /** @scenario "SIGINT and SIGTERM send deregister" */
+      it("handles a later signal after the stopped client is reused", async () => {
+        const cleanup = vi.fn();
+        const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+        process.on(signal, cleanup);
+        try {
+          for (const name of ["first", "second"]) {
+            const { connection } = await connectSupport(async () => "ok", { name });
+            expect(process.listenerCount(signal)).toBe(2);
+            process.emit(signal, signal);
+            await connection.nextFrame("deregister");
+            await until(() => process.listenerCount(signal) === 1);
+          }
+          expect(cleanup).toHaveBeenCalledTimes(2);
+          expect(kill).not.toHaveBeenCalled();
+        } finally {
+          process.removeListener(signal, cleanup);
           kill.mockRestore();
         }
       });
