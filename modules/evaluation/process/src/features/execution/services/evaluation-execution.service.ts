@@ -52,10 +52,8 @@ import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluatio
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
-import {
-  EvaluationJudgingService,
-  type EvaluationJudgeRouting,
-} from "./evaluation-judging.service.ts";
+import type { EvaluationJudgeRouting } from "./evaluation-judge-route.service.ts";
+import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
@@ -458,15 +456,15 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
+    const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
-      const native = { builtInType, data: data.data, settings };
-      return this.nativeRun.run({ ...native, droppedCategories });
+      return this.nativeRun.run({ ...check, builtInType });
     }
 
-    const { onlineEvaluation } = params;
-    const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-    const run = { ...check, onlineEvaluation, droppedCategories };
-    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run(run);
+    const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
+    const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
+    const guardrail = isGuardrail === true || guardrailDirection !== undefined;
+    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }
 }

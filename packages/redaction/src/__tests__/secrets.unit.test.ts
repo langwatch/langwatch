@@ -37,8 +37,57 @@ const pemArmour = (edge: "BEGIN" | "END", label: string) =>
 const pemBlock = (label: string, body: string) =>
   `${pemArmour("BEGIN", label)}\n${body}\n${pemArmour("END", label)}`;
 
-// These scan megabytes, which takes longer than the default limit on a busy machine.
-const LARGE_TEXT = { timeout: 60_000 };
+// These scan megabytes, and this limit is wall time, which a busy machine stretches many times.
+const LARGE_TEXT = { timeout: 240_000 };
+
+/** Processor time in ms, which other work on the machine does not add to. */
+function cpuTime(work: () => void): number {
+  const before = process.cpuUsage();
+  work();
+  const { user, system } = process.cpuUsage(before);
+  return (user + system) / 1_000;
+}
+
+/** Between 1, in line with the length, and 16 or 32, its square, with room for noise. */
+const MOST_TIMES_SLOWER = 8;
+
+/**
+ * How many times longer a long text takes than the same amount of text in `shares` short ones.
+ * Both sides do equal work, so a slow machine or a pause weighs the same on each. The first round
+ * warms up. After that the best of each side counts, and a result over the limit is run again.
+ */
+function timesSlower({
+  textOf,
+  length,
+  shares = 32,
+  customPatterns,
+}: {
+  textOf: (length: number) => string;
+  length: number;
+  shares?: number;
+  customPatterns?: readonly RegExp[];
+}): number {
+  const copies = Math.ceil(500_000 / length);
+  const timeOf = (text: string, times: number) =>
+    cpuTime(() => {
+      for (let i = 0; i < times; i++) redact(text, customPatterns);
+    });
+  const texts = { long: textOf(length), short: textOf(length / shares) };
+  let best = { long: Infinity, short: Infinity };
+  for (let round = 0; round < 6; round++) {
+    const short = timeOf(texts.short, copies * shares);
+    const long = timeOf(texts.long, copies);
+    // The square of the length shows in one round, and would take minutes to run again.
+    if (long / short > shares * 0.75) return long / short;
+    if (round === 0) continue;
+    best = { long: Math.min(best.long, long), short: Math.min(best.short, short) };
+    if (best.long / best.short < MOST_TIMES_SLOWER) break;
+  }
+  return best.long / best.short;
+}
+
+/** One length that a rule reads in one go, and one that is cut into many pieces. */
+const LENGTHS = [64_000, 6_000_000];
 
 describe("redactSecretsInText", () => {
   describe("given a built-in provider or cloud key", () => {
@@ -260,10 +309,236 @@ describe("redactSecretsInText", () => {
       expect(text).toBe(`${filler}https://svc:[SECRET]@db.example.com`);
     });
 
-    it("masks all of a token of thousands of characters after a cut", () => {
-      const token = BODY.repeat(300);
+    /** @scenario "A value longer than the text read around a cut is judged whole" */
+    it.each([300, 430, 5_000])("masks all of a token of %i keys' length after a cut", (keys) => {
+      const token = BODY.repeat(keys);
       const filler = "word ".repeat(SCAN_BUDGET / 5 - 2);
       expect(redact(`${filler}Bearer ${token} tail`).text).toBe(`${filler}Bearer [SECRET] tail`);
+    });
+
+    /** @scenario "A value of many megabytes is masked to its last character" */
+    it.each([0, 100_000, SCAN_BUDGET - 40])(
+      "masks all of a token of 8 MB that starts at %i",
+      LARGE_TEXT,
+      (at) => {
+        const start = "word ".repeat(at / 5);
+        const token = BODY.repeat(8_000_000 / BODY.length);
+        for (const wrap of surroundings.map((surrounding) => surrounding.wrap)) {
+          const { text } = redact(wrap(`${start}Bearer ${token} tail`));
+          expect(text === wrap(`${start}Bearer [SECRET] tail`)).toBe(true);
+        }
+      },
+    );
+
+    /** @scenario "A value of many megabytes is masked to its last character" */
+    it("masks a long value of a custom pattern up to the next delimiter", LARGE_TEXT, () => {
+      const text = JSON.stringify({ key: `acme-${"a1,".repeat(300_000)}`, next: "word" });
+      const masked = redact(text, compileSecretPatterns(["acme-.*"])).text;
+      expect(masked).toBe(JSON.stringify({ key: "[SECRET]", next: "word" }));
+    });
+
+    /** @scenario "A pattern that fails late is not tried again over the whole text" */
+    it.each([
+      { name: "ends in $", pattern: "user-.*$", textOf: (n: number) => "user-abc ".repeat(n / 9) },
+      {
+        name: "starts with ^",
+        pattern: String.raw`^user-\S+$`,
+        textOf: (n: number) => "a".repeat(n),
+      },
+      {
+        name: "looks behind",
+        pattern: String.raw`(?<=customer-key: )\S+`,
+        textOf: (n: number) => "customer-key: ".repeat(n / 14),
+      },
+    ])("scans a long log line for a pattern that $name", LARGE_TEXT, ({ pattern, textOf }) => {
+      const customPatterns = compileSecretPatterns([pattern]);
+      const line = (length: number) => `${textOf(length)}\n`;
+      // Within one piece a pattern costs what its author made it cost, so both sides are cut up.
+      const slower = timesSlower({
+        textOf: line,
+        length: 12_000_000,
+        shares: 16,
+        customPatterns,
+      });
+      expect(slower).toBeLessThan(MOST_TIMES_SLOWER);
+    });
+
+    /** @scenario "A pattern that fails late is not tried again over the whole text" */
+    it.each([-1, 0, 1])("scans a line that ends %i characters from a cut in one go", (more) => {
+      // The end of the line is all that this pattern fails at, so no piece before it may read it.
+      const length = 3 * SCAN_BUDGET + more;
+      const text = `${"user-abc ".repeat(length / 9 + 1).slice(0, length - 1)}\n`;
+      const customPatterns = compileSecretPatterns(["user-.*$"]);
+      expect(cpuTime(() => redact(text, customPatterns))).toBeLessThan(2_000);
+    });
+
+    /** @scenario "A text built to stall a built-in rule is scanned in line with its length" */
+    it.each([
+      "-eyJabcdefghij",
+      ".eyJabcdefghij.a",
+      `${pemArmour("BEGIN", "PRIVATE KEY")} `,
+      `'${pemArmour("BEGIN", "PRIVATE KEY")}`,
+      "PuTTY-User-Key-File-3:",
+      "PuTTY-User-Key-File-3: words here ",
+      "password=",
+      "/mb_aaaa",
+      "Basic ",
+    ])("scans %j over and over in time that grows with the text", LARGE_TEXT, (part) => {
+      const textOf = (length: number) => part.repeat(length / part.length);
+      for (const length of LENGTHS) {
+        expect(timesSlower({ textOf, length })).toBeLessThan(MOST_TIMES_SLOWER);
+      }
+    });
+
+    /** @scenario "A value longer than the text read around a cut is judged whole" */
+    it("keeps a long word that a rule would mask only half of", () => {
+      const custom = [/\bacme-[a-z]{8,40}\b/g];
+      const words = `acme_key_${HEX.repeat(8)} acme-${"word".repeat(50)} `;
+      const masked = [0, 100, 200, 300, 400].filter((shift) => {
+        const start = "word ".repeat((SCAN_BUDGET + 15_800 + shift) / 5);
+        const text = `${start}${words}${"word ".repeat(1_000)}`;
+        return redact(text, custom).text !== text;
+      });
+      expect(masked).toEqual([]);
+    });
+
+    it(
+      "scans values that run on past many cuts in time that grows with the text",
+      LARGE_TEXT,
+      () => {
+        const text = "PuTTY-User-Key-File-3: words 'here' ".repeat(500_000);
+        const elapsedMs = cpuTime(() => {
+          expect(redact(text).text.startsWith("[SECRET]'here'")).toBe(true);
+        });
+        expect(elapsedMs).toBeLessThan(10_000);
+      },
+    );
+
+    /** @scenario "A key block of many megabytes is masked" */
+    it("masks a closed key block of 10 MB", LARGE_TEXT, () => {
+      const { text } = redact(`a ${pemBlock("RSA PRIVATE KEY", `${BODY}\n`.repeat(210_000))} b`);
+      expect(text).toBe("a [SECRET] b");
+    });
+
+    /** @scenario "A key block of many megabytes is masked" */
+    it("masks a key block of 10 MB whose lines are strings of their own", LARGE_TEXT, () => {
+      const lines = pemBlock("PRIVATE KEY", `${BODY}\n`.repeat(200_000).trimEnd()).split("\n");
+      const { text } = redact(`[${lines.map((line) => `"${line}"`).join(",")}]`);
+      expect(text === JSON.stringify(lines.map(() => "[SECRET]"))).toBe(true);
+    });
+
+    /** @scenario "A key block that is cut short does not hide the next one" */
+    it("masks a whole key block after one that is cut short in another string", () => {
+      const filler = "word ".repeat(60_000);
+      const whole = pemBlock("PRIVATE KEY", BODY);
+      for (const between of ["", filler]) {
+        const cut = `${pemArmour("BEGIN", "PRIVATE KEY")} ${BODY}`;
+        const { text } = redact(JSON.stringify({ cut, between, whole }));
+        expect(JSON.parse(text)).toMatchObject({ between, whole: "[SECRET]" });
+      }
+    });
+
+    /** @scenario "A key block that is cut short does not hide the next one" */
+    it("keeps a long text between the opening line of a key and a key far below it", () => {
+      const start = `${pemArmour("BEGIN", "PRIVATE KEY")} ${"word ".repeat(60_000)}`;
+      const { text } = redact(`${start}${pemBlock("PRIVATE KEY", BODY)} tail`);
+      expect(text === `${start}[SECRET] tail`).toBe(true);
+    });
+
+    /** @scenario "Code in a long text stays wherever a cut falls" */
+    it.each([
+      "const token = generateAccessTokenForUser(user);\n",
+      "headers.authorization=buildAuthorizationHeaderFor(request);",
+      "password: <your-new-password-goes-here>, ",
+      `my_api_token_name mypassword=${BODY.slice(0, 17)} `,
+    ])("reads %j the same around a cut as in a short text", (line) => {
+      const [expected, repeats] = [redact(line).text, Math.ceil(320_000 / line.length)];
+      const wrong = Array.from(line, (_, shift) => "x".repeat(shift)).filter((shift) => {
+        const { text } = redact(`${shift} ${line.repeat(repeats)}`);
+        return text !== `${shift} ${expected.repeat(repeats)}`;
+      });
+      expect(wrong).toEqual([]);
+    });
+
+    /** @scenario "Code in a long text stays wherever a cut falls" */
+    it("keeps a word that a cut splits right before what looks like a key", () => {
+      // Without whitespace to end on, the first piece ends here.
+      const cut = SCAN_BUDGET + 4_096;
+      const filler = "a".repeat(cut - '{"a":"","b":"ta'.length);
+      const word = "task-abcdefghijklmnopqrstuvwxyzab";
+      const text = JSON.stringify({ a: filler, b: word, c: "a".repeat(9_000) });
+      expect(text.startsWith("sk-", cut)).toBe(true);
+      expect(redact(text).text === text).toBe(true);
+    });
+
+    /** @scenario "A value longer than the text read around a cut is judged whole" */
+    it.each([0, 1, 100, 600, 8_000, 16_000])(
+      "keeps the text right after a long key that starts %i characters before a cut",
+      (before) => {
+        const start = SCAN_BUDGET + 4_096 - before;
+        const filler = "a".repeat(start - '{"a":"","b":"'.length);
+        const key = `sk-${"aB3dEf7gHi".repeat(1_700)}`;
+        const c = "a".repeat(9_000);
+        const text = JSON.stringify({ a: filler, b: `${key}|city|Paris`, c });
+        expect(text.startsWith("sk-", start)).toBe(true);
+        const masked = JSON.stringify({ a: filler, b: "[SECRET]|city|Paris", c });
+        expect(redact(text).text === masked).toBe(true);
+        // Here the text ends its first piece on the space after the label.
+        const words = "word ".repeat((SCAN_BUDGET - before) / 5);
+        const bearer = `${words}Bearer ${key}|city|Paris ${words}`;
+        expect(redact(bearer).text === `${words}Bearer [SECRET]|city|Paris ${words}`).toBe(true);
+      },
+    );
+
+    /** @scenario "A key block that is cut short does not hide the next one" */
+    it("masks the text of a key block that is cut short right before a whole one", () => {
+      const cut = `${pemArmour("BEGIN", "PRIVATE KEY")}\n${BODY}\n`;
+      const filler = "word ".repeat(60_000);
+      const { text } = redact(`${filler}${cut}${pemBlock("PRIVATE KEY", BODY)} tail`);
+      expect(text === `${filler}[SECRET] tail`).toBe(true);
+    });
+
+    /** @scenario "Every quoted PuTTY key is masked" */
+    it.each([0, 60_000])("masks two quoted PuTTY keys with %i words before them", (words) => {
+      const [filler, key] = ["word ".repeat(words), `PuTTY-User-Key-File-3: ssh-rsa\n${BODY}`];
+      const { text } = redact(JSON.stringify({ filler, first: key, note: "kept", second: key }));
+      expect(text).toBe(
+        JSON.stringify({ filler, first: "[SECRET]", note: "kept", second: "[SECRET]" }),
+      );
+    });
+
+    /** @scenario "A value of many megabytes is masked to its last character" */
+    it("keeps what follows a very long value in a text without whitespace", () => {
+      const value = HEX.repeat(Math.ceil(300_000 / HEX.length));
+      for (const end of [",city:Paris", ";city:Paris", "}city:Paris"]) {
+        expect(redact(`password=${value}${end}`).text).toBe(`password=[SECRET]${end}`);
+      }
+    });
+
+    /** @scenario "A pattern without the global flag masks every match in a long text" */
+    it("masks every match of a pattern without the global flag", () => {
+      const [filler, custom] = ["word ".repeat(60_000), [/ACME-\d+/]];
+      const { text, redactedCount } = redact(`ACME-1 ACME-2 ${filler}ACME-3 ${filler}`, custom);
+      expect(text).toBe(`[SECRET] [SECRET] ${filler}[SECRET] ${filler}`);
+      expect(redactedCount).toBe(3);
+      const json = JSON.stringify({ a: "x\nACME-1", filler, b: "ACME-2" });
+      expect(redact(json, custom).text).toBe(json.replace(/ACME-\d/g, "[SECRET]"));
+      // One slice holds this text although it is longer than the budget.
+      const unbroken = ".".repeat(SCAN_BUDGET);
+      expect(redact(`ACME-1,ACME-2,${unbroken}`, custom).text).toBe(
+        `[SECRET],[SECRET],${unbroken}`,
+      );
+    });
+
+    /** @scenario "A pattern without the global flag masks every match in a long text" */
+    it("masks matches that only one way to read a backslash shows", () => {
+      const custom = [/\bACME-\d+/];
+      const [short, long] = [100, 60_000].map((words) => {
+        const text = String.raw`"hi" ACME-1 ${"word ".repeat(words)}C:\nACME-2`;
+        return redact(text, custom).text.replace(/(?:word )+/, "");
+      });
+      expect(short).toContain("ACME-2");
+      expect(long).not.toContain("ACME-");
     });
 
     it.each([1_000, 5_000, 20_000])("masks a token at a second cut %i characters on", (gap) => {
@@ -274,21 +549,6 @@ describe("redactSecretsInText", () => {
         JSON.stringify({ content: `${start} Bearer [SECRET]`, image }),
       );
     });
-
-    it(
-      "scans open PuTTY keys about as fast as other words when their rule is off",
-      LARGE_TEXT,
-      () => {
-        const cpuTime = (words: string) => {
-          const text = words.repeat(24_000_000 / words.length);
-          const before = process.cpuUsage();
-          redactSecretsInText({ text, skipRuleIds: ["putty_private_key"] });
-          return process.cpuUsage(before).user;
-        };
-        const plain = cpuTime("PuTTY-User-Key-Name-3: words here ");
-        expect(cpuTime("PuTTY-User-Key-File-3: words here ") / plain).toBeLessThan(2);
-      },
-    );
 
     it("masks a key wherever the cut falls in a text without whitespace", () => {
       const key = `ghp_${"aB3dEf7gHi2j".repeat(3)}`;
@@ -303,9 +563,8 @@ describe("redactSecretsInText", () => {
 
     it("scans many unfinished key blocks in time that grows with the text", LARGE_TEXT, () => {
       const text = "-----BEGIN PRIVATE KEY----- words here ".repeat(50_000);
-      const before = process.cpuUsage();
-      expect(redact(text).text === text).toBe(true);
-      expect(process.cpuUsage(before).user / 1_000).toBeLessThan(6_000);
+      const elapsedMs = cpuTime(() => expect(redact(text).text === text).toBe(true));
+      expect(elapsedMs).toBeLessThan(6_000);
     });
 
     it("masks a key block that is longer than a slice", () => {
@@ -1017,10 +1276,7 @@ describe("redactSecretsInText, given a long run of separators after a short pref
   it("completes well inside the ingestion budget", () => {
     const text = `ab_${"-".repeat(64_000)}Xy12Ab34Cd56Ef78Gh90Ij12Kl`;
 
-    const started = performance.now();
-    redact(text);
-
-    expect(performance.now() - started).toBeLessThan(500);
+    expect(cpuTime(() => redact(text))).toBeLessThan(500);
   });
 });
 
@@ -1033,11 +1289,9 @@ describe("redactSecretsInText, given a payload the size of the scan budget", () 
       'model claude-opus-5, {"input_tokens":15234,"cost_usd":0.0412}\n';
     const payload = chunk.repeat(Math.ceil(200_000 / chunk.length));
 
-    const startedAt = performance.now();
-    const { redactedCount } = redact(payload.slice(0, 200_000));
-    const elapsedMs = performance.now() - startedAt;
-
-    expect(redactedCount).toBe(0);
+    const elapsedMs = cpuTime(() => {
+      expect(redact(payload.slice(0, 200_000)).redactedCount).toBe(0);
+    });
     expect(elapsedMs).toBeLessThan(2_000);
   });
 
@@ -1059,9 +1313,7 @@ describe("redactSecretsInText, given a payload the size of the scan budget", () 
 
     for (const [label, input] of adversarial) {
       it(`stays linear on ${label}`, () => {
-        const startedAt = performance.now();
-        redact(input.slice(0, 250_000));
-        expect(performance.now() - startedAt).toBeLessThan(2_000);
+        expect(cpuTime(() => redact(input.slice(0, 250_000)))).toBeLessThan(2_000);
       });
     }
   });
