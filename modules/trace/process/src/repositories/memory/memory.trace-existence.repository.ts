@@ -1,4 +1,5 @@
 import type {
+  LateArrival,
   LateTraceCountInput,
   TraceCost,
   TraceHeadline,
@@ -144,6 +145,11 @@ export class MemoryTraceExistenceRepository extends TraceExistenceRepository {
   /** The memory store keeps no write time for a span, so no trace of it is known to be late. */
   async countLateTraces({ since }: LateTraceCountInput): Promise<number[]> {
     return since.map(() => 0);
+  }
+
+  /** As above: with no write times, no trace of it arrived after a window was read. */
+  async findLateArrivals(): Promise<LateArrival[]> {
+    return [];
   }
 
   async countUsage({

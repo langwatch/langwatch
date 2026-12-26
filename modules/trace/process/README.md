@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:244`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:246`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -559,6 +559,14 @@ Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT
 
 ```typescript
 countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+```
+
+#### `findLateArrivals`
+
+Traces stored after a window holding their start was read, once per such window. Only those that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the read is none when its trace arrived over a day before it.
+
+```typescript
+findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
 ```
 
 #### `findTraceCosts`
@@ -2405,7 +2413,7 @@ interface Input {
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:311
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:332
 
 // traces.spanDetail
 // Input: inline, ../contract/src/traces.trpc.ts:639
