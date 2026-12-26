@@ -67,6 +67,14 @@ Feature: Nothing reacts to an audit result
     When an audit result with the same evaluation id is replayed
     Then the stored result and its analytics row keep their verdict and time
 
+  # The replay above covers an audit whose event is in the log beside the stored result's. ADR-245
+  # asks for an evaluation id of its own; an audit that breaks that rule still costs no event.
+  @unit
+  Scenario: An audit sent under a stored result's id replaces nothing in the event log
+    Given a stored result of an online evaluation
+    When an audit result with the same evaluation id is reported
+    Then its event has an idempotency key of its own, so the log keeps both
+
   @unit
   Scenario: A backfill result is stored like an online one
     When a backfill result is recorded

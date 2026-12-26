@@ -63,6 +63,7 @@ Feature: Guardrails Drawer
     Given release_online_evaluations_editor is on
     And I selected an LLM judge whose prompt names {{conversation}}
     Then every snippet sends the thread's id instead of a conversation
+    And it sends the newest message as "input", because a thread holds only stored messages
 
   Scenario: A Deterministic evaluator shows why it cannot be a guardrail
     Given release_online_evaluations_editor is on
@@ -174,6 +175,13 @@ Feature: Guardrails Drawer
     When the code is shown
     Then it sends the variables the messages name, not the prompt's
     And it sends the thread's id when the messages name {{conversation}}
+
+  @unit
+  Scenario: The snippets send the newest message beside the thread
+    Given a judge whose prompt names {{conversation}}
+    When the code is shown
+    Then it sends "input" beside the thread's id
+    And it adds no "input" when the prompt already names {{input}} or {{output}}
 
   Scenario: API key placeholder in code
     Given the guardrails code block is displayed

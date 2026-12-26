@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   BUILTIN_SECRET_RULES,
@@ -469,6 +469,43 @@ describe("redactSecretsInText", () => {
       const text = JSON.stringify({ a: filler, b: word, c: "a".repeat(9_000) });
       expect(text.startsWith("sk-", cut)).toBe(true);
       expect(redact(text).text === text).toBe(true);
+    });
+
+    /** @scenario "Code in a long text stays wherever a cut falls" */
+    it("shows a custom pattern the words after a value wherever the cut falls", () => {
+      const customPatterns = compileSecretPatterns([String.raw`KEY-\w+\b(?! is public)`]);
+      const line = "KEY-abcdefgh is public now ";
+      const filler = "word ".repeat(20_000);
+      for (let shift = 0; shift < line.length; shift += 1) {
+        const lead = `${"word ".repeat(SCAN_BUDGET / 5).slice(shift + 1)} `;
+        const kept = `${lead}${line}${filler}`;
+        expect({ shift, isKept: redact(kept, customPatterns).text === kept }).toEqual({
+          shift,
+          isKept: true,
+        });
+        const secret = kept.replace("public", "secret");
+        const masked = secret.replace("KEY-abcdefgh", "[SECRET]");
+        expect({ shift, isMasked: redact(secret, customPatterns).text === masked }).toEqual({
+          shift,
+          isMasked: true,
+        });
+      }
+    });
+
+    /** @scenario "A pattern that fails late is not tried again over the whole text" */
+    it("reads little more than the text itself for a custom pattern", () => {
+      const customPatterns = compileSecretPatterns([String.raw`user-\S+!`]);
+      const text = "a".repeat(600_000);
+      const matchAll = vi.spyOn(String.prototype, "matchAll");
+      redact(text, customPatterns);
+      const read = matchAll.mock.calls.flatMap(([pattern], index) =>
+        (pattern as RegExp).source.includes("user-")
+          ? [String(matchAll.mock.contexts[index]).length]
+          : [],
+      );
+      matchAll.mockRestore();
+      expect(read.length).toBeGreaterThan(2);
+      expect(read.reduce((sum, length) => sum + length, 0)).toBeLessThan(1.5 * text.length);
     });
 
     /** @scenario "A value longer than the text read around a cut is judged whole" */
