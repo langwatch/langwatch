@@ -15,10 +15,6 @@ supported-markers = [
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P7D"
 
-[options.exclude-newer-package]
-litellm = "2026-12-18T04:00:00Z"
-urllib3 = false
-
 [manifest]
 members = [
     "langwatch",

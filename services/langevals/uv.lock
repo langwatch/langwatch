@@ -17,10 +17,6 @@ resolution-markers = [
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P7D"
 
-[options.exclude-newer-package]
-litellm = "2026-12-18T04:00:00Z"
-urllib3 = false
-
 [manifest]
 members = [
     "langevals",
@@ -61,7 +57,7 @@ overrides = [
     { name = "authlib", specifier = ">=1.9.1" },
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "dnspython", specifier = ">=2.9.2" },
-    { name = "fastapi", specifier = ">=0.157.0" },
+    { name = "fastapi", specifier = ">=0.163.2" },
     { name = "graphql-core", specifier = ">=3.3.2" },
     { name = "h2", specifier = ">=4.4.1" },
     { name = "httpx2", specifier = ">=2.12.0" },

@@ -14,13 +14,6 @@ members = ["sdks/python", "packages/ksuid-python"]
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 exclude-newer = "7 days"
-# Temporary security exception: litellm 1.112.9 fixes GHSA-6g5v-v6mm-qqfv
-# (CVSS 9.9) plus GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg;
-# it was published 2026-12-18T03:44Z, inside the 7-day window above. It is
-# admitted up to a fixed date, and the litellm constraint below caps it under
-# 1.113, so no newer litellm slips in (dev/docs/best_practices/dependency-age-gates.md).
-# temporary security exception, remove after 2026-12-25 (and the <1.113 cap with it)
-exclude-newer-package = { litellm = "2026-12-18T04:00:00Z", urllib3 = false }
 # soupsieve 4 (the security floor below) needs Python 3.11.5+, so the lock
 # resolves for that range only instead of forking an ancient beautifulsoup4
 # onto 3.11.0-3.11.4. Emscripten is left out: with environments set, uv needs
@@ -61,7 +54,7 @@ constraint-dependencies = [
   "filelock>=4.4.2", # security: filelock advisories covering 3.20.4-4.2.0 (#3208), then GHSA-57mj-2m8m-5rrq, GHSA-fc9f-wpf7-548x and GHSA-wr33-425q-xc9r covering <=4.4.1
   "setuptools>=84.1.0", # security: setuptools advisory covering <84.1.0 (#3207)
   "opentelemetry-api>=1.45.2", # security: quadratic-time traceparent parsing covering <=1.45.1 (#3468)
-  "litellm>=1.112.9,<1.113", # security: GHSA-6g5v-v6mm-qqfv (CVSS 9.9) and 3 more fixed in 1.112.9; the cap goes with the release-age exception above after 2026-12-25
+  "litellm>=1.112.9,<1.113", # security: GHSA-6g5v-v6mm-qqfv (CVSS 9.9) and 3 more fixed in 1.112.9; the cap keeps out 1.113.0-1.113.6 and 1.114.0, which the same advisory covers
   "httpx2>=2.18.0", # security: CVE-2026-132651, CVE-2026-140868, CVE-2026-142020 and CVE-2026-142230, fixed in 2.18.0
   "pydantic>=2.14.2", # security: CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
   "jupyterlab>=4.6.7", # security: GHSA-2v7v-5fcf-3c6m and 15 more covering <=4.6.6

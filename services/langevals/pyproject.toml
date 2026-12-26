@@ -65,21 +65,14 @@ packages = ["langevals"]
 
 [tool.uv]
 exclude-newer = "7 days"
-# Temporary security exception: litellm 1.112.9 fixes GHSA-6g5v-v6mm-qqfv
-# (CVSS 9.9) plus GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg;
-# it was published 2026-12-18T03:44Z, inside the 7-day window above. It is
-# admitted up to a fixed date, and the litellm override below caps it under
-# 1.113, so no newer litellm slips in (dev/docs/best_practices/dependency-age-gates.md).
-# temporary security exception, remove after 2026-12-25 (and the <1.113 cap with it)
-exclude-newer-package = { litellm = "2026-12-18T04:00:00Z", urllib3 = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 # langchain-community is archived and will never fix CVE-2026-72848. ragas declares it
 # but only imports it inside try/except, so it is left out of the resolution.
 exclude-dependencies = ["langchain-community"]
 override-dependencies = [
-  # Security floor: fastapi 0.157.0 fixes GHSA-f56c-v883-vx8r.
-  "fastapi>=0.157.0",
+  # Security floor: fastapi 0.163.2 fixes GHSA-f56c-v883-vx8r.
+  "fastapi>=0.163.2",
   # The langchain family is on the 1.x line, where the advisories affecting it
   # are fixed. Each floor is the highest first-patched version across the
   # advisories for that package.
@@ -116,7 +109,8 @@ override-dependencies = [
   # GHSA-wpm4-hgr2-xjwr and GHSA-w4c7-34wj-hqm8 fixed in 1.110.0, then
   # GHSA-mr5r-2ffj-28wp fixed in 1.112.2, then GHSA-6g5v-v6mm-qqfv (CVSS 9.9),
   # GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg fixed in
-  # 1.112.9. The <1.113 cap goes with the release-age exception after 2026-12-25.
+  # 1.112.9. The <1.113 cap keeps out 1.113.0-1.113.6 and 1.114.0, which
+  # GHSA-6g5v-v6mm-qqfv covers as well.
   "litellm>=1.112.9,<1.113",
   # Pillow: heap overflow / DoS across several decoders, then 28 advisories
   # covering <13.0.0, three of them critical.
