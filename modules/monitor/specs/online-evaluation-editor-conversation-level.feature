@@ -104,7 +104,7 @@ Feature: Conversation level in the online evaluation editor
 
   @integration
   Scenario: The level settings offer Conversation
-    When the member opens the level token in Plain words
+    When the member opens the level token in Simple
     Then Trace and Conversation can be picked
     And picking Conversation shows when it ends
 
@@ -112,7 +112,6 @@ Feature: Conversation level in the online evaluation editor
   Scenario: The end settings say they are all about when a conversation ends
     When the member picks Conversation in the level token
     Then the settings are titled "When a conversation ends"
-    And they say each conversation is judged once, when it ends, at the first of the ways below
     And each way to end is one bordered row with its words left and its control right
     And the ways that can be turned off have a switch, the condition has its own button
     And clicking the words of a row turns its switch on or off
@@ -120,7 +119,7 @@ Feature: Conversation level in the online evaluation editor
   @integration
   Scenario: Picking Conversation rewrites the statement over conversations
     When the member picks Conversation
-    Then Plain words reads "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation."
+    Then Simple reads "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation."
     And the Query tab reads FROM conversations and selects TraceId and ConversationId
     And picking Trace again brings back the statement it had
 

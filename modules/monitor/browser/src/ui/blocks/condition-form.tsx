@@ -52,9 +52,6 @@ function ConditionSql({
 }) {
   return (
     <VStack align="stretch" gap={3} data-testid="condition-sql">
-      <Text textStyle="xs" color="fg.muted">
-        This condition is kept as written. Change it in the Query tab.
-      </Text>
       <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
         {condition.text}
       </Code>
@@ -136,7 +133,7 @@ function UpstreamSelect({
   );
 }
 
-/** The operator and value of a draft, the SQL box of a custom one, or a note when none is taken. */
+/** The operator and value of a draft, or the SQL box of a custom one; nothing if none is taken. */
 function ConditionValue({
   draft,
   onDraft,
@@ -148,27 +145,12 @@ function ConditionValue({
 }) {
   const field = conditionField(draft.field);
   const takesValue = field.key !== EVALUATION_FIELD_KEY || draft.op === "=";
-  if (field.key === CONVERSATION_ENDED_FIELD_KEY) {
-    return (
-      <Text textStyle="xs" color="fg.muted" data-testid="conversation-ended-note">
-        Runs once a span of the trace marks its conversation as over.
-      </Text>
-    );
-  }
-  if (isApplicationField(field.key)) {
-    return (
-      <Text textStyle="xs" color="fg.muted" data-testid="live-application-note">
-        Leaves out simulations, experiments, playground runs and other tests.
-      </Text>
-    );
-  }
-  if (field.key === "error") {
-    return (
-      <Text textStyle="xs" color="fg.muted" data-testid="had-error-note">
-        A span in any trace of the conversation ended in an error.
-      </Text>
-    );
-  }
+  if (
+    field.key === CONVERSATION_ENDED_FIELD_KEY ||
+    field.key === "error" ||
+    isApplicationField(field.key)
+  )
+    return null;
   if (field.key === CUSTOM_FIELD_KEY) {
     return (
       <Textarea

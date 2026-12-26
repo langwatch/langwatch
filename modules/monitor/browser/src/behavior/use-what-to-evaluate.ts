@@ -1,5 +1,5 @@
 /**
- * The one statement behind What to evaluate (Query text, Plain words and Variables parts, the
+ * The one statement behind What to evaluate (Query text, Simple and Variables parts, the
  * describeQuery parse after a pause), the level it runs at, when a conversation ends and when a
  * batch runs. ADR-235, ADR-260, ADR-261.
  */
@@ -56,8 +56,6 @@ import { useDebouncedValue } from "./use-debounced-value.ts";
 /** What monitor reads from an accepted parse. */
 type MonitorParse = Readonly<{
   parts: QueryParts;
-  /** Whether the parse planned it on the one-minute micro-batch (ADR-246). */
-  isMicrobatch: boolean;
   /** What the parse says a deterministic check would refuse in it (ADR-247). */
   deterministicIssues: readonly string[];
   /** The evaluations the parse says the statement runs after (ADR-254). */
@@ -70,7 +68,6 @@ function initialFor({ level, isBatch }: { level: EditorLevel; isBatch: boolean }
     statement: printStatement(parts, level, { isBatch }),
     parsed: {
       parts,
-      isMicrobatch: false,
       deterministicIssues: [],
       runsAfter: [],
     } satisfies MonitorParse,
@@ -80,7 +77,6 @@ function initialFor({ level, isBatch }: { level: EditorLevel; isBatch: boolean }
 /** A saved statement before describe draws it: no parts yet, so the words wait for the parse. */
 const UNDRAWN: MonitorParse = {
   parts: { conditions: [], variables: [] },
-  isMicrobatch: false,
   deterministicIssues: [],
   runsAfter: [],
 };
@@ -97,19 +93,19 @@ export type WhatToEvaluate = Readonly<{
   parts: QueryParts;
   /** Whether the parts print back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
-  /** Whether the parts are this statement's but hold less than it says (GROUP BY, comments). */
+  /** Whether the parts hold less than their statement says (GROUP BY, ORDER BY, comments). */
   isBeyondWords: boolean;
   check: StatementCheckLike;
   /** Whether describe has accepted this very statement; nothing is counted before that. */
   isConfirmed: boolean;
-  /** Whether the last statement that parsed runs on the one-minute micro-batch (ADR-246). */
-  isMicrobatch: boolean;
   /** What a deterministic check would refuse in the last statement that parsed (ADR-247). */
   deterministicIssues: readonly string[];
   /** The evaluations the last statement that parsed runs after, as the server reads it. */
   runsAfter: readonly string[];
   /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
+  /** The level whose variables the query selects: a level change that keeps the query leaves it. */
+  variablesLevel: EditorLevel;
   /** Whether the evaluation judges batches on a schedule rather than each item as it arrives. */
   isBatch: boolean;
   /** The level a save writes and the server reads. */
@@ -156,7 +152,6 @@ function translateDescribeAnswer({
     valid: true,
     parsed: {
       parts: partsFromPlan(answer.matchPlan),
-      isMicrobatch: answer.matchPlan.mode === "microbatch",
       deterministicIssues: (answer.deterministicIssues ?? []).map((issue) => issue.message),
       runsAfter: monitorRunsAfterOf(answer.matchPlan),
     },
@@ -282,7 +277,7 @@ function useLevelState({
   };
 }
 
-/** The statement a level change prints: the parts the new level keeps, or its default ones. */
+/** The statement a level change prints: the parts the new level keeps, or with none its default. */
 function reprintedFor({
   statement,
   from,
@@ -348,6 +343,8 @@ export function useWhatToEvaluate({
     printsBack: ({ statement: text, parsed }) =>
       printsBack({ statement: sentOf(text), parts: parsed.parts, level, isBatch }),
   });
+  const [variablesLevel, setVariablesLevel] = useState(level);
+  if (statement.isEditableInWords && variablesLevel !== level) setVariablesLevel(level);
   const endConditionIssue = useEndConditionIssue({
     projectId,
     level: savedLevel,
@@ -359,8 +356,14 @@ export function useWhatToEvaluate({
     const fromKey = levelKeyOf({ level, isBatch });
     const toKey = levelKeyOf(next);
     if (fromKey === toKey) return;
+    // Words hold this statement in full or it stays as the member wrote it, never half of it.
+    if (!statement.isEditableInWords && statement.statement.trim().length > 0) {
+      held.set(next);
+      return;
+    }
     remembered.current[fromKey] = statement.statement;
     held.set(next);
+    setVariablesLevel(next.level);
     const kept = remembered.current[toKey];
     if (kept !== undefined) statement.writeStatement(kept);
     else statement.editParsed(reprintedFor({ statement, from: level, next, isSaved }));
@@ -374,10 +377,10 @@ export function useWhatToEvaluate({
     isBeyondWords: statement.isBeyondWords,
     check: statement.check,
     isConfirmed: statement.isConfirmed,
-    isMicrobatch: statement.accepted.isMicrobatch,
     deterministicIssues: statement.accepted.deterministicIssues,
     runsAfter: statement.accepted.runsAfter,
     level,
+    variablesLevel,
     isBatch,
     savedLevel,
     setLevel: (choice) => switchTo(heldLevelOf({ choice, level })),

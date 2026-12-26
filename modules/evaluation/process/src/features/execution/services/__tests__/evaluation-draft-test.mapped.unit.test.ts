@@ -167,6 +167,7 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
       },
     },
     execution,
+    preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async ({ id }) => ({ id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: { resolveViewerProtections: async () => ({ canSeeCosts: true }) as never },

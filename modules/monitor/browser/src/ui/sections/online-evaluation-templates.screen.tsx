@@ -142,14 +142,9 @@ function ShownHeading({
     );
   }
   return (
-    <HStack gap={2} alignItems="baseline" data-testid="template-search-heading">
-      <Text textStyle="md" fontWeight="semibold">
-        {count} {noun} for “{search.trim()}”
-      </Text>
-      <Text textStyle="sm" color="fg.muted">
-        across all use cases
-      </Text>
-    </HStack>
+    <Text textStyle="md" fontWeight="semibold" data-testid="template-search-heading">
+      {count} {noun} for “{search.trim()}”
+    </Text>
   );
 }
 
@@ -166,7 +161,7 @@ function TemplateGrid({
     return (
       <VStack align="start" gap={3} paddingY={2} data-testid="templates-none">
         <Text textStyle="sm" color="fg.muted">
-          No template matches. Describe it above, or build your own to judge exactly what you need.
+          No template matches.
         </Text>
         <Button asChild size="sm" variant="outline">
           <MonitorLink href={`${listHref}/new`}>
@@ -210,7 +205,7 @@ function TemplatePanel({
   return (
     <>
       <Box flexShrink={0}>
-        <ExplainUseCaseCard search={search} onDescribe={() => onDescribe(search)} />
+        <ExplainUseCaseCard onDescribe={() => onDescribe(search)} />
       </Box>
       {templates.isError && !templates.data && (
         <HandledErrorAlert error={templates.error} onRetry={() => void templates.refetch()} />
@@ -241,15 +236,9 @@ function SavedEvaluatorPanel({
   const shown = saved.entries ? savedEvaluatorsShownOf({ entries: saved.entries, search }) : [];
   return (
     <VStack align="stretch" gap={4} data-testid="saved-evaluators">
-      <VStack align="stretch" gap={1}>
-        <Text textStyle="md" fontWeight="semibold">
-          Your evaluators
-        </Text>
-        <Text textStyle="sm" color="fg.muted">
-          Run an evaluator you already have on another scope or schedule. The new online evaluation
-          reuses it while you keep its judge as it is.
-        </Text>
-      </VStack>
+      <Text textStyle="md" fontWeight="semibold">
+        Your evaluators
+      </Text>
       {saved.isError && !saved.entries && (
         <HandledErrorAlert error={saved.error} onRetry={saved.refetch} />
       )}
@@ -259,7 +248,7 @@ function SavedEvaluatorPanel({
       {saved.entries && shown.length === 0 && (
         <Text textStyle="sm" color="fg.muted" data-testid="saved-evaluators-none">
           {saved.entries.length === 0
-            ? "This project has no evaluator the editor can open yet. Start from a template, or describe it."
+            ? "This project has no evaluator the editor can open yet."
             : "No evaluator matches."}
         </Text>
       )}
