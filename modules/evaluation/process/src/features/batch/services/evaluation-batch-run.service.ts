@@ -52,7 +52,10 @@ import type { EvaluationCostService } from "../../execution/services/evaluation-
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
 import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
-import type { EvaluationBatchLateTracesService } from "./evaluation-batch-late-traces.service.ts";
+import type {
+  EvaluationBatchLateTracesService,
+  LateTracesInput,
+} from "./evaluation-batch-late-traces.service.ts";
 import {
   BatchWindowHaltedError,
   EvaluationBatchPageService,
@@ -97,14 +100,21 @@ type EvaluationBatchRunDeps = Readonly<{
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   /** Groups a topic clustering window's texts (ADR-262). */
   topics: EvaluationTopics;
-  /** Judges the traces that arrived after their window ran, once per run. */
-  lateTraces: Pick<EvaluationBatchLateTracesService, "judge">;
+  /** Judges the traces that arrived after their window ran, and again those a limit refused. */
+  lateTraces: Pick<EvaluationBatchLateTracesService, "judge" | "judgeRefused">;
   /** The models a topic clustering window calls, whose providers' budgets are asked. */
   models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /** Sends executeEvaluation for one batch item, under its window's job id or its retry's. */
   dispatch: (data: ExecuteEvaluationCommandData, retry?: { retryDay?: string }) => Promise<void>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
+}>;
+
+/** What the late traces of one run share; no latest end on an evaluation's first window. */
+type LateRun = Readonly<{
+  batch: BatchMonitor;
+  latestEndMs: number | undefined;
+  callerOf: () => Promise<LangWatchQLRunCaller>;
 }>;
 
 /** How a window's paging stopped. */
@@ -159,8 +169,8 @@ export class EvaluationBatchRunService {
     let caller: Promise<LangWatchQLRunCaller> | undefined;
     const callerOf = () => (caller ??= this.callerOf(projectId));
     let late: Promise<void> | undefined;
-    const judgeLate = () =>
-      (late ??= this.judgeLateTraces({ batch, latestEndMs: latest?.periodEndMs, callerOf }));
+    const lateRun = { batch, latestEndMs: latest?.periodEndMs, callerOf };
+    const judgeLate = () => (late ??= this.judgeLateTraces(lateRun));
     for (const window of due) {
       const key = { projectId, monitorId, periodEndMs: window.endMs };
       const { byConversation } = batch;
@@ -197,6 +207,7 @@ export class EvaluationBatchRunService {
         });
       }
     }
+    if (late) await this.judgeRefusedTraces(lateRun);
   }
 
   /** Whether the project has the editor on and its organization, looked up once, stands. */
@@ -255,19 +266,34 @@ export class EvaluationBatchRunService {
   }
 
   /** The late traces of the windows before this run, once its first window is claimed. */
-  private async judgeLateTraces({
+  private async judgeLateTraces({ latestEndMs, ...run }: LateRun): Promise<void> {
+    if (latestEndMs === undefined) return;
+    await this.deps.lateTraces.judge(this.lateInputOf({ ...run, latestEndMs, read: false }));
+  }
+
+  /** The late traces a limit refused, after the due windows; its reads wait for the query limit. */
+  private async judgeRefusedTraces({ latestEndMs, ...run }: LateRun): Promise<void> {
+    if (latestEndMs === undefined) return;
+    try {
+      await this.deps.lateTraces.judgeRefused(
+        this.lateInputOf({ ...run, latestEndMs, read: true }),
+      );
+    } catch (error) {
+      if (!(error instanceof BatchWindowHaltedError)) throw error;
+      const { projectId, id: monitorId } = run.batch.monitor;
+      logger.warn({ projectId, monitorId, error }, "The refused late traces wait for the next run");
+    }
+  }
+
+  private lateInputOf({
     batch,
     latestEndMs,
     callerOf,
-  }: {
-    batch: BatchMonitor;
-    latestEndMs: number | undefined;
-    callerOf: () => Promise<LangWatchQLRunCaller>;
-  }): Promise<void> {
-    if (latestEndMs === undefined) return;
+    read,
+  }: LateRun & { latestEndMs: number; read: boolean }): LateTracesInput {
     const { monitor, query: sql, byConversation } = batch;
-    const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
-    await this.deps.lateTraces.judge({
+    const progress: WindowProgress = { matched: 0, sent: 0, read, waitedMs: 0 };
+    return {
       monitor,
       sql,
       byConversation,
@@ -277,7 +303,7 @@ export class EvaluationBatchRunService {
       isSpent: async () => batchCallsAModel(monitor) && (await this.isStopped(monitor)),
       send: ({ retryDay, ...item }) =>
         this.deps.dispatch(this.itemOf({ batch, ...item }), { retryDay }),
-    });
+    };
   }
 
   /**

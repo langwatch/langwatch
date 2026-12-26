@@ -26,9 +26,9 @@ export const GUARDRAIL_ALLOW: GuardrailCheckVerdict = {
 };
 
 /**
- * An evaluator that cannot produce a verdict is not the same as one that
- * passed. FAIL_CLOSED is the default precisely so that a broken evaluator
- * cannot quietly disable the protection an operator switched on.
+ * An evaluator that cannot produce a verdict is not one that passed. FAIL_CLOSED, the default,
+ * blocks. FAIL_OPEN lets the content through and keeps the reason, which only an allow with no
+ * verdict carries.
  */
 export function guardrailFailureVerdict({
   guardrail,
@@ -38,7 +38,7 @@ export function guardrailFailureVerdict({
   reason: string;
 }): GuardrailCheckVerdict {
   if (guardrail.failureMode === "FAIL_OPEN") {
-    return GUARDRAIL_ALLOW;
+    return { ...GUARDRAIL_ALLOW, reason };
   }
 
   return {

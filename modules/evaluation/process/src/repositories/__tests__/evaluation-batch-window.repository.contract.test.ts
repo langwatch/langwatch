@@ -339,6 +339,36 @@ function contractCases(backend: Backend): void {
     expect(window).toMatchObject({ byConversation: true, sent: 1 });
   });
 
+  /** @scenario "The memory and Postgres batch window stores name each window's unit alike" */
+  it("names what each window of a range counts, each evaluation's oldest first", async () => {
+    const [first, second] = [`monitor-a-${randomUUID()}`, `monitor-b-${randomUUID()}`];
+    const claimAs = (key: ReturnType<typeof keyOf>, byConversation?: boolean) =>
+      backend.repository().claim({
+        ...key,
+        periodStartMs: key.periodEndMs - HOUR_MS,
+        nowMs: key.periodEndMs,
+        byConversation,
+      });
+    await claimAs(keyOf(END, second), true);
+    await claimAs(keyOf(END, first), true);
+    await claimAs(keyOf(END - HOUR_MS, first));
+    await claimAs(keyOf(END - 2 * HOUR_MS, first), true);
+    await claimAs(keyOf(END + HOUR_MS, first), true);
+
+    const units = await backend.repository().findUnits({
+      projectId: backend.projectId,
+      monitorIds: [second, first],
+      afterMs: END - 2 * HOUR_MS,
+      untilMs: END,
+    });
+
+    expect(units).toEqual([
+      { monitorId: first, periodEndMs: END - HOUR_MS, byConversation: null },
+      { monitorId: first, periodEndMs: END, byConversation: true },
+      { monitorId: second, periodEndMs: END, byConversation: true },
+    ]);
+  });
+
   /** @scenario "The memory and Postgres batch window stores add late items alike" */
   it("gives the earliest windows first when more end after a time than one read gives", async () => {
     const monitor = `monitor-${randomUUID()}`;

@@ -11,6 +11,7 @@ import {
   type BatchWindowClaim,
   type BatchWindowKey,
   type BatchWindowRecord,
+  type BatchWindowUnit,
   type EvaluationBatchWindowRepository,
 } from "../evaluation-batch-window.repository.ts";
 
@@ -385,6 +386,30 @@ export class PrismaEvaluationBatchWindowRepository
       select: { periodEnd: true },
     });
     return rows.map(({ periodEnd }) => periodEnd.getTime());
+  }
+
+  async findUnits({
+    projectId,
+    monitorIds,
+    afterMs,
+    untilMs,
+  }: {
+    projectId: string;
+    monitorIds: readonly string[];
+    afterMs: number;
+    untilMs: number;
+  }): Promise<BatchWindowUnit[]> {
+    if (monitorIds.length === 0) return [];
+    const rows = await this.prisma.onlineEvaluationBatchWindow.findMany({
+      where: {
+        projectId,
+        monitorId: { in: [...monitorIds] },
+        periodEnd: { gt: new Date(afterMs), lte: new Date(untilMs) },
+      },
+      orderBy: [{ monitorId: "asc" }, { periodEnd: "asc" }],
+      select: { monitorId: true, periodEnd: true, byConversation: true },
+    });
+    return rows.map(({ periodEnd, ...unit }) => ({ ...unit, periodEndMs: periodEnd.getTime() }));
   }
 
   async findRecent({

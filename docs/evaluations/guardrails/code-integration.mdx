@@ -101,7 +101,8 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
 <Note>
   This section describes the new online evaluations editor. If your project does not have it yet, or
   LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
-  answers `passed: true`, except a `presidio/pii_detection` check that failed.
+  answers `passed: true`. Two answer `passed: false`: a `presidio/pii_detection` check that failed,
+  and any evaluator that ran out of time.
 </Note>
 
 ### Variables
@@ -119,7 +120,7 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 
 ### Conversations
 
-An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
+An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
 
 <Warning>
   `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
@@ -156,7 +157,7 @@ const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topi
 
 A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
 
-An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the whole conversation, with the newest turn last, instead of a `thread_id`:
+An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
 
 ```json
 {"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
@@ -168,9 +169,11 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 
 | Code                      | What happened                                                                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluator_missing_field` | A variable the evaluator reads was not sent. `details` names it.                                                                    |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call has none it can read. `details` names one.                                 |
 | `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
-| `evaluator_skipped`       | The evaluator skipped the content. `details` says why.                                                                              |
+| `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
+| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail or score, such as only a label.                                                        |
+| `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 
@@ -180,7 +183,7 @@ An evaluator that ran and answered with only a score, and no pass or fail, answe
 
 A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
 
-The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. To block those requests as well, check both fields:
+The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`. To block those requests as well, check both fields:
 
 ```python
 import langwatch

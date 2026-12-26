@@ -506,6 +506,8 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
     await reconcileTTL({ connectionUrl: endpoint.url, managedTables: ["experiment_run_items"] });
     client = createClient({ url: endpoint.url });
+    // A migrated test database keeps expired rows; these tests need ClickHouse to delete them.
+    await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
     // As between two merges: only a part whose every row has expired is dropped.
     await client.command({
       query:
@@ -530,6 +532,7 @@ describe("given a leaked result past its retention that ClickHouse has not delet
 
   afterAll(async () => {
     if (!client) return;
+    await client.command({ query: "SYSTEM STOP TTL MERGES experiment_run_items" });
     await deleteRows();
     await client.close();
   });

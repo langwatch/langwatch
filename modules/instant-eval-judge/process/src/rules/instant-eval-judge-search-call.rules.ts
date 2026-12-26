@@ -6,7 +6,6 @@
  */
 
 import {
-  GUARDRAIL_ROUTE,
   INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalJudgeEnabledFallbacksOf,
   SEARCH_ROUTE,
@@ -22,7 +21,10 @@ import {
   instantEvalJudgeGateInputOf,
   instantEvalJudgeGateQuestionOf,
 } from "./instant-eval-judge-gate.rules.ts";
-import { instantEvalJudgeSendWorstCaseNanoUsd } from "./instant-eval-judge-route-cost.rules.ts";
+import {
+  instantEvalJudgeLongestTextOf,
+  instantEvalJudgeSendWorstCaseNanoUsd,
+} from "./instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
 import {
   instantEvalJudgeRoutePlanOf,
@@ -41,8 +43,7 @@ export function instantEvalJudgeSearchCallOf({
   text,
   questions,
   coverage = "yes_no",
-  isGuardrail = false,
-  route = isGuardrail ? GUARDRAIL_ROUTE : SEARCH_ROUTE,
+  route = SEARCH_ROUTE,
 }: InstantEvalRoutedSearchCallInput & {
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
@@ -54,7 +55,7 @@ export function instantEvalJudgeSearchCallOf({
 }): InstantEvalRoutedSearchCall {
   if (!isCloud) return UNROUTED;
   const isEveryCall = coverage === "every_call" || !hasHostedClassifier;
-  if (!isEveryCall && (isGuardrail || !isSmallYesNoCall(questions))) return UNROUTED;
+  if (!isEveryCall && !isSmallYesNoCall(questions)) return UNROUTED;
   // No group where nothing is asked, or where the table routes no slot for a kind that is.
   const groups = instantEvalJudgeKindGroupsOf({ questions, table });
   if (groups.length === 0) return UNROUTED;
@@ -73,7 +74,7 @@ export function instantEvalJudgeSearchCallOf({
   }
   // With no classifier the judge routes a call anyway, so one whose own backends are off is held
   // as routed too: this text may be a probe whose length bucket is not the one the rows fall in.
-  const isRoutedAnyway = !hasHostedClassifier && (isGuardrail || isSearchReachingAnLlm({ table }));
+  const isRoutedAnyway = !hasHostedClassifier && isSearchReachingAnLlm({ table });
   const isKept = isAnyReachingAnLlm || isRoutedAnyway;
   if (!isKept || !Number.isFinite(ceilingNanoUsd)) return UNROUTED;
   return {
@@ -142,7 +143,7 @@ function instantEvalJudgeSearchCeilingNanoUsd({
   questions: readonly InstantEvalQuestion[];
 }): number {
   const { job } = plan;
-  const longest = plan.text.length > plan.fullText.length ? plan.text : plan.fullText;
+  const longest = instantEvalJudgeLongestTextOf(plan);
   // A switched-off backend sends nothing, so it holds nothing, as the route run reads it.
   const worstCase = ({
     backend,

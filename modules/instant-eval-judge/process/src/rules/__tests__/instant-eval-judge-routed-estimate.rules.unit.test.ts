@@ -7,7 +7,6 @@
 import {
   estimateInstantEvalRequestTokens,
   estimateJudgedTextTokens,
-  GUARDRAIL_ROUTE,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
   instantEvalJudgeRoutePricingSchema,
@@ -254,15 +253,15 @@ describe("the routed judge call's expected price", () => {
   });
 
   /** @scenario "A routed call is estimated from the deployed table and prices, whatever it asks" */
-  it("prices a guardrail as one send to its own backend", () => {
-    const table = { ...syntheticRouteTable(), guardrail: { backend: "decision-b" } };
-    const tokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [Q] });
+  it.each([SEARCH_ROUTE, { job: "llm_judge", mode: "accurate" } as const])(
+    "prices a guardrail as the same check run directly, for $job",
+    (route) => {
+      const estimate = estimateOf({ route: { ...route, isGuardrail: true } });
 
-    const estimate = estimateOf({ route: GUARDRAIL_ROUTE, table });
-
-    expect(estimate).toMatchObject({ outcome: "estimated", judgedTokens: tokens });
-    expect(priceOf(estimate)).toBeCloseTo((Math.round(tokens * 0.05 * 1_000) * MARKUP) / 1e9, 12);
-  });
+      expect(priceOf(estimate)).toBeGreaterThan(0);
+      expect(estimate).toEqual(estimateOf({ route }));
+    },
+  );
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
   it("counts the text once per question past 20 questions too", () => {

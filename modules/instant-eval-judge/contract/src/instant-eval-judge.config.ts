@@ -37,7 +37,7 @@ const SCHEMA_VOCABULARY = new Set(
   allowedKinds text tools full backends routes kinds score category sureness search llm_judge
   scenario_judge scenarioDecision kind model fallbacks reasoningEffort timeoutMs maxOutputTokens
   instant balanced accurate primary escalateTo threshold gate pair decisions jev llm backend
-  usdPerMillionInputTokens usdPerMillionOutputTokens longContext guardrail searchCeiling
+  usdPerMillionInputTokens usdPerMillionOutputTokens longContext searchCeiling
   usdPerMillionTokens usdPerMillionQuestions expectedOutputTokens`.split(/\s+/),
 );
 

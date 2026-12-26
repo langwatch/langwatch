@@ -14,7 +14,9 @@ import {
   answered,
   call,
   HELD_NANO,
+  MARKUP,
   overriding,
+  PRIMARY_COST_NANO,
   routed,
   routedHoldHarness,
   ROUTE_PRICING,
@@ -150,6 +152,42 @@ describe("given a routed call whose plan does not fit the dollar", () => {
 
     expect(answer).toMatchObject(REFUSED);
     expect(reserve).not.toHaveBeenCalled();
+  });
+});
+
+describe("given a call that carries no route where no hosted classifier can answer it", () => {
+  const defaultRouted = { hasClassifier: false, isDefaultRouted: true };
+
+  /** @scenario "A call that carries no route is held and refused as a routed one where no classifier is" */
+  it("holds its whole plan while it is out, then charges what it cost", async () => {
+    const { service, decisions, held, charged, seed } = routedHoldHarness(defaultRouted);
+    await seed();
+    const heldWhileOut: number[] = [];
+    decisions.mockImplementation(async () => {
+      heldWhileOut.push(await held());
+      return answered();
+    });
+
+    const answer = await service.judge(call);
+
+    expect(answer).toMatchObject({ outcome: "judged" });
+    expect(heldWhileOut).toEqual([HELD_NANO]);
+    expect(charged).toEqual([PRIMARY_COST_NANO * MARKUP]);
+    expect(await held()).toBe(0);
+  });
+
+  /** @scenario "A call that carries no route is held and refused as a routed one where no classifier is" */
+  it("refuses, sending nothing, when its whole plan does not fit the dollar", async () => {
+    const { service, decisions, llm, held, charged, seed } = routedHoldHarness(defaultRouted);
+    await seed({ spentNanoUsd: BigInt(DOLLAR_NANO - HELD_NANO + 1) });
+
+    const answer = await service.judge(call);
+
+    expect(answer).toMatchObject(REFUSED);
+    expect(decisions).not.toHaveBeenCalled();
+    expect(llm).not.toHaveBeenCalled();
+    expect(charged).toEqual([]);
+    expect(await held()).toBe(0);
   });
 });
 

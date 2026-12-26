@@ -221,7 +221,6 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
           text,
           questions,
           coverage: "every_call",
-          isGuardrail: route?.isGuardrail === true,
           ...(route ? { route } : {}),
         });
         return call.outcome === "routed" ? call.ceilingNanoUsd : undefined;
