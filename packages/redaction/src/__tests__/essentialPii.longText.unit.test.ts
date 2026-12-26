@@ -31,6 +31,62 @@ function acrossCut({ value, before }: { value: string; before: number }): string
   return `${lead}${value} ${fillerOf(LONG)}`;
 }
 
+/** What `value` becomes in a short text, and in a long one over the first cut. */
+function redactShortAndLong({ value, before }: { value: string; before: number }) {
+  const short = redactEssentialPiiInText({ text: `${FILLER}${value} ${FILLER}` });
+  const long = redactEssentialPiiInText({ text: acrossCut({ value, before }) });
+  const afterLength = ` ${fillerOf(LONG)}`.length;
+  return {
+    short: { ...short, text: short.text.slice(FILLER.length, -FILLER.length - 1) },
+    long: { ...long, text: long.text.slice(CUT - before, -afterLength) },
+  };
+}
+
+/** A generator of numbers in [0, below), the same ones for the same seed. */
+function randomOf(seed: number): (below: number) => number {
+  let state = seed;
+  return (below) => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0;
+    return Math.floor((state / 2 ** 32) * below);
+  };
+}
+
+const VALUES = [
+  "ana@example.com",
+  "+31 6 1234 5678",
+  "(415) 555-0132",
+  "06 1234 5678",
+  "4111 1111 1111 1111",
+  "DE89 3704 0044 0532 0130 00",
+  "10.0.0.12",
+  "078-05-1120",
+  "111.444.777-35",
+];
+const JOINTS = ["", " ", "-", "/", ".", ", ", " (", ")", "+", "\t"];
+
+/** Whole values, broken ones and digits next to each other, so that one hides or cuts another. */
+function randomPiece(random: (below: number) => number): string {
+  const digits = () => Array.from({ length: 1 + random(12) }, () => random(10)).join("");
+  const parts = Array.from({ length: 1 + random(4) }, () => {
+    const value = VALUES[random(VALUES.length)]!;
+    const kind = random(3);
+    if (kind === 0) return digits();
+    return kind === 1 ? value : value.slice(random(value.length));
+  });
+  return parts.map((part) => part + JOINTS[random(JOINTS.length)]!).join("");
+}
+
+/** How a list of lines is sent: what stands before it, between its lines and after it. */
+const FORMATS = {
+  plain: { open: "", lineBreak: "\n", close: "", write: (piece: string) => piece },
+  json: {
+    open: '["',
+    lineBreak: "\\n",
+    close: '"]',
+    write: (piece: string) => JSON.stringify(piece).slice(1, -1),
+  },
+};
+
 describe("given a text over 250,000 characters", () => {
   const values = "ana@example.com card 4111 1111 1111 1111 tel +31 6 1234 5678";
   const markers = "[EMAIL_ADDRESS] card [CREDIT_CARD] tel [PHONE_NUMBER]";
@@ -102,6 +158,79 @@ describe("given a text over 250,000 characters", () => {
       });
     }
   });
+
+  /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
+  it.each([
+    ["digits that are no phone number", "54155555928", 1, "54155555928"],
+    ["a phone number after two digits", "08 (415) 555-8033", 0, "08 [PHONE_NUMBER]"],
+  ])("reads %s at the cut as in a short text", (_name, value, before, redacted) => {
+    const { short, long } = redactShortAndLong({ value, before });
+    expect(short.text).toBe(redacted);
+    expect(long).toEqual(short);
+  });
+
+  /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
+  it("reads numbers joined by dashes over the cut as in a short text", () => {
+    const { short, long } = redactShortAndLong({ value: "84155555197-076-78-9486", before: 8 });
+    expect(long).toEqual(short);
+  });
+
+  /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
+  it("knows a card number inside an IBAN over the cut is no card", () => {
+    const iban = "DE61 4111 1111 1111 1111 30";
+    for (let before = 0; before <= iban.length; before += 1) {
+      // An escape in the text has it read for values in groups too.
+      const text = `["${fillerOf(CUT - before - 3)} ${iban} ${fillerOf(LONG)}\\n"]`;
+      const result = redactEssentialPiiInText({ text, entities: ["CREDIT_CARD"] });
+      const isSame = result.text === text;
+      expect({ before, isSame, redactedCount: result.redactedCount }).toEqual({
+        before,
+        isSame: true,
+        redactedCount: 0,
+      });
+    }
+  });
+
+  /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
+  it.each(["plain", "json"] as const)(
+    "redacts generated values over every cut as in a short text, as %s",
+    (format) => {
+      const { open, lineBreak, close, write } = FORMATS[format];
+      const random = randomOf(11_257);
+      // Each line is as long as a slice, with its values over the cut in its middle.
+      const lines = Array.from({ length: 120 }, () => {
+        const piece = write(randomPiece(random));
+        const before = random(piece.length + 1);
+        const lead = `${fillerOf(CUT / 2 - lineBreak.length - before - 1)} `;
+        const rest = CUT / 2 + before - piece.length - 1;
+        return { piece, before, line: `${lead}${piece} ${fillerOf(rest)}` };
+      });
+      const first = fillerOf(CUT / 2 - open.length);
+      const text = [open + first, ...lines.map(({ line }) => line)].join(lineBreak) + close;
+      const long = redactEssentialPiiInText({ text });
+
+      let redactedCount = 0;
+      const [, ...redactedLines] = long.text
+        .slice(0, long.text.length - close.length)
+        .split(lineBreak);
+      expect(redactedLines).toHaveLength(lines.length);
+      for (const [index, { piece, before, line }] of lines.entries()) {
+        const sent = [open, line, close].join(lineBreak);
+        const short = redactEssentialPiiInText({ text: sent });
+        redactedCount += short.redactedCount;
+        const [, expected] = short.text.split(lineBreak);
+        const inLong = redactedLines[index]!.replaceAll(FILLER, "");
+        expect({ piece, before, redacted: inLong }).toEqual({
+          piece,
+          before,
+          redacted: expected!.replaceAll(FILLER, ""),
+        });
+      }
+      expect(long.redactedCount).toBe(redactedCount);
+      expect(redactedCount).toBeGreaterThan(lines.length / 2);
+    },
+    60_000,
+  );
 
   /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
   it("reads the word before the cut that says what a number is", () => {
