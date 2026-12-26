@@ -176,7 +176,54 @@ describe("given a Langy key that creates an online evaluation", () => {
   });
 });
 
+describe("given a Langy key that creates one the save would refuse or not stop", () => {
+  /** @scenario "The card promises no daily limit on a guardrail" */
+  it("says there is no daily limit on a guardrail sent with one", async () => {
+    await mount().post("/api/monitors", {
+      ...create,
+      executionMode: "AS_GUARDRAIL",
+      dailyCapUsd: 5,
+    });
+
+    expect(shown()).toEqual([
+      expect.objectContaining({ starts: { cost: "It has no daily limit." } }),
+    ]);
+  });
+
+  /** @scenario "A save that would be refused shows no card" */
+  it("refuses a create whose evaluator does not exist, with no card", async () => {
+    const response = await mount().post("/api/monitors", { ...create, evaluatorId: "missing" });
+
+    expect(await errorCodeOf(response)).toBe("evaluator_not_found");
+    expect(cards).toEqual([]);
+  });
+
+  /** @scenario "A save that would be refused shows no card" */
+  it("refuses a daily limit on a project without the new editor, with no card", async () => {
+    const response = await mount(true, false).post("/api/monitors", { ...create, dailyCapUsd: 5 });
+
+    expect(response.status).toBe(422);
+    expect(cards).toEqual([]);
+  });
+});
+
 describe("given a Langy key that turns templates on", () => {
+  /** @scenario "One template is named in the singular" */
+  it("asks to enable one template by itself", async () => {
+    const { api } = mountTemplates();
+
+    await api.post(APPLY, { templates: [{ templateId: "prompt-injection" }] });
+
+    expect(shown()).toEqual([
+      {
+        resource: "template",
+        action: "enable",
+        name: "Prompt injection",
+        starts: { cost: "It stops at USD 1 a day." },
+      },
+    ]);
+  });
+
   /** @scenario "Turning templates on waits for one click for all of them" */
   it("asks once for all of them, and creates nothing before the Yes", async () => {
     const { api, evaluators } = mountTemplates();
@@ -299,14 +346,38 @@ describe("given a Langy key that changes a saved online evaluation", () => {
     });
   });
 
-  /** @scenario "The card says the saved daily limit where the editor is off" */
-  it("says the saved daily limit on a project without the new editor", async () => {
+  /** @scenario "The card promises no daily limit where the editor is off" */
+  it("says there is no daily limit on a project without the new editor", async () => {
     await mount(true, false).post("/api/monitors/monitor-off/toggle", { enabled: true });
 
     expect(shown().at(-1)?.starts).toEqual({
       recordId: "monitor-off",
-      cost: "It stops at USD 5 a day.",
+      cost: "It has no daily limit.",
     });
+  });
+
+  /** @scenario "The card promises no daily limit on a guardrail" */
+  it("says there is no daily limit when it is enabled as a guardrail", async () => {
+    await mount().patch("/api/monitors/monitor-off", {
+      enabled: true,
+      executionMode: "AS_GUARDRAIL",
+    });
+
+    expect(shown().at(-1)?.starts).toEqual({
+      recordId: "monitor-off",
+      cost: "It has no daily limit.",
+    });
+  });
+
+  /** @scenario "A save that would be refused shows no card" */
+  it("refuses an enable sent with a change that cannot be saved, with no card", async () => {
+    const response = await mount().patch("/api/monitors/monitor-off", {
+      enabled: true,
+      schedule: { cron: "0 9 * * *", timezone: "UTC", windowDays: 1 },
+    });
+
+    expect(response.status).toBe(422);
+    expect(cards).toEqual([]);
   });
 
   /** @scenario "A change that starts nothing asks for no click" */

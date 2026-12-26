@@ -441,6 +441,20 @@ export interface MonitorPatchInputSchema extends Named<typeof monitorPatchInputS
 export const monitorPatchInputSchema: MonitorPatchInputSchema = monitorPatchInputSchemaDefinition;
 export type MonitorPatchInput = z.infer<typeof monitorPatchInputSchema>;
 
+/** Enabling a monitor alone, or with the changes one patch sends beside it. */
+export type MonitorPreviewEnableInput = Pick<MonitorPatchInput, "id" | "projectId"> & {
+  changes?: MonitorPatchInput["changes"] | undefined;
+};
+
+/** What a write would switch on, for whoever asks before it runs. */
+export type MonitorSpendingPreview = Readonly<{
+  name: string;
+  /** False when the write switches nothing on. */
+  starts: boolean;
+  /** The daily cap the runs are really held to, in USD; null when none stops them (ADR-275). */
+  dailyCapUsd: number | null;
+}>;
+
 /** A check as a caller proposed it, before the monitor holding it is written. */
 const monitorRunnableCheckInputSchemaDefinition = z
   .object({ checkType: z.string().min(1), parameters: z.unknown() })

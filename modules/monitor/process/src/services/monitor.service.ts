@@ -247,7 +247,11 @@ export class MonitorService {
     return { success: true };
   }
 
-  async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
+  /** Refuses what {@link create} refuses, and writes nothing. */
+  async assertCreatable({
+    matchPlan: _matchPlan,
+    ...input
+  }: Planned<MonitorCreateInput>): Promise<void> {
     const parsed = monitorCreateInputSchema.parse(input);
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
     const evaluator = await this.options.evaluators.getById({
@@ -256,6 +260,11 @@ export class MonitorService {
     });
     await this.parameters.assertWillRun({ evaluator, parameters: parsed.parameters });
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
+  }
+
+  async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
+    await this.assertCreatable(input);
+    const parsed = monitorCreateInputSchema.parse(input);
     const name = await this.uniqueName(parsed.projectId, parsed.name);
     const id = parsed.id ?? this.options.generateId();
 
@@ -272,6 +281,17 @@ export class MonitorService {
     });
   }
 
+  /** Refuses what {@link update} refuses, and writes nothing. */
+  async assertUpdatable(input: MonitorUpdateInput): Promise<void> {
+    const parsed = monitorUpdateInputSchema.parse(input);
+    const { evaluatorId, projectId } = parsed;
+    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
+    if (evaluatorId !== undefined) {
+      await this.options.evaluators.getById({ id: evaluatorId, projectId });
+    }
+    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
+  }
+
   async update({
     matchPlan,
     cappedUntil,
@@ -282,13 +302,8 @@ export class MonitorService {
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
+    await this.assertUpdatable(input);
     const parsed = monitorUpdateInputSchema.parse(input);
-    const { evaluatorId, projectId } = parsed;
-    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-    if (evaluatorId !== undefined) {
-      await this.options.evaluators.getById({ id: evaluatorId, projectId });
-    }
-    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
 
     return this.options.repository.update({
       ...parsed,

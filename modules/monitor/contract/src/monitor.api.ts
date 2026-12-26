@@ -27,6 +27,8 @@ import type {
   MonitorIdInput,
   MonitorNameAvailabilityInput,
   MonitorPatchInput,
+  MonitorPreviewEnableInput,
+  MonitorSpendingPreview,
   MonitorReplicationInput,
   MonitorRunnableCheckInput,
   MonitorSummary,
@@ -112,6 +114,8 @@ export interface MonitorApi {
   /** Refuses by name when this check cannot run; answers nothing when it can. */
   assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void>;
   create(input: MonitorCreateInput): Promise<Monitor>;
+  /** What {@link create} would switch on, after the same checks and the same refusals. */
+  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
   /**
    * Applies a partial change, keeping every field the caller did not mention. A query sent with
@@ -119,6 +123,8 @@ export interface MonitorApi {
    * @throws MonitorChangedError when `revision` is sent and the monitor was written since.
    */
   patch(input: MonitorPatchInput): Promise<Monitor>;
+  /** What enabling would switch on; changes sent with it are refused as {@link patch} does. */
+  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview>;
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor>;
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;

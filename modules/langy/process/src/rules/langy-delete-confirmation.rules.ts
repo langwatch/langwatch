@@ -9,7 +9,7 @@ import { QUESTION_WAIT_BUDGET_MS } from "@langwatch/langy-contract";
 import type { UserWaitConfirm, UserWaitQuestion } from "./langy-local-user-wait-record.rules.ts";
 
 /** What a card says of a request that starts something that spends, beside its name. */
-export type CardStart = Omit<RestSpendingStart, "name">;
+export type CardStart = Omit<RestSpendingStart, "name" | "resource">;
 
 /** How long one Yes click stays unspent. */
 export const CONFIRM_GRANT_TTL_SECONDS = 5 * 60;

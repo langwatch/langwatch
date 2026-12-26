@@ -42,6 +42,8 @@ export type RestConfirmation<Api = unknown> = Readonly<{
 
 /** What a request would switch on, as its card shows it. */
 export type RestSpendingStart = Readonly<{
+  /** The kind of record, where this request's differs from the route's: one of several is one. */
+  resource?: string;
   /** Its name, null when it has none. */
   name: string | null;
   /** The id of the record it switches on; left out when the request makes a new one. */
@@ -87,7 +89,7 @@ export type RestConfirmationTarget = Readonly<{
    */
   name: () => Promise<string | null | undefined>;
   /** Present exactly when the request starts something that spends. */
-  starts?: Omit<RestSpendingStart, "name">;
+  starts?: Omit<RestSpendingStart, "name" | "resource">;
 }>;
 
 /** Where the clicks are kept. */
@@ -313,12 +315,12 @@ async function spendingQuestion<Api>({
   app: () => Api;
 }): Promise<ConfirmationQuestion | null> {
   if (!spending) return null;
-  const { resource, action } = spending;
-  if (projectId === null) return { resource, action, targets: [] };
+  const { action } = spending;
+  if (projectId === null) return { resource: spending.resource, action, targets: [] };
 
   const start = await spending.starts({ app: app(), projectId, input: fields });
   if (!start) return null;
-  const { name, ...starts } = start;
+  const { name, resource = spending.resource, ...starts } = start;
 
   return {
     resource,

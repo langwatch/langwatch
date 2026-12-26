@@ -49,6 +49,16 @@ Feature: Langy asks before it switches on something that spends
     And no card is shown
 
   @unit
+  Scenario: One template is named in the singular
+    When Langy turns on one template
+    Then the card asks to enable that template, and says what it stops at by itself
+
+  @unit
+  Scenario: The card counts the templates it has no room to name
+    When Langy turns on more templates than the card has room to name
+    Then the card names the first ones whole and says how many more there are
+
+  @unit
   Scenario: Enabling an online evaluation waits for a click
     Given an online evaluation that is off
     When Langy enables it, by the toggle or by an update
@@ -72,11 +82,24 @@ Feature: Langy asks before it switches on something that spends
     And a second card says it stops at 500 USD a day
 
   @unit
-  Scenario: The card says the saved daily limit where the editor is off
-    Given a project without the new online evaluation editor
+  Scenario: The card promises no daily limit where the editor is off
+    Given a project without the new online evaluation editor, where no daily limit stops a run
     And an online evaluation that is off with a saved daily limit of 5 USD
     When Langy enables it
-    Then the card says it stops at 5 USD a day
+    Then the card says it has no daily limit
+
+  @unit
+  Scenario: The card promises no daily limit on a guardrail
+    Given a guardrail is charged for its calls and never stopped
+    When Langy creates or enables one with a daily limit of 5 USD
+    Then the card says it has no daily limit
+
+  @unit
+  Scenario: A save that would be refused shows no card
+    When Langy creates an online evaluation whose evaluator does not exist
+    Or enables one with a schedule its level does not take
+    Then the request is refused for that reason
+    And no card is shown
 
   @unit
   Scenario: A create that fails half way needs a new click
