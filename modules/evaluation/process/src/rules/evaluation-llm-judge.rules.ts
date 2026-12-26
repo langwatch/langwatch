@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 import {
+  LLM_JUDGE_DEFAULT_MAX_TOKENS,
   type LlmJudgeContent,
   llmJudgeFittedContentOf,
   llmJudgeFittedStableOf,
@@ -29,6 +30,11 @@ import {
   type LlmJudgeVariable,
   llmJudgeVariablesNoteOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
+import {
+  llmJudgeSettingsSkipOf,
+  type LlmJudgeSkipSettings,
+  llmJudgeSkipSettingsOf,
+} from "./evaluation-llm-judge-skip.rules.ts";
 import { settledJudgePromptOf } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
@@ -92,7 +98,7 @@ export type LlmJudgeSettings = {
   reasoningEffort: string | undefined;
   /** The judge's messages, in place of its prompt; the system ones make `prompt`. */
   messages?: LlmJudgeMessage[] | undefined;
-};
+} & LlmJudgeSkipSettings;
 
 function defaultOf({
   resultType,
@@ -174,6 +180,7 @@ export function llmJudgeSettingsOf({
         ? saved
         : categoriesOf(defaultOf({ resultType, key: "categories" })),
     ...numberSettingsOf(settings),
+    ...llmJudgeSkipSettingsOf(settings),
     reasoningEffort:
       typeof settings?.reasoning_effort === "string" ? settings.reasoning_effort : void 0,
   };
@@ -664,6 +671,11 @@ function askedTurnsOf({
   };
 }
 
+/** What the call may hold: a judge that skips long content sends all of the rest, uncut. */
+function budgetSettingOf({ maxTokens, skipOverMaxTokens }: LlmJudgeSettings): number | undefined {
+  return skipOverMaxTokens ? (maxTokens ?? 0) + LLM_JUDGE_DEFAULT_MAX_TOKENS : maxTokens;
+}
+
 /**
  * The judge call for one run: the evaluator's own prompt as the system turn; the stable context
  * (ADR-249), then the content and the prompt filled with it, as the user turn. Content the prompt
@@ -692,11 +704,13 @@ export function llmJudgeRequestOf({
   }
   const instructions = taskOf({ resultType, settings });
   const template = llmJudgeTemplateOf(settings);
+  const refused = llmJudgeSettingsSkipOf({ settings, prompt: template, data });
+  if (refused.kind === "skip") return refused;
   const system = settings.messages
     ? messagesSystemOf({ resultType, settings })
     : systemOf({ resultType, settings, instructions });
   const budget = llmJudgeTokenBudgetOf({
-    maxTokens: settings.maxTokens,
+    maxTokens: budgetSettingOf(settings),
     model: settings.model,
     mediaTokens: media?.tokens,
   });
