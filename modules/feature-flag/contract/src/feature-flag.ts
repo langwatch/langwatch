@@ -187,6 +187,27 @@ export const FEATURE_FLAGS = [
       "Records an organization's PII redaction model calls at a price of zero, our own cost still kept (ADR-201). Off by default; enable per organization through an operator rule for organizations that use the model for free. It does not let an organization use the model: release_pii_redaction_model_enabled does that. The Data Privacy page shows Strict as included for these organizations, with no price.",
   },
   {
+    key: "release_pii_checks_need_payer",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Runs an organization's PII evaluators, PII guardrails and /v1/pii calls on the PII redaction model only when an admin accepted its price and its bill or credits can be charged (spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature). Without a payer an evaluation is skipped, a guardrail allows the traffic and /v1/pii answers 402 pii_checks_not_paid. Off by default, and then every check runs as before: free for an organization on release_pii_redaction_model_free, priced for any other. Enable per organization, or for everyone once the organizations that use these checks unpaid have been told. While it is on, LangWatch pays only for the traces of the organizations on the free list. LangWatch Cloud only; a self-hosted install never reads it.",
+  },
+  {
+    key: "release_pii_checks_unpaid",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Lets an organization run PII evaluators, PII guardrails and /v1/pii calls without a payer, for LangWatch's own organizations (spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature). It wins over release_pii_checks_need_payer, and an organization on release_pii_redaction_model_free runs them at no price. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+  },
+  {
+    key: "release_pii_financing_cap_lifted",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Lets the Strict PII check of an organization LangWatch pays for (release_pii_redaction_model_free) run past the monthly cap of 30 USD of model cost, where it otherwise stops until the 1st, UTC (spec: modules/data-privacy/specs/pii-model-financing.feature). Read once a minute per organization, so a stopped check starts again within a minute. It stays on in later months, where operators still get the alert at 20 USD. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+  },
+  {
     key: "release_pii_redaction_model_split_enabled",
     scope: "PRODUCT",
     defaultValue: false,

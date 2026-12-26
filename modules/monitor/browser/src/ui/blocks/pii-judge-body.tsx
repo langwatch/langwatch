@@ -159,7 +159,21 @@ export function PiiJudgeBody({
           <Alert.Indicator />
           <Alert.Content>
             <Alert.Title>{unavailable.reason}</Alert.Title>
-            <Alert.Description>{unavailable.howToEnable}</Alert.Description>
+            <Alert.Description>
+              {unavailable.howToEnable}
+              {unavailable.link && (
+                <>
+                  {" "}
+                  <MonitorLink
+                    href={unavailable.link.href}
+                    color="fg.link"
+                    data-testid="pii-unavailable-link"
+                  >
+                    {unavailable.link.label}
+                  </MonitorLink>
+                </>
+              )}
+            </Alert.Description>
           </Alert.Content>
         </Alert.Root>
       )}

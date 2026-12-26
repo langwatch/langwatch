@@ -528,6 +528,222 @@ morgan@acme.example",
 }
 `;
 
+exports[`given the Slack notice registry > when pii-financing-cap / past the early alert is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ PII redaction we pay for nears its cap",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Noticed at*
+2026-12-18T09:05Z",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Month*
+2026-12",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Our cost*
+$20.13",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Cap*
+$30.00",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">The Strict check still runs. At the cap it turns off for this organization until the 1st (UTC). To keep it running, turn on release_pii_financing_cap_lifted for the organization, or contact it about paying for the PII model.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "pii-financing-cap_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/admin#/organizations/organization_KAXYxPR8MU",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ PII redaction we pay for nears its cap · Organization id: organization_KAXYxPR8MU · Noticed at: 2026-12-18T09:05Z · Month: 2026-12 · Our cost: $20.13 · Cap: $30.00",
+}
+`;
+
+exports[`given the Slack notice registry > when pii-financing-cap / past the monthly cap is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ PII redaction we pay for stopped at its cap",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Stopped at*
+2026-12-25T16:30Z",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Month*
+2026-12",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Our cost*
+$30.42",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Cap*
+$30.00",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">The Strict check is off for this organization until the 1st (UTC): names and places are stored as they came, with the Essential redaction only. To start it again within a minute, turn on release_pii_financing_cap_lifted for the organization. Spans stored meanwhile carry langwatch.privacy.pii_incomplete; logs and metrics carry no mark, so use the time above.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "pii-financing-cap_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/admin#/organizations/organization_KAXYxPR8MU",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ PII redaction we pay for stopped at its cap · Organization id: organization_KAXYxPR8MU · Stopped at: 2026-12-25T16:30Z · Month: 2026-12 · Our cost: $30.42 · Cap: $30.00",
+}
+`;
+
+exports[`given the Slack notice registry > when pii-not-chargeable / a plan with no PII… is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ Wants to pay for PII redaction, but cannot be charged",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Plan*
+Enterprise",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">The acceptance was refused and nothing was changed. LangWatch keeps paying, up to the monthly cap. Contact the organization to put the PII price on its bill; the page told its admin we would.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "pii-not-chargeable_0",
+          "style": "primary",
+          "text": {
+            "text": "Open org in admin",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://app.langwatch.ai/admin#/organizations/organization_KAXYxPR8MU",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ Wants to pay for PII redaction, but cannot be charged · Organization id: organization_KAXYxPR8MU · Plan: Enterprise",
+}
+`;
+
 exports[`given the Slack notice registry > when plan-limit-reached / monthly traces is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [
