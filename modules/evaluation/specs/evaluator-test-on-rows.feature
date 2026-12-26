@@ -3,7 +3,8 @@ Feature: Test an unsaved evaluator on rows
   from traces, edited, or typed by hand. Each row holds the evaluator's variables and, when the
   member has one, the expected answer. The run takes the path a backtest takes, with the same
   deadline, concurrency and 50 row limit. Nothing is reported, no cap counts it, and each priced
-  call is a Cost row of type EVALUATION_TEST. The route asks `evaluations:manage`. ADR-244.
+  call is a Cost row of type EVALUATION_TEST. The route asks `evaluations:manage` and
+  `traces:view`. ADR-244.
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -49,6 +50,19 @@ Feature: Test an unsaved evaluator on rows
     Then the changed code runs on each trace
 
   @unit
+  Scenario: A row read from a trace is judged with the trace's files
+    Given a row naming a trace whose input holds an image
+    When the member tests an LLM judge on it
+    Then the judge gets the image beside the row's text, read with the member's permissions
+    And a row that names no trace, or another engine, reads none
+
+  @unit
+  Scenario: A trace whose files cannot be read fails its own row
+    Given a row naming a trace that cannot be read, and a typed row
+    When the member tests an LLM judge on both
+    Then the first answers as an error and is not judged, and the second keeps its verdict
+
+  @unit
   Scenario: A priced call on a typed row writes a test cost row
     When the member tests the evaluator and a call costs money
     Then a Cost row of type EVALUATION_TEST is written with the row's id and no dataset
@@ -82,5 +96,6 @@ Feature: Test an unsaved evaluator on rows
     And no evaluator runs
 
   @unit
-  Scenario: Testing an evaluator on rows needs managing evaluations
-    Then the route asks evaluations:manage before it runs, and is marked as spending and running code
+  Scenario: Testing an evaluator on rows needs managing evaluations and viewing traces
+    Then the route asks evaluations:manage and traces:view before it runs
+    And it is marked as spending and running code

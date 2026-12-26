@@ -45,7 +45,6 @@ describe("given a code evaluator run", () => {
   });
 
   describe("when the run carries the code a member is editing", () => {
-    /** @scenario "A test reads the edited code on traces too" */
     it("hands the evaluator module that code to run", async () => {
       const { service, asked } = serviceRecordingCode();
       const unsavedCode = {

@@ -16,7 +16,9 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { backtestAgreementOf } from "../../../../rules/evaluation-backtest.rules.ts";
+import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
 import { EvaluationDraftBacktestService } from "../evaluation-draft-backtest.service.ts";
+import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -59,7 +61,10 @@ function harness({
     passed: true,
     cost: { amount: 0.002, currency: "USD" },
   }),
+  files = {},
 }: {
+  /** The files of each trace the project can read; any other trace cannot be read. */
+  files?: Record<string, JudgeTraceMedia>;
   rows?: Record<string, Record<string, unknown>>;
   rowCount?: number;
   exists?: boolean;
@@ -71,6 +76,7 @@ function harness({
   const reads: DatasetPageInput[] = [];
   const runs: DraftRun[] = [];
   const costs: EvaluationCostRecord[] = [];
+  const fileReads: Parameters<EvaluationExecutionService["readTraceMedia"]>[0][] = [];
   const datasets = createApiFixture<DatasetApi>({
     findDatasetPage: async (input) => {
       reads.push(input);
@@ -112,8 +118,16 @@ function harness({
       },
     },
     traces: { resolveViewerProtections: async () => (await protections()) as never },
+    execution: {
+      readTraceMedia: async (input) => {
+        fileReads.push(input);
+        const media = files[input.traceId];
+        if (media === undefined) throw new Error("the trace cannot be read");
+        return media;
+      },
+    },
   });
-  return { service, reads, runs, costs };
+  return { service, reads, runs, costs, fileReads };
 }
 
 async function codeOf(promise: Promise<unknown>): Promise<unknown> {
@@ -406,6 +420,54 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
 
     expect(runs[0]).toMatchObject({ evaluatorType: "code/evaluator-1", unsavedCode: code });
     expect(runs[0]?.data).toEqual({ type: "custom", data: { input: "Refund?", output: "Yes." } });
+  });
+
+  describe("given a row read from a trace whose input holds an image", () => {
+    const image = {
+      kind: "image",
+      source: { type: "stored", projectId: PROJECT_ID, id: "receipt" },
+    } as const;
+    const media = {
+      input: { text: "Refund this?", files: [image] },
+      output: { text: "Yes.", files: [] },
+    };
+    const traced = {
+      id: "trace-a",
+      traceId: "trace-a",
+      variables: { input: "Refund this?", output: "Yes." },
+    };
+
+    /** @scenario "A row read from a trace is judged with the trace's files" */
+    it("hands the judge the trace's files, read as the member", async () => {
+      const { service, runs, fileReads } = harness({ files: { "trace-a": media } });
+      await service.testRows({ input: testOf({ rows: [traced, ...TYPED] }), by: USER });
+
+      expect(runs.map((run) => run.traceMedia)).toEqual([media, undefined, undefined]);
+      expect(runs[0]?.data.data).toMatchObject(traced.variables);
+      expect(fileReads).toEqual([
+        { projectId: PROJECT_ID, traceId: "trace-a", protections: { canSeeCosts: true } },
+      ]);
+    });
+
+    /** @scenario "A row read from a trace is judged with the trace's files" */
+    it("reads no trace for an engine that takes no files", async () => {
+      const { service, runs, fileReads } = harness({ files: { "trace-a": media } });
+      const draft = { evaluatorType: "presidio/pii_detection", settings: {} };
+      await service.testRows({ input: testOf({ draft, rows: [traced] }), by: USER });
+
+      expect(runs).toHaveLength(1);
+      expect(fileReads).toEqual([]);
+    });
+
+    /** @scenario "A trace whose files cannot be read fails its own row" */
+    it("answers as that row's error and judges the others", async () => {
+      const { service, runs } = harness();
+      const input = testOf({ rows: [traced, ...TYPED.slice(0, 1)] });
+      const result = await service.testRows({ input, by: USER });
+
+      expect(runs).toHaveLength(1);
+      expect(result.rows.map((row) => row.status)).toEqual(["error", "processed"]);
+    });
   });
 
   /** @scenario "A priced call on a typed row writes a test cost row" */

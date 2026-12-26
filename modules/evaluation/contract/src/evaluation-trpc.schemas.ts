@@ -365,7 +365,7 @@ export const onlineEvaluationBacktestResultSchema: OnlineEvaluationBacktestResul
   onlineEvaluationBacktestResultSchemaDefinition;
 export type OnlineEvaluationBacktestResult = z.infer<typeof onlineEvaluationBacktestResultSchema>;
 
-/** An unsaved evaluator run on rows the member typed, edited or picked: no trace, no dataset. */
+/** An unsaved evaluator run on rows the member typed, edited or picked. */
 const evaluatorTestInputSchemaDefinition = z
   .object({
     projectId: z.string().min(1),
@@ -385,6 +385,8 @@ const evaluatorTestInputSchemaDefinition = z
             variables: z.record(z.string().min(1), z.unknown()),
             /** The answer the member expects; null or empty, the row is not compared. */
             expected: z.string().nullable().default(null),
+            /** The trace the row was read from: an LLM judge also gets its files. */
+            traceId: z.string().min(1).max(200).optional(),
           })
           .strict(),
       )

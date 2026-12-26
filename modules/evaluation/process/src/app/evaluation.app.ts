@@ -866,6 +866,7 @@ export class EvaluationModule implements EvaluationApiContract {
             runner,
             costs,
             traces: dependencies.traces,
+            execution,
           }),
           tests: draftTests,
           traceBacktests: EvaluationTraceBacktestService.create({

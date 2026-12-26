@@ -42,13 +42,13 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     )
 
     /**
-     * The rows are the member's own, so nothing is read for them. The draft's code runs in the
-     * sandbox saved code runs in, so the gate is the one saving code asks.
+     * `evaluations:manage` is what saving code asks, as the draft's code runs in the same sandbox.
+     * `traces:view` on top: the files of the trace a row names are read as the member.
      */
     .procedure("testEvaluator")
     .spends()
     .runsCode()
-    .withPermission("evaluations:manage")
+    .withPermission(["evaluations:manage", "traces:view"])
     .handle(({ app, input, actor }) => app.testEvaluator({ input, by: { id: actor.id } }))
 
     // The test's own gate: the past traces are read as the member, through their protections.

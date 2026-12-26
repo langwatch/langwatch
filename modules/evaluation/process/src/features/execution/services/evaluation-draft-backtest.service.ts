@@ -12,7 +12,7 @@ import {
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationBacktestRow,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
@@ -32,12 +32,14 @@ import {
   OUT_OF_TIME,
   TIMED_OUT,
 } from "../../../rules/evaluation-draft-test.rules.ts";
+import type { JudgeTraceMedia } from "../../../rules/evaluation-judge-media-scan.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
 /** The evaluator a draft holds: each row carries its variables, so the query is not read. */
@@ -48,10 +50,13 @@ type EvaluationDraftBacktestDeps = Readonly<{
   datasets: Pick<DatasetApi, "findDatasetPage">;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
   costs: Pick<EvaluationCostService, "recordEntry">;
-  /** Whether the member holds `cost:view`, through the same protections trace reads use. */
+  /** What the member may see: costs, and the content of the trace a row names. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
+  execution: Pick<EvaluationExecutionService, "readTraceMedia">;
   deadlineMs?: number;
 }>;
+
+type Protections = Awaited<ReturnType<TraceApi["resolveViewerProtections"]>>;
 
 /** One row to judge: its id, its variables and the expected text. */
 type BacktestRowInput = Readonly<{
@@ -59,16 +64,30 @@ type BacktestRowInput = Readonly<{
   variables: Record<string, unknown>;
   /** The expected answer's text; "" when none was given. */
   expected: string;
+  /** The trace the row was read from, whose files the judge gets; absent, there is none. */
+  traceId?: string | undefined;
+}>;
+
+/** What every row of one run is judged with. */
+type RowRun = Readonly<{
+  projectId: string;
+  /** The dataset the rows came from; undefined for rows the member typed. */
+  datasetId: string | undefined;
+  draft: EvaluatorDraft;
+  userId: string;
+  protections: Protections;
+  signal: AbortSignal;
 }>;
 
 /** The rows as the member may see them, with how many agreed and what they cost. */
 function answerOf({
   rows,
-  canSeeCosts,
+  protections,
 }: {
   rows: OnlineEvaluationBacktestRow[];
-  canSeeCosts: boolean;
+  protections: Protections;
 }): EvaluatorTestResult {
+  const canSeeCosts = protections.canSeeCosts === true;
   return {
     rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
     agreement: backtestTallyOf(rows.map((row) => row.agrees)),
@@ -99,7 +118,7 @@ export class EvaluationDraftBacktestService {
   }): Promise<OnlineEvaluationBacktestResult> {
     const input = onlineEvaluationBacktestInputSchema.parse(raw);
     const { projectId, datasetId, columns, expectedColumn, limit, draft } = input;
-    const { signal, bounded, canSeeCosts } = await this.start({ projectId, draft, by });
+    const { signal, bounded, protections } = await this.start({ projectId, draft, by });
     const page = await bounded(
       this.deps.datasets.findDatasetPage({ projectId, slugOrId: datasetId, page: 1, limit }),
     );
@@ -122,13 +141,17 @@ export class EvaluationDraftBacktestService {
       datasetId: page.id,
       draft,
       userId: by.id,
+      protections,
       signal,
       inputs,
     });
-    return { ...answerOf({ rows, canSeeCosts }), rowCount: page.count };
+    return { ...answerOf({ rows, protections }), rowCount: page.count };
   }
 
-  /** Runs an unsaved evaluator on the rows given, as typed or edited; no dataset is read. */
+  /**
+   * Runs an unsaved evaluator on the rows given, as typed or edited; no dataset is read. The judge
+   * also gets the files of the trace a row names, read as the member (ADR-238).
+   */
   async testRows({
     input: raw,
     by,
@@ -137,20 +160,22 @@ export class EvaluationDraftBacktestService {
     by: Readonly<{ id: string }>;
   }): Promise<EvaluatorTestResult> {
     const { projectId, draft, rows: given } = evaluatorTestInputSchema.parse(raw);
-    const { signal, canSeeCosts } = await this.start({ projectId, draft, by });
+    const { signal, protections } = await this.start({ projectId, draft, by });
     const rows = await this.judgeAll({
       projectId,
       datasetId: undefined,
       draft,
       userId: by.id,
+      protections,
       signal,
-      inputs: given.map(({ id, variables, expected }) => ({
+      inputs: given.map(({ id, variables, expected, traceId }) => ({
         rowId: id,
         variables,
         expected: expectedTextOf(expected),
+        traceId,
       })),
     });
-    return answerOf({ rows, canSeeCosts });
+    return answerOf({ rows, protections });
   }
 
   /** The deadline and what the member may see, read before any call is paid for. */
@@ -175,31 +200,25 @@ export class EvaluationDraftBacktestService {
     const protections = await bounded(
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
     );
-    return { signal, bounded, canSeeCosts: protections.canSeeCosts === true };
+    return { signal, bounded, protections };
   }
 
   /** Runs every row, a few at a time; a row not started before the deadline is skipped. */
   private async judgeAll({
     inputs,
     ...run
-  }: {
-    projectId: string;
-    /** The dataset the rows came from; undefined for rows the member typed. */
-    datasetId: string | undefined;
-    draft: EvaluatorDraft;
-    userId: string;
-    signal: AbortSignal;
-    inputs: readonly BacktestRowInput[];
-  }): Promise<OnlineEvaluationBacktestRow[]> {
+  }: RowRun & Readonly<{ inputs: readonly BacktestRowInput[] }>): Promise<
+    OnlineEvaluationBacktestRow[]
+  > {
     const rows: OnlineEvaluationBacktestRow[] = [];
     const isCategory = isCategoryDraft(run.draft);
     for (let start = 0; start < inputs.length; start += DRAFT_TEST_CONCURRENCY) {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
-        batch.map(async ({ rowId, variables, expected }) => {
+        batch.map(async ({ rowId, variables, expected, traceId }) => {
           const result = run.signal.aborted
             ? OUT_OF_TIME
-            : await this.judgeOne({ ...run, rowId, variables });
+            : await this.judgeOne({ ...run, rowId, variables, traceId });
           const {
             traceId: _rowId,
             conversationId: _none,
@@ -229,23 +248,16 @@ export class EvaluationDraftBacktestService {
     datasetId,
     draft,
     userId,
+    protections,
     signal,
     rowId,
     variables,
-  }: {
-    projectId: string;
-    /** The dataset the rows came from; undefined for rows the member typed. */
-    datasetId: string | undefined;
-    draft: EvaluatorDraft;
-    userId: string;
-    signal: AbortSignal;
-    rowId: string;
-    variables: Record<string, unknown>;
-  }): Promise<SingleEvaluationResult> {
+    traceId,
+  }: RowRun & Omit<BacktestRowInput, "expected">): Promise<SingleEvaluationResult> {
     const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
     if (callFree.kind === "answered") return callFree.result;
-    const run = Promise.resolve()
-      .then(() =>
+    const run = this.traceMediaOf({ projectId, draft, traceId, protections })
+      .then((traceMedia) =>
         this.deps.runner.runDraft({
           projectId,
           evaluatorType: draft.evaluatorType,
@@ -257,6 +269,7 @@ export class EvaluationDraftBacktestService {
             ? {}
             : { evaluatorVersion: draft.evaluatorVersion }),
           ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
+          ...(traceMedia === undefined ? {} : { traceMedia }),
           signal,
         }),
       )
@@ -274,5 +287,17 @@ export class EvaluationDraftBacktestService {
       })
       .catch((error: unknown) => failedRun({ projectId, traceId: rowId, error }));
     return Promise.race([run, outOfTimeWhen(signal)]);
+  }
+
+  /** The files of the row's trace, which its text leaves out; only an LLM judge gets any. */
+  private async traceMediaOf({
+    projectId,
+    draft,
+    traceId,
+    protections,
+  }: Pick<RowRun, "projectId" | "draft" | "protections"> &
+    Pick<BacktestRowInput, "traceId">): Promise<JudgeTraceMedia | undefined> {
+    if (traceId === undefined || !isLlmJudgeEvaluator(draft.evaluatorType)) return undefined;
+    return this.deps.execution.readTraceMedia({ projectId, traceId, protections });
   }
 }

@@ -64,7 +64,10 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission-all",
           permissions: ["evaluations:manage", "datasets:view"],
         },
-        "evaluations.testEvaluator": { kind: "permission", permission: "evaluations:manage" },
+        "evaluations.testEvaluator": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view"],
+        },
         "evaluations.backtestOnlineEvaluationOnTraces": {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
@@ -158,11 +161,11 @@ describe("given the evaluations tRPC transport", () => {
       });
     });
 
-    /** @scenario "Testing an evaluator on rows needs managing evaluations" */
-    it("asks evaluations:manage before a test on rows runs", () => {
+    /** @scenario "Testing an evaluator on rows needs managing evaluations and viewing traces" */
+    it("asks both evaluations:manage and traces:view before a test on rows runs", () => {
       expect(declaredAccess()["evaluations.testEvaluator"]).toEqual({
-        kind: "permission",
-        permission: "evaluations:manage",
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view"],
       });
     });
 
