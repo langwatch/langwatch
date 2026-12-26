@@ -485,8 +485,8 @@ export class EvaluationExecutionService {
       return this.languageDetection.run({ ...run, evaluator });
     }
     if (isExactCheckType(builtInType)) {
-      const isGuardrail = params.isGuardrail === true || params.guardrailDirection !== undefined;
-      return this.exactChecks.run({ ...run, evaluatorType: builtInType, evaluator, isGuardrail });
+      const exactCheck = { ...run, evaluatorType: builtInType, evaluator };
+      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }
