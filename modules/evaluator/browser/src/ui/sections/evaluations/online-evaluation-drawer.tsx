@@ -22,7 +22,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { evaluatorClient } from "@langwatch/evaluator-client";
-import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
+import { PII_DETECTION_EVALUATOR, type EvaluatorWithFields } from "@langwatch/evaluator-contract";
 import { validateEvaluatorMappingsWithFields } from "@langwatch/experiment-contract/mapping-validation";
 import type {
   CheckPrecondition,
@@ -396,7 +396,11 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   // Compute field groups for the dropdown
   const fieldGroups = useMemo(() => getFieldOptionsByCategory(), []);
 
-  const isLoading = createMutation.isPending || updateMutation.isPending;
+  const held = heldSaveOf({
+    isSaving: createMutation.isPending || updateMutation.isPending,
+    labels: [evaluatorLabel, monitorQuery.data?.evaluatorLabel],
+    labelOptions,
+  });
   const configureRef = useRef<HTMLButtonElement>(null);
   const { shown, rejectSave } = useSaveValidation({
     draft: { level, selectedEvaluator, name },
@@ -406,7 +410,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   });
 
   const handleSave = useCallback(() => {
-    if (isLoading) return;
+    if (held) return held.press();
     const sent = saveMonitor({
       monitorId,
       projectId: project?.id,
@@ -427,7 +431,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
     });
     if (!sent) rejectSave();
   }, [
-    isLoading,
+    held,
     rejectSave,
     selectedEvaluator,
     project?.id,
@@ -458,7 +462,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
       title={monitorId ? "Edit Online Evaluation" : "New Online Evaluation"}
       footer={onlineEvaluationFooter({
         monitorId,
-        isLoading,
+        isLoading: held?.isLoading ?? false,
         onCancel: handleClose,
         onSave: handleSave,
       })}
@@ -836,6 +840,21 @@ function checkTypeOf({
   });
 }
 
+/** Why Save writes nothing yet: it is saving, or what a deploy label points at is not known. */
+function heldSaveOf({
+  isSaving,
+  labels,
+  labelOptions: { isUnread, isReading, readAgain },
+}: {
+  isSaving: boolean;
+  labels: readonly (string | null | undefined)[];
+  labelOptions: ReturnType<typeof useEvaluatorLabelOptions>;
+}): { isLoading: boolean; press: () => void } | undefined {
+  const isLabelUnread = isUnread && labels.some(Boolean);
+  if (isSaving || (isLabelUnread && isReading)) return { isLoading: true, press: () => undefined };
+  return isLabelUnread ? { isLoading: false, press: readAgain } : undefined;
+}
+
 /** The saved evaluation with the check type its own deploy label runs. */
 function savedAsItRuns<
   Saved extends {
@@ -854,7 +873,8 @@ function savedAsItRuns<
 }): Saved | undefined {
   if (!saved || !selectedEvaluator || saved.evaluatorId !== selectedEvaluator.id) return saved;
   const labelledVersion = versionAt(saved.evaluatorLabel);
-  if (!labelledVersion) return saved;
+  // Its latest version may have left PII detection; one that became it was never asked about here.
+  if (!labelledVersion && saved.checkType !== PII_DETECTION_EVALUATOR) return saved;
   return { ...saved, checkType: checkTypeOf({ evaluator: selectedEvaluator, labelledVersion }) };
 }
 

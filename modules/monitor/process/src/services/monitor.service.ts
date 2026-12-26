@@ -49,8 +49,9 @@ import { MonitorPiiSwitchService } from "./monitor-pii-switch.service.ts";
 type MonitorUpdateWrite = MonitorUpdateInput &
   Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
 
-/** An update as it is checked: one that keeps its check type says so. */
-type MonitorUpdateChecked = MonitorUpdateInput & { keepsCheckType?: true };
+/** An update as it is checked: whether it keeps its check type, and the row it was decided on. */
+type MonitorUpdateChecked = MonitorUpdateInput &
+  Pick<MonitorUpdateWrite, "keepsCheckType" | "read">;
 
 /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
 type Planned<T> = T & { matchPlan?: MonitorMatchPlan | null | undefined };
@@ -244,6 +245,7 @@ export class MonitorService {
 
   private async checkUpdate({
     keepsCheckType,
+    read,
     ...input
   }: MonitorUpdateChecked): Promise<{ parsed: MonitorUpdateInput; switchedOn: PiiSwitch }> {
     const parsed = monitorUpdateInputSchema.parse(input);
@@ -256,6 +258,7 @@ export class MonitorService {
     const switchedOn = await this.piiSwitch.onUpdate({
       ...parsed,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+      ...(read === undefined ? {} : { read }),
     });
     return { parsed, switchedOn };
   }
@@ -273,6 +276,7 @@ export class MonitorService {
     const { parsed, switchedOn } = await this.checkUpdate({
       ...input,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+      ...(read === undefined ? {} : { read }),
     });
 
     return this.options.repository.update({

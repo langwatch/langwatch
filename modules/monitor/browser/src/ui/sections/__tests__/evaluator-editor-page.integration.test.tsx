@@ -1372,6 +1372,32 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     });
   });
 
+  /** @scenario "The evaluator page keeps the yes until the label is moved" */
+  it("keeps the yes of an evaluation at a label once a later Save moves it", async () => {
+    store.monitors = [monitorOf({ enabled: true, evaluatorLabel: "production" })];
+    store.failNext = ["evaluators.assignLabel"];
+    const { host } = renderSaved();
+    await user().click(await screen.findByTestId("engine-pii"));
+    await save();
+    await user().click(await screen.findByTestId("move-label-production"));
+    await user().click(screen.getByTestId("save-version"));
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByTestId("save-evaluator-dialog")).not.toBeInTheDocument(),
+    );
+    expect(written("monitors.toggle")).toEqual([]);
+
+    await save();
+    await waitFor(() => expect(written("monitors.toggle")).toHaveLength(1));
+    expect(written("monitors.toggle")[0]).toMatchObject({
+      id: "monitor_1",
+      confirmsPiiPrice: true,
+    });
+    expect(written("evaluators.assignLabel")).toHaveLength(2);
+    expect(written("evaluators.update")).toHaveLength(1);
+  });
+
   /** @scenario "The evaluator page writes nothing when the price is declined" */
   it("writes nothing when the price is declined", async () => {
     store.monitors = [monitorOf({ enabled: true })];

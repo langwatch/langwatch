@@ -632,7 +632,14 @@ export function OnlineEvaluationEditor({
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
   const piiPrice = usePiiPriceConfirm();
-  const onSave = () => piiPrice.ask({ isPii: asksPrice(form), run: save });
+  const onSave = () =>
+    piiPrice.ask({
+      isPii: asksPrice(form),
+      run: (answer) => {
+        form.answerPrice(answer);
+        save();
+      },
+    });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>

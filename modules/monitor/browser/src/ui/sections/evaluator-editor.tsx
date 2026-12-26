@@ -20,11 +20,14 @@ import {
 } from "../../behavior/use-evaluator-form.ts";
 import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
-import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useGatewayGuardrails } from "../../behavior/use-gateway-guardrails.ts";
+import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useJudgeTestWork } from "../../behavior/use-judge-test-work.ts";
+import {
+  type PriceConfirmations,
+  useKeptPriceConfirmations,
+} from "../../behavior/use-kept-price-confirmations.ts";
 import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
-import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
   type AssignedLabel,
@@ -156,6 +159,7 @@ function SaveVersion({
   uses,
   isAsked,
   onClose,
+  onPriceAnswer,
 }: {
   projectId: string;
   saved: SavedEvaluator;
@@ -166,13 +170,11 @@ function SaveVersion({
   uses: readonly EvaluatorUse[];
   isAsked: boolean;
   onClose: () => void;
+  /** The checks a written version got a yes for; undefined when it needed none. */
+  onPriceAnswer: (given: PriceConfirmations | undefined) => void;
 }) {
   const host = useMonitorHost();
   const piiPrice = usePiiPriceConfirm();
-  const { confirmPiiPrice } = useToggleMonitor({
-    projectId,
-    onError: (error) => host.failed({ error, fallbackTitle: "Couldn't confirm the price" }),
-  });
   if (!isAsked || !form.isJudgeChanged || !versions.isRead || !gateway.isRead) return null;
 
   const onSave = (input: SaveEvaluatorInput) => {
@@ -192,10 +194,7 @@ function SaveVersion({
     const save = async ({ confirmsPiiPrice }: PiiPriceAnswer) => {
       if (!(await form.save(input))) return;
       onClose();
-      // The yes is kept on each check it was given for, once the version it runs is written.
-      if (!confirmsPiiPrice) return;
-      for (const id of starting) confirmPiiPrice(id);
-      for (const id of guarding) gateway.confirmPiiPrice(id);
+      onPriceAnswer(confirmsPiiPrice ? { monitors: starting, guardrails: guarding } : undefined);
     };
     const asksPrice = starting.length > 0 || guarding.length > 0 || mayGuard;
     piiPrice.ask({ isPii: asksPrice, run: (answer) => void save(answer) });
@@ -314,6 +313,11 @@ export function EvaluatorEditor({
       host.navigate(`${listHref}/${evaluatorId}`);
     },
     onFailed: (failure) => host.failed(failure),
+  });
+  const keepPriceAnswer = useKeptPriceConfirmations({
+    projectId,
+    gateway,
+    isSaved: !form.isSaving && form.pendingLabels.length === 0,
   });
   const price = useJudgePrice({ projectId, form });
   const unsaved = useUnsavedChanges({
@@ -462,6 +466,7 @@ export function EvaluatorEditor({
               uses={uses}
               isAsked={isVersionOpen}
               onClose={() => setIsVersionOpen(false)}
+              onPriceAnswer={keepPriceAnswer}
             />
             <VersionHistoryDialog
               open={isHistoryOpen}

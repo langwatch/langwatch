@@ -52,6 +52,7 @@ import {
 } from "../online-evaluation-drawer.tsx";
 import {
   mockUpdateMutate,
+  readVersionsAgain,
   resetState,
   state,
   Wrapper,
@@ -153,6 +154,41 @@ describe("given the previous drawer saves PII detection", () => {
 
       expect(await screen.findByTestId("pii-price-question")).toBeInTheDocument();
       expect(mockUpdateMutate).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The previous drawer goes by what runs, not by an old check type" */
+    it("asks when the stored check type is PII detection and the latest version is not", async () => {
+      labelledAt(PII);
+      state.mockMonitor = Object.assign(state.mockMonitor, {
+        enabled: true,
+        checkType: PII,
+        evaluatorId: "evaluator-2",
+        mappings: {
+          mapping: {
+            output: { source: "trace", key: "output" },
+            expected_output: { source: "trace", key: "output" },
+          },
+        },
+      });
+      render(<OnlineEvaluationDrawer open monitorId="monitor-1" />, { wrapper: Wrapper });
+
+      await pickProduction();
+
+      expect(await screen.findByTestId("pii-price-question")).toBeInTheDocument();
+      expect(mockUpdateMutate).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The previous drawer asks the price by the version the deploy label points at" */
+    it.each([
+      { read: "reading" as const, readsAgain: 0 },
+      { read: "failed" as const, readsAgain: 1 },
+    ])("writes nothing while the label's version is $read", async ({ read, readsAgain }) => {
+      labelledAt(PII);
+      state.versionsRead = read;
+      await saveStoredAs({ enabled: true, checkType: PII, evaluatorLabel: "production" });
+
+      expect(mockUpdateMutate).not.toHaveBeenCalled();
+      expect(readVersionsAgain).toHaveBeenCalledTimes(readsAgain);
     });
 
     /** @scenario "The previous drawer asks the price by the version the deploy label points at" */

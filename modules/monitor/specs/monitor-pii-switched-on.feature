@@ -41,6 +41,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     When the move switches it off before that save writes
     Then the save is refused as out of date and starts again from the stored evaluation
     And the evaluation stays off, also when the save says it is on
+    And the save asks for no plan, because it switches nothing on
 
   @unit
   Scenario: The move leaves an evaluator that no longer detects personal data on
@@ -170,6 +171,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given a self-hosted server with the Enterprise licence, or an organization that has PII detection free
     When a member switches PII detection on
     Then no dialog opens, it is on, and no yes to a price is saved
+    And that also holds when Save is pressed before the server says there is no price
     And nothing offers to confirm a price
 
   @integration
@@ -255,6 +257,13 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given the previous drawer and an evaluator whose label points at another version than its latest
     When the member saves with that label
     Then the price is asked when the label's version is PII detection, and only then
+    And while the label's version is being read the save waits, and one that could not be read is read again
+
+  @integration
+  Scenario: The previous drawer goes by what runs, not by an old check type
+    Given PII detection that is on, whose evaluator's latest version no longer detects personal data
+    When the member gives it a label that points at PII detection and saves
+    Then the price is asked before anything is written
 
   @integration
   Scenario: Picking an evaluator that detects personal data asks for the price too
@@ -276,6 +285,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then the price is asked before anything is written
     And after the yes the version is written, and the yes is kept on each of them that gets it
     And the yes switches none of them on or off
+
+  @integration
+  Scenario: The evaluator page keeps the yes until the label is moved
+    Given a label an online evaluation runs at could not be moved after the member said yes to the price
+    When the member saves again and the label is moved
+    Then the yes is kept on that evaluation then, and not before, with no second version
 
   @integration
   Scenario: The evaluator page writes nothing when the price is declined

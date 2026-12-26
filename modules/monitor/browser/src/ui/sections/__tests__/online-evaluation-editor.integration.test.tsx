@@ -4253,6 +4253,20 @@ describe("given PII detection", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
+  /** @scenario "Where PII detection has no price it is switched on without a question" */
+  it("saves no yes when Save was pressed before the server said there is no price", async () => {
+    const host = new FakeMonitorHost({ grants: EDITOR_GRANTS });
+    renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+    await name("Personal data");
+    await pickEngine("pii");
+    vi.spyOn(host, "isPiiPriced").mockReturnValue(false);
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).not.toHaveProperty("confirmsPiiPrice");
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
+  });
+
   /** @scenario "Turning an evaluation into PII detection asks for the price, then for the version" */
   it("asks the price of an edit before its version, and saves with the yes", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ enabled: true }) };
