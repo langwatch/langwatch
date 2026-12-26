@@ -50,6 +50,21 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       And the HTTP connection is closed (chunked-encoding end)
       And the gateway does NOT switch to fallback provider mid-stream
 
+  Rule: Gemini /v1beta mid-stream errors match Google's bare JSON line
+
+    # @google/genai reads an `event: error` SSE frame as an answer chunk
+    # with no text and raises nothing, so a broken stream looks completed.
+    # Google's Gemini API writes mid-stream errors as a JSON object on its
+    # own line, outside SSE frames, which makes the SDK raise ApiError.
+
+    @unit
+    Scenario: a Gemini stream that fails after opening ends with a bare JSON error line
+      Given a Gemini /v1beta stream that has already opened
+      When the provider fails mid-stream
+      Then the gateway ends the stream with a JSON object on its own line starting with {"error":
+      And the terminator is not an `event: error` SSE frame
+      And a stream on the OpenAI or Anthropic routes still ends with a terminal `event: error` SSE frame
+
   Rule: Post-response guardrails are non-blocking on streaming
 
     @integration @unimplemented
