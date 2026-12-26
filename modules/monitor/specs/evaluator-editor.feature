@@ -240,6 +240,15 @@ Feature: The evaluator editor
     And no evaluator version is written, as the judge did not change
 
   @integration
+  Scenario: Edit with Langy changes the query an online evaluation shares
+    Given Test it reads an online evaluation's query
+    When the member asks Langy for a change and Langy answers a query the check accepts
+    Then Test it reads that query, with Keep and Undo under it
+    And the query says saving also changes the online evaluation
+    When the member presses Undo
+    Then the query is the online evaluation's again and nothing is left to save
+
+  @integration
   Scenario: A changed query is saved on the online evaluation as it was opened
     Given Test it reads an online evaluation's query
     When the member changes the query and saves, then changes it again and saves

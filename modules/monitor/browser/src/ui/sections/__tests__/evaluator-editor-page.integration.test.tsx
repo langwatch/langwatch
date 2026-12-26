@@ -6,7 +6,7 @@
  * @see modules/monitor/specs/evaluator-editor.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
-import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
+import { deriveMonitorMatchPlan, type MonitorQueryRewrite } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -211,6 +211,19 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   : read(undefined),
             },
             templateSpanNames: { useQuery: () => read({ names: [] }) },
+            rewriteQuery: {
+              useMutation: () => ({
+                isPending: false,
+                isError: false,
+                mutate: (
+                  input: Input,
+                  { onSuccess }: { onSuccess: (answer: MonitorQueryRewrite) => void },
+                ) => {
+                  store.writes.push({ procedure: "monitors.rewriteQuery", input });
+                  onSuccess({ outcome: "rewritten", query: FILTERED });
+                },
+              }),
+            },
             patch: mutation("monitors.patch", (input) => ({
               id: input.id,
               updatedAt: savedAt(store.writes.length),
@@ -1001,6 +1014,27 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await waitFor(() =>
       expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
     );
+  });
+
+  /** @scenario "Edit with Langy changes the query an online evaluation shares" */
+  it("applies Langy's query to what Save writes, and Undo takes it out again", async () => {
+    renderSaved();
+    await row("trace_1");
+    await user().click(await screen.findByTestId("edit-with-langy"));
+    await user().type(screen.getByTestId("langy-request"), "only support");
+    await user().click(screen.getByTestId("langy-ask"));
+    expect(written("monitors.rewriteQuery")).toEqual([
+      expect.objectContaining({ query: STATEMENT, level: "trace", request: "only support" }),
+    ]);
+    expect(await screen.findByTestId("shared-query-changed")).toBeInTheDocument();
+    expect(screen.getByTestId("langy-changed")).toHaveTextContent("Langy changed the query");
+
+    await user().click(screen.getByTestId("langy-undo"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("edit-with-langy")).toBeInTheDocument();
+    expect(written("monitors.patch")).toEqual([]);
   });
 
   /** @scenario "A changed query is saved on the online evaluation as it was opened" */

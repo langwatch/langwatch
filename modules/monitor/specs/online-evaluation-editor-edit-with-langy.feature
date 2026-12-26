@@ -1,8 +1,9 @@
 Feature: Edit with Langy in the online evaluation editor
-  Under What to evaluate, "Edit with Langy" takes a change in plain words, such as "only the ones
-  that failed", and writes it into the evaluation's LangWatchQL statement. The new statement is
-  checked as a typed one is before it is shown: one that fails the check is never applied. What
-  Langy changed is lit, and stays only while the member keeps it. ADR-235.
+  Under What to evaluate, and under the query on an evaluator's page, "Edit with Langy" takes a
+  change in plain words, such as "only the ones that failed", and writes it into the evaluation's
+  LangWatchQL statement. The new statement is checked as a typed one is before it is shown: one
+  that fails the check is never applied. What Langy changed is lit, and stays only while the
+  member keeps it. ADR-235.
 
   Background:
     Given a project with release_online_evaluations_editor on
