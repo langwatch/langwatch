@@ -1,7 +1,7 @@
 import type { AuthzPermission } from "@langwatch/authorization";
+import type { CodeEvaluatorConfig } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
-import type { FixedProgram } from "./code-evaluator-run.ts";
 import type { StudioClientEvent, StudioServerEvent } from "./studio-events.ts";
 import type { ExecutionState, Field, StudioWorkflow } from "./studio-workflow.ts";
 import type {
@@ -38,6 +38,14 @@ import type {
   WorkflowVersionHistoryMode,
   WorkflowWithVersion,
 } from "./workflow.ts";
+
+/** A program LangWatch wrote, the values it reads and when it is stopped (ADR-287). */
+export type FixedProgram = Readonly<{
+  name: string;
+  config: CodeEvaluatorConfig;
+  data: Readonly<Record<string, unknown>>;
+  timeoutMs: number;
+}>;
 
 export type WorkflowMappingFields = {
   inputFields: Field[];

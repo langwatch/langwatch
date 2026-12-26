@@ -13,6 +13,7 @@ import {
   LATEST_SPEC_VERSION,
   type StudioWorkflow,
 } from "./studio-workflow.ts";
+import type { FixedProgram } from "./workflow.api.ts";
 
 const outputFields: Field[] = codeEvaluatorOutputFields.map((field) => ({
   ...field,
@@ -24,14 +25,6 @@ const stripValues = (fields: CodeEvaluatorConfig["inputs"]): Field[] =>
     identifier,
     type: type as Field["type"],
   }));
-
-/** A program LangWatch wrote, the values it reads and when it is stopped (ADR-287). */
-export type FixedProgram = Readonly<{
-  name: string;
-  config: CodeEvaluatorConfig;
-  data: Readonly<Record<string, unknown>>;
-  timeoutMs: number;
-}>;
 
 /** Its run, with no trace and no place for a project's key or secrets. */
 export function fixedProgramEventOf({

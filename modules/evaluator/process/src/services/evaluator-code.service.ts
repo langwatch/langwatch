@@ -13,12 +13,12 @@ import {
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
-  codeEvaluatorWorkflowOf,
   type WorkflowApi,
   type StudioClientEvent,
   type WorkflowRunAnswer,
   WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
+import { codeEvaluatorWorkflowOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import {

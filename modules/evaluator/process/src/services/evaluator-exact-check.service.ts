@@ -5,11 +5,8 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
-import {
-  fixedProgramEventOf,
-  type WorkflowApi,
-  type WorkflowRunAnswer,
-} from "@langwatch/workflow-contract";
+import type { WorkflowApi, WorkflowRunAnswer } from "@langwatch/workflow-contract";
+import { fixedProgramEventOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import { codeEngineFailureOf, codeEngineResultOf } from "../rules/evaluator-code-engine.rules.ts";
 import {

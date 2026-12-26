@@ -1,10 +1,10 @@
 import {
   type FixedProgram,
-  fixedProgramEventOf,
   WorkflowExecutionFailedError,
   WorkflowExecutionTimedOutError,
   type WorkflowRunAnswer,
 } from "@langwatch/workflow-contract";
+import { fixedProgramEventOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import type { WorkflowStudioSyncService } from "./workflow-studio-sync.service.ts";
 
