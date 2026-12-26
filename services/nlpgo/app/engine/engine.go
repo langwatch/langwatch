@@ -542,17 +542,21 @@ def execute(**inputs):
 // timeout down `default` and reclassify it as code_runner_error, with nothing
 // failing to compile and no test going red.
 func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
+	switch err.NotStarted {
+	case codeblock.NotStartedBusy:
+		return &NodeError{
+			Type:    "code_runner_busy",
+			Message: "too many code blocks are running at once; try again in a moment",
+		}
+	case codeblock.NotStartedCanceled:
+		return &NodeError{Type: "context_canceled", Message: "the run was canceled before its code started"}
+	}
 	switch err.Type {
 	case codeblock.TimeoutType:
 		return &NodeError{
 			Type:      "code_block_timeout",
 			Message:   "the code block ran past its time limit and was stopped",
 			Traceback: err.Traceback,
-		}
-	case codeblock.BusyType:
-		return &NodeError{
-			Type:    "code_runner_busy",
-			Message: "too many code blocks are running at once; try again in a moment",
 		}
 	case codeblock.RunnerErrorType:
 		return &NodeError{

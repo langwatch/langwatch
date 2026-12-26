@@ -93,10 +93,40 @@ func TestCodeBlock_ARunThatGetsNoTurnAnswersBusy(t *testing.T) {
 
 			require.NoError(t, err)
 			require.NotNil(t, res.Error)
-			assert.Equal(t, codeblock.BusyType, res.Error.Type)
+			assert.Equal(t, codeblock.NotStartedBusy, res.Error.NotStarted)
 			assert.False(t, res.TimedOut)
 			assert.GreaterOrEqual(t, waited, 900*time.Millisecond)
 			assert.Less(t, waited, 1900*time.Millisecond, "the wait takes at most half of the run's time")
 		})
 	}
+}
+
+// @scenario "The time a run waited does not come off its own limit"
+func TestCodeBlock_AWaitDoesNotShortenTheRun(t *testing.T) {
+	e := oneSlotExecutor(t)
+	finish := holdOnlySlot(t, e)
+	time.AfterFunc(1500*time.Millisecond, finish)
+
+	res, err := e.Execute(context.Background(), codeblock.Request{
+		Code:            "import time\ndef execute():\n    time.sleep(3)\n    return {'ok': True}\n",
+		DeclaredOutputs: []string{"ok"},
+		Timeout:         4 * time.Second,
+	})
+
+	require.NoError(t, err)
+	require.Nil(t, res.Error, "%+v", res.Error)
+	assert.False(t, res.TimedOut)
+}
+
+// @scenario "Code that raises an exception named like the busy answer is an exception"
+func TestCodeBlock_AnExceptionCannotPassForBusy(t *testing.T) {
+	requirePython(t)
+	res, err := newExec(t).Execute(context.Background(), codeblock.Request{
+		Code: "class RunnerBusy(Exception):\n    NotStarted = 'busy'\ndef execute():\n    raise RunnerBusy('full')\n",
+	})
+
+	require.NoError(t, err)
+	require.NotNil(t, res.Error)
+	assert.Equal(t, "RunnerBusy", res.Error.Type)
+	assert.Empty(t, res.Error.NotStarted)
 }

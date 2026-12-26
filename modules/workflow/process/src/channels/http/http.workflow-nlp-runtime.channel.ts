@@ -2,6 +2,7 @@
  * The NLP engine, reached over HTTP.
  */
 import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
+import { nlpCallTimeoutHeaders } from "@langwatch/process/nlp-call-timeout";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 import { WorkflowEngineNotConfiguredError } from "@langwatch/workflow-contract";
 
@@ -185,6 +186,7 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
       "Content-Type": "application/json",
       "X-LangWatch-Origin": request.origin,
       ...nlpInternalSecretHeaders({ secret: this.options.internalSecret }),
+      ...nlpCallTimeoutHeaders({ timeoutMs: request.timeoutMs }),
       // The only place a workflow run's bindings travel: nlpgo never reads them from the body.
       ...request.privateEndpointsHeaders,
     };

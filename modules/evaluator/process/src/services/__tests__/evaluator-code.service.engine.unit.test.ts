@@ -286,8 +286,8 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
       expect(result.details).toBe(message);
     });
 
-    /** @scenario "Code that got no turn in the sandbox records that it was busy" */
-    it("records CodeRunnerBusy, with and without the code engine's checks", async () => {
+    /** @scenario "Code that got no turn in the sandbox answers that it was busy" */
+    it("answers CodeRunnerBusy, with and without the code engine's checks", async () => {
       const busy: WorkflowRunAnswer = {
         status: "error",
         error: { type: "code_runner_busy", message: "too many code blocks" },

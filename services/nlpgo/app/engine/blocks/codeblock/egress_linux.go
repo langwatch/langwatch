@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -89,6 +90,10 @@ func endpointAddress(endpoint string) (host, address string) {
 		if u.Scheme == "https" {
 			port = "443"
 		}
+	}
+	// The runner sends the port as a number, so "05560" is compared as "5560".
+	if number, err := strconv.ParseUint(port, 10, 16); err == nil {
+		port = strconv.FormatUint(number, 10)
 	}
 	return u.Hostname(), net.JoinHostPort(u.Hostname(), port)
 }

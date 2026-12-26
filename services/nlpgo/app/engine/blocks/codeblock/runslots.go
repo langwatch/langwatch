@@ -13,26 +13,33 @@ import (
 const runsPerCPU = 8
 
 // maxRunsFor is the limit an operator configured, or the default from the CPUs
-// the process may use. A non-positive number means none was configured.
+// the process may use, counting at least 2. A non-positive number means none
+// was configured.
 func maxRunsFor(configured int) int {
 	if configured > 0 {
 		return configured
 	}
-	return runsPerCPU * runtime.GOMAXPROCS(0)
+	return runsPerCPU * max(2, runtime.GOMAXPROCS(0))
 }
 
-// patienceOf is how long a run waits for a slot: half of what its deadline
-// leaves, which can be the caller's own when that is sooner than the run's.
-func patienceOf(ctx context.Context) time.Duration {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		return 0
+// unnamedDeadline is how long a caller that names no deadline is taken to wait:
+// the application's HTTP client gives up on a silent engine after 5 minutes.
+const unnamedDeadline = 5 * time.Minute
+
+// patienceOf is how long a run waits for a slot: half of its own limit or of
+// what the caller's deadline leaves, whichever is sooner, so the caller still
+// gets the busy answer and a run that starts has time left.
+func patienceOf(ctx context.Context, limit time.Duration) time.Duration {
+	left := unnamedDeadline
+	if deadline, ok := ctx.Deadline(); ok {
+		left = time.Until(deadline)
 	}
-	return time.Until(deadline) / 2
+	return min(limit, left) / 2
 }
 
-// runSlots bounds how many interpreters run at once. Runs over the limit wait
-// in the order they came.
+// runSlots is a soft limit on how many interpreters run at once: it decides
+// which runs start, and never stops one that did. Runs over the limit wait in
+// the order they came.
 type runSlots struct {
 	mu      sync.Mutex
 	limit   int
@@ -84,8 +91,8 @@ func (s *runSlots) giveBack() {
 	}
 }
 
-// takeBack counts a run again without a wait, so the limit can be passed until
-// other runs end.
+// takeBack counts a run again without a wait. Its slot may have gone to another
+// run meanwhile, so the limit can stay passed until enough runs end.
 func (s *runSlots) takeBack() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

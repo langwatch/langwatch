@@ -502,9 +502,28 @@ type Error struct {
 	// Message it holds nothing the code printed, so it can be logged. It is
 	// never read from the result file, which the code can write.
 	Exit string `json:"-"`
+	// NotStarted says why the run never started, "" for one that did. Only this
+	// package sets it, never the result file, so an exception class of the
+	// customer's own cannot pass for it.
+	NotStarted NotStarted `json:"-"`
 }
 
-// TimeoutType, RunnerErrorType and BusyType are the only Error.Type values this
+// NotStarted is why a run ended before its interpreter started.
+type NotStarted string
+
+const (
+	// NotStartedBusy marks a run no slot came free for in time.
+	NotStartedBusy NotStarted = "busy"
+	// NotStartedCanceled marks a run whose caller went away while it waited.
+	NotStartedCanceled NotStarted = "canceled"
+)
+
+// notStarted is the result of a run whose code never ran.
+func notStarted(why NotStarted) *Result {
+	return &Result{Error: &Error{Type: RunnerErrorType, Message: "the code did not start: " + string(why), NotStarted: why}}
+}
+
+// TimeoutType and RunnerErrorType are the only two Error.Type values this
 // package produces itself; every other value is whatever Python exception class
 // the customer's own code raised.
 //
@@ -519,8 +538,6 @@ const (
 	// RunnerErrorType marks the runner itself failing, as opposed to the
 	// customer's code raising.
 	RunnerErrorType = "RunnerError"
-	// BusyType marks a run that never started: no slot came free in time.
-	BusyType = "RunnerBusy"
 )
 
 func (e *Error) String() string { return fmt.Sprintf("%s: %s", e.Type, e.Message) }
@@ -636,16 +653,21 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	if req.Timeout > 0 && req.Timeout < timeout {
 		timeout = req.Timeout
 	}
+
+	slot, ok := e.slots.acquire(ctx, patienceOf(ctx, timeout))
+	if ok {
+		defer slot.end()
+	}
+	if ctx.Err() != nil {
+		return notStarted(NotStartedCanceled), nil
+	}
+	if !ok {
+		return notStarted(NotStartedBusy), nil
+	}
+	// The run's own limit starts with its turn, so a wait never makes code that
+	// fits it time out. The caller's deadline, on ctx, still bounds both.
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-
-	// The wait spends the run's own time, and at most half of it: a run that
-	// starts has the other half left, and one that does not can be sent again.
-	slot, ok := e.slots.acquire(runCtx, patienceOf(runCtx))
-	if !ok {
-		return &Result{Error: &Error{Type: BusyType, Message: "code_runner_busy"}}, nil
-	}
-	defer slot.end()
 
 	// One directory per execution, holding the result file and whatever user
 	// code writes, removed on the way out. It carries no code, so there is

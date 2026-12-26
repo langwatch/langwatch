@@ -116,17 +116,25 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     Then the run records an error of type CodeEngineFailed with the sandbox's message
 
   @unit
-  Scenario: Code that got no turn in the sandbox records that it was busy
+  Scenario: Code that got no turn in the sandbox answers that it was busy
     Given a code evaluator run, with or without the code engine's checks
     When the sandbox answers that too many code runs are in progress
-    Then the run records an error of type CodeRunnerBusy that says to try again
+    Then the evaluator's result is an error of type CodeRunnerBusy that says to try again
+    And a run in the queue handles that result before anything is recorded
 
   @unit
   Scenario: A queued online run whose code got no turn is tried again
-    Given a queued online evaluation on code
+    Given a queued online evaluation on code whose next attempt is inside its retry window
     When the sandbox answers that too many code runs are in progress
-    Then the run goes back to the queue instead of recording an error
+    Then the run is tried again after 5 seconds instead of recording an error
     And a run outside the queue answers the error to its caller
+
+  @unit
+  Scenario: A queued online run that stays busy past the retry window records the error
+    Given a queued online evaluation on code whose next attempt is after its retry window
+    When the sandbox answers that too many code runs are in progress
+    Then the run records an error that says to try again
+    And no further attempt is sent
 
   # --- Results ---
 

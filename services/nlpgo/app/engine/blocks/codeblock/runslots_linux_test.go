@@ -56,5 +56,5 @@ func TestCodeBlock_ARunLendsItsSlotWhileItCallsLangWatch(t *testing.T) {
 	busy, err := e.Execute(context.Background(), codeblock.Request{Code: returnsAtOnce, Timeout: time.Second})
 	require.NoError(t, err)
 	require.NotNil(t, busy.Error)
-	assert.Equal(t, codeblock.BusyType, busy.Error.Type)
+	assert.Equal(t, codeblock.NotStartedBusy, busy.Error.NotStarted)
 }

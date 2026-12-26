@@ -90,7 +90,9 @@ func executeSyncHandler(application *app.App) http.HandlerFunc {
 		ctx, span := startStudioSpan(ctx, req, req.APIKey)
 		defer span.End()
 		clog.Get(ctx).Info("execute_flow_received")
-		result, err := executor.Execute(ctx, *req)
+		runCtx, cancel := withCallerDeadline(ctx, r)
+		defer cancel()
+		result, err := executor.Execute(runCtx, *req)
 		if err != nil {
 			span.RecordError(err)
 			// Use the enriched ctx so the request_failed line carries

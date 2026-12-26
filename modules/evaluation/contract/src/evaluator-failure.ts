@@ -44,6 +44,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_timeout",
   "evaluator_provider_unavailable",
   "evaluator_internal_error",
+  "evaluator_busy",
   "evaluator_not_found",
   "evaluator_trace_not_evaluatable",
   "evaluator_error",
@@ -107,6 +108,13 @@ type CauseRule = Readonly<{
 }>;
 
 const CAUSE_RULES: readonly CauseRule[] = [
+  {
+    // The code sandbox had no turn free, so the code never started.
+    cause: "evaluator_busy",
+    kind: "evaluator_error",
+    pattern: "too many code evaluators are running at once",
+    hint: "Too many code evaluators are running at once. Try again in a moment.",
+  },
   {
     cause: "evaluator_input_too_large",
     kind: "evaluator_error",
@@ -341,7 +349,7 @@ export function providerErrorTextOf({
 const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
   ...Object.values(CODE_ENGINE_ERROR_TYPES).map((type) => [type, "evaluator_error"] as const),
   [CODE_ENGINE_ERROR_TYPES.timeout, "evaluator_timeout"],
-  [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_internal_error"],
+  [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_busy"],
   [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
   [WORKFLOW_ERROR_TYPE, "evaluator_error"],
   ["classifier_not_configured", "evaluator_model_disabled"],
