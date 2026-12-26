@@ -254,7 +254,7 @@ Feature: Online evaluations judge traces that arrive late
       When the evaluation's next window is due
       Then the window's own traces are sent first
       And the refused trace is sent after them, under a job of that day
-      And it waits for the next run when the project's query limit refuses its read
+      And it waits for the next run that sends refused traces when the project's query limit refuses its read
 
     @unit
     Scenario: Refused late traces are sent in the last run of the day
