@@ -672,6 +672,13 @@ Feature: Archive traces and delete them forever (GDPR)
     And its amounts are unchanged
 
   @unit
+  Scenario: A sweep that was cut short still evicts the cached spend of a closed call
+    Given the sweep stopped waiting for ClickHouse before the call's row was cleared
+    And the row has been cleared since
+    When the next sweep runs
+    Then the call's cached spend is evicted, so no end user is written back from it
+
+  @unit
   Scenario: A voice call that settles after its trace was deleted names no end user
     Given a voice call was open when its trace was deleted forever
     And its end user has their own budget

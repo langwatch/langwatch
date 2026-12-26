@@ -128,12 +128,13 @@ async function seeded({
 
   const eventing = MemoryEventing.create();
   const spendRows = MemoryGatewaySpendEventsRepository.create();
+  const evicted: string[] = [];
   const spendPipeline = eventing.runtime.register(
     EventingGatewaySpendAdapter.create({ spendEvents: spendRows }).buildProcessing(),
   );
   const spend = GatewaySpendErasureService.create({
     rows: spendRows,
-    foldCache: { evict: async () => {} },
+    foldCache: { evict: async ({ gatewayRequestIds }) => void evicted.push(...gatewayRequestIds) },
   });
   spend.bindSpendEvents(
     eventing.ownEventStore({
@@ -176,7 +177,7 @@ async function seeded({
       aggregateType: GATEWAY_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, sessions, left, facts, charge, spend, spendRows, spent, spendEvents };
+  return { service, sessions, left, facts, charge, spend, spendRows, spent, spendEvents, evicted };
 }
 
 const erasedFact = {
@@ -325,6 +326,20 @@ describe("GatewayTraceErasureService", () => {
         spendRow({ requestId: "session-open.response-1", traceId: "" }),
       ]);
       expect(spendRows.latestRows().map((row) => row.costNanoUsd)).toEqual(before);
+    });
+  });
+
+  describe("when a sweep was cut short after the row of a closed call was cleared", () => {
+    /** @scenario A sweep that was cut short still evicts the cached spend of a closed call */
+    it("evicts the request's cached fold state on the next sweep", async () => {
+      const { charge, spend, spendRows, evicted } = await seeded();
+      const request = { tenantId: "project-1", gatewayRequestIds: ["session-open"] };
+      await charge({ requestId: "session-open", traceId: "" });
+      await spendRows.clearCallerData(request);
+
+      expect(await spend.eraseRequests(request)).toBe(0);
+
+      expect(evicted).toEqual(["session-open"]);
     });
   });
 
