@@ -73,7 +73,7 @@ import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import { getOtelSpanContext } from "@langwatch/observability/context";
 import { FeatureApiUnavailableError } from "@langwatch/process";
-import { nowEpochMs, nowInstant } from "@langwatch/time";
+import { nowEpochMs, nowInstant, wholeTimerMs } from "@langwatch/time";
 import { getWorkflowsRequiredFields } from "@langwatch/workflow-contract";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError as ZodErrorClass } from "zod";
@@ -721,7 +721,7 @@ async function withinGuardrailDeadline({
     signal,
     callerWaiting: () => callerWaiting() && !judge.signal.aborted,
     judgeDeadline: judge.signal,
-    judgeTimeLeftMs: () => Math.max(1, Math.floor(judgeEndsAt - nowEpochMs())),
+    judgeTimeLeftMs: () => wholeTimerMs(judgeEndsAt - nowEpochMs()),
   }).then(failedClosedAnswer, (error: unknown) =>
     failedClosedOnError({ error, signal, projectId }),
   );
