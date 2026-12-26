@@ -1,4 +1,4 @@
-import type { RestIdentity } from "@langwatch/api/hosting";
+import type { RestIdentity } from "@langwatch/api/hosting/door";
 /**
  * The AI Gateway's portable capability: operations a process's own doors
  * call, plus the one budget-resolution read the spend graph makes. Replaces

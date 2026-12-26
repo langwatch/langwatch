@@ -149,12 +149,15 @@ describe("format-execution-error helpers (lw#3439)", () => {
       expect(classifyEngineFailure({ errorType: "engine_error" })).toBe("nlp_service");
     });
 
-    it.each(["engine_error", "llm_executor_unavailable", "invalid_workflow", "context_canceled"])(
-      "classifies the platform type %s as nlp_service",
-      (errorType) => {
-        expect(classifyEngineFailure({ errorType })).toBe("nlp_service");
-      },
-    );
+    it.each([
+      "engine_error",
+      "llm_executor_unavailable",
+      "invalid_workflow",
+      "context_canceled",
+      "code_runner_busy",
+    ])("classifies the platform type %s as nlp_service", (errorType) => {
+      expect(classifyEngineFailure({ errorType })).toBe("nlp_service");
+    });
 
     it("defaults an unrecognised type to user_code, not infra", () => {
       // The workflow is one code node, so anything the engine does not own is
