@@ -33,7 +33,7 @@ function askedTextOf(request: ReturnType<typeof requestOf>): string {
 
 function sqlSettings(): Record<string, unknown> {
   const evaluatorType = RAGAS_SQL_QUERY_EQUIVALENCE;
-  const [judge] = ragasJudgesOf({ evaluatorType, settings: {}, readsExpectedOutput: true });
+  const [judge] = ragasJudgesOf({ evaluatorType, settings: {}, reads: ["output"] });
   if (!judge) throw new Error("SQL equivalence has no judge");
   return judge.settings;
 }
@@ -82,7 +82,7 @@ describe("the skips a judge's settings ask for", () => {
   ])("skips two queries with no schema: %j", (data) => {
     expect(requestOf({ settings: sqlSettings(), data })).toEqual({
       kind: "skip",
-      details: "Nothing to compare with: expected_contexts is empty",
+      details: "Nothing to judge: expected_contexts is empty",
       reason: "evaluator_missing_field",
     });
   });

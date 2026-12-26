@@ -31,6 +31,14 @@ import {
   llmJudgeVariablesNoteOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
 import {
+  llmJudgeListResultOf,
+  llmJudgeListSchemaOf,
+  type LlmJudgeListSettings,
+  llmJudgeListSettingsOf,
+  type LlmJudgeListVerdict,
+} from "./evaluation-llm-judge-list.rules.ts";
+import {
+  llmJudgeSentDataOf,
   llmJudgeSettingsSkipOf,
   type LlmJudgeSkipSettings,
   llmJudgeSkipSettingsOf,
@@ -98,7 +106,8 @@ export type LlmJudgeSettings = {
   reasoningEffort: string | undefined;
   /** The judge's messages, in place of its prompt; the system ones make `prompt`. */
   messages?: LlmJudgeMessage[] | undefined;
-} & LlmJudgeSkipSettings;
+} & LlmJudgeSkipSettings &
+  LlmJudgeListSettings;
 
 function defaultOf({
   resultType,
@@ -181,6 +190,7 @@ export function llmJudgeSettingsOf({
         : categoriesOf(defaultOf({ resultType, key: "categories" })),
     ...numberSettingsOf(settings),
     ...llmJudgeSkipSettingsOf(settings),
+    ...(resultType === "score" ? llmJudgeListSettingsOf(settings) : {}),
     reasoningEffort:
       typeof settings?.reasoning_effort === "string" ? settings.reasoning_effort : void 0,
   };
@@ -404,7 +414,8 @@ export function llmJudgeVerdictSchemaOf({
 export type LlmJudgeVerdict =
   | { reasoning: string; result: boolean }
   | { reasoning: string; score: number }
-  | { reasoning: string; label: string };
+  | { reasoning: string; label: string }
+  | LlmJudgeListVerdict;
 
 type LlmJudgeSkip = { kind: "skip"; details: string; reason?: EvaluatorFailureCause };
 
@@ -671,6 +682,17 @@ function askedTurnsOf({
   };
 }
 
+function requestSchemaOf({
+  resultType,
+  settings: { scoreFromList, skipDontKnow, categories },
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+}): z.ZodType<LlmJudgeVerdict> {
+  if (scoreFromList) return llmJudgeListSchemaOf({ scoreFromList, skipDontKnow });
+  return llmJudgeVerdictSchemaOf({ resultType, categories });
+}
+
 /** What the call may hold: a judge that skips long content sends all of the rest, uncut. */
 function budgetSettingOf({ maxTokens, skipOverMaxTokens }: LlmJudgeSettings): number | undefined {
   return skipOverMaxTokens ? (maxTokens ?? 0) + LLM_JUDGE_DEFAULT_MAX_TOKENS : maxTokens;
@@ -684,7 +706,7 @@ function budgetSettingOf({ maxTokens, skipOverMaxTokens }: LlmJudgeSettings): nu
 export function llmJudgeRequestOf({
   resultType,
   settings,
-  data,
+  data: given,
   stableVariables = [],
   contextOnly = [],
   media,
@@ -704,6 +726,7 @@ export function llmJudgeRequestOf({
   }
   const instructions = taskOf({ resultType, settings });
   const template = llmJudgeTemplateOf(settings);
+  const data = llmJudgeSentDataOf({ settings, prompt: template, data: given });
   const refused = llmJudgeSettingsSkipOf({ settings, prompt: template, data });
   if (refused.kind === "skip") return refused;
   const system = settings.messages
@@ -767,6 +790,11 @@ export function llmJudgeRequestOf({
     usesOf: (key) => usesIn({ template, key }),
   });
   if (fitted.kind === "skip") return fitted;
+  if (settings.scoreFromList === "average_precision" && fitted.omittedTokens > 0) {
+    // The score needs every context at its own rank, so none may be left out.
+    const details = `The contexts are larger than the maximum of ${budget} tokens`;
+    return { kind: "skip", details, reason: "evaluator_input_too_large" };
+  }
   const values = {
     ...filled.values,
     ...contentValuesOf({ data: perTrace, content: fitted.content }),
@@ -790,7 +818,7 @@ export function llmJudgeRequestOf({
   return {
     kind: "ask",
     ...asked,
-    schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
+    schema: requestSchemaOf({ resultType, settings }),
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   };
 }
@@ -885,13 +913,22 @@ export function llmJudgeResultOf({
   verdict,
   costUsd,
   note,
+  list = {},
 }: {
   engine: EvaluatorJudgeEngine;
   verdict: LlmJudgeVerdict;
   costUsd: number | null;
   note?: string | undefined;
+  /** How a list judge's verdict is scored, with the run's own fields. */
+  list?: Pick<LlmJudgeListSettings, "scoreFromList"> & { data?: Record<string, unknown> };
 }): SingleEvaluationResult {
   const cost = costUsd === null ? {} : { cost: { amount: costUsd, currency: "USD" } };
+  if ("items" in verdict || "contexts" in verdict) {
+    const { scoreFromList = "share", data = {} } = list;
+    const result = llmJudgeListResultOf({ scoreFromList, verdict, data });
+    if (result.status !== "processed") return result;
+    return { ...result, ...cost, details: [result.details, note].filter(Boolean).join("\n\n") };
+  }
   const details = note ? `${verdict.reasoning}\n\n${note}` : verdict.reasoning;
   const base = { status: "processed" as const, details, ...cost };
   if ("result" in verdict) {

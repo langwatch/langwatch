@@ -396,6 +396,7 @@ export class EvaluationLlmJudgeService {
         verdict: answered.object,
         costUsd: answered.costUsd,
         note,
+        list: { scoreFromList: judgeSettings.scoreFromList, data },
       }),
     });
     return withJudgedOn({

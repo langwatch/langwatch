@@ -1,11 +1,13 @@
 Feature: A RAGAS evaluator is a judge with a prompt you can read
-  As a team that scores with "Rubrics Based Scoring" or "SQL Query Equivalence"
-  I want it to run as a LangWatch judge with my model, my rubric and the same kind of result
+  As a team that scores with a RAGAS evaluator
+  I want it to run as a LangWatch judge with my model, my settings and the same kind of result
   So that my scores keep their meaning and I can read and edit what the model is asked
 
-  Both ask a model one question today, inside the RAGAS library. The judge asks the same question
-  from its own prompt. What a saved evaluator skips today, it still skips: that is written in the
-  judge's settings, and a new judge without them has long content cut to fit as before.
+  Rubrics and SQL equivalence ask a model one question. Faithfulness, factual correctness, response
+  context recall, response context precision and summarization ask for a list of claims, contexts or
+  questions, each with a verdict and a reason, and the score is computed from the list by the formula
+  RAGAS uses. The list is in the result's details. What a saved evaluator skips today, it still skips:
+  that is written in the judge's settings, and a new judge without them has long content cut to fit.
 
   @unit
   Scenario: A rubric becomes a score judge with the rubric in its prompt
@@ -79,3 +81,103 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given an LLM judge with a limit of 2048 tokens that asks for no skip
     When a run's output is longer than that
     Then the model is asked with the output cut, and the result notes it
+
+  @unit
+  Scenario: Faithfulness is the share of claims the contexts support
+    Given a "ragas/faithfulness" evaluator
+    When its judge is read
+    Then it is a score judge that lists the answer's claims and scores the share that pass
+    And its prompt reads the contexts and the answer, and the question only when the run has one
+
+  @unit
+  Scenario: Faithfulness skips an "I don't know" unless told not to
+    Given a "ragas/faithfulness" evaluator, and one with "autodetect_dont_know" off
+    When their judges are read
+    Then only the first skips an answer that says it does not know
+
+  @unit
+  Scenario: Factual correctness keeps its mode, atomicity and coverage
+    Given a "ragas/factual_correctness" evaluator with a mode, an atomicity and a coverage saved
+    When its judge is read
+    Then the score is computed by that mode, and the prompt asks for claims of that size and detail
+    And only the precision mode leaves out the claims of the expected answer
+
+  @unit
+  Scenario: Response context recall lists the sentences of the expected answer
+    Given a "ragas/response_context_recall" evaluator
+    When its judge is read
+    Then it scores the share of the expected answer's sentences the contexts hold
+    And its prompt does not read the output
+
+  @unit
+  Scenario: Response context precision reads one answer
+    Given a "ragas/response_context_precision" evaluator
+    When its judge is read for a run with an expected output, then for one without
+    Then the first judges the contexts by the expected output and the second by the output
+
+  @unit
+  Scenario: Summarization asks questions of the summary
+    Given a "ragas/summarization_score" evaluator
+    When its judge is read
+    Then it lists questions the source answers with yes, and reads the source and the summary
+
+  @unit
+  Scenario: A list is scored by the formula RAGAS uses
+    Given lists of verdicts whose RAGAS scores are known
+    When each is scored
+    Then the share, the average precision, the precision, the recall and the F1 are those of RAGAS
+
+  @unit
+  Scenario: A summary is scored on what it keeps and how short it is
+    Given a summary that answers half of the questions and is a quarter of its source's length
+    When the list is scored
+    Then the score is half the share of answers plus half the length saved
+
+  @unit
+  Scenario: The details list every item with its verdict and reason
+    Given a list with one claim that passes and one that fails
+    When the result is read
+    Then the score is 0.5, and the details give each claim, its verdict and the reason
+    And the result has the cost of the call
+
+  @unit
+  Scenario: The details keep the two sides of a comparison apart
+    Given a verdict on the claims of an answer and on those of the expected answer
+    When the result is read
+    Then the details list each side under its own heading
+
+  @unit
+  Scenario: An answer with no claims is skipped
+    Given a judge that listed no items
+    When the result is read
+    Then the run is skipped, since there is nothing to score
+
+  @unit
+  Scenario: An "I don't know" is skipped only when almost nothing in it passes
+    Given a verdict that the answer says it does not know
+    When none of its claims pass, then when one of two does
+    Then the first is skipped and the second is scored
+
+  @unit
+  Scenario: A context without a verdict is an error, not a guess
+    Given a run with three contexts
+    When the judge gives a verdict on two of them
+    Then the result is an error that says two of three contexts were judged
+
+  @unit
+  Scenario: A list judge is asked for its list
+    Given a score judge whose settings name a list formula
+    When its request is made
+    Then the answer it must give is the list that formula reads, and not a score
+
+  @unit
+  Scenario: Contexts that do not fit are not scored by rank
+    Given a context precision judge that asks for no skip
+    When a run's contexts are longer than its limit
+    Then the run is skipped as too large, since the score needs every context at its rank
+
+  @unit
+  Scenario: The model reads only the fields the prompt names
+    Given a response context recall judge
+    When a run also carries an output
+    Then the output is not sent to the model and is not counted against the limit
