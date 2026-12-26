@@ -16,7 +16,6 @@ import {
 } from "@langwatch/otlp/trace-request";
 import {
   DEFAULT_PII_REDACTION_LEVEL,
-  importedSpanAttribute,
   RECORD_SPAN_COMMAND_TYPE,
   recordSpanCommandDataSchema,
   SPAN_RECEIVED_EVENT_TYPE,
@@ -26,6 +25,7 @@ import {
   type PIIRedactionLevel,
   TRUNCATED_ATTRIBUTES_KEY,
 } from "@langwatch/trace-contract";
+import { importedSpanAttribute } from "@langwatch/trace-contract/trace-import";
 import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
 import { z } from "zod";

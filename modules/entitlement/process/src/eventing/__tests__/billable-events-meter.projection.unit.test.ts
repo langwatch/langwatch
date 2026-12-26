@@ -12,11 +12,11 @@ import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contrac
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import {
-  IMPORTED_SPAN_ATTRIBUTE,
   LOG_CONTRIBUTED_EVENT_TYPE,
   LOG_RECORD_RECEIVED_EVENT_TYPE,
   SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
+import { IMPORTED_SPAN_ATTRIBUTE } from "@langwatch/trace-contract/trace-import";
 import { describe, expect, it } from "vitest";
 
 import { MemoryBillableEventsMeterRepository } from "../../repositories/memory/memory.billable-events-meter.repository.ts";

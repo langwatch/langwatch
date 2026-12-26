@@ -6,12 +6,12 @@ import { z } from "zod";
 import {
   convertUnixNanoToUnixMs,
   normalizeOtlpUnixNano,
-} from "../../otlp-decoding/otlp-span-identity.ts";
+} from "../otlp-decoding/otlp-span-identity.ts";
 import {
   collectorRESTParamsValidatorSchema,
   langWatchSpanSchema,
   rESTEvaluationSchema,
-} from "../../trace-format.schemas.ts";
+} from "../trace-format.schemas.ts";
 
 /**
  * On every span that came through the import door, and only on those: record_span strips the

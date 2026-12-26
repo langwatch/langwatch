@@ -16,7 +16,7 @@ import {
   traceImportResponseSchema,
   type TraceImportSettings,
   traceImportSettingsSchema,
-} from "@langwatch/trace-contract";
+} from "@langwatch/trace-contract/trace-import";
 
 export interface TraceImportMembers {
   traceImportMaxBodyBytes(): number;

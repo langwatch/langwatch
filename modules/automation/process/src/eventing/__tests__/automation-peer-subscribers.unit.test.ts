@@ -17,12 +17,12 @@ import type * as Observability from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   BLANK_TRACE_ID_SKIPPED,
-  IMPORTED_SPAN_ATTRIBUTE,
   ORIGIN_RESOLVED_EVENT_TYPE,
   SPAN_RECEIVED_EVENT_TYPE,
   traceSummaryLookupInputSchema,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
+import { IMPORTED_SPAN_ATTRIBUTE } from "@langwatch/trace-contract/trace-import";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {

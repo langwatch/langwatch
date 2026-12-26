@@ -3,10 +3,10 @@ import { createTenantId, type Event, type EventSubscriberDefinition } from "@lan
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
-  IMPORTED_SPAN_ATTRIBUTE,
   MONTH_TRACE_IDS_LISTED_EVENT_TYPE,
   SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
+import { IMPORTED_SPAN_ATTRIBUTE } from "@langwatch/trace-contract/trace-import";
 import { describe, expect, it } from "vitest";
 
 import { MemoryBillableEventsMeterRepository } from "../../repositories/memory/memory.billable-events-meter.repository.ts";

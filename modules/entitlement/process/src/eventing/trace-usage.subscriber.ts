@@ -1,11 +1,13 @@
 import type { Event, PeerEventSubscriberDefinition } from "@langwatch/eventing";
 import {
-  importedSpanDataSchema,
-  isUncountedImportedSpan,
   MONTH_TRACE_IDS_LISTED_EVENT_TYPE,
   monthTraceIdsListedEventDataSchema,
   SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
+import {
+  importedSpanDataSchema,
+  isUncountedImportedSpan,
+} from "@langwatch/trace-contract/trace-import";
 
 import type { TraceUsageService } from "../services/trace-usage.service.ts";
 import { UsageCountingService } from "../services/usage-counting.service.ts";

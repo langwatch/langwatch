@@ -8,12 +8,12 @@ import type { TriggerContext } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   BLANK_TRACE_ID_SKIPPED,
-  isImportedSpan,
   isSpanReceivedEvent,
   traceAddressingOf,
   type TraceProcessingEvent,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
+import { isImportedSpan } from "@langwatch/trace-contract/trace-import";
 
 import type { TraceProjectMilestonesService } from "../services/trace-project-milestones.service.ts";
 

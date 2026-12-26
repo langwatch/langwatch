@@ -35,12 +35,11 @@ import {
 } from "@langwatch/monitor-contract";
 import { nowInstant } from "@langwatch/time";
 import {
-  importedSpanDataSchema,
-  isImportedSpan,
   ORIGIN_RESOLVED_EVENT_TYPE,
   originResolvedEventDataSchema,
   SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
+import { importedSpanDataSchema, isImportedSpan } from "@langwatch/trace-contract/trace-import";
 import { z } from "zod";
 
 import type { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";

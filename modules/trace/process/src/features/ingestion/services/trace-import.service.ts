@@ -11,16 +11,18 @@ import {
   DEFAULT_PII_REDACTION_LEVEL,
   isStorableSpanTimeMs,
   REST_COLLECTOR_INSTRUMENTATION_SCOPE,
+  TraceImportDisabledError,
+  TRACK_EVENT_SPAN_NAME,
+} from "@langwatch/trace-contract";
+import {
   startedBeforeMonthOf,
   TRACE_IMPORT_MAX_PAST_DAYS,
   TRACE_IMPORT_MAX_TRACES,
-  TraceImportDisabledError,
   type TraceImportResult,
   type TraceImportSettings,
   type TraceImportTrace,
   traceImportTraceSchema,
-  TRACK_EVENT_SPAN_NAME,
-} from "@langwatch/trace-contract";
+} from "@langwatch/trace-contract/trace-import";
 import { fromZodError } from "zod-validation-error";
 
 import { buildTrackedEventSpan } from "../../../rules/tracked-event-span.rules.ts";

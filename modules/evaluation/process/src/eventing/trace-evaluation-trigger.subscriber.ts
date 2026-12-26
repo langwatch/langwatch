@@ -8,7 +8,6 @@ import { spanSchema } from "@langwatch/otlp/trace-request";
 import { nowInstant } from "@langwatch/time";
 import {
   BLANK_TRACE_ID_SKIPPED,
-  isImportedSpan,
   MAX_PROCESSED_SPANS,
   originResolvedEventDataSchema,
   passesEvaluationTriggerGuards,
@@ -19,6 +18,7 @@ import {
   type TraceSummaryLookupInput,
   withResolvedOrigin,
 } from "@langwatch/trace-contract";
+import { isImportedSpan } from "@langwatch/trace-contract/trace-import";
 import { z } from "zod";
 
 import type {

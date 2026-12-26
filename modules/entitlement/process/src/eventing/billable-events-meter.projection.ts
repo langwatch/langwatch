@@ -6,11 +6,11 @@ import {
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
 import { toEpochMs } from "@langwatch/time";
+import { SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import {
   importedSpanDataSchema,
   isUncountedImportedSpan,
-  SPAN_RECEIVED_EVENT_TYPE,
-} from "@langwatch/trace-contract";
+} from "@langwatch/trace-contract/trace-import";
 
 import type { BillableEventRecord } from "../repositories/billable-events-meter.repository.ts";
 import { BILLABLE_EVENT_TYPES, metricSeriesHourKey } from "../rules/billable-event.rules.ts";

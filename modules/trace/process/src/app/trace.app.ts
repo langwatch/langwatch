@@ -120,8 +120,6 @@ import {
   type SpanTreePage,
   type TopicCountsResult,
   type Trace,
-  type TraceImportResponse,
-  type TraceImportSettings,
   type TraceIngestWaitInput,
   type TraceSettleSettings,
   type TraceCanonicalisationService,
@@ -277,6 +275,10 @@ import {
   UNKNOWN_SPAN_ANALYTICS_FLOOR,
 } from "@langwatch/trace-contract";
 import type { ConversationView } from "@langwatch/trace-contract/conversation";
+import {
+  type TraceImportResponse,
+  type TraceImportSettings,
+} from "@langwatch/trace-contract/trace-import";
 import { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 

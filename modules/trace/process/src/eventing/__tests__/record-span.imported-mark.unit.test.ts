@@ -3,12 +3,8 @@
  */
 import { createTenantId } from "@langwatch/eventing";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
-import {
-  IMPORTED_SPAN_ATTRIBUTE,
-  isImportedSpan,
-  RECORD_SPAN_COMMAND_TYPE,
-  type RecordSpanCommandData,
-} from "@langwatch/trace-contract";
+import { RECORD_SPAN_COMMAND_TYPE, type RecordSpanCommandData } from "@langwatch/trace-contract";
+import { IMPORTED_SPAN_ATTRIBUTE, isImportedSpan } from "@langwatch/trace-contract/trace-import";
 import { describe, expect, it } from "vitest";
 
 import { EventingRecordSpanAdapter } from "../record-span.commands.ts";
