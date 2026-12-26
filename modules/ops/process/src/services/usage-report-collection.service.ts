@@ -429,6 +429,7 @@ export class UsageReportCollectionService {
       ),
       online_evaluation_runs_7d: evaluations.runs,
       online_evaluation_errors_7d: evaluations.errors,
+      online_evaluations_skipped_7d: evaluations.skipped,
       online_evaluations_by_engine_7d: evaluations.byEngine,
       ...windowed("coding_agent_sessions", codingAgents, (count) => count.sessions),
       ...windowed("gateway_requests", gateway, (count) => count.requests),

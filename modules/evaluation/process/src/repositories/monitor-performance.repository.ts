@@ -110,8 +110,11 @@ export type OnlineRunTallyRow = {
   /** Null where the run recorded none: an older run, or a customer's own workflow. */
   engine: string | null;
   evaluatorType: string;
+  /** Answered or failed. */
   runs: number;
   errors: number;
+  /** Beside `runs`, not part of it. */
+  skipped: number;
 };
 
 export type OnlineRunTallyQuery = {
@@ -143,8 +146,8 @@ export abstract class MonitorPerformanceRepository {
     input: EvaluatorProjectUsageRowQuery,
   ): Promise<EvaluatorProjectUsageRow[]>;
   /**
-   * One project's online runs scheduled from `since` on whose latest revision answered or
-   * failed; skipped and waiting runs are left out.
+   * One project's online runs scheduled from `since` on whose latest revision answered,
+   * failed or was skipped; waiting runs are left out.
    */
   abstract findOnlineRunTallies(input: OnlineRunTallyQuery): Promise<OnlineRunTallyRow[]>;
 }

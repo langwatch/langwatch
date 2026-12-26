@@ -185,8 +185,9 @@ const onlineRunTallyQueryOf = (late: string): string => `
   SELECT
     Engine,
     EvaluatorType,
-    count() AS Runs,
-    countIf(Status = 'error') AS Errors
+    countIf(Status != 'skipped') AS Runs,
+    countIf(Status = 'error') AS Errors,
+    countIf(Status = 'skipped') AS Skipped
   FROM (
     SELECT
       tupleElement(Latest, 1) AS EvaluatorType,
@@ -210,7 +211,7 @@ const onlineRunTallyQueryOf = (late: string): string => `
       GROUP BY TenantId, EvaluationId
     )
   )
-  WHERE Status IN ('processed', 'error')
+  WHERE Status IN ('processed', 'error', 'skipped')
     AND ${ONLINE_ORIGINS}
   GROUP BY Engine, EvaluatorType
   ORDER BY Runs DESC, EvaluatorType
@@ -221,6 +222,7 @@ type ClickHouseOnlineRunTallyRow = {
   EvaluatorType: string;
   Runs: string | number;
   Errors: string | number;
+  Skipped: string | number;
 };
 
 /** The error's code by its stored cause, which a target mid-upgrade may lack a column for. */
@@ -478,6 +480,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       evaluatorType: row.EvaluatorType,
       runs: Number(row.Runs),
       errors: Number(row.Errors),
+      skipped: Number(row.Skipped),
     }));
   }
 

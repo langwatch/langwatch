@@ -14,7 +14,7 @@ const PROJECTS_AT_ONCE = 5;
 const OTHER_ENGINE = "other";
 
 /**
- * How many online evaluations an install's judges ran, and how many failed, for the usage report.
+ * How many online evaluations an install's judges ran, and how many failed or were skipped.
  * @see modules/ops/specs/usage-report-online-evaluations.feature
  */
 export class OnlineEvaluationUsageService {
@@ -70,7 +70,7 @@ export class OnlineEvaluationUsageService {
 
 function foldTallies(rows: readonly OnlineRunTallyRow[]): EvaluationUsageCount {
   const byEngine: Record<string, EvaluationRunTally> = {};
-  let total: EvaluationRunTally = { runs: 0, errors: 0 };
+  let total: EvaluationRunTally = { runs: 0, errors: 0, skipped: 0 };
   for (const row of rows) {
     const engine = row.engine ?? engineColumn(row.evaluatorType).engine ?? OTHER_ENGINE;
     byEngine[engine] = plus(byEngine[engine], row);
@@ -80,5 +80,9 @@ function foldTallies(rows: readonly OnlineRunTallyRow[]): EvaluationUsageCount {
 }
 
 function plus(tally: EvaluationRunTally | undefined, row: EvaluationRunTally): EvaluationRunTally {
-  return { runs: (tally?.runs ?? 0) + row.runs, errors: (tally?.errors ?? 0) + row.errors };
+  return {
+    runs: (tally?.runs ?? 0) + row.runs,
+    errors: (tally?.errors ?? 0) + row.errors,
+    skipped: (tally?.skipped ?? 0) + row.skipped,
+  };
 }

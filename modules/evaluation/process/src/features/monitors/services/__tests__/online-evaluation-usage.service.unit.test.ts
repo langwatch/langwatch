@@ -38,11 +38,17 @@ describe("given online runs that recorded no engine", () => {
     it("counts each under the kind its evaluator type runs on, a workflow under other", async () => {
       const { service } = usageOver({
         "project-1": [
-          { engine: null, evaluatorType: "langevals/llm_boolean", runs: 4, errors: 3 },
-          { engine: "llm_judge", evaluatorType: "langevals/llm_score", runs: 1, errors: 0 },
-          { engine: null, evaluatorType: "workflow", runs: 2, errors: 1 },
+          { engine: null, evaluatorType: "langevals/llm_boolean", runs: 4, errors: 3, skipped: 6 },
+          {
+            engine: "llm_judge",
+            evaluatorType: "langevals/llm_score",
+            runs: 1,
+            errors: 0,
+            skipped: 1,
+          },
+          { engine: null, evaluatorType: "workflow", runs: 2, errors: 1, skipped: 0 },
         ],
-        "project-2": [{ engine: null, evaluatorType: "code/abc", runs: 5, errors: 0 }],
+        "project-2": [{ engine: null, evaluatorType: "code/abc", runs: 5, errors: 0, skipped: 0 }],
       });
 
       const usage = await service.countUsage({
@@ -53,10 +59,11 @@ describe("given online runs that recorded no engine", () => {
       expect(usage).toEqual({
         runs: 12,
         errors: 4,
+        skipped: 7,
         byEngine: {
-          llm_judge: { runs: 5, errors: 3 },
-          other: { runs: 2, errors: 1 },
-          code: { runs: 5, errors: 0 },
+          llm_judge: { runs: 5, errors: 3, skipped: 7 },
+          other: { runs: 2, errors: 1, skipped: 0 },
+          code: { runs: 5, errors: 0, skipped: 0 },
         },
       });
     });
@@ -77,7 +84,7 @@ describe("given two projects, only one of them with an online evaluation", () =>
       expect(queries).toEqual([
         { tenantId: "project-1", evaluatorIds: ["project-1-monitor"], since: SINCE },
       ]);
-      expect(usage).toEqual({ runs: 0, errors: 0, byEngine: {} });
+      expect(usage).toEqual({ runs: 0, errors: 0, skipped: 0, byEngine: {} });
     });
   });
 });

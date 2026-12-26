@@ -1,20 +1,22 @@
 Feature: The online evaluation counts the usage report carries
   Every install's daily report says how many online evaluations its judges ran
-  over the last seven days and how many of those failed, in all and per engine,
+  over the last seven days, how many failed and how many were skipped, in all and per engine,
   so a customer whose judges are failing is seen before they write to us.
   Counts under our own engine names only: never an evaluation's name, a project,
   a model, an error text or anything that was judged.
 
   A run is one evaluation the judge was asked for: it answered, or it failed.
-  A skipped run and one still waiting are not counted.
+  A skipped run is counted apart, because a judge with no model to call can show as
+  skipped. A run still waiting is not counted.
 
   @unit
   Scenario: The report counts online evaluation runs and failures over seven days
     Given an install whose online evaluations ran three times this week, one of them failing
+    And one more was skipped this week
     And one run from twenty days ago
     When the report is taken
-    Then it carries three runs and one failure over seven days
-    And it carries them per engine, each with its runs and its failures
+    Then it carries three runs, one failure and one skip over seven days
+    And it carries them per engine, each with its runs, its failures and its skips
 
   @unit
   Scenario: The online evaluation counts are part of the optional category
@@ -55,4 +57,4 @@ Feature: The online evaluation counts the usage report carries
     And a guardrail call, an evaluate call and an audit run of the same evaluation
     And a run from eight days ago, a run of another project and a result an SDK reported
     When online evaluation runs of the last seven days are counted
-    Then two runs and one failure are counted
+    Then two runs, one failure and one skip are counted

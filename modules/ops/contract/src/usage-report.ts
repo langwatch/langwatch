@@ -404,7 +404,7 @@ export const USAGE_FIELDS: readonly UsageField[] = [
     key: "online_evaluation_runs_7d",
     category: "optional",
     window: "7d",
-    why: "How many online evaluations the install's evaluators answered or failed. Skipped runs are left out.",
+    why: "How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart.",
     source: "evaluation_runs of each project's own online evaluations, counted per project",
   },
   {
@@ -415,10 +415,17 @@ export const USAGE_FIELDS: readonly UsageField[] = [
     source: "evaluation_runs with Status error, counted per project",
   },
   {
+    key: "online_evaluations_skipped_7d",
+    category: "optional",
+    window: "7d",
+    why: "How many online evaluations were skipped rather than run, because a judge with no model to call can show as skipped and not as failed.",
+    source: "evaluation_runs with Status skipped, counted per project",
+  },
+  {
     key: "online_evaluations_by_engine_7d",
     category: "optional",
     window: "7d",
-    why: "The same two counts per kind of evaluator (LLM judge, decision model, code and so on), which says whether one kind is failing or all of them. Under our own names for the kinds, never the name of an evaluation or a model.",
+    why: "The same three counts per kind of evaluator (LLM judge, decision model, code and so on), which says whether one kind is failing or all of them. Under our own names for the kinds, never the name of an evaluation or a model.",
     source: "evaluation_runs.Engine, or the kind the evaluator type runs on where none is recorded",
   },
   ...lifetimeAndWindows({
@@ -796,8 +803,11 @@ const usageReportBodySchemaDefinition = z.object({
   instant_eval_judged_results_28d: z.number().optional(),
   online_evaluation_runs_7d: z.number().optional(),
   online_evaluation_errors_7d: z.number().optional(),
+  online_evaluations_skipped_7d: z.number().optional(),
   // Any engine name lands, so an install newer than this receiver is not refused.
-  online_evaluations_by_engine_7d: byOwnName(z.object({ runs: count, errors: count })).optional(),
+  online_evaluations_by_engine_7d: byOwnName(
+    z.object({ runs: count, errors: count, skipped: count }),
+  ).optional(),
   langy_turns: z.number().optional(),
   langy_turns_7d: z.number().optional(),
   langy_turns_28d: z.number().optional(),

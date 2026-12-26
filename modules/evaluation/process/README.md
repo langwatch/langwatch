@@ -272,7 +272,7 @@ countEvaluatorRunsByProject(input: EvaluatorProjectUsageQuery): Promise<Evaluato
 
 #### `countUsage`
 
-The usage report's figures: online runs scheduled from `since` on, failed ones apart.
+The usage report's figures: online runs scheduled from `since`, failed and skipped apart.
 
 ```typescript
 countUsage(input: { projectIds: readonly string[]; since: number; }): Promise<EvaluationUsageCount>;

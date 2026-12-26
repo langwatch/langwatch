@@ -53,7 +53,7 @@ describe("given the dictionary", () => {
     it("declares exactly the fields the schema version stands for", () => {
       // A field added or removed is a schema version bump, and this is the
       // number that makes somebody notice they owe one.
-      expect(USAGE_FIELDS).toHaveLength(113);
+      expect(USAGE_FIELDS).toHaveLength(114);
       expect(USAGE_REPORT_SCHEMA_VERSION).toBe(7);
     });
   });
@@ -238,9 +238,10 @@ describe("given online evaluation counts from an install older or newer than thi
   const counts = {
     online_evaluation_runs_7d: 12,
     online_evaluation_errors_7d: 5,
+    online_evaluations_skipped_7d: 3,
     online_evaluations_by_engine_7d: {
-      llm_judge: { runs: 10, errors: 5 },
-      an_engine_from_the_future: { runs: 2, errors: 0 },
+      llm_judge: { runs: 10, errors: 5, skipped: 3 },
+      an_engine_from_the_future: { runs: 2, errors: 0, skipped: 0 },
     },
   };
 
@@ -259,12 +260,12 @@ describe("given online evaluation counts from an install older or newer than thi
     const parsed = usageReportBodySchema.safeParse({
       ...report,
       online_evaluations_by_engine_7d: {
-        llm_judge: { runs: 1, errors: 1, error: "the judge said: secret" },
+        llm_judge: { runs: 1, errors: 1, skipped: 0, error: "the judge said: secret" },
       },
     });
 
     expect(parsed.data?.online_evaluations_by_engine_7d).toEqual({
-      llm_judge: { runs: 1, errors: 1 },
+      llm_judge: { runs: 1, errors: 1, skipped: 0 },
     });
   });
 });

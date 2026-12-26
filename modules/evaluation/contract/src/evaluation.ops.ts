@@ -102,11 +102,16 @@ export type EvaluatorVersionCoverageCount = {
   unreadServers: number;
 };
 
-/** How many runs of one kind were asked for, and how many of them failed. */
-export type EvaluationRunTally = { readonly runs: number; readonly errors: number };
+/** Runs of one kind the judge answered or failed, the failed ones, and the ones it skipped. */
+export type EvaluationRunTally = {
+  readonly runs: number;
+  readonly errors: number;
+  /** Beside `runs`, not part of it. */
+  readonly skipped: number;
+};
 
 /**
- * What the usage report counts (ADR-156 section 10): online runs the judge answered or failed,
+ * What the usage report counts (ADR-156 section 10): online runs answered, failed or skipped,
  * per evaluator engine, with `other` for a customer's own workflow.
  * @see modules/ops/specs/usage-report-online-evaluations.feature
  */

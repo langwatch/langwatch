@@ -230,7 +230,7 @@ export interface EvaluationApi {
   countEvaluatorRunsByProject(
     input: EvaluatorProjectUsageQuery,
   ): Promise<EvaluatorProjectUsageList>;
-  /** The usage report's figures: online runs scheduled from `since` on, failed ones apart. */
+  /** The usage report's figures: online runs scheduled from `since`, failed and skipped apart. */
   countUsage(input: {
     projectIds: readonly string[];
     since: number;

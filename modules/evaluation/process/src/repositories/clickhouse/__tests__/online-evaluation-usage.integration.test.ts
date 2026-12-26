@@ -133,13 +133,14 @@ describe.skipIf(!clickHouseUrl)("given a week of runs of one online evaluation",
 
   describe("when they are counted for the usage report", () => {
     /** @scenario "Only the last result of an online run is counted" */
-    it("counts the online runs that answered or failed, each once at its last result", async () => {
+    it("counts the online runs answered, failed and skipped, each once at its last result", async () => {
       await expect(service.countUsage({ projectIds: [projectId], since })).resolves.toEqual({
         runs: 2,
         errors: 1,
+        skipped: 1,
         byEngine: {
-          decision: { runs: 1, errors: 0 },
-          llm_judge: { runs: 1, errors: 1 },
+          decision: { runs: 1, errors: 0, skipped: 0 },
+          llm_judge: { runs: 1, errors: 1, skipped: 1 },
         },
       });
     });

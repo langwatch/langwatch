@@ -22,9 +22,9 @@ export interface IngestedRow {
   readonly figure: IngestedFigure;
   readonly at: number;
   readonly costUsd?: number;
-  /** The kind of evaluator an online evaluation ran on, and whether the run failed. */
+  /** The kind of evaluator an online evaluation ran on, and how the run ended if not answered. */
   readonly engine?: string;
-  readonly failed?: boolean;
+  readonly ended?: "failed" | "skipped";
 }
 
 /** The install as its owner modules would count it, held in memory. */
@@ -152,8 +152,9 @@ export class UsageReportWorld {
         countUsage: async (input) => {
           const rows = count("online_evaluations")(input);
           const tally = (counted: readonly IngestedRow[]) => ({
-            runs: counted.length,
-            errors: counted.filter((row) => row.failed).length,
+            runs: counted.filter((row) => row.ended !== "skipped").length,
+            errors: counted.filter((row) => row.ended === "failed").length,
+            skipped: counted.filter((row) => row.ended === "skipped").length,
           });
           const engines = [...new Set(rows.map((row) => row.engine ?? "other"))];
           return {

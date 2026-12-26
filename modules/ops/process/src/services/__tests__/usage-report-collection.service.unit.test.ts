@@ -458,14 +458,15 @@ describe("given an install whose ClickHouse owners each ask per project", () => 
   });
 });
 
-describe("given an install whose online evaluations ran this week, one of them failing", () => {
+describe("given an install whose online evaluations ran this week, one failing and one skipped", () => {
   beforeEach(() => {
     for (const row of [
-      { at: "2026-09-20T00:00:00Z", engine: "llm_judge", failed: true },
+      { at: "2026-09-20T00:00:00Z", engine: "llm_judge", ended: "failed" },
+      { at: "2026-09-20T00:00:00Z", engine: "llm_judge", ended: "skipped" },
       { at: "2026-09-19T00:00:00Z", engine: "llm_judge" },
       { at: "2026-09-19T00:00:00Z", engine: "code" },
-      { at: "2026-09-01T00:00:00Z", engine: "llm_judge", failed: true },
-    ]) {
+      { at: "2026-09-01T00:00:00Z", engine: "llm_judge", ended: "failed" },
+    ] as const) {
       state.rows.push({
         ...row,
         projectId: "project-1",
@@ -477,13 +478,14 @@ describe("given an install whose online evaluations ran this week, one of them f
 
   describe("when the report is taken", () => {
     /** @scenario "The report counts online evaluation runs and failures over seven days" */
-    it("carries the week's runs and failures, in all and per engine", async () => {
+    it("carries the week's runs, failures and skips, in all and per engine", async () => {
       expect(await report()).toMatchObject({
         online_evaluation_runs_7d: 3,
         online_evaluation_errors_7d: 1,
+        online_evaluations_skipped_7d: 1,
         online_evaluations_by_engine_7d: {
-          llm_judge: { runs: 2, errors: 1 },
-          code: { runs: 1, errors: 0 },
+          llm_judge: { runs: 2, errors: 1, skipped: 1 },
+          code: { runs: 1, errors: 0, skipped: 0 },
         },
       });
     });

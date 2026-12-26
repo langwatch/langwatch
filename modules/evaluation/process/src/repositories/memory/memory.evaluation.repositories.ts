@@ -168,11 +168,18 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
     for (const run of this.runs.findTenantRuns({ tenantId: input.tenantId })) {
       if (!evaluatorIds.has(run.evaluatorId) || !isOnlineRun(run)) continue;
       if ((run.scheduledAt ?? run.createdAt) < input.since) continue;
-      if (run.status !== "processed" && run.status !== "error") continue;
+      if (run.status === "scheduled" || run.status === "in_progress") continue;
       const engine = run.engine ?? null;
       const key = `${engine}\u0000${run.evaluatorType}`;
-      const row = rows.get(key) ?? { engine, evaluatorType: run.evaluatorType, runs: 0, errors: 0 };
-      row.runs += 1;
+      const row = rows.get(key) ?? {
+        engine,
+        evaluatorType: run.evaluatorType,
+        runs: 0,
+        errors: 0,
+        skipped: 0,
+      };
+      if (run.status === "skipped") row.skipped += 1;
+      else row.runs += 1;
       if (run.status === "error") row.errors += 1;
       rows.set(key, row);
     }
