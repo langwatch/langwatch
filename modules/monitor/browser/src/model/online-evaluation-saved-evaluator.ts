@@ -1,19 +1,9 @@
 /**
  * An evaluator the project already has, run as it is by an online evaluation: how the editor names
- * it, which evaluators it offers, the fields it still misses and where it is edited. Pure.
+ * it, what an evaluation on it stores and the fields it still misses. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-saved-evaluator.feature
  */
-import type { WireOf } from "@langwatch/api/web";
-import {
-  AVAILABLE_EVALUATORS,
-  evaluatorTypeAliasOfVersion,
-  hasEvaluatorPage,
-  type EvaluatorWithFields,
-} from "@langwatch/evaluator-contract";
-import {
-  COMPARISON_EVALUATOR_TYPE,
-  LEGACY_PAIRWISE_EVALUATOR_TYPE,
-} from "@langwatch/experiment-contract";
+import { AVAILABLE_EVALUATORS, evaluatorTypeAliasOfVersion } from "@langwatch/evaluator-contract";
 
 /** The parts of a saved evaluator the editor shows, tests and points an evaluation at. */
 export type SavedEvaluator = Readonly<{
@@ -29,42 +19,10 @@ export type SavedEvaluator = Readonly<{
   fields?: readonly Readonly<{ identifier: string; optional?: boolean | undefined }>[] | undefined;
 }>;
 
-/** A row of the project's evaluators as the picker draws it. */
-export type SavedEvaluatorRow = Pick<
-  WireOf<EvaluatorWithFields>,
-  "id" | "name" | "type" | "config" | "engine" | "workflowId" | "version" | "fields"
->;
-
-export function savedEvaluatorOf(row: SavedEvaluatorRow): SavedEvaluator {
-  const { id, name, type, config, engine, workflowId, version, fields } = row;
-  return { id, name, type, config, engine, workflowId, version, fields };
-}
-
-function configuredTypeOf(config: unknown): string {
+/** The type its config names, or empty for one that names none. */
+export function configuredTypeOf(config: unknown): string {
   const named = (config as { evaluatorType?: unknown } | null | undefined)?.evaluatorType;
   return typeof named === "string" ? named : "";
-}
-
-/** Evaluators that compare two outputs, which one trace does not have. */
-const COMPARES_OUTPUTS: ReadonlySet<string> = new Set([
-  COMPARISON_EVALUATOR_TYPE,
-  LEGACY_PAIRWISE_EVALUATOR_TYPE,
-]);
-
-/** The evaluators an online evaluation can run that hold the words searched for. */
-export function offeredEvaluatorsOf<Row extends SavedEvaluatorRow>({
-  rows,
-  search,
-}: {
-  rows: readonly Row[];
-  search: string;
-}): Row[] {
-  const words = search.trim().toLowerCase();
-  return rows.filter(
-    (row) =>
-      !COMPARES_OUTPUTS.has(configuredTypeOf(row.config)) &&
-      `${row.name} ${savedKindOf(row)}`.toLowerCase().includes(words),
-  );
 }
 
 /** What kind of evaluator it is, in the name its type goes by. */
@@ -117,19 +75,4 @@ export function missingFieldsIssueOf({
   }
   const names = fields.map(({ identifier }) => identifier).join(", ");
   return `${saved.name} reads ${names}, and the query selects none. Add one in What to evaluate.`;
-}
-
-/** Where a saved evaluator is edited: a workflow in Studio, others on their page or drawer. */
-export function savedEvaluatorHref({
-  projectSlug,
-  saved,
-}: {
-  projectSlug: string;
-  saved: Pick<SavedEvaluator, "id" | "type" | "config" | "workflowId">;
-}): string {
-  if (saved.type === "workflow" && saved.workflowId) {
-    return `/${projectSlug}/studio/${saved.workflowId}`;
-  }
-  if (hasEvaluatorPage(saved)) return `/${projectSlug}/evaluators/${saved.id}`;
-  return `/${projectSlug}/evaluators?drawer.open=evaluatorEditor&drawer.evaluatorId=${saved.id}`;
 }

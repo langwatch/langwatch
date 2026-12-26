@@ -21,15 +21,14 @@ import { useEffect, useRef, useState } from "react";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { refreshEvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import type { JudgeDraft } from "../../model/online-evaluation-judge.ts";
 import {
   offeredEvaluatorsOf,
   savedEvaluatorHref,
   savedEvaluatorOf,
-  savedKindOf,
-  type SavedEvaluator,
   type SavedEvaluatorRow,
-} from "../../model/online-evaluation-saved-evaluator.ts";
+} from "../../model/online-evaluation-evaluator-picker.ts";
+import type { JudgeDraft } from "../../model/online-evaluation-judge.ts";
+import { savedKindOf, type SavedEvaluator } from "../../model/online-evaluation-saved-evaluator.ts";
 import { EditorRow } from "../elements/editor-row.tsx";
 import type { UsesVersion } from "./version-history-dialog.tsx";
 
