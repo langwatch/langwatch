@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -99,11 +100,12 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
   let targetDatabase = "";
   let login = { user: "", password: "" };
   let serverUrl = "";
+  let nativeAddress = "";
 
   const pushWith = ({
     window = {},
     live = false,
-    address = "localhost:9000",
+    address = nativeAddress,
     from = source,
     into = target,
     targetReplicas = 1,
@@ -178,6 +180,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     };
     serverUrl = server.toString();
     admin = createClient({ url: serverUrl });
+    nativeAddress = await nativeAddressOf(admin);
     source = createClient({ url: sourceEndpoint.url });
     target = createClient({ url: targetEndpoint.url });
 
@@ -270,15 +273,22 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     });
   });
 
-  describe("when one table holds more than 300 MiB of the organization's rows", () => {
+  describe("when one table holds more than 150 MiB of the organization's rows", () => {
     /** @scenario "A large insert of the copy takes a small part of the server's memory" */
-    it("copies every row with 768 MiB of memory for each statement", async () => {
+    it("copies every row with 384 MiB of memory for each statement", async () => {
       const id = "toString(number)";
       await source.command({
         query:
           "INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventPayload, EventOccurredAt, EventTimestamp) " +
           `SELECT 'project_a', 'trace', ${id}, ${id}, 'big', ${id}, randomPrintableASCII(10000), at, at ` +
-          "FROM (SELECT number, toUnixTimestamp64Milli(now64(3)) AS at FROM numbers(40000))",
+          "FROM (SELECT number, toUnixTimestamp64Milli(now64(3)) AS at FROM numbers(20000))",
+        // Written in small parts: the copy is what may need the memory here.
+        clickhouse_settings: {
+          max_threads: 1,
+          max_block_size: "500",
+          min_insert_block_size_rows: "0",
+          min_insert_block_size_bytes: String(16 * 1024 * 1024),
+        },
       });
       const limited = createClient({
         url: serverUrl,
@@ -286,13 +296,17 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
         clickhouse_settings: {
           prefer_localhost_replica: 0,
           max_threads: 2,
-          max_memory_usage: String(768 * 1024 * 1024),
+          max_memory_usage: String(384 * 1024 * 1024),
         },
       });
 
       const report = await pushWith({ from: limited, into: limited, replaceExisting: true })
         .copy()
         .finally(() => limited.close());
+      // The copies of the next tests need not carry these rows as well.
+      for (const client of [source, target]) {
+        await client.command({ query: "TRUNCATE TABLE event_log SYNC" });
+      }
 
       expect(verdictFor({ report, table: "event_log" })).toBe("match");
     });

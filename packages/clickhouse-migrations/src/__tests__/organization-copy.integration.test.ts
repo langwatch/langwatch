@@ -15,6 +15,7 @@ import {
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -55,6 +56,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
   let target: ClickHouseClient;
   let sourceDatabase = "";
   let targetDatabase = "";
+  let nativeAddress = "";
   let password = "";
   let user = "";
 
@@ -70,8 +72,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
       target: into,
       sourceDatabase,
       targetDatabase,
-      // remote() runs inside the server itself, so its own native port answers.
-      access: { address: "localhost:9000", secure: false, user, password },
+      access: { address: nativeAddress, secure: false, user, password },
       tenantIds: TENANTS,
       window,
       excluded,
@@ -127,6 +128,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     user = decodeURIComponent(server.username) || "default";
     password = decodeURIComponent(server.password);
     admin = createClient({ url: server.toString() });
+    nativeAddress = await nativeAddressOf(admin);
     source = createClient({ url: sourceEndpoint.url });
     target = createClient({ url: targetEndpoint.url });
 

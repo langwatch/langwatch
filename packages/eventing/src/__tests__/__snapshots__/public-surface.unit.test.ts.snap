@@ -55,7 +55,7 @@ exports[`the @langwatch/eventing public surface > given the . entry > exports ex
   "MapProjectionExecutor: class [execute, executeBatch, isDuplicateDelivery, mapBatchItems, persistMappedBatch]",
   "NonCriticalError: class []",
   "NoopReplayMarkerChecker: class [check]",
-  "OutboxDispatcherService: class [completeProjectGone, countFenced, dispatchOne, dispatchOrShed, dispatchWithinSpan, finishDispatchSpan, handleDispatchFailure, lastProgressAt, logDispatchFailure, logRedactedCause, recordAttemptBestEffort, releaseUnattempted, retire, runHoldingLease, runOnce, startLeaseRenewal]",
+  "OutboxDispatcherService: class [completeProjectGone, countFenced, dispatchOne, dispatchOrShed, dispatchWithinSpan, finishDispatchSpan, handleDispatchFailure, lastProgressAt, logDispatchFailure, logRedactedCause, recordAttemptBestEffort, releaseUnattempted, retire, runHoldingLease, runOnce, startLeaseRenewal, waitAfter]",
   "PipelineEventStore: class [bindTo]",
   "ProcessManagerInitialStage: class [state]",
   "ProcessManagerPayloadStage: class [intent, keyBy, on, onSignal, onWake, outbox, schedule, transient]",

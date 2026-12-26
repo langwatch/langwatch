@@ -222,6 +222,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And every insert of another organization is stored
 
   @integration
+  Scenario: Every insert that was not refused is stored once the server is closed
+    Given inserts of "org_1" that wait in the server's own buffer
+    And that buffer is emptied again and again, as a move of another organization does
+    When the driver closes the old server
+    Then every insert the server accepted is stored when it counts as closed
+    And no insert is stored after that
+
+  @integration
   Scenario: Closing the server waits for an insert that already runs
     Given an insert of "org_1" that is storing its rows
     When the driver closes the old server

@@ -111,7 +111,10 @@ describe.skipIf(!DB_URL || !CH_URL)("given a prepared move whose staged server i
       args: ["--org", ORG, "--label", LABEL],
     });
     const created = await databasesNamed(`langwatch_none_${RUN}`);
-    await admin.command({ query: `DROP DATABASE ${shared.database} SYNC` });
+    // The migrated database can be on another server than the one of LANGWATCH_TEST_CLICKHOUSE_URL.
+    const migrated = createClient({ url: shared.url });
+    await migrated.command({ query: `DROP DATABASE ${shared.database} SYNC` });
+    await migrated.close();
 
     expect(said.join("")).toMatch(/dry run: nothing was written/);
     expect(created).toEqual([]);

@@ -15,6 +15,7 @@ import { rowsOf } from "../organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -97,6 +98,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   let ownDatabase = "";
   let sharedDatabase = "";
   let sharedUrl = "";
+  let nativeAddress = "";
   let password = "";
   let user = "";
 
@@ -105,8 +107,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     window = {},
     flipped = false,
     replaceExisting = false,
-    // remote() runs inside the server itself, so its own native port answers.
-    address = "localhost:9000",
+    address = nativeAddress,
     target = shared,
     excluded = [],
     targetCluster,
@@ -212,6 +213,23 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   const sharedFailingOn = (fails: (query: string) => boolean, how?: FailureMode) =>
     failingOn({ client: shared, fails, how });
 
+  /**
+   * Shared with one more row in what `system.projections` answers. ClickHouse 26.8 adds a real one
+   * only where a table's default settings fit the server's pool, and a test server's is smaller.
+   */
+  const withProjectionOn = (table: string): ClickHouseClient => {
+    const found = `(SELECT database, table FROM system.projections UNION ALL SELECT '${sharedDatabase}', '${table}')`;
+    const query: ClickHouseClient["query"] = (params) =>
+      shared.query({ ...params, query: params.query.replace("system.projections", found) });
+    return new Proxy(shared, {
+      get: (client, property) => {
+        if (property === "query") return query;
+        const value: unknown = Reflect.get(client, property);
+        return typeof value === "function" ? value.bind(client) : value;
+      },
+    });
+  };
+
   /** ACME's base and catch-up tables on shared, by name. */
   const acmeCopyTables = async () => {
     const result = await shared.query({
@@ -239,6 +257,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     user = decodeURIComponent(server.username) || "default";
     password = decodeURIComponent(server.password);
     admin = createClient({ url: server.toString() });
+    nativeAddress = await nativeAddressOf(admin);
     own = createClient({ url: ownEndpoint.url });
     shared = createClient({ url: sharedEndpoint.url });
 
@@ -379,6 +398,13 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       for (const tenant of ["project_a", "project_globex"]) {
         await shared.command({
           query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', concat('old', toString(number)), at, at, at FROM (SELECT number, now64(3) - toIntervalWeek(number) AS at FROM numbers(20))`,
+          // One part at a time: 20 with every column open take a test server's memory.
+          clickhouse_settings: {
+            max_threads: 1,
+            max_block_size: "1",
+            min_insert_block_size_rows: "1",
+            min_insert_block_size_bytes: "1",
+          },
         });
       }
       globexBefore = await globexOnShared();
@@ -429,18 +455,9 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
 
     /** @scenario "A target table with a projection is refused before any row is deleted" */
     it("stops and deletes no row where a table has a projection", async () => {
-      const alter = (query: string) =>
-        shared.command({
-          query: `ALTER TABLE stored_spans ${query}`,
-          clickhouse_settings: { mutations_sync: "2" },
-        });
-      await alter("MODIFY SETTING deduplicate_merge_projection_mode = 'drop'");
-      await alter("ADD PROJECTION by_name (SELECT SpanName, count() GROUP BY SpanName)");
-
-      await expect(copyBack({ replaceExisting: true }).copy()).rejects.toThrow(
-        "the target has a projection on stored_spans",
-      );
-      await alter("DROP PROJECTION by_name");
+      await expect(
+        copyBack({ replaceExisting: true, target: withProjectionOn("stored_spans") }).copy(),
+      ).rejects.toThrow("the target has a projection on stored_spans");
       expect(await acmeTraces()).toContain("old19");
     });
 

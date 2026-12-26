@@ -175,8 +175,8 @@ Feature: Moving an organization's ClickHouse data to its own server
 
   @integration
   Scenario: A large insert of the copy takes a small part of the server's memory
-    Given an organization with more than 300 MiB of events in one table
-    When the copy runs with 768 MiB of memory for each statement
+    Given an organization with more than 150 MiB of events in one table
+    When the copy runs with 384 MiB of memory for each statement
     Then every row is on the target
 
   @integration

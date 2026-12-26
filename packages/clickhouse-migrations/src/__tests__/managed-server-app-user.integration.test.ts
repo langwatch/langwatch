@@ -74,7 +74,9 @@ async function limitedAdministrator({
 const BUFFERED =
   "INSERT INTO spans SETTINGS async_insert = 1, wait_for_async_insert = 1, async_insert_use_adaptive_busy_timeout = 0, async_insert_busy_timeout_max_ms = 1000";
 
-/** Every answer the app gets to its statements while something else runs. */
+const MEMORY_LIMIT_EXCEEDED = "241";
+
+/** Every answer about its rights the app gets to its statements while something else runs. */
 async function answersWhile({
   answerTo,
   statements,
@@ -87,7 +89,11 @@ async function answersWhile({
   let isDone = false;
   const answers = new Set<unknown>();
   const senders = statements.map(async (statement) => {
-    while (!isDone) answers.add(await answerTo(statement));
+    while (!isDone) {
+      const answer = await answerTo(statement);
+      // Suites beside this one can fill the server's memory, which says nothing about a right.
+      if (answer !== MEMORY_LIMIT_EXCEEDED) answers.add(answer);
+    }
   });
   await run().finally(() => (isDone = true));
   await Promise.all(senders);

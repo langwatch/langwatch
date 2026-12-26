@@ -23,6 +23,7 @@ import {
   OrganizationMove,
 } from "../../organization-move.ts";
 import { startMigratedTestClickHouses } from "../../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./native-address.ts";
 
 /** Where the suites that drive a move can run. */
 export const HAS_CLICKHOUSE = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
@@ -134,14 +135,8 @@ export class MoveHarness {
     const server = new URL(shared.url);
     server.pathname = "/";
     const admin = createClient({ url: server.toString() });
-    // remote() runs inside the server itself, so its own native port answers.
-    const [row] = await rowsOf<{ port: number }>({
-      client: admin,
-      query: "SELECT getServerPort('tcp_port') AS port",
-      params: {},
-    });
     const access = {
-      address: `localhost:${row?.port ?? 9000}`,
+      address: await nativeAddressOf(admin),
       secure: false,
       user: decodeURIComponent(server.username) || "default",
       password: decodeURIComponent(server.password),
