@@ -29,6 +29,8 @@ import { buildMonitor } from "../../../../__tests__/support/evaluation-execution
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
+import { EvaluationDraftBudgetService } from "../evaluation-draft-budget.service.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -142,6 +144,7 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
   const execution = executionOver();
   const runner = EvaluationVerdictRunService.create({ execution });
   const service = EvaluationDraftTestService.create({
+    budgets: EvaluationDraftBudgetService.create({ budgets: MemoryProviderSpendChannel.create() }),
     flag: { isOn: async () => true },
     monitors: createApiFixture<MonitorApi>({
       describeQuery: async () => ({ valid: true, matchPlan: monitor.matchPlan! }),

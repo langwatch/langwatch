@@ -8,7 +8,6 @@ import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monit
 import { useEffect, useRef, useState } from "react";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
-import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
@@ -24,12 +23,14 @@ import {
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
 import {
+  codeOverRename,
   DEFAULT_JUDGE,
   isSameJudge,
   judgeIssuesOf,
   judgeRunOf,
   codeInputsOf,
   judgeWriteOf,
+  newEvaluatorOf,
   withLevelPrompt,
   withPromptOverLevel,
   type JudgeDraft,
@@ -267,7 +268,8 @@ function useJudgeOverQuery({
   if (JSON.stringify(seen) !== JSON.stringify(given)) setSeen(given);
   if (judgedLevel !== level) setJudgedLevel(level);
   const variables = given.map((variable) => variable.name);
-  const renamed = rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename });
+  const renamed =
+    rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename, variables });
   const moved = withPromptOverLevel({ judge: renamed, from: judgedLevel, to: level });
   const judge = judgeOverQuery({
     judge: moved,
@@ -279,9 +281,17 @@ function useJudgeOverQuery({
 }
 
 /** A renamed variable read under its new name by the prompt and the code. */
-function judgeWithRename({ judge, rename }: { judge: JudgeDraft; rename: VariableRename }) {
+function judgeWithRename({
+  judge,
+  rename,
+  variables,
+}: {
+  judge: JudgeDraft;
+  rename: VariableRename;
+  variables: readonly string[];
+}) {
   const prompt = promptWithRename({ prompt: judge.prompt, rename });
-  const code = codeWithRename({ code: judge.code, rename });
+  const code = codeOverRename({ code: judge.code, rename, variables });
   const messages = judge.messages.map((message) => {
     const content = promptWithRename({ prompt: message.content, rename });
     return content === message.content ? message : { ...message, content };
@@ -890,10 +900,7 @@ async function createEvaluatorOnce({
     const created = await writer.api.createEvaluator.mutateAsync({
       projectId: writer.projectId,
       name: writer.fields.name,
-      type: write.type,
-      config: write.config,
-      ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
-      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...newEvaluatorOf(write),
       ...(writer.template ? { template: writer.template } : {}),
     });
     refreshEvaluatorsLeft({ allowance: writer.api.utils.evaluators.getCreationAllowance });
@@ -1132,13 +1139,4 @@ async function saveEdit(input: SaveEditInput): Promise<boolean> {
   input.onAppended(undefined);
   await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version });
   return true;
-}
-
-/** A pass/fail judge failing on `false` is what every judge reads with none stored. */
-export function isDefaultFailOn(write: JudgeWrite): boolean {
-  return write.evaluatorType === "langevals/llm_boolean" && sameJson(write.failOn, ["false"]);
-}
-
-function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }

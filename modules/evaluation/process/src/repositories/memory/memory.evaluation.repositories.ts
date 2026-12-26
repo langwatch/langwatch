@@ -21,6 +21,10 @@ import {
 } from "../monitor-performance.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { MemoryEvaluationBackfillRepository } from "./memory.evaluation-backfill.repository.ts";
+import {
+  MemoryEvaluationBacktestRowRepository,
+  MemoryEvaluationBacktestRunRepository,
+} from "./memory.evaluation-backtest-run.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "./memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
@@ -248,6 +252,8 @@ export class MemoryEvaluationRepositories {
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
       storedErrors: MemoryEvaluationStoredErrorRepository.create(),
       stuckRuns: MemoryEvaluationStuckRunRepository.create({ runs }),
+      backtestRuns: MemoryEvaluationBacktestRunRepository.create(),
+      backtestRows: MemoryEvaluationBacktestRowRepository.create(),
       storedSizes: MemoryEvaluationStoredSizeRepository.create(),
       inputs: MemoryEvaluationInputRepository.create(),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({

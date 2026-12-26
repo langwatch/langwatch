@@ -22,6 +22,7 @@ export async function judgeDraftTrace({
   userId,
   signal,
   input,
+  costIdOf,
 }: {
   deps: Readonly<{
     runner: Pick<EvaluationVerdictRunService, "runDraft">;
@@ -32,6 +33,8 @@ export async function judgeDraftTrace({
   userId: string;
   signal: AbortSignal;
   input: DraftTestTraceInput;
+  /** A background run names each row's cost row; a test's gets a new id. */
+  costIdOf?: (traceId: string) => string;
 }): Promise<SingleEvaluationResult> {
   const { traceId, variables, mapped } = input;
   if (mapped?.kind === "settled") return mapped.result;
@@ -59,7 +62,15 @@ export async function judgeDraftTrace({
       }),
     )
     .then((result) => {
-      void recordDraftTestCost({ costs: deps.costs, projectId, draft, userId, traceId, result });
+      void recordDraftTestCost({
+        costs: deps.costs,
+        projectId,
+        draft,
+        userId,
+        traceId,
+        ...(costIdOf === undefined ? {} : { costId: costIdOf(traceId) }),
+        result,
+      });
       return result;
     })
     .catch((error: unknown) => failedRun({ projectId, traceId, error }));

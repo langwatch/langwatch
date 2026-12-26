@@ -16,6 +16,7 @@ import {
 } from "../online-evaluation-end-rule.ts";
 import {
   codeForVariables,
+  codeOverRename,
   CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_CODE,
   DEFAULT_CONVERSATION_CODE,
@@ -288,5 +289,27 @@ describe("codeForVariables", () => {
     expect(code).not.toContain("output");
     expect(isStarterCode(code)).toBe(true);
     expect(codeForVariables({ code, variables: ["input", "output"] })).toBe(DEFAULT_CODE);
+  });
+
+  /** @scenario "Starter code stays a starter through a rename" */
+  it("reads only the new variables when output is renamed, then dropped", () => {
+    const rename = { from: "output", to: "answer" };
+    const code = codeOverRename({ code: DEFAULT_CODE, rename, variables: ["input", "answer"] });
+
+    expect(isStarterCode(code)).toBe(true);
+    expect(code).toContain("def __call__(self, input: str = None, answer: str = None):");
+    // It still checks what the output was renamed to, not the input beside it.
+    expect(code).toContain('passed = len((answer or "").strip()) > 0');
+    expect(code).not.toContain("output");
+    expect(codeForVariables({ code, variables: ["conversation"] })).toBe(DEFAULT_CONVERSATION_CODE);
+  });
+
+  /** @scenario "Starter code stays a starter through a rename" */
+  it("renames only the variable in code the member edited", () => {
+    const edited = `class Code:\n    def __call__(self, output: str = None):\n        return output\n`;
+    const rename = { from: "output", to: "answer" };
+    expect(codeOverRename({ code: edited, rename, variables: ["answer"] })).toBe(
+      edited.replaceAll("output", "answer"),
+    );
   });
 });

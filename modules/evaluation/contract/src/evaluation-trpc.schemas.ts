@@ -117,6 +117,8 @@ export type CustomEvaluator = z.infer<typeof customEvaluatorSchema>;
 
 /** The most traces one test of an unsaved online evaluation runs on (ADR-244). */
 export const ONLINE_EVALUATION_TEST_MAX_TRACES = 50;
+/** The most traces a preview lists; the editor judges them over several requests. */
+export const ONLINE_EVALUATION_PREVIEW_MAX_TRACES = 100;
 
 /** The longest window a test or a backtest reads, in days. */
 export const ONLINE_EVALUATION_TEST_MAX_DAYS = 90;
@@ -233,7 +235,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
       })
       .strict()
       .optional(),
-    limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
+    limit: z.number().int().min(1).max(ONLINE_EVALUATION_PREVIEW_MAX_TRACES).default(5),
     window: onlineEvaluationTestWindowSchemaDefinition.optional(),
   })
   .strict();
@@ -307,11 +309,11 @@ export const onlineEvaluationTestResultSchema: OnlineEvaluationTestResultSchema 
   onlineEvaluationTestResultSchemaDefinition;
 export type OnlineEvaluationTestResult = z.infer<typeof onlineEvaluationTestResultSchema>;
 
-/** The most dataset rows one backtest of an unsaved online evaluation runs on. */
+/** The most dataset rows one backtest request of an unsaved online evaluation runs on. */
 export const ONLINE_EVALUATION_BACKTEST_MAX_ROWS = 50;
 
 /**
- * An unsaved online evaluation run on a dataset's first rows: a row has no trace, so each of the
+ * An unsaved online evaluation run on a page of a dataset: a row has no trace, so each of the
  * draft's variables reads one column, and an optional column holds the expected answer.
  */
 const onlineEvaluationBacktestInputSchemaDefinition = z
@@ -323,7 +325,9 @@ const onlineEvaluationBacktestInputSchemaDefinition = z
     columns: z.record(z.string().min(1), z.string().min(1)),
     /** The column each verdict is compared with; absent, nothing is compared. */
     expectedColumn: z.string().min(1).nullable().default(null),
+    /** The rows a page holds, and which page of them to run on, from 1. */
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_BACKTEST_MAX_ROWS).default(20),
+    page: z.number().int().min(1).default(1),
   })
   .strict();
 export interface OnlineEvaluationBacktestInputSchema extends Named<
@@ -601,3 +605,218 @@ export interface OnlineEvaluationEstimateSchema extends Named<
 export const onlineEvaluationEstimateSchema: OnlineEvaluationEstimateSchema =
   onlineEvaluationEstimateSchemaDefinition;
 export type OnlineEvaluationEstimate = z.infer<typeof onlineEvaluationEstimateSchema>;
+
+// A background backtest of an unsaved online evaluation, started, polled, listed and stopped
+// (ADR-284). @see modules/evaluation/specs/online-evaluation-backtest-run.feature
+
+/** The most past traces, and the most dataset rows, one background backtest judges. */
+export const ONLINE_EVALUATION_BACKTEST_RUN_MAX_TRACES = 200;
+export const ONLINE_EVALUATION_BACKTEST_RUN_MAX_ROWS = 1000;
+/** The rows one page of a run's list holds. */
+export const ONLINE_EVALUATION_BACKTEST_RUN_LIST_ROWS = 50;
+
+const backtestRunDatasetShape = onlineEvaluationBacktestInputSchema.shape;
+const backtestRunTracesShape = onlineEvaluationTraceBacktestInputSchema.shape;
+
+const backtestRunStartInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    draft: backtestRunDatasetShape.draft,
+    /** The saved evaluation being edited, which finds the run again; null for a new one. */
+    monitorId: z.string().min(1).nullable().default(null),
+    source: z.discriminatedUnion("kind", [
+      z
+        .object({
+          kind: z.literal("dataset"),
+          datasetId: backtestRunDatasetShape.datasetId,
+          columns: backtestRunDatasetShape.columns,
+          expectedColumn: backtestRunDatasetShape.expectedColumn,
+          limit: z.number().int().min(1).max(ONLINE_EVALUATION_BACKTEST_RUN_MAX_ROWS),
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("traces"),
+          window: backtestRunTracesShape.window,
+          limit: z.number().int().min(1).max(ONLINE_EVALUATION_BACKTEST_RUN_MAX_TRACES),
+        })
+        .strict(),
+    ]),
+  })
+  .strict();
+export interface OnlineEvaluationBacktestRunStartInputSchema extends Named<
+  typeof backtestRunStartInputSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunStartInputSchema: OnlineEvaluationBacktestRunStartInputSchema =
+  backtestRunStartInputSchemaDefinition;
+export type OnlineEvaluationBacktestRunStartInput = z.input<
+  typeof onlineEvaluationBacktestRunStartInputSchema
+>;
+
+const backtestRunStartedSchemaDefinition = z.object({
+  backtestId: z.string(),
+  /** How many rows it will judge: the picked count, or fewer when there are fewer. */
+  total: z.number().int().positive(),
+});
+export interface OnlineEvaluationBacktestRunStartedSchema extends Named<
+  typeof backtestRunStartedSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunStartedSchema: OnlineEvaluationBacktestRunStartedSchema =
+  backtestRunStartedSchemaDefinition;
+export type OnlineEvaluationBacktestRunStarted = z.infer<
+  typeof onlineEvaluationBacktestRunStartedSchema
+>;
+
+const backtestRunFindInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    /** The saved evaluation whose latest run is wanted; null finds the member's own latest. */
+    monitorId: z.string().min(1).nullable(),
+    /** One run by id, in place of the latest. */
+    backtestId: z.string().min(1).optional(),
+  })
+  .strict();
+export interface OnlineEvaluationBacktestRunFindInputSchema extends Named<
+  typeof backtestRunFindInputSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunFindInputSchema: OnlineEvaluationBacktestRunFindInputSchema =
+  backtestRunFindInputSchemaDefinition;
+export type OnlineEvaluationBacktestRunFindInput = z.infer<
+  typeof onlineEvaluationBacktestRunFindInputSchema
+>;
+
+const draftShape = onlineEvaluationDraftSchemaDefinition.shape;
+const backtestRunSchemaDefinition = z.object({
+  backtestId: z.string(),
+  /** What the run judged with, so a later draft is not shown its verdicts as its own. */
+  draft: z
+    .object({
+      level: draftShape.level,
+      query: draftShape.query,
+      evaluatorType: draftShape.evaluatorType,
+      settings: draftShape.settings,
+      engine: draftShape.engine,
+      code: draftShape.code,
+    })
+    .nullable(),
+  source: z.enum(["dataset", "traces"]),
+  /** The dataset column each verdict is compared with; null when none was picked. */
+  expectedColumn: z.string().nullable(),
+  /** `stopping` until the page under way ends. */
+  status: z.enum(["running", "stopping", "finished", "stopped", "failed"]),
+  /** What ended a stopped run: the budget that ran out, or null when a member stopped it. */
+  spentBudget: z.object({ name: z.string(), resumesAt: z.string().nullable() }).nullable(),
+  /** Why a failed run ended, as an error code. */
+  errorCode: z.string().nullable(),
+  total: z.number().int().nonnegative(),
+  judged: z.number().int().nonnegative(),
+  errors: z.number().int().nonnegative(),
+  agreement: z.object({
+    matched: z.number().int().nonnegative(),
+    compared: z.number().int().nonnegative(),
+  }),
+  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  costUsd: z.number().nullable(),
+  hasLateCosts: z.boolean(),
+  /** How the verdicts fell: the ten most frequent answers, and the spread of the scores. */
+  tally: z.object({
+    answers: z.array(
+      z.object({
+        status: z.enum(["processed", "skipped", "error"]),
+        passed: z.boolean().nullable(),
+        label: z.string().nullable(),
+        count: z.number().int().positive(),
+      }),
+    ),
+    scores: z.object({ min: z.number(), max: z.number() }).nullable(),
+  }),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type OnlineEvaluationBacktestRun = z.infer<typeof backtestRunSchemaDefinition>;
+
+const backtestRunFoundSchemaDefinition = z.object({
+  /** Null when there is none, or the run was started moments ago and is not kept yet. */
+  run: backtestRunSchemaDefinition.nullable(),
+});
+export interface OnlineEvaluationBacktestRunFoundSchema extends Named<
+  typeof backtestRunFoundSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunFoundSchema: OnlineEvaluationBacktestRunFoundSchema =
+  backtestRunFoundSchemaDefinition;
+export type OnlineEvaluationBacktestRunFound = z.infer<
+  typeof onlineEvaluationBacktestRunFoundSchema
+>;
+
+const backtestRunRowsInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    backtestId: z.string().min(1),
+    only: z.enum(["all", "disagrees"]).default("all"),
+    page: z.number().int().min(1).default(1),
+  })
+  .strict();
+export interface OnlineEvaluationBacktestRunRowsInputSchema extends Named<
+  typeof backtestRunRowsInputSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunRowsInputSchema: OnlineEvaluationBacktestRunRowsInputSchema =
+  backtestRunRowsInputSchemaDefinition;
+export type OnlineEvaluationBacktestRunRowsInput = z.input<
+  typeof onlineEvaluationBacktestRunRowsInputSchema
+>;
+
+const backtestRunVerdictShape = {
+  status: z.enum(["processed", "skipped", "error"]),
+  passed: z.boolean().nullable(),
+  score: z.number().nullable(),
+  label: z.string().nullable(),
+};
+
+const backtestRunRowSchema = z.object({
+  /** The dataset row's id, or the trace's. */
+  rowId: z.string(),
+  conversationId: z.string().nullable(),
+  ...backtestRunVerdictShape,
+  /** The judge's reasoning, the row's first text cut short, and the expected answer. */
+  details: z.string().nullable(),
+  excerpt: z.string().nullable(),
+  expected: z.string().nullable(),
+  /** The verdict the saved evaluation stored for the trace. */
+  previous: z.object(backtestRunVerdictShape).nullable(),
+  agrees: z.boolean().nullable(),
+  costUsd: z.number().nullable(),
+});
+export type OnlineEvaluationBacktestRunRow = z.infer<typeof backtestRunRowSchema>;
+
+const backtestRunRowsSchemaDefinition = z.object({
+  rows: z.array(backtestRunRowSchema),
+  hasMore: z.boolean(),
+});
+export interface OnlineEvaluationBacktestRunRowsSchema extends Named<
+  typeof backtestRunRowsSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunRowsSchema: OnlineEvaluationBacktestRunRowsSchema =
+  backtestRunRowsSchemaDefinition;
+export type OnlineEvaluationBacktestRunRows = z.infer<typeof onlineEvaluationBacktestRunRowsSchema>;
+
+const backtestRunStopInputSchemaDefinition = z
+  .object({ projectId: z.string().min(1), backtestId: z.string().min(1) })
+  .strict();
+export interface OnlineEvaluationBacktestRunStopInputSchema extends Named<
+  typeof backtestRunStopInputSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunStopInputSchema: OnlineEvaluationBacktestRunStopInputSchema =
+  backtestRunStopInputSchemaDefinition;
+export type OnlineEvaluationBacktestRunStopInput = z.infer<
+  typeof onlineEvaluationBacktestRunStopInputSchema
+>;
+
+const backtestRunStopRequestedSchemaDefinition = z.object({ requested: z.literal(true) });
+export interface OnlineEvaluationBacktestRunStopRequestedSchema extends Named<
+  typeof backtestRunStopRequestedSchemaDefinition
+> {}
+export const onlineEvaluationBacktestRunStopRequestedSchema: OnlineEvaluationBacktestRunStopRequestedSchema =
+  backtestRunStopRequestedSchemaDefinition;
+export type OnlineEvaluationBacktestRunStopRequested = z.infer<
+  typeof onlineEvaluationBacktestRunStopRequestedSchema
+>;

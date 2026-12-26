@@ -15,6 +15,7 @@ import {
 import { isLlmJudgeEvaluator, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { BacktestRunHook } from "../../../rules/evaluation-backtest-run.rules.ts";
 import {
   backtestAgreementOf,
   backtestMissingColumnsOf,
@@ -35,6 +36,7 @@ import {
 import type { JudgeTraceMedia } from "../../../rules/evaluation-judge-media-scan.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import type { EvaluationDraftBudgetService } from "./evaluation-draft-budget.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
@@ -50,6 +52,8 @@ type EvaluationDraftBacktestDeps = Readonly<{
   datasets: Pick<DatasetApi, "findDatasetPage">;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
   costs: Pick<EvaluationCostService, "recordEntry">;
+  /** Asked before the first call of each request. */
+  budgets: Pick<EvaluationDraftBudgetService, "assertNotSpent">;
   /** What the member may see: costs, and the content of the trace a row names. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
   execution: Pick<EvaluationExecutionService, "readTraceMedia">;
@@ -79,17 +83,18 @@ type RowRun = Readonly<{
   userId: string;
   protections: Protections;
   signal: AbortSignal;
+  /** A background run's own cost ids (ADR-284). */
+  costIdOf?: BacktestRunHook["costIdOf"];
 }>;
 
-/** The rows as the member may see them, with how many agreed and what they cost. */
+/** The rows, how many agreed and what they cost, the cost only when it may be seen. */
 function answerOf({
   rows,
-  protections,
+  canSeeCosts,
 }: {
   rows: OnlineEvaluationBacktestRow[];
-  protections: Protections;
+  canSeeCosts: boolean;
 }): EvaluatorTestResult {
-  const canSeeCosts = protections.canSeeCosts === true;
   return {
     rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
     agreement: backtestTallyOf(rows.map((row) => row.agrees)),
@@ -99,7 +104,7 @@ function answerOf({
 }
 
 /**
- * Runs an unsaved judge on a dataset's first rows, or on rows the member typed or edited, and
+ * Runs an unsaved judge on a page of a dataset, or on rows the member typed or edited, and
  * compares each verdict with the row's expected answer. Nothing is reported, no cap counts it, and
  * each priced call is an EVALUATION_TEST cost row, as a test's are (ADR-244).
  * @see modules/evaluation/specs/online-evaluation-backtest.feature
@@ -114,15 +119,23 @@ export class EvaluationDraftBacktestService {
   async backtest({
     input: raw,
     by,
+    run: hook,
   }: {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
+    /** Set by a background run, which stores every cost and hides them on read (ADR-284). */
+    run?: BacktestRunHook;
   }): Promise<OnlineEvaluationBacktestResult> {
     const input = onlineEvaluationBacktestInputSchema.parse(raw);
-    const { projectId, datasetId, columns, expectedColumn, limit, draft } = input;
+    const { projectId, datasetId, columns, expectedColumn, limit, page: pageNumber, draft } = input;
     const { signal, bounded, protections } = await this.start({ projectId, draft, by });
     const page = await bounded(
-      this.deps.datasets.findDatasetPage({ projectId, slugOrId: datasetId, page: 1, limit }),
+      this.deps.datasets.findDatasetPage({
+        projectId,
+        slugOrId: datasetId,
+        page: pageNumber,
+        limit,
+      }),
     );
     if (page === null) throw new OnlineEvaluationBacktestDatasetNotFoundError();
     const missing = backtestMissingColumnsOf({
@@ -132,11 +145,15 @@ export class EvaluationDraftBacktestService {
     });
     if (missing.length > 0) throw new OnlineEvaluationBacktestColumnMissingError(missing);
 
-    const inputs = page.datasetRecords.map((record) => ({
+    const inputs = page.datasetRecords.slice(0, hook?.rows).map((record) => ({
       rowId: record.id,
       variables: backtestVariablesOf({ entry: record.entry, columns }),
       expected: expectedColumn === null ? "" : expectedTextOf(record.entry[expectedColumn]),
     }));
+    if (inputs.length > 0) {
+      await bounded(this.deps.budgets.assertNotSpent({ projectId, draft }));
+      await hook?.beforeCalls(inputs.map((row) => row.rowId));
+    }
     const rows = await this.judgeAll({
       projectId,
       // The dataset's own id: the input may name it by its slug.
@@ -146,8 +163,12 @@ export class EvaluationDraftBacktestService {
       protections,
       signal,
       inputs,
+      ...(hook === undefined ? {} : { costIdOf: hook.costIdOf }),
     });
-    return { ...answerOf({ rows, protections }), rowCount: page.count };
+    return {
+      ...answerOf({ rows, canSeeCosts: hook !== undefined || protections.canSeeCosts === true }),
+      rowCount: page.count,
+    };
   }
 
   /**
@@ -162,7 +183,8 @@ export class EvaluationDraftBacktestService {
     by: Readonly<{ id: string }>;
   }): Promise<EvaluatorTestResult> {
     const { projectId, draft, rows: given } = evaluatorTestInputSchema.parse(raw);
-    const { signal, protections } = await this.start({ projectId, draft, by });
+    const { signal, bounded, protections } = await this.start({ projectId, draft, by });
+    await bounded(this.deps.budgets.assertNotSpent({ projectId, draft }));
     const rows = await this.judgeAll({
       projectId,
       datasetId: undefined,
@@ -178,7 +200,7 @@ export class EvaluationDraftBacktestService {
         captured,
       })),
     });
-    return answerOf({ rows, protections });
+    return answerOf({ rows, canSeeCosts: protections.canSeeCosts === true });
   }
 
   /** The deadline and what the member may see, read before any call is paid for. */
@@ -255,6 +277,7 @@ export class EvaluationDraftBacktestService {
     signal,
     rowId,
     variables,
+    costIdOf,
     traceId,
     captured,
   }: RowRun & Omit<BacktestRowInput, "expected">): Promise<SingleEvaluationResult> {
@@ -285,6 +308,7 @@ export class EvaluationDraftBacktestService {
           userId,
           traceId: rowId,
           row: { ...(datasetId === undefined ? {} : { datasetId }), rowId },
+          ...(costIdOf === undefined ? {} : { costId: costIdOf(rowId) }),
           result,
         });
         return result;

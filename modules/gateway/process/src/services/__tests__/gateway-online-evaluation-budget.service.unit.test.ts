@@ -249,6 +249,22 @@ describe("the budget check of an online evaluation", () => {
       expect(await check({ cap: 1, isFresh: true })).toEqual({ decision: "unreadable" });
     });
 
+    /** @scenario A check can ask for a reading taken now */
+    it("stops on a blocking budget spent since the last reading, when asked for a fresh one", async () => {
+      const { world, check } = gateway({ budgets: [blocking()] });
+      expect(await check()).toEqual({ decision: "allow" });
+      world.spentUsd["bdg-1"] = 10;
+
+      expect(await check()).toEqual({ decision: "allow" });
+      expect(await check({ isFresh: true })).toMatchObject({
+        decision: "stop",
+        stop: { budget: { kind: "budget", id: "bdg-1", name: "bdg-1 name" } },
+      });
+
+      world.readable = false;
+      expect(await check({ isFresh: true })).toEqual({ decision: "unreadable" });
+    });
+
     /** @scenario A check for a reading taken now does not take one already on its way */
     it("reads again once the read already running has answered", async () => {
       const { world, check } = gateway();

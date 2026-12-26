@@ -3693,10 +3693,23 @@ const presentations = {
     title: "Dataset not found",
     describe: () => "The dataset was not found. It may have been archived. Pick another one.",
   },
+  online_evaluation_backtest_empty: {
+    title: "Nothing to judge",
+    describe: () => "No trace in the range matches the query, or the dataset has no rows.",
+  },
+  online_evaluation_backtest_run_not_found: {
+    title: "Backtest not found",
+    describe: () => "The backtest was not found. Run it again.",
+  },
   online_evaluation_backtest_topics_unsupported: {
     title: "Topics cannot be backtested on past traces",
     describe: () =>
       "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
+  },
+  online_evaluation_test_budget_spent: {
+    title: "A spending limit is reached",
+    describe: (error) =>
+      `The budget "${str(error, "budget", "over this project")}" is spent. Raise it under AI Gateway, Budgets, or try again once it resets.`,
   },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",

@@ -31,6 +31,7 @@ export async function recordDraftTestCost({
   userId,
   traceId,
   row,
+  costId = generate(COST_ID_RESOURCE).toString(),
   result,
 }: {
   costs: Pick<EvaluationCostService, "recordEntry">;
@@ -40,13 +41,15 @@ export async function recordDraftTestCost({
   traceId: string;
   /** A row judged in place of a trace, named on the cost row; a typed one has no dataset. */
   row?: Readonly<{ datasetId?: string; rowId: string }>;
+  /** A background run's own id for the row, which the ledger holds once. */
+  costId?: string;
   result: SingleEvaluationResult;
 }): Promise<void> {
   const cost = result.status === "error" ? null : result.cost;
   if (!cost || !(cost.amount > 0)) return;
   try {
     await costs.recordEntry({
-      id: generate(COST_ID_RESOURCE).toString(),
+      id: costId,
       projectId,
       costType: "EVALUATION_TEST",
       costName: draft.evaluatorType,

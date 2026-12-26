@@ -80,6 +80,8 @@ const TENANT_ID_TABLES = [
   "evaluation_analytics",
   "evaluation_analytics_id_index",
   "evaluation_analytics_rollup",
+  "evaluation_backtest_rows",
+  "evaluation_backtests",
   "evaluation_runs",
   "evaluation_runs_by_trace_id_index",
   "evaluation_runs_id_index",

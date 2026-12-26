@@ -14,11 +14,17 @@ import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { renderWithMonitorHost } from "../../../testing.tsx";
 import { BacktestPane } from "../backtest-pane.tsx";
 
+type DatasetRow = { rowId: string; agrees: boolean | null };
+
 const store = vi.hoisted(() => ({
   datasets: [] as { id: string; name: string; columnTypes: { name: string; type: string }[] }[],
   sent: [] as Record<string, unknown>[],
   refusal: undefined as string | undefined,
-  result: undefined as unknown,
+  rows: [] as DatasetRow[],
+  /** The pages of rows whose request fails, by the error it answers with. */
+  failingPages: {} as Record<number, unknown>,
+  /** Holds each page of rows until it is released. */
+  heldPages: undefined as Map<number, () => void> | undefined,
   listed: [] as Record<string, unknown>[],
   cutToDays: null as number | null,
   hasMore: false,
@@ -27,6 +33,8 @@ const store = vi.hoisted(() => ({
   traceRefusal: undefined as string | undefined,
   /** The traces whose request fails while the others answer. */
   failing: [] as string[],
+  /** The traces whose request finds the budget spent. */
+  overBudget: [] as string[],
   /** Holds each request until its first trace is released. */
   held: undefined as Map<string, () => void> | undefined,
   traceRows: [] as { traceId: string; agrees: boolean | null }[],
@@ -39,6 +47,7 @@ async function answerTraces(input: { traceIds: string[] }) {
   if (held) await new Promise<void>((resolve) => held.set(input.traceIds[0] ?? "", resolve));
   if (store.traceRefusal !== undefined) throw new Error(store.traceRefusal);
   if (input.traceIds.some((traceId) => store.failing.includes(traceId))) throw new Error("boom");
+  if (input.traceIds.some((traceId) => store.overBudget.includes(traceId))) throw budgetSpent();
   const rows = store.traceRows.filter(({ traceId }) => input.traceIds.includes(traceId));
   const compared = rows.filter(({ agrees }) => agrees !== null);
   return {
@@ -54,6 +63,34 @@ async function answerTraces(input: { traceIds: string[] }) {
   };
 }
 
+/** One page of the dataset's rows, as the request asks for it. */
+async function answerRows(input: { page: number; limit: number }) {
+  store.sent.push(input);
+  const { heldPages } = store;
+  if (heldPages) await new Promise<void>((resolve) => heldPages.set(input.page, resolve));
+  if (store.refusal !== undefined) throw new Error(store.refusal);
+  if (input.page in store.failingPages) throw store.failingPages[input.page];
+  const rows = store.rows.slice((input.page - 1) * input.limit, input.page * input.limit);
+  const compared = rows.filter(({ agrees }) => agrees !== null);
+  return {
+    rows,
+    rowCount: store.rows.length,
+    agreement: {
+      matched: compared.filter(({ agrees }) => agrees).length,
+      compared: compared.length,
+    },
+    totalCostUsd: 0.001 * rows.length,
+    hasLateCosts: false,
+  };
+}
+
+/** The refusal of a spent budget, as the client reads it off the wire. */
+function budgetSpent() {
+  const code = "online_evaluation_test_budget_spent";
+  const meta = { budget: "Company AI", resumesAt: null };
+  return Object.assign(new Error(code), { data: { error: { code, httpStatus: 402, meta } } });
+}
+
 vi.mock("@langwatch/dataset-client", () => ({
   datasetClient: createApiFixture(
     {
@@ -65,6 +102,14 @@ vi.mock("@langwatch/dataset-client", () => ({
               isLoading: false,
               isError: false,
               refetch: () => Promise.resolve(),
+            }),
+          },
+          recordCounts: {
+            useQuery: ({ datasetIds }: { datasetIds: string[] }) => ({
+              data: datasetIds.map((datasetId) => ({
+                datasetId,
+                recordCount: store.rows.length,
+              })),
             }),
           },
         } as never,
@@ -80,14 +125,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     {
       evaluations: createApiFixture(
         {
+          getOnlineEvaluationBacktestRun: {
+            useQuery: () => ({ data: { run: null }, dataUpdatedAt: 0, refetch: vi.fn() }),
+          },
+          startOnlineEvaluationBacktestRun: {
+            useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
+          },
+          stopOnlineEvaluationBacktestRun: {
+            useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
+          },
           backtestOnlineEvaluation: {
-            useMutation: () => ({
-              mutateAsync: async (input: Record<string, unknown>) => {
-                store.sent.push(input);
-                if (store.refusal !== undefined) throw new Error(store.refusal);
-                return store.result;
-              },
-            }),
+            useMutation: () => ({ mutateAsync: answerRows }),
           },
           backtestOnlineEvaluationOnTraces: {
             useMutation: () => ({ mutateAsync: answerTraces }),
@@ -145,7 +193,18 @@ function rowOf(rowId: string, input: string, verdict: Record<string, unknown>) {
     expected: null,
     agrees: null,
     ...verdict,
-  };
+  } as DatasetRow;
+}
+
+/** This many rows, every one agreeing with its expected answer. */
+function agreeingRows(count: number): DatasetRow[] {
+  return Array.from({ length: count }, (_unused, index) =>
+    rowOf(`row_${index + 1}`, `Refund ${index + 1}`, {
+      passed: true,
+      expected: "yes",
+      agrees: true,
+    }),
+  );
 }
 
 function traceRowOf(traceId: string, input: string, verdict: Record<string, unknown>) {
@@ -170,6 +229,9 @@ beforeEach(() => {
   store.traceSent = [];
   store.traceRefusal = undefined;
   store.failing = [];
+  store.overBudget = [];
+  store.failingPages = {};
+  store.heldPages = undefined;
   store.held = undefined;
   store.listed = [];
   store.cutToDays = null;
@@ -183,16 +245,10 @@ beforeEach(() => {
   store.datasets = [REFUND_QA];
   store.sent = [];
   store.refusal = undefined;
-  store.result = {
-    rows: [
-      rowOf("row_1", "Torn jacket, refund 129", { passed: true, expected: "yes", agrees: true }),
-      rowOf("row_2", "Gift return, refund 60", { passed: true, expected: "no", agrees: false }),
-    ],
-    rowCount: 60,
-    agreement: { matched: 1, compared: 2 },
-    totalCostUsd: 0.002,
-    hasLateCosts: false,
-  };
+  store.rows = [
+    rowOf("row_1", "Torn jacket, refund 129", { passed: true, expected: "yes", agrees: true }),
+    rowOf("row_2", "Gift return, refund 60", { passed: true, expected: "no", agrees: false }),
+  ];
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -245,9 +301,111 @@ describe("given the Backtest tab", () => {
     expect(missed).toHaveTextContent("expected no");
     expect(within(missed).getByTestId("backtest-verdict")).toHaveTextContent("pass");
     expect(screen.getByTestId("backtest-agreement")).toHaveTextContent("Matches label: 1 of 2");
-    expect(screen.getByTestId("backtest-notes")).toHaveTextContent(
-      "Ran on the first 2 of 60 rows.",
+    expect(store.sent).toHaveLength(1);
+  });
+
+  /** @scenario "Backtest on a dataset takes a count and shows its cost before it runs" */
+  it("shows the rows there are and what the picked count costs, then runs on that many", async () => {
+    store.rows = agreeingRows(60);
+    renderPane();
+    await pickDataset();
+
+    const plan = () => screen.getByTestId("backtest-waiting");
+    expect(plan()).toHaveTextContent("the first 20 of 60 rows. Costs about $0.04 to run.");
+    await user().selectOptions(screen.getByTestId("test-count"), "100");
+    expect(plan()).toHaveTextContent("all 60 rows. Costs about $0.12 to run.");
+    await user().selectOptions(screen.getByTestId("test-count"), "5");
+    await user().click(screen.getByTestId("run-backtest"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-notes")).toHaveTextContent(
+        "Ran on the first 5 of 60 rows.",
+      ),
     );
+    expect(store.sent).toEqual([expect.objectContaining({ page: 1, limit: 5 })]);
+  });
+
+  /** @scenario "Backtest on an empty dataset says it has no rows" */
+  it("says an empty dataset has no rows, and asks nothing", async () => {
+    store.rows = [];
+    renderPane();
+    await pickDataset();
+
+    expect(screen.getByText("This dataset has no rows.")).toBeInTheDocument();
+    expect(screen.getByTestId("run-backtest")).toBeDisabled();
+    expect(screen.queryByTestId("backtest-failed")).toBeNull();
+    expect(store.sent).toEqual([]);
+  });
+
+  /** @scenario "Backtest on a dataset shows each page of verdicts as it comes" */
+  it("asks for ten rows at a time and shows the agreement so far", async () => {
+    store.rows = agreeingRows(25);
+    store.heldPages = new Map();
+    renderPane();
+    await pickDataset();
+    await user().selectOptions(screen.getByTestId("backtest-expected"), "label");
+    await user().selectOptions(screen.getByTestId("test-count"), "50");
+    await user().click(screen.getByTestId("run-backtest"));
+
+    await waitFor(() => expect(store.heldPages?.has(1)).toBe(true));
+    store.heldPages.get(1)?.();
+    await waitFor(() => expect(store.heldPages?.has(2)).toBe(true));
+    expect(screen.getByTestId("backtest-notes")).toHaveTextContent("10 of 25 rows judged so far.");
+    expect(screen.getByTestId("backtest-agreement")).toHaveTextContent("Matches label: 10 of 10");
+    store.heldPages.get(2)?.();
+    await waitFor(() => expect(store.heldPages?.has(3)).toBe(true));
+    store.heldPages.get(3)?.();
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-agreement")).toHaveTextContent("Matches label: 25 of 25"),
+    );
+    expect(store.sent.map(({ page, limit }) => [page, limit])).toEqual([
+      [1, 10],
+      [2, 10],
+      [3, 10],
+    ]);
+    expect(screen.queryByTestId("backtest-show")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Backtest on a dataset keeps the verdicts it has when a later page fails" */
+  it("keeps the first page and says how many rows did not run", async () => {
+    store.rows = agreeingRows(20);
+    store.failingPages = { 2: new Error("boom") };
+    renderPane();
+    await pickDataset();
+    await user().click(screen.getByTestId("run-backtest"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-notes")).toHaveTextContent("10 of them did not run."),
+    );
+    expect(screen.getByTestId("backtest-row-row_10")).toBeInTheDocument();
+  });
+
+  /** @scenario "Backtest can show only the rows that disagree" */
+  it("lists only the disagreeing row once Disagrees is picked", async () => {
+    renderPane();
+    await pickDataset();
+    await user().selectOptions(screen.getByTestId("backtest-expected"), "label");
+    await user().click(screen.getByTestId("run-backtest"));
+    await user().click(await screen.findByText("Disagrees 1"));
+
+    await waitFor(() => expect(screen.queryByTestId("backtest-row-row_1")).not.toBeInTheDocument());
+    expect(screen.getByTestId("backtest-row-row_2")).toBeInTheDocument();
+  });
+
+  /** @scenario "Backtest stops at a spent budget and names it" */
+  it("sends no further page and names the spent budget", async () => {
+    store.rows = agreeingRows(50);
+    store.failingPages = { 2: budgetSpent() };
+    renderPane();
+    await pickDataset();
+    await user().selectOptions(screen.getByTestId("test-count"), "50");
+    await user().click(screen.getByTestId("run-backtest"));
+
+    expect(await screen.findByTestId("backtest-stopped")).toHaveTextContent(
+      'The budget "Company AI" is spent.',
+    );
+    expect(store.sent).toHaveLength(2);
+    expect(screen.getByTestId("backtest-row-row_10")).toBeInTheDocument();
   });
 
   /** @scenario "A variable's column can be cleared" */
@@ -396,6 +554,25 @@ describe("given the Backtest tab on past traces", () => {
     expect(rowOfTrace("trace_3").getByTestId("backtest-not-run-trace_3")).toBeInTheDocument();
   });
 
+  /** @scenario "Backtest stops at a spent budget and names it" */
+  it("keeps the verdicts so far and names the spent budget", async () => {
+    store.traceRows = Array.from({ length: 20 }, (_unused, index) =>
+      traceRowOf(`trace_${index}`, `Refund ${index}`, { passed: true }),
+    );
+    store.overBudget = store.traceRows.slice(4).map(({ traceId }) => traceId);
+    renderPane();
+    await user().click(screen.getByTestId("run-backtest"));
+
+    expect(await screen.findByTestId("backtest-stopped")).toHaveTextContent(
+      'The budget "Company AI" is spent.',
+    );
+    expect(store.traceSent.length).toBeLessThan(10);
+    expect(
+      within(screen.getByTestId("backtest-row-trace_0")).getByTestId("backtest-verdict"),
+    ).toHaveTextContent("pass");
+  });
+
+  /** @scenario "Backtest can show only the rows that disagree" */
   /** @scenario "Backtest on a saved evaluation counts how many verdicts agree with the current version" */
   it("counts the agreeing verdicts and strikes through the stored one that changed", async () => {
     store.traceRows = [
@@ -425,6 +602,10 @@ describe("given the Backtest tab on past traces", () => {
     expect(
       within(screen.getByTestId("backtest-row-trace_1")).queryByTestId("backtest-was"),
     ).not.toBeInTheDocument();
+
+    await user().click(screen.getByText("Disagrees 1"));
+    expect(screen.queryByTestId("backtest-row-trace_1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("backtest-row-trace_3")).toBeInTheDocument();
   });
 
   /** @scenario "Backtest on past traces says when no trace matched in the window" */

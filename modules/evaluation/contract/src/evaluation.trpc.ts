@@ -14,14 +14,22 @@ import {
   evaluatorTestResultSchema,
   onlineEvaluationBacktestInputSchema,
   onlineEvaluationBacktestResultSchema,
+  onlineEvaluationBacktestRunFindInputSchema,
+  onlineEvaluationBacktestRunFoundSchema,
+  onlineEvaluationBacktestRunRowsInputSchema,
+  onlineEvaluationBacktestRunRowsSchema,
+  onlineEvaluationBacktestRunStartedSchema,
+  onlineEvaluationBacktestRunStartInputSchema,
+  onlineEvaluationBacktestRunStopInputSchema,
+  onlineEvaluationBacktestRunStopRequestedSchema,
+  onlineEvaluationEstimateInputSchema,
+  onlineEvaluationEstimateSchema,
   onlineEvaluationTestInputSchema,
   onlineEvaluationTestPreviewInputSchema,
   onlineEvaluationTestPreviewSchema,
   onlineEvaluationTestResultSchema,
   onlineEvaluationTraceBacktestInputSchema,
   onlineEvaluationTraceBacktestResultSchema,
-  onlineEvaluationEstimateInputSchema,
-  onlineEvaluationEstimateSchema,
   runTraceEvaluationInputSchema,
   warmupEvaluatorsInputSchema,
 } from "./evaluation-trpc.schemas.ts";
@@ -112,6 +120,29 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .mutation("backtestOnlineEvaluationOnTraces")
   .withInput(onlineEvaluationTraceBacktestInputSchema)
   .withOutput(onlineEvaluationTraceBacktestResultSchema)
+
+  /**
+   * Starts a backtest the worker judges in the background, on up to 200 past traces or 1,000
+   * dataset rows. Answers with its id before any row is judged (ADR-284).
+   */
+  .mutation("startOnlineEvaluationBacktestRun")
+  .withInput(onlineEvaluationBacktestRunStartInputSchema)
+  .withOutput(onlineEvaluationBacktestRunStartedSchema)
+
+  /** Ends a background backtest before its next page; one that already ended stays as it is. */
+  .mutation("stopOnlineEvaluationBacktestRun")
+  .withInput(onlineEvaluationBacktestRunStopInputSchema)
+  .withOutput(onlineEvaluationBacktestRunStopRequestedSchema)
+
+  /** The latest background backtest of an evaluation from the last day, with its progress. */
+  .query("getOnlineEvaluationBacktestRun")
+  .withInput(onlineEvaluationBacktestRunFindInputSchema)
+  .withOutput(onlineEvaluationBacktestRunFoundSchema)
+
+  /** A background backtest's judged rows, a page at a time, all or those that disagree. */
+  .query("listOnlineEvaluationBacktestRunRows")
+  .withInput(onlineEvaluationBacktestRunRowsInputSchema)
+  .withOutput(onlineEvaluationBacktestRunRowsSchema)
 
   /**
    * The traces a test of the draft's query would run on, with their variables, before any judge

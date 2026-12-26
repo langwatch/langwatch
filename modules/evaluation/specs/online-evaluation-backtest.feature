@@ -7,7 +7,7 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   days (7, 30 or 90 in the editor, at most 90) and how many traces to run on (20 by default, at
   most 50). It reads the latest traces (conversations, at conversation level, by their latest
   trace) the draft's query matched in that window through the same reads, run path, deadline and
-  concurrency a test takes. Given the saved evaluation being edited, each verdict is set beside
+  concurrency a test takes. A preview lists up to 100, which the editor judges a few per request. Given the saved evaluation being edited, each verdict is set beside
   the latest verdict the version it runs now stored for the same trace: an older version's
   verdict answers another prompt, so it is left out. The route asks
   `evaluations:manage` and `traces:view`.
@@ -15,7 +15,8 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   `evaluations.backtestOnlineEvaluation` takes the same draft a test takes, a dataset, the column
   each of the draft's variables reads, and an optional column holding the expected answer. A
   dataset row has no trace, so the query is not read: each variable is the row's cell in its
-  column. The draft runs on the dataset's first rows (20 by default, at most 50) through the same
+  column. The draft runs on one page of the dataset's rows (the first 20 by default, at most 50 a
+  request; the editor asks for the next pages in turn) through the same
   evaluator run path a test takes, with the same deadline and concurrency. Nothing is reported,
   no cap counts it, and each priced call is a Cost row of type EVALUATION_TEST naming the dataset
   row. The route asks `evaluations:manage` and `datasets:view`. ADR-244.
@@ -86,6 +87,20 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     And a backtest asking for more than 50 rows is refused before any read
 
   @unit
+  Scenario: A backtest runs on the page of the dataset it asks for
+    Given a dataset of 80 rows
+    When the member backtests the draft asking for page 3 of 10 rows
+    Then the draft runs on rows 21 to 30 and the answer says the dataset holds 80 rows
+    And a page past the last row runs nothing and answers no rows
+
+  @unit
+  Scenario: A backtest is refused before any call once a budget of the project is spent
+    Given a blocking budget named "Company AI" over the project is spent
+    When the member backtests the draft on a dataset or on past traces
+    Then the backtest is refused with online_evaluation_test_budget_spent naming "Company AI"
+    And no evaluator runs and no Cost row is written
+
+  @unit
   Scenario: Each priced call writes a test cost row naming the dataset row
     When the member backtests the draft and a call costs money
     Then a Cost row of type EVALUATION_TEST is written with the dataset and row id
@@ -144,6 +159,7 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     When the member backtests the draft on past traces asking for 50
     Then the draft runs on the latest 50 and the answer says more matched
     And a backtest asking for more than 50 traces is refused before any read
+    And a preview lists up to 100 traces, so the editor can judge them over several requests
 
   @unit
   Scenario: A backtest on past traces picks the newest matches, trying the last day first
@@ -185,6 +201,12 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
     Then the row whose verdict is still pass agrees
     And the row whose verdict turned to pass does not agree and carries the stored fail
     And the answer counts 1 of 2 agreeing
+
+  @unit
+  Scenario: Verdicts already paid for are kept when the stored ones cannot be read
+    Given the draft has judged two past traces
+    When the read of the stored verdicts fails
+    Then both rows come back with their verdict, and neither is compared
 
   @unit
   Scenario: Only the saved evaluation's latest finished verdict on a trace is compared

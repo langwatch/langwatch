@@ -280,9 +280,11 @@ function bodyWithRename({
 
 /**
  * The code with one of its `__call__`'s variables renamed, in the parameters and the body. Code
- * that already uses the new name, or that this cannot follow, comes back as it is.
+ * that already uses the new name, or that this cannot follow, comes back as it is, as does a
+ * rename to a word Python reserves: `return class` would not parse, nor be renamed back.
  */
 export function codeWithRename({ code, rename }: { code: string; rename: CodeRename }): string {
+  if (isReservedInPython(rename.to)) return code;
   const entry = entryOf(code);
   const parameter = entry?.parameters.find(({ name }) => name === rename.from);
   if (entry === undefined || parameter === undefined) return code;

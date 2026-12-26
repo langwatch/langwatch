@@ -3,6 +3,8 @@ import type { EvaluationServerConfig } from "@langwatch/evaluation-contract";
 import type { ObjectStorage } from "@langwatch/process-stores";
 import type { RedisConnection } from "@langwatch/redis-client";
 
+import { ClickHouseEvaluationBacktestRowRepository } from "../clickhouse/clickhouse.evaluation-backtest-row.repository.ts";
+import { ClickHouseEvaluationBacktestRunRepository } from "../clickhouse/clickhouse.evaluation-backtest-run.repository.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse/clickhouse.evaluation-session.store.ts";
 import type { EvaluationClickHouseResolver } from "../clickhouse/clickhouse.evaluation-session.store.ts";
 import { ClickHouseEvaluationStoredErrorRepository } from "../clickhouse/clickhouse.evaluation-stored-error.repository.ts";
@@ -72,6 +74,11 @@ export class LiveEvaluationRepositories {
       storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
         client: clickhouse,
         privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
+      backtestRuns: ClickHouseEvaluationBacktestRunRepository.create({ resolveClient }),
+      backtestRows: ClickHouseEvaluationBacktestRowRepository.create({
+        resolveClient,
+        resolveQueryClient: async () => clickhouse,
       }),
       stuckRuns: ClickHouseEvaluationStuckRunRepository.create({
         resolveClient,

@@ -402,6 +402,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the code stays exactly as written
 
   @unit
+  Scenario: A rename to a word Python reserves leaves the code as it is
+    Given code reading output
+    When output is renamed to class
+    Then the code stays exactly as written, so the next rename still finds output
+
+  @unit
+  Scenario: Starter code stays a starter through a rename
+    Given the starter code nobody edited
+    When output is renamed to answer and the query then moves to a conversation
+    Then the starter is written again each time and reads only the variables the query gives
+    And after the rename it still checks answer, not the input beside it
+
+  @unit
   Scenario: A rename the code cannot follow leaves the code as it is
     Given code that reads its variables through locals or eval, takes output again in a lambda, prints the name in an f-string or has no __call__
     When output is renamed to answer
@@ -725,7 +738,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: Backtest on past traces takes a range and a count, as Your traces does
     Given Backtest runs on 20 traces of the last 7 days by default
-    When the member picks another range or 5, 10 or 50 traces
+    When the member picks another range or 5, 10, 50 or 100 traces
     Then that many of the range's latest matches are judged
     And the pane says what the run is expected to cost, and after it when more traces matched
 
@@ -755,6 +768,53 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given the backtest is refused because the query cannot be run
     When the member runs Backtest on past traces
     Then the pane says to fix the query and offers Retry
+
+  @integration
+  Scenario: Backtest on a dataset takes a count and shows its cost before it runs
+    Given a dataset of 60 rows and a judge that costs 0.002 USD a call
+    When the member picks the dataset
+    Then the pane says it holds 60 rows and that 20 rows cost about $0.04 to run
+    When the member asks for 100 rows
+    Then the pane says about $0.12, the cost of the 60 rows there are
+
+  @integration
+  Scenario: Backtest on an empty dataset says it has no rows
+    When the member picks a dataset without rows
+    Then the pane says "This dataset has no rows." and Run backtest is not available
+
+  @integration
+  Scenario: Backtest on a dataset shows each page of verdicts as it comes
+    Given a dataset of 25 rows
+    When the member runs Backtest on 50 rows
+    Then the rows are asked for ten at a time, in order, and no page past the last row is asked for
+    And the verdicts and the agreement so far show while the next page runs
+    And at the end the pane counts the agreement over the 25 rows
+
+  @integration
+  Scenario: Backtest on a dataset keeps the verdicts it has when a later page fails
+    Given the second page of rows fails
+    When the member runs Backtest on 20 rows
+    Then the first 10 verdicts stay and the pane says 10 rows did not run
+
+  @integration
+  Scenario: Backtest can show only the rows that disagree
+    Given a finished backtest where one of two verdicts does not match the expected answer
+    When the member picks Disagrees
+    Then only that row is listed
+    And a backtest whose verdicts all match offers no such choice
+
+  @integration
+  Scenario: Backtest stops at a spent budget and names it
+    Given a budget named "Company AI" is spent after the first page of rows
+    When the member runs Backtest on a dataset or on past traces
+    Then no further request is sent and the verdicts so far stay
+    And the pane says the budget "Company AI" is spent
+
+  @integration
+  Scenario: Test it names the budget that stopped it
+    Given a budget named "Company AI" is spent
+    When the member runs Test it
+    Then the panel says the budget "Company AI" is spent
 
   @integration
   Scenario: Backtest says when the project has no datasets

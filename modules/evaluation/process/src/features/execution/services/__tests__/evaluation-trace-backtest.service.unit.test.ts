@@ -10,25 +10,38 @@ import type {
 import { type Authorization, sealAuthorization } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
+  type EvaluationCostRecord,
   onlineEvaluationTestInputSchema,
   type OnlineEvaluationTraceBacktestInput,
   type TraceEvaluationData,
+  onlineEvaluationTestPreviewInputSchema,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import type {
   MonitorApi,
   MonitorMatchPlan,
   MonitorQueryDescription,
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { storedBacktestOf } from "../../../../__tests__/support/evaluation-backtest-run.fixtures.ts";
+import { budgetSpent } from "../../../../__tests__/support/online-evaluation-budget.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
+import {
+  MemoryEvaluationBacktestRowRepository,
+  MemoryEvaluationBacktestRunRepository,
+} from "../../../../repositories/memory/memory.evaluation-backtest-run.repository.ts";
 import {
   storedAgreementOf,
   storedVerdictsOf,
 } from "../../../../rules/evaluation-backtest.rules.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
+import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
+import { EvaluationBacktestPageService } from "../../../backtest/services/evaluation-backtest-page.service.ts";
+import { EvaluationDraftBudgetService } from "../evaluation-draft-budget.service.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationTraceBacktestService } from "../evaluation-trace-backtest.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -131,7 +144,13 @@ function harness({
   evaluatorSince = null,
   lastDay = Number.POSITIVE_INFINITY,
   neverAnswers,
+  budget = async () => ({ decision: "allow" }),
+  storedReadFails = false,
 }: {
+  /** Whether the read of the stored verdicts fails. */
+  storedReadFails?: boolean;
+  /** What the gateway answers for the project's budgets. */
+  budget?: () => Promise<OnlineEvaluationBudgetCheck>;
   traces?: Record<string, Record<string, unknown>>;
   stored?: TraceEvaluationData[];
   description?: MonitorQueryDescription;
@@ -153,6 +172,7 @@ function harness({
   const keyPasses: LangWatchQLPassInput[] = [];
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
+  const costs: EvaluationCostRecord[] = [];
   const mappedReads: { traceId: string; mappings: unknown }[] = [];
   const storedReads: {
     traceIds: readonly string[];
@@ -202,6 +222,9 @@ function harness({
       neverAnswers === "protections" ? pending() : Promise.resolve({ canSeeCosts } as never),
   };
   const tests = EvaluationDraftTestService.create({
+    budgets: EvaluationDraftBudgetService.create({
+      budgets: MemoryProviderSpendChannel.create({ check: budget }),
+    }),
     flag: { isOn: async () => true },
     monitors,
     analytics,
@@ -221,7 +244,12 @@ function harness({
       readTraceMedia: async () => ({}),
     },
     preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
-    costs: { recordEntry: async (entry) => ({ id: entry.id }) },
+    costs: {
+      recordEntry: async (entry) => {
+        costs.push(entry);
+        return { id: entry.id };
+      },
+    },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: protections,
     retention: { getRetentionDays: async () => 0 },
@@ -232,6 +260,7 @@ function harness({
     tests,
     runs: {
       findTraceEvaluations: async ({ traceIds, withoutInputs, authorization }) => {
+        if (storedReadFails) throw new Error("the store is down");
         storedReads.push({
           traceIds,
           authorization,
@@ -254,7 +283,7 @@ function harness({
   });
   const backtest = (input: OnlineEvaluationTraceBacktestInput) =>
     service.backtest({ input, by: USER });
-  return { service, tests, backtest, keyPasses, pages, runs, mappedReads, storedReads };
+  return { service, tests, backtest, keyPasses, pages, runs, costs, mappedReads, storedReads };
 }
 
 async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
@@ -393,6 +422,32 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       expect(error).toBeDefined();
       expect(keyPasses).toEqual([]);
     });
+
+    /** @scenario "A backtest on past traces runs on at most the number of traces it asks for, up to 50" */
+    it("lets a preview list up to 100", () => {
+      const preview = (limit: number) =>
+        onlineEvaluationTestPreviewInputSchema.validate({
+          projectId: "p",
+          query: "SELECT 1",
+          limit,
+        });
+      expect([preview(100), preview(101)]).toEqual([true, false]);
+    });
+  });
+
+  describe("given a blocking budget over the project is spent", () => {
+    /** @scenario "A backtest is refused before any call once a budget of the project is spent" */
+    it("refuses with the budget's name and judges no trace", async () => {
+      const { backtest, runs } = harness({ budget: async () => budgetSpent() });
+
+      const error = await refusalOf(backtest(inputOf()));
+
+      expect(error).toMatchObject({
+        code: "online_evaluation_test_budget_spent",
+        meta: { budget: "Company AI" },
+      });
+      expect(runs).toEqual([]);
+    });
   });
 
   describe("given the saved evaluation stored pass on one trace and fail on another", () => {
@@ -422,6 +477,25 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
       expect(storedReads).toEqual([
         { traceIds: ["trace-a", "trace-b"], withoutInputs: true, authorization: PROOF },
       ]);
+    });
+  });
+
+  describe("given the stored verdicts cannot be read once the draft has judged", () => {
+    /** @scenario "Verdicts already paid for are kept when the stored ones cannot be read" */
+    it("answers every verdict without comparing", async () => {
+      const { backtest, runs } = harness({
+        traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
+        storedReadFails: true,
+      });
+
+      const result = await backtest(inputOf());
+
+      expect(runs).toHaveLength(2);
+      expect(result.rows).toMatchObject([
+        { traceId: "trace-a", passed: true, previous: null, agrees: null },
+        { traceId: "trace-b", passed: true, previous: null, agrees: null },
+      ]);
+      expect(result.agreement).toEqual({ matched: 0, compared: 0 });
     });
   });
 
@@ -628,6 +702,78 @@ describe("Feature: Backtest an unsaved online evaluation on past traces", () => 
 
       expect(error).toMatchObject({ code: "online_evaluation_backtest_topics_unsupported" });
       expect(keyPasses).toEqual([]);
+    });
+  });
+
+  describe("given a page of a background run on past traces", () => {
+    /** @scenario "A page on past traces claims its rows before it pays for them" */
+    it("claims each row before the first call, and calls nothing when it comes back", async () => {
+      const traces = { "trace-a": { input: "refund?" }, "trace-b": { input: "order?" } };
+      const range = { projectId: PROJECT_ID, backtestId: "backtest-1", start: 0, end: 2 };
+      const runs = MemoryEvaluationBacktestRunRepository.create();
+      const rows = MemoryEvaluationBacktestRowRepository.create();
+      const seenAtCall: string[][] = [];
+      const judging = harness({
+        traces,
+        run: async () => {
+          seenAtCall.push((await rows.findBetween(range)).map((row) => row.status));
+          return { status: "processed", passed: true, cost: { amount: 0.002, currency: "USD" } };
+        },
+      });
+      const judged: unknown[] = [];
+      const page = EvaluationBacktestPageService.create({
+        runs,
+        rows,
+        datasetBacktests: { backtest: async () => Promise.reject(new Error("no dataset")) },
+        traceBacktests: judging.service,
+        commands: {
+          pageJudged: async (recorded) => {
+            judged.push(recorded.rows.map(({ rowId, passed }) => [rowId, passed]));
+          },
+          finished: async () => {},
+        },
+        retention: { getRetentionDays: async () => 30 },
+        erasedTraces: EvaluationErasedTraceService.create({
+          traces: { findErasedTraceIds: async () => [] },
+        }),
+        traces: { findTraceStartTimes: async () => [] },
+      });
+      const window = { from: "2026-12-15T12:00:00Z", to: "2026-12-22T12:00:00Z" };
+      const picks = Object.keys(traces).map((traceId) => ({ traceId }));
+      const { draft } = onlineEvaluationTestInputSchema.parse({
+        projectId: PROJECT_ID,
+        draft: DRAFT,
+      });
+      const definition = { draft, source: { kind: "traces" as const, window, picks } };
+      await runs.upsert({
+        projectId: PROJECT_ID,
+        run: storedBacktestOf({ state: { definition, total: 2, startedAt: NOW }, updatedAt: NOW }),
+      });
+      const delivered = { projectId: PROJECT_ID, backtestId: "backtest-1", page: 1 };
+
+      await page.judgePage(delivered);
+      await page.judgePage(delivered);
+
+      expect(seenAtCall).toEqual([
+        ["claimed", "claimed"],
+        ["claimed", "claimed"],
+      ]);
+      expect(judging.runs).toHaveLength(2);
+      const counted = [
+        ["trace-a", true],
+        ["trace-b", true],
+      ];
+      expect(judged).toEqual([counted, counted]);
+      expect(await rows.findBetween(range)).toMatchObject([
+        { rowId: "trace-a", status: "processed", excerpt: "refund?" },
+        { rowId: "trace-b", status: "processed", excerpt: "order?" },
+      ]);
+      await vi.waitFor(() =>
+        expect(judging.costs.map((cost) => cost.id).toSorted()).toEqual([
+          "evaluation-backtest:backtest-1:trace-a",
+          "evaluation-backtest:backtest-1:trace-b",
+        ]),
+      );
     });
   });
 

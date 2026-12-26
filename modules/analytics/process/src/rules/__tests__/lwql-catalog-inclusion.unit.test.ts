@@ -74,6 +74,8 @@ describe("the LangWatchQL catalog is opt-in", () => {
       // Real manifest tables the catalog deliberately does not list.
       const unlisted = [
         "instant_eval_runs",
+        "evaluation_backtests",
+        "evaluation_backtest_rows",
         "eval_results",
         "goose_db_version",
         "automation_audit",

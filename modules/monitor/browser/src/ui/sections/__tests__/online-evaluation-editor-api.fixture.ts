@@ -148,6 +148,15 @@ export function monitorApiModule() {
               totalCostUsd: 0,
               hasLateCosts: false,
             })),
+            getOnlineEvaluationBacktestRun: {
+              useQuery: () => ({ ...answered({ run: null }), dataUpdatedAt: 0 }),
+            },
+            startOnlineEvaluationBacktestRun: {
+              useMutation: () => ({ mutate: () => undefined, error: null, isPending: false }),
+            },
+            stopOnlineEvaluationBacktestRun: {
+              useMutation: () => ({ mutate: () => undefined, error: null, isPending: false }),
+            },
             backtestOnlineEvaluation: mutation("backtest", () => BACKTESTED),
             backtestOnlineEvaluationOnTraces: mutation("backtestOnTraces", () => ({
               ...BACKTESTED,
