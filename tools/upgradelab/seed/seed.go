@@ -64,6 +64,9 @@ func (env ShapeEnv) parse(text string) {
 	}
 }
 
+// EvaluatorListFile is the product's own list of evaluator types; each type needs a case in evaluators.json.
+const EvaluatorListFile = "modules/evaluator/contract/src/evaluators.catalogue.ts"
+
 // StepDeclarationGlobs are the repo paths that declare migration steps, the ones coverage.json
 // must cover. ciguard's upgradelab-trigger guard holds go-ci's filters to this same list.
 var StepDeclarationGlobs = []string{

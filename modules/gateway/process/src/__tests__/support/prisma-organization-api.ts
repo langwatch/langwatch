@@ -24,7 +24,7 @@ const GROUP_SELECT = {
  */
 export function organizationApiOver(
   prisma: Pick<PrismaClient, "organizationUser" | "group">,
-): Pick<OrganizationApi, "getMember" | "getGroup" | "listGroupsForMember"> {
+): Pick<OrganizationApi, "getMember" | "getGroup" | "listGroupIdsForMember"> {
   return createApiFixture<OrganizationApi>({
     getMember: async ({ organizationId, userId }) => {
       const row = await prisma.organizationUser.findFirst({
@@ -53,14 +53,14 @@ export function organizationApiOver(
 
       return { ...group, members: [], grants: [] };
     },
-    listGroupsForMember: async ({ organizationId, userId }) => {
+    listGroupIdsForMember: async ({ organizationId, userId }) => {
       const groups = await prisma.group.findMany({
         where: { organizationId, members: { some: { userId } } },
-        select: GROUP_SELECT,
+        select: { id: true },
         orderBy: { name: "asc" },
       });
 
-      return groups.map((group) => ({ ...group, memberCount: 0, grants: [] }));
+      return groups.map((group) => group.id);
     },
   });
 }

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Portable User use cases exposed to process peers and transports.
 
-Peers call these through the token, declared at `../contract/src/user.api.ts:65`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/user.api.ts:69`; nothing else in this package is public.
 
 #### `findById`
 
@@ -152,6 +152,14 @@ The accounts behind one address, matched the way sign-in matches it, as ids, met
 
 ```typescript
 findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]>;
+```
+
+#### `listEmailVerifications`
+
+A page of active accounts' address confirmation, by last change then id: strictly after `after`, changed at or before `upTo` (epoch ms), `userIds` narrowing it. Ties page by id, so a walk skips nobody. `limit` is clamped to 1..500.
+
+```typescript
+listEmailVerifications(input: UserEmailVerificationsInput): Promise<UserEmailVerification[]>;
 ```
 
 #### `create`

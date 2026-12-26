@@ -93,6 +93,7 @@ class GetApiV1QueryReferenceResponse200LwqlSchemaAppFunctionsItemGatesItemType1(
     ORGANIZATIONDELETE = "organization:delete"
     ORGANIZATIONMANAGE = "organization:manage"
     ORGANIZATIONVIEW = "organization:view"
+    PERSONALPROJECTSVIEW = "personalProjects:view"
     PLAYGROUNDCREATE = "playground:create"
     PLAYGROUNDDELETE = "playground:delete"
     PLAYGROUNDMANAGE = "playground:manage"

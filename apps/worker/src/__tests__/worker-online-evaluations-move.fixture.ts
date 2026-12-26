@@ -9,7 +9,7 @@ import {
   monitorMoveReportSchema,
   type MonitorMoveReport,
 } from "@langwatch/monitor-contract";
-import { OpsApi } from "@langwatch/ops-contract";
+import { MigrationPassAlreadyRunningError, OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationRecord } from "@langwatch/system-migrations";
@@ -17,6 +17,8 @@ import type { TenantMigrationRecord } from "@langwatch/system-migrations";
 import type { LiveWorker } from "./worker-live.fixture.ts";
 
 export const LANGEVALS_RUN = /^(langevals|ragas|azure|openai|presidio|lingua)\//;
+/** Runs in nlpgo under its own type (ADR-281), so the engine step reports nothing for it. */
+export const LANGUAGE_DETECTION_TYPE = "lingua/language_detection";
 export const EVALUATOR_STEP = "evaluator:move-to-engines";
 export const MONITOR_STEP = "monitor:move-to-queries";
 export const OPERATOR = { id: "user_operator" };
@@ -25,6 +27,9 @@ export const REDIS_DB_INDEX = "13";
 export const PII_TYPE = "presidio/pii_detection";
 /** How long the PII check keeps an organization's licence answer, plus a margin. */
 export const LICENCE_ANSWER_KEPT_MS = 62_000;
+/** How long a step waits for the worker's own pass to let the organization go. */
+export const CLAIM_WAIT_MS = 90_000;
+const CLAIM_RETRY_MS = 1_000;
 export const LICENCE_KEYS = generateKeyPairSync("rsa", {
   modulusLength: 2048,
   publicKeyEncoding: { type: "spki", format: "pem" },
@@ -138,6 +143,36 @@ export async function tenantRecord({
   return row;
 }
 
+/**
+ * One step for the organization, as an operator runs it. The worker's own pass may be working the
+ * organization, which refuses the run; an operator then tries again, and so does this.
+ */
+export async function runStep({
+  ops,
+  organizationId,
+  step,
+}: {
+  ops: Pick<OpsApi, "runSystemMigrationForOrganization">;
+  organizationId: string;
+  step: string;
+}): ReturnType<OpsApi["runSystemMigrationForOrganization"]> {
+  const giveUpAt = Date.now() + CLAIM_WAIT_MS;
+  for (;;) {
+    try {
+      return await ops.runSystemMigrationForOrganization({
+        organizationId,
+        migrationName: step,
+        operator: OPERATOR,
+      });
+    } catch (error) {
+      if (!(error instanceof MigrationPassAlreadyRunningError) || Date.now() >= giveUpAt) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_MS));
+    }
+  }
+}
+
 /** Both steps for the organization as an operator runs them, then the monitor step's record. */
 export async function runBothSteps({
   application,
@@ -147,16 +182,8 @@ export async function runBothSteps({
   organizationId: string;
 }): Promise<{ status: string | null; record: TenantMigrationRecord; report: MonitorMoveReport }> {
   const ops = application.service(OpsApi);
-  await ops.runSystemMigrationForOrganization({
-    organizationId,
-    migrationName: EVALUATOR_STEP,
-    operator: OPERATOR,
-  });
-  const { status } = await ops.runSystemMigrationForOrganization({
-    organizationId,
-    migrationName: MONITOR_STEP,
-    operator: OPERATOR,
-  });
+  await runStep({ ops, organizationId, step: EVALUATOR_STEP });
+  const { status } = await runStep({ ops, organizationId, step: MONITOR_STEP });
   const record = await tenantRecord({ application, step: MONITOR_STEP, organizationId });
   return { status, record, report: monitorMoveReportSchema.parse(record.report) };
 }

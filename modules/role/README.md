@@ -11,7 +11,7 @@ Roles: the built-in roles and the custom roles an organisation defines.
 | Classification | core (`modules/catalogue.json`)                                                           |
 | Subjects       | custom-role, role                                                                         |
 | Halves         | [contract](contract) · [process](process/README.md)                                       |
-| Api token      | `RoleApi` = `moduleApi<RoleApi>()("role")`, `contract/src/role.api.ts:68` (13 operations) |
+| Api token      | `RoleApi` = `moduleApi<RoleApi>()("role")`, `contract/src/role.api.ts:76` (13 operations) |
 | Installed by   | api, worker, tasks (process)                                                              |
 
 ## What role owns

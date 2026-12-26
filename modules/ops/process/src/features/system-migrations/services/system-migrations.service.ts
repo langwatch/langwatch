@@ -125,6 +125,7 @@ export class SystemMigrationsService {
   async listTenants({
     step,
     state,
+    heldOnly,
     cursor,
     limit = TENANT_PAGE_LIMIT,
   }: OpsUpgradeListTenantsInput): Promise<OpsUpgradeTenantPage> {
@@ -132,6 +133,7 @@ export class SystemMigrationsService {
     const rows = await this.deps.state.findRecordsByStatus({
       migrationName: step,
       statuses: state ? [state] : [...TENANT_MIGRATION_STATUSES],
+      heldOnly,
       limit: limit + 1,
       offset,
     });

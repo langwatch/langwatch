@@ -186,6 +186,18 @@ describe("topic clustering langevals requests", () => {
       });
     });
 
+    describe("when the outbound policy refused the model endpoint", () => {
+      /** @scenario "A model endpoint the outbound policy refuses, named by the clustering service, is the customer's to fix" */
+      it("fails the page as a refused endpoint the customer can fix", async () => {
+        expect(
+          classifyClusteringError(await refusedWith("model_provider_endpoint_refused")),
+        ).toEqual({
+          code: CLUSTERING_ERROR_CODES.MODEL_PROVIDER_ENDPOINT_REFUSED,
+          isUserActionable: true,
+        });
+      });
+    });
+
     describe("when the refusal names no provider code, or a request the provider called malformed", () => {
       /** @scenario "A clustering service failure without a provider code stays ours" */
       it.each([undefined, "model_provider_bad_request" as const])(

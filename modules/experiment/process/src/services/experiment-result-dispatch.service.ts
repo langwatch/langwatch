@@ -4,7 +4,7 @@
  */
 
 import {
-  evaluatorErrorTextOf,
+  evaluatorResultErrorTextOf,
   redactedText,
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
@@ -269,12 +269,16 @@ export class ExperimentResultDispatchService {
       score: scored?.score ?? null,
       label: scored?.label ?? null,
       passed: scored?.passed ?? null,
-      details: failed ? evaluatorErrorTextOf(failed.details) : (result.details ?? null),
+      details: failed ? evaluatorResultErrorTextOf(failed) : (result.details ?? null),
       cost: billed?.cost?.amount ?? null,
       inputs: event.inputs ?? null,
       duration: event.duration ?? null,
       ...(failed
-        ? { errorType: failed.error_type, traceback: failed.traceback.map(redactSecretFragments) }
+        ? {
+            errorType: failed.error_type,
+            ...(failed.reason ? { reason: failed.reason } : {}),
+            traceback: failed.traceback.map(redactSecretFragments),
+          }
         : {}),
       ...(result.domainError ? { domainError: result.domainError } : {}),
       ...(scored?.raw_response !== undefined ? { rawResponse: scored.raw_response } : {}),

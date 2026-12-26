@@ -75,6 +75,7 @@ export const noInputsResolvedResult = ({
   result: {
     status: "error",
     error_type: NO_INPUTS_RESOLVED,
+    reason: "evaluator_error",
     details: `${evaluatorDisplayName(
       evaluator,
     )} received no input for this row. Map its fields in the evaluator settings, then run again.`,

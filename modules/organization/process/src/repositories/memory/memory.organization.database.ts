@@ -247,7 +247,7 @@ export function organizationOfRow(row: MemoryOrganizationRow): Organization {
     usageSpendingMaxLimit: null,
     maxSessionDurationDays: 30,
     mfaRequired: false,
-    signupData: null,
+    signupData: (row.signupData ?? null) as Organization["signupData"],
     signedDPA: false,
     elasticsearchNodeUrl: null,
     elasticsearchApiKey: null,

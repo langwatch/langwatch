@@ -183,7 +183,9 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
       modelProviders: createApiFixture<ModelProviderApi>({
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
         listCosts: async () => [],
+        isManagedProvider: () => false,
       }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
         projects: createApiFixture<ProjectApi>({

@@ -1,0 +1,165 @@
+---
+title: "Set up online evaluations from the CLI or MCP"
+sidebarTitle: CLI and MCP
+description: Create, check and change an online evaluation with a query and a level from the LangWatch CLI or from a coding agent over MCP, then add the alert.
+---
+
+An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
+
+| Step | CLI | MCP tool |
+|------|-----|----------|
+| Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
+| Check the query | `langwatch monitor check-query` | `platform_check_monitor_query` |
+| Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
+| Change it | `langwatch monitor update` | `platform_update_monitor` |
+| Add the alert | `langwatch trigger create` | `platform_create_trigger` |
+
+## Judge conversations, step by step
+
+<Steps>
+<Step title="Create the evaluator">
+The judge's prompt reads the names your query selects as `{{name}}`.
+
+```bash
+langwatch evaluator create "Request solved" \
+  --type langevals/llm_boolean \
+  --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for? Answer false when it did not.\n\n{{conversation}}"}'
+```
+</Step>
+
+<Step title="Check the query">
+```bash
+cat > conversations.sql <<'SQL'
+SELECT
+  TraceId,
+  ConversationId,
+  conversation(ConversationId) AS conversation
+FROM conversations
+WHERE Origin IN ('', 'application')
+  AND TraceCount > 3
+SQL
+
+langwatch monitor check-query --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId>
+```
+
+The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and does not save the evaluation.
+</Step>
+
+<Step title="Create it">
+```bash
+langwatch monitor create "Request solved" --level conversation \
+  --query-file conversations.sql --evaluator-id <evaluatorId> \
+  --sample 0.5 --daily-cap 5
+```
+</Step>
+
+<Step title="Add the alert">
+An automation on the results fires once for each conversation that failed. In `evaluations`, `EvaluatorId` holds the id of the monitor, not of the evaluator.
+
+```bash
+langwatch trigger create "Request not solved" \
+  --monitor-id <monitorId> \
+  --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+  --action SEND_EMAIL --action-params '{"members":["you@example.com"]}'
+```
+</Step>
+</Steps>
+
+A trace that names no origin is judged about five minutes after it arrives, once LangWatch counts it as application traffic.
+
+Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
+
+## Levels
+
+| Level | One judged item | The query |
+|-------|-----------------|-----------|
+| `trace` | A trace, as it arrives | Selects `TraceId` from `traces` |
+| `conversation` | A conversation, once it ended | Selects `TraceId` and `ConversationId` from `conversations` |
+| `batch` | Every item of a period, on a schedule | Selects `TraceId` from `traces`, bounded by the window parameters |
+
+`thread` is the older name of `conversation`. The CLI and the MCP tools take both.
+
+**Trace**
+
+```sql
+SELECT TraceId, CapturedInput AS input, CapturedOutput AS output
+FROM traces
+WHERE Attributes['langwatch.origin'] IN ('', 'application')
+```
+
+**Conversation**
+
+```sql
+SELECT
+  TraceId,
+  ConversationId,
+  conversation(ConversationId) AS conversation
+FROM conversations
+WHERE Origin IN ('', 'application')
+  AND TraceCount > 3
+```
+
+`TraceCount` is the number of turns: a turn is one trace. A conversation ends when a span has the attribute `langwatch.conversation.ended`, or after 30 minutes with no new trace. Change it with `--quiet-minutes`, `--ends-when` and `--no-ended-attribute`, or `endRule` over MCP.
+
+**Batch**
+
+```sql
+SELECT TraceId, CapturedInput AS input, CapturedOutput AS output
+FROM traces
+WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}
+  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}
+  AND Attributes['langwatch.origin'] IN ('', 'application')
+```
+
+A batch needs a schedule: `--schedule "0 9 * * 1" --timezone Europe/Amsterdam` runs every Monday at 09:00. `--window-days` sets how far back each batch looks; without it, a batch covers one period of the schedule.
+
+## What it judges without a query
+
+`monitor create` and `platform_create_monitor` without a query save the editor's default query for the level, when the evaluator can read it. That query judges application traffic only: simulations, experiments and other tests are left out. The answer always says what the new online evaluation judges. To be sure tests are left out, send your own query with the origin condition.
+
+A query you write is saved as written. Keep the origin condition from the examples to leave tests out.
+
+The default query is not used when:
+
+- the evaluator reads a name it does not select, such as `contexts`. At level `trace` or `thread` the online evaluation is created without a query, runs on every trace, and the answer says so. At `conversation` or `batch` the create is refused, and you send your own query.
+- the execution mode is `AS_GUARDRAIL` or `MANUALLY`, which judge only what they are called with.
+- the project cannot save a query on an online evaluation yet.
+
+A create through the [REST API](/api-reference/monitors/overview) never adds a query.
+
+## Choose the evaluator
+
+| You want to | Type | Settings |
+|-------------|------|----------|
+| Ask a yes or no question | `langevals/llm_boolean` | `model`, `prompt` |
+| Score from 0 to 1 | `langevals/llm_score` | `model`, `prompt` |
+| Sort into categories | `langevals/llm_category` | `model`, `prompt`, `categories` |
+| Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
+
+`--fail-on` (`failOn` over MCP) sets the answers that count as a fail, for example `--fail-on rude,dismissive` on a category judge. `langwatch evaluator types` lists the rest.
+
+## Change an online evaluation
+
+An update changes only what you send:
+
+```bash
+langwatch monitor update <monitorId> --query-file conversations.sql
+langwatch monitor update <monitorId> --daily-cap none
+langwatch monitor update <monitorId> --enabled false
+```
+
+There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
+
+A change of query or level, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+
+## When a query is refused
+
+The error names the field, the reason and the place in the query. The common ones:
+
+- **A conversation query without `ConversationId`**: select it next to `TraceId`.
+- **A batch without a window**: add both `dashboard_context_period_*` conditions.
+- **A name the evaluator reads is missing**: select an expression `AS` that name.
+- **`LIMIT`**: remove it, and use the sampling rate instead.
+
+See the [LangWatchQL reference](/features/langwatchql/overview) for the tables and functions a query can use.

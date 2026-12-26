@@ -16,6 +16,7 @@ export {
   GAP_BRIDGE,
   MARK_HOVER,
   NUMBERS,
+  RIGHT_AXIS_WIDTH,
   SERIES_CHART,
   SPENT_HINT,
 } from "./model/widget-code-parts.ts";

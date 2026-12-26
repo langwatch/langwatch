@@ -6,6 +6,7 @@
 import {
   type InsightDailyRunSetting,
   INSIGHT_DAILY_RUN_EXPIRY_MS,
+  INSIGHT_RUN_FAILURE_REASONS,
   INSIGHT_RUN_RECORDED_SKIP_REASONS,
   INSIGHT_SCHEDULE_OFF_REASONS,
   type InsightRunReason,
@@ -18,7 +19,9 @@ import {
   hourWords,
   type InsightLastRun,
   lastRunWords,
+  lostRunWords,
   OFF_REASON_WORDS,
+  requestedRunEndWords,
   requestedRunOf,
   RUN_HOURS,
   RUN_MAXIMUMS,
@@ -162,15 +165,55 @@ describe("given a board that is on", () => {
       expect(words({ outcome: "nothing", renewedCount: 3 })).toBe("Ran 12:34 · seen again 3");
     });
 
-    /** @scenario "The dropdown says how the last run ended" */
-    it.each<InsightRunReason | null>(["turn_failed", "timeout", "rate_limited", null])(
-      "says a failed run filed nothing and the next one tries again (%s)",
-      (reason) => {
-        expect(words({ outcome: "failed", reason })).toBe(
-          "Failed 12:34 · nothing was filed, and the next run tries again",
-        );
-      },
-    );
+    /** @scenario "A failed run names its cause on the board" */
+    /** @scenario "A run that fails before it files anything says nothing was filed" */
+    it.each<[InsightRunReason | null, string]>([
+      ["timeout", "Timed out 12:34 · nothing was filed"],
+      [
+        "needs_input",
+        "Stopped 12:34 · Langy asked a question nobody was there to answer; nothing was filed",
+      ],
+      ["turn_failed", "Failed 12:34 · Langy's turn ended in an error; nothing was filed"],
+      [
+        "turn_stopped",
+        "Stopped 12:34 · Langy's turn was stopped before it finished; nothing was filed",
+      ],
+      [
+        "bad_output",
+        "Failed 12:34 · Langy couldn't read the board's data, or gave no answer to file; nothing was filed",
+      ],
+      ["rate_limited", "Failed 12:34 · Langy was too busy to take the run; nothing was filed"],
+      ["error", "Failed 12:34 · the run hit an error; nothing was filed"],
+      [null, "Failed 12:34 · nothing was filed"],
+    ])("names why a run that failed as %s filed nothing", (reason, said) => {
+      expect(words({ outcome: "failed", reason })).toBe(`${said}, the next run tries again`);
+    });
+
+    /** @scenario "A run that times out says it timed out" */
+    it("says how long a timed-out run waited, from its start", () => {
+      const startedAt = NOW - 25 * 60_000;
+
+      expect(words({ outcome: "failed", reason: "timeout", startedAt })).toBe(
+        "Timed out 12:34 after 25 min · nothing was filed, the next run tries again",
+      );
+    });
+
+    /** @scenario "A failed run names its cause on the board" */
+    it("has words of its own for every failure reason, and never says nothing new", () => {
+      const said = INSIGHT_RUN_FAILURE_REASONS.map((reason) =>
+        words({ outcome: "failed", reason }),
+      );
+
+      expect(new Set(said).size).toBe(INSIGHT_RUN_FAILURE_REASONS.length);
+      for (const line of said) expect(line).not.toContain("nothing new");
+    });
+
+    /** @scenario "A run that never finished says so on the board" */
+    it("says a run never finished, and nothing of what it filed", () => {
+      expect(lostRunWords({ lostRun: { startedAt: NOW }, now: NOW, timezone: AMSTERDAM })).toBe(
+        "Started 12:34, never finished · the next run tries again",
+      );
+    });
 
     /** @scenario "The dropdown says how the last run ended" */
     it.each(INSIGHT_RUN_RECORDED_SKIP_REASONS)(
@@ -202,6 +245,77 @@ describe("given a board that is on", () => {
         "Did not run 12:34 · Langy could not read From LangWatch boards then",
       );
     });
+  });
+
+  describe("when a run filed what it found wrong with the board, then failed or was skipped", () => {
+    /** @scenario "A run that filed a board problem never says nothing was filed" */
+    it("says how many it filed on the board's line and to the person who asked for it", () => {
+      const failed = { outcome: "failed", reason: "timeout", filedCount: 2 } as const;
+      const skipped = { outcome: "skipped", reason: "langy_off", filedCount: 1 } as const;
+
+      expect(words(failed)).toBe("Timed out 12:34 · filed 2 new, the next run tries again");
+      expect(words(skipped)).toBe(
+        "Ended 12:34 · Langy is not available to you in this project; filed 1 new",
+      );
+      expect(requestedRunEndWords(lastRun(failed))).toBe(
+        "The run timed out. Filed 2 new; the next run tries again.",
+      );
+      expect(requestedRunEndWords(lastRun(skipped))).toBe(
+        "The run ended: Langy is not available to you in this project; filed 1 new.",
+      );
+    });
+
+    /** @scenario "A run that filed a board problem never says nothing was filed" */
+    it("says the run failed as Langy was too busy, and how many it filed", () => {
+      const tooBusy = { outcome: "failed", reason: "rate_limited", filedCount: 2 } as const;
+
+      expect(words(tooBusy)).toBe(
+        "Failed 12:34 · Langy was too busy to take the run; filed 2 new, the next run tries again",
+      );
+      expect(requestedRunEndWords(lastRun(tooBusy))).toBe(
+        "The run failed: Langy was too busy to take it. Filed 2 new; the next run tries again.",
+      );
+    });
+  });
+
+  describe("when what the run filed is not known", () => {
+    const unknown = { filedCount: null } as const;
+
+    /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+    it.each([
+      [{ outcome: "failed", reason: "timeout" }, "Timed out 12:34 · the next run tries again"],
+      [
+        { outcome: "failed", reason: "error" },
+        "Failed 12:34 · the run hit an error; the next run tries again",
+      ],
+      [
+        { outcome: "skipped", reason: "langy_off" },
+        "Ended 12:34 · Langy is not available to you in this project",
+      ],
+      [{ outcome: "skipped", reason: null }, "Ended 12:34 · it did not finish"],
+      [{ outcome: "nothing", reason: null }, "Ran 12:34"],
+      [{ outcome: "nothing", reason: null, renewedCount: 1 }, "Ran 12:34 · seen again 1"],
+    ] satisfies [Partial<InsightLastRun>, string][])(
+      "says of %o only what is sure on the board's line",
+      (ended, said) => {
+        expect(words({ ...ended, ...unknown })).toBe(said);
+      },
+    );
+
+    /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+    it.each([
+      [{ outcome: "failed", reason: "timeout" }, "The run timed out. The next run tries again."],
+      [
+        { outcome: "skipped", reason: "langy_off" },
+        "The run ended: Langy is not available to you in this project.",
+      ],
+      [{ outcome: "nothing", reason: null }, "The run ended."],
+    ] satisfies [Partial<InsightLastRun>, string][])(
+      "says of %o only what is sure to the person who asked for it",
+      (ended, said) => {
+        expect(requestedRunEndWords(lastRun({ ...ended, ...unknown }))).toBe(said);
+      },
+    );
   });
 
   describe("when the last run was on an earlier day", () => {
