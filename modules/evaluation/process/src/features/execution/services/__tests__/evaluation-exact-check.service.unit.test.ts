@@ -4,6 +4,7 @@
  */
 import {
   AVAILABLE_EVALUATORS,
+  CODE_ENGINE_ERROR_TYPES,
   EXACT_CHECK_ENGINE_UNAVAILABLE,
   type EvaluatorApi,
   type ExactCheckType,
@@ -220,6 +221,27 @@ describe("given a code engine that fails", () => {
     });
 
     await expect(run()).rejects.toMatchObject({ code: "evaluator_execution_error", ...expected });
+    expect(langevalsRuns).toEqual([]);
+    expect(recorded).toMatchObject([{ status: "error" }]);
+  });
+
+  /** @scenario "An exact check that gets no turn in the sandbox is tried again" */
+  it("asks for another try when too many code runs are in progress", async () => {
+    const { run, langevalsRuns, recorded } = exactCheck({
+      answer: () => ({
+        status: "error",
+        error_type: CODE_ENGINE_ERROR_TYPES.busy,
+        details: "Too many code evaluators are running at once.",
+        traceback: [],
+      }),
+    });
+
+    await expect(run()).rejects.toMatchObject({
+      code: "evaluator_execution_error",
+      httpStatus: 503,
+      retryable: true,
+      meta: { retryAfterMs: 5_000 },
+    });
     expect(langevalsRuns).toEqual([]);
     expect(recorded).toMatchObject([{ status: "error" }]);
   });

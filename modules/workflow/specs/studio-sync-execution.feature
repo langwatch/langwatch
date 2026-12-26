@@ -16,6 +16,21 @@ Feature: A peer's synchronous Studio event runs on the project's engine with a d
     When the event is dispatched
     Then the engine call carries that deadline and that cancellation
 
+  # The engine answers a run that gets no turn in half of this time, so the
+  # busy answer comes before the caller gives up.
+  @integration
+  Scenario: The engine is told how long the caller waits
+    Given a peer runs a Studio event, with its own deadline or with none
+    When the event is dispatched
+    Then the request names that deadline, or the default one, in X-LangWatch-Timeout-Ms
+
+  @unit
+  Scenario: A workflow run names how long its engine call can take
+    Given a workflow run whose caller names no time of its own
+    When the run is sent to the engine
+    Then the request names 300 seconds for the shared service
+    And 900 seconds for a project's own function
+
   @integration
   Scenario: An engine that does not answer in time ends the run as timed out
     Given the project's engine does not answer before the deadline

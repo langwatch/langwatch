@@ -34,6 +34,27 @@ func TestNodeErrorFromCodeBlock(t *testing.T) {
 			rawTypeIsAName: true,
 		},
 		{
+			name:           "a run that got no turn in time gets the busy code",
+			err:            codeblock.Error{Type: codeblock.RunnerErrorType, NotStarted: codeblock.NotStartedBusy},
+			wantType:       "code_runner_busy",
+			wantMessage:    "too many code blocks are running at once; try again in a moment",
+			rawTypeIsAName: true,
+		},
+		{
+			name:           "a run whose caller left while it waited is a canceled run",
+			err:            codeblock.Error{Type: codeblock.RunnerErrorType, NotStarted: codeblock.NotStartedCanceled},
+			wantType:       "context_canceled",
+			wantMessage:    "the run was canceled before its code started",
+			rawTypeIsAName: true,
+		},
+		{
+			name:           "a customer exception named RunnerBusy is their exception",
+			err:            codeblock.Error{Type: "RunnerBusy", Message: "full"},
+			wantType:       "code_runner_error",
+			wantMessage:    "RunnerBusy: full",
+			rawTypeIsAName: true,
+		},
+		{
 			name:           "the runner failing to run at all is a code-runner error",
 			err:            codeblock.Error{Type: codeblock.RunnerErrorType, Message: "empty_result"},
 			wantType:       "code_runner_error",
