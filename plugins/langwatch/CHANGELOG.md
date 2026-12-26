@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.3.0...agent-plugin@v1.4.0) (2026-12-26)
+
+
+### Features
+
+* **data-privacy:** ask before a financed organization changes PII, and cap what we pay ([#10935](https://github.com/langwatch/langwatch/issues/10935)) ([5038a9d](https://github.com/langwatch/langwatch/commit/5038a9d344cb16edb2cf5eb9c8c214b73e0888bd))
+
+
+### Bug Fixes
+
+* **coding-agent:** charge a subagent's work to the branch it declared ([#10707](https://github.com/langwatch/langwatch/issues/10707)) ([fcbe164](https://github.com/langwatch/langwatch/commit/fcbe16427780663b594a59d01dac04cef49557f0))
+* **sdk-typescript:** attribute each context declaration to the Bash call that ran it ([#10840](https://github.com/langwatch/langwatch/issues/10840)) ([8331160](https://github.com/langwatch/langwatch/commit/8331160b4830aea5f688301012d2844809036925))
+
 ## [1.3.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.2.1...agent-plugin@v1.3.0) (2026-12-07)
 
 
