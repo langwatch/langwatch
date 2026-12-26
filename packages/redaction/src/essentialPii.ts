@@ -192,16 +192,13 @@ const EMAIL_DOMAIN = /[A-Za-z0-9.-]+\.[A-Za-z]{2,}/y;
 function findEmailAddresses(part: Part): RecognizerMatch[] {
   const { around, textAt } = part;
   const matches: RecognizerMatch[] = [];
-  const partStart = part.from + textAt;
   let from = part.startOf(findEmailAddresses) + textAt;
   let at = nextAtSign(part, from);
   while (at !== -1) {
     let start = at;
     while (start > from && isEmailLocalCode(around.charCodeAt(start - 1))) start--;
-    // An address over the start of this part is the part before's to find.
-    const isEarlier = start === partStart && isEmailLocalCode(around.charCodeAt(start - 1));
     EMAIL_DOMAIN.lastIndex = at + 1;
-    if (start < at && !isEarlier && EMAIL_DOMAIN.test(around)) {
+    if (start < at && EMAIL_DOMAIN.test(around)) {
       from = EMAIL_DOMAIN.lastIndex;
       matches.push({ raw: around.slice(start, from), index: start - textAt });
       part.readTo(findEmailAddresses, from - textAt);
@@ -1335,6 +1332,7 @@ function* findingsIn({
   }
   return findings;
 }
+
 function addAll<T>(all: T[], more: readonly T[]): void {
   for (const each of more) all.push(each);
 }
