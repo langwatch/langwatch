@@ -1,7 +1,6 @@
 import {
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
-  type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
 } from "@langwatch/instant-eval-judge-contract";
 
@@ -9,6 +8,7 @@ import type {
   InstantEvalClassifierChannel,
   InstantEvalRateLimiter,
 } from "../../channels/instant-eval-classifier.channel.ts";
+import type { InstantEvalDecisionModelAnswer } from "../../channels/instant-eval-decision-model.channel.ts";
 import type {
   InstantEvalHostedDecisionsChannel,
   InstantEvalHostedDecisionsRequest,
@@ -25,7 +25,7 @@ import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge
 type HostedDecisionsAnswer = (
   request: InstantEvalHostedDecisionsRequest,
   signal?: AbortSignal,
-) => InstantEvalJudgement | Promise<InstantEvalJudgement>;
+) => InstantEvalDecisionModelAnswer | Promise<InstantEvalDecisionModelAnswer>;
 
 /** The hosted Decisions leg's twin: answers as scripted, or throws what it is given. */
 export class ScriptedInstantEvalHostedDecisionsChannel implements InstantEvalHostedDecisionsChannel {
@@ -44,8 +44,9 @@ export class ScriptedInstantEvalHostedDecisionsChannel implements InstantEvalHos
   async classify(
     request: InstantEvalHostedDecisionsRequest,
     signal?: AbortSignal,
-  ): Promise<InstantEvalJudgement> {
+  ): Promise<InstantEvalDecisionModelAnswer> {
     this.requests.push(request);
+    request.onSent?.();
     return this.answer(request, signal);
   }
 }
@@ -99,6 +100,7 @@ export class ScriptedInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeCh
     signal?: AbortSignal,
   ): Promise<InstantEvalLlmToolCallAnswer> {
     this.calls.push(request);
+    request.onSent?.();
     return this.toolCall(request, signal);
   }
 
@@ -111,6 +113,7 @@ export class ScriptedInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeCh
     signal?: AbortSignal,
   ): Promise<InstantEvalLlmJudgeAnswer> {
     this.requests.push(request);
+    request.onSent?.();
     return this.answer(request, signal);
   }
 }

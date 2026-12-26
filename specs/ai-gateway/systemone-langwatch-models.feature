@@ -145,6 +145,13 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And nothing is charged
 
   @unit
+  Scenario: A LangWatch model that did not answer in time never says nothing was charged
+    Given a call whose model was given up on before it answered, so what it cost is not known yet
+    When the client called System One, decisions or chat completions
+    Then a call charged nothing so far is refused with 503 "hosted_service_unavailable", saying it may already have been charged or may be soon
+    And a call already charged is answered 422 "model_call_incomplete" with its usage so far, saying more may follow
+
+  @unit
   Scenario: A System One call on Evals is capped at 20 questions
     When the client POSTs /v1/systemone with model "langwatch/evals-preview" and 21 questions
     Then the response is 400

@@ -6,6 +6,7 @@
  */
 
 import {
+  estimateJudgedTextTokens,
   INSTANT_EVAL_JUDGE_REASONING_MAX_OUTPUT_TOKENS,
   instantEvalTokenCountSchema,
   isInstantEvalJudgeReasoning,
@@ -195,6 +196,40 @@ export function readInstantEvalLlmToolCall({
   const input = argumentsOf(call.arguments);
   if (input === undefined) return none;
   return { outcome: "called", tool: call.name, input, ...usage };
+}
+
+/**
+ * The tokens an answer reports. A provider charges every answer it gives, so one that reports none
+ * is counted from the bytes sent and received, never as free.
+ */
+export function readInstantEvalLlmUsage({
+  wire,
+  sent,
+  answer,
+}: {
+  wire: InstantEvalLlmJudgeWire;
+  sent: unknown;
+  answer: unknown;
+}): Readonly<{ inputTokens: number; outputTokens: number; isEstimated: boolean }> {
+  const { inputTokens, outputTokens } =
+    wire === "gemini_generate_content" ? readInstantEvalGeminiAnswer(answer) : usageOf(answer);
+  if (inputTokens > 0 || outputTokens > 0) return { inputTokens, outputTokens, isEstimated: false };
+  return { ...instantEvalUsageFromSizeOf({ sent, answer }), isEstimated: true };
+}
+
+/** A call's tokens counted from its bytes; a `sent` string is the body as it went out. */
+export function instantEvalUsageFromSizeOf({
+  sent,
+  answer,
+}: {
+  sent: unknown;
+  answer: unknown;
+}): Readonly<{ inputTokens: number; outputTokens: number }> {
+  const body = typeof sent === "string" ? sent : JSON.stringify(sent);
+  return {
+    inputTokens: estimateJudgedTextTokens({ text: body }),
+    outputTokens: estimateJudgedTextTokens({ text: JSON.stringify(answer) }),
+  };
 }
 
 function argumentsOf(raw: string | undefined): unknown {

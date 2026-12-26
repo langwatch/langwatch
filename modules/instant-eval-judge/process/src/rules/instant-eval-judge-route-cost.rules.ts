@@ -12,6 +12,7 @@ import {
   type InstantEvalPricing,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
+  type InstantEvalLateSpend,
   type InstantEvalQuestion,
   instantEvalTextBudget,
   isInstantEvalJudgeLlmKind,
@@ -91,6 +92,14 @@ export function instantEvalJudgeSpendAfterCall({
     },
     isUnpriced: cost.outcome === "unpriced",
   };
+}
+
+/** What one send cost whose usage came only after its call gave it up: a spend of its own. */
+export function instantEvalJudgeLateSpendOf(
+  send: Omit<Parameters<typeof instantEvalJudgeSpendAfterCall>[0], "spend">,
+): InstantEvalLateSpend {
+  const nothing = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
+  return instantEvalJudgeSpendAfterCall({ ...send, spend: nothing }).spend;
 }
 
 /**

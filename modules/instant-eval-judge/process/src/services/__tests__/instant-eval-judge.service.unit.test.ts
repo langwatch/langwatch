@@ -1446,6 +1446,24 @@ describe("given a judge call that carries a route", () => {
     });
   });
 
+  /** @scenario "A caller's stop keeps the legs already paid billed" */
+  it("records nothing yet for a stop whose open send may still be charged, and says so", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 0,
+      costNanoUsd: 0,
+      mayStillBeCharged: true,
+      cause: new DOMException("stopped", "AbortError"),
+    });
+    vi.spyOn(router, "classify").mockRejectedValue(stop);
+
+    const judging = service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    await expect(judging).rejects.toMatchObject({ name: "AbortError", mayStillBeCharged: true });
+    expect(recorded).toHaveLength(0);
+  });
+
   /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
   it("records a stopped routed call's paid output tokens beside its input tokens, at the same price", async () => {
     const { service, router, recorded, seed } = harness();
@@ -1471,7 +1489,7 @@ describe("given a judge call that carries a route", () => {
   });
 
   /** @scenario "A caller's stop keeps the legs already paid billed" */
-  it("records a stop under its own request id, so the redelivery with the same key bills too", async () => {
+  it("bills a stop and the redelivery under the same key as two rows", async () => {
     const { service, router, recorded, repositories, seed } = harness();
     await seed();
     const requestKey = "project-1:evaluation-1:execution";
@@ -1486,10 +1504,7 @@ describe("given a judge call that carries a route", () => {
     await expect(service.judge(routed)).rejects.toBeInstanceOf(InstantEvalJudgeStoppedError);
     await service.judge(routed);
 
-    expect(recorded.map((fact) => fact.requestId)).toEqual([
-      "minted-1",
-      `instantevaljudge_${requestKey}`,
-    ]);
+    expect(recorded.map((fact) => fact.requestId)).toEqual(["minted-1", "minted-2"]);
     // Both rows are kept: the stopped legs and the full redelivered call were both paid.
     const { spendNanoUsd } = await repositories.spend.getTotal({ organizationId: ORGANIZATION_ID });
     expect(spendNanoUsd).toBe(

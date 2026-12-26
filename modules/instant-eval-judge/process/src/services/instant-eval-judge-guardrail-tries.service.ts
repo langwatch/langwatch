@@ -14,20 +14,22 @@ import type {
   InstantEvalJudgeTriesState,
 } from "../rules/instant-eval-judge-route.rules.ts";
 
-/** One ask of a backend and its fallbacks, leaving out those in `skip`. */
+type InstantEvalJudgeGuardrailTriesInput = Readonly<{
+  plan: Pick<InstantEvalJudgeRoutePlan, "fallbacks" | "firstSendLimitMs" | "gate">;
+  table: Pick<InstantEvalJudgeRouteTable, "backends">;
+}>;
+
+/** One ask of a run: a backend, then its enabled fallbacks but those in `skip`. */
 export type InstantEvalJudgeAsk = Readonly<{
   backend: string;
   skip?: readonly string[];
   isFirstTry?: boolean;
   /** Asked when all of these fail. */
   next?: string | undefined;
+  /** The ask beside this one keeps a guardrail's one retry, so this one has its full time. */
+  isRetryHeld?: boolean;
   /** An unsure answer stands when this gives none, so a guardrail leaves the time to return it. */
   isAnswerKept?: boolean;
-}>;
-
-type InstantEvalJudgeGuardrailTriesInput = Readonly<{
-  plan: Pick<InstantEvalJudgeRoutePlan, "fallbacks" | "firstSendLimitMs">;
-  table: Pick<InstantEvalJudgeRouteTable, "backends">;
 }>;
 
 export class InstantEvalJudgeGuardrailTriesService {
@@ -63,20 +65,22 @@ export class InstantEvalJudgeGuardrailTriesService {
     this.asked = state;
   }
 
+  /** Whether this ask keeps a guardrail's one retry from the ask beside it. */
+  holdsRetry(ask: InstantEvalJudgeAsk): boolean {
+    const models = new Set([...this.candidatesOf(ask), ...this.laterOf(ask)]);
+    return this.isGuardrail && [...models].filter((name) => this.isOn(name)).length > 1;
+  }
+
   /**
-   * A backend, then its enabled fallbacks but those in `skip`, each with the most its send may
-   * take. It ends when a guardrail's retry is spent.
+   * The backends to ask in turn, each with the most its send may take. It ends when a guardrail's
+   * retry is spent; a first try is short only while a retry of another model is free for it.
    */
-  *turnsOf({
-    backend,
-    skip = [],
-    isFirstTry = false,
-    next,
-    isAnswerKept = false,
-  }: InstantEvalJudgeAsk): Generator<{ candidate: string; limitMs: number | undefined }> {
-    const candidates = this.candidatesOf({ backend, skip });
-    const later = next === undefined ? [] : this.candidatesOf({ backend: next, skip: [backend] });
-    let isFirst = isFirstTry;
+  *turnsOf(
+    ask: InstantEvalJudgeAsk,
+  ): Generator<{ candidate: string; limitMs: number | undefined }> {
+    const candidates = ask.isRetryHeld ? [ask.backend] : this.candidatesOf(ask);
+    const later = ask.isRetryHeld ? [] : this.laterOf(ask);
+    let isFirst = ask.isFirstTry ?? false;
     for (const [at, candidate] of candidates.entries()) {
       // A switched-off backend sends nothing, so it is no try.
       if (this.isOn(candidate)) {
@@ -85,25 +89,22 @@ export class InstantEvalJudgeGuardrailTriesService {
         else if (this.asked === "none") this.asked = "first";
         isFirst = false;
       }
-      const isAnotherLeft = [...candidates.slice(at + 1), ...later].some((name) => this.isOn(name));
-      yield { candidate, limitMs: this.limitOf({ isAnotherLeft, isAnswerKept }) };
+      const isAnotherLeft = [...candidates.slice(at + 1), ...later].some(
+        (name) => name !== candidate && this.isOn(name),
+      );
+      yield { candidate, limitMs: this.limitOf({ ask, isAnotherLeft }) };
     }
   }
 
   private limitOf({
+    ask,
     isAnotherLeft,
-    isAnswerKept,
   }: {
+    ask: InstantEvalJudgeAsk;
     isAnotherLeft: boolean;
-    isAnswerKept: boolean;
   }): number | undefined {
     const firstLimitMs = isAnotherLeft ? this.shortLimitMs : undefined;
-    return firstLimitMs ?? (isAnswerKept ? this.escalationLimitMs : undefined);
-  }
-
-  /** A guardrail's first try's limit, for a send another model is asked after. */
-  get shortLimitMs(): number | undefined {
-    return this.isRetryLeft ? this.input.plan.firstSendLimitMs : undefined;
+    return firstLimitMs ?? (ask.isAnswerKept ? this.escalationLimitMs : undefined);
   }
 
   /** What is left for a guardrail's escalation; whole ms, as a timeout signal takes no less. */
@@ -113,7 +114,23 @@ export class InstantEvalJudgeGuardrailTriesService {
     return Math.floor(GUARDRAIL_JUDGE_LIMITS.escalateByMs - elapsedMs);
   }
 
-  private candidatesOf({ backend, skip }: { backend: string; skip: readonly string[] }): string[] {
+  /** A guardrail's gate's limit: its part of the first try's time, so the retry keeps its own. */
+  get gateLimitMs(): number | undefined {
+    return this.isGuardrail ? GUARDRAIL_JUDGE_LIMITS.gateSendMs : undefined;
+  }
+
+  /** A first try's limit while a retry is free: what a gate before it leaves of that time. */
+  private get shortLimitMs(): number | undefined {
+    const { firstSendLimitMs, gate } = this.input.plan;
+    if (firstSendLimitMs === undefined || !this.isRetryLeft) return undefined;
+    return gate ? firstSendLimitMs - GUARDRAIL_JUDGE_LIMITS.gateSendMs : firstSendLimitMs;
+  }
+
+  private laterOf({ backend, next }: InstantEvalJudgeAsk): string[] {
+    return next === undefined ? [] : this.candidatesOf({ backend: next, skip: [backend] });
+  }
+
+  private candidatesOf({ backend, skip = [] }: InstantEvalJudgeAsk): string[] {
     const fallbacks = this.input.plan.fallbacks[backend] ?? [];
     return [backend, ...fallbacks].filter((name) => !skip.includes(name));
   }

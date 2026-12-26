@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`InstantEvalApi`)
 
-Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:156`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:157`; nothing else in this package is public.
 
 #### `isEnabled`
 
@@ -129,7 +129,7 @@ findRunProgress(input: { projectId: string; runIds: readonly string[]; }): Promi
 One classification of a peer's own text rather than a run's rows, which is how the trace search bar routes a sentence. A judge that cannot answer skips, so the caller falls back instead of failing the read.
 
 ```typescript
-classify(input: { projectId: string; text: string; questions: readonly InstantEvalQuestion[]; /** Aborts the judgement when the caller has gone, as a hosted call's request does. */ signal?: AbortSignal; }): Promise<InstantEvalJudgement>;
+classify(input: { projectId: string; text: string; questions: readonly InstantEvalQuestion[]; /** Aborts the judgement when the caller has gone, as a hosted call's request does. */ signal?: AbortSignal; /** Told what a send cost when its usage came only after the call gave it up. */ onLateSpend?: (spend: InstantEvalLateSpend) => void; }): Promise<InstantEvalJudgement>;
 ```
 
 #### `judgeQuery`
@@ -225,7 +225,7 @@ Answers at `/api/v1/instant-evals`.
 
 ```typescript
 type Body = z.infer<typeof instantEvalRunInputSchema>; // ../contract/src/instant-eval.schemas.ts:245
-type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant-eval.schemas.ts:426
+type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant-eval.schemas.ts:430
 ```
 
 #### `POST /estimate` · `estimateInstantEvalRun`
@@ -238,7 +238,7 @@ Answers at `/api/v1/instant-evals/estimate`.
 
 ```typescript
 type Body = z.infer<typeof instantEvalRunInputSchema>; // ../contract/src/instant-eval.schemas.ts:245
-// Response: instantEvalEstimateSchema, ../contract/src/instant-eval.schemas.ts:461
+// Response: instantEvalEstimateSchema, ../contract/src/instant-eval.schemas.ts:465
 interface Response {
   rows: number;
   isRowsCapped: boolean;
@@ -266,7 +266,7 @@ interface Query {
   before?: string;
   beforeId?: string;
 }
-type Response = z.infer<typeof instantEvalRunListSchema>; // ../contract/src/instant-eval.schemas.ts:514
+type Response = z.infer<typeof instantEvalRunListSchema>; // ../contract/src/instant-eval.schemas.ts:518
 ```
 
 #### `GET /:id` · `getInstantEvalRun`
@@ -282,7 +282,7 @@ Answers at `/api/v1/instant-evals/:id`.
 interface Params {
   id: string;
 }
-type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant-eval.schemas.ts:426
+type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant-eval.schemas.ts:430
 ```
 
 #### `POST /:id/cancel` · `cancelInstantEvalRun`
@@ -297,7 +297,7 @@ Answers at `/api/v1/instant-evals/:id/cancel`.
 type Params = z.infer<typeof instantEvalIdParamsSchema>; // ../contract/src/instant-eval.schemas.ts:264
 // Body: cancelInstantEvalRunBodySchema, ../contract/src/instant-eval.schemas.ts:255
 type Body = Record<string, unknown>;
-type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant-eval.schemas.ts:426
+type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant-eval.schemas.ts:430
 ```
 
 #### `GET /:id/results` · `listInstantEvalRunResults`
@@ -318,7 +318,7 @@ interface Query {
   limit?: number;
   cursor?: string;
 }
-type Response = z.infer<typeof instantEvalResultsSchema>; // ../contract/src/instant-eval.schemas.ts:527
+type Response = z.infer<typeof instantEvalResultsSchema>; // ../contract/src/instant-eval.schemas.ts:531
 ```
 
 #### `GET /:id/sample` · `sampleInstantEvalRun`
@@ -335,7 +335,7 @@ type Params = z.infer<typeof instantEvalIdParamsSchema>; // ../contract/src/inst
 interface Query {
   n?: number;
 }
-type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/instant-eval.schemas.ts:538
+type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/instant-eval.schemas.ts:542
 ```
 
 ## tRPC transport
@@ -358,7 +358,7 @@ Contract `../contract/src/instant-eval.trpc.ts:26`, router `src/transport/instan
 ```typescript
 // instantEval.estimate
 type Input = z.infer<typeof explorerInstantEvalRunSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:41
-type Output = z.infer<typeof instantEvalEstimateSchema>; // ../contract/src/instant-eval.schemas.ts:461
+type Output = z.infer<typeof instantEvalEstimateSchema>; // ../contract/src/instant-eval.schemas.ts:465
 
 // instantEval.start
 type Input = z.infer<typeof explorerInstantEvalRunSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:41
@@ -393,14 +393,14 @@ type Output = z.infer<typeof explorerInstantEvalProgressSchema>; // ../contract/
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:659
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
 
 // instantEval.freeAllowance
-// Input: inline, ../contract/src/instant-eval.trpc.ts:58
+// Input: inline, ../contract/src/instant-eval.trpc.ts:59
 interface Input {
   organizationId: string;
 }
-// Output: instantEvalFreeAllowanceSchema, ../contract/src/instant-eval.schemas.ts:476
+// Output: instantEvalFreeAllowanceSchema, ../contract/src/instant-eval.schemas.ts:480
 interface Output {
   allowance: {
     budgetUsd: number;
@@ -410,7 +410,7 @@ interface Output {
 
 // instantEval.enable
 type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:51
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:659
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
 
 // instantEval.classifySearch
 // Input: explorerSearchClassificationInputSchema, ../contract/src/instant-eval-explorer.schemas.ts:109
@@ -440,19 +440,20 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `instant_eval_processing` (aggregate `instant_eval_run`)
 
-Declared at `src/eventing/instant-eval-processing.pipeline.ts:62`. Events: `instantEvalRequestedEventSchema`, `instantEvalPlannedEventSchema`, `instantEvalPageJudgedEventSchema`, `instantEvalCancelRequestedEventSchema`, `instantEvalFinishedEventSchema`, `instantEvalLatePageBilledEventSchema`, `instantEvalPageFailedEventSchema`.
+Declared at `src/eventing/instant-eval-processing.pipeline.ts:63`. Events: `instantEvalRequestedEventSchema`, `instantEvalPlannedEventSchema`, `instantEvalPageJudgedEventSchema`, `instantEvalCancelRequestedEventSchema`, `instantEvalFinishedEventSchema`, `instantEvalLatePageBilledEventSchema`, `instantEvalSpendBesideBilledEventSchema`, `instantEvalPageFailedEventSchema`.
 
 | Kind                | Name                                                                    | Handles                                                        | Declared at                                           |
 | ------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------- |
-| command             | `requestRun`                                                            | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:78` |
-| command             | `recordPlanned`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:79` |
-| command             | `recordPageJudged`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:80` |
-| command             | `requestCancel`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:86` |
-| command             | `recordFinished`                                                        | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:87` |
-| command             | `recordLatePageBilled`                                                  | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:88` |
-| command             | `recordPageFailed`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:89` |
-| process manager     | `instantEval`                                                           | intents `billLatePage`, `finish`, `judgePage`, `plan` (outbox) | `src/eventing/instant-eval-processing.pipeline.ts:90` |
-| Postgres projection | `≈ createInstantEvalRunProjection({ store: deps.instantEvalRunStore })` | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:77` |
+| command             | `requestRun`                                                            | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:80` |
+| command             | `recordPlanned`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:81` |
+| command             | `recordPageJudged`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:82` |
+| command             | `requestCancel`                                                         | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:88` |
+| command             | `recordFinished`                                                        | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:89` |
+| command             | `recordLatePageBilled`                                                  | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:90` |
+| command             | `recordSpendBesideBilled`                                               | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:91` |
+| command             | `recordPageFailed`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:92` |
+| process manager     | `instantEval`                                                           | intents `billLatePage`, `finish`, `judgePage`, `plan` (outbox) | `src/eventing/instant-eval-processing.pipeline.ts:93` |
+| Postgres projection | `≈ createInstantEvalRunProjection({ store: deps.instantEvalRunStore })` | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:79` |
 
 ### Pipeline `instant_eval_trace_erasure` (aggregate `instant_eval_trace_erasure`)
 

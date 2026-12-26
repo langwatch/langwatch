@@ -32,11 +32,11 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the run finishes with its progress equal to its total
 
   @unit
-  Scenario: The worker mounts one run projection, seven commands and the process manager
+  Scenario: The worker mounts one run projection, eight commands and the process manager
     Given the Instant Eval pipeline
     When the worker builds it
     Then the run's counters are projected on a row keyed by the run
-    And the seven commands and the run's process manager are mounted
+    And the eight commands and the run's process manager are mounted
     And no map projection or subscriber is mounted, because a page writes its own rows
 
   @unit
@@ -712,6 +712,39 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Given a routed page that failed before it was written
     When the page is delivered again
     Then only the attempt that completed reports a cost
+
+  @unit
+  Scenario: Failed attempts at a routed page count on the run's ceiling
+    Given a routed page that was judged and paid for, then failed, once or more
+    When the page is delivered again, and the next page after it
+    Then each is given the ceiling less the run's spend and less what every failed attempt used up
+    And the failed attempts and the recorded pages together are charged at most the ceiling
+
+  @unit
+  Scenario: A failed attempt is kept on the ceiling before it is billed
+    Given a routed page that was judged and paid for, then failed
+    When its failed attempt is recorded
+    Then what it used up of the ceiling is kept first and its charge is written after
+    So a process that dies in between never lets the run pass its maximum
+
+  @unit
+  Scenario: Failed attempts at a page held to its shown price count on that page alone
+    Given a run created unrouted whose pages are each held to the price they were shown at
+    When a page is judged again after a failed attempt
+    Then only that page's ceiling is lower by what the attempt used up
+
+  @unit
+  Scenario: A failed page whose spend could not be kept is not judged again
+    Given a routed page that was judged and then failed
+    When what it used up of the ceiling cannot be kept
+    Then the failed attempt is billed and the page is not retried, since the maximum could be passed
+
+  @unit
+  Scenario: A run's failed page attempts are kept for every process that judges it
+    Given attempts recorded against a run's pages
+    When any process reads them
+    Then it reads one total per page, rounded up, and none for a run whose pages never failed
+    And they expire a day after they were last read or added to, so never while the run is judged
 
   @unit
   Scenario: A routed run keeps the decision it was created with

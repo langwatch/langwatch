@@ -11,7 +11,7 @@ Instant evaluations: the opt-in, the estimate, and running or cancelling an inst
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | instant-eval                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [client](client)                                                   |
-| Api token      | `InstantEvalApi` = `moduleApi<InstantEvalApi>()("instant-eval")`, `contract/src/instant-eval.api.ts:344` (24 operations) |
+| Api token      | `InstantEvalApi` = `moduleApi<InstantEvalApi>()("instant-eval")`, `contract/src/instant-eval.api.ts:347` (24 operations) |
 | Other token    | `InstantEvalBrowserApi`, `process/src/transport/instant-eval.trpc.ts:48`                                                 |
 | Installed by   | api, worker, tasks (process)                                                                                             |
 
@@ -24,7 +24,7 @@ Instant evaluations: the opt-in, the estimate, and running or cancelling an inst
 | ClickHouse table (writes) | `instant_eval_judgments`                                                                                                                                                           | `process/src/repositories/clickhouse/clickhouse.instant-eval-judgments.repository.ts:87` |
 | ClickHouse table (writes) | `instant_eval_runs`                                                                                                                                                                | `process/src/repositories/clickhouse/clickhouse.instant-eval-run.repository.ts:255`      |
 | Stores required           |                                                                                                                                                                                    | `process/src/channels/instant-eval.channels.ts:22`                                       |
-| Stores required           | clickhouse, redis                                                                                                                                                                  | `process/src/repositories/live/live.instant-eval.repositories.ts:15`                     |
+| Stores required           | clickhouse, redis                                                                                                                                                                  | `process/src/repositories/live/live.instant-eval.repositories.ts:16`                     |
 | Config                    | `classifier` (INSTANT_EVAL_CLASSIFIER), `isBounded` (INSTANT_EVAL_BOUNDED), `queryTokenBudget` (INSTANT_EVAL_QUERY_TOKEN_BUDGET), `isSaas` (IS_SAAS), `nodeEnvironment` (NODE_ENV) | `contract/src/instant-eval.config.ts:10`                                                 |
 
 Anything else instant-eval needs belongs to another module and is reached through its `*Api`.

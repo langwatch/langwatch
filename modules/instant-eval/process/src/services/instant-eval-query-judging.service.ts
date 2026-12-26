@@ -26,6 +26,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
+import { emptyInstantEvalJudgeUsage } from "../rules/instant-eval-judge-page.rules.ts";
 import {
   type InstantEvalRunQuestion,
   instantEvalRunQuestions,
@@ -55,7 +56,7 @@ export class InstantEvalQueryJudgingService {
       rows: Pick<InstantEvalJudgeRowsService, "judgeRows" | "sizeOf">;
       budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
       gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
-      spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
+      spend: Pick<InstantEvalJudgedSpendService, "recordSpend" | "recordBeside">;
       holdPricing: () => Promise<InstantEvalPricing>;
       queryTokenBudget: number;
       searchRouting: Pick<InstantEvalSearchRoutingService, "isQueryRouted" | "getQueryBounds">;
@@ -78,7 +79,7 @@ export class InstantEvalQueryJudgingService {
     rows: Pick<InstantEvalJudgeRowsService, "judgeRows" | "sizeOf">;
     budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
     gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
-    spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
+    spend: Pick<InstantEvalJudgedSpendService, "recordSpend" | "recordBeside">;
     /** The judge's hold rates: the dearest input rate a routed call could reach. */
     holdPricing: () => Promise<InstantEvalPricing>;
     /** Input tokens one query may send: the ceiling it is held at and refused past. */
@@ -122,15 +123,18 @@ export class InstantEvalQueryJudgingService {
       : await this.#holdPriceOf(queryTokenBudget);
     await budget.reserve({ projectId, reservationId, priceUsd });
     let isRecorded: boolean | "handed_over" = true;
+    const usage = emptyInstantEvalJudgeUsage();
     try {
       const judged = await this.options.rows.judgeRows({
         projectId,
         rows,
         questions,
         tokenBudget: queryTokenBudget,
+        usage,
         signal: signal ?? null,
         // An ask is named by its own query id, the id its hold already carries (ADR-189).
         source: source ?? { kind: "ask", id: reservationId },
+        onLateSpend: (spent) => void this.options.spend.recordBeside({ projectId, spent }),
         ...(routing.isRouted ? { route: SEARCH_ROUTE, costCeiling: routing.costCeiling } : {}),
       });
       // Recorded before a cancel is answered: what was judged was paid for.
@@ -141,6 +145,12 @@ export class InstantEvalQueryJudgingService {
         skipped: judged.usage.skipped,
         ...(judged.cancellation ? { cancellation: judged.cancellation } : {}),
       };
+    } catch (error) {
+      // A query that failed after paid sends is charged for them, as a run's failed page is.
+      if (usage.costNanoUsd > 0) {
+        isRecorded = await this.#recordSpend({ projectId, reservationId, usage });
+      }
+      throw error;
     } finally {
       await this.#settle({ projectId, reservationId, isRecorded });
     }
@@ -181,14 +191,14 @@ export class InstantEvalQueryJudgingService {
     rows: InstantEvalQueryJudgingInput["rows"];
   }): Promise<number> {
     const { queryTokenBudget, searchRouting } = this.options;
-    const { requests, judgedTokens, askedQuestions, largest } = this.options.rows.sizeOf({
+    const { requests, judgedTokens, askedQuestions, units } = this.options.rows.sizeOf({
       rows,
       questions,
     });
-    if (largest.length === 0) return instantEvalRoutedQueryCeilingNanoUsd({ queryTokenBudget });
+    if (units.length === 0) return instantEvalRoutedQueryCeilingNanoUsd({ queryTokenBudget });
     const bounds = await searchRouting.getQueryBounds({
       projectId,
-      requests: largest.map(({ text, questions: asked }) => ({
+      requests: units.map(({ text, questions: asked }) => ({
         text,
         questions: asked.map(({ question }) => question),
       })),

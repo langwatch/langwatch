@@ -9,6 +9,7 @@ import type {
   InstantEvalJudgeCostCeiling,
   InstantEvalJudgeRouteRequest,
   InstantEvalJudgement,
+  InstantEvalLateSpend,
   InstantEvalPricing,
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
@@ -32,6 +33,8 @@ export interface InstantEvalClassifyRequest {
   readonly route?: InstantEvalJudgeRouteRequest;
   /** That query's spend cap, shared by its every request (ADR-190 decision 13). */
   readonly costCeiling?: InstantEvalJudgeCostCeiling;
+  /** Told what a routed send cost when its usage came only after the request gave it up. */
+  readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
 }
 
 export interface InstantEvalJudgeChannel {

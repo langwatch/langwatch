@@ -33,6 +33,14 @@ export const llmJudgeGeminiApiKey = Secret.load("INSTANT_EVAL_GEMINI_API_KEY", {
  */
 export const gatewayApiKey = Secret.load("INSTANT_EVAL_GATEWAY_API_KEY", { optional: true });
 
+/**
+ * Told the tokens of a send given up on, at its time limit or on the caller's stop. With it the
+ * send is left to finish for a while, since the provider charges it either way.
+ */
+export type InstantEvalLlmLateUsage = (
+  usage: Readonly<{ inputTokens: number; outputTokens: number }>,
+) => void;
+
 export interface InstantEvalLlmJudgeRequest {
   readonly wire: InstantEvalLlmJudgeWire;
   /** The provider's model id, from the route table; there is no default. */
@@ -47,6 +55,9 @@ export interface InstantEvalLlmJudgeRequest {
   readonly reasoningEffort?: InstantEvalJudgeReasoningEffort;
   /** From the route table's backend; absent, the leg's default output cap. */
   readonly maxOutputTokens?: number;
+  readonly onLateUsage?: InstantEvalLlmLateUsage;
+  /** Told right before the request goes out, from when the provider may charge it. */
+  readonly onSent?: (() => void) | undefined;
 }
 
 /**
@@ -86,6 +97,9 @@ export interface InstantEvalLlmToolCallRequest {
   readonly reasoningEffort?: InstantEvalJudgeReasoningEffort;
   /** From the route table's backend; absent, the wire's default output cap. */
   readonly maxOutputTokens?: number;
+  readonly onLateUsage?: InstantEvalLlmLateUsage;
+  /** Told right before the request goes out, from when the provider may charge it. */
+  readonly onSent?: (() => void) | undefined;
 }
 
 /** The tool called with its arguments and the tokens billed, or a skip that may still bill. */
@@ -102,6 +116,8 @@ export type InstantEvalLlmToolCallAnswer =
       reason: InstantEvalSkipReason;
       inputTokens: number;
       outputTokens: number;
+      isUsageUnread?: boolean;
+      isTimedOut?: true;
     }>;
 
 export interface InstantEvalLlmJudgeChannel {

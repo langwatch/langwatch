@@ -40,9 +40,9 @@ function question(overrides: Partial<InstantEvalRunQuestion> = {}): InstantEvalR
 
 describe("given rows whose texts are asked different numbers of questions", () => {
   /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
-  it("names the longest text of each set of questions, so the dearest request is among them", () => {
+  it("names every request, as a shorter text may go to a dearer model", () => {
     const long = "one long conversation ".repeat(200);
-    const { largest } = instantEvalJudgedSizeOf({
+    const { units: requests } = instantEvalJudgedSizeOf({
       units: instantEvalJudgementUnits({
         rows: [{ annoyed: long }, { annoyed: "short", polite: "short" }, { annoyed: "hi" }],
         questions: [question(), question({ id: "polite" })],
@@ -51,9 +51,10 @@ describe("given rows whose texts are asked different numbers of questions", () =
       limits: LIMITS,
     });
 
-    expect(largest.map(({ text, questions }) => [text, questions.length])).toEqual([
+    expect(requests.map(({ text, questions }) => [text, questions.length])).toEqual([
       [long, 1],
       ["short", 2],
+      ["hi", 1],
     ]);
   });
 });

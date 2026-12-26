@@ -360,7 +360,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And it carries what the paid legs spent, which the stopped batch bills
     And a send already in flight that answers after the stop is billed in it too
     And a judge call records that spend under a request id of its own, never the retry key
-    And so the redelivery that completes under the same key is billed too
+    And the redelivery under the same key is billed too, since its providers charge it again
 
   @unit
   Scenario: Nothing answered gives the last backend's skip reason
@@ -562,6 +562,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When its first model is asked
     Then it has 5 seconds where a fallback or the escalation can still be asked after it
     And it keeps its own timeout where the only ones named are switched off or asked beside it
+    And of two models asked side by side with one fallback, one is short and keeps the retry
+    And the other keeps its own timeout, so an answer after 5 seconds still counts
+
+  @unit
+  Scenario: A gate before a guardrail's first try leaves time for the second model
+    Given a guardrail whose route has a gate, and a gate that does not answer
+    When 2 seconds pass
+    Then the first model is asked for 3 seconds, the rest of the first try's 5 seconds
+    And the second model is asked after 5 seconds, with 7 of the 12 seconds left
 
   @unit
   Scenario: A guardrail asks at most two models in turn
@@ -576,6 +585,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When the escalation answers, fails or has given no answer 9 seconds into the check
     Then an answer of the escalation is the guardrail's answer, as in the same check run directly
     And without one the first answer is, flagged, and the check is not a timeout
+    And the time a send waits on the rate limiter counts in its limit
     And both sends are billed
 
   @unit
@@ -714,17 +724,58 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit @regression
   Scenario: A send that throws frees its hold on the ceiling
     Given a routed call that carries a cost ceiling with room left
-    When an unrouted classifier call throws, or the caller's stop makes a routed send throw
+    When an unrouted classifier call throws, or a routed send throws before it went out
     Then the send's hold is let go with nothing billed for it
     And no send waiting on the ceiling behind it waits forever
 
   @unit @regression
-  Scenario: An LLM call that went out with no usage back keeps its hold on the ceiling
-    Given a routed call that carries a cost ceiling
-    When an LLM call times out or loses its socket after it was sent, so no usage comes back
-    Then the channel marks the skip as usage unread
+  Scenario: A provider call that went out with no usage back keeps its hold on the ceiling
+    Given a routed call, a completion or a scenario verdict that carries a cost ceiling
+    When an LLM or Decisions call times out, loses its socket or is stopped by its caller after it
+      was sent, so no usage comes back
+    Then the channel marks the skip as usage unread, and a provider's refusal is not
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
-    And the customer is billed nothing for that call
+    And the customer is billed nothing for that call until its usage is known
+
+  @unit
+  Scenario: A send given up on is left to finish and its tokens are reported late
+    Given an LLM or Decisions call that passed its time limit, or whose caller stopped
+    When the provider's answer lands while the send is still open
+    Then its tokens are reported to the caller that gave up on it, once
+    And a stop by the caller in the middle of the answer is the caller's stop, not a failed answer
+    And one that never lands, or lands as an outage or a cut answer, is logged at error as unbilled, once
+    And one that lands as a refusal is neither billed nor logged
+
+  @unit
+  Scenario: A send that is lost before its time limit is logged as unbilled
+    Given a routed LLM or Decisions send on LangWatch's key
+    When its connection drops, or its answer is cut off, before the time limit
+    Then it is logged at error as a send whose usage was never reported
+    And a refusal, and a send on an organization's own key, is not
+
+  @unit
+  Scenario: A send the caller gave up on during the key check never goes out
+    Given a Decisions call through the gateway whose key is still being checked
+    When its time runs out or its caller stops
+    Then the wait ends at once, and nothing is sent once the key check answers
+
+  @unit
+  Scenario: The time a leg has covers its wait on the gateway key
+    Given an LLM call through the gateway whose key check never answers
+    When the call's own time runs out
+    Then it is skipped as timed out with nothing sent, so a guardrail keeps its limit
+
+  @unit
+  Scenario: A Decisions answer that cannot be read is billed the tokens it reports
+    Given a Decisions call on LangWatch's own key, on either provider
+    When its answer names no usable verdict but reports its usage
+    Then the reported tokens are billed, read under that provider's own names
+
+  @unit
+  Scenario: An answer that reports no usage is billed from its size
+    Given an LLM or Decisions call answers 200 and reports no tokens
+    When the answer is read
+    Then its tokens are counted from the bytes sent and received, each once, and logged at error
 
   @unit @regression
   Scenario: An LLM answer of the wrong shape is still billed for the tokens it reports

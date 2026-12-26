@@ -394,7 +394,7 @@ describe("a completion in the caller's JSON schema", () => {
   });
 
   /** @scenario "One LLM-written completion is one spend row under the public model, billed as a model call" */
-  it("records one priced fact under the public id, the same spend id for the same key", async () => {
+  it("records one priced fact per paid send under the public id, one retry key or not", async () => {
     const { service, recorded } = harness();
     const call = completion({
       job: "judge",
@@ -408,7 +408,7 @@ describe("a completion in the caller's JSON schema", () => {
 
     expect(recorded).toHaveLength(2);
     expect(recorded[0]).toMatchObject({ model: "langwatch/judge-preview", billedAs: "model_call" });
-    expect(recorded[0]?.requestId).toBe(recorded[1]?.requestId);
+    expect(recorded[0]?.requestId).not.toBe(recorded[1]?.requestId);
   });
 
   /** @scenario "A capped organization's LLM completion holds its worst case before it sends" */

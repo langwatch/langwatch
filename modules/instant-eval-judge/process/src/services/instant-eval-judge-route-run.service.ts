@@ -9,6 +9,7 @@ import {
   InstantEvalJudgeStoppedError,
   instantEvalSkipped,
   isInstantEvalJudgeLlmKind,
+  type InstantEvalClassification,
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteGate,
@@ -81,6 +82,7 @@ type InstantEvalJudgeRouteRunInput = Readonly<{
   scenario?: InstantEvalJudgeScenarioLeg | undefined;
   /** A judged query's spend cap: each send holds its worst case first (ADR-190 decision 13). */
   costCeiling?: InstantEvalJudgeCostCeiling | undefined;
+  onLateSpend?: InstantEvalClassification["onLateSpend"];
 }>;
 
 /** One routed call's legs, the calls they paid for and what the routing reports. */
@@ -105,16 +107,12 @@ export class InstantEvalJudgeRouteRunService {
     this.signal = input.signal;
     this.logger = input.logger;
     this.scenario = input.scenario;
-    const { costCeiling, logger, plan, scenario } = input;
+    const { costCeiling, logger, plan } = input;
     this.tries = InstantEvalJudgeGuardrailTriesService.create({ plan, table: input.deps.table });
     this.backends = InstantEvalJudgeBackendSendService.create({
       ...input.deps,
-      projectId: input.projectId,
-      plan,
-      signal: input.signal,
-      logger,
+      ...input,
       flag: (flag) => this.flags.push(flag),
-      ...(scenario ? { scenario } : {}),
     });
     this.spend = InstantEvalJudgeRouteSpendService.create({
       pricing: input.deps.pricing,
@@ -154,10 +152,10 @@ export class InstantEvalJudgeRouteRunService {
       const firstSend = await (first ?? this.firstLeg({ questions, comparedIds }));
       return await this.judgeLegs({ questions, firstSend });
     } catch (error) {
-      if (!this.isPaid()) throw error;
-      if (this.signal?.aborted) {
+      if (this.signal?.aborted && (this.isPaid() || this.spent().mayStillBeCharged)) {
         throw new InstantEvalJudgeStoppedError({ ...this.spent(), cause: error });
       }
+      if (!this.isPaid()) throw error;
       this.logger.error({ error }, "Instant Evals routed run failed after paid legs");
       return this.nothingAnswered({ outcome: "failed", reason: "classifier_failed" });
     }
@@ -180,8 +178,10 @@ export class InstantEvalJudgeRouteRunService {
       const leg = await this.ask({ ...send, backend: primary, next: escalateTo });
       return { primary: leg, tried: this.tries.state };
     }
-    const a = this.ask({ ...send, backend: primary, skip: [pairWith] });
-    const b = this.ask({ ...send, backend: pairWith, skip: [primary] });
+    const own = { ...send, backend: primary, skip: [pairWith] };
+    const isRetryHeld = this.tries.holdsRetry(own);
+    const a = this.ask(own);
+    const b = this.ask({ ...send, backend: pairWith, skip: [primary], isRetryHeld });
     // Both settle before a stop is rethrown, so a leg answering after the other stopped is billed.
     await Promise.allSettled([a, b]);
     return { primary: await a, pairWith: await b, tried: this.tries.state };
@@ -231,8 +231,9 @@ export class InstantEvalJudgeRouteRunService {
       logger: this.logger,
       flag: (flag) => this.flags.push(flag),
       ask: (input) => this.ask(input),
-      askGate: (input) => this.askOne({ ...input, limitMs: this.tries.shortLimitMs }),
+      askGate: (input) => this.askOne({ ...input, limitMs: this.tries.gateLimitMs }),
       isRetryLeft: () => this.tries.isRetryLeft,
+      holdsRetry: (ask) => this.tries.holdsRetry(ask),
       taskOf: (question) => this.scenario?.criterionText ?? question.instructions,
     }).ask(questions);
     const legs = asked.filter(isInstantEvalJudgeLegAnswered);
@@ -325,7 +326,7 @@ export class InstantEvalJudgeRouteRunService {
         backend: candidate,
         questions: pending,
         limitMs,
-        ...(comparedIds ? { comparedIds } : {}),
+        comparedIds,
       });
       last = leg;
       if (leg.outcome === "failed") {
@@ -356,7 +357,7 @@ export class InstantEvalJudgeRouteRunService {
     text?: string;
     /** Shorter than the backend's own timeout, on a guardrail. */
     limitMs?: number | undefined;
-    comparedIds?: ReadonlySet<string>;
+    comparedIds?: ReadonlySet<string> | undefined;
   }): Promise<Leg> {
     const { ceilingSend } = this;
     const { backend, questions, text, comparedIds } = input;

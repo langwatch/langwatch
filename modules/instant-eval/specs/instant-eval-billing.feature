@@ -96,6 +96,30 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And a late page that carries no routed spend changes nothing, as before the router
 
     @unit
+    Scenario: What is billed beside a run is added to the run's price
+      Given a run with a page attempt that was charged and then failed, or a send charged after it was given up on
+      When that charge is recorded on a spend row of its own
+      Then the run's cost and price grow by it, whether it lands before or after the run's finish
+      And a run that counted no page still says what it was charged
+      And the same charge recorded twice is added once
+      And the check of a budget before the next page does not count it twice
+
+    @unit
+    Scenario: A charge added after a run ended reaches the page that is open on it
+      Given a page open on a run that ended with nothing charged, whose counters have held still
+      When a charge beside that run is billed
+      Then the page is told to read the run again
+      And it shows the new price, although no other counter moved
+      And the run still settles once a read answers the same counters and price
+
+    @unit
+    Scenario: A charge beside a run is tried again before it is given up as lost
+      Given a charge beside a run or a judged query whose spend row cannot be written
+      When it is tried again
+      Then every attempt carries the same request id, so it is charged once
+      And a third failure is logged at error with what was spent, and adds nothing to the run's price
+
+    @unit
     Scenario: A held late page is billed even when its run's finish never lands
       Given a routed run whose late page is held until the run's finish lands
       When the finish has not landed by the end of the hold

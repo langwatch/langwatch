@@ -32,6 +32,7 @@ import { useInstantEvalRuns } from "../../../../features/instant-eval/behavior/u
 import { useRetryInstantEval } from "../../../../features/instant-eval/behavior/use-retry-instant-eval.ts";
 import {
   failedInstantEvalChip,
+  instantEvalChargeText,
   instantEvalFailureMessage,
 } from "../../../../model/instant-eval-failure.ts";
 import { UNJUDGEABLE_NOT_COPY } from "../../../../model/surely-instant-eval-chip.ts";
@@ -111,13 +112,6 @@ export function skippedEmptyRunOf<
   return null;
 }
 
-/** What a finished run cost, in words: a charge under a cent is never read as nothing. */
-function chargeText(priceUsd: number): string {
-  if (priceUsd <= 0) return "Nothing was charged.";
-  if (priceUsd < 0.01) return "It cost less than 0.01 USD.";
-  return `It cost ${priceUsd.toFixed(2)} USD.`;
-}
-
 export interface EmptyContent {
   title: string;
   description: string;
@@ -191,7 +185,7 @@ function instantEvalEmptyContent({
   }
   if (finishedEmptyRun) {
     const { judged, priceUsd } = finishedEmptyRun;
-    const charge = chargeText(priceUsd);
+    const charge = instantEvalChargeText(priceUsd);
     return {
       title: "The Instant Eval found no matches",
       description: `It judged ${judged.toLocaleString()} ${judged === 1 ? "row" : "rows"} and none matched. ${charge} Try widening the window or changing the question.`,
@@ -200,7 +194,7 @@ function instantEvalEmptyContent({
   if (skippedEmptyRun) {
     return {
       title: "The Instant Eval judged nothing",
-      description: `The judge gave no verdict for any row, so none could match. ${chargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
+      description: `The judge gave no verdict for any row, so none could match. ${instantEvalChargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
       link: { label: "Open Model Providers", href: MODEL_PROVIDERS_HREF },
     };
   }

@@ -249,6 +249,43 @@ export const instantEvalLatePageBilledEventSchema: InstantEvalLatePageBilledEven
 export type InstantEvalLatePageBilledEvent = z.infer<typeof instantEvalLatePageBilledEventSchema>;
 
 /**
+ * Spend billed beside a run, which its finish never counts: a page attempt that was judged and then
+ * failed, or a send given up on whose tokens came later. Added to the run's row, before or after
+ * its finish, so the row's price is everything the run was charged.
+ */
+const instantEvalSpendBesideBilledEventDataSchemaDefinition = z.object({
+  runId: z.string().min(1),
+  /** The id its spend row carries, so a repeated command adds it once. */
+  besideId: z.string().min(1),
+  /** What it cost us and what the customer is charged for it, as its spend row bills. */
+  costUsd: z.number().nonnegative(),
+  priceUsd: z.number().nonnegative(),
+});
+export interface InstantEvalSpendBesideBilledEventDataSchema extends Named<
+  typeof instantEvalSpendBesideBilledEventDataSchemaDefinition
+> {}
+export const instantEvalSpendBesideBilledEventDataSchema: InstantEvalSpendBesideBilledEventDataSchema =
+  instantEvalSpendBesideBilledEventDataSchemaDefinition;
+export type InstantEvalSpendBesideBilledEventData = z.infer<
+  typeof instantEvalSpendBesideBilledEventDataSchema
+>;
+
+const instantEvalSpendBesideBilledEventSchemaDefinition = z.object({
+  ...instantEvalEventSchema.shape,
+  type: z.literal(INSTANT_EVAL_EVENT_TYPES.SPEND_BESIDE_BILLED),
+  version: z.literal(INSTANT_EVAL_EVENT_VERSIONS.SPEND_BESIDE_BILLED),
+  data: instantEvalSpendBesideBilledEventDataSchema,
+});
+export interface InstantEvalSpendBesideBilledEventSchema extends Named<
+  typeof instantEvalSpendBesideBilledEventSchemaDefinition
+> {}
+export const instantEvalSpendBesideBilledEventSchema: InstantEvalSpendBesideBilledEventSchema =
+  instantEvalSpendBesideBilledEventSchemaDefinition;
+export type InstantEvalSpendBesideBilledEvent = z.infer<
+  typeof instantEvalSpendBesideBilledEventSchema
+>;
+
+/**
  * A page that failed on its last attempt, or with an error the outbox will not retry. It names
  * only the page and the code: the run's process finishes it as failed with what its judged pages
  * summed, so the finish bills them (ADR-174 decision 24).
@@ -287,4 +324,5 @@ export type InstantEvalProcessingEvent =
   | InstantEvalCancelRequestedEvent
   | InstantEvalFinishedEvent
   | InstantEvalLatePageBilledEvent
+  | InstantEvalSpendBesideBilledEvent
   | InstantEvalPageFailedEvent;

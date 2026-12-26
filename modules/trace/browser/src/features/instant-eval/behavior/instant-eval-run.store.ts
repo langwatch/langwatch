@@ -41,12 +41,14 @@ export function instantEvalRunPhase({
   return isSettled ? "settled" : "settling";
 }
 
+/** The price is one of them: a charge can be added to a run that ended with nothing else moving. */
 function hasSameCounters(a: ExplorerInstantEvalProgress, b: ExplorerInstantEvalProgress): boolean {
   return (
     a.status === b.status &&
     a.progress === b.progress &&
     a.matched === b.matched &&
-    a.total === b.total
+    a.total === b.total &&
+    a.priceUsd === b.priceUsd
   );
 }
 

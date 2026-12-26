@@ -165,7 +165,7 @@ function useConfirmEndedRuns({
     if (!projectId) return;
     for (const run of Object.values(runs)) {
       if (isExplorerInstantEvalRunActive(run.status) || quiet[run.id]) continue;
-      const answer = `${run.id}:${run.status}:${run.progress}:${run.total ?? ""}:${run.matched ?? ""}`;
+      const answer = `${run.id}:${run.status}:${run.progress}:${run.total ?? ""}:${run.matched ?? ""}:${run.priceUsd}`;
       if (asked.current.has(answer)) continue;
       asked.current.add(answer);
       void trpcUtils.instantEval.get.invalidate({ projectId, runId: run.id });

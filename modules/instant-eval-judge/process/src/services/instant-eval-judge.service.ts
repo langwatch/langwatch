@@ -16,6 +16,7 @@ import {
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeSpendPricedEventData,
   type InstantEvalJudgeSpendRecord,
+  type InstantEvalLateSpend,
   type InstantEvalPricing,
   type InstantEvalRoutedSpend,
 } from "@langwatch/instant-eval-judge-contract";
@@ -275,12 +276,14 @@ export class InstantEvalJudgeService {
     call: InstantEvalClassification;
   }): Promise<InstantEvalJudgement> {
     try {
-      return await this.classifyOnce(call);
+      return await this.classifyOnce({ ...call, onLateSpend: this.lateSpendOf(spend) });
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId, spendModel, holdId, beforeRecord, billedAs } = spend;
         const { virtualKeyId, onlineEvaluation } = spend;
-        const { inputTokens, outputTokens, costNanoUsd } = error;
+        const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = error;
+        // Nothing is billed yet for a stop whose open sends report their usage later.
+        if (!isInstantEvalSpendBillable(error)) throw error;
         let priceUsd: number;
         try {
           priceUsd = await this.priceAndRecord({
@@ -308,11 +311,36 @@ export class InstantEvalJudgeService {
           outputTokens,
           costNanoUsd,
           priceUsd,
+          mayStillBeCharged,
           cause: error.cause,
         });
       }
       throw error;
     }
+  }
+
+  /**
+   * Bills a send its call gave up on, once its tokens are known: a row of its own under a fresh
+   * id, with no hold, since the call's own row released it. A write that fails is logged.
+   */
+  lateSpendOf({
+    requestKey: _requestKey,
+    holdId: _holdId,
+    beforeRecord: _beforeRecord,
+    ...payer
+  }: InstantEvalJudgeSpendTarget & { model?: string | undefined }): (
+    late: InstantEvalLateSpend,
+  ) => void {
+    return (late) => {
+      if (!isInstantEvalSpendBillable(late)) return;
+      this.priceAndRecord({ ...payer, ...late }).catch((error: unknown) => {
+        const { organizationId, projectId } = payer;
+        this.logger.error(
+          { error, organizationId, projectId, ...late },
+          "Instant Evals judge could not record the spend of a send it had given up on",
+        );
+      });
+    };
   }
 
   /**
@@ -349,6 +377,7 @@ export class InstantEvalJudgeService {
       projectId,
       requestId: instantEvalJudgeSpendRequestId({
         requestKey,
+        isRouted: routed !== undefined,
         mint: this.deps.mintRequestId,
       }),
       inputTokens,
