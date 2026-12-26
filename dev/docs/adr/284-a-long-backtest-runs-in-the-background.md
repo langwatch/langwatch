@@ -21,11 +21,11 @@
 4. **A cost is written once.** The id of a row's `Cost` record is made from the run and the row, and its type is `EVALUATION_TEST`, as for every test.
 5. **Budgets are asked before the start and before each page** (ADR-275). A spent budget ends the run as stopped, with the budget's name and when it resets. The rows judged so far stay. A page under way finishes, and the ledger shows a finished call about a second later (ADR-275), so a run can pass a budget by a page or two. A live run on a 0.02 USD budget ended at 0.0236 USD.
 6. **Events hold ids, verdicts and costs, never text.** Reasoning, the row's excerpt and the expected answer are only in the rows table. The start event holds the draft, so the event log keeps it for the project's retention, as it does for other settings.
-7. **The run's row is a projection** in `evaluation_backtests`. Both tables carry the project's trace retention, and erasing a trace erases its rows.
+7. **The run's row is a projection** in `evaluation_backtests`. The run and its dataset rows carry the project's trace retention. A trace's row is kept only for what is left of its trace's own retention, so its text goes when the trace does. A retention change applied to stored data counts from the backtest again. Erasing a trace erases its rows, and the rows of an archived or erased trace are left out of every list and count.
 8. **A run always ends.** With no judged page for 15 minutes the process ends it as failed, or as stopped if a member had asked. If no worker comes back at all, a run with no change for 30 minutes reads as failed.
-9. **Stop takes effect before the next page.** The page under way is kept, because its calls are paid for.
-10. **Permissions.** Starting needs `evaluations:manage`, `traces:view` and `datasets:view`; stopping needs `evaluations:manage`; reading needs `evaluations:view`. Costs and captured text are hidden from a member who may not see them on the traces themselves.
-11. **The editor asks first and polls.** Above 100 rows a dialog shows the expected cost. The pane reads the run every 3 seconds while it is active, and finds the evaluation's latest run of the last day after a reload.
+9. **Stop takes effect before the next page.** The stop is checked again just before the rows are claimed, so a page still reading its rows judges none. A page past that point is kept, because its calls are paid for.
+10. **Permissions.** Starting needs `evaluations:manage`, `traces:view` and `datasets:view`; stopping needs `evaluations:manage`; reading needs `evaluations:view`. Costs and captured text are hidden from a member who may not see them on the traces themselves: a verdict can quote a tool call, so the text also needs tool calls to be visible, and a trace that started before the plan's cutoff shows none.
+11. **The editor asks first and polls.** Above 100 rows a dialog shows the expected cost. The pane reads the run every 3 seconds while it is active, and finds the evaluation's latest run of the last day after a reload, finished or not. A run on a new evaluation is found by the member who started it, also after they save the evaluation with the same query.
 
 ## Alternatives
 

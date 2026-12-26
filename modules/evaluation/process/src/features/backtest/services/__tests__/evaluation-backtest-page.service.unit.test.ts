@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
+import { nowInstant } from "@langwatch/time";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -246,6 +247,31 @@ describe("Feature: Judging a background backtest", () => {
     expect(opened.calls).toHaveLength(0);
   });
 
+  /** @scenario "Stopping a run takes effect before the next page" */
+  it("claims and judges nothing when the stop comes while the page reads its rows", async () => {
+    const opened = harness({ rows: datasetRowsOf(20) });
+    const starting = opened.start();
+    const stop = async () => {
+      opened.world.onDatasetRead = async () => {};
+      const { backtestId } = await starting;
+      await opened.reads.stop({ projectId: PROJECT_ID, backtestId });
+      await vi.waitFor(async () =>
+        expect(await opened.getRun(backtestId)).toMatchObject({ status: "stopping" }),
+      );
+    };
+    // Set once the page has checked the run, so the stop reaches it during the read.
+    vi.spyOn(opened.rows, "findBetween").mockImplementationOnce(async () => {
+      opened.world.onDatasetRead = stop;
+      return [];
+    });
+    const { backtestId } = await starting;
+
+    expect(await opened.ended(backtestId)).toMatchObject({ status: "stopped", judged: 0 });
+    expect(opened.calls).toHaveLength(0);
+    const range = { projectId: PROJECT_ID, backtestId, start: 0, end: 20 };
+    expect(await opened.rows.findBetween(range)).toEqual([]);
+  });
+
   /** @scenario "Stopping a run that already ended changes nothing" */
   it("leaves a finished run finished", async () => {
     const opened = harness({ rows: datasetRowsOf(3) });
@@ -290,6 +316,48 @@ describe("Feature: Judging a background backtest", () => {
 
     expect([...opened.stamped.runs]).toEqual([RETENTION_DAYS]);
     expect([...opened.stamped.rows]).toEqual([RETENTION_DAYS]);
+  });
+
+  /** @scenario "A run and its rows follow the project's retention" */
+  it("keeps a trace's row for what is left of its trace, a day at least", async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const now = nowInstant().epochMilliseconds;
+    const opened = harness({
+      traces: ["a", "b"].map((id) => judgedTraceOf(`trace-${id}`)),
+      traceStarts: { "trace-a": now - 20 * DAY_MS, "trace-b": now - 40 * DAY_MS },
+    });
+    const { backtestId } = await opened.start({
+      source: { kind: "traces", window: { days: 7 }, limit: 200 },
+    });
+    await opened.ended(backtestId);
+
+    expect([...opened.stamped.runs]).toEqual([RETENTION_DAYS]);
+    expect([...opened.stamped.rows]).toEqual([RETENTION_DAYS - 20, 1]);
+  });
+
+  /** @scenario "A trace erased while its page is judged leaves no row" */
+  it("lists no row of an erased trace while the clean-up after the write fails", async () => {
+    const traces = ["a", "b"].map((id) => judgedTraceOf(`trace-${id}`));
+    const opened = harness({ traces });
+    const store = opened.rows.upsertRows.bind(opened.rows);
+    vi.spyOn(opened.rows, "upsertRows").mockImplementation(async (input) => {
+      await store(input);
+      if (input.rows.every((row) => row.status === "claimed")) return;
+      opened.erased.add("trace-b");
+      opened.world.isErasureLookupDown = true;
+    });
+    const { backtestId } = await opened.start({
+      source: { kind: "traces", window: { days: 7 }, limit: 200 },
+    });
+
+    const range = { projectId: PROJECT_ID, backtestId, start: 0, end: 2 };
+    await vi.waitFor(async () =>
+      expect(await opened.rows.findBetween(range)).toMatchObject([
+        { rowId: "trace-a", status: "processed" },
+        { rowId: "trace-b", status: "processed" },
+      ]),
+    );
+    expect((await opened.rowsOf(backtestId)).map((row) => row.rowId)).toEqual(["trace-a"]);
   });
 
   /** @scenario "A trace erased while its page is judged leaves no row" */

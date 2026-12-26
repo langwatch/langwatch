@@ -143,6 +143,8 @@ export type TestEstimate = Readonly<{
   matchedPerDay?: number | undefined;
   /** What one judge call costs; absent when it is not priced. */
   costPerCallUsd?: number | undefined;
+  /** Whether the price is still being read. */
+  isCounting?: boolean | undefined;
 }>;
 
 /** "Latest 5 of about 1,240", or that more matched where no count is at hand. */

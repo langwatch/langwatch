@@ -1,6 +1,7 @@
 import type { StoredProjection } from "@langwatch/eventing";
 
 import type {
+  BacktestAnswerCount,
   EvaluationBacktestRunRow,
   EvaluationBacktestRunState,
 } from "../rules/evaluation-backtest-run.rules.ts";
@@ -20,14 +21,15 @@ export interface EvaluationBacktestRunRepository {
   /** The run by its id: one, or none when the project has no such run (yet). */
   findById(input: { projectId: string; backtestId: string }): Promise<StoredBacktestRun[]>;
   /**
-   * The latest run started since `sinceMs` for a saved evaluation, by any member; with a null
-   * `monitorId`, the member's own latest for an evaluation not saved yet. One, or none.
+   * The latest run started from `sinceMs` to `untilMs` for a saved evaluation, by any member; with
+   * a null `monitorId`, the member's own latest for an evaluation not saved yet. One, or none.
    */
   findLatest(input: {
     projectId: string;
     monitorId: string | null;
     userId: string;
     sinceMs: number;
+    untilMs: number;
   }): Promise<StoredBacktestRun[]>;
 }
 
@@ -37,8 +39,8 @@ export interface EvaluationBacktestRowRepository {
     projectId: string;
     backtestId: string;
     rows: readonly EvaluationBacktestRunRow[];
-    /** The days the project keeps its traces. */
-    retentionDays: number;
+    /** The days each row is kept from now. */
+    retentionDaysOf: (row: EvaluationBacktestRunRow) => number;
   }): Promise<void>;
   /** The rows at positions `start` to `end`, the claimed ones too, in order. */
   findBetween(input: {
@@ -47,7 +49,10 @@ export interface EvaluationBacktestRowRepository {
     start: number;
     end: number;
   }): Promise<EvaluationBacktestRunRow[]>;
-  /** The judged rows in the order they were judged, all or the ones that disagree. */
+  /**
+   * The judged rows in the order they were judged, all or the ones that disagree, without those
+   * of archived or erased traces.
+   */
   findJudged(input: {
     projectId: string;
     backtestId: string;
@@ -55,6 +60,8 @@ export interface EvaluationBacktestRowRepository {
     offset: number;
     limit: number;
   }): Promise<EvaluationBacktestRunRow[]>;
+  /** The ten most frequent answers among the rows `findJudged` lists, most frequent first. */
+  countAnswers(input: { projectId: string; backtestId: string }): Promise<BacktestAnswerCount[]>;
   /** Deletes every row judged on these traces. */
   eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
 }

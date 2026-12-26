@@ -4,6 +4,7 @@
  */
 import type {
   OnlineEvaluationBacktestRun,
+  OnlineEvaluationBacktestRunRow,
   OnlineEvaluationStoredVerdict,
 } from "@langwatch/evaluation-contract";
 
@@ -33,6 +34,7 @@ export const BACKTEST_INTERRUPTED = "The run was interrupted while this row was 
 /** What a picked trace answers when its page no longer finds it. */
 export const BACKTEST_TRACE_GONE = "This trace no longer matches the query.";
 const EXCERPT_CHARS = 300;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** One row a run judged, or claimed: a claimed row has no verdict yet. */
 export type EvaluationBacktestRunRow = Readonly<{
@@ -52,6 +54,16 @@ export type EvaluationBacktestRunRow = Readonly<{
   previous: OnlineEvaluationStoredVerdict | null;
   agrees: boolean | null;
   costUsd: number | null;
+}>;
+
+/** The rows of a run that answered alike, with their scores' spread. */
+export type BacktestAnswerCount = Readonly<{
+  status: OnlineEvaluationBacktestRunRow["status"];
+  passed: boolean | null;
+  label: string | null;
+  count: number;
+  lowestScore: number | null;
+  highestScore: number | null;
 }>;
 
 /** What a background run adds to a short one: its rows claimed first, its costs written once. */
@@ -172,6 +184,41 @@ export function backtestEndingOf({
 }): Pick<EvaluationBacktestRunState, "status" | "errorCode" | "finishedAt"> {
   if (isBacktestOver(state.status) || nowMs - updatedAt < BACKTEST_SILENT_MS) return state;
   return { status: "failed", errorCode: BACKTEST_STALLED_CODE, finishedAt: updatedAt };
+}
+
+/** The run's tally: a verdict that is a score alone counts in the spread, not as an answer. */
+export function backtestRunTallyOf(
+  counts: readonly BacktestAnswerCount[],
+): OnlineEvaluationBacktestRun["tally"] {
+  const answers: OnlineEvaluationBacktestRun["tally"]["answers"] = [];
+  let scores: OnlineEvaluationBacktestRun["tally"]["scores"] = null;
+  for (const { status, passed, label, count, lowestScore, highestScore } of counts) {
+    const isScoreAlone = status === "processed" && passed === null && label === null;
+    if (isScoreAlone && lowestScore !== null && highestScore !== null) {
+      scores = { min: lowestScore, max: highestScore };
+    } else {
+      answers.push({ status, passed, label, count });
+    }
+  }
+  return { answers, scores };
+}
+
+/**
+ * The days a trace's row is kept, counted from now: what is left of the trace's own retention,
+ * so the row's text goes when the trace does. 0 keeps it, as everywhere.
+ */
+export function backtestRowRetentionDaysOf({
+  retentionDays,
+  startedAt,
+  nowMs,
+}: {
+  retentionDays: number;
+  startedAt: number;
+  nowMs: number;
+}): number {
+  if (retentionDays === 0) return 0;
+  const age = Math.max(0, Math.floor((nowMs - startedAt) / DAY_MS));
+  return Math.max(1, retentionDays - age);
 }
 
 /** The positions a page judges, from 0: `end` is one past the last. */

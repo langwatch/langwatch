@@ -1,7 +1,31 @@
 import type { DatasetPage, DatasetPageInput } from "@langwatch/dataset-contract";
 import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
 
-import type { EvaluationBacktestRunRow } from "../../rules/evaluation-backtest-run.rules.ts";
+import type { StoredBacktestRun } from "../../repositories/evaluation-backtest-run.repository.ts";
+import {
+  emptyBacktestRun,
+  type EvaluationBacktestRunRow,
+  type EvaluationBacktestRunState,
+} from "../../rules/evaluation-backtest-run.rules.ts";
+
+/** A background backtest as its repository stores it, last written at `updatedAt`. */
+export function storedBacktestOf({
+  state,
+  updatedAt,
+}: {
+  state: Partial<EvaluationBacktestRunState>;
+  updatedAt: number;
+}): StoredBacktestRun {
+  const run = { ...emptyBacktestRun(), backtestId: "backtest-1", userId: "user-1", ...state };
+  return {
+    state: run,
+    cursor: { acceptedAt: updatedAt, eventId: "event-1" },
+    occurredAt: updatedAt,
+    createdAt: run.startedAt,
+    updatedAt,
+    version: "2026-12-24",
+  };
+}
 
 /** A judged row of a background backtest that agrees with its expected answer. */
 export function backtestRowOf(

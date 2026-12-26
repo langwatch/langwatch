@@ -366,7 +366,7 @@ function backtestLaneOf({
   traceBacktests: EvaluationTraceBacktestService;
 }): BacktestLane {
   const { backtestRuns: runs, backtestRows: rows } = repositories;
-  const { retention, traces, datasets } = dependencies;
+  const { retention, traces, datasets, monitors } = dependencies;
   const commands = EvaluationBacktestCommandsService.create();
   return {
     commands,
@@ -377,7 +377,7 @@ function backtestLaneOf({
       budgets,
       commands,
     }),
-    reads: EvaluationBacktestReadService.create({ runs, rows, commands, traces }),
+    reads: EvaluationBacktestReadService.create({ runs, rows, commands, traces, monitors }),
     pipeline: buildEvaluationBacktestPipeline({
       runs: EvaluationBacktestRunStore.create({
         runs,
@@ -391,6 +391,7 @@ function backtestLaneOf({
         traceBacktests,
         commands,
         retention,
+        traces,
         erasedTraces: EvaluationErasedTraceService.create({ traces }),
       }),
       commands,

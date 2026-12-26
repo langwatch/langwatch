@@ -30,6 +30,8 @@ import {
   backgroundAgreementLineOf,
   backgroundHeadingOf,
   backgroundProgressLineOf,
+  backgroundTallyLineOf,
+  backgroundUncomparedLineOf,
   isBacktestActive,
 } from "../../model/online-evaluation-background-backtest.ts";
 import { backtestCodeWordsOf } from "../../model/online-evaluation-backtest.ts";
@@ -172,6 +174,29 @@ function RunRows({
   );
 }
 
+/** Said when the run cannot be read, or still is not there a minute after its start. */
+function ReadNotice({ background }: { background: BackgroundBacktest }) {
+  if (background.isUnread) {
+    return (
+      <BacktestNotice
+        status="error"
+        words="Couldn't read the backtest."
+        onRetry={background.retryRead}
+        testId="background-backtest-unread"
+      />
+    );
+  }
+  if (!background.isLate) return null;
+  return (
+    <BacktestNotice
+      status="warning"
+      words="The backtest has not started yet. Check again later."
+      onRetry={background.retryRead}
+      testId="background-backtest-late"
+    />
+  );
+}
+
 export function BackgroundBacktestRun({
   projectId,
   background,
@@ -186,6 +211,7 @@ export function BackgroundBacktestRun({
 }) {
   const { run } = background;
   if (run === undefined) {
+    if (!background.isStarting) return <ReadNotice background={background} />;
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="background-backtest-starting">
         Starting the backtest.
@@ -194,6 +220,7 @@ export function BackgroundBacktestRun({
   }
   const isActive = isBacktestActive(run);
   const agreement = backgroundAgreementLineOf(run);
+  const tally = backgroundTallyLineOf(run);
   const cost = canViewCost && run.costUsd !== null ? `Cost ${USD.format(run.costUsd)}.` : "";
   const late = run.hasLateCosts ? "Some calls ran out of time." : "";
   return (
@@ -229,9 +256,12 @@ export function BackgroundBacktestRun({
         </Progress.Root>
       )}
       <Text textStyle="xs" color="fg.muted" data-testid="background-backtest-progress">
-        {[backgroundProgressLineOf({ run, noun }), late, cost].filter(Boolean).join(" ")}
+        {[backgroundProgressLineOf({ run, noun }), backgroundUncomparedLineOf(run), late, cost]
+          .filter(Boolean)
+          .join(" ")}
       </Text>
       <EndNotice run={run} />
+      <ReadNotice background={background} />
       {background.stopError !== undefined && isActive && (
         <BacktestNotice
           status="error"
@@ -242,6 +272,11 @@ export function BackgroundBacktestRun({
       {agreement !== "" && (
         <Text textStyle="xs" fontWeight="semibold" data-testid="backtest-agreement">
           {agreement}
+        </Text>
+      )}
+      {tally !== "" && (
+        <Text textStyle="xs" color="fg.muted" data-testid="background-backtest-tally">
+          {tally}
         </Text>
       )}
       <RunRows key={run.backtestId} projectId={projectId} background={background} run={run} />

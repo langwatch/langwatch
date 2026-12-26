@@ -2,18 +2,21 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-backtest-run.feature
  */
+import type { MonitorApi } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Protections } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { backtestRowOf } from "../../../../__tests__/support/evaluation-backtest-run.fixtures.ts";
-import type { StoredBacktestRun } from "../../../../repositories/evaluation-backtest-run.repository.ts";
+import {
+  backtestRowOf,
+  storedBacktestOf,
+} from "../../../../__tests__/support/evaluation-backtest-run.fixtures.ts";
 import {
   MemoryEvaluationBacktestRowRepository,
   MemoryEvaluationBacktestRunRepository,
 } from "../../../../repositories/memory/memory.evaluation-backtest-run.repository.ts";
 import {
   BACKTEST_STALLED_CODE,
-  emptyBacktestRun,
   type EvaluationBacktestRunState,
 } from "../../../../rules/evaluation-backtest-run.rules.ts";
 import { EvaluationBacktestReadService } from "../evaluation-backtest-read.service.ts";
@@ -24,15 +27,11 @@ const COLLEAGUE = { id: "user-2" };
 const NOW = Date.UTC(2026, 11, 24, 12);
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
+const SAVED_QUERY = "SELECT TraceId, ComputedInput AS input FROM traces";
 
-function storedRun(
-  state: Partial<EvaluationBacktestRunState>,
-  updatedAt = NOW - MINUTE_MS,
-): StoredBacktestRun {
-  return {
+const storedRun = (state: Partial<EvaluationBacktestRunState>, updatedAt = NOW - MINUTE_MS) =>
+  storedBacktestOf({
     state: {
-      ...emptyBacktestRun(),
-      backtestId: "backtest-1",
       userId: STARTER.id,
       total: 120,
       judged: 40,
@@ -40,36 +39,76 @@ function storedRun(
       startedAt: NOW - 5 * MINUTE_MS,
       ...state,
     },
-    cursor: { acceptedAt: updatedAt, eventId: "event-1" },
-    occurredAt: updatedAt,
-    createdAt: NOW - 5 * MINUTE_MS,
     updatedAt,
-    version: "2026-12-24",
-  };
-}
+  });
 
-function harness(
-  protections: Partial<Protections> = allowed,
-  startedAt: Readonly<Record<string, number>> = {},
-) {
+/** A run started before the evaluation was saved, on the query it was then saved with. */
+const unsavedRun = ({
+  query = SAVED_QUERY,
+  ...state
+}: Partial<EvaluationBacktestRunState> & { query?: string } = {}) =>
+  storedRun({
+    monitorId: null,
+    definition: {
+      draft: {
+        level: "trace",
+        query,
+        evaluatorType: "langevals/llm_boolean",
+        settings: { prompt: "Was a refund given?" },
+        engine: { kind: "llm_judge", resultType: "pass_fail" },
+      },
+      source: { kind: "dataset", datasetId: "dataset-1", columns: {}, expectedColumn: null },
+    },
+    ...state,
+  });
+
+function harness({
+  protections = allowed,
+  startedAt = {},
+  removed = [],
+  saved,
+}: {
+  protections?: Partial<Protections>;
+  startedAt?: Readonly<Record<string, number>>;
+  /** Traces that were archived or erased. */
+  removed?: readonly string[];
+  /** The saved evaluation the editor has open, when it was saved after the run started. */
+  saved?: { createdAt: number; createdById: string | null };
+} = {}) {
   const runs = MemoryEvaluationBacktestRunRepository.create();
-  const rows = MemoryEvaluationBacktestRowRepository.create();
+  const rows = MemoryEvaluationBacktestRowRepository.create({
+    isRemoved: (traceId) => removed.includes(traceId),
+  });
   const service = EvaluationBacktestReadService.create({
     runs,
     rows,
     commands: { requestStop: async () => {} },
     traces: {
       resolveViewerProtections: async () => protections as Protections,
-      findTraceCosts: async ({ traceIds, occurredAt }) =>
-        traceIds
-          .filter((traceId) => (startedAt[traceId] ?? 0) >= occurredAt.from)
-          .map((traceId) => ({ traceId, totalCost: null })),
+      findTraceStartTimes: async ({ traceIds }) =>
+        traceIds.flatMap((traceId) => {
+          const start = startedAt[traceId];
+          return start === undefined ? [] : [{ traceId, startedAt: start }];
+        }),
     },
+    monitors: createApiFixture<MonitorApi>({
+      findById: async () =>
+        saved === undefined
+          ? undefined
+          : ({ ...saved, createdAt: new Date(saved.createdAt), query: SAVED_QUERY } as never),
+    }),
     now: () => NOW,
   });
   const latest = async ({ monitorId, by }: { monitorId: string | null; by: { id: string } }) =>
     (await service.getRun({ input: { projectId: PROJECT_ID, monitorId }, by })).run;
-  return { runs, rows, service, latest };
+  const texts = async () =>
+    (
+      await service.listRows({
+        input: { projectId: PROJECT_ID, backtestId: "backtest-1" },
+        by: STARTER,
+      })
+    ).rows;
+  return { runs, rows, service, latest, texts };
 }
 const allowed = { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true };
 
@@ -101,6 +140,75 @@ describe("Feature: Reading a background backtest", () => {
       backtestId: "backtest-1",
     });
     expect(await latest({ monitorId: null, by: COLLEAGUE })).toBeNull();
+  });
+
+  describe("given an evaluation saved after its backtest started", () => {
+    const saved = { createdAt: NOW - 2 * MINUTE_MS, createdById: STARTER.id };
+
+    /** @scenario "A run started before its evaluation was saved is found after the save" */
+    it("finds the author's run on the query the evaluation was saved with", async () => {
+      const { runs, latest } = harness({ saved });
+      await runs.upsert({
+        projectId: PROJECT_ID,
+        run: unsavedRun({ query: `${SAVED_QUERY}\n` }),
+      });
+
+      expect(await latest({ monitorId: "monitor-1", by: STARTER })).toMatchObject({
+        backtestId: "backtest-1",
+      });
+      expect(await latest({ monitorId: "monitor-1", by: COLLEAGUE })).toBeNull();
+    });
+
+    /** @scenario "A run started before its evaluation was saved is found after the save" */
+    it("prefers a run of the saved evaluation itself", async () => {
+      const { runs, latest } = harness({ saved });
+      await runs.upsert({ projectId: PROJECT_ID, run: unsavedRun() });
+      const own = { monitorId: "monitor-1", backtestId: "own", startedAt: NOW - MINUTE_MS };
+      await runs.upsert({ projectId: PROJECT_ID, run: storedRun(own) });
+
+      expect(await latest({ monitorId: "monitor-1", by: STARTER })).toMatchObject({
+        backtestId: "own",
+      });
+    });
+
+    /** @scenario "A run started before its evaluation was saved is found after the save" */
+    it("leaves out a run on another query, and one started after the save", async () => {
+      const others = [{ query: "SELECT TraceId FROM traces" }, { startedAt: NOW - MINUTE_MS }];
+      for (const other of others) {
+        const { runs, latest } = harness({ saved });
+        await runs.upsert({ projectId: PROJECT_ID, run: unsavedRun(other) });
+
+        expect(await latest({ monitorId: "monitor-1", by: STARTER })).toBeNull();
+      }
+    });
+  });
+
+  /** @scenario "A run answers how its rows were judged" */
+  it("counts the answers most frequent first, and gives the scores' spread", async () => {
+    const { runs, rows, latest } = harness();
+    await runs.upsert({ projectId: PROJECT_ID, run: storedRun({}) });
+    const failed = { passed: false, score: null };
+    const scored = { passed: null, label: null };
+    await rows.upsertRows({
+      projectId: PROJECT_ID,
+      backtestId: "backtest-1",
+      rows: [
+        backtestRowOf({ position: 0, ...failed }),
+        backtestRowOf({ position: 1 }),
+        backtestRowOf({ position: 2 }),
+        backtestRowOf({ position: 3, ...scored, score: 0.2 }),
+        backtestRowOf({ position: 4, ...scored, score: 0.9 }),
+        backtestRowOf({ position: 5, status: "claimed" }),
+      ],
+    });
+
+    expect((await latest({ monitorId: null, by: STARTER }))?.tally).toEqual({
+      answers: [
+        { status: "processed", passed: true, label: null, count: 2 },
+        { status: "processed", passed: false, label: null, count: 1 },
+      ],
+      scores: { min: 0.2, max: 0.9 },
+    });
   });
 
   /** @scenario "A run the worker never got back to does not read as running" */
@@ -145,7 +253,7 @@ describe("Feature: Reading a background backtest", () => {
 
   /** @scenario "Costs and texts are hidden from a member who may not see them" */
   it("hides the costs and the texts from a member who may see neither", async () => {
-    const { runs, rows, service, latest } = harness({ canSeeCosts: false });
+    const { runs, rows, service, latest } = harness({ protections: { canSeeCosts: false } });
     await runs.upsert({ projectId: PROJECT_ID, run: storedRun({}) });
     await rows.upsertRows({
       projectId: PROJECT_ID,
@@ -163,27 +271,57 @@ describe("Feature: Reading a background backtest", () => {
     ]);
   });
 
-  /** @scenario "The text of a trace older than the plan shows is hidden" */
-  it("hides the texts of the traces before the plan's cutoff, and keeps the others", async () => {
-    const { rows, service } = harness(
-      { ...allowed, visibilityCutoffMs: NOW - DAY_MS },
-      { "trace-old": NOW - DAY_MS - 1, "trace-new": NOW - MINUTE_MS },
-    );
+  /** @scenario "Costs and texts are hidden from a member who may not see them" */
+  it("hides the texts from a member who may not see tool calls", async () => {
+    const contentCategories = { tools: { canSee: false } } as never;
+    const { rows, texts } = harness({ protections: { ...allowed, contentCategories } });
     await rows.upsertRows({
       projectId: PROJECT_ID,
       backtestId: "backtest-1",
-      rows: ["trace-old", "trace-new"].map((traceId, position) =>
+      rows: [backtestRowOf({ position: 0, traceId: "trace-1" })],
+    });
+
+    expect(await texts()).toMatchObject([
+      { passed: true, costUsd: 0.01, details: null, excerpt: null, expected: null },
+    ]);
+  });
+
+  /** @scenario "The rows of an archived trace are hidden" */
+  it("leaves a removed trace out of the rows and of the tally", async () => {
+    const { runs, rows, latest, texts } = harness({ removed: ["trace-archived"] });
+    await runs.upsert({ projectId: PROJECT_ID, run: storedRun({}) });
+    await rows.upsertRows({
+      projectId: PROJECT_ID,
+      backtestId: "backtest-1",
+      rows: ["trace-archived", "trace-kept"].map((traceId, position) =>
         backtestRowOf({ position, traceId }),
       ),
     });
 
-    const listed = await service.listRows({
-      input: { projectId: PROJECT_ID, backtestId: "backtest-1" },
-      by: STARTER,
+    expect((await texts()).map((row) => row.rowId)).toEqual(["trace-kept"]);
+    expect((await latest({ monitorId: null, by: STARTER }))?.tally.answers).toMatchObject([
+      { count: 1 },
+    ]);
+  });
+
+  /** @scenario "The text of a trace older than the plan shows is hidden" */
+  it("hides the texts of traces that started before the plan's cutoff or are gone", async () => {
+    const { rows, texts } = harness({
+      protections: { ...allowed, visibilityCutoffMs: NOW - DAY_MS },
+      startedAt: { "trace-old": NOW - DAY_MS - 1, "trace-new": NOW - MINUTE_MS },
     });
-    expect(listed.rows).toMatchObject([
+    await rows.upsertRows({
+      projectId: PROJECT_ID,
+      backtestId: "backtest-1",
+      rows: ["trace-old", "trace-new", "trace-gone"].map((traceId, position) =>
+        backtestRowOf({ position, traceId }),
+      ),
+    });
+
+    expect(await texts()).toMatchObject([
       { rowId: "trace-old", passed: true, details: null, excerpt: null, expected: null },
       { rowId: "trace-new", excerpt: "Can I get a refund?" },
+      { rowId: "trace-gone", details: null, excerpt: null, expected: null },
     ]);
   });
 });

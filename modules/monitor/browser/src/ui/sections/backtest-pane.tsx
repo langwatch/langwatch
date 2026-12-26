@@ -27,6 +27,7 @@ import { useState } from "react";
 
 import {
   type BackgroundBacktest,
+  type BackgroundBacktestInput,
   useBackgroundBacktest,
 } from "../../behavior/use-background-backtest.ts";
 import {
@@ -100,9 +101,6 @@ const USD = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 6,
 });
-
-/** What a background run is started with, beside the project and the evaluation. */
-type BackgroundSource = Parameters<BackgroundBacktest["start"]>[0];
 
 export type BacktestPaneProps = Readonly<{
   projectId: string;
@@ -342,32 +340,42 @@ function RunResult({
  */
 function RunBacktest({
   background,
-  source,
+  input,
   size,
+  isAtMost,
+  isCountingRows = false,
   noun,
-  cost,
+  estimate = {},
   isRunning,
   isBlocked,
   onRun,
   onBackgroundRun,
 }: {
   background: BackgroundBacktest;
-  source: BackgroundSource;
+  input: BackgroundBacktestInput;
   /** How many rows the run is over. */
   size: number;
+  /** Whether fewer rows than that may be there. */
+  isAtMost: boolean;
+  /** Whether the dataset's rows are still being counted, so a long run waits for its size. */
+  isCountingRows?: boolean;
   noun: string;
-  cost: string;
+  estimate?: TestEstimate | undefined;
   isRunning: boolean;
   isBlocked: boolean;
   /** Runs it with the pane's own requests. */
   onRun: () => void;
-  /** Forgets the pane's own run, which the background one now follows. */
+  /** Forgets the pane's own run, once a background one is accepted in its place. */
   onBackgroundRun: () => void;
 }) {
   const [isAsking, setIsAsking] = useState(false);
   const isBackground = isBackgroundSize(size);
   const isUnderWay = background.isStarting || isBacktestActive(background.run);
-  const words = backgroundConfirmWordsOf({ source: source.source.kind, size, noun, cost });
+  const words = backgroundConfirmWordsOf({ size, isAtMost, noun, estimate });
+  const runInPane = () => {
+    background.leave(input.source.kind);
+    onRun();
+  };
   return (
     <>
       <Button
@@ -375,8 +383,8 @@ function RunBacktest({
         variant="outline"
         bg="bg.panel"
         flexShrink={0}
-        onClick={isBackground ? () => setIsAsking(true) : onRun}
-        loading={isRunning || (isBackground && isUnderWay)}
+        onClick={isBackground ? () => setIsAsking(true) : runInPane}
+        loading={isRunning || (isBackground && (isUnderWay || isCountingRows))}
         disabled={isBlocked}
         data-testid="run-backtest"
       >
@@ -387,8 +395,7 @@ function RunBacktest({
         onClose={() => setIsAsking(false)}
         onConfirm={() => {
           setIsAsking(false);
-          onBackgroundRun();
-          background.start(source);
+          background.start(input, onBackgroundRun);
         }}
         title={words.title}
         description={words.description}
@@ -399,34 +406,33 @@ function RunBacktest({
   );
 }
 
-/** The background run of the source shown, unless the pane's own later run took its place. */
+/** The background run of the source shown, under why a start with the same picks was refused. */
 function BackgroundResult({
   background,
-  source,
-  isPaneRunShown,
+  input,
   ...shown
 }: {
   background: BackgroundBacktest;
-  source: BacktestSource;
-  isPaneRunShown: boolean;
+  input: BackgroundBacktestInput;
   projectId: string;
   noun: string;
   canViewCost: boolean;
 }) {
-  const { run, isStarting, startError } = background;
-  if (startError !== undefined) {
-    return (
-      <BacktestNotice
-        status="error"
-        words={backtestFailureWordsOf(startError)}
-        testId="background-backtest-refused"
-      />
-    );
-  }
-  const isOther = run !== undefined && run.source !== source;
-  if (isOther || (run === undefined && !isStarting)) return null;
-  if (isPaneRunShown && !isBacktestActive(run)) return null;
-  return <BackgroundBacktestRun background={background} {...shown} />;
+  const { run } = background;
+  const startError = background.startErrorFor(input);
+  const isOther = run !== undefined && run.source !== input.source.kind;
+  return (
+    <>
+      {startError !== undefined && (
+        <BacktestNotice
+          status="error"
+          words={backtestFailureWordsOf(startError)}
+          testId="background-backtest-refused"
+        />
+      )}
+      {!isOther && <BackgroundBacktestRun background={background} {...shown} />}
+    </>
+  );
 }
 
 /** The dataset source's run and picks, held by the pane so the other source does not lose them. */
@@ -474,14 +480,22 @@ function DatasetBacktest({
 }) {
   const listed = useBacktestDatasets({ projectId });
   const { backtest, datasetId, picked, expectedColumn, count } = source;
-  const rowCount = useBacktestRowCount({ projectId, datasetId });
+  const { rowCount, isLoading: isCountingRows } = useBacktestRowCount({ projectId, datasetId });
   const dataset = listed.datasets.find((one) => one.id === datasetId);
   const columns = dataset ? columnsForDataset({ variables, columns: dataset.columns, picked }) : {};
   const expected = dataset?.columns.includes(expectedColumn) ? expectedColumn : "";
   const size = backtestSizeOf({ limit: count, rowCount });
-  // The pane judges no more than it was sized for, should the dataset have grown meanwhile.
-  const limit = paneLimitOf({ limit: count, size });
-  const request = { draft, datasetId, columns, expectedColumn: expected, limit };
+  const request = { draft, datasetId, columns, expectedColumn: expected, limit: count };
+  const input: BackgroundBacktestInput = {
+    draft: testDraftOf(draft),
+    source: {
+      kind: "dataset",
+      datasetId,
+      columns,
+      expectedColumn: expected === "" ? null : expected,
+      limit: count,
+    },
+  };
   const run = backtest.runFor(request);
   const waiting =
     blockedReason ?? backtestWaitingWordsOf({ datasetId, variables, optional, columns });
@@ -496,7 +510,8 @@ function DatasetBacktest({
     rowCount,
     costWordsOf,
   });
-  const start = () => void backtest.start(request);
+  // The pane judges no more than it was sized for, should the dataset have grown meanwhile.
+  const start = () => void backtest.start(request, { limit: paneLimitOf(size) });
 
   if (listed.isLoading) return <Skeleton height="32px" borderRadius="md" />;
   if (listed.isError) {
@@ -556,19 +571,12 @@ function DatasetBacktest({
         />
         <RunBacktest
           background={background}
-          source={{
-            draft: testDraftOf(draft),
-            source: {
-              kind: "dataset",
-              datasetId,
-              columns,
-              expectedColumn: expected === "" ? null : expected,
-              limit: count,
-            },
-          }}
+          input={input}
           size={size}
+          isAtMost={rowCount === undefined}
+          isCountingRows={isCountingRows}
           noun="rows"
-          cost={costWordsOf(size)}
+          estimate={estimate}
           isRunning={run.status === "running"}
           isBlocked={waiting !== ""}
           onRun={start}
@@ -585,8 +593,7 @@ function DatasetBacktest({
       </Text>
       <BackgroundResult
         background={background}
-        source="dataset"
-        isPaneRunShown={run.status !== "idle"}
+        input={input}
         projectId={projectId}
         noun="rows"
         canViewCost={canViewCost}
@@ -784,6 +791,10 @@ function TracesBacktest({
   // An unreadable custom range blocks the run, so the fallback window is never sent.
   const window = testWindowOf(range) ?? { days: 7 };
   const request = { draft, window, limit: count, monitorId };
+  const input: BackgroundBacktestInput = {
+    draft: testDraftOf(draft),
+    source: { kind: "traces", window, limit: count },
+  };
   const waiting = blockedReason ?? testRangeIssueOf(range);
   const run = backtest.runFor(request);
   const start = () => void backtest.start(request);
@@ -810,10 +821,11 @@ function TracesBacktest({
         />
         <RunBacktest
           background={background}
-          source={{ draft: testDraftOf(draft), source: { kind: "traces", window, limit: count } }}
+          input={input}
           size={count}
+          isAtMost
           noun={noun}
-          cost={cost}
+          estimate={estimate}
           isRunning={run.status === "running"}
           isBlocked={waiting !== undefined}
           onRun={start}
@@ -837,8 +849,7 @@ function TracesBacktest({
       </VStack>
       <BackgroundResult
         background={background}
-        source="traces"
-        isPaneRunShown={run.status !== "idle"}
+        input={input}
         projectId={projectId}
         noun={noun}
         canViewCost={canViewCost}
@@ -857,7 +868,15 @@ function TracesBacktest({
 export function BacktestPane(props: BacktestPaneProps) {
   const [picked, setPicked] = useState<BacktestSource | undefined>(undefined);
   const { projectId, monitorId } = props;
-  const background = useBackgroundBacktest({ projectId, monitorId });
+  const found = useBackgroundBacktest({ projectId, monitorId });
+  const background: BackgroundBacktest = {
+    ...found,
+    // The source a run is started from stays open, whatever an earlier run was over.
+    start: (input, onStarted) => {
+      setPicked(input.source.kind);
+      found.start(input, onStarted);
+    },
+  };
   // A background run found again opens on what it runs over.
   const source = picked ?? background.run?.source ?? "traces";
   const traces = useTracesSource(props);

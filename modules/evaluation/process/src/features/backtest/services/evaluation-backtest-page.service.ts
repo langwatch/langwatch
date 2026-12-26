@@ -1,5 +1,7 @@
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { OnlineEvaluationTestBudgetSpentError } from "@langwatch/evaluation-contract";
+import { nowInstant, Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 import type {
   EvaluationBacktestRowRepository,
@@ -13,6 +15,7 @@ import {
   backtestExcerptOf,
   backtestPageOf,
   backtestPageRowsOf,
+  backtestRowRetentionDaysOf,
   type EvaluationBacktestRunRow,
   isBacktestOver,
 } from "../../../rules/evaluation-backtest-run.rules.ts";
@@ -29,7 +32,14 @@ type EvaluationBacktestPageDeps = Readonly<{
   commands: Pick<EvaluationBacktestCommandsService, "pageJudged" | "finished">;
   retention: Pick<DataRetentionApi, "getRetentionDays">;
   erasedTraces: Pick<EvaluationErasedTraceService, "withoutErased">;
+  traces: Pick<TraceApi, "findTraceStartTimes">;
 }>;
+
+/** An anchor and a start of one trace can sit on two sides of the window's edge. */
+const WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;
+
+/** Leaves the page before its first call once the run is over; never seen outside it. */
+const ENDED_BEFORE_CALLS = new Error("The backtest ended while its page was prepared");
 
 /** One page under way: where it starts and how a row it is about to judge is claimed. */
 type Page = Readonly<{
@@ -41,7 +51,8 @@ type Page = Readonly<{
   page: number;
   start: number;
   end: number;
-  keep: (rows: readonly EvaluationBacktestRunRow[]) => Promise<void>;
+  /** Stores the rows as claimed, unless the run ended while the page was prepared. */
+  claim: (rows: readonly EvaluationBacktestRunRow[]) => Promise<void>;
 }>;
 
 /**
@@ -73,32 +84,16 @@ export class EvaluationBacktestPageService {
     const { status, definition, total, monitorId, userId } = run.state;
     if (isBacktestOver(status)) return;
     const { start, end } = backtestPageOf({ page, total });
-    const retentionDays = await this.deps.retention.getRetentionDays({
-      projectId,
-      category: "traces",
-    });
-    const keep = async (rows: readonly EvaluationBacktestRunRow[]) => {
-      await this.deps.rows.upsertRows({ projectId, backtestId, rows, retentionDays });
-      await this.eraseLate({ projectId, rows });
-    };
+    const retentionDaysOf = await this.rowRetentionOf({ projectId, definition, start, end });
+    const keep = (rows: readonly EvaluationBacktestRunRow[]) =>
+      this.keep({ projectId, backtestId, rows, retentionDaysOf });
     const stored = await this.deps.rows.findBetween({ projectId, backtestId, start, end });
     if (stored.length > 0) {
       const rows = stored.map(settled);
       await keep(rows);
       return this.record({ projectId, backtestId, page, rows });
     }
-    // Read again: a stop recorded while the page was being prepared ends the run unpaid.
-    const [now] = await this.deps.runs.findById({ projectId, backtestId });
-    const statusNow = now?.state.status ?? status;
-    if (isBacktestOver(statusNow)) return;
-    if (statusNow === "stopping") {
-      return this.deps.commands.finished({
-        projectId,
-        backtestId,
-        outcome: "stopped",
-        errorCode: null,
-      });
-    }
+    if (await this.endsNow({ projectId, backtestId })) return;
     try {
       const rows = await this.judge({
         projectId,
@@ -109,11 +104,15 @@ export class EvaluationBacktestPageService {
         page,
         start,
         end,
-        keep,
+        claim: async (claims) => {
+          if (await this.endsNow({ projectId, backtestId })) throw ENDED_BEFORE_CALLS;
+          await keep(claims);
+        },
       });
       await keep(rows);
       await this.record({ projectId, backtestId, page, rows });
     } catch (error) {
+      if (error === ENDED_BEFORE_CALLS) return;
       if (!(error instanceof OnlineEvaluationTestBudgetSpentError)) throw error;
       const { budget, resumesAt } = error.meta;
       await this.deps.commands.finished({
@@ -126,26 +125,79 @@ export class EvaluationBacktestPageService {
     }
   }
 
+  /** Whether the run judges nothing more; one a member asked to stop ends here, unpaid. */
+  private async endsNow(run: { projectId: string; backtestId: string }): Promise<boolean> {
+    const [now] = await this.deps.runs.findById(run);
+    if (now === undefined || now.state.status === "running") return false;
+    if (now.state.status === "stopping") {
+      await this.deps.commands.finished({ ...run, outcome: "stopped", errorCode: null });
+    }
+    return true;
+  }
+
   /**
-   * A trace erased while its page was judged goes the same way as the runs of one: the rows just
-   * written are deleted, whichever of the write and the erasure came first (ADR-217).
+   * The days each row of the page is kept: a dataset row the project's, a trace's row what is
+   * left of the trace's own. A trace not found counts from the start of the run's window.
    */
-  private async eraseLate({
+  private async rowRetentionOf({
+    projectId,
+    definition: { source },
+    start,
+    end,
+  }: Pick<Page, "projectId" | "definition" | "start" | "end">): Promise<
+    (row: EvaluationBacktestRunRow) => number
+  > {
+    const retentionDays = await this.deps.retention.getRetentionDays({
+      projectId,
+      category: "traces",
+    });
+    if (source.kind === "dataset" || retentionDays === 0) return () => retentionDays;
+    const nowMs = nowInstant().epochMilliseconds;
+    const fromMs = Temporal.Instant.from(source.window.from).epochMilliseconds;
+    const found = await this.deps.traces.findTraceStartTimes({
+      projectId,
+      traceIds: source.picks.slice(start, end).map(({ traceId }) => traceId),
+      occurredAt: { from: fromMs - WINDOW_MARGIN_MS, to: nowMs },
+    });
+    const starts = new Map(found.map(({ traceId, startedAt }) => [traceId, startedAt]));
+    return ({ traceId }) =>
+      backtestRowRetentionDaysOf({
+        retentionDays,
+        startedAt: starts.get(traceId ?? "") ?? fromMs,
+        nowMs,
+      });
+  }
+
+  /**
+   * Stores the rows, except those of traces erased meanwhile: looked up before the write, so
+   * their text is not stored, and again after it, whichever came first (ADR-217).
+   */
+  private async keep({
+    rows,
+    ...run
+  }: Parameters<EvaluationBacktestRowRepository["upsertRows"]>[0]): Promise<void> {
+    const { projectId } = run;
+    const kept = await this.withoutErased({ projectId, rows });
+    await this.deps.rows.upsertRows({ ...run, rows: kept });
+    await this.withoutErased({ projectId, rows: kept });
+  }
+
+  /** The rows whose trace was not erased; what is stored for the others is deleted. */
+  private async withoutErased({
     projectId,
     rows,
   }: {
     projectId: string;
     rows: readonly EvaluationBacktestRunRow[];
-  }): Promise<void> {
-    const kept = new Set(
-      await this.deps.erasedTraces.withoutErased(rows, ({ traceId }) => ({
-        tenantId: projectId,
-        traceId,
-      })),
-    );
-    const traceIds = rows.filter((row) => !kept.has(row)).flatMap(({ traceId }) => traceId ?? []);
-    if (traceIds.length === 0) return;
-    await this.deps.rows.eraseTraces({ tenantId: projectId, traceIds });
+  }): Promise<EvaluationBacktestRunRow[]> {
+    const kept = await this.deps.erasedTraces.withoutErased(rows, ({ traceId }) => ({
+      tenantId: projectId,
+      traceId,
+    }));
+    const left = new Set(kept);
+    const traceIds = rows.filter((row) => !left.has(row)).flatMap(({ traceId }) => traceId ?? []);
+    if (traceIds.length > 0) await this.deps.rows.eraseTraces({ tenantId: projectId, traceIds });
+    return kept;
   }
 
   private record({
@@ -187,7 +239,7 @@ export class EvaluationBacktestPageService {
       run: {
         rows: page.end - page.start,
         beforeCalls: (rowIds) =>
-          page.keep(rowIds.map((rowId, at) => claimed({ rowId, position: page.start + at }))),
+          page.claim(rowIds.map((rowId, at) => claimed({ rowId, position: page.start + at }))),
         costIdOf: (rowId) => costIdOf({ backtestId: page.backtestId, rowId }),
       },
     });
@@ -224,7 +276,7 @@ export class EvaluationBacktestPageService {
       by: page.by,
       run: {
         beforeCalls: (traceIds) =>
-          page.keep(
+          page.claim(
             traceIds.flatMap((traceId) => {
               const position = positions.get(traceId);
               return position === undefined ? [] : [claimed({ rowId: traceId, traceId, position })];

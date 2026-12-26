@@ -74,7 +74,7 @@ describe.skipIf(!clickHouseUrl)("background backtest repositories (real ClickHou
   }, 600_000);
 
   afterAll(async () => {
-    for (const table of ["evaluation_backtests", "evaluation_backtest_rows"]) {
+    for (const table of ["evaluation_backtests", "evaluation_backtest_rows", "trace_removals"]) {
       await vendor.command({
         query: `ALTER TABLE ${table} DELETE WHERE TenantId = {projectId:String}`,
         query_params: { projectId },
@@ -116,8 +116,17 @@ describe.skipIf(!clickHouseUrl)("background backtest repositories (real ClickHou
       monitorId: "monitor-1",
       userId: "user-2",
       sinceMs: NOW_MS - 1000,
+      untilMs: NOW_MS + 1000,
     });
     expect(found).toEqual([latest]);
+    const before = await runs.findLatest({
+      projectId,
+      monitorId: "monitor-1",
+      userId: "user-2",
+      sinceMs: NOW_MS - 1000,
+      untilMs: NOW_MS - 1,
+    });
+    expect(before).toEqual([]);
     expect(await runs.findById({ projectId, backtestId: "unknown" })).toEqual([]);
   });
 
@@ -138,9 +147,9 @@ describe.skipIf(!clickHouseUrl)("background backtest repositories (real ClickHou
     await rows.upsertRows({
       ...run,
       rows: judged.map((row) => ({ ...row, status: "claimed" })),
-      retentionDays: RETENTION_DAYS,
+      retentionDaysOf: () => RETENTION_DAYS,
     });
-    await rows.upsertRows({ ...run, rows: judged, retentionDays: RETENTION_DAYS });
+    await rows.upsertRows({ ...run, rows: judged, retentionDaysOf: () => RETENTION_DAYS });
 
     expect(await rows.findBetween({ ...run, start: 0, end: 10 })).toEqual(judged);
     expect(await rows.findJudged({ ...run, onlyDisagreeing: true, offset: 0, limit: 10 })).toEqual([
@@ -149,5 +158,39 @@ describe.skipIf(!clickHouseUrl)("background backtest repositories (real ClickHou
 
     await rows.eraseTraces({ tenantId: projectId, traceIds: ["trace-1"] });
     expect(await rows.findBetween({ ...run, start: 0, end: 10 })).toEqual(judged.slice(0, 2));
+  });
+
+  /** @scenario "Archived traces are left out of a run's stored rows" */
+  it("counts and lists the rows of every trace but an archived one", async () => {
+    const rows = rowsOver();
+    const run = { projectId, backtestId: "backtest-2" };
+    const judged = [
+      backtestRowOf({ position: 0 }),
+      backtestRowOf({ position: 1, traceId: "trace-kept", score: 0.4 }),
+      backtestRowOf({ position: 2, traceId: "trace-archived" }),
+      backtestRowOf({ position: 3, traceId: "trace-failed", passed: false, score: null }),
+    ];
+    await rows.upsertRows({ ...run, rows: judged, retentionDaysOf: () => RETENTION_DAYS });
+    await vendor.insert({
+      table: "trace_removals",
+      values: [
+        {
+          TenantId: projectId,
+          TraceId: "trace-archived",
+          State: "archived",
+          UpdatedAt: new Date(NOW_MS),
+        },
+      ],
+      format: "JSONEachRow",
+      clickhouse_settings: { async_insert: 0 },
+    });
+
+    const listed = await rows.findJudged({ ...run, onlyDisagreeing: false, offset: 0, limit: 10 });
+    expect(listed.map((row) => row.position)).toEqual([0, 1, 3]);
+    const alike = { status: "processed", label: null };
+    expect(await rows.countAnswers(run)).toEqual([
+      { ...alike, passed: true, count: 2, lowestScore: 0.4, highestScore: 1 },
+      { ...alike, passed: false, count: 1, lowestScore: null, highestScore: null },
+    ]);
   });
 });

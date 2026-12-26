@@ -116,11 +116,13 @@ export class ClickHouseEvaluationBacktestRunRepository implements EvaluationBack
     monitorId,
     userId,
     sinceMs,
+    untilMs,
   }: {
     projectId: string;
     monitorId: string | null;
     userId: string;
     sinceMs: number;
+    untilMs: number;
   }): Promise<StoredBacktestRun[]> {
     const client = await this.resolveClient(projectId);
     const result = await client.query({
@@ -131,9 +133,10 @@ export class ClickHouseEvaluationBacktestRunRepository implements EvaluationBack
           AND MonitorId = {monitorId:String}
           AND (MonitorId != '' OR UserId = {userId:String})
           AND CreatedAt >= fromUnixTimestamp64Milli({sinceMs:Int64})
+          AND CreatedAt <= fromUnixTimestamp64Milli({untilMs:Int64})
         ORDER BY CreatedAt DESC, BacktestId DESC, WrittenAt DESC
         LIMIT 1`,
-      query_params: { tenantId: projectId, monitorId: monitorId ?? "", userId, sinceMs },
+      query_params: { tenantId: projectId, monitorId: monitorId ?? "", userId, sinceMs, untilMs },
       format: "JSONEachRow",
     });
     return runRowsSchema.parse(await result.json()).map(runOf);

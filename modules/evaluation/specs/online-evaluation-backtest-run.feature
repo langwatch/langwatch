@@ -90,6 +90,13 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     And they answer as an error that says the run was interrupted, and the run goes on
 
   @unit
+  Scenario: A page on past traces claims its rows before it pays for them
+    Given a page of two past traces
+    When the page is judged, then delivered again
+    Then both rows are stored as claimed before the first call
+    And each trace is judged once and its cost is written once
+
+  @unit
   Scenario: A row's cost is written once, as a test's
     When a page's calls cost money
     Then each cost is an EVALUATION_TEST row whose id comes from the run and the row
@@ -116,6 +123,7 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     When a member stops it
     Then page 3 is kept, page 4 is never judged and the run ends as stopped by a member
     And a page still being prepared when the stop is recorded is not judged either
+    And a stop that comes while the page reads its rows leaves none of them claimed
 
   @unit
   Scenario: Stopping a run that already ended changes nothing
@@ -153,6 +161,21 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     And a run of a new evaluation is found only by the member who started it
 
   @unit
+  Scenario: A run started before its evaluation was saved is found after the save
+    Given a member started a background backtest on a new evaluation and then saved it
+    When they open the saved evaluation again within a day
+    Then the run is found, as long as the evaluation still reads the same query
+    And a later run of the saved evaluation is found in its place
+    And no other member finds it, and a run started after the save is left out
+
+  @unit
+  Scenario: A run answers how its rows were judged
+    Given a run whose rows passed, failed or were only scored
+    When a member reads it
+    Then it holds how many rows gave each answer, most frequent first
+    And the lowest and highest of the scores given without another answer
+
+  @unit
   Scenario: The run's rows are read a page at a time, all or the ones that disagree
     Given a finished run of 120 rows of which 30 disagree
     When the member lists the rows that disagree
@@ -160,7 +183,7 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
 
   @unit
   Scenario: Costs and texts are hidden from a member who may not see them
-    Given the member does not hold cost:view and may not read captured content
+    Given the member does not hold cost:view and may not read captured content or tool calls
     When they read the run and its rows
     Then the cost is empty on the run and on every row
     And every row's reasoning, excerpt and expected answer are empty
@@ -171,6 +194,12 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     When they read the rows of a run on past traces
     Then a row whose trace started before the cutoff shows its verdict without any text
 
+  @unit
+  Scenario: The rows of an archived trace are hidden
+    Given a run judged a trace that was archived since
+    When a member reads the run and its rows
+    Then that trace's row is neither listed nor counted among the answers
+
   # Storage
 
   @integration
@@ -179,10 +208,17 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     When they are read
     Then the run answers its latest counters and each row its verdict
 
+  @integration
+  Scenario: Archived traces are left out of a run's stored rows
+    Given stored rows of a dataset row, two kept traces and an archived one
+    When they are listed and their answers are counted
+    Then every row but the archived trace's is there
+
   @unit
   Scenario: A run and its rows follow the project's retention
     When a run and a page's rows are stored
-    Then both carry the days the project keeps its traces
+    Then the run and its dataset rows carry the days the project keeps its traces
+    And a trace's row carries the days left until its trace goes, one at least
 
   @unit
   Scenario: Erasing a trace erases its backtest rows
@@ -195,3 +231,4 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     Given a page judging two traces
     When one of them is erased before its verdict is kept
     Then only the other trace's row is stored
+    And a row whose clean-up fails after it was written is not listed

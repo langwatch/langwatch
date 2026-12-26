@@ -76,6 +76,12 @@ export type BacktestWorld = {
   gone: readonly string[];
   /** Traces a member erases for good while their page is judged. */
   erasedWhileJudged: readonly string[];
+  /** When each trace started, as its owner answers it. */
+  traceStarts: Readonly<Record<string, number>>;
+  /** Whether the owner's list of erased traces cannot be read. */
+  isErasureLookupDown: boolean;
+  /** Awaited by each read of the dataset. */
+  onDatasetRead: () => Promise<void>;
   flag: boolean;
   budget: OnlineEvaluationBudgetCheck;
   protections: Partial<Protections>;
@@ -95,6 +101,9 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     traces: [],
     gone: [],
     erasedWhileJudged: [],
+    traceStarts: {},
+    isErasureLookupDown: false,
+    onDatasetRead: async () => {},
     flag: true,
     budget: { decision: "allow" },
     protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
@@ -105,21 +114,29 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
   const costs: EvaluationCostRecord[] = [];
   const stamped = { runs: new Set<number>(), rows: new Set<number>() };
   const runs = MemoryEvaluationBacktestRunRepository.create();
-  const rows = MemoryEvaluationBacktestRowRepository.create();
+  const erased = new Set<string>();
+  const rows = MemoryEvaluationBacktestRowRepository.create({
+    isRemoved: (traceId) => erased.has(traceId),
+  });
   const datasets = createApiFixture<DatasetApi>({
-    findDatasetPage: async (input) =>
-      world.rows === null
+    findDatasetPage: async (input) => {
+      await world.onDatasetRead();
+      return world.rows === null
         ? null
-        : datasetPageOf({ input, datasetId: DATASET_ID, rows: world.rows }),
+        : datasetPageOf({ input, datasetId: DATASET_ID, rows: world.rows });
+    },
   });
   const flag = { isOn: async () => world.flag };
   const spend = MemoryProviderSpendChannel.create({ check: async () => world.budget });
   const budgets = EvaluationDraftBudgetService.create({ budgets: spend });
   const traces = {
     resolveViewerProtections: async () => world.protections as Protections,
-    findTraceCosts: async () => [],
+    findTraceStartTimes: async ({ traceIds }: { traceIds: readonly string[] }) =>
+      traceIds.flatMap((traceId) => {
+        const startedAt = world.traceStarts[traceId];
+        return startedAt === undefined ? [] : [{ traceId, startedAt }];
+      }),
   };
-  const erased = new Set<string>();
   const recordEntry = async (entry: EvaluationCostRecord) => {
     costs.push(entry);
     return { id: entry.id };
@@ -143,7 +160,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     rows: {
       findBetween: (input) => rows.findBetween(input),
       upsertRows: (input) => {
-        stamped.rows.add(input.retentionDays);
+        for (const row of input.rows) stamped.rows.add(input.retentionDaysOf(row));
         return rows.upsertRows(input);
       },
       eraseTraces: (input) => rows.eraseTraces(input),
@@ -154,9 +171,13 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     retention: { getRetentionDays: async () => RETENTION_DAYS },
     erasedTraces: EvaluationErasedTraceService.create({
       traces: {
-        findErasedTraceIds: async ({ traceIds }) => traceIds.filter((id) => erased.has(id)),
+        findErasedTraceIds: async ({ traceIds }) => {
+          if (world.isErasureLookupDown) throw new Error("the erased traces cannot be read");
+          return traceIds.filter((id) => erased.has(id));
+        },
       },
     }),
+    traces,
   });
   const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
@@ -187,7 +208,13 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     }),
   );
   commands.connect(senders);
-  const reads = EvaluationBacktestReadService.create({ runs, rows, commands, traces });
+  const reads = EvaluationBacktestReadService.create({
+    runs,
+    rows,
+    commands,
+    traces,
+    monitors: { findById: async () => undefined },
+  });
   const starts = EvaluationBacktestStartService.create({
     flag,
     datasets,
@@ -218,6 +245,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     stamped,
     runs,
     rows,
+    erased,
     pages,
     reads,
     commands,

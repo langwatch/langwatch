@@ -6,7 +6,12 @@
 import type { OnlineEvaluationBacktestRun } from "@langwatch/evaluation-contract";
 import { format, Temporal, toDate } from "@langwatch/time";
 
-import { agreementLineOf, traceAgreementLineOf } from "./online-evaluation-backtest.ts";
+import {
+  agreementLineOf,
+  answerTallyLineOf,
+  traceAgreementLineOf,
+} from "./online-evaluation-backtest.ts";
+import { testCostWordsOf, type TestEstimate } from "./online-evaluation-test-range.ts";
 
 /** The most rows the pane judges with its own requests; a longer run goes to the background. */
 const PANE_MAX_ROWS = 100;
@@ -28,9 +33,9 @@ export function isBackgroundSize(size: number): boolean {
   return size > PANE_MAX_ROWS;
 }
 
-/** The rows the pane's own requests may ask for: never more than a run of the pane may hold. */
-export function paneLimitOf({ limit, size }: { limit: number; size: number }): number {
-  return isBackgroundSize(size) ? limit : Math.min(limit, PANE_MAX_ROWS);
+/** The rows the pane's own requests ask for: the ones it showed a cost for, 100 at most. */
+export function paneLimitOf(size: number): number {
+  return Math.min(size, PANE_MAX_ROWS);
 }
 
 /** Whether the worker may still judge rows of the run. */
@@ -40,24 +45,37 @@ export function isBacktestActive(
   return run?.status === "running" || run?.status === "stopping";
 }
 
+/** What a long run is expected to cost, that it is free, or that its cost is not known (yet). */
+function longCostWordsOf({
+  size,
+  estimate: { costPerCallUsd, isCounting = false },
+}: {
+  size: number;
+  estimate: TestEstimate;
+}): string {
+  if (costPerCallUsd === undefined) {
+    return isCounting ? "Counting the cost." : "The cost of this judge is not known.";
+  }
+  const cost = testCostWordsOf({ count: size, costPerCallUsd });
+  return cost === "" ? "This judge costs nothing." : `Costs ${cost}.`;
+}
+
 /** What a member confirms before a background backtest: its size, its cost, and that it goes on. */
 export function backgroundConfirmWordsOf({
-  source,
   size,
+  isAtMost,
   noun,
-  cost,
+  estimate,
 }: {
-  source: OnlineEvaluationBacktestRun["source"];
   size: number;
+  /** Whether fewer rows may be there: past traces, or a dataset that could not be counted. */
+  isAtMost: boolean;
   noun: string;
-  /** "" when a call has no price. */
-  cost: string;
+  estimate: TestEstimate;
 }): Readonly<{ title: string; description: string }> {
-  const upTo = source === "traces" ? "up to " : "";
-  const price = cost === "" ? "The cost of this judge is not known." : `Costs ${cost}.`;
   return {
-    title: `Run the judge on ${upTo}${COUNT.format(size)} ${noun}?`,
-    description: `${price} It runs in the background, so you can leave this page.`,
+    title: `Run the judge on ${isAtMost ? "up to " : ""}${COUNT.format(size)} ${noun}?`,
+    description: `${longCostWordsOf({ size, estimate })} It runs in the background, so you can leave this page.`,
   };
 }
 
@@ -85,6 +103,29 @@ export function backgroundProgressLineOf({
     failed: `${count} judged.`,
   }[status];
   return errors > 0 ? `${reached} ${COUNT.format(errors)} failed.` : reached;
+}
+
+/** How the run's verdicts fell, in the words of a short run's tally. */
+export function backgroundTallyLineOf({
+  tally: { answers, scores },
+}: Pick<OnlineEvaluationBacktestRun, "tally">): string {
+  return answerTallyLineOf({
+    answers: answers.map(({ count, ...answer }) => ({
+      verdict: { ...answer, score: null },
+      count,
+    })),
+    scores,
+  });
+}
+
+/** Said once a run is over whose expected answers no verdict could be compared with. */
+export function backgroundUncomparedLineOf(
+  run: Pick<OnlineEvaluationBacktestRun, "status" | "judged" | "expectedColumn" | "agreement">,
+): string {
+  if (isBacktestActive(run) || run.judged === 0 || run.expectedColumn === null) return "";
+  return run.agreement.compared === 0
+    ? `No verdict could be compared with ${run.expectedColumn}.`
+    : "";
 }
 
 /** How many verdicts match the expected column or the current version; "" when none compared. */

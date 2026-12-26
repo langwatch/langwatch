@@ -11,8 +11,9 @@ import {
   type OnlineEvaluationBacktestRunStopInput,
   type OnlineEvaluationBacktestRunStopRequested,
 } from "@langwatch/evaluation-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
-import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 
 import type {
   EvaluationBacktestRowRepository,
@@ -22,6 +23,7 @@ import type {
 import {
   BACKTEST_FOUND_MS,
   backtestEndingOf,
+  backtestRunTallyOf,
   type EvaluationBacktestRunRow,
   isBacktestOver,
 } from "../../../rules/evaluation-backtest-run.rules.ts";
@@ -29,10 +31,12 @@ import type { EvaluationBacktestCommandsService } from "./evaluation-backtest-co
 
 type EvaluationBacktestReadDeps = Readonly<{
   runs: Pick<EvaluationBacktestRunRepository, "findById" | "findLatest">;
-  rows: Pick<EvaluationBacktestRowRepository, "findJudged">;
+  rows: Pick<EvaluationBacktestRowRepository, "findJudged" | "countAnswers">;
   commands: Pick<EvaluationBacktestCommandsService, "requestStop">;
   /** Whether the member sees costs and captured content, as on the traces themselves. */
-  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceCosts">;
+  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceStartTimes">;
+  /** The saved evaluation, to know a run started before it was saved. */
+  monitors: Pick<MonitorApi, "findById">;
   now?: () => number;
 }>;
 
@@ -56,19 +60,52 @@ export class EvaluationBacktestReadService {
   }): Promise<OnlineEvaluationBacktestRunFound> {
     const [run] =
       backtestId === undefined
-        ? await this.deps.runs.findLatest({
-            projectId,
-            monitorId,
-            userId: by.id,
-            sinceMs: this.nowMs() - BACKTEST_FOUND_MS,
-          })
+        ? await this.findLatest({ projectId, monitorId, by })
         : await this.deps.runs.findById({ projectId, backtestId });
     if (!run) return { run: null };
     const { canSeeCosts } = await this.deps.traces.resolveViewerProtections({
       projectId,
       userId: by.id,
     });
-    return { run: viewOf({ run, nowMs: this.nowMs(), canSeeCosts: canSeeCosts === true }) };
+    const counts =
+      run.state.judged === 0
+        ? []
+        : await this.deps.rows.countAnswers({ projectId, backtestId: run.state.backtestId });
+    return {
+      run: {
+        ...viewOf({ run, nowMs: this.nowMs(), canSeeCosts: canSeeCosts === true }),
+        tally: backtestRunTallyOf(counts),
+      },
+    };
+  }
+
+  /**
+   * The evaluation's latest run of the last day. A saved evaluation without one answers the run
+   * its author started on the same query before saving it.
+   */
+  private async findLatest({
+    projectId,
+    monitorId,
+    by,
+  }: {
+    projectId: string;
+    monitorId: string | null;
+    by: Readonly<{ id: string }>;
+  }): Promise<StoredBacktestRun[]> {
+    const nowMs = this.nowMs();
+    const asked = { projectId, userId: by.id, sinceMs: nowMs - BACKTEST_FOUND_MS };
+    const found = await this.deps.runs.findLatest({ ...asked, monitorId, untilMs: nowMs });
+    if (monitorId === null || found.length > 0) return found;
+    const monitor = await this.deps.monitors.findById({ id: monitorId, projectId });
+    if (!monitor || (monitor.createdById && monitor.createdById !== by.id)) return [];
+    const unsaved = await this.deps.runs.findLatest({
+      ...asked,
+      monitorId: null,
+      untilMs: monitor.createdAt.getTime(),
+    });
+    // A save trims the statement the draft was sent with.
+    const query = monitor.query?.trim();
+    return unsaved.filter(({ state }) => state.definition?.draft.query.trim() === query);
   }
 
   async listRows({
@@ -100,7 +137,7 @@ export class EvaluationBacktestReadService {
       rows: listed,
       cutoffMs: protections.visibilityCutoffMs ?? null,
     });
-    const canSeeTexts = canReadCapturedContent(protections);
+    const canSeeTexts = canReadEvaluationContent(protections);
     return {
       rows: listed.map((row) =>
         rowViewOf({
@@ -125,12 +162,14 @@ export class EvaluationBacktestReadService {
   }): Promise<ReadonlySet<string>> {
     const traceIds = rows.flatMap(({ traceId }) => traceId ?? []);
     if (cutoffMs === null || traceIds.length === 0) return new Set();
-    const recent = await this.deps.traces.findTraceCosts({
+    const found = await this.deps.traces.findTraceStartTimes({
       projectId,
       traceIds,
       occurredAt: { from: cutoffMs, to: this.nowMs() },
     });
-    const visible = new Set(recent.map(({ traceId }) => traceId));
+    const visible = new Set(
+      found.filter(({ startedAt }) => startedAt >= cutoffMs).map(({ traceId }) => traceId),
+    );
     return new Set(traceIds.filter((traceId) => !visible.has(traceId)));
   }
 
@@ -163,7 +202,7 @@ function viewOf({
   run: StoredBacktestRun;
   nowMs: number;
   canSeeCosts: boolean;
-}): OnlineEvaluationBacktestRun {
+}): Omit<OnlineEvaluationBacktestRun, "tally"> {
   const source = state.definition?.source;
   const { status, errorCode, finishedAt } = backtestEndingOf({ state, updatedAt, nowMs });
   return {

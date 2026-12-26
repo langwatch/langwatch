@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
   backgroundConfirmWordsOf,
   backgroundProgressLineOf,
+  backgroundTallyLineOf,
+  backgroundUncomparedLineOf,
   backtestSizeOf,
   isBackgroundSize,
   paneLimitOf,
@@ -25,22 +27,30 @@ describe("given a backtest's size", () => {
   });
 
   /** @scenario "Only a backtest above 100 rows runs in the background" */
-  it("asks for 100 rows at most from the pane, should the dataset have grown meanwhile", () => {
-    expect(paneLimitOf({ limit: 500, size: 60 })).toBe(100);
-    expect(paneLimitOf({ limit: 20, size: 20 })).toBe(20);
-    expect(paneLimitOf({ limit: 500, size: 500 })).toBe(500);
+  it("asks for the rows it was sized for and never above 100, should the dataset have grown", () => {
+    expect(paneLimitOf(backtestSizeOf({ limit: 500, rowCount: 60 }))).toBe(60);
+    expect(paneLimitOf(500)).toBe(100);
   });
 
   /** @scenario "A long backtest of a judge without a price says its cost is not known" */
   it("says the cost is not known where a call has no price", () => {
     const words = backgroundConfirmWordsOf({
-      source: "traces",
       size: 200,
+      isAtMost: true,
       noun: "traces",
-      cost: "",
+      estimate: {},
     });
     expect(words.title).toBe("Run the judge on up to 200 traces?");
     expect(words.description).toContain("The cost of this judge is not known.");
+  });
+
+  /** @scenario "A long backtest of a judge without a price says its cost is not known" */
+  it("says a free judge costs nothing, and that a price still being read is counted", () => {
+    const costOf = (estimate: { costPerCallUsd?: number; isCounting?: boolean }) =>
+      backgroundConfirmWordsOf({ size: 500, isAtMost: false, noun: "rows", estimate }).description;
+    expect(costOf({ costPerCallUsd: 0 })).toContain("This judge costs nothing.");
+    expect(costOf({ isCounting: true })).toContain("Counting the cost.");
+    expect(costOf({ costPerCallUsd: 0.002 })).toContain("Costs about $1.00.");
   });
 });
 
@@ -52,6 +62,25 @@ describe("given a background backtest's progress", () => {
     expect(backgroundProgressLineOf({ run: { ...run, status: "finished" }, noun: "rows" })).toBe(
       "1,000 of 1,000 rows judged. 3 failed.",
     );
+  });
+
+  /** @scenario "A background backtest counts how its verdicts fell" */
+  it("words the tally as a short run's, and says when nothing could be compared", () => {
+    const verdict = { status: "processed", passed: null, label: null } as const;
+    const answers = [
+      { ...verdict, passed: true, count: 1200 },
+      { ...verdict, status: "error" as const, count: 3 },
+    ];
+    expect(backgroundTallyLineOf({ tally: { answers, scores: null } })).toBe("pass 1,200, error 3");
+    expect(backgroundTallyLineOf({ tally: { answers: [], scores: { min: 0.2, max: 0.9 } } })).toBe(
+      "scores 0.2 to 0.9",
+    );
+
+    const over = { ...run, status: "finished", expectedColumn: "label" } as const;
+    const uncompared = { ...over, agreement: { matched: 0, compared: 0 } };
+    expect(backgroundUncomparedLineOf(uncompared)).toBe("No verdict could be compared with label.");
+    expect(backgroundUncomparedLineOf({ ...uncompared, status: "running" })).toBe("");
+    expect(backgroundUncomparedLineOf({ ...uncompared, expectedColumn: null })).toBe("");
   });
 
   /** @scenario "A member stops a background backtest" */

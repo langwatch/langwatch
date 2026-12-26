@@ -43,7 +43,7 @@ export type BacktestRequest = Readonly<{
   columns: BacktestColumns;
   /** "" compares nothing. */
   expectedColumn: string;
-  /** How many of the dataset's rows to run on, from its first. */
+  /** The picked count: a run stays shown for it when the dataset's own count is read again. */
   limit: number;
 }>;
 
@@ -91,10 +91,10 @@ export function useOnlineEvaluationBacktest({ projectId }: { projectId: string }
   const latest = useRef(0);
   const backtest = monitorApi.evaluations.backtestOnlineEvaluation.useMutation();
 
-  const start = async (request: BacktestRequest) => {
+  /** `limit` is how many rows the pane sized the run for: the picked count, or all there are. */
+  const start = async (request: BacktestRequest, { limit }: { limit: number }) => {
     const attempt = ++latest.current;
     const isCurrent = () => attempt === latest.current;
-    const { limit } = request;
     setRanFor(requestKeyOf(request));
     setRun({ status: "running" });
     try {
@@ -267,19 +267,22 @@ export function useOnlineEvaluationTraceBacktest({ projectId }: { projectId: str
   return { start, runFor, clear };
 }
 
-/** How many rows the picked dataset holds; undefined until it is known. */
+/** How many rows the picked dataset holds; undefined until it is known, or when it cannot be. */
 export function useBacktestRowCount({
   projectId,
   datasetId,
 }: {
   projectId: string;
   datasetId: string;
-}): number | undefined {
+}): Readonly<{ rowCount: number | undefined; isLoading: boolean }> {
   const counts = datasetClient.dataset.recordCounts.useQuery(
     { projectId, datasetIds: [datasetId] },
     { enabled: datasetId !== "" },
   );
-  return counts.data?.find((one) => one.datasetId === datasetId)?.recordCount;
+  return {
+    rowCount: counts.data?.find((one) => one.datasetId === datasetId)?.recordCount,
+    isLoading: counts.isLoading,
+  };
 }
 
 /** One dataset a backtest may read, with its column names in order. */

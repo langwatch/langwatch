@@ -11,7 +11,7 @@ Feature: A long backtest runs in the background from the editor
   Scenario: Only a backtest above 100 rows runs in the background
     Then a run on 100 rows, or on 500 rows of a dataset that holds 60, stays in the pane
     And a run on 101 rows or more runs in the background
-    And a run in the pane judges 100 rows at most, even when the dataset grew since it was counted
+    And a run in the pane judges the rows it showed a cost for, even when the dataset grew since
 
   @integration
   Scenario: A long backtest asks first and shows its cost
@@ -25,6 +25,26 @@ Feature: A long backtest runs in the background from the editor
   @unit
   Scenario: A long backtest of a judge without a price says its cost is not known
     Then the dialog says the cost of the judge is not known
+    And a free judge is said to cost nothing, and a price still being read to be counted
+
+  @integration
+  Scenario: A long backtest on a dataset waits for its row count
+    Given a dataset whose rows are still being counted
+    Then a backtest of 500 rows cannot be run yet
+    And once the count failed, the dialog asks about up to 500 rows
+
+  @integration
+  Scenario: Starting a background backtest keeps its source open
+    Given the pane opened on the dataset of an earlier background backtest
+    When the member starts another one on it
+    Then the dataset source stays open while the new run cannot be read yet
+
+  @integration
+  Scenario: A refused background backtest keeps the verdicts of the short run
+    Given the member ran a backtest on 20 rows and then a background one that was refused
+    When they pick 20 rows again
+    Then the verdicts of the short run are still there, and the refusal is not
+    And the refusal is forgotten once another short run has started
 
   @integration
   Scenario: A long backtest on past traces sends its range and the saved evaluation
@@ -45,7 +65,32 @@ Feature: A long backtest runs in the background from the editor
     Given a background backtest on a dataset still runs for the evaluation
     When the member opens the editor again and goes to Backtest
     Then the dataset source is open with the run's progress
-    And a finished run of another new evaluation is not shown
+    And a finished run is shown too, also on an evaluation not saved yet
+
+  @integration
+  Scenario: A background backtest stays on screen when it ends
+    Given a background backtest that ends while the pane is open
+    Then its result stays, also beside a short run made meanwhile
+    And it makes room once a short run starts after it ended
+
+  @integration
+  Scenario: A background backtest on past traces compares with the current version
+    Given a finished background backtest on two traces of a saved evaluation
+    When one verdict differs from the stored one
+    Then the pane says 1 of 2 agree with the current version
+    And the changed row shows the stored verdict struck through
+
+  @integration
+  Scenario: A background backtest counts how its verdicts fell
+    Then the pane shows how many verdicts passed, failed or errored, or the spread of the scores
+    And it says when no verdict could be compared with the picked column
+    And it says when some calls ran out of time
+
+  @integration
+  Scenario: A background backtest that cannot be read says so
+    Then a run or its verdicts that cannot be read show an error with Retry
+    And a failed read is asked again more slowly, and not at all once the run is over
+    And a run still not there a minute after its start is no longer said to be starting
 
   @integration
   Scenario: A background backtest replaces the verdicts of an earlier short run
@@ -58,6 +103,7 @@ Feature: A long backtest runs in the background from the editor
     When the member presses Stop
     Then the run is asked to stop
     And once it has stopped the pane says how many rows were judged and offers no Stop
+    And a stop that failed is said on that run and on no other
 
   @integration
   Scenario: A background backtest can show only the verdicts that disagree

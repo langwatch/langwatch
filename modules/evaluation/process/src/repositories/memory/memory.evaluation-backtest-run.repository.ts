@@ -1,4 +1,7 @@
-import type { EvaluationBacktestRunRow } from "../../rules/evaluation-backtest-run.rules.ts";
+import type {
+  BacktestAnswerCount,
+  EvaluationBacktestRunRow,
+} from "../../rules/evaluation-backtest-run.rules.ts";
 import type {
   EvaluationBacktestRowRepository,
   EvaluationBacktestRunRepository,
@@ -34,6 +37,7 @@ export class MemoryEvaluationBacktestRunRepository implements EvaluationBacktest
     monitorId: string | null;
     userId: string;
     sinceMs: number;
+    untilMs: number;
   }): Promise<StoredBacktestRun[]> {
     return [...this.#runs.values()]
       .filter(
@@ -41,7 +45,8 @@ export class MemoryEvaluationBacktestRunRepository implements EvaluationBacktest
           projectId === input.projectId &&
           state.monitorId === input.monitorId &&
           (input.monitorId !== null || state.userId === input.userId) &&
-          state.startedAt >= input.sinceMs,
+          state.startedAt >= input.sinceMs &&
+          state.startedAt <= input.untilMs,
       )
       .map(({ run }) => run)
       .toSorted((a, b) => b.state.startedAt - a.state.startedAt)
@@ -52,13 +57,16 @@ export class MemoryEvaluationBacktestRunRepository implements EvaluationBacktest
 type StoredRow = { projectId: string; backtestId: string; row: EvaluationBacktestRunRow };
 
 export class MemoryEvaluationBacktestRowRepository implements EvaluationBacktestRowRepository {
-  static create(): MemoryEvaluationBacktestRowRepository {
-    return new MemoryEvaluationBacktestRowRepository();
+  /** `isRemoved` says which traces were archived or erased, which the store cannot know. */
+  static create({
+    isRemoved = () => false,
+  }: { isRemoved?: (traceId: string) => boolean } = {}): MemoryEvaluationBacktestRowRepository {
+    return new MemoryEvaluationBacktestRowRepository(isRemoved);
   }
 
   readonly #rows = new Map<string, StoredRow>();
 
-  private constructor() {}
+  private constructor(private readonly isRemoved: (traceId: string) => boolean) {}
 
   async upsertRows({
     projectId,
@@ -99,11 +107,31 @@ export class MemoryEvaluationBacktestRowRepository implements EvaluationBacktest
     offset: number;
     limit: number;
   }): Promise<EvaluationBacktestRunRow[]> {
-    return this.rowsOf(run)
-      .filter(
-        ({ status, agrees }) => status !== "claimed" && (!onlyDisagreeing || agrees === false),
-      )
+    return this.listedOf(run)
+      .filter(({ agrees }) => !onlyDisagreeing || agrees === false)
       .slice(offset, offset + limit);
+  }
+
+  async countAnswers(run: {
+    projectId: string;
+    backtestId: string;
+  }): Promise<BacktestAnswerCount[]> {
+    const counts = new Map<string, BacktestAnswerCount>();
+    for (const { status, passed, label, score } of this.listedOf(run)) {
+      if (status === "claimed") continue;
+      const key = JSON.stringify([status, passed, label]);
+      const { count = 0, lowestScore = null, highestScore = null } = counts.get(key) ?? {};
+      const scores = [lowestScore, highestScore, score].filter((one) => one !== null);
+      counts.set(key, {
+        status,
+        passed,
+        label,
+        count: count + 1,
+        lowestScore: scores.length === 0 ? null : Math.min(...scores),
+        highestScore: scores.length === 0 ? null : Math.max(...scores),
+      });
+    }
+    return [...counts.values()].toSorted((a, b) => b.count - a.count).slice(0, 10);
   }
 
   async eraseTraces({
@@ -118,6 +146,13 @@ export class MemoryEvaluationBacktestRowRepository implements EvaluationBacktest
         this.#rows.delete(key);
       }
     }
+  }
+
+  private listedOf(run: { projectId: string; backtestId: string }): EvaluationBacktestRunRow[] {
+    return this.rowsOf(run).filter(
+      ({ status, traceId }) =>
+        status !== "claimed" && (traceId === null || !this.isRemoved(traceId)),
+    );
   }
 
   private rowsOf(run: { projectId: string; backtestId: string }): EvaluationBacktestRunRow[] {

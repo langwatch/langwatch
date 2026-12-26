@@ -295,18 +295,33 @@ export function verdictTallyLineOf(rows: readonly OnlineEvaluationStoredVerdict[
     (row) => row.status === "processed" && row.passed === null && row.label === null,
   );
   const scores = scored.flatMap((row) => (row.score === null ? [] : [row.score]));
+  const isSpread = scores.length > 0;
+  return answerTallyLineOf({
+    answers: rows
+      .filter((row) => !(isSpread && scored.includes(row)))
+      .map((verdict) => ({ verdict, count: 1 })),
+    scores: isSpread ? { min: Math.min(...scores), max: Math.max(...scores) } : null,
+  });
+}
+
+/** Counted answers as one line, most frequent first, after the spread of the scores if any. */
+export function answerTallyLineOf({
+  answers,
+  scores,
+}: {
+  answers: readonly Readonly<{ verdict: OnlineEvaluationStoredVerdict; count: number }>[];
+  scores: Readonly<{ min: number; max: number }> | null;
+}): string {
   const counts = new Map<string, number>();
-  for (const row of rows) {
-    if (scores.length > 0 && scored.includes(row)) continue;
-    const words = backtestVerdictWordsOf(row);
-    counts.set(words, (counts.get(words) ?? 0) + 1);
+  for (const { verdict, count } of answers) {
+    const words = backtestVerdictWordsOf(verdict);
+    counts.set(words, (counts.get(words) ?? 0) + count);
   }
   const parts = [...counts]
     .toSorted(([, a], [, b]) => b - a)
-    .map(([words, count]) => `${words} ${count}`);
-  if (scores.length === 0) return parts.join(", ");
-  const spread = `scores ${Math.min(...scores)} to ${Math.max(...scores)}`;
-  return [spread, ...parts].join(", ");
+    .map(([words, count]) => `${words} ${COUNT.format(count)}`);
+  if (scores === null) return parts.join(", ");
+  return [`scores ${scores.min} to ${scores.max}`, ...parts].join(", ");
 }
 
 const FAILURE_WORDS: Readonly<Record<string, string>> = {

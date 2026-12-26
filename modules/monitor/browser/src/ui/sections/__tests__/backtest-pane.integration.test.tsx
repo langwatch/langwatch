@@ -546,6 +546,7 @@ describe("given the Backtest tab on past traces", () => {
     ).toHaveTextContent("pass");
   });
 
+  /** @scenario "Backtest can show only the rows that disagree" */
   /** @scenario "Backtest on a saved evaluation counts how many verdicts agree with the current version" */
   it("counts the agreeing verdicts and strikes through the stored one that changed", async () => {
     store.traceRows = [
@@ -575,6 +576,10 @@ describe("given the Backtest tab on past traces", () => {
     expect(
       within(screen.getByTestId("backtest-row-trace_1")).queryByTestId("backtest-was"),
     ).not.toBeInTheDocument();
+
+    await user().click(screen.getByText("Disagrees 1"));
+    expect(screen.queryByTestId("backtest-row-trace_1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("backtest-row-trace_3")).toBeInTheDocument();
   });
 
   /** @scenario "Backtest on past traces says when no trace matched in the window" */

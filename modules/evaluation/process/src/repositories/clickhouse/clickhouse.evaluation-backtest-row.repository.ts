@@ -1,8 +1,11 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { nowInstant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
-import type { EvaluationBacktestRunRow } from "../../rules/evaluation-backtest-run.rules.ts";
+import type {
+  BacktestAnswerCount,
+  EvaluationBacktestRunRow,
+} from "../../rules/evaluation-backtest-run.rules.ts";
 import type { EvaluationBacktestRowRepository } from "../evaluation-backtest-run.repository.ts";
 import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
 
@@ -37,6 +40,22 @@ const storedRowsSchema = z.array(
   }),
 );
 
+const answerCountsSchema = z.array(
+  z.object({
+    Status: z.enum(["processed", "skipped", "error"]),
+    Passed: flag,
+    Label: z.string().nullable(),
+    Answers: z.coerce.number(),
+    LowestScore: z.number().nullable(),
+    HighestScore: z.number().nullable(),
+  }),
+);
+
+/** The answers a run's tally names; a free text category could have one a row. */
+const MOST_ANSWERS = 10;
+/** The rows a member may list: a dataset row has no trace, so it is never left out here. */
+const LISTED = `Status != 'claimed' AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}`;
+
 const ROW_COLUMNS = `Position, RowId, TraceId, ConversationId, Status, Passed, Score, Label, Details,
   Excerpt, Expected, Previous, Agrees, CostUsd`;
 
@@ -61,12 +80,12 @@ export class ClickHouseEvaluationBacktestRowRepository implements EvaluationBack
     projectId,
     backtestId,
     rows,
-    retentionDays,
+    retentionDaysOf,
   }: {
     projectId: string;
     backtestId: string;
     rows: readonly EvaluationBacktestRunRow[];
-    retentionDays: number;
+    retentionDaysOf: (row: EvaluationBacktestRunRow) => number;
   }): Promise<void> {
     if (rows.length === 0) return;
     const client = await this.clients.resolveClient(projectId);
@@ -79,7 +98,7 @@ export class ClickHouseEvaluationBacktestRowRepository implements EvaluationBack
         ...recordOf(row),
         CreatedAt: writtenAt,
         WrittenAt: writtenAt,
-        _retention_days: retentionDays,
+        _retention_days: retentionDaysOf(row),
       })),
       format: "JSONEachRow",
       clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
@@ -121,10 +140,41 @@ export class ClickHouseEvaluationBacktestRowRepository implements EvaluationBack
     return this.read({
       projectId,
       backtestId,
-      where: `AND Status != 'claimed' ${onlyDisagreeing ? "AND Agrees = 0" : ""}`,
+      where: `AND ${LISTED} ${onlyDisagreeing ? "AND Agrees = 0" : ""}`,
       page: "LIMIT {limit:UInt32} OFFSET {offset:UInt32}",
       params: { limit, offset },
     });
+  }
+
+  async countAnswers({
+    projectId,
+    backtestId,
+  }: {
+    projectId: string;
+    backtestId: string;
+  }): Promise<BacktestAnswerCount[]> {
+    const client = await this.clients.resolveClient(projectId);
+    const result = await client.query({
+      query: `
+        SELECT Status, Passed, Label, count() AS Answers,
+          min(Score) AS LowestScore, max(Score) AS HighestScore
+        FROM ${TABLE_NAME} FINAL
+        WHERE TenantId = {tenantId:String} AND BacktestId = {backtestId:String}
+          AND ${LISTED}
+        GROUP BY Status, Passed, Label
+        ORDER BY Answers DESC, Status ASC, Passed DESC, Label ASC
+        LIMIT {limit:UInt32}`,
+      query_params: { tenantId: projectId, backtestId, limit: MOST_ANSWERS },
+      format: "JSONEachRow",
+    });
+    return answerCountsSchema.parse(await result.json()).map((row) => ({
+      status: row.Status,
+      passed: row.Passed,
+      label: row.Label,
+      count: row.Answers,
+      lowestScore: row.LowestScore,
+      highestScore: row.HighestScore,
+    }));
   }
 
   async eraseTraces({

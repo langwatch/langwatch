@@ -20,7 +20,8 @@
 --
 -- Retention: Definition holds the draft's prompt and Details, Excerpt and Expected
 -- quote the customer's text, so both tables follow the project's trace retention.
--- An erased trace's rows are deleted by TraceId.
+-- A trace's row carries only the days left of its trace's own retention. An erased
+-- trace's rows are deleted by TraceId; reads leave out archived and erased traces.
 --
 -- The TTL clauses are character for character what buildRetentionTTLExpression
 -- emits for the tables' TABLE_TTL_CONFIG entries.

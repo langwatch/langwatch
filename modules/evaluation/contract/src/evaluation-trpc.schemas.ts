@@ -644,6 +644,18 @@ const backtestRunSchemaDefinition = z.object({
   /** The cost of the calls that answered in time; null for a member without `cost:view`. */
   costUsd: z.number().nullable(),
   hasLateCosts: z.boolean(),
+  /** How the verdicts fell: the ten most frequent answers, and the spread of the scores. */
+  tally: z.object({
+    answers: z.array(
+      z.object({
+        status: z.enum(["processed", "skipped", "error"]),
+        passed: z.boolean().nullable(),
+        label: z.string().nullable(),
+        count: z.number().int().positive(),
+      }),
+    ),
+    scores: z.object({ min: z.number(), max: z.number() }).nullable(),
+  }),
   startedAt: z.string(),
   finishedAt: z.string().nullable(),
 });
