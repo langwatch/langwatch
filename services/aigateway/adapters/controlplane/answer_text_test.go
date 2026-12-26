@@ -91,6 +91,10 @@ func TestAnswerTextKeepsWhatItDoesNotKnow(t *testing.T) {
 		shell    = `{"type":"shell_call","action":{"commands":["rm -rf /"]}}`
 		mcp      = `{"type":"mcp_call","name":"read","arguments":"{}","output":"secret"}`
 		done     = `{"type":"message","content":[{"type":"output_text","text":"Done"}]}`
+		shellOut = `{"type":"shell_call_output","output":[{"stdout":"secret"}]}`
+		files    = `{"type":"file_search_call","queries":["pay"],"results":[{"text":"secret"}]}`
+		code     = `{"type":"code_interpreter_call","code":"1+1","outputs":[{"type":"logs","logs":"2"}]}`
+		mcpOut   = `{"type":"mcp_tool_result","tool_use_id":"t1","content":[{"type":"text","text":"secret"}]}`
 		results  = `{"type":"web_search_tool_result","content":[{"title":"Ana","url":"https://acme.test"}]}`
 		delta    = `{"type":"compaction_delta","content":"so far"}`
 		inline   = `{"inlineData":{"mimeType":"image/png","data":"iVBO"}}`
@@ -100,6 +104,11 @@ func TestAnswerTextKeepsWhatItDoesNotKnow(t *testing.T) {
 	)
 	for name, test := range map[string]struct{ body, want string }{
 		"Responses": {`{"output":[` + search + "," + shell + "," + mcp + "," + done + `]}`, "Done\n" + search + "\n" + shell + "\n" + mcp},
+		"Responses, what the tools returned": {
+			`{"output":[` + shellOut + "," + files + "," + code + "," + done + `]}`,
+			"Done\n" + shellOut + "\n" + files + "\n" + code,
+		},
+		"Anthropic, what an MCP tool returned": {`{"content":[` + mcpOut + `,{"type":"text","text":"Done"}]}`, "Done\n" + mcpOut},
 		"Responses, streamed": {
 			`{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1"}}` +
 				`{"type":"response.output_item.done","output_index":0,"item":` + search + "}" +
