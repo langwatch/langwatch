@@ -332,14 +332,31 @@ describe("GatewayTraceErasureService", () => {
   describe("when a sweep was cut short after the row of a closed call was cleared", () => {
     /** @scenario A sweep that was cut short still evicts the cached spend of a closed call */
     it("evicts the request's cached fold state on the next sweep", async () => {
-      const { charge, spend, spendRows, evicted } = await seeded();
-      const request = { tenantId: "project-1", gatewayRequestIds: ["session-open"] };
+      const { service, sessions, charge, spend, spendRows, evicted } = await seeded();
+      await service.eraseMarkedTraces(delivery);
+      const closedAt = fromDate(new Date("2026-12-02T12:00:00.000Z"));
       await charge({ requestId: "session-open", traceId: "" });
-      await spendRows.clearCallerData(request);
+      await sessions.close({
+        sessionId: "session-open",
+        projectId: "project-1",
+        closedAt,
+        closeReason: "post-call report",
+        settledCostNanoUsd: REQUEST_COST_NANO_USD,
+      });
+      await spendRows.clearCallerData({
+        tenantId: "project-1",
+        gatewayRequestIds: ["session-open"],
+      });
+      const now = () => closedAt.add({ minutes: 90 });
 
-      expect(await spend.eraseRequests(request)).toBe(0);
+      const swept = await GatewayRealtimeSessionErasureSweepService.create({
+        sessions,
+        spend,
+        now,
+      }).sweep();
 
-      expect(evicted).toEqual(["session-open"]);
+      expect(swept.cleared).toBe(0);
+      expect(evicted).toContain("session-open");
     });
   });
 
