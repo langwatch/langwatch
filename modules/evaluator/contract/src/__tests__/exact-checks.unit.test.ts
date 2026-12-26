@@ -9,7 +9,8 @@ import { spawnSync } from "node:child_process";
 
 import { describe, expect, it } from "vitest";
 
-import { exactCheckProgramOf, isExactCheckType } from "../exact-checks.ts";
+import { isExactCheckType } from "../code-evaluator.ts";
+import { exactCheckProgramOf } from "../exact-checks.ts";
 import recorded from "./fixtures/exact-check-verdicts.json" with { type: "json" };
 
 /** Runs each program as the sandbox does: `Code()(**inputs)`, its error named by its class. */

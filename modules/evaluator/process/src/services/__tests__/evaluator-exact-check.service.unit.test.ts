@@ -2,11 +2,8 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
-import {
-  EXACT_CHECK_ENGINE_UNAVAILABLE,
-  exactCheckProgramOf,
-  type ExactCheckType,
-} from "@langwatch/evaluator-contract";
+import { EXACT_CHECK_ENGINE_UNAVAILABLE, type ExactCheckType } from "@langwatch/evaluator-contract";
+import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import {
   type StudioClientEvent,
   WorkflowEngineNotConfiguredError,

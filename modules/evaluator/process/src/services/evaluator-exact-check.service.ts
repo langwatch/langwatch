@@ -1,10 +1,10 @@
-import {
-  exactCheckProgramOf,
-  type CodeEvaluatorConfig,
-  type ExactCheckRun,
-  type ExactCheckType,
-  type SingleEvaluationResult,
+import type {
+  CodeEvaluatorConfig,
+  ExactCheckRun,
+  ExactCheckType,
+  SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import type { StudioClientEvent, WorkflowRunAnswer } from "@langwatch/workflow-contract";
 
 import { codeEngineFailureOf, codeEngineResultOf } from "../rules/evaluator-code-engine.rules.ts";

@@ -3,7 +3,11 @@
  * a Python program the code engine runs (ADR-287). The program gives langevals' verdict.
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
-import { codeEvaluatorOutputFields, type CodeEvaluatorConfig } from "./code-evaluator.ts";
+import {
+  codeEvaluatorOutputFields,
+  type CodeEvaluatorConfig,
+  type ExactCheckType,
+} from "./code-evaluator.ts";
 import { evaluatorsSchema } from "./evaluators.ts";
 import {
   BASIC_CHECK_CODE,
@@ -11,21 +15,6 @@ import {
   EXACT_MATCH_CODE,
   VALID_FORMAT_CODE,
 } from "./exact-checks.python.ts";
-
-export const EXACT_CHECK_TYPES = [
-  "langevals/exact_match",
-  "langevals/basic",
-  "langevals/competitor_blocklist",
-  "langevals/valid_format",
-] as const;
-
-export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];
-
-export const isExactCheckType = (evaluatorType: string): evaluatorType is ExactCheckType =>
-  (EXACT_CHECK_TYPES as readonly string[]).includes(evaluatorType);
-
-/** The error type of a run the code engine cannot do here at all, so another service must. */
-export const EXACT_CHECK_ENGINE_UNAVAILABLE = "ExactCheckEngineUnavailable";
 
 /** The fields each check reads, as the parameters of its program. */
 const INPUTS: Readonly<Record<ExactCheckType, readonly string[]>> = {

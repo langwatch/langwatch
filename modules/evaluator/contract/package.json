@@ -17,6 +17,10 @@
     "./evaluation-types": {
       "types": "./dist/evaluation-types.d.ts",
       "default": "./src/evaluation-types.ts"
+    },
+    "./exact-checks": {
+      "types": "./dist/exact-checks.d.ts",
+      "default": "./src/exact-checks.ts"
     }
   },
   "scripts": {
