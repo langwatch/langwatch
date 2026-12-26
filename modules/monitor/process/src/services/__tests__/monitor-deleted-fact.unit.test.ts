@@ -47,6 +47,7 @@ function harness(
     evaluators: new FakeMonitorEvaluators(["evaluator_1", "evaluator_2"]),
     featureFlags: new FakeRecoverySwitch(),
     users: { getProfiles: async () => [] },
+    privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
     generateId: () => "monitor_new",
     lifecycleFacts,
   });

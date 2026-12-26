@@ -21,6 +21,9 @@ import {
 } from "react-icons/lu";
 
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
+import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
+import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
@@ -34,6 +37,8 @@ export type OnlineEvaluationRow = {
   autoPausedReason?: string | null;
   autoPausedCause?: string | null;
   executionMode: string;
+  /** What to say beside the status of PII detection; absent for any other engine. */
+  piiStatus?: PiiStatus;
   /** Who created the monitor; null for monitors created before creators were recorded. */
   createdByName?: string | null;
   /** What to say when its model shut down, or shuts down within 30 days. */
@@ -52,6 +57,7 @@ export type OnlineEvaluationsTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
+  onConfirmPrice: (monitorId: string) => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -71,6 +77,23 @@ function AutoPausedBadge({
       <Badge colorPalette="orange" variant="subtle" data-testid="monitor-auto-paused">
         {words.badge}
       </Badge>
+    </Tooltip>
+  );
+}
+
+/** Active or paused; hovering a PII guardrail that is off says what that means. */
+function PlainStatus({ row }: { row: OnlineEvaluationRow }) {
+  return (
+    <Tooltip content={PII_GUARDRAIL_OFF} disabled={row.piiStatus !== "off_guardrail"} showArrow>
+      <HStack gap={2}>
+        <Box
+          width="6px"
+          height="6px"
+          borderRadius="full"
+          background={row.enabled ? "green.solid" : "fg.subtle"}
+        />
+        <Text textStyle="sm">{row.enabled ? "Active" : "Paused"}</Text>
+      </HStack>
     </Tooltip>
   );
 }
@@ -104,6 +127,7 @@ export const OnlineEvaluationsTable = ({
   onEdit,
   onReplicate,
   onToggle,
+  onConfirmPrice,
   onDelete,
 }: OnlineEvaluationsTableProps) => (
   <ListTable>
@@ -141,15 +165,10 @@ export const OnlineEvaluationsTable = ({
                   plan={plan}
                 />
               ) : (
-                <HStack gap={2}>
-                  <Box
-                    width="6px"
-                    height="6px"
-                    borderRadius="full"
-                    background={row.enabled ? "green.solid" : "fg.subtle"}
-                  />
-                  <Text textStyle="sm">{row.enabled ? "Active" : "Paused"}</Text>
-                </HStack>
+                <PlainStatus row={row} />
+              )}
+              {canManage && row.piiStatus === "price_unconfirmed" && (
+                <ConfirmPiiPrice name={row.name} onConfirm={() => onConfirmPrice(row.id)} />
               )}
             </ListTable.Cell>
             <ListTable.Cell>

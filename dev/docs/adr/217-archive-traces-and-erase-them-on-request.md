@@ -286,6 +286,11 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
     email cannot be sent. A Retry marks the traces again with the start date they were first marked
     with, so the owners still search from there.
 
+    Two more are for the failed ones. `platform.failed_erasures` lists them per organization, with the
+    projects, the modules that gave up and how many parts, and no trace ID, person or error text.
+    `traces.retry_erasure` does for one request what Retry does on the Data deletion page, as the
+    operator who approved the call.
+
 ## Consequences
 
 Every fenced read pays one small anti-join over `trace_removals` for its tenants. Analytics for a
