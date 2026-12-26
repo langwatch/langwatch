@@ -35,6 +35,7 @@ import {
   redactedCopyFailure,
 } from "./organization-copy.errors.ts";
 import { assertDeletable, assertFits, bytesOf } from "./organization-copy.fit.ts";
+import { type AddedRows, type LackingRows, lackingFrom } from "./organization-copy.lacking.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import {
   type ReplacedRows,
@@ -47,6 +48,7 @@ import {
   type ReplicatedDatabase,
   untilEveryReplicaHas,
   untilEveryReplicaServes,
+  rowsOf,
 } from "./organization-copy.replicas.ts";
 import {
   verdictOf,
@@ -662,6 +664,7 @@ export class ClickHouseOrganizationCopy {
         source: this.remoteOf({ table }),
         into: (role) => this.targetTable({ table: nameOf(role) }),
         baseRead: this.targetTable({ table: nameOf("base") }),
+        liveRead: this.targetTable({ table }),
       };
     }
     const database = quoted({ identifier: this.options.sourceDatabase });
@@ -670,6 +673,7 @@ export class ClickHouseOrganizationCopy {
       source: `${database}.${quoted({ identifier: table })}`,
       into: (role) => `FUNCTION ${this.remoteOf({ table: nameOf(role) })}`,
       baseRead: this.remoteOf({ table: nameOf("base") }),
+      liveRead: this.remoteOf({ table }),
     };
   }
 
@@ -787,6 +791,64 @@ export class ClickHouseOrganizationCopy {
     } catch (error) {
       throw this.redacted({ error, table: plan.table });
     }
+  }
+
+  /**
+   * Adds the rows a live target lacks of the tables named, and says how many there were and how
+   * many are left. A table that counts a row twice where it arrives twice is left out.
+   */
+  async addLacking({ wanted }: { wanted: readonly LackingRows[] }): Promise<AddedRows[]> {
+    const planned = await this.planWith({ migrated: true, isCounted: false });
+    if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
+    const plans = new Map(planned.tables.map(({ plan }) => [plan.table, plan]));
+    const added = await this.eachTable({
+      items: wanted,
+      run: async (lacking): Promise<AddedRows[]> => {
+        const plan = plans.get(lacking.table);
+        if (plan?.action !== "copy" || !plan.repeatable) return [];
+        await this.untilRoom();
+        try {
+          return [await this.addLackingOf({ plan, lacking })];
+        } catch (error) {
+          throw this.redacted({ error, table: plan.table });
+        }
+      },
+    });
+    return added.flat();
+  }
+
+  private async addLackingOf({
+    plan,
+    lacking,
+  }: {
+    plan: Extract<TableCopyPlan, { action: "copy" }>;
+    lacking: LackingRows;
+  }): Promise<AddedRows> {
+    const { table } = plan;
+    const transport = this.transportOf({ table });
+    const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
+    const { tenantColumn } = plan;
+    const from = lackingFrom({ lacking, columns, tenantColumn, transport });
+    const params = { tenants: [...this.options.tenantIds], partitions: [...lacking.partitions] };
+    const client = transport.runsOn === "source" ? this.options.source : this.options.target;
+    const count = async () => {
+      const [row] = await rowsOf<{ rows: number }>({
+        client,
+        query: `SELECT toUInt32(uniqExact(late_key)) AS rows ${from}`,
+        params,
+        settings: this.targetReplicated ? CONSISTENT_SETTINGS : {},
+      });
+      return row?.rows ?? 0;
+    };
+    const rows = await count();
+    if (rows === 0) return { table, added: 0, left: 0 };
+    const query = `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} ${from}`;
+    await this.runStatements({
+      table,
+      params,
+      statements: [{ query, ...runsOnOf(transport), consistent: true }],
+    });
+    return { table, added: rows, left: await count() };
   }
 
   /** Runs one table's statements in order; the catch-up's insert runs under its pending id. */

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { limitedToTenants } from "../organization-copy.sql.ts";
+import { deletedBy, limitedToTenants } from "../organization-copy.sql.ts";
 
 const TENANTS = "AND `TenantId` IN {tenants:Array(String)}";
 
@@ -26,5 +26,17 @@ describe("given a statement the old server ran", () => {
     expect(() =>
       limitedToTenants({ command: "UPDATE A = (SELECT 1 WHERE 1)", tenantColumn: "TenantId" }),
     ).toThrow("no condition");
+  });
+
+  /** @scenario "A row written to the old server after the switch is brought over" */
+  it.each([
+    ["(DELETE WHERE TraceId = 'WHERE )')", "TraceId = 'WHERE )'"],
+    ["DELETE IN PARTITION '202652' WHERE TraceId = 'a'", "TraceId = 'a'"],
+    ["(UPDATE _row_exists = 0 WHERE (a = 1) AND (b = 2))", "(a = 1) AND (b = 2)"],
+    ["(UPDATE `_row_exists` = 0 WHERE 1)", "1"],
+    ["(UPDATE _retention_days = 0 WHERE TraceId = 'a')", undefined],
+    ["(MATERIALIZE COLUMN x)", undefined],
+  ])("reads which rows %s took", (command, condition) => {
+    expect(deletedBy({ command })).toBe(condition);
   });
 });

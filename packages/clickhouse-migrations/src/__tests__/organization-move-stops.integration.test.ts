@@ -63,7 +63,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     const driver = await harness.driver({ direction: "out" });
     const { late, isLateWatched } = await driver.run();
 
-    expect({ late, isLateWatched }).toEqual({ late: [], isLateWatched: false });
+    expect({ late, isLateWatched }).toEqual({ late: [], isLateWatched: true });
     expect(await harness.tracesOn(harness.own)).toEqual([
       "after closed",
       "after copied",

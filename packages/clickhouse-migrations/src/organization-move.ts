@@ -6,6 +6,7 @@
 import { type Instant, Temporal } from "@langwatch/time";
 
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
+import type { AddedRows, LackingRows } from "./organization-copy.lacking.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import type { ReplacedRows } from "./organization-copy.plan.ts";
 import { endsWithin, messageOf, pause } from "./organization-copy.replicas.ts";
@@ -19,6 +20,7 @@ import {
   type SourceContents,
 } from "./organization-move.contents.ts";
 import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
+import { bringLateRows, type LateRows } from "./organization-move.late.ts";
 import { type MoveMutation, type OrganizationMoveServer } from "./organization-move.server.ts";
 
 export type MoveDirection = "out" | "back";
@@ -64,7 +66,7 @@ export interface Follower {
 
 /** Which copy a step asks for; the task builds it over the two servers' own access. */
 export interface MoveCopyRequest {
-  readonly kind: "full" | "delta" | "last";
+  readonly kind: "full" | "delta" | "last" | "late";
   readonly tenantIds: readonly string[];
   readonly window: CopyWindow;
   readonly only?: readonly string[];
@@ -78,6 +80,7 @@ export interface MoveCopyRequest {
 export interface MoveCopy {
   plan(): Promise<OrganizationCopyReport>;
   copy(): Promise<OrganizationCopyReport>;
+  addLacking(input: { wanted: readonly LackingRows[] }): Promise<readonly AddedRows[]>;
   dropHelperTables(): Promise<void>;
 }
 
@@ -166,12 +169,18 @@ export interface MoveEstimate {
   readonly parts: Readonly<Record<string, number>>;
 }
 
-export interface MoveOutcome {
-  readonly heldForMs: number;
-  /** Rows on the old server that are not on the new one, written after the last copy. */
+/** What reached the old server after the switch and is not on the new one. */
+export interface LateChanges {
+  /** Partitions that changed there and could not be brought over. */
   readonly late: readonly ContentDifference[];
-  /** False where an earlier run switched: what the old server held at the switch is not known. */
+  /** Tables whose late changes this run cannot tell, because an earlier one switched. */
+  readonly unchecked: readonly string[];
+  /** False where the time of the switch is not known, so late rows were not looked for. */
   readonly isLateWatched: boolean;
+}
+
+export interface MoveOutcome extends LateChanges {
+  readonly heldForMs: number;
 }
 
 export interface OrganizationMoveOptions {
@@ -236,7 +245,7 @@ export class OrganizationMove {
 
   /**
    * Runs the move from wherever an earlier run left it. Until the switch every failure opens the
-   * organization again on the server it was on; after it, running again only looks for late rows.
+   * organization again on the server it was on; after it, running again only brings late rows over.
    */
   async run(): Promise<MoveOutcome> {
     const { ledger } = this.options;
@@ -244,9 +253,9 @@ export class OrganizationMove {
     this.assertServedHere(record);
     if (this.isSwitched(record)) {
       this.say(
-        "Already switched by an earlier run: this one only drops leftovers. If that run did not end, rows written late to the old server were not looked for",
+        "Already switched by an earlier run: this one brings late rows over and drops leftovers",
       );
-      return { heldForMs: 0, late: await this.finish({ isWatched: false }), isLateWatched: false };
+      return { heldForMs: 0, ...(await this.finish({ switchedBefore: record.switchedAt })) };
     }
     await this.assertReadable();
     await this.options.fences.source.assertReady();
@@ -257,7 +266,7 @@ export class OrganizationMove {
     try {
       const outcome = await this.switchWithin({ preparedAt });
       await this.options.afterStep?.("switched");
-      return { ...outcome, late: await this.finish({ isWatched: true }), isLateWatched: true };
+      return { ...outcome, ...(await this.finish({ switchedBefore: undefined })) };
     } catch (error) {
       if (!this.isSwitched(await ledger.read())) {
         await this.openAgain({ note: messageOf(error) });
@@ -575,7 +584,7 @@ export class OrganizationMove {
         ({ table, partition }) => recent.get(table)?.includes(partition) !== true,
       );
       if (settled.length === 0) return since;
-      replaced = partitionsOf(settled);
+      replaced = namedIn(settled);
       this.say(`Different after a delta, copied again: ${describeDifferences(settled)}`);
     }
     throw new OrganizationMoveStoppedError(
@@ -751,7 +760,7 @@ export class OrganizationMove {
     if (differences.length > 0) {
       throw new HoldAgainError(
         `the servers differ in ${describeDifferences(differences)}`,
-        partitionsOf(differences),
+        namedIn(differences),
       );
     }
     this.remember(held);
@@ -826,31 +835,110 @@ export class OrganizationMove {
     };
   }
 
-  /**
-   * Watches the old server for rows a process still wrote there, longer than any statement may
-   * run, then drops the helper tables. Late rows are named with their counts, never dropped.
-   */
-  private async finish({ isWatched }: { isWatched: boolean }): Promise<ContentDifference[]> {
+  /** Brings late rows over, then drops the helper tables and what closed the old server. */
+  private async finish({
+    switchedBefore,
+  }: {
+    /** When an earlier run switched, null where that is not known; undefined where this one did. */
+    switchedBefore: Instant | null | undefined;
+  }): Promise<LateChanges> {
     const { fences, copyOf } = this.options;
-    const late = isWatched ? await this.watchLateRows() : [];
-    if (late.length > 0) {
-      this.say(`Rows on the old server only: ${describeDifferences(late)}`);
-    }
     await this.readTenants();
+    const changes = await this.lateChanges({ switchedBefore });
     await copyOf({ kind: "delta", tenantIds: [...this.tenants], window: {} }).dropHelperTables();
     await fences.source.dropAll();
-    return late;
+    return changes;
   }
 
+  private async lateChanges({
+    switchedBefore,
+  }: {
+    switchedBefore: Instant | null | undefined;
+  }): Promise<LateChanges> {
+    if (switchedBefore === null) return { late: [], unchecked: [], isLateWatched: false };
+    if (switchedBefore === undefined) {
+      return { late: await this.watchLateRows(), unchecked: [], isLateWatched: true };
+    }
+    // What the old server held at the switch is not known here, and a merge looks like a change.
+    const since = earlier(switchedBefore);
+    const partitions = await this.options.source.changedSince({ since });
+    const { refused } = await this.bringOver({ partitions, since });
+    return { late: [], unchecked: [...refused.keys()], isLateWatched: true };
+  }
+
+  /**
+   * Watches the old server for rows a process still wrote there, longer than any statement may
+   * run, and brings them over. Whatever else changed there is named, never dropped.
+   */
   private async watchLateRows(): Promise<ContentDifference[]> {
     const { contents, source, ledger } = this.options;
-    const switchedAt = await ledger.now();
+    const since = earlier(await ledger.now());
     this.say(`Watching the old server for ${seconds(this.timing.watchLateMs)} for late rows`);
     await pause(this.timing.watchLateMs);
-    const partitions = await source.changedSince({ since: earlier(switchedAt) });
-    const after = await contents.sourceContents({ tenantIds: [...this.tenants], partitions });
-    return lateRowsOf({ before: this.held, after });
+    const changed = await source.changedSince({ since });
+    const after = await contents.sourceContents({
+      tenantIds: [...this.tenants],
+      partitions: changed,
+    });
+    const late = lateRowsOf({ before: this.held, after });
+    if (late.length === 0) return [];
+    this.say(`Changed on the old server after the switch: ${describeDifferences(late)}`);
+    const { added, refused } = await this.bringOver({ partitions: namedIn(late), since });
+    const brought = new Set(added.filter((each) => each.added > 0).map(({ table }) => table));
+    // Fewer rows than it held are a late delete, which no added row makes up for.
+    return late.filter(
+      ({ table, sourceRows, targetRows }) =>
+        refused.has(table) || !brought.has(table) || sourceRows < targetRows,
+    );
   }
+
+  /** Adds the late rows of these partitions, and names what it added and what it could not. */
+  private async bringOver({
+    partitions,
+    since,
+  }: {
+    partitions: ReadonlyMap<string, readonly string[]>;
+    since: Instant;
+  }): Promise<LateRows> {
+    const { contents, target, copyOf } = this.options;
+    const tenantIds = [...this.tenants];
+    const { added, refused } = await this.whileLeased((signal) =>
+      bringLateRows({
+        target,
+        tables: contents.tables,
+        partitions,
+        tenantIds,
+        since,
+        addLacking: async (wanted) => {
+          const only = wanted.map(({ table }) => table);
+          await target.settle({ tables: only });
+          return copyOf({ kind: "late", tenantIds, window: {}, only, signal }).addLacking({
+            wanted,
+          });
+        },
+      }),
+    );
+    const rows = added.filter((each) => each.added > 0);
+    if (rows.length > 0) {
+      const each = rows.map((row) => `${row.table} ${row.added}`);
+      this.say(`Late rows brought over: ${each.join(", ")}`);
+    }
+    for (const [table, reason] of refused) {
+      this.say(`Late rows of ${table} are not brought over: ${reason}`);
+    }
+    return { added, refused };
+  }
+}
+
+/** The partitions these differences name, by table; several replicas can name the same one. */
+function namedIn(
+  differences: readonly ContentDifference[],
+): ReadonlyMap<string, readonly string[]> {
+  const byTable = new Map<string, Set<string>>();
+  for (const { table, partition } of differences) {
+    byTable.set(table, (byTable.get(table) ?? new Set()).add(partition));
+  }
+  return new Map([...byTable].map(([table, partitions]) => [table, [...partitions]]));
 }
 
 function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedError {
@@ -867,15 +955,6 @@ function earlier(time: Instant): Instant {
 
 function inFull(tables: readonly string[]): ReplacedRows {
   return new Map(tables.map((table) => [table, "whole"]));
-}
-
-/** The partitions that differ, by table. */
-function partitionsOf(differences: readonly ContentDifference[]): ReplacedRows {
-  const byTable = new Map<string, Set<string>>();
-  for (const { table, partition } of differences) {
-    byTable.set(table, (byTable.get(table) ?? new Set()).add(partition));
-  }
-  return new Map([...byTable].map(([table, partitions]) => [table, [...partitions]]));
 }
 
 function windowFrom(time: Instant): CopyWindow {

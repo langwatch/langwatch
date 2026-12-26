@@ -108,6 +108,8 @@ interface DriverOptions {
   /** How the organization's own server is reached, where not as its administrator. */
   readonly ownAs?: ClickHouseClient;
   readonly memory?: Pick<ServerMemoryGate, "assertReadable" | "untilRoom">;
+  /** Whether the server that is left sends its rows, instead of the other one reading them. */
+  readonly push?: boolean;
   /** Changes the copy a step runs. */
   readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
 }
@@ -299,6 +301,7 @@ export class MoveHarness {
     signal,
     ownAs = this.own,
     memory,
+    push = false,
     copyOf = ({ copy }) => copy,
   }: DriverOptions): Promise<OrganizationMove> {
     const [shared, own] = [await this.server("shared"), await this.server("own", ownAs)];
@@ -318,7 +321,7 @@ export class MoveHarness {
         tablesAtOnce: 8,
       }),
       copyOf: (request) =>
-        copyOf({ request, copy: this.copyBetween({ source, target, request, memory }) }),
+        copyOf({ request, copy: this.copyBetween({ source, target, request, memory, push }) }),
       ...(memory === undefined ? {} : { memory }),
       say: (line) => {
         this.said.push(line);
@@ -362,11 +365,13 @@ export class MoveHarness {
     target,
     request: { kind, tenantIds, window, only, replaced, limit, signal },
     memory,
+    push,
   }: {
     source: OrganizationMoveServer;
     target: OrganizationMoveServer;
     request: MoveCopyRequest;
     memory: DriverOptions["memory"];
+    push: boolean;
   }): ClickHouseOrganizationCopy {
     return ClickHouseOrganizationCopy.create({
       source: source.client,
@@ -374,9 +379,10 @@ export class MoveHarness {
       sourceDatabase: source.database,
       targetDatabase: target.database,
       access: this.access,
+      push,
       tenantIds,
       window,
-      targetTakesWrites: kind === "last",
+      targetTakesWrites: kind === "last" || kind === "late",
       replaceExisting: kind === "full",
       targetMigrated: true,
       isComparedLater: kind !== "full",

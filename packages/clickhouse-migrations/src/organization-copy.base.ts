@@ -93,6 +93,8 @@ export interface CopyTransport {
   into(role: "live" | "base" | "pending"): string;
   /** The staged base on the target, as the server that runs the statement reads it. */
   readonly baseRead: string;
+  /** The live table on the target, as the server that runs the statement reads it. */
+  readonly liveRead: string;
 }
 
 /**

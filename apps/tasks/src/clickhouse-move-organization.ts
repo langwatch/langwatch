@@ -66,7 +66,7 @@ export interface MoveOrganizationInput extends CopyOrganizationInput {
 }
 
 /** Tables beside each other while writes run, and while they wait. */
-const TABLES_AT_ONCE = { full: 1, delta: 2, last: 8 } as const;
+const TABLES_AT_ONCE = { full: 1, delta: 2, last: 8, late: 1 } as const;
 
 /** Projects made since the copy began: most before writes wait, the rest once they run again. */
 const KEYS_ARE_FILLED_AFTER: ReadonlySet<MoveStep> = new Set(["prepared", "switched"]);
@@ -315,17 +315,22 @@ async function planMove({
 }
 
 async function runMove({ driver }: { driver: OrganizationMove }): Promise<void> {
-  const { late, isLateWatched } = await driver.run();
-  if (late.length > 0) throw new LateRowsError(late.length);
-  say(isLateWatched ? "The move has ended" : "The move has ended; late rows were not looked for");
+  const { late, unchecked, isLateWatched } = await driver.run();
+  if (late.length > 0) throw new LateRowsError(late);
+  if (!isLateWatched) say("The move has ended; late rows were not looked for");
+  else if (unchecked.length === 0) say("The move has ended");
+  else say(`The move has ended; late changes are not known for ${unchecked.join(", ")}`);
 }
 
-/** The switch is done, and the old server holds rows the new one has not: an operator decides. */
+/** The switch is done, and the old server changed in a way that no added row brings over. */
 class LateRowsError extends Error {
   readonly code = "late_rows_on_the_old_server";
 
-  constructor(partitions: number) {
-    super(`The switch is done, but ${partitions} partitions of the old server changed after it`);
+  constructor(late: readonly { readonly table: string }[]) {
+    const tables = [...new Set(late.map(({ table }) => table))].join(", ");
+    super(
+      `The switch is done, but ${late.length} partitions of the old server changed after it and were not brought over, in ${tables}`,
+    );
     this.name = "LateRowsError";
   }
 }
@@ -420,7 +425,7 @@ function copyOf({
     tenantIds,
     window,
     // The last copy adds to what the deltas left and deletes nothing, so it is short.
-    targetTakesWrites: isLast,
+    targetTakesWrites: isLast || kind === "late",
     replaceExisting: kind === "full",
     targetMigrated: true,
     tablesAtOnce: TABLES_AT_ONCE[kind],

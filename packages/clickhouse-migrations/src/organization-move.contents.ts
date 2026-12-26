@@ -24,6 +24,9 @@ export interface ComparedTable {
   readonly isFinal: boolean;
   /** The columns hashed: the sorting key, the version, the retention, and every whole sum. */
   readonly columns: readonly string[];
+  readonly sortingKey: readonly string[];
+  /** The column whose highest value is the row that counts, where the engine names one. */
+  readonly version: string | null;
   /** When a row expires, or null: a server removes an expired row whenever it next merges. */
   readonly expiresAt: string | null;
 }
@@ -103,11 +106,10 @@ export function comparedTablesOf({
     const table = byName.get(plan.table);
     if (plan.action !== "copy" || table === undefined) return [];
     const isAggregating = /(?:Aggregating|Summing)MergeTree$/.test(table.engine);
-    const named = new Set([
-      ...(sortingKeys.get(plan.table) ?? []),
-      ...engineArgumentsOf(table),
-      "_retention_days",
-    ]);
+    const sortingKey = sortingKeys.get(plan.table) ?? [];
+    const engineArguments = engineArgumentsOf(table);
+    const [version] = table.engine.endsWith("ReplacingMergeTree") ? engineArguments : [];
+    const named = new Set([...sortingKey, ...engineArguments, "_retention_days"]);
     const columns = table.columns
       .filter(
         ({ name, defaultKind }) => (isAggregating || named.has(name)) && defaultKind !== "ALIAS",
@@ -120,6 +122,8 @@ export function comparedTablesOf({
         tenantColumn: plan.tenantColumn,
         isFinal: countsWithFinal({ engine: table.engine }),
         columns,
+        sortingKey: sortingKey.map((identifier) => quoted({ identifier })),
+        version: version === undefined ? null : quoted({ identifier: version }),
         expiresAt: expiresAtOf(table),
       },
     ];

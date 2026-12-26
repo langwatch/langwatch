@@ -588,12 +588,29 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then "org_1" is served and written as before the move
     And the record of the move says why
 
+  # A row is late where its writer did not follow the move. The new server is live by then, so rows
+  # are only added to it: never one it holds, and never one it deleted since the switch.
   @integration
-  Scenario: A row written to the old server after the flip is reported
+  Scenario: A row written to the old server after the switch is brought over
     Given "org_1" was switched to "acme"
-    When a row of "org_1" is found on the shared server that was written after the hold
-    Then the driver names its table and how many rows there are
-    And a run that only finishes an earlier switch says that it did not look for late rows
+    When rows of "org_1" and of another organization reach the shared server after that
+    Then the driver adds the late rows of "org_1" to the staged server and says how many
+    And a row that was deleted on the staged server since the switch does not come back
+    And no row of the other organization is on the staged server
+
+  @integration
+  Scenario: A run after a driver that died at the switch brings the late rows over
+    Given a driver that died right after it switched "org_1"
+    And a row of "org_1" that reached the shared server after that
+    When the operator runs the same move again, twice
+    Then the late row is on the staged server once
+
+  # A sum takes no row twice, and no server tells which of its rows is late.
+  @integration
+  Scenario: A late change that no added row brings over is reported
+    Given "org_1" was switched to "acme"
+    When a count of "org_1" grows on the shared server after that, and a row is deleted there
+    Then the driver names both tables, and changes neither on the staged server
 
   @unit
   Scenario: A failed migration on a staged server in use stops the deploy
