@@ -193,6 +193,8 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   id: string;
   organizationId: string;
   actorUserId: string;
+  /** The revision this edit was made from; a key saved since is refused. Absent: not checked. */
+  seenRevision?: string;
   name?: string;
   description?: string | null;
   scopes?: GatewayVirtualKeyScope[];

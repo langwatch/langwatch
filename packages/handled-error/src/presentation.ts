@@ -7411,6 +7411,10 @@ const presentations = {
     title: "The gateway does not call that address",
     describe: () => OUTBOUND_REFUSAL_REMEDY,
   },
+  virtual_key_changed: {
+    title: "This virtual key changed in the meantime",
+    describe: () => "Someone saved this key after you opened it. Check it and try again.",
+  },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
     // field, so the only useful sentence is the one that gets it saved.

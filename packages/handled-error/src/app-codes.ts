@@ -1179,6 +1179,7 @@ export const APP_ERROR_CODES = [
   "user_to_impersonate_not_found",
   "user_token_required",
   "validation_error",
+  "virtual_key_changed",
   "virtual_key_expiry_in_past",
   "virtual_key_not_found",
   "virtual_key_provider_credential_destination_refused",
