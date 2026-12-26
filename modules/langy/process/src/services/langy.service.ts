@@ -29,6 +29,7 @@ import {
 import type { LangyCiFollowUpTurn } from "../features/turn/services/langy-turn-shared.service.ts";
 import type { LangyTurnService } from "../features/turn/services/langy-turn.service.ts";
 import type { LatestControlRequestReading } from "../rules/langy-local-control-request-state.rules.ts";
+import type { LangyTurnSource } from "../rules/langy-turn-source.rules.ts";
 import type { LangyCredentialService } from "./langy-credential.service.ts";
 import type { LangyFeedbackPromptService } from "./langy-feedback-prompt.service.ts";
 import type { LangyMessageService } from "./langy-message.service.ts";
@@ -316,6 +317,14 @@ export class LangyService {
     turnId: string;
   }): Promise<boolean> {
     return this.conversations.turnExists(input);
+  }
+
+  getTurnSource(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnSource> {
+    return this.turns.getTurnSource(input);
   }
 
   ingestAgentTurnResult(input: LangyTurnResultInput): Promise<void> {

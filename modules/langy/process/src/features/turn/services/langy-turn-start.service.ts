@@ -1,3 +1,4 @@
+import { HandledError } from "@langwatch/handled-error";
 import {
   LangyAgentNotConfiguredError,
   LangyAgentUnavailableError,
@@ -16,6 +17,7 @@ import { trace } from "@opentelemetry/api";
 
 import type { LangyTurnAdmissionClaim } from "../../../repositories/langy-turn-admission.repository.ts";
 import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
+import { langyTurnSourceOf, type LangyTurnSource } from "../../../rules/langy-turn-source.rules.ts";
 import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyEnsuredConversation } from "../../conversation/services/langy-conversation-lifecycle.service.ts";
 import { LANGY_LAST_REPLY_SAVING, LangyEndedTurnService } from "./langy-ended-turn.service.ts";
@@ -114,6 +116,34 @@ export class LangyTurnStartService {
       newConversationScope,
       team,
     });
+  }
+
+  /** Whether the health canary or a person started the turn, read from its admission receipt. */
+  async getTurnSource(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnSource> {
+    return langyTurnSourceOf(await this.requestKeyOrUndefined(input));
+  }
+
+  /**
+   * A turn with no receipt carried no stored key, so it is a person's. Any other read failure
+   * propagates.
+   */
+  private async requestKeyOrUndefined(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string | undefined> {
+    try {
+      return await this.deps.admission.getRequestKey(input);
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === "langy_turn_request_not_found") {
+        return undefined;
+      }
+      throw error;
+    }
   }
 
   /**

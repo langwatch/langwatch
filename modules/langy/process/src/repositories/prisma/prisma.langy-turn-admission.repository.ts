@@ -1,3 +1,4 @@
+import { NotFoundError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { LANGY_MAX_TURN_MS, LangyAgentUnavailableError } from "@langwatch/langy-contract";
 import { isSerializationConflict, isUniqueConstraintError } from "@langwatch/prisma-client";
@@ -366,6 +367,28 @@ export class PrismaLangyTurnAdmissionRepository extends LangyTurnAdmissionReposi
         data: { status: COMMITTED, leaseExpiresAt: COMMITTED_LEASE },
       });
     });
+  }
+
+  async getRequestKey(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<string> {
+    const receipt = await this.prisma.langyTurnRequest.findFirst({
+      where: {
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        turnId: input.turnId,
+      },
+      select: { requestId: true },
+    });
+    if (!receipt) {
+      throw new NotFoundError("langy_turn_request_not_found", {
+        resource: "Langy turn request",
+        id: input.turnId,
+      });
+    }
+    return receipt.requestId;
   }
 
   async release(input: {

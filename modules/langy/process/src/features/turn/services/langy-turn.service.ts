@@ -1,3 +1,4 @@
+import type { LangyTurnSource } from "../../../rules/langy-turn-source.rules.ts";
 import { LangyFinalPartsService } from "../../../services/langy-final-parts.service.ts";
 import {
   type LangyTurnServiceDeps,
@@ -36,6 +37,15 @@ export class LangyTurnService {
     input: StartConversationTurnInput,
   ): Promise<{ conversationId: string; turnId: string }> {
     return this.start.startConversationTurn(input);
+  }
+
+  /** Whether the health canary or a person started the turn, from its stored key. */
+  getTurnSource(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<LangyTurnSource> {
+    return this.start.getTurnSource(input);
   }
 
   stopTurn(input: {
