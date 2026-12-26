@@ -19,6 +19,7 @@ import {
   ErrorCategory,
   FoldStateNotVisibleError,
   heldWriteIn,
+  runningMutationIn,
   isOutOfStatementSlots,
   isPermanentClickHouseError,
   isProjectGone,
@@ -279,8 +280,8 @@ export async function backOffWhenOverloaded<T>({
 }
 
 /**
- * The failure to throw for a run: a held write is a planned wait that spends no attempt, overload
- * names a retry delay, a per-query limit does not.
+ * The failure to throw for a run: a held write or a running mutation is a planned wait that spends
+ * no attempt, overload names a retry delay, a per-query limit does not.
  */
 function overloadFailureOf({
   error,
@@ -300,6 +301,17 @@ function overloadFailureOf({
       message: held.message,
       cause: error,
       retryAfterMs: jitteredWaitMs(WRITES_HELD_RETRY),
+      waiting: true,
+    });
+  }
+  const mutation = runningMutationIn(error);
+  if (mutation !== undefined) {
+    return new GroupQueueError({
+      queueName,
+      operation,
+      message: mutation.message,
+      cause: error,
+      retryAfterMs: mutation.retryAfterMs,
       waiting: true,
     });
   }
@@ -393,6 +405,7 @@ export function createEventingGroupQueueFactory({
           }
         : undefined,
       onExhausted: eventingDefinition.onExhausted,
+      keepsPlace: eventingDefinition.keepsPlace,
     });
 
     const refuse = <T>(run: () => Promise<T>) =>

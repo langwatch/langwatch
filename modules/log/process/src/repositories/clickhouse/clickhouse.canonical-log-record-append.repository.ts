@@ -262,13 +262,16 @@ export class ClickHouseCanonicalLogRecordAppendRepository extends CanonicalLogRe
     traceIds: readonly string[];
   }): Promise<void> {
     if (traceIds.length === 0) return;
-    await this.requireErasureClient().command({
-      tenantId,
-      table: "log_records",
-      kind: "write",
-      sql: `ALTER TABLE log_records DELETE WHERE ${OF_TRACES}`,
-      params: { tenantId, traceIds: [...traceIds] },
-      settings: { mutations_sync: 2 },
+    await this.requireErasureClient().mutate({
+      mutations: [
+        {
+          tenantId,
+          table: "log_records",
+          change: "DELETE",
+          where: OF_TRACES,
+          params: { tenantId, traceIds: [...traceIds] },
+        },
+      ],
     });
   }
 

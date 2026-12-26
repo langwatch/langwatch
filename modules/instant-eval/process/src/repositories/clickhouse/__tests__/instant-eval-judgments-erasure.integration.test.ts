@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { ClickHouseClient } from "@clickhouse/client";
+import { vendorQueryClient } from "@langwatch/clickhouse-client/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseInstantEvalJudgmentsRepository } from "../clickhouse.instant-eval-judgments.repository.ts";
@@ -67,14 +68,7 @@ describe.skipIf(!clickHouseUrl)(
       ch = createTestClickHouseClient(clickHouseUrl as URL);
       judgments = ClickHouseInstantEvalJudgmentsRepository.create({
         resolveClient: async () => ch,
-        clickhouse: {
-          command: async ({ sql, params, settings }) =>
-            ch.command({
-              query: sql,
-              ...(params ? { query_params: params } : {}),
-              ...(settings ? { clickhouse_settings: settings } : {}),
-            }),
-        },
+        clickhouse: vendorQueryClient({ vendor: ch, indexes: [] }),
       });
       await judgments.insert([
         judgment({ tenantId: project, traceId: erased }),

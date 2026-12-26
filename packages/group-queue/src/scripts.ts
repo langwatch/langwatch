@@ -2082,8 +2082,34 @@ const RELEASE_CLAIM_LUA =
 return gqReleaseClaimMarker(KEYS[1], ARGV[1], ARGV[2] or "")
 `;
 
+/** The held score, or one ahead of the group's first job where that one is older. */
+const HEAD_SCORE_HELPER_LUA = `
+local function gqHeadScore(jobsKey, heldScoreMs)
+  local first = redis.call("ZRANGE", jobsKey, 0, 0, "WITHSCORES")
+  return #first >= 2 and math.min(heldScoreMs, tonumber(first[2]) - 1) or heldScoreMs
+end
+`;
+
+/** Moves a claimed job to the head of its group in the claim's record, which a recovery reads. */
+const HOLD_PLACE_LUA =
+  "#!lua flags=allow-oom\n" +
+  CLAIMED_RECORD_HELPER_LUA +
+  HEAD_SCORE_HELPER_LUA +
+  `
+local activeKey   = KEYS[1]
+local claimedKey  = KEYS[2]
+local jobsKey     = KEYS[3]
+local stagedJobId = ARGV[1]
+local claimToken  = ARGV[2]
+if claimToken == "" or not gqOwnsClaim(claimedKey, activeKey, stagedJobId, claimToken) then return 0 end
+if redis.call("HEXISTS", claimedKey, "s:" .. stagedJobId) == 0 then return 0 end
+redis.call("HSET", claimedKey, "s:" .. stagedJobId, gqHeadScore(jobsKey, tonumber(ARGV[3])))
+return 1
+`;
+
 const RETRY_RESTAGE_LUA =
   "#!lua\n" +
+  HEAD_SCORE_HELPER_LUA +
   PENDING_INDEX_HELPER_LUA +
   BLOB_LEASE_HELPER_LUA +
   TTL_HELPER_LUA +
@@ -2122,6 +2148,9 @@ local staticCap             = tonumber(ARGV[12]) or 0
 local claimToken            = ARGV[13] or ""
 -- A planned wait releases the group at once instead of holding it for the delay.
 local releaseGroup          = ARGV[17] == "1"
+-- A job that keeps its place goes back under this score or ahead of the group's first job, so none
+-- of them runs before it once the active key below lapses.
+local heldScoreMs           = tonumber(ARGV[18] or "")
 local claimedKey            = keyPrefix .. "group:" .. groupId .. ":claimed"
 
 -- 1. Validate this worker still owns the claim; the job goes back to jobs below,
@@ -2154,7 +2183,9 @@ end
 -- 2. Re-stage job with future score (backoff delay)
 local groupJobsKey = keyPrefix .. "group:" .. groupId .. ":jobs"
 local groupDataKey = keyPrefix .. "group:" .. groupId .. ":data"
-local inserted = redis.call("ZADD", groupJobsKey, dispatchAfterMs, newStagedJobId)
+local jobScoreMs = dispatchAfterMs
+if heldScoreMs then jobScoreMs = gqHeadScore(groupJobsKey, heldScoreMs) end
+local inserted = redis.call("ZADD", groupJobsKey, jobScoreMs, newStagedJobId)
 gqMarkPending(keyPrefix, groupId)
 redis.call("HSET", groupDataKey, newStagedJobId, jobDataJson)
 local stagedLease = gqParseLease(jobDataJson)
@@ -2312,6 +2343,8 @@ export interface GroupRetryRestage {
   passOver?: { workerId: string; ttlMs: number };
   /** A planned wait: the group is released at once, so its other due jobs run meanwhile. */
   releaseGroup?: boolean;
+  /** The job keeps its place: it is scored no later than this, and ahead of the group's others. */
+  heldScoreMs?: number;
 }
 
 /**
@@ -2706,6 +2739,7 @@ const restageAndBlockScript = new CachedLuaScript(RESTAGE_AND_BLOCK_LUA);
 /** Stored for an error with no message, so the record (and its `blockedAt`) is still written. */
 export const BLOCKED_WITHOUT_MESSAGE = "The job failed with an error that carried no message";
 const retryRestageScript = new CachedLuaScript(RETRY_RESTAGE_LUA);
+const holdPlaceScript = new CachedLuaScript(HOLD_PLACE_LUA);
 const claimGuardScript = new CachedLuaScript(CLAIM_GUARD_LUA);
 const releaseClaimScript = new CachedLuaScript(RELEASE_CLAIM_LUA);
 const deleteStrandedGroupScript = new CachedLuaScript(DELETE_STRANDED_GROUP_LUA);
@@ -3432,6 +3466,34 @@ export class GroupStagingScripts {
     return settled.map(answeredOne);
   }
 
+  /**
+   * Records a claimed job at `heldScoreMs`, or ahead of its group's first job, for a recovery to
+   * put it back under. @returns false when the claim is another worker's by now.
+   */
+  async holdPlace({
+    groupId,
+    stagedJobId,
+    claimToken,
+    heldScoreMs,
+  }: {
+    groupId: string;
+    stagedJobId: string;
+    claimToken: string;
+    heldScoreMs: number;
+  }): Promise<boolean> {
+    const held = await holdPlaceScript.run(
+      this.redis,
+      3,
+      `${this.keyPrefix}group:${groupId}:active`,
+      this.claimedKey(groupId),
+      `${this.keyPrefix}group:${groupId}:jobs`,
+      stagedJobId,
+      claimToken,
+      String(heldScoreMs),
+    );
+    return held === 1;
+  }
+
   private retryRestageCall({
     groupId,
     stagedJobId,
@@ -3444,6 +3506,7 @@ export class GroupStagingScripts {
     claimToken = "",
     passOver,
     releaseGroup = false,
+    heldScoreMs,
   }: GroupRetryRestage): ScriptCall {
     // TTL = backoff + 2s buffer so the key expires just after the job becomes eligible
     const retryTtlSec = Math.ceil(backoffMs / 1000) + 2;
@@ -3470,6 +3533,7 @@ export class GroupStagingScripts {
         passOver?.workerId ?? "",
         String(passOver?.ttlMs ?? 0),
         releaseGroup ? "1" : "",
+        heldScoreMs === undefined ? "" : String(heldScoreMs),
       ],
     };
   }

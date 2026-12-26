@@ -84,6 +84,9 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
     });
   }
 
+  /** A run's row is gone as soon as it is deleted here. */
+  async settleStateDeletes(): Promise<void> {}
+
   async eraseTraces({
     tenantId,
     traceIds,

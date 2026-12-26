@@ -89,14 +89,7 @@ function harness({ member }: { member?: ClickHouseQueryClient } = {}) {
   const recorded: InstantEvalJudgeSpendRecord[] = [];
   const results = ClickHouseEvalResultsRepository.create({
     resolveClient: async () => ch,
-    clickhouse: member ?? {
-      command: async ({ sql, params, settings }) =>
-        ch.command({
-          query: sql,
-          ...(params ? { query_params: params } : {}),
-          ...(settings ? { clickhouse_settings: settings } : {}),
-        }),
-    },
+    clickhouse: member ?? memberOf(),
   });
   const recall = EvalResultsRecallService.create({
     results,

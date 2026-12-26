@@ -56,6 +56,7 @@ import type {
   ClickHouseOverloadErrorFactory,
   ClickHouseStatementAdmission,
 } from "./managed-client.ts";
+import type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
 import {
   ClickHouseWritesHeldError,
   OrganizationMoveUnknownError,
@@ -73,6 +74,7 @@ import { extractQueryType, extractTableName } from "./statementShape.ts";
 import type { ClickHouseTenantPlacement, PrivateRouteVariable, TenantRoute } from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
 import type { QueryTracer, StatementPlace } from "./tracing.ts";
+import { TrackedMutations } from "./trackedMutations.ts";
 
 export interface ClickHouseQueryClientOptions {
   /**
@@ -129,6 +131,12 @@ export interface ClickHouseQueryClientOptions {
   insertCoalesceMaxRows?: number | undefined;
   /** The organizations that can move between servers: their writes pass its gate first. */
   moves?: OrganizationMoves | undefined;
+  /** The cluster a target (`shared`, or an organisation) names its replicas by; none by default. */
+  clusterOf?: ((target: string) => string | undefined) | undefined;
+  /** Told when a target of several replicas does not know the name {@link clusterOf} gives. */
+  onClusterUnknown?: ((input: { cluster: string; replicas: number }) => void) | undefined;
+  /** How long one {@link ClickHouseQueryClient.mutate} waits before it reports one running. */
+  mutationWaitMs?: number | undefined;
 }
 
 /** Routes a declared tenant set to one server, or refuses it; never falls back to shared. */
@@ -278,6 +286,7 @@ export class ClickHouseQueryClient {
   private readonly coalescer: InsertCoalescer<PlacedInsert> | undefined;
   private readonly insertCoalesceMaxRows: number;
   private readonly moves: OrganizationMoves | undefined;
+  private readonly mutations: TrackedMutations;
 
   constructor({
     driver,
@@ -301,6 +310,9 @@ export class ClickHouseQueryClient {
     placementOf,
     insertCoalesceMaxRows,
     moves,
+    clusterOf,
+    onClusterUnknown,
+    mutationWaitMs,
   }: ClickHouseQueryClientOptions) {
     if (driver === undefined && readerDriver === undefined) {
       throw new Error("A ClickHouse client needs a driver for the system or the reader identity.");
@@ -325,6 +337,15 @@ export class ClickHouseQueryClient {
     this.routeTenantSet = routeTenantSet;
     this.placement = placementOf;
     this.moves = moves;
+    this.mutations = TrackedMutations.create({
+      server: {
+        query: (request) => this.query(request),
+        sendOnce: (request) => this.commandOnce(request),
+        clusterOf: async (tenantId) => clusterOf?.(await this.targetOf({ tenantId })),
+        clusterUnknown: onClusterUnknown,
+      },
+      waitMs: mutationWaitMs,
+    });
     this.idIndexRegistry = new IdIndexRegistry(this);
     this.insertCoalesceMaxRows = insertCoalesceMaxRows ?? DEFAULT_INSERT_COALESCE_MAX_ROWS;
     this.coalescer = limiter === undefined ? undefined : this.coalescerUnder(limiter);
@@ -775,14 +796,44 @@ export class ClickHouseQueryClient {
     return this.whereWritten({ request, run: (each) => this.commandNow(each) });
   }
 
-  private async commandNow(request: QueryRequest): Promise<void> {
+  /**
+   * Runs mutations that can outlast a request: each is sent once, whoever asks and however often,
+   * and `ClickHouseMutationRunningError` says when to ask again while one still runs.
+   */
+  mutate(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
+    return this.mutations.run(input);
+  }
+
+  /** {@link mutate}, sent once per request: a row it stores again afterwards stays. */
+  mutateOnce(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
+    return this.mutations.runOnce(input);
+  }
+
+  /** Sends the mutations of rows the caller has just stored, and does not wait for them. */
+  sendMutations(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
+    return this.mutations.sendAll(input);
+  }
+
+  /** Sends nothing, and throws as {@link mutate} while what {@link mutateOnce} sent still runs. */
+  settleMutations(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
+    return this.mutations.settle(input);
+  }
+
+  /** {@link command} with no retry in place, for a statement that must not run twice. */
+  private async commandOnce(request: QueryRequest): Promise<void> {
+    this.tenantGuard.assert(request);
+    return this.whereWritten({ request, run: (each) => this.commandNow(each, { once: true }) });
+  }
+
+  private async commandNow(
+    request: QueryRequest,
+    { once = false }: { once?: boolean } = {},
+  ): Promise<void> {
     const sending = this.sendingOf({ operation: "command", request });
 
+    const send = () => sending.driver.command(sending.request);
     const withRetries = () =>
-      this.retriedUnlessTimedOut({
-        request: sending.request,
-        run: () => sending.driver.command(sending.request),
-      });
+      once ? send() : this.retriedUnlessTimedOut({ request: sending.request, run: send });
 
     // The driver's own error reaches the caller: the id-index fill halves its batch on a timeout.
     const place = await this.placeOf(request);

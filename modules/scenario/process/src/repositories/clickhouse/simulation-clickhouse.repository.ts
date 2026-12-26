@@ -314,7 +314,8 @@ export class SimulationClickHouseRepository extends SimulationRepository {
       `,
       params: { tenantId, traceIds: [...traceIds] },
     });
-    return found.rows.map((row) => row.scenarioRunId);
+    // In one order, so a retry asks for the same chunks and finds their deletes.
+    return found.rows.map((row) => row.scenarioRunId).toSorted();
   }
 
   async eraseRuns({
@@ -328,13 +329,16 @@ export class SimulationClickHouseRepository extends SimulationRepository {
     for (let at = 0; at < runIds.length; at += RUNS_PER_ERASE) {
       // The run rows last: a retry finds the runs through them.
       for (const table of ERASED_RUN_TABLES) {
-        await clickhouse.command({
-          tenantId,
-          table,
-          kind: "write",
-          sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND ScenarioRunId IN {runIds:Array(String)}`,
-          params: { tenantId, runIds: runIds.slice(at, at + RUNS_PER_ERASE) },
-          settings: { mutations_sync: 2 },
+        await clickhouse.mutate({
+          mutations: [
+            {
+              tenantId,
+              table,
+              change: "DELETE",
+              where: "TenantId = {tenantId:String} AND ScenarioRunId IN {runIds:Array(String)}",
+              params: { tenantId, runIds: runIds.slice(at, at + RUNS_PER_ERASE) },
+            },
+          ],
         });
       }
     }

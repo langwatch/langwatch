@@ -1,3 +1,4 @@
+import { runningMutationIn } from "@langwatch/eventing";
 import { type Instant, nowInstant } from "@langwatch/time";
 
 import type { GatewayRealtimeSessionRepository } from "../../../repositories/gateway-realtime-session.repository.ts";
@@ -63,8 +64,9 @@ export class GatewayRealtimeSessionErasureSweepService {
     });
   }
 
+  /** A project whose spend is not cleared yet holds up no other: the tick throws once all ran. */
   async sweep(): Promise<{ deleted: number; cleared: number }> {
-    const cleared = await this.#clearSpend();
+    const { cleared, failures } = await this.#clearSpend();
     const { sessions, config, now } = this.options;
     const endedBefore = now().subtract({ milliseconds: config.lateReportWindowMs });
     let deleted = 0;
@@ -76,13 +78,17 @@ export class GatewayRealtimeSessionErasureSweepService {
       deleted += removed;
       if (removed < config.batchSize) break;
     }
+    // A delete that still runs is only a wait, so a real failure is the one told.
+    const failure = failures.find((error) => !runningMutationIn(error)) ?? failures[0];
+    if (failure !== undefined) throw failure;
     return { deleted, cleared };
   }
 
-  async #clearSpend(): Promise<number> {
+  async #clearSpend(): Promise<{ cleared: number; failures: unknown[] }> {
     const { sessions, spend, config, now } = this.options;
     const closedFrom = now().subtract({ milliseconds: config.spendCheckedForMs });
     const closedBefore = now().subtract({ milliseconds: config.spendSettledAfterMs });
+    const failures: unknown[] = [];
     let cleared = 0;
     let afterId: string | undefined;
     for (let batch = 0; batch < config.maxBatchesPerTick; batch += 1) {
@@ -93,16 +99,18 @@ export class GatewayRealtimeSessionErasureSweepService {
         limit: config.batchSize,
       });
       for (const tenantId of new Set(found.map((record) => record.projectId))) {
-        cleared += await spend.eraseRequests({
-          tenantId,
-          gatewayRequestIds: found
-            .filter((record) => record.projectId === tenantId)
-            .flatMap((record) => record.gatewayRequestIds),
-        });
+        const gatewayRequestIds = found
+          .filter((record) => record.projectId === tenantId)
+          .flatMap((record) => record.gatewayRequestIds);
+        try {
+          cleared += await spend.eraseRequests({ tenantId, gatewayRequestIds });
+        } catch (error) {
+          failures.push(error);
+        }
       }
       if (found.length < config.batchSize) break;
       afterId = found.at(-1)?.sessionId;
     }
-    return cleared;
+    return { cleared, failures };
   }
 }

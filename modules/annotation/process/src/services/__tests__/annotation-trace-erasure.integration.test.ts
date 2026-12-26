@@ -10,7 +10,7 @@ import {
   type EventingClickHouseClient,
   EventingClickHouseEventRepository,
   EventingClickHouseEventStore,
-  type EventLogRetentionClient,
+  type EventLogErasureClient,
 } from "@langwatch/eventing/server";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -110,7 +110,19 @@ const eventLogClient: EventingClickHouseClient = {
     }),
 };
 
-const erasureClient: EventLogRetentionClient = {
+const mutate: EventLogErasureClient["mutate"] = async ({ mutations }) => {
+  for (const { table, change, where, params } of mutations) {
+    await clickHouse({
+      sql: `ALTER TABLE ${table} ${change} WHERE ${where}`,
+      params,
+      settings: { mutations_sync: 2 },
+    });
+  }
+};
+
+const erasureClient: EventLogErasureClient = {
+  mutate,
+  sendMutations: mutate,
   command: async ({ sql, params, settings }) => {
     await clickHouse({ sql, params, settings });
   },

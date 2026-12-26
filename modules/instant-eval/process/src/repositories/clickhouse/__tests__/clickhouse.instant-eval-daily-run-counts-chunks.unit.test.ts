@@ -25,6 +25,7 @@ function recordingRepository() {
   let mostInFlight = 0;
   const member: InstantEvalClickHouseMember = {
     command: async () => undefined,
+    mutate: async () => undefined,
     query: async (request) => {
       guard.assert(request);
       statements.push(request);

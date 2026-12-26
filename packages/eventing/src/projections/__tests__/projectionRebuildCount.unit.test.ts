@@ -67,7 +67,11 @@ describe("counting rebuilds from an aggregate's history", () => {
     },
     { reason: "store_miss", fold: () => executor.execute(seenFold(null), second, context) },
     { reason: "out_of_order", fold: () => executor.execute(seenFold(upToSecond), first, context) },
-    { reason: "erasure", fold: () => executor.refoldRemaining(seenFold(upToSecond), context) },
+    {
+      reason: "erasure",
+      fold: () =>
+        executor.refoldRemaining(seenFold(upToSecond), { ...context, erasureId: "erasure-1" }),
+    },
   ])("counts one rebuild as $reason", async ({ reason, fold }) => {
     await fold();
 

@@ -1,4 +1,8 @@
-import { ClickHouseColumns, type ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseColumns,
+  type ClickHouseQueryClient,
+  type RequestedMutation,
+} from "@langwatch/clickhouse-client";
 import type {
   Projection,
   ProjectionStoreReadContext,
@@ -122,22 +126,43 @@ export class ClickHouseExperimentRunStateRepository<
     );
   }
 
+  /** The delete of one run's row, as one erasure sends it. */
+  static deleteOf({
+    tenantId,
+    aggregateId,
+    erasureId,
+  }: {
+    tenantId: string;
+    aggregateId: string;
+    erasureId: string;
+  }): RequestedMutation {
+    const { experimentId, runId } = parseExperimentRunKey(aggregateId);
+    return {
+      tenantId,
+      table: TABLE_NAME,
+      change: "DELETE",
+      where:
+        "TenantId = {tenantId:String} AND RunId = {runId:String} " +
+        "AND ExperimentId = {experimentId:String}",
+      params: { tenantId, runId, experimentId },
+      requestId: erasureId,
+    };
+  }
+
   /** Every version of the run's row goes; the id indexes hold ids and times, and stay. */
-  async deleteProjection(aggregateId: string, context: ProjectionStoreWriteContext): Promise<void> {
+  async deleteProjection(
+    aggregateId: string,
+    context: ProjectionStoreWriteContext & { erasureId: string },
+  ): Promise<void> {
     EventUtils.validateTenantId(context, "ClickHouseExperimentRunStateRepository.deleteProjection");
     if (!this.erasureClient) {
       throw new Error("The experiment run state repository was built without its routed client");
     }
-    const { experimentId, runId } = parseExperimentRunKey(aggregateId);
-    await this.erasureClient.command({
-      tenantId: context.tenantId,
-      table: TABLE_NAME,
-      kind: "write",
-      sql:
-        `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} ` +
-        "AND RunId = {runId:String} AND ExperimentId = {experimentId:String}",
-      params: { tenantId: context.tenantId, runId, experimentId },
-      settings: { mutations_sync: 2 },
+    const { tenantId, erasureId } = context;
+    await this.erasureClient.mutateOnce({
+      mutations: [
+        ClickHouseExperimentRunStateRepository.deleteOf({ tenantId, aggregateId, erasureId }),
+      ],
     });
   }
 

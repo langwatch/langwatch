@@ -9,8 +9,11 @@ import {
   type TraceClickHouseWriteResolver,
 } from "../../clickhouse.trace-member-client.repository.ts";
 
-export function traceQueryClientFor(client: ClickHouseClient): ClickHouseQueryClient {
-  return vendorQueryClient({ vendor: client, indexes: TRACE_ID_INDEXES });
+export function traceQueryClientFor(
+  client: ClickHouseClient,
+  options: { mutationWaitMs?: number } = {},
+): ClickHouseQueryClient {
+  return vendorQueryClient({ vendor: client, indexes: TRACE_ID_INDEXES, ...options });
 }
 
 export function traceResolverFor(client: ClickHouseClient): TraceClickHouseWriteResolver {

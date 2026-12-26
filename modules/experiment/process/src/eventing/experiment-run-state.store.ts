@@ -1,4 +1,5 @@
 import type {
+  ErasedStateContext,
   FoldProjectionStore,
   ProjectionStoreContext,
   FoldStateRead,
@@ -72,7 +73,10 @@ export class ExperimentRunStateStore implements FoldProjectionStore<ExperimentRu
     return { kind: "folded", state: projection.data as ExperimentRunStateData };
   }
 
-  async delete(aggregateId: string, context: ProjectionStoreContext): Promise<void> {
-    await this.repository.deleteProjection(aggregateId, { tenantId: context.tenantId });
+  async delete(aggregateId: string, context: ErasedStateContext): Promise<void> {
+    await this.repository.deleteProjection(aggregateId, {
+      tenantId: context.tenantId,
+      erasureId: context.erasureId,
+    });
   }
 }

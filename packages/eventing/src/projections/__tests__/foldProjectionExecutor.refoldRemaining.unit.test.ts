@@ -2,7 +2,7 @@
  * @vitest-environment node
  * Spec: packages/eventing/specs/own-event-store.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createTenantId } from "../../domain/tenantId.ts";
@@ -72,7 +72,12 @@ async function foldedRun(
       eventIds,
     });
   return {
-    refold: () => executor.refoldRemaining(fold, context),
+    log,
+    foldLate: async (event: Noted) => {
+      await log.storeEvents([event], { tenantId }, "run");
+      await executor.execute(fold, event, context);
+    },
+    refold: () => executor.refoldRemaining(fold, { ...context, erasureId: "erasure-1" }),
     refoldAfterMiss: () =>
       executor.execute(
         {
@@ -135,6 +140,21 @@ describe("FoldProjectionExecutor.refoldRemaining", () => {
       expect(await refoldAfterMiss()).toEqual(live);
       await refold();
       expect(store.versionsOf(context)).toEqual([{ state: live, appliedEventIds: ["one-key"] }]);
+    });
+  });
+
+  describe("given a fold that also refolds for a late event", () => {
+    /** @scenario "Only a rebuild after an erase asks for a history without the deleted events" */
+    it("asks the log to leave out what an unfinished delete names only after an erase", async () => {
+      const { log, refold, foldLate } = await foldedRun(new MemoryFoldStore<Notes>());
+      const reads = vi.spyOn(log, "getEvents");
+      const asked = () => reads.mock.calls.map(([request]) => request.shouldApplyDeletes === true);
+
+      await foldLate(noted({ id: "late", at: 1 }));
+      expect(asked()).toEqual([false]);
+
+      await refold();
+      expect(asked()).toEqual([false, true]);
     });
   });
 

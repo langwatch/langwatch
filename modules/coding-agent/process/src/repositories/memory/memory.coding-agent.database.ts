@@ -28,6 +28,7 @@ export class MemoryCodingAgentDatabase {
 
   readonly #removedTraces = new Set<string>();
   readonly #deletedTraces = new Set<string>();
+  readonly #sessionDeletes = new Set<string>();
 
   private constructor() {}
 
@@ -45,6 +46,14 @@ export class MemoryCodingAgentDatabase {
     if (state === "deleted") this.#deletedTraces.add(key);
     if (state === "archived") this.#removedTraces.add(key);
     if (state === "restored") this.#removedTraces.delete(key);
+  }
+
+  /** Whether this is the first delete the erasure asks for of the session: it is sent once. */
+  recordSessionDelete(input: { tenantId: string; sessionId: string; erasureId: string }): boolean {
+    const key = JSON.stringify([input.tenantId, input.sessionId, input.erasureId]);
+    if (this.#sessionDeletes.has(key)) return false;
+    this.#sessionDeletes.add(key);
+    return true;
   }
 
   isRemovedTrace({ tenantId, traceId }: { tenantId: string; traceId: string }): boolean {

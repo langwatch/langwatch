@@ -281,6 +281,7 @@ describe.skipIf(!enabled)("erasing the end user from gateway spend (real ClickHo
         pipeline: GATEWAY_SPEND_PIPELINE_NAME,
         tenantId: gateway.tenantId,
         aggregateIds: ["request-1"],
+        erasureId: "erasure-1",
       });
 
       await expect(refold).rejects.toThrow("delete");

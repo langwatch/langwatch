@@ -64,17 +64,15 @@ export class ClickHouseTraceErasureStorageRepository extends TraceErasureStorage
     tenantId: string;
     traceIds: string[];
   }): Promise<void> {
-    const params = { tenantId, traceIds };
-    for (const table of TRACE_ERASURE_TABLES) {
-      await this.#clickhouse.command({
+    await this.#clickhouse.mutate({
+      mutations: TRACE_ERASURE_TABLES.map((table) => ({
         tenantId,
         table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
-        params,
-        settings: { mutations_sync: 2 },
-      });
-    }
+        change: "DELETE",
+        where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+        params: { tenantId, traceIds },
+      })),
+    });
     for (const aggregateType of TRACE_KEYED_AGGREGATE_TYPES) {
       await this.#eventLog.eraseAggregates({ tenantId, aggregateType, aggregateIds: traceIds });
     }

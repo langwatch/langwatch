@@ -186,6 +186,40 @@ Feature: A pipeline's own event store
       And the old fold row and cache entry are deleted before the new state is written
       And the fold row and the fold cache hold the state folded from the two events left
 
+    # The replica that answers the read can be behind the one that reported the erase done.
+    @integration
+    Scenario: A rebuild leaves out events whose delete the server has not finished
+      Given a ClickHouse that still holds the erased events in its parts
+      When the history a rebuild folds is read
+      Then it holds only the events the erase leaves, while any other read still answers them all
+
+    # That replica may not know of the delete yet, and then it has nothing to apply.
+    @integration
+    Scenario: A rebuild leaves out the erased events its history read still returns
+      Given an erase that named one event by its trace and one by its ID
+      When the aggregate is rebuilt from a history that still holds both
+      Then its fold row holds neither
+
+    @unit
+    Scenario: Only a rebuild after an erase asks for a history without the deleted events
+      Given a fold with history in the event log
+      When it is rebuilt after an erase, and refolded for a late event
+      Then only the rebuild asks the log to leave out what an unfinished delete names
+
+    # The old row still stands while its delete runs, and a live fold would build on it.
+    @integration
+    Scenario: An event stored while the rebuild waits for its delete folds after it
+      Given a rebuild whose delete of the old fold row still runs
+      When a new event of that aggregate is stored
+      Then no state that holds the erased event is stored after the rebuild began
+      And the fold row ends with the events left and the new one
+
+    @integration
+    Scenario: A rebuild queued without an erasure's ID keeps one ID across its deliveries
+      Given a rebuild job that names no erasure and whose delete still runs on its first delivery
+      When it is delivered again
+      Then both deliveries ask for the delete under the same ID
+
     @integration
     Scenario: A rebuild of an aggregate with no events left deletes its fold row
       Given a pipeline whose fold row and fold cache hold an aggregate

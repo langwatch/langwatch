@@ -1,5 +1,6 @@
 import type { TenantId } from "../domain/tenantId.ts";
 import type { RetentionPolicy } from "../runtime.types.ts";
+import type { EventEraseScope } from "../stores/eventEraseScope.ts";
 
 /**
  * A closed time range (ms since epoch) bounding a store's backing-table read
@@ -89,4 +90,12 @@ export interface ProjectionStoreContext {
    * (facts, stamps) belong to live delivery and skip a replay write.
    */
   isReplay?: boolean;
+}
+
+/** What a rebuild after an erasure hands a store (ADR-217 §12). */
+export interface ErasedStateContext extends ProjectionStoreContext {
+  /** The erasure, the same on every retry, so the state it replaces is deleted once. */
+  erasureId: string;
+  /** What was erased from the aggregate; the rebuild folds none of it, whatever its read holds. */
+  erased?: readonly EventEraseScope[] | undefined;
 }
