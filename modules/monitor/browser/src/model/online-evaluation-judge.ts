@@ -1,9 +1,9 @@
-import { DECISION_ASKS_MAX } from "@langwatch/evaluation-contract";
 /**
  * How to judge, as the online evaluation editor holds it: engine, model, prompt, answers, failing
  * answers, a decision model's questions and reasons, or inline code. Pure: reads a saved evaluator,
  * writes a draft back and checks it with the evaluator contract's rules (ADR-238, 240, 242).
  */
+import { DECISION_ASKS_MAX } from "@langwatch/evaluation-contract";
 import {
   type DecisionQuestion,
   type DecisionReasons,
