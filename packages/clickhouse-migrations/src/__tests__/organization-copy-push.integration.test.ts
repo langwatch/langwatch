@@ -302,14 +302,19 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
         },
       });
 
+      // A server counts what its allocator still keeps of earlier statements as used.
+      await source.command({ query: "SYSTEM JEMALLOC PURGE" });
+
       const report = await pushWith({ from: limited, into: limited, replaceExisting: true })
         .copy()
-        .finally(() => limited.close());
-      // The copies of the next tests need not carry these rows as well.
-      for (const client of [source, target]) {
-        await client.command({ query: "TRUNCATE TABLE event_log SYNC" });
-      }
-      await source.command({ query: "SYSTEM START MERGES event_log" });
+        .finally(async () => {
+          await limited.close();
+          // The copies of the next tests need not carry these rows as well.
+          for (const client of [source, target]) {
+            await client.command({ query: "TRUNCATE TABLE event_log SYNC" });
+          }
+          await source.command({ query: "SYSTEM START MERGES event_log" });
+        });
 
       expect(verdictFor({ report, table: "event_log" })).toBe("match");
     });
