@@ -5,9 +5,32 @@
  */
 import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
+import {
+  contextPrecisionPromptOf,
+  contextRecallPrompt,
+  factualCorrectnessPromptOf,
+  faithfulnessPromptOf,
+  summarizationPrompt,
+} from "./ragas-list-prompts.ts";
 
+export const RAGAS_FAITHFULNESS = "ragas/faithfulness";
+export const RAGAS_FACTUAL_CORRECTNESS = "ragas/factual_correctness";
+export const RAGAS_RESPONSE_CONTEXT_RECALL = "ragas/response_context_recall";
+export const RAGAS_RESPONSE_CONTEXT_PRECISION = "ragas/response_context_precision";
+export const RAGAS_SUMMARIZATION_SCORE = "ragas/summarization_score";
 export const RAGAS_RUBRICS_BASED_SCORING = "ragas/rubrics_based_scoring";
 export const RAGAS_SQL_QUERY_EQUIVALENCE = "ragas/sql_query_equivalence";
+
+/** How a judge that answers with a list of verdicts gets one score from it. */
+export const LIST_SCORE_FORMULAS = [
+  "share",
+  "average_precision",
+  "precision",
+  "recall",
+  "f1",
+  "coverage_and_brevity",
+] as const;
+export type ListScoreFormula = (typeof LIST_SCORE_FORMULAS)[number];
 
 /** A judge as an evaluator stores it; no model means the project's own default one. */
 export type RagasJudge = Readonly<{
@@ -21,7 +44,12 @@ export type RagasJudge = Readonly<{
     max_tokens: number;
     /** Content over `max_tokens` is skipped, as RAGAS does, not cut to fit. */
     over_max_tokens: "skip";
+    /** The model reads the fields the prompt names, and no other the run carries. */
+    named_fields_only: true;
     skip_when_missing?: string[];
+    score_from_list?: ListScoreFormula;
+    /** Skip an output that says it does not know, when almost nothing in it passes. */
+    skip_dont_know?: true;
   }>;
 }>;
 
@@ -43,6 +71,7 @@ function keptSettingsOf({ model, max_tokens: maxTokens }: RagasSettings) {
     ...(typeof model === "string" && model ? { model } : {}),
     max_tokens: typeof maxTokens === "number" ? maxTokens : RUBRIC_DEFAULTS.max_tokens.default,
     over_max_tokens: "skip" as const,
+    named_fields_only: true as const,
   };
 }
 
@@ -112,21 +141,79 @@ function sqlJudgeOf({ settings }: { settings: RagasSettings }): RagasJudge {
   };
 }
 
+function listJudgeOf({
+  settings,
+  prompt,
+  formula,
+  skips = {},
+}: {
+  settings: RagasSettings;
+  prompt: string;
+  formula: ListScoreFormula;
+  skips?: Pick<RagasJudge["settings"], "skip_when_missing" | "skip_dont_know">;
+}): RagasJudge {
+  return {
+    evaluatorType: "langevals/llm_score",
+    engine: { kind: "llm_judge", resultType: "score" },
+    settings: { ...keptSettingsOf(settings), prompt, score_from_list: formula, ...skips },
+  };
+}
+
+function faithfulnessJudgeOf({ settings, reads }: JudgeInput): RagasJudge {
+  return listJudgeOf({
+    settings,
+    prompt: faithfulnessPromptOf({ readsInput: reads.includes("input") }),
+    formula: "share",
+    skips: settings.autodetect_dont_know === false ? {} : { skip_dont_know: true },
+  });
+}
+
+function factualCorrectnessJudgeOf({ settings }: JudgeInput): RagasJudge {
+  const mode = settings.mode === "precision" || settings.mode === "recall" ? settings.mode : "f1";
+  const prompt = factualCorrectnessPromptOf({
+    mode,
+    atomicity: settings.atomicity === "high" ? "high" : "low",
+    coverage: settings.coverage === "high" ? "high" : "low",
+  });
+  return listJudgeOf({ settings, prompt, formula: mode });
+}
+
+function contextPrecisionJudgeOf({ settings, reads }: JudgeInput): RagasJudge {
+  const answer = reads.includes("expected_output") ? "expected_output" : "output";
+  return listJudgeOf({
+    settings,
+    prompt: contextPrecisionPromptOf({ answer }),
+    formula: "average_precision",
+    skips: { skip_when_missing: [answer] },
+  });
+}
+
+type JudgeInput = Readonly<{ settings: RagasSettings; reads: readonly string[] }>;
+
+const JUDGES: Readonly<Record<string, (input: JudgeInput) => RagasJudge>> = {
+  [RAGAS_FAITHFULNESS]: faithfulnessJudgeOf,
+  [RAGAS_FACTUAL_CORRECTNESS]: factualCorrectnessJudgeOf,
+  [RAGAS_RESPONSE_CONTEXT_RECALL]: ({ settings }) =>
+    listJudgeOf({ settings, prompt: contextRecallPrompt(), formula: "share" }),
+  [RAGAS_RESPONSE_CONTEXT_PRECISION]: contextPrecisionJudgeOf,
+  [RAGAS_SUMMARIZATION_SCORE]: ({ settings }) =>
+    listJudgeOf({ settings, prompt: summarizationPrompt(), formula: "coverage_and_brevity" }),
+  [RAGAS_RUBRICS_BASED_SCORING]: ({ settings, reads }) =>
+    rubricJudgeOf({ settings, readsExpectedOutput: reads.includes("expected_output") }),
+  [RAGAS_SQL_QUERY_EQUIVALENCE]: sqlJudgeOf,
+};
+
 /** The judge a RAGAS evaluator means: one, or none for a type that is not ported. */
 export function ragasJudgesOf({
   evaluatorType,
   settings,
-  readsExpectedOutput,
+  reads,
 }: {
   evaluatorType: string;
   settings: RagasSettings | null | undefined;
-  /** Whether the run has an expected output, which a rubric reads only when there is one. */
-  readsExpectedOutput: boolean;
+  /** The fields the run has a value for, so that no prompt names one it cannot fill. */
+  reads: readonly string[];
 }): RagasJudge[] {
-  const saved = settings ?? {};
-  if (evaluatorType === RAGAS_RUBRICS_BASED_SCORING) {
-    return [rubricJudgeOf({ settings: saved, readsExpectedOutput })];
-  }
-  if (evaluatorType === RAGAS_SQL_QUERY_EQUIVALENCE) return [sqlJudgeOf({ settings: saved })];
-  return [];
+  const judgeOf = Object.hasOwn(JUDGES, evaluatorType) ? JUDGES[evaluatorType] : undefined;
+  return judgeOf ? [judgeOf({ settings: settings ?? {}, reads })] : [];
 }
