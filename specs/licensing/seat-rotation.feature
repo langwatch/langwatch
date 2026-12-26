@@ -416,6 +416,24 @@ Feature: Seat rotation
       Then the payment provider is not asked anything
       And the repair stays pending for the next pass
 
+    @integration
+    Scenario: Two seat changes at the same moment: one takes the seat line
+      Given two seat changes for one subscription
+      When both ask for the seat line at the same moment
+      Then one takes it and the other is told it is taken
+
+    @integration
+    Scenario: A seat change that lost the seat line writes nothing to it
+      Given a seat change whose hold on the seat line passed to another
+      When the first renews its hold, starts or finishes a write, or releases the line
+      Then nothing on the line changes and the other keeps it
+
+    @integration
+    Scenario: A repair that settles a finished write leaves a newer write alone
+      Given a repair settling a seat line write it read earlier
+      When a newer write takes that write's place at the same moment
+      Then the newer write stays pending and the seat line quantity is unchanged
+
     @unit
     Scenario: A seat change that waited plans from the seats as the change before it left them
       Given an administrator lowers the seats from 5 to 3 while another raise to 4 waits behind it

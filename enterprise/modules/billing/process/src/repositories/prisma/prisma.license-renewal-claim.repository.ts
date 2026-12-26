@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
 import { generate } from "@langwatch/ksuid";
+import { withRowLock } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
@@ -11,7 +12,7 @@ import {
   type LicenseRenewalClaimOutcome,
 } from "../license-renewal-claim.repository.ts";
 
-type LicenseRenewalClaimDatabase = Pick<PrismaClient, "licenseRenewalClaim">;
+type LicenseRenewalClaimDatabase = Pick<PrismaClient, "licenseRenewalClaim" | "$transaction">;
 
 /** A released claim with a minted licence keeps its row; this lease is long over. */
 const RELEASED_AT = new Date(0);
@@ -44,24 +45,33 @@ export class PrismaLicenseRenewalClaimRepository extends LicenseRenewalClaimRepo
     });
     if (count === 1) return { outcome: "claimed", token, issued: null };
 
-    const existing = await this.prisma.licenseRenewalClaim.findUnique({
-      where: { stripeInvoiceId },
-    });
-    // Released between the insert and the read: the next delivery claims it afresh.
-    if (!existing) return { outcome: "in_flight" };
-    if (existing.deliveredAt) return { outcome: "delivered" };
-    if (existing.claimedAt.getTime() > now.epochMilliseconds - leaseMs)
-      return { outcome: "in_flight" };
+    return this.#whileLocked(stripeInvoiceId, async (claims) => {
+      const existing = await claims.findUnique({ where: { stripeInvoiceId } });
+      // Released between the insert and the read: the next delivery claims it afresh.
+      if (!existing) return { outcome: "in_flight" };
+      if (existing.deliveredAt) return { outcome: "delivered" };
+      if (existing.claimedAt.getTime() > now.epochMilliseconds - leaseMs)
+        return { outcome: "in_flight" };
 
-    const takeover = await this.prisma.licenseRenewalClaim.updateMany({
-      where: { stripeInvoiceId, claimToken: existing.claimToken, deliveredAt: null },
-      data: { claimToken: token, claimedAt: toDate(now) },
+      await claims.update({
+        where: { stripeInvoiceId },
+        data: { claimToken: token, claimedAt: toDate(now) },
+      });
+      const kept = issuedRenewalLicenseSchema.safeParse(existing.issuedLicense);
+      return { outcome: "claimed", token, issued: kept.success ? kept.data : null };
     });
-    if (takeover.count !== 1) return { outcome: "in_flight" };
-    // Read after the takeover: the stale holder may have kept a licence since the first read.
-    const taken = await this.prisma.licenseRenewalClaim.findUnique({ where: { stripeInvoiceId } });
-    const kept = issuedRenewalLicenseSchema.safeParse(taken?.issuedLicense);
-    return { outcome: "claimed", token, issued: kept.success ? kept.data : null };
+  }
+
+  #whileLocked<T>(
+    stripeInvoiceId: string,
+    work: (claims: Prisma.TransactionClient["licenseRenewalClaim"]) => Promise<T>,
+  ): Promise<T> {
+    return withRowLock({
+      prisma: this.prisma,
+      table: "LicenseRenewalClaim",
+      key: { column: "stripeInvoiceId", value: stripeInvoiceId },
+      work: (tx) => work(tx.licenseRenewalClaim),
+    });
   }
 
   async recordIssued({
@@ -73,10 +83,12 @@ export class PrismaLicenseRenewalClaimRepository extends LicenseRenewalClaimRepo
     token: string;
     issued: IssuedRenewalLicense;
   }): Promise<boolean> {
-    const { count } = await this.prisma.licenseRenewalClaim.updateMany({
-      where: { stripeInvoiceId, claimToken: token, deliveredAt: null },
-      data: { issuedLicense: issued, licenseId: issued.licenseData.licenseId },
-    });
+    const { count } = await this.#whileLocked(stripeInvoiceId, (claims) =>
+      claims.updateMany({
+        where: { stripeInvoiceId, claimToken: token, deliveredAt: null },
+        data: { issuedLicense: issued, licenseId: issued.licenseData.licenseId },
+      }),
+    );
     return count === 1;
   }
 
@@ -91,10 +103,12 @@ export class PrismaLicenseRenewalClaimRepository extends LicenseRenewalClaimRepo
     licenseId: string;
     deliveredAt: Instant;
   }): Promise<boolean> {
-    const { count } = await this.prisma.licenseRenewalClaim.updateMany({
-      where: { stripeInvoiceId, claimToken: token, deliveredAt: null },
-      data: { deliveredAt: toDate(deliveredAt), licenseId, issuedLicense: Prisma.DbNull },
-    });
+    const { count } = await this.#whileLocked(stripeInvoiceId, (claims) =>
+      claims.updateMany({
+        where: { stripeInvoiceId, claimToken: token, deliveredAt: null },
+        data: { deliveredAt: toDate(deliveredAt), licenseId, issuedLicense: Prisma.DbNull },
+      }),
+    );
     return count === 1;
   }
 
@@ -105,17 +119,19 @@ export class PrismaLicenseRenewalClaimRepository extends LicenseRenewalClaimRepo
     stripeInvoiceId: string;
     token: string;
   }): Promise<void> {
-    await this.prisma.licenseRenewalClaim.deleteMany({
-      where: {
-        stripeInvoiceId,
-        claimToken: token,
-        deliveredAt: null,
-        issuedLicense: { equals: Prisma.DbNull },
-      },
-    });
-    await this.prisma.licenseRenewalClaim.updateMany({
-      where: { stripeInvoiceId, claimToken: token, deliveredAt: null },
-      data: { claimedAt: RELEASED_AT },
+    await this.#whileLocked(stripeInvoiceId, async (claims) => {
+      await claims.deleteMany({
+        where: {
+          stripeInvoiceId,
+          claimToken: token,
+          deliveredAt: null,
+          issuedLicense: { equals: Prisma.DbNull },
+        },
+      });
+      await claims.updateMany({
+        where: { stripeInvoiceId, claimToken: token, deliveredAt: null },
+        data: { claimedAt: RELEASED_AT },
+      });
     });
   }
 }
