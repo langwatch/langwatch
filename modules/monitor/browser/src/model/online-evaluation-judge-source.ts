@@ -72,17 +72,22 @@ export function sourceOverQuery({
   source: JudgeSource;
   selection: QuerySelection;
 }): JudgeSource {
-  const { over: from, renames, followsDefaults } = source;
+  const { over: from, followsDefaults } = source;
   const isSame = from.level === to.level && String(from.variables) === String(to.variables);
   if (to.variables === undefined || isSame) return source;
   const { resultType } = source.judge;
+  // A query that selects the old name beside the new one gives it to another variable.
+  const renames = source.renames.filter(
+    (one) => ![one.from, one.to].every((name) => to.variables?.includes(name)),
+  );
   const change = { from, to, renames, resultType, followsDefaults };
-  return { ...source, over: to, texts: source.texts.map((text) => textOverQuery(text, change)) };
+  const texts = source.texts.map((text) => textOverQuery(text, change));
+  return { ...source, over: to, renames, texts };
 }
 
 /**
- * The message each edited one was, by its place: first those unchanged and in order, then those
- * moved, then the ones left, in order, when as many are left on both sides.
+ * The message each edited one was, by its place: all the same when only one was edited. Otherwise
+ * those unchanged and in order, then those moved, then the ones left when as many are left.
  */
 function placesBefore({
   shown,
@@ -94,6 +99,8 @@ function placesBefore({
   const keys = (messages: readonly JudgeMessage[]) =>
     messages.map(({ role, content }) => JSON.stringify([role, content]));
   const [before, after] = [keys(shown), keys(next)];
+  const edits = after.filter((key, place) => key !== before[place]).length;
+  if (before.length === after.length && edits <= 1) return before.map((_, place) => place);
   const places: (number | undefined)[] = [];
   let at = 0;
   for (const { count, added, removed } of diffArrays(before, after)) {

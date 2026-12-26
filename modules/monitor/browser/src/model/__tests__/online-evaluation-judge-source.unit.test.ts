@@ -9,6 +9,7 @@ import {
   type JudgeSource,
 } from "../online-evaluation-judge-source.ts";
 import {
+  CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
   withMessages,
   withPrompt,
@@ -37,8 +38,12 @@ class Prompt {
     return Prompt.opened({ ...DEFAULT_JUDGE, prompt }, over);
   }
 
-  static opened(judge: JudgeSource["judge"], over: Selection) {
-    const source = judgeSourceOf({ judge, level: over.level, followsDefaults: true });
+  static saved(prompt: string, over: Selection) {
+    return Prompt.opened({ ...DEFAULT_JUDGE, prompt }, over, false);
+  }
+
+  static opened(judge: JudgeSource["judge"], over: Selection, followsDefaults = true) {
+    const source = judgeSourceOf({ judge, level: over.level, followsDefaults });
     return new Prompt(source, over).query(over);
   }
 
@@ -197,6 +202,58 @@ describe("given a prompt shown over a query", () => {
     expect(prompt.shown).toBe("Asked {{input}} and {{output}}.\n\nTold {{input}} and {{output}}.!");
   });
 
+  /** @scenario "Only a variable the query lost is replaced in an edited question" */
+  it("keeps a renamed variable, now missing, when another column has its old name", () => {
+    const prompt = Prompt.written(POLITE, TRACE)
+      .rename(RENAMED)
+      .query(over("trace", ["input", "answer", "output"]))
+      .type("Compare {{answer}} with {{output}}.")
+      .query(TRACE);
+    expect(prompt.shown).toBe("Compare {{answer}} with {{output}}.");
+    expect(prompt.query(over("trace", ["input", "output", "topic"])).shown).toBe(prompt.shown);
+  });
+
+  /** @scenario "The words a member typed never change" */
+  it("keeps a variable written twice when another one is replaced by it", () => {
+    const written = "Repeat {{input}} and {{input}}. Context {{conversation}}.";
+    const prompt = Prompt.written(written, over("conversation", ["input", "conversation"]));
+    expect(prompt.query(over("trace", ["input"])).shown).toBe(
+      "Repeat {{input}} and {{input}}. Context {{input}}.",
+    );
+  });
+
+  /** @scenario "The words a member typed never change" */
+  it("keeps one variable of two joined ones when the query loses the other", () => {
+    const joined = Prompt.written(
+      "Rate {{topic}} and {{output}}.",
+      over("trace", ["topic", "output"]),
+    );
+    const after = joined.query(over("conversation", ["topic", "conversation"]));
+    expect(after.shown).toBe("Rate {{topic}} and {{conversation}}.");
+    expect(touchedOf({ before: joined, after })).toEqual([]);
+    const dropped = Prompt.written("Rate {{conversation}}.", after.over);
+    expect(touchedOf({ before: joined, after: dropped })).toEqual(["{{topic}} and {{output}}"]);
+  });
+
+  /** @scenario "Messages that read alike keep their own words" */
+  it("keeps each message's own words when only a role is changed", () => {
+    const system = { role: "system" as const, content: "{{input}}" };
+    const user = { role: "user" as const, content: "{{output}}" };
+    const judge = withMessages({ judge: DEFAULT_JUDGE, messages: [system, user] });
+    const there = Prompt.opened(judge, TRACE).query(TALK);
+    const [first, ...others] = there.judge.messages;
+    const edited = there.withMessages([{ ...system, ...first, role: "user" }, ...others]);
+    expect(edited.query(TRACE).messages).toEqual(["{{input}}", "{{output}}"]);
+  });
+
+  /** @scenario "A question is never reworded to a variable the query does not select" */
+  it("keeps the variable of a saved default question when a column is added", () => {
+    const written = CONVERSATION_DEFAULT_PROMPTS.pass_fail;
+    const there = Prompt.saved(written, TALK).query(over("trace", ["output"]));
+    expect(there.shown).toContain("Conversation:\n{{output}}");
+    expect(there.query(over("trace", ["output", "topic"])).shown).toBe(there.shown);
+  });
+
   /** @scenario "The words a member typed never change" */
   it("leaves a variable named like a built-in of the language", () => {
     const prompt = Prompt.written("Is {{output}} a {{constructor}}?", TRACE).query(TALK);
@@ -227,15 +284,18 @@ function randomOf(seed: number) {
 const VARIABLES = /\{\{[^{}]+\}\}(?: and \{\{[^{}]+\}\})*/g;
 const wordsAround = (prompt: string) => prompt.replace(VARIABLES, "{}");
 const variablesIn = (prompt: string) => prompt.match(VARIABLES) ?? [];
-const isSelected = (variable: string, { variables = [] }: Selection) =>
-  variables.some((name) => variable === `{{${name}}}`);
+const namesIn = (prompt: string) => prompt.match(/[^{}]+(?=\}\})/g) ?? [];
+const isSelected = (name: string, { variables = [] }: Selection) => variables.includes(name);
 
-/** The variables of an edited prompt that a query selects and that changed with it all the same. */
+/** The joined variables of a prompt that lost one the query selects, or changed without a loss. */
 function touchedOf({ before, after }: { before: Prompt; after: Prompt }) {
   const now = variablesIn(after.shown);
-  return variablesIn(before.shown).filter(
-    (one, at) => isSelected(one, after.over) && one !== now[at],
-  );
+  return variablesIn(before.shown).filter((group, at) => {
+    const names = namesIn(group);
+    const kept = names.filter((name) => isSelected(name, after.over));
+    if (kept.length === names.length) return group !== now[at];
+    return !kept.every((name) => namesIn(now[at] ?? "").includes(name));
+  });
 }
 
 /** Random edits, renames and query changes of one prompt, each rule checked at every step. */
@@ -251,6 +311,8 @@ function brokenRulesOf(seed: number): string[] {
   };
   const variableOf = ({ variables = [] }: Selection) => {
     const name = [...variables, undefined][below(variables.length + 1)];
+    const second = variables[below(3)];
+    if (name && second) return ` {{${name}}} and {{${second}}}`;
     return name ? ` {{${name}}}` : "";
   };
   const start = anyQuery();
@@ -273,7 +335,7 @@ function brokenRulesOf(seed: number): string[] {
   };
   const isBackAfter = (queries: readonly Selection[]) => {
     const { shown, over: here, isUnedited } = prompt;
-    const isAnswered = variablesIn(shown).every((one) => isSelected(one, here));
+    const isAnswered = namesIn(shown).every((one) => isSelected(one, here));
     if (isUnedited || !isAnswered) return true;
     const away = queries.reduce((held, one) => held.query(one), prompt);
     return away.query(here).shown === shown;

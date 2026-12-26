@@ -102,7 +102,7 @@ Feature: Conversation level in the online evaluation editor
     Then the question reads exactly as it was written
     And one that reads a variable the query renamed reads it by its new name while the query selects that
     And it reads the old name again once the query selects that without the new one
-    But not while the old name is another renamed variable's name
+    But not once another variable has the old name: the new name stays, and is reported as missing
     And a trace-level question is back with its first query, however many queries over conversations came between
 
   # Undone in any order: type, change view, rename, remove and add back, as one table of sequences.
@@ -143,6 +143,7 @@ Feature: Conversation level in the online evaluation editor
     Given a judge written as a user message {{input}} and an assistant message {{output}}, which both read {{conversation}} over conversations
     When the member removes the user message there and picks Trace
     Then the message left reads {{output}}
+    And with no message removed, one whose role alone changed there keeps its own words too
     And so does the single prompt, when the member switches to one
 
   @unit

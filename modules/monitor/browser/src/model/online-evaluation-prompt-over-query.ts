@@ -54,16 +54,24 @@ const MOVED_VARIABLES = Object.values(LEVEL_VARIABLES).flat();
 
 const wordsFor = (names: readonly string[]) => names.map((name) => `{{${name}}}`).join(" and ");
 
-/** The text with each name read as the ones it became; the same one joined to itself is one. */
+const VARIABLE = /\{\{\s*([\w.]+)\s*\}\}/g;
+const JOINED_VARIABLES = /\{\{\s*[\w.]+\s*\}\}(?:\s+and\s+\{\{\s*[\w.]+\s*\}\})*/g;
+
+/** The text with each name read as the ones it became; one joined to what it now repeats is one. */
 function withNames(text: string, names: Readonly<Record<string, readonly string[]>>): string {
-  const isNew = new Set(Object.values(names).map(wordsFor));
-  const reworded = text.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (whole, name: string) => {
-    const became = Object.hasOwn(names, name) ? names[name] : undefined;
-    return became ? wordsFor(became) : whole;
+  return text.replace(JOINED_VARIABLES, (group) => {
+    let last = { words: "", isNew: false };
+    let end = 0;
+    return [...group.matchAll(VARIABLE)].reduce((reworded, { 0: whole, 1: name = "", index }) => {
+      const became = Object.hasOwn(names, name) ? names[name] : undefined;
+      const now = { words: became ? wordsFor(became) : whole, isNew: became !== undefined };
+      const joint = group.slice(end, index);
+      const isRepeat = now.words === last.words && (now.isNew || last.isNew);
+      end = index + whole.length;
+      last = now;
+      return isRepeat ? reworded : reworded + joint + now.words;
+    }, "");
   });
-  return reworded.replace(/(\{\{[^{}]+\}\})(?:\s+and\s+\1)+/g, (whole, one: string) =>
-    isNew.has(one) ? one : whole,
-  );
 }
 
 /** The variable a name is by a rename, there or back, unless another has its old name now. */
@@ -137,8 +145,10 @@ function lostIn({ text, isAll, change }: { text: string; isAll: boolean; change:
 
 /** The words behind a text not edited since they were replaced, when they are to be shown again. */
 function wordsBack({ text, replaced }: JudgeText, change: QueryChange): string | undefined {
-  if (replaced?.after !== text) return undefined;
-  const { before, isRename } = replaced;
+  const unedited = replaced?.after === text ? replaced : undefined;
+  const before = unedited?.before ?? defaultBehind(text, change);
+  if (before === undefined) return undefined;
+  const isRename = unedited?.isRename === true;
   const missing = lostIn({ text: before, isAll: true, change });
   const isAnswered = !isRename && missing.every((name) => renamedIn(name, change));
   const isAll = isRename || change.from.level !== change.to.level;
@@ -152,7 +162,7 @@ function wordsBack({ text, replaced }: JudgeText, change: QueryChange): string |
  */
 export function textOverQuery(text: JudgeText, change: QueryChange): JudgeText {
   const back = wordsBack(text, change);
-  const before = back ?? defaultBehind(text.text, change) ?? text.text;
+  const before = back ?? text.text;
   const isAll = back !== undefined || change.from.level !== change.to.level;
   const lost = lostIn({ text: before, isAll, change }).flatMap((name) => {
     const held = back === undefined ? text : { text: before };
