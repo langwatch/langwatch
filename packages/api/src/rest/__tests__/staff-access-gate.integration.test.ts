@@ -92,6 +92,10 @@ const KEYS: Record<string, RestResolvedProjectCredential> = {
 const REFUSED_PERMISSIONS = new Set(["secrets:view"]);
 
 const door: RestIdentity = {
+  authorize: ({ permission }) => ({
+    permitted: permission !== "prompts:manage",
+    organizationRole: null,
+  }),
   authenticate: ({ request, permissions }) => {
     const token = request.headers.get("x-auth-token") ?? "";
     if (token === "unrecorded") return CALLER;
@@ -214,6 +218,23 @@ const router = defineRestRouter(ItemsApi)
     await app.guarded();
     return { removed: true };
   })
+  .post("/threads", "judgeThread")
+  .withoutAudit("read sent as a POST")
+  .keepsRecords()
+  .withInput(z.object({ thread_id: z.string(), later: z.boolean() }))
+  .withPermission("prompts:view")
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "prompts:manage",
+    askedBy: "handler",
+  })
+  .withOutput(z.object({ passed: z.boolean() }))
+  .handle(async ({ app, input, askFieldPermission }) => {
+    await app.list();
+    askLater = () => askFieldPermission("thread_id");
+    if (!input.later) await askLater().catch(() => undefined);
+    return { passed: false };
+  })
   .get("/secrets", "secrets")
   .withPermission("secrets:view")
   .withOutput(z.object({ items: z.array(z.string()) }))
@@ -232,6 +253,7 @@ const router = defineRestRouter(ItemsApi)
   .build()
   .router();
 
+let askLater: () => Promise<void>;
 let order: string[];
 let admitted: RestStaffAccessRequest[];
 let finished: RestStaffAccessOutcome[];
@@ -452,6 +474,37 @@ describe("the staff access gate", () => {
       expect(answer).toMatchObject({ status: 409, body: { code: "run_failed" } });
       expect(finished).toEqual([
         { status: 409, errorCode: "run_failed", durationMs: expect.any(Number) },
+      ]);
+    });
+
+    /** @scenario "A permission refused inside a handler shows as refused in the trail" */
+    it("finishes with the permission its handler was refused, whatever it answers", async () => {
+      const answer = await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/threads",
+        body: { thread_id: "th_1", later: false },
+      });
+
+      expect(answer).toMatchObject({ status: 200, body: { passed: false } });
+      expect(finished).toEqual([
+        { status: 403, errorCode: "permission_denied", durationMs: expect.any(Number) },
+      ]);
+    });
+
+    /** @scenario "A permission refused inside a handler shows as refused in the trail" */
+    it("finishes again when a streamed answer is refused after it started", async () => {
+      await call({
+        gate: recordingGate(),
+        method: "POST",
+        path: "/threads",
+        body: { thread_id: "th_1", later: true },
+      });
+      await expect(askLater()).rejects.toMatchObject({ code: "permission_denied" });
+
+      expect(finished.map(({ status, errorCode }) => ({ status, errorCode }))).toEqual([
+        { status: 200, errorCode: null },
+        { status: 403, errorCode: "permission_denied" },
       ]);
     });
 

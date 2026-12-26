@@ -1678,6 +1678,10 @@ Messages:
   - what: This transport reads the credential `{{key}}` off the request context.
   - fix: Read the caller from the handler's `actor` and `scope`; the framework resolves the credential, class and all, before the handler runs.
   - why: A raw credential carries no resolved class or scope, so a check built on it can disagree with the door.
+- `fieldPermissionNotAsked`
+  - what: The route leaves the permission for `{{field}}` to its handler, which never asks it.
+  - fix: Call `askFieldPermission("{{field}}")` in the handler before the field is used, or drop `askedBy: "handler"` so the door asks it.
+  - why: The door skips a permission left to the handler, so the field is used without its permission.
 - `handlerBindingCall`
   - what: This source calls `createTrpcHandlerBinding`.
   - fix: Delete the call and export the `defineTrpcRouter` declaration; the process binds handlers when it mounts the router. Read the `api-transports` skill.
@@ -1740,15 +1744,15 @@ Messages:
   - why: A route outside the framework skips its parsing, permission door, serialisation and OpenAPI document.
 - `rawContextAccess`
   - what: The handler reaches the raw request through `{{text}}`.
-  - fix: Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route's own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`; the framework resolves the session and the headers before the handler runs.
+  - fix: Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route's own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`, `askFieldPermission` from `.withPermissionWhenPresent({ askedBy: "handler" })`; the framework resolves the session and the headers before the handler runs.
   - why: The raw request bypasses the declared input, so the published schema no longer says what the handler reads.
 - `rawContextField`
   - what: The handler takes `{{field}}` from its context.
-  - fix: Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route's own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`; the framework resolves the session and the headers before the handler runs.
+  - fix: Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route's own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`, `askFieldPermission` from `.withPermissionWhenPresent({ askedBy: "handler" })`; the framework resolves the session and the headers before the handler runs.
   - why: The framework resolves the request into declared fields; a raw context read bypasses that declaration.
 - `rawContextSpread`
   - what: The handler collects the rest of its context into `{{name}}`.
-  - fix: Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route's own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`; the framework resolves the session and the headers before the handler runs.
+  - fix: Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route's own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`, `askFieldPermission` from `.withPermissionWhenPresent({ askedBy: "handler" })`; the framework resolves the session and the headers before the handler runs.
   - why: Collecting the raw context hands the handler transport details the framework is meant to resolve.
 - `rawHonoRoute`
   - what: This transport registers the raw Hono route `{{method}}()`.

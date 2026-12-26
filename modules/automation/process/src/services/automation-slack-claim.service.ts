@@ -87,7 +87,7 @@ export class AutomationSlackClaimService {
     let stored = await readOr(input.known);
     for (let pass = 0; pass < FOLLOW_PASSES; pass++) {
       await this.move({ before: claimed, after: stored ?? undefined });
-      await this.releaseMoved({ claimed, off: stored ?? input.known });
+      await this.releaseMoved({ claimed, off: stored ?? input.known, readOr });
       const latest = await readOr(stored);
       if (isSameClaim(stored, latest)) return;
       if (stored !== null && isClaiming(stored)) claimed = stored;
@@ -95,11 +95,23 @@ export class AutomationSlackClaimService {
     }
   }
 
-  /** Releases the connection of a row that is off, when a save moved it there before the pause. */
-  private async releaseMoved({ claimed, off }: { claimed: Trigger; off: Trigger }): Promise<void> {
-    if (isClaiming(off)) return;
+  /**
+   * Releases the connection of a row that is off, when a save moved it there before the pause. The
+   * row is read once more right before: one switched on again meanwhile keeps its new claim.
+   */
+  private async releaseMoved({
+    claimed,
+    off,
+    readOr,
+  }: {
+    claimed: Trigger;
+    off: Trigger;
+    readOr: (known: Trigger) => Promise<Trigger | null>;
+  }): Promise<void> {
     const wasOn: Trigger = { ...off, active: true, deleted: false };
-    if (!isSameClaim(claimed, wasOn)) await this.move({ before: wasOn, after: off });
+    if (isClaiming(off) || isSameClaim(claimed, wasOn)) return;
+    if (isClaiming(await readOr(off))) return;
+    await this.move({ before: wasOn, after: off });
   }
 }
 
