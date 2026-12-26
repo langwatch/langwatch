@@ -10,7 +10,7 @@ import {
 } from "./code-tokens.ts";
 
 export type { CodeLanguage };
-export type CodeLineTone = "orange" | "blue" | "green" | "red";
+export type CodeLineTone = "orange" | "blue" | "green" | "red" | "purple";
 
 export interface CodeTextareaProps extends Omit<
   React.TextareaHTMLAttributes<HTMLTextAreaElement>,

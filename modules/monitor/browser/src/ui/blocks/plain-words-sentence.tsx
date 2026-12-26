@@ -16,6 +16,7 @@ import {
   missingQueryResultWords,
 } from "../../model/online-evaluation-deterministic.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
+import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
   conditionLabel,
   conditionWords,
@@ -67,19 +68,26 @@ function VariableToken({
   disabled,
   onRemove,
   level,
+  isLit,
   label = variableLabel(variable, level),
 }: {
   variable: QueryVariable;
   disabled: boolean;
   onRemove: () => void;
   level: EditorLevel;
+  /** Whether Langy just added it. */
+  isLit: boolean;
   label?: string;
 }) {
   const sourceWords = variableSourceWords(variable, level);
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <Popover.Trigger asChild disabled={disabled}>
-        <SentenceToken type="button" data-testid={`plain-variable-${variable.name}`}>
+        <SentenceToken
+          type="button"
+          data-lit={isLit || undefined}
+          data-testid={`plain-variable-${variable.name}`}
+        >
           {label}
         </SentenceToken>
       </Popover.Trigger>
@@ -174,12 +182,14 @@ function ConditionToken({
   disabled,
   onChange,
   level,
+  lit,
 }: {
   parts: QueryParts;
   index: number;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
   level: EditorLevel;
+  lit: LitParts;
 }) {
   const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
@@ -194,6 +204,7 @@ function ConditionToken({
       trigger={
         <SentenceToken
           type="button"
+          data-lit={lit.conditions.has(condition.text) || undefined}
           data-testid={`plain-condition-${index}`}
           title={conditionWords(condition) ? undefined : condition.text}
         >
@@ -212,6 +223,7 @@ export function PlainWordsSentence({
   levelSettings = TRACE_LEVEL,
   projectFields = NO_PROJECT_FIELDS,
   reservedNames = [],
+  lit = NOTHING_LIT,
 }: {
   parts: QueryParts;
   isEditable: boolean;
@@ -224,6 +236,8 @@ export function PlainWordsSentence({
   projectFields?: ProjectFields;
   /** Names the judge already reads from the evaluation this one runs after. */
   reservedNames?: readonly string[];
+  /** What Langy just added, drawn apart from the rest. */
+  lit?: LitParts;
 }) {
   const disabled = !isEditable;
   const { level } = levelSettings;
@@ -245,6 +259,7 @@ export function PlainWordsSentence({
         disabled={disabled}
         onChange={onChange}
         level={level}
+        lit={lit}
       />
     ),
   }));
@@ -257,6 +272,7 @@ export function PlainWordsSentence({
       variable={variable}
       disabled={disabled}
       level={level}
+      isLit={lit.variables.has(variable.name)}
       onRemove={() => onChange(withoutVariable({ parts, index }))}
     />
   ));
@@ -307,6 +323,7 @@ export function PlainWordsSentence({
             label={column.expression}
             disabled={disabled}
             level={level}
+            isLit={lit.variables.has(column.name)}
             onRemove={() => onChange(withoutVariable({ parts, index: columnIndex }))}
           />
         </>

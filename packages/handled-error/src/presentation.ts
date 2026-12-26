@@ -1419,6 +1419,10 @@ const presentations = {
     describe: () =>
       "This evaluation runs with its evaluator's settings. Change them on the evaluator instead.",
   },
+  monitor_changed: {
+    title: "This online evaluation changed since you opened it",
+    describe: () => "Your change was not saved. Reload the page, then make it again.",
+  },
   monitor_not_found: {
     title: "Online evaluation not found",
     describe: () => "It may have been deleted. Reload the list and pick another one.",

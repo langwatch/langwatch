@@ -19,7 +19,7 @@ import { Maximize2, Minimize2, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 
-import type { SharedQuery } from "../../behavior/use-evaluator-form.ts";
+import type { EvaluatorForm, SharedQuery } from "../../behavior/use-evaluator-form.ts";
 import type { JudgeTestWorkState, SourceRows } from "../../behavior/use-judge-test-work.ts";
 import { useJudgeTest } from "../../behavior/use-judge-test.ts";
 import { useBacktestDatasets } from "../../behavior/use-online-evaluation-backtest.ts";
@@ -183,6 +183,8 @@ type JudgeTestPanelProps = Readonly<{
   held: JudgeTestWorkState;
   /** The evaluations whose query was changed here and is not saved. */
   changedIds: readonly string[];
+  /** When this page last saved each one's query, by id. */
+  savedQueries: EvaluatorForm["savedQueries"];
   onQuery: (query: SharedQuery) => void;
   /** What one judged row is expected to cost, once known. */
   costPerCallUsd: number | undefined;
@@ -200,6 +202,7 @@ export function JudgeTestPanel({
   start,
   held,
   changedIds,
+  savedQueries,
   onQuery,
   costPerCallUsd,
   isWide,
@@ -350,6 +353,7 @@ export function JudgeTestPanel({
             variables={variables}
             isShown={source === monitorSourceOf(origin.monitor.id)}
             isSharedChanged={changedIds.includes(origin.monitor.id)}
+            saved={savedQueries[origin.monitor.id]}
             onQuery={onQuery}
           >
             {drawRows}

@@ -484,6 +484,7 @@ describe("editReadingOf at batch level", () => {
     const saved = {
       id: "monitor_1",
       name: "Daily",
+      updatedAt: "2026-12-20T10:00:00.000Z",
       checkType: "code/evaluator_1",
       query: "SELECT TraceId FROM traces",
       endRule: null,

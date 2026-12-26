@@ -91,6 +91,19 @@ Feature: LangWatchQL is edited in one kit editor with its grammar, completion an
       When the editor is mounted
       Then the model carries that marker with its message and position
 
+    @integration
+    Scenario: Lines the host just changed are tinted whole
+      Given an editor given the numbers of the lines its host just changed
+      When the editor is mounted
+      Then each of those lines is tinted
+      And a number past the end of the statement tints nothing
+
+    @integration
+    Scenario: Lines of a statement the host just wrote are tinted on that statement
+      Given an editor the member is not typing in
+      When the host changes the statement and the numbers of its lit lines at once
+      Then the lines of the new statement are tinted
+
   Rule: Diagnostics are the server's one parse
 
     @unit
