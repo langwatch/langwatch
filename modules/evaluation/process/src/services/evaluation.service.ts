@@ -16,6 +16,7 @@ import {
   upsertEvaluationRunCommandSchema,
   type EvaluationExecutionResult,
   type EvaluationRunData,
+  type TraceEvaluationData,
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
@@ -162,6 +163,27 @@ export class EvaluationService {
         entry: "EvaluationService.findRunsByTraceId",
       }),
       traceId,
+    });
+  }
+
+  /** Every run on any of these traces; without its inputs, which are heavy, unless asked for. */
+  async findRunsOfTraces({
+    tenantId,
+    traceIds,
+    withInputs,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+    withInputs: boolean;
+  }): Promise<TraceEvaluationData[]> {
+    if (traceIds.length === 0) return [];
+    return this.options.repository.findTraceEvaluations({
+      authorization: await this.ownProof({
+        projectId: tenantId,
+        entry: "EvaluationService.findRunsOfTraces",
+      }),
+      traceIds,
+      withoutInputs: !withInputs,
     });
   }
 

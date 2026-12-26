@@ -26,6 +26,7 @@ import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "./memory.evaluation-microbatch-queue.repository.ts";
+import { MemoryEvaluationReviewBatchRepository } from "./memory.evaluation-review-batch.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 import { MemoryEvaluationStoredErrorRepository } from "./memory.evaluation-stored-error.repository.ts";
 import { MemoryEvaluationStoredSizeRepository } from "./memory.evaluation-stored-size.repository.ts";
@@ -243,6 +244,7 @@ export class MemoryEvaluationRepositories {
       microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
       conversationMarks: MemoryEvaluationConversationMarkRepository.create(),
       batchWindows: MemoryEvaluationBatchWindowRepository.create(),
+      reviewBatches: MemoryEvaluationReviewBatchRepository.create(),
       backfills: MemoryEvaluationBackfillRepository.create(),
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),

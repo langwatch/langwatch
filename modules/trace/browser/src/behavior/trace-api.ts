@@ -758,7 +758,7 @@ type TraceAnnotationRead = Omit<Annotation, "anchorKind"> & {
   /**
    * WHAT part of the trace the annotation hangs off.
    */
-  anchorKind: "field" | "message" | "span" | null;
+  anchorKind: "field" | "message" | "span" | "evaluation" | null;
   /** The reviewer, joined on. Absent on a row read without the join. */
   user?: { id: string; name: string | null; image?: string | null } | null;
 };

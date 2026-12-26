@@ -230,6 +230,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       AnchorKind: { source: "anchorKind" },
       AnchorId: { source: "anchorId" },
       AnchorPath: { source: "anchorPath", content: "output" },
+      correction: "omit", // exposing it changes the view and needs a reprovision step
     },
   }),
   anomaly_alerts: defineTableCatalogue({

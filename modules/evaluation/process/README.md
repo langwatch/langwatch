@@ -6,7 +6,7 @@ The server half of [evaluation](../README.md). Evaluations: running evaluators a
 
 ## Installation
 
-`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withMigrations(…).withTasks(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:33`.
+`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationReviewTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withEventing(evaluationCorrectionEventing).withMigrations(…).withTasks(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:35`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -502,6 +502,113 @@ type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/s
 
 ## tRPC transport
 
+### `evaluationReviews`
+
+Contract `../contract/src/evaluation-review.trpc.ts:23`, router `src/transport/evaluation-review.trpc.ts:48`.
+
+| Procedure                         | Kind     | Gate                                                 | Input                            | Output                     |
+| --------------------------------- | -------- | ---------------------------------------------------- | -------------------------------- | -------------------------- |
+| `evaluationReviews.getResult`     | query    | Permission `evaluations:view and traces:view`        | `reviewResultInputSchema`        | `reviewResultSchema`       |
+| `evaluationReviews.correct`       | mutation | Permission `annotations:create and evaluations:view` | `correctResultInputSchema`       | `correctedResultSchema`    |
+| `evaluationReviews.addExample`    | mutation | Permission `evaluations:update and traces:view`      | `addReviewExampleInputSchema`    | `reviewExamplesHeldSchema` |
+| `evaluationReviews.removeExample` | mutation | Permission `evaluations:update`                      | `removeReviewExampleInputSchema` | `reviewExamplesHeldSchema` |
+| `evaluationReviews.getReviews`    | query    | Permission `evaluations:view`                        | `evaluationReviewsInputSchema`   | `evaluationReviewsSchema`  |
+| `evaluationReviews.startBatch`    | mutation | Permission `evaluations:update`                      | `evaluationReviewsInputSchema`   | `startedReviewBatchSchema` |
+| `evaluationReviews.agree`         | mutation | Permission `annotations:create and evaluations:view` | `agreeWithResultInputSchema`     | `reviewCountsSchema`       |
+| `evaluationReviews.finishBatch`   | mutation | Permission `evaluations:update`                      | `reviewBatchInputSchema`         | `reviewCountsSchema`       |
+
+```typescript
+// evaluationReviews.getResult
+// Input: reviewResultInputSchema, ../contract/src/evaluation-review.schemas.ts:57
+interface Input {
+  projectId: string;
+  evaluationId: string;
+}
+type Output = z.infer<typeof reviewResultSchema>; // ../contract/src/evaluation-review.schemas.ts:107
+
+// evaluationReviews.correct
+// Input: correctResultInputSchema, ../contract/src/evaluation-review.schemas.ts:120
+interface Input {
+  projectId: string;
+  evaluationId: string;
+  correction: {
+    passed?: boolean;
+    label?: string;
+    score?: number;
+  };
+  note?: string;
+}
+// Output: correctedResultSchema, ../contract/src/evaluation-review.schemas.ts:125
+interface Output {
+  annotationId: string;
+}
+
+// evaluationReviews.addExample
+// Input: addReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:136
+interface Input {
+  projectId: string;
+  annotationId: string;
+}
+// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:164
+interface Output {
+  count: number;
+  max: number;
+  version: number | null;
+  heldOnLabel: string | null;
+}
+
+// evaluationReviews.removeExample
+// Input: removeReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:148
+interface Input {
+  projectId: string;
+  monitorId: string;
+  annotationId: string;
+}
+type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:164
+
+// evaluationReviews.getReviews
+// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:175
+interface Input {
+  projectId: string;
+  monitorId: string;
+}
+type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:264
+
+// evaluationReviews.startBatch
+type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:175
+// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:296
+interface Output {
+  batchId: string;
+  size: number;
+}
+
+// evaluationReviews.agree
+// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:288
+interface Input {
+  projectId: string;
+  batchId: string;
+  evaluationId: string;
+  ownCorrectionId: string | null;
+  otherCorrectionId: string | null;
+}
+// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:204
+interface Output {
+  size: number;
+  reviewed: number;
+  agreed: number;
+  corrected: number;
+  required: number;
+}
+
+// evaluationReviews.finishBatch
+// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:272
+interface Input {
+  projectId: string;
+  batchId: string;
+}
+type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:204
+```
+
 ### `evaluations`
 
 Contract `../contract/src/evaluation.trpc.ts:57`, router `src/transport/evaluation.trpc.ts:10`.
@@ -720,6 +827,15 @@ Declared at `src/eventing/evaluation-batch.pipeline.ts:71`.
 | process manager | `onlineEvaluationBackfill` | every 1 min (`BATCH_TICK_MS`); intents `tick` (outbox)                                 | `src/eventing/evaluation-batch.pipeline.ts:120` |
 | process manager | `evaluationStuckRunSweep`  | every 15 min (`STUCK_RUN_SWEEP_EVERY_MS = 15 * 60 * 1000`); intents `sweep` (outbox)   | `src/eventing/evaluation-batch.pipeline.ts:129` |
 
+### Pipeline `evaluation_correction` (aggregate `global`)
+
+Declared at `src/eventing/evaluation-correction.pipeline.ts:50`.
+
+| Kind            | Name                          | Handles                                                               | Declared at                                         |
+| --------------- | ----------------------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
+| peer subscriber | `evaluationCorrectionUpdated` | `lw.annotation.updated` from [annotation](../../annotation/README.md) | `src/eventing/evaluation-correction.pipeline.ts:56` |
+| peer subscriber | `evaluationCorrectionDeleted` | `lw.annotation.deleted` from [annotation](../../annotation/README.md) | `src/eventing/evaluation-correction.pipeline.ts:62` |
+
 ### Pipeline `evaluation_lifecycle` (aggregate `evaluation_lifecycle`)
 
 Declared at `src/eventing/evaluation-lifecycle.pipeline.ts:87`. Events: `evaluationRanEventSchema`, `evaluationLifecycleCompletedEventSchema`, `evaluationMonitorErrorRateExceededEventSchema`, `evaluationMonitorQueryRefusedEventSchema`, `evaluationOnlineEvaluationCappedEventSchema`, `evaluationOnlineEvaluationResumedEventSchema`, `evaluationTraceRowsErasedEventSchema`, `evaluationTraceRowsEraseFailedEventSchema`, `evaluationBatchWindowSettledEventSchema`.
@@ -788,8 +904,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:425`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:426`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:438`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:439`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |

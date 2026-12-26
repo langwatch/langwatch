@@ -1,0 +1,132 @@
+Feature: Reviewing an online evaluation's results on its page
+  As a team member responsible for a judge
+  I want to review its results where I read them
+  So that the page shows how often it agrees with us
+
+  Behind release_online_evaluations_editor; the page is otherwise as it was.
+
+  @integration
+  Scenario: The page has a Results and a Review tab
+    Given a person opens an online evaluation
+    Then it opens on Results
+    And Review is one click away
+
+  @integration
+  Scenario: An online evaluation with no reviews explains them
+    Given an online evaluation with no reviews
+    When a person opens Review
+    Then it reads "No reviews yet" with a button to start a review batch
+    And no agreement number shows
+
+  @integration
+  Scenario: A person reviews a batch result by result
+    Given an open batch
+    When a person agrees with one result and corrects another
+    Then each shows as reviewed with who reviewed it
+    And the batch says how many are left before it can finish
+
+  @integration
+  Scenario: A person takes back their own correction
+    Given a batch result a person corrected, and one another person corrected
+    When they open each
+    Then they can agree with their own, and not with the other person's
+
+  @integration
+  Scenario: Another person's correction made before the batch shows on its result
+    Given a result another person corrected before the batch, which the batch shows as not reviewed
+    When a person opens it
+    Then it says who corrected it, and to what, and there is no Agree
+    And they can keep that correction as the review, or disagree themselves
+
+  @integration
+  Scenario: A result that no longer exists asks for no review
+    Given an open batch with a result that no longer exists
+    When a person opens Review
+    Then its row says so, and the batch says how many are gone
+    And the next result to review opens in its place
+    And opening it offers neither Agree nor Disagree
+
+  @integration
+  Scenario: A correction made before the batch shows on its result
+    Given a result a person corrected before the batch, which the batch shows as not reviewed
+    When they open it
+    Then it says how they corrected it, and that Agree deletes that and the example made from it
+    And they can agree only once the result is read as it is now
+    And agreeing names the correction shown, so another one is never deleted
+
+  @integration
+  Scenario: A batch with enough reviews can be finished
+    Given a batch of 25 results with 20 reviewed
+    When a person opens Review
+    Then it says they can finish now
+    And Finish batch finishes it
+
+  @integration
+  Scenario: A save that ends late leaves the open result alone
+    Given a person who opened another result while a review was saving
+    When the save ends
+    Then the result they opened stays open
+
+  @integration
+  Scenario: The judged text reads as a preview or says it is not here
+    Given a result whose text was kept as a preview, and one whose text was not kept
+    When a person opens each
+    Then the first shows its preview
+    And the second says to open the trace
+
+  @integration
+  Scenario: Reviews stay on screen when reading them again fails
+    Given a person reading Review
+    When reading the reviews again fails
+    Then the error shows above the reviews it had
+
+  @integration
+  Scenario: A judge that was full takes an example once one is removed
+    Given a result whose judge holds all the examples it can
+    When a person removes an example in Review
+    Then the result is read again, so the form offers the example
+
+  @integration
+  Scenario: A correction whose example fails stays open on its result
+    Given an open batch and a judge that cannot take the example
+    When a person corrects a result and adds it as an example
+    Then the correction counts as reviewed
+    And the same result stays open, saying the judge did not get the example
+
+  @integration
+  Scenario: A result with a verdict and a label shows both
+    Given an open batch with a result that failed as "unsolved"
+    When a person opens Review
+    Then the judge's answer reads "Fail: unsolved"
+
+  @integration
+  Scenario: A small batch says why it is small
+    Given a judge changed a moment ago, so its version has 3 results
+    When a person reviews a batch of them
+    Then it says that version of the judge had only 3 results to review
+
+  @integration
+  Scenario: A finished batch shows the agreement number
+    Given a finished batch with 36 agreed of 40 reviewed
+    When a person opens Review
+    Then it reads "Agrees with your reviews: 36 of 40"
+    And it says how many disagreements it had
+
+  @integration
+  Scenario: The judge's examples can be read and removed
+    Given a judge holding two examples
+    When a person removes one in Review
+    Then the other one is left
+
+  @integration
+  Scenario: Examples that a deploy label keeps out of use say so
+    Given an online evaluation that runs the judge's "production" label, on an older version
+    When a person opens Review and removes an example
+    Then the examples say which version holds them and which one runs
+    And the removal says it takes effect once the label moves
+
+  @integration
+  Scenario: Someone who may only view reads reviews without changing them
+    Given a person who may not edit online evaluations
+    When they open Review
+    Then there is no button to start or finish a batch, or to remove an example

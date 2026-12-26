@@ -5,7 +5,13 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  isJudgeEngine,
+  judgeExamplesOf,
+  type EvaluatorApi,
+  type EvaluatorJudgeEngine,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
@@ -167,6 +173,7 @@ export class EvaluationJudgingService {
     const organizationOf = () =>
       (organization ??= this.deps.projects.findOrganizationId(call.projectId));
     const extraQuestions = await this.extraQuestionsOf({ ...call, judge, organizationOf });
+    const examplesOf = await this.examplesOf({ ...call, organizationOf });
     const {
       result,
       judgement,
@@ -175,6 +182,7 @@ export class EvaluationJudgingService {
       ...call,
       judge,
       extraQuestions,
+      examplesOf,
       organizationOf,
       mappedData: data.data,
     });
@@ -220,6 +228,22 @@ export class EvaluationJudgingService {
     return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? extra : [];
   }
 
+  /** The monitor's judge when it holds corrected results to read, under the same flag. */
+  private async examplesOf({
+    projectId,
+    monitor,
+    organizationOf,
+  }: {
+    projectId: string;
+    monitor?: EvaluationMonitorRun | undefined;
+    organizationOf: () => Promise<string | undefined>;
+  }): Promise<EvaluatorJudgeEngine | undefined> {
+    const engine = monitor?.engine;
+    if (!engine || !isJudgeEngine(engine) || judgeExamplesOf(engine).length === 0) return undefined;
+    if (!this.deps.llmJudge) return undefined;
+    return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? engine : undefined;
+  }
+
   /** Whether the resolved model may judge, or the skip that says why it may not. */
   private async offerOf({
     resolved,
@@ -248,6 +272,7 @@ export class EvaluationJudgingService {
     projectId,
     judge,
     extraQuestions,
+    examplesOf,
     organizationOf,
     mappedData,
     idempotencyKey,
@@ -264,6 +289,7 @@ export class EvaluationJudgingService {
     projectId: string;
     judge: InstantEvalJudge;
     extraQuestions: readonly InstantEvalQuestion[];
+    examplesOf: EvaluatorJudgeEngine | undefined;
     organizationOf: () => Promise<string | undefined>;
     mappedData: Record<string, unknown>;
     idempotencyKey?: string | undefined;
@@ -301,7 +327,7 @@ export class EvaluationJudgingService {
     const { view } = media;
 
     const inputs = instantEvalJudgeInputsOf({ data: { ...mappedData, ...view.values }, prompt });
-    const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions });
+    const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions, examplesOf });
     if (request.kind === "nothing_to_judge") {
       return { result: instantEvalSkipResultOf("nothing_to_judge") };
     }

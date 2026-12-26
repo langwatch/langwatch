@@ -5,7 +5,9 @@ import { z } from "zod";
 import {
   annotationAnchorColumnsSchema,
   annotationAnchorScopeSchema,
+  annotationCorrectionSchema,
   refineAnnotationAnchorColumns,
+  refineAnnotationCorrection,
 } from "./annotation-anchor.schemas.ts";
 import { annotationQueueItemStatusSchema } from "./annotation-queue.schemas.ts";
 import { annotationScoreOptionSchema } from "./annotation-score.schemas.ts";
@@ -34,8 +36,10 @@ const annotationApiCreateInputSchemaDefinition = z
     scoreOptions: annotationApiScoreOptionsSchema,
     expectedOutput: z.string().optional().nullable(),
     ...annotationAnchorColumnsSchema.shape,
+    correction: annotationCorrectionSchema.nullable().optional(),
   })
-  .superRefine(refineAnnotationAnchorColumns);
+  .superRefine(refineAnnotationAnchorColumns)
+  .superRefine(refineAnnotationCorrection);
 export interface AnnotationApiCreateInputSchema extends Named<
   typeof annotationApiCreateInputSchemaDefinition
 > {}
@@ -51,6 +55,7 @@ const annotationApiUpdateInputSchemaDefinition = z.object({
   isThumbsUp: z.boolean().optional().nullable(),
   expectedOutput: z.string().optional().nullable(),
   scoreOptions: annotationApiScoreOptionsSchema,
+  correction: annotationCorrectionSchema.nullable().optional(),
 });
 export interface AnnotationApiUpdateInputSchema extends Named<
   typeof annotationApiUpdateInputSchemaDefinition

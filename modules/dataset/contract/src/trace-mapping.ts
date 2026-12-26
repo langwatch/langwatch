@@ -2,6 +2,7 @@ import {
   annotationSuggestedOutput,
   type AnnotationAnchorRef,
   describeAnnotationAnchor,
+  describeAnnotationCorrection,
   type AnnotationScore as StoredAnnotationScore,
   type AnnotationWithUser as Annotation,
 } from "@langwatch/annotation-contract";
@@ -313,6 +314,10 @@ export function buildReadableAnnotation({
     }),
   );
 
+  if (annotation.correction) {
+    parts.push(`[should be: ${oneLine(describeAnnotationCorrection(annotation.correction))}]`);
+  }
+
   const suggestion = oneLine(annotation.expectedOutput ?? "");
   if (suggestion) {
     parts.push(`[${suggestionLabel(annotation)}: ${suggestion}]`);
@@ -379,6 +384,9 @@ export function buildAnnotationRecord({
     ...(comment ? { comment } : {}),
     ...(typeof annotation.isThumbsUp === "boolean" ? { is_thumbs_up: annotation.isThumbsUp } : {}),
     ...(Object.keys(scores).length > 0 ? { score: scores } : {}),
+    ...(annotation.correction
+      ? { should_be: describeAnnotationCorrection(annotation.correction) }
+      : {}),
     ...(suggestion ? { [suggestionKey]: suggestion } : {}),
     ...createdAtField(annotation.createdAt),
   };

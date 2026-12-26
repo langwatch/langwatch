@@ -1,4 +1,7 @@
-import { describeAnnotationAnchor } from "@langwatch/annotation-contract";
+import {
+  describeAnnotationAnchor,
+  describeAnnotationCorrection,
+} from "@langwatch/annotation-contract";
 import type { AnnotationWithUser } from "@langwatch/annotation-contract";
 import {
   Box,
@@ -114,6 +117,12 @@ export function AnnotationCard({
           </Text>
         )}
 
+        {annotation.correction && (
+          <Text textStyle="xs" fontWeight="medium" data-testid="annotation-correction">
+            Should be {describeAnnotationCorrection(annotation.correction)}
+          </Text>
+        )}
+
         <ScoreBadges scores={resolveScores(annotation.scoreOptions, scoreNamesById)} />
 
         <SuggestedCorrection expectedOutput={annotation.expectedOutput} />
@@ -141,7 +150,8 @@ function AnchorBreadcrumb({
   const anchorKind =
     annotation.anchorKind === "field" ||
     annotation.anchorKind === "message" ||
-    annotation.anchorKind === "span"
+    annotation.anchorKind === "span" ||
+    annotation.anchorKind === "evaluation"
       ? annotation.anchorKind
       : null;
 

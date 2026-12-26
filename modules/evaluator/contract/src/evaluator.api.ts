@@ -11,7 +11,7 @@ import type {
   EvaluatorEngineMoveInput,
   EvaluatorEngineMoveReport,
 } from "./evaluator-engine-move.ts";
-import type { DecisionAsks } from "./evaluator-engine.ts";
+import type { DecisionAsks, JudgeExample, JudgeExamplesHeld } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
 import type { EvaluatorProposal, EvaluatorProposalInput } from "./evaluator-proposal.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
@@ -223,6 +223,28 @@ export interface EvaluatorApi {
     evaluatorId?: string;
     version?: number | null;
   }): Promise<EvaluatorWorkflowRun>;
+  /**
+   * Keeps a corrected result on the judge as an example it reads before judging, as a new version
+   * (ADR-283); the same correction replaces its own. Refused for no judge, or past the limit.
+   */
+  addJudgeExample(
+    input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller },
+  ): Promise<JudgeExamplesHeld>;
+  /**
+   * Brings every judge of the project holding the correction's example in line with it, each as
+   * one new version: the answer and note it has now, or no example where it has none or the judge
+   * cannot give it. A judge that holds none is left as it is.
+   */
+  followJudgeExample(input: {
+    projectId: string;
+    annotationId: string;
+    correction: Pick<JudgeExample, "expected" | "note"> | null;
+    caller: EvaluatorCaller;
+  }): Promise<void>;
+  /** Takes the example made from this correction off the judge, as a new version. */
+  removeJudgeExample(
+    input: EvaluatorLineageScope & { annotationId: string; caller: EvaluatorCaller },
+  ): Promise<JudgeExamplesHeld>;
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of `caller`. */
   archive(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
   /** Archives the evaluator and its workflow, and records `lw.evaluator.deleted`. */

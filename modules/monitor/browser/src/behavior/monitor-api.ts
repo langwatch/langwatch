@@ -6,7 +6,7 @@
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type { dataPrivacyTrpc } from "@langwatch/data-privacy-contract";
 import type { planTrpc } from "@langwatch/entitlement-contract";
-import type { evaluationTrpc } from "@langwatch/evaluation-contract";
+import type { evaluationReviewTrpc, evaluationTrpc } from "@langwatch/evaluation-contract";
 import type { evaluatorTrpc } from "@langwatch/evaluator-contract";
 import type { modelProviderTrpc } from "@langwatch/model-provider-contract";
 import type { monitorTrpc } from "@langwatch/monitor-contract";
@@ -73,6 +73,7 @@ type BorrowedProcedures = {
 /** Everything this family calls: its namespace, the contracts it reads and the borrowed ones. */
 export type MonitorApiMap = ContractApiMap<typeof monitorTrpc> &
   ContractApiMap<typeof evaluationTrpc> &
+  ContractApiMap<typeof evaluationReviewTrpc> &
   ContractApiMap<typeof evaluatorTrpc> &
   ContractApiMap<typeof modelProviderTrpc> &
   ContractApiMap<typeof dataPrivacyTrpc> &

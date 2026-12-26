@@ -91,6 +91,19 @@ describe("annotation table presentation", () => {
     expect(onToggleRow).toHaveBeenCalledWith("queue-item-1");
   });
 
+  /** @scenario "The Annotations page says what a correction asks for" */
+  it.each([
+    { comment: "Past 30 days", reads: "Should be Fail. Past 30 days" },
+    { comment: null, reads: "Should be Fail" },
+  ])("reads a correction with the note $comment as $reads", async ({ comment, reads }) => {
+    const corrected = { ...annotation, comment, correction: { passed: false } };
+    renderTable({ rows: [{ ...row, annotations: [corrected] }] });
+
+    await userEvent.hover(screen.getByTestId("annotation-comments-chip"));
+
+    expect(await screen.findByText(reads)).toBeInTheDocument();
+  });
+
   it("toggles from anywhere on the checkbox's padded target without opening the row", async () => {
     const onRowClick = vi.fn();
     const { onToggleRow } = renderTable({ onRowClick });

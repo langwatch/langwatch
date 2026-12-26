@@ -6,7 +6,7 @@
 
 import { defineBrowserModule } from "@langwatch/browser";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import { EvaluatorEditorPageToken } from "@langwatch/monitor-client";
+import { EvaluationCorrectionFormToken, EvaluatorEditorPageToken } from "@langwatch/monitor-client";
 
 export const monitorWeb = defineBrowserModule("monitor")
   .withHosts({
@@ -52,6 +52,13 @@ export const monitorWeb = defineBrowserModule("monitor")
       flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/edit-online-evaluation.screen.tsx"),
     },
+  })
+  /** The form that corrects one result, lent to the trace drawer's evaluation cards (§10.1). */
+  .lends(EvaluationCorrectionFormToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/evaluation-correction-form.tsx"))
+        .EvaluationCorrectionForm,
+    }),
   })
   .lends(EvaluatorEditorPageToken, {
     load: async () => ({

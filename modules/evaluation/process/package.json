@@ -27,6 +27,7 @@
   "dependencies": {
     "@clickhouse/client": "catalog:",
     "@langwatch/analytics-contract": "workspace:*",
+    "@langwatch/annotation-contract": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/authorization": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",
@@ -68,6 +69,7 @@
     "@langwatch/topic-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "@langwatch/upgrade": "workspace:*",
+    "@langwatch/user-contract": "workspace:*",
     "@langwatch/workflow-contract": "workspace:*",
     "@trpc/server": "catalog:",
     "hono": "catalog:",
@@ -89,7 +91,6 @@
     "@langwatch/secret-contract": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/trace-process": "workspace:*",
-    "@langwatch/user-contract": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace": "catalog:",
     "@types/js-yaml": "catalog:",

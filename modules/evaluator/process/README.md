@@ -262,6 +262,30 @@ The workflow version a run of `workflowId` as an evaluator uses: the one `evalua
 resolveWorkflowVersion(input: { projectId: string; workflowId: string; evaluatorId?: string; version?: number | null; }): Promise<EvaluatorWorkflowRun>;
 ```
 
+#### `addJudgeExample`
+
+Keeps a corrected result on the judge as an example it reads before judging, as a new version (ADR-283); the same correction replaces its own. Refused for no judge, or past the limit.
+
+```typescript
+addJudgeExample(input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
+```
+
+#### `followJudgeExample`
+
+Brings every judge of the project holding the correction's example in line with it, each as one new version: the answer and note it has now, or no example where it has none or the judge cannot give it. A judge that holds none is left as it is.
+
+```typescript
+followJudgeExample(input: { projectId: string; annotationId: string; correction: Pick<JudgeExample, "expected" | "note"> | null; caller: EvaluatorCaller; }): Promise<void>;
+```
+
+#### `removeJudgeExample`
+
+Takes the example made from this correction off the judge, as a new version.
+
+```typescript
+removeJudgeExample(input: EvaluatorLineageScope & { annotationId: string; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
+```
+
 #### `archive`
 
 Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of `caller`.

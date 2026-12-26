@@ -2456,6 +2456,27 @@ model OnlineEvaluationBatchWindow {
   @@index([monitorId, periodEnd])
 }
 
+/// One batch of an online evaluation's results that people reviewed, and what each of them said
+/// (ADR-283). It holds ids and the answers given, never trace text.
+model EvaluationReviewBatch {
+  id               String    @id
+  projectId        String
+  monitorId        String
+  /// The evaluator version every result in the batch was judged with; null when it has none
+  evaluatorVersion Int?
+  /// [{ evaluationId, traceId, passed, score, label }]
+  items            Json
+  /// By evaluation id: { outcome, userId, annotationId, at }
+  reviews          Json      @default("{}")
+  createdById      String
+  createdAt        DateTime
+  closedAt         DateTime?
+  /// The monitor's id while the batch is open and null after, so only one is open at a time
+  openMonitorId    String?   @unique
+
+  @@index([projectId, monitorId, closedAt])
+}
+
 /// One backfill of an online evaluation over the traces a project already stores: where it stands,
 /// what it counted and spent, and how it ended (ADR-277).
 model OnlineEvaluationBackfill {
@@ -3602,14 +3623,16 @@ model Annotation {
   email          String?
   scoreOptions   Json?
   expectedOutput String?
-  // "span" | "field" | "message"; null = the trace as a whole
+  // "span" | "field" | "message" | "evaluation"; null = the trace as a whole
   anchorKind     String?
   // The element the comment names: a spanId for span and field anchors, the
-  // turn's traceId for a message anchor
+  // turn's traceId for a message anchor, the evaluation's id for an evaluation anchor
   anchorId       String?
   // What inside that element: "output", "params.temperature", or a message's
   // key; null = the whole element
   anchorPath     String?
+  // What an evaluation result should have been: { passed?, label?, score? } (ADR-283)
+  correction     Json?
 
   @@index([projectId])
   @@index([traceId])

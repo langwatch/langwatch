@@ -1,4 +1,5 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -27,6 +28,7 @@ import { ScopedSecrets } from "@langwatch/secrets";
 import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import {
@@ -230,6 +232,8 @@ export function createEvaluationTestApp(
       notifications: NotificationService;
       privacy: DataPrivacyApi;
       plans: EntitlementApi;
+      annotations: AnnotationApi;
+      users: UserApi;
     }>;
     clustering?: LangevalsClusteringService;
   }> = {},
@@ -262,6 +266,8 @@ export function createEvaluationTestApp(
       organizations: input.dependencies?.organizations ?? createApiFixture<OrganizationApi>(),
       notifications: input.dependencies?.notifications ?? createApiFixture<NotificationService>(),
       plans: input.dependencies?.plans ?? createApiFixture<EntitlementApi>(),
+      annotations: input.dependencies?.annotations ?? createApiFixture<AnnotationApi>(),
+      users: input.dependencies?.users ?? createApiFixture<UserApi>(),
       privacy:
         input.dependencies?.privacy ??
         createApiFixture<DataPrivacyApi>({

@@ -1,4 +1,4 @@
-import { describeAnnotationAnchor } from "@langwatch/annotation-contract";
+import { describeAnnotationAnchor, describeAnnotationRemark } from "@langwatch/annotation-contract";
 import { Box, Button, HStack, Icon, Text, VStack } from "@langwatch/design-system/primitives";
 import { readableDate } from "@langwatch/time";
 import { Crosshair, Lightbulb } from "lucide-react";
@@ -82,6 +82,7 @@ function CommentRow({
   spanNames: Map<string, string>;
   resolvable: ReadonlySet<string>;
 }) {
+  const remark = describeAnnotationRemark(comment);
   return (
     <HStack gap={2.5} align="start">
       <PersonAvatar
@@ -108,9 +109,9 @@ function CommentRow({
           spanNames={spanNames}
           resolvable={resolvable}
         />
-        {comment.comment && (
+        {remark && (
           <Text textStyle="2xs" color="fg.muted" lineClamp={3}>
-            {comment.comment}
+            {remark}
           </Text>
         )}
       </VStack>
@@ -143,7 +144,9 @@ function AnchorBreadcrumb({
   });
   if (!label) return null;
 
-  const isGone = isOnThisTrace && !!comment.anchorId && !resolvable.has(comment.anchorId);
+  // An evaluation result is no part of the trace to look for, so it is never gone from it.
+  const isOnPart = isOnThisTrace && comment.anchorKind !== "evaluation";
+  const isGone = isOnPart && !!comment.anchorId && !resolvable.has(comment.anchorId);
   if (isGone) {
     return (
       <Text textStyle="2xs" color="fg.subtle" fontStyle="italic">
