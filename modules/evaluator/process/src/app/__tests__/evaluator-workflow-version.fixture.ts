@@ -60,6 +60,7 @@ export function workflowStore() {
     add,
     commit,
     api,
+    archive: (workflowId: string) => void workflows.delete(workflowId),
     unpublish: (workflowId: string) => void (require(workflowId).publishedId = null),
   };
 }

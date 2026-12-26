@@ -191,6 +191,14 @@ Feature: Evaluator versions and deploy labels
     And no version is added
 
   @unit
+  Scenario: A restore of a version whose workflow is archived is refused
+    Given version 1 ran one workflow and version 2 runs another
+    And the first workflow is archived
+    When version 1 is restored
+    Then it is refused with code "workflow_not_found"
+    And no version is added and the evaluator keeps running the second workflow
+
+  @unit
   Scenario: A restore of a check that no longer runs is refused
     Given version 1 ran an evaluator type LangWatch has retired
     When version 1 is restored
