@@ -242,6 +242,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When one of them does not answer, still has the database or did not end the drop in time
     Then the server does not count as closed, and that replica is named
 
+  # A Replicated database lists its servers as a cluster of its own name, beside the configured one.
+  @integration
+  Scenario: A cluster named like its Replicated database counts each replica once
+    Given a server of three replicas whose cluster and Replicated database have the same name
+    When the driver reads what the server is
+    Then it waits for three replicas, not for six
+
   @unit
   Scenario: The driver waits until every replica has the rows written before it asked
     Given a server of three replicas with rows that one of them has not fetched

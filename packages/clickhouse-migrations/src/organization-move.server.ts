@@ -7,6 +7,7 @@ import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
 import { type Instant, nowInstant } from "@langwatch/time";
 
+import { CLUSTER_HOSTS } from "./cluster-replicas.ts";
 import { eachAtOnce } from "./each-at-once.ts";
 import { isServerOwned, TENANT_COLUMNS } from "./organization-copy.plan.ts";
 import {
@@ -94,7 +95,7 @@ export class OrganizationMoveServer {
     const [row] = await rowsOf<{ replicas: number; copies: number; knowsAlias: number }>({
       client,
       query: `SELECT
-        toUInt32((SELECT count() FROM system.clusters WHERE cluster = {cluster:String})) AS replicas,
+        toUInt32((SELECT ${CLUSTER_HOSTS} FROM system.clusters WHERE cluster = {cluster:String})) AS replicas,
         toUInt32((SELECT max(total_replicas) FROM system.replicas WHERE database = {database:String})) AS copies,
         toUInt32((SELECT count() FROM system.settings WHERE name = {setting:String})) AS knowsAlias`,
       params: { cluster: named ?? "", database, setting: ALIAS_SETTING },
