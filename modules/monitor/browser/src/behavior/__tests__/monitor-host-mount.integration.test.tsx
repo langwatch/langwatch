@@ -1,8 +1,10 @@
 /**
  * @vitest-environment jsdom
  * @see modules/monitor/specs/online-evaluation-editor-saved-evaluator.feature
+ * @see modules/monitor/specs/evaluator-editor.feature
  */
 import { getFlowCallbacks } from "@langwatch/browser-host/drawer";
+import { AddDatasetRecordDrawerToken } from "@langwatch/trace-client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +67,13 @@ function PricedReader() {
   return <span data-testid="priced">{String(useMonitorHost().isPiiPriced())}</span>;
 }
 
+const ROWS = [{ input: "Where is my order?", output: "It ships today." }];
+
+function AddButton() {
+  const host = useMonitorHost();
+  return <button onClick={() => host.addToDataset(ROWS)}>Add</button>;
+}
+
 afterEach(() => vi.clearAllMocks());
 
 describe("whether PII detection has a price", () => {
@@ -98,6 +107,24 @@ describe("whether PII detection has a price", () => {
       </MonitorHostMount>,
     );
     expect(screen.getByTestId("priced")).toHaveTextContent("true");
+  });
+});
+
+describe("adding rows to a dataset", () => {
+  /** @scenario "The rows are kept while a dataset is made for them" */
+  it("opens the drawer with the rows kept for the whole flow, out of the address", async () => {
+    render(
+      <MonitorHostMount>
+        <AddButton />
+      </MonitorHostMount>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(drawer.openDrawer).toHaveBeenCalledWith(
+      AddDatasetRecordDrawerToken,
+      { isFromRows: true },
+      { resetStack: true },
+    );
+    expect(getFlowCallbacks(AddDatasetRecordDrawerToken)?.readRows?.()).toBe(ROWS);
   });
 });
 

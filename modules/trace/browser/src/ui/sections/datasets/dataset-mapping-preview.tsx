@@ -12,25 +12,20 @@ import type {
 import {
   Badge,
   Box,
-  Button,
-  Center,
   Field,
   HStack,
-  Spacer,
   Spinner,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
 import type { Trace } from "@langwatch/trace-contract";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ErrorBoundary } from "react-error-boundary";
-import { Edit2 } from "react-feather";
 
 import { useTracesWithSpansByThreadIds } from "../../../behavior/reads/use-trace-mapping-reads.ts";
 import { useDebouncedCallback } from "../../../behavior/use-debounced-callback.ts";
 import { useOrganizationTeamProject } from "../../../behavior/use-organization-team-project.ts";
 import { useUpdateDatasetMapping } from "../../../behavior/writes/use-trace-writes.ts";
-import { DatasetImagePreviewTable } from "../../blocks/dataset/dataset-image-preview-table.tsx";
+import { DatasetRowsPreview } from "../../blocks/dataset/dataset-rows-preview.tsx";
 import { ThreadMapping, type ThreadMappingState } from "../traces/thread-mapping.tsx";
 import { TracesMapping } from "../traces/traces-mapping.tsx";
 
@@ -177,13 +172,6 @@ export function DatasetMappingPreview({
 
   const { project } = useOrganizationTeamProject();
 
-  // The preview table's row contract is `isSelected`; entry rows keep the
-  // wider `selected` field consumed by the add-to-dataset submit filter.
-  const previewRows = useMemo(
-    () => rowData.map((row) => ({ ...row, isSelected: !!row.selected })),
-    [rowData],
-  );
-
   // Extract thread_ids from traces
   const threadIds = useMemo(() => {
     const ids = traces.map((trace) => trace.metadata?.thread_id).filter((id): id is string => !!id);
@@ -313,59 +301,14 @@ export function DatasetMappingPreview({
             />
           )}
         </VStack>
-        <VStack align="start" width="full" minWidth={0} height="full">
-          <HStack width="full" align="end">
-            <Field.Root width="auto">
-              <VStack align="start">
-                <Field.Label margin={0}>Preview</Field.Label>
-                <Field.HelperText margin={0} textStyle="bodySm">
-                  {paragraph
-                    ? paragraph
-                    : "Those are the rows that are going to be added, double click a cell to edit it"}
-                </Field.HelperText>
-              </VStack>
-            </Field.Root>
-            <Spacer />
-            <Button size="sm" colorPalette="blue" variant="outline" onClick={onEditColumns}>
-              <Edit2 height={16} /> Edit Columns
-            </Button>
-          </HStack>
-          <Box width="full" display="block" paddingTop={2}>
-            <ErrorBoundary
-              fallback={
-                <Center width="full" height="full">
-                  Error rendering the dataset, please refresh the page
-                </Center>
-              }
-            >
-              <DatasetImagePreviewTable
-                rows={previewRows}
-                columns={selectedDataset.columnTypes ?? []}
-                maxColumns={50}
-                maxHeight="400px"
-                isSelectable
-                onToggleRow={(rowIndex, isSelected) => {
-                  onRowDataChange(
-                    rowData.map((row, index) =>
-                      index === rowIndex ? { ...row, selected: isSelected } : row,
-                    ),
-                  );
-                }}
-                onToggleAll={(isSelected) => {
-                  onRowDataChange(rowData.map((row) => ({ ...row, selected: isSelected })));
-                }}
-                onCellEdit={(rowIndex, columnName, value) => {
-                  onRowDataChange(
-                    rowData.map((row, index) =>
-                      index === rowIndex ? { ...row, [columnName]: value } : row,
-                    ),
-                  );
-                }}
-                {...(editorPortalRef ? { editorPortalRef } : {})}
-              />
-            </ErrorBoundary>
-          </Box>
-        </VStack>
+        <DatasetRowsPreview
+          rowData={rowData}
+          columns={selectedDataset.columnTypes ?? []}
+          onEditColumns={onEditColumns}
+          onRowDataChange={onRowDataChange}
+          paragraph={paragraph}
+          editorPortalRef={editorPortalRef}
+        />
       </HStack>
     </Box>
   );

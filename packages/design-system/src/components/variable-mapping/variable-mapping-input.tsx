@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 
+import { useOverlayZIndex } from "../../overlays/depth.ts";
 import { Box, HStack, Input, Portal, Tag, Text, VStack } from "../../primitives.ts";
 import type { AvailableSource, FieldMapping, NestedField, SourceType } from "./types.ts";
 import { VariableTypeBadge, VariableTypeIcon } from "./variable-type-icon.tsx";
@@ -887,6 +888,7 @@ function MappingDropdown({
   renderSourceIcon: RenderSourceIcon | undefined;
 }) {
   const { position, refs, options } = view;
+  const { zIndex } = useOverlayZIndex();
   return (
     <Portal>
       <Box
@@ -902,7 +904,7 @@ function MappingDropdown({
         boxShadow="lg"
         border="1px solid"
         borderColor="border"
-        zIndex={2000}
+        zIndex={zIndex}
         // The list is portaled to the body. A modal dialog under the
         // drawer turns pointer events off outside itself, which would
         // leave the list visible but not clickable.

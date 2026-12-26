@@ -1,20 +1,10 @@
 import type { WireOf } from "@langwatch/api/web";
-import { Menu } from "@langwatch/design-system/menu";
 import { Badge, Box } from "@langwatch/design-system/primitives";
 import { ResourceTile } from "@langwatch/design-system/resource-tile";
 import type { Evaluator } from "@langwatch/evaluator-contract";
-import {
-  ArrowUp,
-  CheckSquare,
-  Clock,
-  Code,
-  Copy,
-  MoreVertical,
-  RefreshCw,
-  Workflow,
-} from "lucide-react";
-import type { MouseEvent } from "react";
-import { LuPencil, LuTrash2 } from "react-icons/lu";
+import { CheckSquare, Workflow } from "lucide-react";
+
+import { type EvaluatorCardActions, EvaluatorCardMenu } from "./evaluator-card-menu.tsx";
 
 const evaluatorTypeIcons = {
   evaluator: CheckSquare,
@@ -26,17 +16,10 @@ const evaluatorTypeLabels = {
   workflow: "Workflow",
 } as const;
 
-export type EvaluatorCardProps = {
+export type EvaluatorCardProps = EvaluatorCardActions & {
   evaluator: WireOf<Evaluator>;
   updatedAtLabel: string;
   onClick?: () => void;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  onUseFromApi?: () => void;
-  onReplicate?: () => void;
-  onPushToCopies?: () => void;
-  onSyncFromSource?: () => void;
-  onViewHistory?: () => void;
 };
 
 /** Presentation-only evaluator card. Host code owns dialogs and workflows. */
@@ -44,24 +27,12 @@ export function EvaluatorCard({
   evaluator,
   updatedAtLabel,
   onClick,
-  onEdit,
-  onDelete,
-  onUseFromApi,
-  onReplicate,
-  onPushToCopies,
-  onSyncFromSource,
-  onViewHistory,
+  ...actions
 }: EvaluatorCardProps) {
   const Icon = evaluatorTypeIcons[evaluator.type as keyof typeof evaluatorTypeIcons] ?? CheckSquare;
   const typeLabel =
     evaluatorTypeLabels[evaluator.type as keyof typeof evaluatorTypeLabels] ?? evaluator.type;
   const evaluatorType = (evaluator.config as { evaluatorType?: string } | null)?.evaluatorType;
-  const isCopiedEvaluator = Boolean(evaluator.copiedFromEvaluatorId);
-  const hasCopies = (evaluator.copyCount ?? evaluator._count?.copiedEvaluators ?? 0) > 0;
-  const stop = (callback: () => void) => (event: MouseEvent) => {
-    event.stopPropagation();
-    callback();
-  };
 
   return (
     <ResourceTile
@@ -87,61 +58,7 @@ export function EvaluatorCard({
       ]
         .filter(Boolean)
         .join(" • ")}
-      menu={
-        <Menu.Root>
-          <Menu.Trigger
-            // The trigger's only child is an icon, so without this the row
-            // actions have no accessible name at all: a screen reader
-            // announces "button" and nothing else, and with a grid of them
-            // there is no way to tell which card one belongs to. The online
-            // evaluations table's trigger has always carried the same label.
-            aria-label={`Actions for ${evaluator.name}`}
-          >
-            <MoreVertical size={16} />
-          </Menu.Trigger>
-          <Menu.Content>
-            {onEdit && (
-              <Menu.Item value="edit" onClick={stop(onEdit)}>
-                <LuPencil size={14} /> Edit
-              </Menu.Item>
-            )}
-            {onUseFromApi && (
-              <Menu.Item
-                value="use-from-api"
-                onClick={stop(onUseFromApi)}
-                data-testid={`evaluator-use-api-${evaluator.id}`}
-              >
-                <Code size={14} /> Use via API
-              </Menu.Item>
-            )}
-            {isCopiedEvaluator && onSyncFromSource && (
-              <Menu.Item value="sync" onClick={stop(onSyncFromSource)}>
-                <RefreshCw size={16} /> Update from source
-              </Menu.Item>
-            )}
-            {hasCopies && onPushToCopies && (
-              <Menu.Item value="push" onClick={stop(onPushToCopies)}>
-                <ArrowUp size={16} /> Push to replicas
-              </Menu.Item>
-            )}
-            {onReplicate && (
-              <Menu.Item value="replicate" onClick={stop(onReplicate)}>
-                <Copy size={16} /> Replicate to another project
-              </Menu.Item>
-            )}
-            {onViewHistory && (
-              <Menu.Item value="history" onClick={stop(onViewHistory)}>
-                <Clock size={14} /> View history
-              </Menu.Item>
-            )}
-            {onDelete && (
-              <Menu.Item value="delete" color="red.fg" onClick={stop(onDelete)}>
-                <LuTrash2 size={14} /> Delete
-              </Menu.Item>
-            )}
-          </Menu.Content>
-        </Menu.Root>
-      }
+      menu={<EvaluatorCardMenu evaluator={evaluator} {...actions} />}
       data-testid={`evaluator-card-${evaluator.id}`}
     />
   );

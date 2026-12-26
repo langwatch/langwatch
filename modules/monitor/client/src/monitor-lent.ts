@@ -49,6 +49,20 @@ export type PiiPriceQuestionProps = {
 export const PiiPriceQuestionToken =
   uiTokens("monitor").component<PiiPriceQuestionProps>("piiPriceQuestion");
 
+/** The evaluator page: How to judge beside Test it, with its own header and Save. */
+export type EvaluatorEditorPageProps = {
+  projectId: string;
+  projectSlug: string;
+  /** Absent for a new evaluator. */
+  evaluatorId?: string | undefined;
+  /** The template a new evaluator starts from. */
+  templateId?: string | undefined;
+};
+
+/** Lent by monitor to evaluator's screens, as the judge and the query are monitor's to edit. */
+export const EvaluatorEditorPageToken =
+  uiTokens("monitor").component<EvaluatorEditorPageProps>("evaluatorEditorPage");
+
 /** A line in the delete prompt saying what is deleted with the evaluation. */
 export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: string };
 

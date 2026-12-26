@@ -184,6 +184,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     runner: { runEvaluation: unreachable("evaluator runtime") },
     draftTests: {
       test: unreachable("online evaluation test runtime"),
+      testRows: unreachable("online evaluation test runtime"),
       preview: unreachable("online evaluation test runtime"),
       backtest: unreachable("online evaluation test runtime"),
       backtestOnTraces: unreachable("online evaluation test runtime"),
