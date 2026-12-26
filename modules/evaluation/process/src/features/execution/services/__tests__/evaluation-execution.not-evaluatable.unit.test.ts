@@ -26,7 +26,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
   };
   const evaluate = vi.fn(async () =>
     evaluatorAnswer === "skipped"
-      ? { status: "skipped" as const, details: "The output is empty" }
+      ? { status: "skipped" as const, details: "Nothing to judge" }
       : { status: "processed" as const, passed: true },
   );
   const service = EvaluationExecutionService.create({
@@ -75,7 +75,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "langevals/valid_format",
+        evaluatorType: "ragas/rubrics_based_scoring",
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
@@ -97,7 +97,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "langevals/valid_format",
+        evaluatorType: "ragas/rubrics_based_scoring",
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
@@ -107,7 +107,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       });
 
       expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ status: "skipped", details: "The output is empty" });
+      expect(result).toMatchObject({ status: "skipped", details: "Nothing to judge" });
       expect(result).not.toHaveProperty("notEvaluatable");
     });
   });
