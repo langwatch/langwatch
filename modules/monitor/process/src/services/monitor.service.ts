@@ -1,13 +1,5 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import {
-  resolveEvaluatorEffectiveSettings,
-  resolveEvaluatorEngine,
-} from "@langwatch/evaluation-contract";
-import {
-  readVerdictEngine,
-  type Evaluator,
-  type EvaluatorApi,
-} from "@langwatch/evaluator-contract";
+import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorEvaluatorRequiredError,
@@ -25,7 +17,6 @@ import {
   monitorReplicationInputSchema,
   monitorToggleInputSchema,
   monitorUpdateInputSchema,
-  enabledGuardrailMonitorSchema,
   storedMonitorLevel,
   type EnabledGuardrailMonitor,
   type Monitor,
@@ -121,73 +112,7 @@ export class MonitorService {
     const parsed = monitorEnabledGuardrailInputSchema.parse(input);
     const monitors = await this.options.repository.findEnabledGuardrails(parsed);
     if (monitors.length === 0) return [];
-    const recoveryDisabled = await this.parameters.readRecoveryDisabled();
-    const reads = new Map<string, Promise<Evaluator | undefined>>();
-    const evaluatorOf = (id: string): Promise<Evaluator | undefined> => {
-      const read =
-        reads.get(id) ?? this.options.evaluators.findById({ id, projectId: parsed.projectId });
-      reads.set(id, read);
-      return read;
-    };
-    const versions = new Map<string, Promise<Evaluator>>();
-    const versionOf = (evaluator: Evaluator, label: string | null): Promise<Evaluator> => {
-      const key = JSON.stringify([evaluator.id, label]);
-      const read =
-        versions.get(key) ?? this.options.evaluators.atLabelOrLatest({ evaluator, label });
-      versions.set(key, read);
-      return read;
-    };
-    return Promise.all(
-      monitors.map(async (monitor) => {
-        const evaluator = await evaluatorOf(monitor.evaluatorId);
-        if (!evaluator) return monitor;
-        return this.guardrailAt({
-          monitor,
-          evaluator: await versionOf(evaluator, monitor.evaluatorLabel ?? null),
-          recoveryDisabled,
-        });
-      }),
-    );
-  }
-
-  /** A guardrail runs its evaluator at its label, else the latest: engine, settings and number. */
-  private guardrailAt({
-    monitor,
-    evaluator,
-    recoveryDisabled,
-  }: {
-    monitor: EnabledGuardrailMonitor;
-    evaluator: Evaluator;
-    recoveryDisabled: boolean;
-  }): EnabledGuardrailMonitor {
-    const { config } = evaluator;
-    const record =
-      config !== null && typeof config === "object" && !Array.isArray(config) ? config : null;
-    const parameters =
-      monitor.parameters !== null &&
-      typeof monitor.parameters === "object" &&
-      !Array.isArray(monitor.parameters)
-        ? monitor.parameters
-        : null;
-    const { settings } = resolveEvaluatorEffectiveSettings({
-      config: record,
-      parameters,
-      evaluatorRecordType: evaluator.type,
-      recoveryDisabled,
-    });
-    const verdict = readVerdictEngine(evaluator);
-    return enabledGuardrailMonitorSchema.parse({
-      ...monitor,
-      checkType: resolveEvaluatorEngine({
-        config: record,
-        checkType: monitor.checkType,
-        evaluator,
-      }),
-      parameters: settings ?? monitor.parameters,
-      workflowId: evaluator.type === "workflow" ? evaluator.workflowId : monitor.workflowId,
-      evaluatorVersion: evaluator.version ?? null,
-      verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
-    });
+    return this.parameters.guardrailsAsTheyRun({ projectId: parsed.projectId, monitors });
   }
 
   async getById(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
