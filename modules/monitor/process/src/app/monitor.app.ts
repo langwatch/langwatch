@@ -19,6 +19,7 @@ import {
   type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
   type MonitorTemplateSpanNames,
+  type MonitorTemplatesPreview,
   type MonitorCreateInput,
   type MonitorDependent,
   type MonitorDescribeQueryInput,
@@ -28,6 +29,8 @@ import {
   type MonitorLevelInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorPreviewEnableInput,
+  type MonitorSpendingPreview,
   type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorQueryRewrite,
@@ -80,6 +83,7 @@ import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorRetiredMoveService } from "../services/monitor-retired-move.service.ts";
 import { MonitorSaveService } from "../services/monitor-save.service.ts";
+import { MonitorSpendingService } from "../services/monitor-spending.service.ts";
 import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
@@ -127,6 +131,7 @@ export class MonitorModule implements MonitorApi {
   #rewrites: MonitorQueryRewriteService;
   #dependencies: MonitorDependencyService;
   #saves: MonitorSaveService;
+  #spending: MonitorSpendingService;
   #templates: MonitorTemplateService;
   #move: MonitorMoveService;
   #retiredMove: MonitorRetiredMoveService;
@@ -166,6 +171,11 @@ export class MonitorModule implements MonitorApi {
       monitors: this.#monitors,
       queries: this.#queries,
       dependencies: this.#dependencies,
+    });
+    this.#spending = MonitorSpendingService.create({
+      monitors: this.#monitors,
+      saves: this.#saves,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
     });
     const holds = MonitorMoveHoldService.create({
       flags: dependencies.featureFlags,
@@ -282,6 +292,10 @@ export class MonitorModule implements MonitorApi {
     return this.#templates.applyTemplates(input);
   }
 
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
+    return this.#templates.previewTemplates(input);
+  }
+
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
     return this.#templates.findSpanNames(input);
   }
@@ -318,12 +332,20 @@ export class MonitorModule implements MonitorApi {
     return this.#saves.create(input);
   }
 
+  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewCreate(input);
+  }
+
   update(input: MonitorUpdateInput): Promise<Monitor> {
     return this.#saves.update(input);
   }
 
   patch(input: MonitorPatchInput): Promise<Monitor> {
     return this.#saves.patch(input);
+  }
+
+  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewEnable(input);
   }
 
   /**
