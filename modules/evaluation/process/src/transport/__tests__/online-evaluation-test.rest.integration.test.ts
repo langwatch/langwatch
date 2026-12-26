@@ -127,6 +127,13 @@ const MONITORS = [
     query: SAVED_QUERY,
     evaluator: evaluatorRow({ id: "evaluator_2", type: "workflow", workflowId: "workflow_1" }),
   }),
+  buildMonitor({
+    id: "code",
+    projectId: PROJECT,
+    evaluatorId: "evaluator_3",
+    query: SAVED_QUERY,
+    evaluator: evaluatorRow({ id: "evaluator_3", type: "code" }),
+  }),
 ];
 
 const tracesNamed = (count: number): Record<string, string> =>
@@ -511,6 +518,7 @@ describe("POST /api/v1/monitors/test", () => {
   /** @scenario "A workflow or custom code evaluator always needs a limit" */
   it.each([
     { monitorId: "workflow" },
+    { monitorId: "code" },
     { query: SAVED_QUERY, evaluator: { evaluatorType: "code/1" } },
   ])("refuses %o without a limit", async (subject) => {
     const { send } = await mount();
@@ -556,7 +564,7 @@ describe("POST /api/v1/monitors/test", () => {
 
     expect(status).toBe(422);
     expect(JSON.stringify(body)).toContain("online_evaluation_test_limit_too_low");
-    expect(JSON.stringify(body)).toMatch(/0\.2 USD.*0\.05 USD/);
+    expect(JSON.stringify(body)).toMatch(/0\.2 USD.*limitUsd of 0\.05/);
     expect(judged).toEqual([]);
   });
 
@@ -990,18 +998,21 @@ describe("given a key Langy works with", () => {
   });
 
   /** @scenario "The card says when the limit cannot stop a run" */
-  it("says a workflow's cost cannot be read", async () => {
-    const { cards, clicks } = clickableCards();
-    const { send } = await mount({ key: { isLangy: true, clicks } });
+  it.each(["workflow", "code"])(
+    "says the cost of a %s evaluator cannot be read",
+    async (monitorId) => {
+      const { cards, clicks } = clickableCards();
+      const { send } = await mount({ key: { isLangy: true, clicks } });
 
-    await send("/test", { monitorId: "workflow", limitUsd: 1 });
+      await send("/test", { monitorId, limitUsd: 1 });
 
-    expect(cards).toEqual([
-      expect.objectContaining({
-        cost: "It judges at most 5 traces. LangWatch cannot read its cost, so the limit of USD 1 cannot stop it.",
-      }),
-    ]);
-  });
+      expect(cards).toEqual([
+        expect.objectContaining({
+          cost: "It judges at most 5 traces. LangWatch cannot read its cost, so the limit of USD 1 cannot stop it.",
+        }),
+      ]);
+    },
+  );
 
   /** @scenario "A paid run that would be refused shows no card" */
   it.each([

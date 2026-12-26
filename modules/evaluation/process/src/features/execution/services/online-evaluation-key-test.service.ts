@@ -238,7 +238,10 @@ export class OnlineEvaluationKeyTestService {
         ? { subject: "evaluator", name: judge.name }
         : { subject: "online evaluation", name: saved.name }),
       most: mostJudgedBy(input),
-      isCostReadable: testCostIsReadable(judge.resolved.evaluatorType),
+      isCostReadable: testCostIsReadable({
+        evaluatorType: judge.resolved.evaluatorType,
+        engine: judge.engine,
+      }),
     };
   }
 
