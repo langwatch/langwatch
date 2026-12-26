@@ -38,6 +38,7 @@ import {
 import { isUndelegatedForLangy } from "../rules/langy-key-delegation.rules.ts";
 import { ApiCliAccessCredentialService } from "./api-cli-access-credential.service.ts";
 import { ApiCredentialRefusalService } from "./api-credential-refusal.service.ts";
+import { ApiKeyBindingReachService } from "./api-key-binding-reach.service.ts";
 import { ApiKeyHoldsService } from "./api-key-holds.service.ts";
 import {
   ApiOrganizationCredentialsService,
@@ -120,6 +121,7 @@ export class ApiRestCredentialsService {
   private readonly logger: Pick<Logger, "error" | "warn">;
   private readonly refusals: ApiCredentialRefusalService;
   private readonly keyHolds: ApiKeyHoldsService;
+  private readonly bindingReach: ApiKeyBindingReachService;
   private readonly legacyKeys: LegacyProjectKeyScopeService;
   private readonly organizationCredentials: ApiOrganizationCredentialsService;
 
@@ -134,6 +136,7 @@ export class ApiRestCredentialsService {
       ...(peers.legacyKeyLogger ? { logger: peers.legacyKeyLogger } : {}),
     });
     this.keyHolds = ApiKeyHoldsService.create({ authz: peers.authz, legacyKeys: this.legacyKeys });
+    this.bindingReach = ApiKeyBindingReachService.create(peers);
     this.organizationCredentials = ApiOrganizationCredentialsService.create(peers);
     this.apiKeys = peers.apiKeys;
     this.authz = peers.authz;
@@ -419,6 +422,10 @@ export class ApiRestCredentialsService {
     if (!key.ok) return new ProjectInvalidCredentialsError();
     // A staff key's calls are trailed only behind the staff gate, which this refusal never reaches.
     if (key.resolved.isStaffAccessKey) return new ProjectRequiredError({ projects: [] });
+    // A key bound only to projects that no longer resolve has no project left to name (#10332).
+    if (await this.bindingReach.reachesNoProject({ token: credentials.token, key: key.resolved })) {
+      return new ProjectInvalidCredentialsError();
+    }
 
     return new ProjectRequiredError({
       projects: await this.findReachableProjects({

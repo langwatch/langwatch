@@ -245,6 +245,11 @@ describe("MemoryProjectRepository", () => {
         }),
       ).toBeNull();
     });
+
+    it("answers its identity to a plain read and not to an active-only one", async () => {
+      expect(await repository.findIdentity("project_1")).toMatchObject({ id: "project_1" });
+      expect(await repository.findIdentity("project_1", { activeOnly: true })).toBeNull();
+    });
   });
 
   describe("when another organization asks", () => {
