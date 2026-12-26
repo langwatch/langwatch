@@ -67,6 +67,12 @@ Feature: Exact checks run on the code engine
       And a program that needs a library is the one recorded beside that answer
 
     @unit
+    Scenario: Long contexts are judged within a guardrail's time
+      Given 20 retrieved and 10 expected contexts of 20,000 characters, none of them alike
+      When a context check compares them
+      Then it has its score within 8 seconds
+
+    @unit
     Scenario: A setting with quotes, line breaks or code in it stays text
       Given a rule whose value is a quote, a line break and a line of Python
       When the program is written
@@ -79,7 +85,7 @@ Feature: Exact checks run on the code engine
       Given a guardrail on a request, on a response, or on an API call
       When it runs an exact check
       Then the code engine runs the program, and langevals is not called
-      And the code is stopped after 10 seconds, before the gateway's 12 seconds are over
+      And the code is stopped after 10 seconds
 
     @unit
     Scenario: A guardrail answers while its project's function is being updated
@@ -97,17 +103,23 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: Customer code never runs on the shared service
-      Given a run that carries a project's key or secrets, as every run of customer code does
+      Given a program LangWatch wrote, the texts it reads and its time limit
       When it is sent to the shared service
-      Then it is refused, and no engine is asked
+      Then the run is built from them alone: one block of code, no key and no project secret
 
     @unit
-    Scenario: A guardrail whose check found no room in the sandbox follows its failure mode
+    Scenario: A guardrail whose check got no answer follows its failure mode
       Given a gateway guardrail that runs an exact check
-      When the code engine answers 503 because it has no room for the run
+      When the check is stopped at its time limit, or the code engine has no room for it
       Then the check gives no verdict, and langevals is not called
-      And a guardrail that fails closed blocks the request
-      And one that fails open lets it through, listed as failed open
+      And a guardrail that fails closed answers a retryable 503, not a block
+      And one that fails open lets the call through, listed as failed open
+
+    @integration
+    Scenario: A guardrail call does not start a timed-out check again
+      Given a guardrail call that runs an exact check
+      When the check is stopped at its time limit
+      Then the call answers with passed false, and the check ran once
 
     @integration
     Scenario: A guardrail call whose check found no room in the sandbox does not pass

@@ -1,6 +1,7 @@
 import type { AuthzPermission } from "@langwatch/authorization";
 import { moduleApi } from "@langwatch/module";
 
+import type { FixedProgram } from "./code-evaluator-run.ts";
 import type { StudioClientEvent, StudioServerEvent } from "./studio-events.ts";
 import type { ExecutionState, Field, StudioWorkflow } from "./studio-workflow.ts";
 import type {
@@ -277,14 +278,13 @@ export interface WorkflowApi {
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
   /**
-   * The same for a program LangWatch wrote itself, on the shared engine where the deployment has
-   * one, so it never waits for the project's own function. Refuses an event that carries a project
-   * key or secret: customer code never runs there (ADR-287).
+   * One program LangWatch wrote itself, on the shared engine where the deployment has one, so it
+   * never waits for the project's own function. The run is built from the program here, so no key,
+   * secret or other graph can be sent there (ADR-287).
    */
   executeFixedProgramSync(input: {
     projectId: string;
-    event: StudioClientEvent;
-    origin: WorkflowRunOrigin;
+    program: FixedProgram;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
   /**

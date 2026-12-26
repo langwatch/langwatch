@@ -1,9 +1,9 @@
 import {
-  type StudioClientEvent,
+  type FixedProgram,
+  fixedProgramEventOf,
   WorkflowExecutionFailedError,
   WorkflowExecutionTimedOutError,
   type WorkflowRunAnswer,
-  type WorkflowRunOrigin,
 } from "@langwatch/workflow-contract";
 
 import type { WorkflowStudioSyncService } from "./workflow-studio-sync.service.ts";
@@ -12,50 +12,53 @@ import type { WorkflowStudioSyncService } from "./workflow-studio-sync.service.t
 const CODE_RUNNER_BUSY = "code_runner_busy";
 const PAYLOAD_TOO_LARGE_STATUS = 413;
 
+const TRACE_KSUID_KIND = "fixedprogramtrace";
+const WORKFLOW_KSUID_KIND = "fixedprogramworkflow";
+
 type StudioSync = Pick<WorkflowStudioSyncService, "execute">;
+type WorkflowFixedProgramOptions = Readonly<{
+  /** Absent where every project already runs on one engine. */
+  shared?: StudioSync | undefined;
+  project: StudioSync;
+  generateId: (kind: string) => string;
+}>;
 
 /**
  * Runs a program LangWatch wrote on the shared engine, which is always up, so it never waits for a
- * project's own function to be created or updated. That function takes the run when the shared
- * engine does not: the program only computes, so a second start does no harm (ADR-287).
+ * project's own function. That function takes the run when the shared engine does not. The run is
+ * built here, so nothing but the program can reach the engine all projects share (ADR-287).
  */
 export class WorkflowFixedProgramService {
-  static create(options: {
-    /** Absent where every project already runs on one engine. */
-    shared?: StudioSync | undefined;
-    project: StudioSync;
-  }): WorkflowFixedProgramService {
+  static create(options: WorkflowFixedProgramOptions): WorkflowFixedProgramService {
     return new WorkflowFixedProgramService(options);
   }
 
-  private constructor(
-    private readonly options: { shared?: StudioSync | undefined; project: StudioSync },
-  ) {}
+  private constructor(private readonly options: WorkflowFixedProgramOptions) {}
 
-  async execute(input: {
+  async execute({
+    program,
+    ...held
+  }: {
     projectId: string;
-    event: StudioClientEvent;
-    origin: WorkflowRunOrigin;
+    program: FixedProgram;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
-    refuseCustomerRun(input.event);
-    const { shared, project } = this.options;
-    if (!shared) return project.execute(input);
+    const { shared, project, generateId } = this.options;
+    const event = fixedProgramEventOf({
+      program,
+      traceId: generateId(TRACE_KSUID_KIND),
+      workflowId: generateId(WORKFLOW_KSUID_KIND),
+    });
+    const run = { ...held, event, origin: "evaluation" } as const;
+    if (!shared) return project.execute(run);
     try {
-      const answer = await shared.execute(input);
+      const answer = await shared.execute(run);
       if (answer.error?.type !== CODE_RUNNER_BUSY) return answer;
     } catch (error) {
-      if (input.signal?.aborted || isFinal(error)) throw error;
+      if (held.signal?.aborted || isFinal(error)) throw error;
     }
-    return project.execute(input);
+    return project.execute(run);
   }
-}
-
-/** A customer's run always carries its project's key or secrets, and must not share an engine. */
-function refuseCustomerRun(event: StudioClientEvent): void {
-  const workflow = event.type === "execute_flow" ? event.payload.workflow : undefined;
-  if (workflow && !("api_key" in workflow) && !("secrets" in workflow)) return;
-  throw new Error("Only a program LangWatch wrote, with no project key or secret, may run here");
 }
 
 /** A failure the project's own function would answer too, or would answer too late. */

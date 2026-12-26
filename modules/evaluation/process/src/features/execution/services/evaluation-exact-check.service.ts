@@ -20,13 +20,14 @@ import {
   WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
 
+import { throwIfCodeEngineBusy } from "../../../rules/evaluation-code-engine-busy.rules.ts";
 import { toLangevalsContexts } from "../../../rules/langevals-contexts.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 
 /** How long an exact check may run before the sandbox stops it. */
 const TIMEOUT_MS = 30_000;
-/** A guardrail's, under the 12 s the gateway gives it, so the sandbox's own answer comes first. */
+/** A guardrail's, under the 12 s the gateway gives the whole check. */
 const GUARDRAIL_TIMEOUT_MS = 10_000;
 /** What a synchronous caller is told to wait before asking an engine that is not up yet again. */
 const NOT_UP_YET_RETRY_AFTER_MS = 5_000;
@@ -61,8 +62,8 @@ type EvaluationExactCheckDeps = Readonly<{
 
 /**
  * The exact checks, on the code engine (ADR-287), guardrails included. langevals answers a streamed
- * chunk, and a server that cannot run the program. Any other failure is thrown, so a guardrail
- * without a verdict follows its failure mode (ADR-282).
+ * chunk, and a server that cannot run the program. Any other failure is thrown or is the result,
+ * so a guardrail without a verdict follows its failure mode (ADR-282).
  */
 export class EvaluationExactCheckService {
   static create(deps: EvaluationExactCheckDeps): EvaluationExactCheckService {
@@ -122,6 +123,7 @@ export class EvaluationExactCheckService {
         data: fields,
         exactCheck: { projectId, settings, timeoutMs, isGuardrail, signal },
       });
+      throwIfCodeEngineBusy({ result, evaluatorType });
       const isAnswer =
         result.status !== "error" || result.error_type !== EXACT_CHECK_ENGINE_UNAVAILABLE;
       if (isAnswer) record(result.status);

@@ -5,10 +5,10 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
-import type {
-  StudioClientEvent,
-  WorkflowApi,
-  WorkflowRunAnswer,
+import {
+  fixedProgramEventOf,
+  type WorkflowApi,
+  type WorkflowRunAnswer,
 } from "@langwatch/workflow-contract";
 
 import { codeEngineFailureOf, codeEngineResultOf } from "../rules/evaluator-code-engine.rules.ts";
@@ -18,7 +18,6 @@ import {
   isEngineNotConfigured,
 } from "../rules/evaluator-exact-check.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
-import { EvaluatorCodeService } from "./evaluator-code.service.ts";
 
 const TRACE_KSUID_KIND = "exactchecktrace";
 const WORKFLOW_KSUID_KIND = "exactcheckworkflow";
@@ -70,32 +69,17 @@ export class EvaluatorExactCheckService {
     input: ExactCheckExecution;
     config: CodeEvaluatorConfig;
   }): Promise<WorkflowRunAnswer> {
-    const fields = config.inputs.map(({ identifier }) => [
-      identifier,
-      input.data[identifier] ?? "",
-    ]);
-    const event: StudioClientEvent = {
-      type: "execute_flow",
-      payload: {
-        trace_id: this.options.generateId(TRACE_KSUID_KIND),
-        workflow: EvaluatorCodeService.buildDsl({
-          name: input.evaluatorType,
-          config,
-          workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
-          timeoutMs: input.timeoutMs,
-        }),
-        inputs: [Object.fromEntries(fields)],
-        manual_execution_mode: false,
-        do_not_trace: true,
-        run_evaluations: false,
-        origin: "evaluation",
-      },
-    };
-    const { projectId, signal } = input;
-    const run = { projectId, event, ...(signal ? { signal } : {}) };
+    const { projectId, evaluatorType: name, data, timeoutMs, signal } = input;
+    const program = { name, config, data, timeoutMs };
+    const held = { projectId, ...(signal ? { signal } : {}) };
     if (input.isGuardrail) {
-      return this.options.workflows.executeFixedProgramSync({ ...run, origin: "evaluation" });
+      return this.options.workflows.executeFixedProgramSync({ ...held, program });
     }
-    return this.options.codeExecution.execute({ ...run, causalityDepth: 0 });
+    const event = fixedProgramEventOf({
+      program,
+      traceId: this.options.generateId(TRACE_KSUID_KIND),
+      workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
+    });
+    return this.options.codeExecution.execute({ ...held, event, causalityDepth: 0 });
   }
 }

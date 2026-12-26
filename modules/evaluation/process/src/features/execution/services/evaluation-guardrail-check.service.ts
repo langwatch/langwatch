@@ -11,6 +11,10 @@ import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
 import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import {
+  exactCheckGotNoAnswer,
+  exactCheckTimedOut,
+} from "../../../rules/evaluation-guardrail.rules.ts";
 import { guardrailMappedVariablesOf } from "../../../rules/guardrail-mapped-variables.rules.ts";
 import { untilAborted } from "./evaluation-until-aborted.service.ts";
 
@@ -19,6 +23,8 @@ const logger = createLogger("langwatch:evaluation:guardrail-check");
 /** Mirrors evaluations-legacy.rest.ts, so guardrail costs share the ledger's id prefix. */
 const COST_KSUID_PREFIX = "cost";
 const DEADLINE_PASSED = Symbol("guardrail deadline passed");
+/** Nothing is wrong with the call, so a caller refused for it is told to send it again. */
+const NO_ANSWER: GuardrailCheckOutcome = { status: "stopped", by: "deadline" };
 
 type GuardrailRunner = {
   runEvaluation(input: RunEvaluatorInput): Promise<SingleEvaluationResult>;
@@ -79,11 +85,13 @@ export class EvaluationGuardrailCheckService {
           verdictEngine: input.verdictEngine,
         }),
       });
+      if (exactCheckTimedOut({ evaluatorType: input.evaluatorType, result })) return NO_ANSWER;
       void this.recordCost({ input, result });
 
       return { status: "evaluated", result };
     } catch (error) {
       if (signal.aborted) return stopped();
+      if (exactCheckGotNoAnswer({ evaluatorType: input.evaluatorType, error })) return NO_ANSWER;
       throw error;
     } finally {
       clearTimeout(timer);

@@ -262,7 +262,9 @@ To stop any single statement from a worker running too long, add `statement_time
 
 ### Exact checks used as guardrails
 
-A guardrail that runs an exact match, basic rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. The more code runs at once, the longer it waits. On one CPU and 1 GiB:
+A guardrail that runs an exact match, basic rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+
+The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
 | Checks at once | Basic rule, typical and slowest 5% | SQL format, typical and slowest 5% |
 | -------------- | --------------------------------- | --------------------------------- |
@@ -271,7 +273,7 @@ A guardrail that runs an exact match, basic rule, blocklist, format or context c
 | 16             | 1.5 s, 2 s                        | 2.8 s, 3.7 s                      |
 | 32             | 3 s, 5 s                          | 5.5 s, 9 s                        |
 
-A check is stopped after 10 seconds. The guardrail then blocks the request, or lets it through if you set it to fail open. If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
+That is about 11 basic rules or 6 SQL checks a second for each CPU. A check is stopped after 10 seconds. The gateway then answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open. If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
 
 ### Horizontal Pod Autoscaler (HPA)
 

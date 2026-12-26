@@ -15,7 +15,11 @@ import {
   type RunEvaluatorInput,
   type SavedEvaluatorResolution,
 } from "@langwatch/evaluation-contract";
-import { EvaluatorNotFoundError, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  EvaluatorNotFoundError,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization, restTestProjectDoor } from "@langwatch/test-harness/trpc-members";
@@ -497,6 +501,25 @@ describe("given a guardrail whose evaluator did not judge", () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ status: "error", passed: false });
     expect(body.code).toBeTruthy();
+  });
+
+  /** @scenario "A guardrail call does not start a timed-out check again" */
+  it("runs an exact check once when the sandbox stopped it", async () => {
+    const { post, runEvaluator } = door({
+      runEvaluator: async () => ({
+        status: "error",
+        error_type: CODE_ENGINE_ERROR_TYPES.timeout,
+        details: "The code timed out and was stopped.",
+        traceback: [],
+      }),
+    });
+
+    const { body } = await post("/api/guardrails/langevals/basic/evaluate", {
+      output: "Refund issued",
+    });
+
+    expect(runEvaluator).toHaveBeenCalledOnce();
+    expect(body).toMatchObject({ code: "evaluator_timeout", passed: false });
   });
 
   describe("when it answered no pass or fail", () => {

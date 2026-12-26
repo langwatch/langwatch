@@ -3,7 +3,7 @@
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import {
-  parseStudioWorkflow,
+  type FixedProgram,
   type StudioClientEvent,
   WorkflowExecutionFailedError,
   WorkflowExecutionTimedOutError,
@@ -15,56 +15,46 @@ import { WorkflowFixedProgramService } from "../workflow-fixed-program.service.t
 
 const answerOf = (from: string): WorkflowRunAnswer => ({ status: "success", result: { from } });
 
-const eventWith = (extra: object): StudioClientEvent => ({
-  type: "execute_flow",
-  payload: {
-    trace_id: "trace-1",
-    workflow: {
-      ...parseStudioWorkflow({
-        workflow_id: "program-1",
-        spec_version: "1.4",
-        name: "langevals/basic",
-        icon: "x",
-        description: "x",
-        version: "1.0",
-        nodes: [],
-        edges: [],
-        state: {},
-      }),
-      ...extra,
-    },
+const PROGRAM: FixedProgram = {
+  name: "langevals/basic",
+  config: {
+    code: "class Code: ...",
+    inputs: [{ identifier: "output", type: "str" }],
+    outputs: [],
   },
-});
+  data: { output: "your refund", token: "not declared" },
+  timeoutMs: 10_000,
+};
 
 function programs({
   shared,
   signal,
-  event = eventWith({}),
 }: {
   /** What the shared engine does; null is a deployment without one. */
   shared: (() => WorkflowRunAnswer) | null;
   signal?: AbortSignal;
-  event?: StudioClientEvent;
 }) {
   const asked: string[] = [];
+  const events: StudioClientEvent[] = [];
   const engine = (name: string, answer: () => WorkflowRunAnswer) => ({
-    execute: async () => {
+    execute: async ({ event }: { event: StudioClientEvent }) => {
       asked.push(name);
+      events.push(event);
       return answer();
     },
   });
   const service = WorkflowFixedProgramService.create({
     shared: shared ? engine("shared", shared) : undefined,
     project: engine("project", () => answerOf("project")),
+    generateId: (kind) => `${kind}-id`,
   });
   const run = async () =>
     service.execute({
       projectId: "project-1",
-      event,
-      origin: "evaluation",
+      program: PROGRAM,
       ...(signal ? { signal } : {}),
     });
-  return { run, asked };
+  return { run, asked, events };
 }
 
 const throwing = (error: Error) => (): never => {
@@ -128,15 +118,22 @@ describe("given a deployment with a shared engine beside its projects' functions
   });
 
   /** @scenario "Customer code never runs on the shared service" */
-  it.each([
-    ["a project key", eventWith({ api_key: "run-key" })],
-    ["project secrets", eventWith({ secrets: { TOKEN: "x" } })],
-    ["no program at all", { type: "is_alive", payload: {} } satisfies StudioClientEvent],
-  ])("refuses an event with %s", async (_case, event) => {
-    const { run, asked } = programs({ shared: () => answerOf("shared"), event });
+  it("sends the program, its declared values and its limit, and nothing else", async () => {
+    const { run, events } = programs({ shared: () => answerOf("shared") });
 
-    await expect(run()).rejects.toThrow("Only a program LangWatch wrote");
-    expect(asked).toEqual([]);
+    await run();
+
+    const [event] = events;
+    if (event?.type !== "execute_flow") throw new Error("expected an execute_flow event");
+    const { workflow, inputs } = event.payload;
+    expect(workflow).not.toHaveProperty("api_key");
+    expect(workflow).not.toHaveProperty("secrets");
+    expect(workflow.nodes.map(({ type }) => type)).toEqual(["entry", "code", "end"]);
+    expect(workflow.nodes[1]?.data.parameters).toEqual([
+      { identifier: "code", type: "code", value: "class Code: ..." },
+      { identifier: "timeout_ms", type: "int", value: 10_000 },
+    ]);
+    expect(inputs).toEqual([{ output: "your refund" }]);
   });
 });
 

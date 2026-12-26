@@ -14,11 +14,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import {
-  parseStudioWorkflow,
-  type StudioClientEvent,
-  type StudioServerEvent,
-} from "@langwatch/workflow-contract";
+import { type StudioServerEvent } from "@langwatch/workflow-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpWorkflowChannels } from "../../channels/http/http.workflow.channels.ts";
@@ -152,27 +148,6 @@ function fleetFingerprint(): string {
 }
 
 const aliveEvent = { type: "is_alive", payload: {} } as const;
-const programEvent: StudioClientEvent = {
-  type: "execute_flow",
-  payload: {
-    trace_id: "trace-1",
-    workflow: parseStudioWorkflow({
-      workflow_id: "program-1",
-      spec_version: "1.4",
-      name: "langevals/basic",
-      icon: "x",
-      description: "x",
-      version: "1.0",
-      nodes: [],
-      edges: [],
-      state: {},
-    }),
-    inputs: [{ output: "your refund" }],
-    manual_execution_mode: false,
-    do_not_trace: true,
-    origin: "evaluation",
-  },
-};
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
@@ -234,8 +209,12 @@ describe("a project whose function is still being updated", () => {
 
     const answer = await app.executeFixedProgramSync({
       projectId: "project_1",
-      event: programEvent,
-      origin: "evaluation",
+      program: {
+        name: "langevals/basic",
+        config: { code: "class Code: ...", inputs: [], outputs: [] },
+        data: {},
+        timeoutMs: 10_000,
+      },
     });
 
     expect(answer).toMatchObject({ status: "success", result: { passed: true } });

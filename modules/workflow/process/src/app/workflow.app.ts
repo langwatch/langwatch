@@ -39,6 +39,7 @@ import {
   type LLMConfig,
   type PublishWorkflowCommand,
   type RunWorkflowCommand,
+  type FixedProgram,
   type StudioClientEvent,
   type ExecuteSyncRelayEvent,
   type StudioServerEvent,
@@ -634,6 +635,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       fixedPrograms: WorkflowFixedProgramService.create({
         shared: sharedRuntime && WorkflowStudioSyncService.create({ runtime: sharedRuntime }),
         project: studioSync,
+        generateId: (kind) => generate(kind).toString(),
       }),
       executeSyncRelay: WorkflowExecuteSyncRelayService.create({
         runtime: nlpRuntime,
@@ -789,8 +791,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   /** A program LangWatch wrote, on the engine that is up for every project (ADR-287). */
   executeFixedProgramSync(input: {
     projectId: string;
-    event: StudioClientEvent;
-    origin: WorkflowRunOrigin;
+    program: FixedProgram;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     return this.#infrastructure.fixedPrograms.execute(input);

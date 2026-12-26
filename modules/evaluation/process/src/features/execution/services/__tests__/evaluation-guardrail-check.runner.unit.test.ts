@@ -4,13 +4,20 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  type EvaluatorApi,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
-import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
+import {
+  WorkflowExecutionFailedError,
+  WorkflowExecutionTimedOutError,
+} from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
@@ -155,17 +162,42 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
       );
     });
 
-    /** @scenario "A guardrail whose check found no room in the sandbox follows its failure mode" */
-    it("gives no result when the sandbox has no room, and does not ask langevals", async () => {
+    const throwing = (error: Error) => async (): Promise<never> => {
+      throw error;
+    };
+    const failing = (errorType: string) => async (): Promise<SingleEvaluationResult> => ({
+      status: "error",
+      error_type: errorType,
+      details: "stopped",
+      traceback: [],
+    });
+
+    /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+    it.each([
+      [
+        "the engine has no room",
+        throwing(new WorkflowExecutionFailedError({ meta: { upstreamStatus: 503 } })),
+      ],
+      ["every run slot is taken", failing(CODE_ENGINE_ERROR_TYPES.busy)],
+      ["the sandbox stopped it", failing(CODE_ENGINE_ERROR_TYPES.timeout)],
+      ["the engine did not answer", throwing(new WorkflowExecutionTimedOutError({ timeoutMs: 1 }))],
+    ])("has no verdict when %s, and does not ask langevals", async (_case, executeNative) => {
+      const { guardrails } = guardrailsOver({ executeNative });
+
+      await expect(
+        guardrails.check({ ...check, evaluatorType: "langevals/basic" }),
+      ).resolves.toEqual({ status: "stopped", by: "deadline" });
+    });
+
+    /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+    it("keeps a failure of the program as its result", async () => {
       const { guardrails } = guardrailsOver({
-        executeNative: async () => {
-          throw new WorkflowExecutionFailedError({ meta: { upstreamStatus: 503 } });
-        },
+        executeNative: failing(CODE_ENGINE_ERROR_TYPES.raised),
       });
 
       await expect(
         guardrails.check({ ...check, evaluatorType: "langevals/basic" }),
-      ).rejects.toMatchObject({ code: "evaluator_execution_error", httpStatus: 503 });
+      ).resolves.toMatchObject({ status: "evaluated", result: { status: "error" } });
     });
   });
 

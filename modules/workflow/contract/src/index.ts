@@ -8,6 +8,7 @@ export * from "./studio-workflow-fields.ts";
 export * from "./studio-workflow-utils.ts";
 export * from "./studio-entry-input-defaults.ts";
 export * from "./studio-events.ts";
+export * from "./code-evaluator-run.ts";
 export * from "./workflow.trpc-schemas.ts";
 export * from "./workflow.trpc.ts";
 export * from "./workflow-optimization.trpc.ts";

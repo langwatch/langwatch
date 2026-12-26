@@ -5,6 +5,7 @@
 import { EXACT_CHECK_ENGINE_UNAVAILABLE, type ExactCheckType } from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import {
+  type FixedProgram,
   type StudioClientEvent,
   WorkflowEngineNotConfiguredError,
   WorkflowExecutionTimedOutError,
@@ -36,17 +37,20 @@ async function check({
   isGuardrail?: boolean;
 }) {
   const events: StudioClientEvent[] = [];
-  const engines: string[] = [];
-  const runOn =
-    (engine: string) =>
-    async ({ event }: { event: StudioClientEvent }) => {
-      engines.push(engine);
-      events.push(event);
-      return answer();
-    };
+  const programs: FixedProgram[] = [];
   const service = EvaluatorExactCheckService.create({
-    workflows: { executeFixedProgramSync: runOn("shared") },
-    codeExecution: { execute: runOn("project") },
+    workflows: {
+      executeFixedProgramSync: async ({ program }) => {
+        programs.push(program);
+        return answer();
+      },
+    },
+    codeExecution: {
+      execute: async ({ event }) => {
+        events.push(event);
+        return answer();
+      },
+    },
     generateId: (kind) => `${kind}-id`,
   });
   const result = await service.execute({
@@ -57,7 +61,7 @@ async function check({
     isGuardrail,
     data,
   });
-  return { result, events, engines };
+  return { result, events, programs };
 }
 
 describe("given an exact check with its stored settings", () => {
@@ -112,11 +116,17 @@ describe("given a guardrail, which holds a request open", () => {
   /** @scenario "A guardrail answers while its project's function is being updated" */
   it("runs the same keyless program off the project's own function", async () => {
     const guardrail = await check({ isGuardrail: true });
-    const evaluation = await check({});
+    const program = exactCheckProgramOf({ evaluatorType: "langevals/basic", settings: RULES });
 
-    expect(guardrail.engines).toEqual(["shared"]);
-    expect(evaluation.engines).toEqual(["project"]);
-    expect(guardrail.events).toEqual(evaluation.events);
+    expect(guardrail.events).toEqual([]);
+    expect(guardrail.programs).toEqual([
+      {
+        name: "langevals/basic",
+        config: program.kind === "code" ? program.config : undefined,
+        data: { input: "where is it", output: "your refund" },
+        timeoutMs: 30_000,
+      },
+    ]);
     expect(guardrail.result).toEqual({ status: "processed", passed: true, score: 1 });
   });
 });
@@ -194,6 +204,13 @@ describe("given a run that fails in another way", () => {
 
     expect(result).toMatchObject({ status: "error", details: message });
     expect(result).not.toMatchObject({ error_type: EXACT_CHECK_ENGINE_UNAVAILABLE });
+  });
+
+  /** @scenario "Another failure of the code engine does not move the check to langevals" */
+  it("answers that the sandbox was busy, not that it is unavailable", async () => {
+    const { result } = await check({ answer: () => failed("code_runner_busy", "no free slot") });
+
+    expect(result).toMatchObject({ status: "error", error_type: "CodeRunnerBusy" });
   });
 
   /** @scenario "Another failure of the code engine does not move the check to langevals" */
