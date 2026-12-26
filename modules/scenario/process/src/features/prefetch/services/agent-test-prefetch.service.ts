@@ -50,12 +50,14 @@ interface AgentTestReads {
   privateEndpointsHeaders: () => Promise<PrivateEndpointsHeaders>;
 }
 
-/** A prefetch whose job always names the route a code or workflow turn posts along. */
+/** A test ready to run: its job always names the route a code or workflow turn posts along. */
+type PreparedAgentTest = Extract<ScenarioExecutionPrefetchResult, { success: true }> & {
+  data: { executeSyncRoute: ExecuteSyncRoute };
+};
+
 type AgentTestPrefetchResult =
   | Exclude<ScenarioExecutionPrefetchResult, { success: true }>
-  | (Extract<ScenarioExecutionPrefetchResult, { success: true }> & {
-      data: { executeSyncRoute: ExecuteSyncRoute };
-    });
+  | PreparedAgentTest;
 
 /** The label of the agent kind a target names, for the not-found message. */
 function targetLabel(target: TargetConfig): string {
@@ -156,13 +158,42 @@ export class AgentTestPrefetchService {
     };
     onChildEnvReady?.({ labels: scenario.labels, telemetry });
 
+    return this.preparedTest({
+      context,
+      target,
+      config,
+      scenario,
+      adapterData: adapterResult,
+      telemetry,
+      privateEndpointsHeaders,
+    });
+  }
+
+  /** The child's job for a test whose reads all answered. */
+  private preparedTest({
+    context,
+    target,
+    config,
+    scenario,
+    adapterData,
+    telemetry,
+    privateEndpointsHeaders,
+  }: {
+    context: ScenarioExecutionPrefetchInput["context"];
+    target: TargetConfig;
+    config: ScenarioExecutionPrefetchConfig;
+    scenario: ReturnType<typeof agentTestScenarioConfig>;
+    adapterData: TargetAdapterData;
+    telemetry: PreparedAgentTest["telemetry"];
+    privateEndpointsHeaders: PrivateEndpointsHeaders;
+  }): PreparedAgentTest {
     return {
       success: true,
       data: {
         context,
         scenario,
         parameters: {},
-        adapterData: adapterResult,
+        adapterData,
         nlpServiceUrl: config.nlpServiceUrl,
         executeSyncRoute: resolveExecuteSyncRoute({
           perProjectEngines: this.workflows.hasPerProjectEngines(),
