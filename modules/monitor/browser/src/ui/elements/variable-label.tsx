@@ -10,6 +10,8 @@ export function VariableLabel({ name }: { name: string }) {
       color="orange.fg"
       bg="orange.solid/8"
       borderRadius="sm"
+      width="fit-content"
+      maxWidth="full"
       paddingX={1.5}
       paddingY={0.5}
       truncate

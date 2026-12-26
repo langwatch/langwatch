@@ -139,7 +139,12 @@ function TestNotices({
   return (
     <>
       {blockedReason !== undefined && (
-        <Text id="judge-test-blocked" textStyle="xs" color="fg.muted" data-testid="judge-test-blocked">
+        <Text
+          id="judge-test-blocked"
+          textStyle="xs"
+          color="fg.muted"
+          data-testid="judge-test-blocked"
+        >
           {blockedReason}
         </Text>
       )}
@@ -280,12 +285,7 @@ export function JudgeTestPanel({
             </>,
             toolbar,
           )}
-        <TestNotices
-          view={view}
-          blockedReason={blockedReason}
-          error={test.error}
-          onRun={runAll}
-        />
+        <TestNotices view={view} blockedReason={blockedReason} error={test.error} onRun={runAll} />
         {opened ? (
           <JudgeTestRowDetails
             answered={opened}

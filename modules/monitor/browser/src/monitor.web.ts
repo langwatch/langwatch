@@ -1,8 +1,7 @@
 /**
- * What a browser installs when it installs monitor: the online-evaluations
- * screen a project runs over its live traces and threads, and the templates and
- * editor that write a new one (behind release_online_evaluations_editor).
- * It lends evaluator's screens the evaluator editor.
+ * The online-evaluations screen a project runs over its live traces and threads, and the templates
+ * and editor that write a new one (behind release_online_evaluations_editor). It lends evaluator's
+ * screens the evaluator editor.
  */
 
 import { defineBrowserModule } from "@langwatch/browser";

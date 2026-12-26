@@ -137,6 +137,45 @@ function saveMessageOf(form: EvaluatorForm): string | undefined {
   return form.issues.query ?? "Fix the marked fields to save.";
 }
 
+/** History and Use it of a saved evaluator; the templates of a new one. */
+function HeaderActions({
+  projectId,
+  projectSlug,
+  evaluatorId,
+  onHistory,
+}: {
+  projectId: string;
+  projectSlug: string;
+  evaluatorId: string | undefined;
+  onHistory: () => void;
+}) {
+  const templates = useEvaluatorTemplates({ projectId });
+  if (evaluatorId === undefined) {
+    return (
+      <EvaluatorTemplatePicker
+        templates={templates.data}
+        retry={templates.isError ? () => void templates.refetch() : undefined}
+        hrefOf={(id) =>
+          `/${projectSlug}/evaluators/new?${new URLSearchParams({ template: id }).toString()}`
+        }
+      />
+    );
+  }
+  const listHref = `/${projectSlug}/online-evaluations`;
+  return (
+    <>
+      <PageLayout.HeaderButton onClick={onHistory} data-testid="open-history">
+        <History size={14} /> History
+      </PageLayout.HeaderButton>
+      <PageLayout.HeaderButton asChild data-testid="use-evaluator">
+        <MonitorLink href={savedEvaluatorEditorHrefOf({ listHref, evaluatorId })}>
+          <Play size={14} /> Use it
+        </MonitorLink>
+      </PageLayout.HeaderButton>
+    </>
+  );
+}
+
 export function EvaluatorEditor({
   projectId,
   projectSlug,
@@ -162,7 +201,6 @@ export function EvaluatorEditor({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isTestWide, setIsTestWide] = useState(false);
   const versions = useEvaluatorVersions({ projectId, evaluatorId: saved?.id });
-  const templates = useEvaluatorTemplates({ projectId });
   const shared = useSharedQueries();
   const form = useEvaluatorForm({
     projectId,
@@ -226,32 +264,12 @@ export function EvaluatorEditor({
             <VersionBadges latest={versions.latest} labels={versions.labels} />
           </EditorCrumbs>
           <HStack gap={1}>
-            {saved ? (
-              <>
-                <PageLayout.HeaderButton
-                  onClick={() => setIsHistoryOpen(true)}
-                  data-testid="open-history"
-                >
-                  <History size={14} /> History
-                </PageLayout.HeaderButton>
-                <PageLayout.HeaderButton asChild data-testid="use-evaluator">
-                  <MonitorLink
-                    href={savedEvaluatorEditorHrefOf({
-                      listHref: evaluationsHref,
-                      evaluatorId: saved.id,
-                    })}
-                  >
-                    <Play size={14} /> Use it
-                  </MonitorLink>
-                </PageLayout.HeaderButton>
-              </>
-            ) : (
-              <EvaluatorTemplatePicker
-                templates={templates.data}
-                retry={templates.isError ? () => void templates.refetch() : undefined}
-                hrefOf={(id) => `${listHref}/new?${new URLSearchParams({ template: id })}`}
-              />
-            )}
+            <HeaderActions
+              projectId={projectId}
+              projectSlug={projectSlug}
+              evaluatorId={saved?.id}
+              onHistory={() => setIsHistoryOpen(true)}
+            />
             <SaveButton form={form} isEdit={saved !== undefined} onSave={onSave} />
           </HStack>
         </PageLayout.Header>
@@ -262,7 +280,7 @@ export function EvaluatorEditor({
           width="full"
           templateColumns={{
             base: "minmax(0, 1fr)",
-            lg: isTestWide ? "minmax(0, 1fr)" : "minmax(0, 1fr) minmax(0, 1fr)",
+            lg: isTestWide ? "minmax(0, 1fr)" : "minmax(0, 5fr) minmax(0, 7fr)",
           }}
         >
           <Box
@@ -315,9 +333,7 @@ export function EvaluatorEditor({
               start={start}
               changedIds={form.changedQueries.map(({ origin }) => origin.monitor.id)}
               onQuery={shared.report}
-              costPerCallUsd={
-                host.hasPermission("cost:view") ? price.costPerCallUsd : undefined
-              }
+              costPerCallUsd={host.hasPermission("cost:view") ? price.costPerCallUsd : undefined}
               isWide={isTestWide}
               onWideChange={setIsTestWide}
             />

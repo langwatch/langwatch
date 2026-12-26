@@ -141,14 +141,14 @@ export function JudgeTestTable({
           tableLayout="fixed"
           scroll="x"
           scrollLabel="Rows"
-          minWidth={`${variables.length * 170 + (hasExpected ? 250 : 150)}px`}
+          minWidth={`${variables.length * 118 + (hasExpected ? 212 : 120)}px`}
           loading={isLoading}
           aria-label="Rows"
           data-testid="judge-test-rows"
         >
           <ListTable.Header>
             <ListTable.Row>
-              <ListTable.ColumnHeader width="48px" label="Row" />
+              <ListTable.ColumnHeader width="40px" label="Row" />
               {variables.map((variable) => (
                 <ListTable.ColumnHeader key={variable}>
                   <VStack align="start" gap={1} minWidth={0}>
@@ -158,14 +158,14 @@ export function JudgeTestTable({
                 </ListTable.ColumnHeader>
               ))}
               {hasExpected && (
-                <ListTable.ColumnHeader width="104px">
+                <ListTable.ColumnHeader width="92px">
                   <VStack align="start" gap={1} minWidth={0}>
                     <Text textStyle="xs">Expected</Text>
                     {expectedSource}
                   </VStack>
                 </ListTable.ColumnHeader>
               )}
-              <ListTable.ColumnHeader width="96px">
+              <ListTable.ColumnHeader width="80px">
                 <Text textStyle="xs">Answer</Text>
               </ListTable.ColumnHeader>
             </ListTable.Row>

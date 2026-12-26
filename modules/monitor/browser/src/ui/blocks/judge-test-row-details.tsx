@@ -11,7 +11,7 @@ import {
 import { ChevronLeft, ChevronRight, ExternalLink, Play, X } from "lucide-react";
 
 import { answerViewOf, valueOf } from "../../model/judge-test-rows.ts";
-import type { VerdictReading } from "../../model/judge-verdict.ts";
+import { VERDICT_PALETTE, type VerdictReading } from "../../model/judge-verdict.ts";
 import { skipWordsOf } from "../../model/online-evaluation-test-row.ts";
 import { AnswerBadge } from "../elements/answer-badge.tsx";
 import { ReadableValue } from "../elements/readable-value.tsx";
@@ -29,7 +29,9 @@ function Verdict({ answered, reading }: { answered: AnsweredRow; reading: Verdic
       gap={2}
       borderWidth="1px"
       borderRadius="lg"
-      bg="bg.panel"
+      colorPalette={VERDICT_PALETTE[view.tone]}
+      bg="colorPalette.subtle"
+      borderColor="colorPalette.muted"
       paddingX={3}
       paddingY={2.5}
       data-testid="judge-test-verdict"

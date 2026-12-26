@@ -31,7 +31,7 @@ export type CodeEvaluatorExecutionInput = {
   evaluatorId: string;
   /** The version whose code runs; absent or null, the latest. */
   version?: number | null;
-  /** Code a member is still writing, run in place of any saved version; `evaluatorId` is not read. */
+  /** Code still being written, run in place of any saved version; `evaluatorId` is not read. */
   unsaved?: CodeEvaluatorConfig | undefined;
   data: Record<string, unknown>;
   traceId?: string;

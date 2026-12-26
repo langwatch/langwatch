@@ -222,7 +222,10 @@ describe("given the evaluator editor's pages", () => {
     config: { evaluatorType: "langevals/llm_boolean" },
   });
 
-  async function open(name: string | RegExp, options: { editorEnabled: boolean; grants?: string[] }) {
+  async function open(
+    name: string | RegExp,
+    options: { editorEnabled: boolean; grants?: string[] },
+  ) {
     const { host } = renderWithEvaluatorHost(
       <EvaluatorsScreen />,
       new FakeEvaluatorHost({

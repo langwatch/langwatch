@@ -119,7 +119,7 @@ export function missingFieldsIssueOf({
   return `${saved.name} reads ${names}, and the query selects none. Add one in What to evaluate.`;
 }
 
-/** Where a saved evaluator is edited: a workflow in Studio, others on their page or in the drawer. */
+/** Where a saved evaluator is edited: a workflow in Studio, others on their page or drawer. */
 export function savedEvaluatorHref({
   projectSlug,
   saved,

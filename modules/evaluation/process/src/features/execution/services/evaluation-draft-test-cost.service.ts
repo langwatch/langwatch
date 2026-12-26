@@ -38,7 +38,7 @@ export async function recordDraftTestCost({
   draft: Pick<OnlineEvaluationTestInput["draft"], "evaluatorType">;
   userId: string;
   traceId: string;
-  /** A row judged in place of a trace, named on the cost row; one the member typed has no dataset. */
+  /** A row judged in place of a trace, named on the cost row; a typed one has no dataset. */
   row?: Readonly<{ datasetId?: string; rowId: string }>;
   result: SingleEvaluationResult;
 }): Promise<void> {

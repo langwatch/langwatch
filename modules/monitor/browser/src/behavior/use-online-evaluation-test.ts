@@ -68,16 +68,19 @@ export type TestReads = Readonly<{
 /** The listed traces a test runs on, and at conversation level the conversations they end. */
 export type TestSelection = Readonly<{ traceIds: string[]; conversationIds?: string[] }>;
 
+function readCodeOf({ code, inputs, outputs }: JudgeWrite["config"]) {
+  return codeEvaluatorConfigSchema.safeParse({ code, inputs, outputs });
+}
+
 /** The unsaved evaluator as a test runs it; code goes along as written, saved or not. */
-export function judgeTestDraftOf(write: JudgeWrite): EvaluatorTestInput["draft"] {
-  const { code, inputs, outputs } = write.config;
-  const read = codeEvaluatorConfigSchema.safeParse({ code, inputs, outputs });
+export function judgeTestDraftOf(write: JudgeWrite) {
+  const read = write.type === "code" ? readCodeOf(write.config) : undefined;
   return {
     evaluatorType: write.evaluatorType,
     settings: write.settings,
     engine: write.engine,
-    ...(write.type === "code" && read.success ? { code: read.data } : {}),
-  };
+    ...(read?.success ? { code: read.data } : {}),
+  } satisfies EvaluatorTestInput["draft"];
 }
 
 /** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */

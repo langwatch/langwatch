@@ -48,6 +48,80 @@ function costOf(costs: readonly (number | null)[]): number | null {
   return costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0);
 }
 
+/** The answers with every row of a finished request, each under the row and draft it was run on. */
+function withAnswers({
+  answers,
+  draft,
+  sent,
+  results,
+}: {
+  answers: Answers;
+  draft: Draft;
+  sent: readonly SentRow[];
+  results: readonly JudgeTestResultRow[];
+}): Answers {
+  const keys = new Map(sent.map((row) => [row.id, answerKeyOf({ sent: row, draft })]));
+  return results.reduce(
+    (held, result) => withAnswer({ answers: held, key: keys.get(result.rowId) ?? "", result }),
+    answers,
+  );
+}
+
+function withoutRows({
+  running,
+  rows,
+}: {
+  running: ReadonlySet<string>;
+  rows: readonly SentRow[];
+}): ReadonlySet<string> {
+  const done = new Set(rows.map(({ id }) => id));
+  return new Set([...running].filter((id) => !done.has(id)));
+}
+
+type TestResult = Readonly<{
+  rows: readonly JudgeTestResultRow[];
+  totalCostUsd: number | null;
+  hasLateCosts: boolean;
+}>;
+
+/** Runs the rows a request at a time, telling what each answered while the run is current. */
+async function runRows({
+  rows,
+  isCurrent,
+  send,
+  onAnswered,
+  onFailed,
+  onSettled,
+}: {
+  rows: readonly SentRow[];
+  isCurrent: () => boolean;
+  send: (rows: readonly SentRow[]) => Promise<TestResult>;
+  onAnswered: (sent: readonly SentRow[], result: TestResult) => void;
+  onFailed: (failure: unknown) => void;
+  onSettled: (sent: readonly SentRow[]) => void;
+}): Promise<readonly TestResult[]> {
+  const results: TestResult[] = [];
+  await runInRequests({
+    rows,
+    isCurrent,
+    run: async (chunk) => {
+      const outcome = await send(chunk).then(
+        (result) => ({ result }),
+        (failure: unknown) => ({ failure }),
+      );
+      if (!isCurrent()) return;
+      if ("result" in outcome) {
+        results.push(outcome.result);
+        onAnswered(chunk, outcome.result);
+      } else {
+        onFailed(outcome.failure);
+      }
+      onSettled(chunk);
+    },
+  });
+  return results;
+}
+
 export function useJudgeTest({ projectId }: { projectId: string }) {
   const test = monitorApi.evaluations.testEvaluator.useMutation();
   const [answers, setAnswers] = useState<Answers>({});
@@ -60,51 +134,28 @@ export function useJudgeTest({ projectId }: { projectId: string }) {
     const attempt = ++latest.current;
     const isCurrent = () => attempt === latest.current;
     const startedAt = performance.now();
-    const costs: (number | null)[] = [];
-    let hasLateCosts = false;
     setError(undefined);
     setTotals(undefined);
     setRunning(new Set(rows.map(({ id }) => id)));
-    await runInRequests({
+    const results = await runRows({
       rows,
       isCurrent,
-      run: async (chunk) => {
-        try {
-          const result = await test.mutateAsync({ projectId, draft, rows: [...chunk] });
-          if (!isCurrent()) return;
-          costs.push(result.totalCostUsd);
-          hasLateCosts ||= result.hasLateCosts;
-          const keys = new Map(chunk.map((sent) => [sent.id, answerKeyOf({ sent, draft })]));
-          setAnswers((current) =>
-            result.rows.reduce<Answers>(
-              (held, row) =>
-                withAnswer({ answers: held, key: keys.get(row.rowId) ?? "", result: row }),
-              current,
-            ),
-          );
-        } catch (failure) {
-          if (isCurrent()) setError(failure);
-        } finally {
-          if (isCurrent()) {
-            const done = new Set(chunk.map(({ id }) => id));
-            setRunning((current) => new Set([...current].filter((id) => !done.has(id))));
-          }
-        }
-      },
+      send: (chunk) => test.mutateAsync({ projectId, draft, rows: [...chunk] }),
+      onAnswered: (sent, { rows: answered }) =>
+        setAnswers((held) => withAnswers({ answers: held, draft, sent, results: answered })),
+      onFailed: setError,
+      onSettled: (sent) => setRunning((current) => withoutRows({ running: current, rows: sent })),
     });
-    if (!isCurrent() || costs.length === 0) return;
-    const seconds = (performance.now() - startedAt) / 1000;
-    setTotals({ costUsd: costOf(costs), seconds, hasLateCosts });
+    if (!isCurrent() || results.length === 0) return;
+    setTotals({
+      costUsd: costOf(results.map(({ totalCostUsd }) => totalCostUsd)),
+      seconds: (performance.now() - startedAt) / 1000,
+      hasLateCosts: results.some((result) => result.hasLateCosts),
+    });
   };
 
   /** The row's answer, if it was run. */
-  const answerOf = ({
-    draft,
-    sent,
-  }: {
-    draft: Draft;
-    sent: SentRow;
-  }): ShownAnswer | undefined => {
+  const answerOf = ({ draft, sent }: { draft: Draft; sent: SentRow }): ShownAnswer | undefined => {
     const answer = Object.hasOwn(answers, sent.id) ? answers[sent.id] : undefined;
     return answer && { ...answer, isStale: answer.key !== answerKeyOf({ sent, draft }) };
   };

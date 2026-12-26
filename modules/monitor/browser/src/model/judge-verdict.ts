@@ -6,10 +6,7 @@ import type { JudgeDraft } from "./online-evaluation-judge.ts";
 export type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
 /** What a verdict is read from, whether its row is a trace, a dataset's or a typed one. */
-type JudgedAnswer = Pick<
-  OnlineEvaluationTestTrace,
-  "status" | "passed" | "score" | "label"
->;
+type JudgedAnswer = Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score" | "label">;
 
 /** How a verdict is read: the answers that fail, and whether the judge picks categories. */
 export type VerdictReading = Readonly<{

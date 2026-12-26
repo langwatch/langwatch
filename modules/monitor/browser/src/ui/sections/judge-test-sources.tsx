@@ -1,10 +1,10 @@
+import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 /**
  * Where Test it's rows come from on an evaluator's page: a query over traces, the member's own or
  * an online evaluation's, or a dataset. Each reads its rows and hands them to the table to draw.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
-import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
-import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import type { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
 import { useDatasetRows, type DatasetPicks } from "../../behavior/use-dataset-rows.ts";
@@ -22,10 +22,7 @@ import {
   sentenceReadingOf,
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
-import {
-  printSpanOutput,
-  variableSourcesFor,
-} from "../../model/online-evaluation-query-words.ts";
+import { printSpanOutput, variableSourcesFor } from "../../model/online-evaluation-query-words.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import type { TestCount } from "../../model/online-evaluation-test-range.ts";
 import { ColumnMenu } from "../blocks/column-menu.tsx";

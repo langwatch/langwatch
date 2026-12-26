@@ -52,7 +52,12 @@ const DATASET = {
 const RECORDS = [
   {
     id: "record_1",
-    entry: { question: "Order?", input: "Where is it?", output: "It ships.", expected_output: "pass" },
+    entry: {
+      question: "Order?",
+      input: "Where is it?",
+      output: "It ships.",
+      expected_output: "pass",
+    },
   },
   {
     id: "record_2",
@@ -237,7 +242,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   };
 });
 
-const STATEMENT = "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
+const STATEMENT =
+  "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
 const FILTERED = `${STATEMENT}\nWHERE TraceName = 'support'`;
 
 const PROMPT = "Is {{output}} an answer to {{input}}?";
@@ -284,7 +290,9 @@ const GUARDRAIL = monitorOf({
 });
 
 const AT_V3 = {
-  versions: [{ version: 3 }],
+  versions: [
+    { id: "version_3", version: 3, labels: ["production"], createdAt: "2026-12-20T10:00:00.000Z" },
+  ],
   labels: [{ label: "production", version: 3 }],
   availableLabels: ["production"],
 };

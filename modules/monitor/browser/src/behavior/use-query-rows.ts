@@ -5,6 +5,8 @@
  */
 import { useEffect, useRef } from "react";
 
+import { type JudgeTestRow, rowsOfTraces } from "../model/judge-test-rows.ts";
+import { useMonitorHost } from "../model/monitor-host.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
 import {
@@ -15,8 +17,6 @@ import {
   variableMappingSourcesOf,
   withVariableReading,
 } from "../model/online-evaluation-variable-mapping.ts";
-import { type JudgeTestRow, rowsOfTraces } from "../model/judge-test-rows.ts";
-import { useMonitorHost } from "../model/monitor-host.ts";
 import { useMissingConversationIds } from "./use-missing-conversation-ids.ts";
 import { useOnlineEvaluationPreview } from "./use-online-evaluation-preview.ts";
 import { useProjectFields } from "./use-project-fields.ts";
@@ -70,6 +70,58 @@ function emptyWordsOf({
   return `No ${items} in this range matches the query.`;
 }
 
+/** What the query starts from: the online evaluation's own, the template's or the judge's level. */
+function initialQueryOf({
+  origin,
+  start,
+  variables,
+}: {
+  origin: EditOrigin | undefined;
+  start: TemplateStart | undefined;
+  variables: readonly string[];
+}) {
+  if (!origin) {
+    return {
+      initialStatement: start?.statement,
+      initialLevel: start?.level ?? startLevelOf(variables),
+      isSaved: false,
+    };
+  }
+  const { query, level, endRule, schedule } = origin.monitor;
+  return {
+    initialStatement: query ?? undefined,
+    initialLevel: level ?? undefined,
+    initialEndRule: endRule,
+    initialSchedule: schedule,
+    isSaved: true,
+  };
+}
+
+function statusOf({
+  hasRows,
+  canRead,
+  isChecking,
+  isError,
+}: {
+  hasRows: boolean;
+  canRead: boolean;
+  isChecking: boolean;
+  isError: boolean;
+}): RowsStatus {
+  if (hasRows && canRead) return "ready";
+  if (isChecking) return "loading";
+  if (!canRead) return "waiting";
+  return isError ? "failed" : "loading";
+}
+
+/** What the query reads as the variable, in a word or two; undefined when it does not. */
+function readingOf({ what, name }: { what: WhatToEvaluate; name: string }): string | undefined {
+  const variable = what.parts.variables.find((held) => held.name === name);
+  if (variable) return fieldLabelOf({ variable, level: what.level });
+  const isUpstream = UPSTREAM_VARIABLE_NAMES.some((upstream) => upstream === name);
+  return isUpstream && what.runsAfter.length > 0 ? "the evaluation before" : undefined;
+}
+
 export function useQueryRows({
   projectId,
   origin,
@@ -86,14 +138,9 @@ export function useQueryRows({
   /** Rows are read only while they show; the query itself is kept. */
   isShown: boolean;
 }) {
-  const monitor = origin?.monitor;
   const what = useWhatToEvaluate({
     projectId,
-    initialStatement: monitor?.query ?? start?.statement,
-    isSaved: origin !== undefined,
-    initialLevel: monitor?.level ?? start?.level ?? startLevelOf(variables),
-    initialEndRule: monitor?.endRule,
-    initialSchedule: monitor?.schedule,
+    ...initialQueryOf({ origin, start, variables }),
   });
   useNamedFields({ what, variables, isOwn: origin === undefined });
   const picks = useTestReads({ isBatch: what.isBatch, initialCount: 10 });
@@ -119,30 +166,22 @@ export function useQueryRows({
     offersSpanOutputs: useMonitorHost().isEditorEnabled() === true,
   });
   const rows: readonly JudgeTestRow[] = rowsOfTraces(preview.data?.traces ?? []);
-  const status = (): RowsStatus => {
-    if (preview.data && canRead) return "ready";
-    if (what.check.status === "checking") return "loading";
-    if (!canRead) return "waiting";
-    return preview.isError ? "failed" : "loading";
-  };
-
   const read = (name: string, expression: string) =>
     what.editParts(withVariableReading({ parts: what.parts, name, expression }));
   return {
     what,
     picks,
     rows,
-    status: status(),
+    status: statusOf({
+      hasRows: preview.data !== undefined,
+      canRead,
+      isChecking: what.check.status === "checking",
+      isError: preview.isError,
+    }),
     retry: () => void preview.refetch(),
     emptyWords: emptyWordsOf({ hasNoConversationIds, level: what.level }),
     mappingSources,
-    /** What the query reads as the variable, in a word or two; undefined when it does not. */
-    fieldOf: (name: string): string | undefined => {
-      const variable = what.parts.variables.find((held) => held.name === name);
-      if (variable) return fieldLabelOf({ variable, level: what.level });
-      const isUpstream = UPSTREAM_VARIABLE_NAMES.some((upstream) => upstream === name);
-      return isUpstream && what.runsAfter.length > 0 ? "the evaluation before" : undefined;
-    },
+    fieldOf: (name: string) => readingOf({ what, name }),
     readAs: read,
     readMapping: (
       name: string,

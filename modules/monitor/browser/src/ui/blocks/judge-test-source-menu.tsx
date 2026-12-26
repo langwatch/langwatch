@@ -50,6 +50,23 @@ export function JudgeTestSourceMenu({
   retryDatasets?: (() => void) | undefined;
 }) {
   const Icon = iconOf(source);
+  const groups = [
+    {
+      title: undefined,
+      items: [
+        { value: TRACES_SOURCE, name: "Traces" },
+        { value: TYPED_SOURCE, name: "Typed rows" },
+      ],
+    },
+    {
+      title: "Online evaluations using it",
+      items: evaluations.map(({ id, name }) => ({ value: monitorSourceOf(id), name })),
+    },
+    {
+      title: "Datasets",
+      items: datasets.map(({ id, name }) => ({ value: datasetSourceOf(id), name })),
+    },
+  ];
   return (
     <Menu.Root lazyMount unmountOnExit positioning={{ sameWidth: true }}>
       <Menu.Trigger asChild>
@@ -75,28 +92,22 @@ export function JudgeTestSourceMenu({
         </Button>
       </Menu.Trigger>
       <Menu.Content maxHeight="360px" overflowY="auto">
-        <Menu.RadioItemGroup value={source} onValueChange={({ value }) => onPick(value)}>
-          <Menu.RadioItem value={TRACES_SOURCE}>Traces</Menu.RadioItem>
-          <Menu.RadioItem value={TYPED_SOURCE}>Typed rows</Menu.RadioItem>
-          {evaluations.length > 0 && (
-            <Menu.ItemGroup title="Online evaluations using it">
-              {evaluations.map(({ id, name }) => (
-                <Menu.RadioItem key={id} value={monitorSourceOf(id)}>
+        {groups
+          .filter(({ items }) => items.length > 0)
+          .map(({ title, items }) => (
+            <Menu.RadioItemGroup
+              key={title ?? "own"}
+              title={title}
+              value={source}
+              onValueChange={({ value }) => onPick(value)}
+            >
+              {items.map(({ value, name }) => (
+                <Menu.RadioItem key={value} value={value}>
                   {name}
                 </Menu.RadioItem>
               ))}
-            </Menu.ItemGroup>
-          )}
-          {datasets.length > 0 && (
-            <Menu.ItemGroup title="Datasets">
-              {datasets.map(({ id, name }) => (
-                <Menu.RadioItem key={id} value={datasetSourceOf(id)}>
-                  {name}
-                </Menu.RadioItem>
-              ))}
-            </Menu.ItemGroup>
-          )}
-        </Menu.RadioItemGroup>
+            </Menu.RadioItemGroup>
+          ))}
         {retryDatasets && (
           <Menu.Item value="retry-datasets" closeOnSelect={false} onSelect={retryDatasets}>
             Couldn't list the datasets. Retry

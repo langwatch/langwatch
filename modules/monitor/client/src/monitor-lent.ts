@@ -46,9 +46,8 @@ export type EvaluatorEditorPageProps = {
 };
 
 /** Lent by monitor to evaluator's screens, as the judge and the query are monitor's to edit. */
-export const EvaluatorEditorPageToken = uiTokens("monitor").component<EvaluatorEditorPageProps>(
-  "evaluatorEditorPage",
-);
+export const EvaluatorEditorPageToken =
+  uiTokens("monitor").component<EvaluatorEditorPageProps>("evaluatorEditorPage");
 
 /** A line in the delete prompt saying what is deleted with the evaluation. */
 export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: string };

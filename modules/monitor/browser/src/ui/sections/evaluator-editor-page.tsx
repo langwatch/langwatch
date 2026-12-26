@@ -80,7 +80,11 @@ function Failed({
   );
 }
 
-function SavedEvaluatorPage({ projectId, projectSlug, evaluatorId }: Scope & { evaluatorId: string }) {
+function SavedEvaluatorPage({
+  projectId,
+  projectSlug,
+  evaluatorId,
+}: Scope & { evaluatorId: string }) {
   const host = useMonitorHost();
   const evaluator = monitorApi.evaluators.getById.useQuery({ projectId, id: evaluatorId });
   const monitors = monitorApi.monitors.getAllForProject.useQuery({ projectId });
@@ -150,8 +154,12 @@ function SavedEvaluatorPage({ projectId, projectSlug, evaluatorId }: Scope & { e
   );
 }
 
-/** A new evaluator from the template the address names; an id it does not know opens a blank one. */
-function TemplateEvaluatorPage({ projectId, projectSlug, templateId }: Scope & { templateId: string }) {
+/** A new evaluator from the template the address names; an unknown id opens a blank one. */
+function TemplateEvaluatorPage({
+  projectId,
+  projectSlug,
+  templateId,
+}: Scope & { templateId: string }) {
   const templates = useEvaluatorTemplates({ projectId });
   const template = templates.data?.find(({ id }) => id === templateId);
   const isDecision = template?.judge.engine === "decision";
@@ -187,7 +195,9 @@ export function EvaluatorEditorPage({
   templateId,
 }: EvaluatorEditorPageProps) {
   const scope = { projectId, projectSlug };
-  if (evaluatorId) return <SavedEvaluatorPage key={evaluatorId} {...scope} evaluatorId={evaluatorId} />;
-  if (templateId) return <TemplateEvaluatorPage key={templateId} {...scope} templateId={templateId} />;
+  if (evaluatorId)
+    return <SavedEvaluatorPage key={evaluatorId} {...scope} evaluatorId={evaluatorId} />;
+  if (templateId)
+    return <TemplateEvaluatorPage key={templateId} {...scope} templateId={templateId} />;
   return <EvaluatorEditor {...scope} monitors={[]} />;
 }

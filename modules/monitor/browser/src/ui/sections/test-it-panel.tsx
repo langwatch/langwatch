@@ -31,11 +31,7 @@ import { ChevronDown, ChevronRight, ExternalLink, Play, Sparkles } from "lucide-
 import { useState } from "react";
 
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
-import {
-  VERDICT_PALETTE,
-  verdictOf,
-  type VerdictReading,
-} from "../../model/judge-verdict.ts";
+import { VERDICT_PALETTE, verdictOf, type VerdictReading } from "../../model/judge-verdict.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { JudgedOn } from "../../model/online-evaluation-judged-on.ts";
 import {

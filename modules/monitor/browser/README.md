@@ -4,7 +4,7 @@ The browser half of [monitor](../README.md). What a browser installs when it ins
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/monitor.web.ts:10` (`defineBrowserModule("monitor")`), exported as `monitorWeb` at `./declaration`.
+Declared in `src/monitor.web.ts:12` (`defineBrowserModule("monitor")`), exported as `monitorWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
@@ -27,6 +27,7 @@ None.
 ## Calls
 
 - Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/dataset-client`, `@langwatch/langy-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
+- Lends: `EvaluatorEditorPageToken`.
 - Host APIs it requires: `MonitorHostApi`.
 
 <!-- readme:generated:end -->

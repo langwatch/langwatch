@@ -116,6 +116,277 @@ function useSaveApi() {
   };
 }
 
+/** What every part of a save calls with. */
+type SaveCalls = Readonly<{
+  api: ReturnType<typeof useSaveApi>;
+  projectId: string;
+  onFailed: Failed;
+}>;
+
+/** Writes one online evaluation's query; false when it failed. */
+async function saveQuery({
+  calls: { api, projectId, onFailed },
+  query: { origin, fields },
+}: {
+  calls: SaveCalls;
+  query: SharedQuery;
+}): Promise<boolean> {
+  const { monitor } = origin;
+  try {
+    await api.updateMonitor.mutateAsync({
+      projectId,
+      id: monitor.id,
+      name: monitor.name,
+      checkType: monitor.checkType,
+      settings: settingsOf({ monitor, isJudgeKept: true }),
+      executionMode: "ON_MESSAGE",
+      ...fields,
+      dailyCapUsd: monitor.dailyCapUsd ?? null,
+      evaluatorLabel: monitor.evaluatorLabel ?? null,
+      preconditions: sentConditionsOf(keptConditionsOf(origin)),
+      mappings: monitor.mappings ?? null,
+      evaluatorId: origin.evaluatorId,
+    });
+  } catch (error) {
+    onFailed({ error, fallbackTitle: `Couldn't save the query of ${monitor.name}` });
+    return false;
+  }
+  void api.utils.monitors.getById.invalidate({ projectId, id: monitor.id });
+  return true;
+}
+
+/** Writes the queries changed under Test it, in turn; false when one failed. */
+async function saveQueries({
+  calls,
+  queries,
+  onWritten,
+}: {
+  calls: SaveCalls;
+  queries: readonly SharedQuery[];
+  onWritten: (query: SharedQuery) => void;
+}): Promise<boolean> {
+  for (const query of queries) {
+    if (!(await saveQuery({ calls, query }))) return false;
+    onWritten(query);
+  }
+  if (queries.length > 0) {
+    await refreshOnlineEvaluationList({
+      list: calls.api.utils.monitors.getAllForProject,
+      projectId: calls.projectId,
+    });
+  }
+  return true;
+}
+
+/** The new evaluator's id, or undefined when it was not saved. */
+async function createEvaluator({
+  calls: { api, projectId, onFailed },
+  name,
+  write,
+  template,
+}: {
+  calls: SaveCalls;
+  name: string;
+  write: JudgeWrite;
+  template: TemplateStart["ref"];
+}): Promise<string | undefined> {
+  try {
+    const created = await api.create.mutateAsync({
+      projectId,
+      name,
+      type: write.type,
+      config: write.config,
+      ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
+      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...(template ? { template } : {}),
+    });
+    refreshEvaluatorsLeft({ allowance: api.utils.evaluators.getCreationAllowance });
+    void api.utils.evaluators.getAll.invalidate({ projectId });
+    return created.id;
+  } catch (error) {
+    onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
+    return undefined;
+  }
+}
+
+/** Writes the name, and the judge if it changed; the version it wrote, or "failed". */
+async function updateEvaluator({
+  calls: { api, projectId, onFailed },
+  id,
+  name,
+  write,
+  message,
+}: {
+  calls: SaveCalls;
+  id: string;
+  name: string;
+  /** Absent when only the name changed. */
+  write: JudgeWrite | undefined;
+  message: string;
+}): Promise<number | null | "failed"> {
+  const judged = write && {
+    type: write.type,
+    config: write.config,
+    ...(message ? { commitMessage: message } : {}),
+    ...judgeAnswersOf(write),
+  };
+  try {
+    const updated = await api.update.mutateAsync({ id, projectId, name, ...judged });
+    return updated.version ?? null;
+  } catch (error) {
+    onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
+    return "failed";
+  }
+}
+
+type LabelMoves = Readonly<{ version: number; labels: readonly string[] }>;
+
+/** Moves each label to the version; what is left to move when one fails. */
+async function moveLabels({
+  calls: { api, projectId, onFailed },
+  evaluatorId,
+  moves: { version, labels },
+}: {
+  calls: SaveCalls;
+  evaluatorId: string;
+  moves: LabelMoves;
+}): Promise<LabelMoves | undefined> {
+  for (const [index, label] of labels.entries()) {
+    try {
+      await api.assignLabel.mutateAsync({ projectId, evaluatorId, label, version });
+    } catch (error) {
+      const title = `Couldn't move ${label} to v${version}`;
+      onFailed({ error, fallbackTitle: title, title: `${title}. Save again to finish.` });
+      return { version, labels: labels.slice(index) };
+    }
+  }
+  return undefined;
+}
+
+/** What stops a save, by the part of the page that shows it. */
+function formIssuesOf({
+  judge,
+  name,
+  changedQueries,
+}: {
+  judge: ReturnType<typeof evaluatorIssuesOf>;
+  name: string;
+  changedQueries: readonly SharedQuery[];
+}) {
+  const isWrong = changedQueries.some((query) => query.isWrong);
+  return {
+    judge,
+    name: name === "" ? "Name this evaluator." : undefined,
+    query: isWrong ? "Fix the query under Test it before saving." : undefined,
+  };
+}
+
+/** The changed queries: those that differ from what was opened or saved last. */
+function changedQueriesOf({
+  queries,
+  written,
+}: {
+  queries: readonly SharedQuery[];
+  written: Written["queries"];
+}): SharedQuery[] {
+  return queries.filter(
+    ({ origin, fields, opened }) =>
+      JSON.stringify(fields) !== (written[origin.monitor.id] ?? opened),
+  );
+}
+
+function startOf({
+  saved,
+  start,
+}: {
+  saved: SavedEvaluator | undefined;
+  start: TemplateStart | undefined;
+}): { name: string; judge: JudgeDraft } {
+  if (saved) return saved;
+  return { name: start?.name ?? "", judge: start?.judge ?? NEW_JUDGE };
+}
+
+/** Saves the form: the changed queries, the evaluator, then the labels to move. */
+function useSaveEvaluator({
+  calls,
+  saved,
+  template,
+  onSaved,
+}: {
+  calls: SaveCalls;
+  saved: SavedEvaluator | undefined;
+  template: TemplateStart["ref"];
+  onSaved: (saved: SavedEvaluatorResult) => void;
+}) {
+  const [written, setWritten] = useState<Written>(() => ({
+    name: saved?.name,
+    write: saved && writeOf({ judge: saved.judge, saved }),
+    queries: {},
+    pending: undefined,
+  }));
+
+  const saveNew = async ({ name, write }: { name: string; write: JudgeWrite }) => {
+    const evaluatorId = await createEvaluator({ calls, name, write, template });
+    if (evaluatorId === undefined) return false;
+    onSaved({ evaluatorId, isNew: true, version: null });
+    return true;
+  };
+
+  const saveExisting = async ({
+    id,
+    name,
+    write,
+    isJudgeChanged,
+    input,
+  }: {
+    id: string;
+    name: string;
+    write: JudgeWrite;
+    isJudgeChanged: boolean;
+    input: SaveEvaluatorInput;
+  }) => {
+    const isSame = !isJudgeChanged && name === written.name;
+    const judged = isJudgeChanged ? write : undefined;
+    const message = input.message.trim();
+    const version = isSame
+      ? null
+      : await updateEvaluator({ calls, id, name, write: judged, message });
+    if (version === "failed") return false;
+    const moves = version === null ? written.pending : { version, labels: input.labels };
+    setWritten((current) => ({ ...current, name, write, pending: moves }));
+    const pending = moves && (await moveLabels({ calls, evaluatorId: id, moves }));
+    setWritten((current) => ({ ...current, pending }));
+    void calls.api.utils.evaluators.invalidate();
+    if (!pending) onSaved({ evaluatorId: id, isNew: false, version: moves?.version ?? null });
+    return true;
+  };
+
+  const saveChangedQueries = (queries: readonly SharedQuery[]) =>
+    saveQueries({
+      calls,
+      queries,
+      onWritten: ({ origin, fields }) =>
+        setWritten((current) => ({
+          ...current,
+          queries: { ...current.queries, [origin.monitor.id]: JSON.stringify(fields) },
+        })),
+    });
+  return { written, saveNew, saveExisting, saveChangedQueries };
+}
+
+/** What a save writes for the judge. */
+function writeOf({
+  judge,
+  saved,
+}: {
+  judge: JudgeDraft;
+  saved: SavedEvaluator | undefined;
+}): JudgeWrite {
+  const base = saved?.base;
+  const variables = variablesReadBy({ judge, base });
+  return judgeWriteOf({ judge, variables, base, evaluatorId: saved?.id });
+}
+
 export function useEvaluatorForm({
   projectId,
   saved,
@@ -134,25 +405,13 @@ export function useEvaluatorForm({
   onSaved: (saved: SavedEvaluatorResult) => void;
   onFailed: Failed;
 }) {
-  const [name, setName] = useState(saved?.name ?? start?.name ?? "");
-  const [heldJudge, setJudge] = useState(saved?.judge ?? start?.judge ?? NEW_JUDGE);
-  const base = saved?.base;
-  const writeFor = (judge: JudgeDraft) =>
-    judgeWriteOf({
-      judge,
-      variables: variablesReadBy({ judge, base }),
-      base,
-      evaluatorId: saved?.id,
-    });
-  const [written, setWritten] = useState<Written>(() => ({
-    name: saved?.name,
-    write: saved && writeFor(saved.judge),
-    queries: {},
-    pending: undefined,
-  }));
+  const [name, setName] = useState(() => startOf({ saved, start }).name);
+  const [heldJudge, setJudge] = useState(() => startOf({ saved, start }).judge);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const api = useSaveApi();
+  const calls: SaveCalls = { api: useSaveApi(), projectId, onFailed };
+  const saver = useSaveEvaluator({ calls, saved, template: start?.ref, onSaved });
+  const { written } = saver;
 
   const { judge, defaultModel, filledModel } = useJudgeWithModel({
     projectId,
@@ -161,155 +420,22 @@ export function useEvaluatorForm({
     enabled: true,
   });
   const piiUnavailable = usePiiModelUnavailability({ projectId, enabled: judge.engine === "pii" });
-  const variables = variablesReadBy({ judge, base });
-  const write = writeFor(judge);
-  const judgeIssues = evaluatorIssuesOf({
-    judge,
-    variables,
-    piiUnavailableReason: piiUnavailable?.reason,
-  });
+  const trimmed = name.trim();
+  const variables = variablesReadBy({ judge, base: saved?.base });
+  const write = writeOf({ judge, saved });
   const isJudgeChanged = !written.write || !isSameJudge(write, written.write);
-  const changedQueries = queries.filter(
-    ({ origin, fields, opened }) =>
-      JSON.stringify(fields) !== (written.queries[origin.monitor.id] ?? opened),
-  );
-  const issues = {
-    judge: judgeIssues,
-    name: name.trim() === "" ? "Name this evaluator." : undefined,
-    query: changedQueries.some(({ isWrong }) => isWrong)
-      ? "Fix the query under Test it before saving."
-      : undefined,
-  };
+  const changedQueries = changedQueriesOf({ queries, written: written.queries });
+  const issues = formIssuesOf({
+    judge: evaluatorIssuesOf({
+      judge,
+      variables,
+      piiUnavailableReason: piiUnavailable?.reason,
+    }),
+    name: trimmed,
+    changedQueries,
+  });
   const isChecking = changedQueries.some(({ isConfirmed, isWrong }) => !isConfirmed && !isWrong);
-  const canSave = judgeIssues.length === 0 && !issues.name && !issues.query && !isChecking;
-
-  /** Writes the queries changed under Test it; false when one failed. */
-  const saveQueries = async (): Promise<boolean> => {
-    for (const { origin, fields } of changedQueries) {
-      const { monitor } = origin;
-      try {
-        await api.updateMonitor.mutateAsync({
-          projectId,
-          id: monitor.id,
-          name: monitor.name,
-          checkType: monitor.checkType,
-          settings: settingsOf({ monitor, isJudgeChanged: false }),
-          executionMode: "ON_MESSAGE",
-          ...fields,
-          dailyCapUsd: monitor.dailyCapUsd ?? null,
-          evaluatorLabel: monitor.evaluatorLabel ?? null,
-          preconditions: sentConditionsOf(keptConditionsOf(origin)),
-          mappings: monitor.mappings ?? null,
-          evaluatorId: origin.evaluatorId,
-        });
-      } catch (error) {
-        onFailed({ error, fallbackTitle: `Couldn't save the query of ${monitor.name}` });
-        return false;
-      }
-      setWritten((current) => ({
-        ...current,
-        queries: { ...current.queries, [monitor.id]: JSON.stringify(fields) },
-      }));
-      void api.utils.monitors.getById.invalidate({ projectId, id: monitor.id });
-    }
-    if (changedQueries.length > 0) {
-      await refreshOnlineEvaluationList({ list: api.utils.monitors.getAllForProject, projectId });
-    }
-    return true;
-  };
-
-  const createEvaluator = async (): Promise<boolean> => {
-    try {
-      const created = await api.create.mutateAsync({
-        projectId,
-        name: name.trim(),
-        type: write.type,
-        config: write.config,
-        ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
-        ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
-        ...(start?.ref ? { template: start.ref } : {}),
-      });
-      refreshEvaluatorsLeft({ allowance: api.utils.evaluators.getCreationAllowance });
-      void api.utils.evaluators.getAll.invalidate({ projectId });
-      onSaved({ evaluatorId: created.id, isNew: true, version: null });
-      return true;
-    } catch (error) {
-      onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
-      return false;
-    }
-  };
-
-  /** Writes the name and the judge if either changed; the version it wrote, or "failed". */
-  const updateEvaluator = async (
-    { id }: SavedEvaluator,
-    message: string,
-  ): Promise<number | null | "failed"> => {
-    if (!isJudgeChanged && name.trim() === written.name) return null;
-    try {
-      const updated = await api.update.mutateAsync({
-        id,
-        projectId,
-        name: name.trim(),
-        ...(isJudgeChanged
-          ? {
-              type: write.type,
-              config: write.config,
-              ...(message ? { commitMessage: message } : {}),
-              ...judgeAnswersOf(write),
-            }
-          : {}),
-      });
-      return updated.version ?? null;
-    } catch (error) {
-      onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
-      return "failed";
-    }
-  };
-
-  /** Moves each label to the version; the ones left when one fails. */
-  const moveLabels = async ({
-    id,
-    version,
-    labels,
-  }: {
-    id: string;
-    version: number;
-    labels: readonly string[];
-  }): Promise<readonly string[]> => {
-    for (const [index, label] of labels.entries()) {
-      try {
-        await api.assignLabel.mutateAsync({ projectId, evaluatorId: id, label, version });
-      } catch (error) {
-        const title = `Couldn't move ${label} to v${version}`;
-        onFailed({ error, fallbackTitle: title, title: `${title}. Save again to finish.` });
-        return labels.slice(index);
-      }
-    }
-    return [];
-  };
-
-  const saveExisting = async (
-    evaluator: SavedEvaluator,
-    input: SaveEvaluatorInput,
-  ): Promise<boolean> => {
-    const version = await updateEvaluator(evaluator, input.message.trim());
-    if (version === "failed") return false;
-    const toMove =
-      version === null ? written.pending : { version, labels: input.labels };
-    setWritten((current) => ({ ...current, name: name.trim(), write, pending: toMove }));
-    const left = toMove ? await moveLabels({ id: evaluator.id, ...toMove }) : [];
-    const pending = toMove && left.length > 0 ? { ...toMove, labels: left } : undefined;
-    setWritten((current) => ({ ...current, pending }));
-    void api.utils.evaluators.invalidate();
-    if (!pending) {
-      onSaved({
-        evaluatorId: evaluator.id,
-        isNew: false,
-        version: version ?? toMove?.version ?? null,
-      });
-    }
-    return true;
-  };
+  const canSave = issues.judge.length === 0 && !issues.name && !issues.query && !isChecking;
 
   /** Whether the evaluator was written; a label left to move does not undo that. */
   const save = async (input: SaveEvaluatorInput = { message: "", labels: [] }) => {
@@ -317,15 +443,25 @@ export function useEvaluatorForm({
     if (!canSave || isSaving) return false;
     setIsSaving(true);
     try {
-      if (!(await saveQueries())) return false;
-      return saved ? await saveExisting(saved, input) : await createEvaluator();
+      if (!(await saver.saveChangedQueries(changedQueries))) return false;
+      const evaluator = { name: trimmed, write };
+      return saved
+        ? await saver.saveExisting({ ...evaluator, id: saved.id, isJudgeChanged, input })
+        : await saver.saveNew(evaluator);
     } finally {
       setIsSaving(false);
     }
   };
 
-  // A model the form filled in by itself is no change of the member's.
-  const memberJudge = withoutFilledModel({ judge, filledModel });
+  const persistedAs = {
+    evaluation: JSON.stringify([written.name ?? "", []]),
+    ...(written.write && saved ? { judge: JSON.stringify(written.write) } : {}),
+  };
+  const writtenAs = {
+    evaluation: JSON.stringify([trimmed, changedQueries.map(({ fields }) => fields)]),
+    // A model the form filled in by itself is no change of the member's.
+    judge: JSON.stringify(writeOf({ judge: withoutFilledModel({ judge, filledModel }), saved })),
+  };
   return {
     name,
     setName,
@@ -349,18 +485,11 @@ export function useEvaluatorForm({
     /** Whether Save would write anything. */
     hasChanges:
       isJudgeChanged ||
-      name.trim() !== (written.name ?? "") ||
-      changedQueries.length > 0 ||
+      writtenAs.evaluation !== persistedAs.evaluation ||
       written.pending !== undefined,
     /** What Save would write, as text, for the leave prompt. */
-    writtenAs: {
-      evaluation: JSON.stringify([name.trim(), changedQueries.map(({ fields }) => fields)]),
-      judge: JSON.stringify(writeFor(memberJudge)),
-    },
-    persistedAs: {
-      evaluation: JSON.stringify([written.name ?? "", []]),
-      ...(written.write && saved ? { judge: JSON.stringify(written.write) } : {}),
-    },
+    writtenAs,
+    persistedAs,
   };
 }
 

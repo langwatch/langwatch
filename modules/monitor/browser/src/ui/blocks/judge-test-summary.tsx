@@ -19,10 +19,10 @@ const CHIP_PALETTE: Readonly<Record<TallyChip["tone"], string>> = {
 
 /** What a finished run cost and took: "$0.0009 · 3.5 s". */
 function totalsWordsOf(totals: JudgeTestTotals): string {
-  const cost =
-    totals.costUsd === null
-      ? ""
-      : costWordsOf({ costUsd: totals.costUsd, canViewCost: true }).text;
+  // No cost known, or none to pay: a total of $0.00 would say the first is the second.
+  const cost = totals.costUsd
+    ? costWordsOf({ costUsd: totals.costUsd, canViewCost: true }).text
+    : "";
   const words = cost !== "" && totals.hasLateCosts ? `at least ${cost}` : cost;
   return [words, `${totals.seconds.toFixed(1)} s`].filter((part) => part !== "").join(" · ");
 }
@@ -42,7 +42,7 @@ export function JudgeTestSummary({
   planWords: string;
 }) {
   const agreement = agreementWordsOf(answers);
-  if (answers.length === 0 && totals === undefined) {
+  if (answers.length === 0) {
     return planWords === "" ? null : (
       <Text textStyle="xs" color="fg.muted" data-testid="judge-test-summary">
         {planWords}
@@ -50,7 +50,7 @@ export function JudgeTestSummary({
     );
   }
   return (
-    <HStack gap={1.5} flexWrap="wrap" role="status" data-testid="judge-test-summary">
+    <HStack as="output" gap={1.5} flexWrap="wrap" data-testid="judge-test-summary">
       {agreement !== "" && (
         <Text textStyle="xs" fontWeight="medium" marginEnd={1}>
           {agreement}

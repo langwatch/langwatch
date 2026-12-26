@@ -1,8 +1,8 @@
-import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { SearchInput } from "@langwatch/design-system/search-input";
+import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { LayoutTemplate } from "lucide-react";
 import { useState } from "react";
 

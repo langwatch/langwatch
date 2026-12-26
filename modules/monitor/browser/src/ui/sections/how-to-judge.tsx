@@ -121,7 +121,7 @@ function DecisionModelField({
       )}
       {models.status === "ready" && listed.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <Box flex="1 1 240px" minWidth="200px" maxWidth="320px">
+          <Box flex="1 1 300px" minWidth="200px" maxWidth="380px">
             <ProviderModelSelector
               model={judge.decisionModel}
               query={{ data: decisionModelRowsOf(listed), isLoading: false }}
@@ -175,9 +175,9 @@ function LlmModelField({
       <HStack gap={2} flexWrap="wrap">
         {(defaultModel.status === "settled" || defaultModel.status === "none") && (
           <Box
-            flex="1 1 180px"
+            flex="1 1 280px"
             minWidth={defaultModel.status === "none" ? "264px" : "180px"}
-            maxWidth="264px"
+            maxWidth="380px"
           >
             <Lent
               of={ModelSelectorToken}
@@ -485,11 +485,7 @@ export function HowToJudgeSection({
   const host = useMonitorHost();
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
   return (
-    <EditorSection
-      number={standalone ? undefined : 2}
-      title="How to judge"
-      testId="how-to-judge"
-    >
+    <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         <EnginePicker

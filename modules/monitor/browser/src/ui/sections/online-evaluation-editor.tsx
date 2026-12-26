@@ -6,15 +6,7 @@
  */
 import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import {
-  Alert,
-  Box,
-  Flex,
-  Grid,
-  HStack,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Alert, Box, Flex, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { History } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -313,9 +305,7 @@ function EditorHeader({
       <EditorCrumbs
         links={[
           { href: listHref, label: "Online evaluations" },
-          ...(isEdit
-            ? []
-            : [{ href: `${listHref}/templates`, label: "New online evaluation" }]),
+          ...(isEdit ? [] : [{ href: `${listHref}/templates`, label: "New online evaluation" }]),
         ]}
       >
         <EditableName
