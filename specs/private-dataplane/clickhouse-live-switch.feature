@@ -693,6 +693,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And no row of the other organization is on the staged server
 
   @integration
+  Scenario: Every replica has the late rows before the move looks what is left
+    Given a staged server of three replicas, of which the one that answers fetches rows late
+    When the driver adds a late row of "org_1" there
+    Then it waits until every replica has the row before it counts what is left
+    And it does not report the row as missing
+
+  @integration
   Scenario: A run after a driver that died at the switch brings the late rows over
     Given a driver that died right after it switched "org_1"
     And a row of "org_1" that reached the shared server after that
@@ -711,6 +718,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given "org_1" was switched to "acme" and two of its rows reached the shared server after that
     When the staged server deletes one of them just before the driver adds both
     Then the staged server has the other one only
+
+  @integration
+  Scenario: A deleted row that came back is deleted again after a failure
+    Given "org_1" was switched to "acme" and two of its rows reached the shared server after that
+    And the staged server deletes one of them just before the driver adds both
+    When the wait for its replicas fails, and the driver stops
+    Then the driver deletes that row again before it stops, or in the next run
+    And the staged server has the other one only
 
   @integration
   Scenario: A late row does not hide a late delete

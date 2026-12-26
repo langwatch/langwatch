@@ -152,6 +152,17 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       query: `INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT '${tenant}', toStartOfHour(now64(3)), 'gpt', 'llm', ${spans}`,
     });
 
+  const partitionOf = async (trace: string) => {
+    const result = await source.query({
+      query:
+        "SELECT DISTINCT _partition_id AS id FROM trace_summaries WHERE TraceId = {trace:String}",
+      query_params: { trace },
+      format: "JSONEachRow",
+    });
+    const [row] = await result.json<{ id: string }>();
+    return row?.id ?? "";
+  };
+
   /** What the target holds, every tenant included. */
   const targetHolds = async () => {
     const result = await target.query({
@@ -340,6 +351,37 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
       expect(writtenEarly).toEqual([]);
       expect(pushedInto.some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
       expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 12 });
+    });
+
+    /** @scenario "Every replica has the late rows before the move looks what is left" */
+    it("finds no late row left once it added them", async () => {
+      await insertSummary({ tenant: "project_a", trace: "late" });
+      const { client, synced, pushes } = laggingReplicasOf({ source, target });
+      const read = source.query.bind(source);
+      let counted = 0;
+      const reads = vi.spyOn(source, "query").mockImplementation((params) => {
+        if (!params.query.includes("uniqExact(late_key)")) return read(params);
+        if (counted++ === 0 || synced.has("trace_summaries")) return read(params);
+        return read({ ...params, query: "SELECT 1 AS rows" });
+      });
+
+      const added = await pushWith({ into: client, live: true, targetReplicas: 3 }).addLacking({
+        wanted: [
+          {
+            table: "trace_summaries",
+            partitions: [await partitionOf("late")],
+            key: ["TenantId", "TraceId"],
+            version: "UpdatedAt",
+            deleted: [],
+            expiresAt: null,
+          },
+        ],
+      });
+      reads.mockRestore();
+      pushes.mockRestore();
+
+      expect(added).toEqual([{ table: "trace_summaries", added: 1, left: 0 }]);
+      expect(await targetHolds()).toMatchObject({ traces: ["late", "t1", "t2"] });
     });
   });
 });

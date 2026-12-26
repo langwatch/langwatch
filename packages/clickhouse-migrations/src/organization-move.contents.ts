@@ -8,6 +8,7 @@ import { nowEpochMs } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
 import { copyCatalogueOf } from "./organization-copy.catalogue.ts";
+import { IN_ONE_PARTITION, partitionsWith } from "./organization-copy.parts.ts";
 import {
   countsWithFinal,
   planOrganizationCopy,
@@ -43,11 +44,6 @@ export interface ContentDifference {
   /** The replica that differs, by its host name. */
   readonly replica: string;
 }
-
-/** A key can have a row in two weeks: each week shows its own, whatever is read beside it. */
-const EACH_PARTITION_ALONE: ClickHouseSettings = {
-  do_not_merge_across_partitions_select_final: 1,
-};
 
 /** Rows that end within a day of a full comparison are left out of it and of the ones after it. */
 const EXPIRY_MARGIN_MS = 24 * 3_600_000;
@@ -208,13 +204,15 @@ export class OrganizationMoveContents {
     const settings = withLimits ? this.options.settings : {};
     if (partitions === undefined) this.expiryBoundMs = nowEpochMs() + EXPIRY_MARGIN_MS;
     const found = await eachAtOnce({
-      items: this.tablesIn({ partitions }),
+      items: partitionsOf({
+        tables: this.tables,
+        partitions: partitions ?? (await this.everyPartition({ tenantIds, settings })),
+      }),
       atOnce: this.options.tablesAtOnce,
-      run: async (table) => {
-        const only = partitions?.get(table.table);
+      run: async ({ table, partition }) => {
         const [source, target] = await Promise.all([
-          this.contentOf({ side: "source", tenantIds, table, only, settings }),
-          this.contentOf({ side: "target", tenantIds, table, only, settings }),
+          this.contentOf({ side: "source", tenantIds, table, partition, settings }),
+          this.contentOf({ side: "target", tenantIds, table, partition, settings }),
         ]);
         const { replicas: sourceReplicas } = this.options.source;
         const { replicas: targetReplicas } = this.options.target;
@@ -243,16 +241,15 @@ export class OrganizationMoveContents {
     partitions: ReadonlyMap<string, readonly string[]>;
   }): Promise<SourceContents> {
     const found = await eachAtOnce({
-      items: this.tablesIn({ partitions }),
+      items: partitionsOf({ tables: this.tables, partitions }),
       atOnce: this.options.tablesAtOnce,
-      run: async (table) => {
-        const only = partitions.get(table.table);
+      run: async ({ table, partition }) => {
         const { settings } = this.options;
         const contents = await this.contentOf({
           side: "source",
           tenantIds,
           table,
-          only,
+          partition,
           settings,
           isOne: true,
         });
@@ -262,27 +259,47 @@ export class OrganizationMoveContents {
     return new Map(found.flat());
   }
 
-  private tablesIn({
-    partitions,
+  /** Every partition that a replica of either server holds rows of the organization in. */
+  private async everyPartition({
+    tenantIds,
+    settings,
   }: {
-    partitions: ReadonlyMap<string, readonly string[]> | undefined;
-  }): readonly ComparedTable[] {
-    if (partitions === undefined) return this.tables;
-    return this.tables.filter(({ table }) => partitions.has(table));
+    tenantIds: readonly string[];
+    settings: ClickHouseSettings;
+  }): Promise<ReadonlyMap<string, readonly string[]>> {
+    const { source, target } = this.options;
+    const held = await eachAtOnce({
+      items: this.tables,
+      atOnce: this.options.tablesAtOnce,
+      run: async ({ table, tenantColumn }): Promise<[string, readonly string[]]> => {
+        const reads = [source, target].map((server) =>
+          partitionsWith({
+            client: server.client,
+            from: server.everywhere(server.named(table)),
+            where: ofTenants({ tenantColumn }),
+            params: { tenants: [...tenantIds] },
+            settings,
+          }),
+        );
+        return [table, [...new Set((await Promise.all(reads)).flat())]];
+      },
+    });
+    return new Map(held);
   }
 
+  /** One partition a statement: FINAL opens every part it reads at once. */
   private contentOf({
     side,
     tenantIds,
     table,
-    only,
+    partition,
     settings,
     isOne = false,
   }: {
     side: "source" | "target";
     tenantIds: readonly string[];
     table: ComparedTable;
-    only: readonly string[] | undefined;
+    partition: string;
     settings: ClickHouseSettings;
     /** Asks the replica that answers alone, and not every one. */
     isOne?: boolean;
@@ -290,8 +307,7 @@ export class OrganizationMoveContents {
     const server = this.options[side];
     const named = server.named(table.table);
     const from = isOne ? named : server.everywhere(named);
-    const clauses = [`${quoted({ identifier: table.tenantColumn })} IN {tenants:Array(String)}`];
-    if (only !== undefined) clauses.push("_partition_id IN {partitions:Array(String)}");
+    const clauses = [ofTenants(table), IN_ONE_PARTITION];
     if (table.expiresAt !== null) {
       clauses.push(`${table.expiresAt} > toDateTime({expiry:UInt32})`);
     }
@@ -304,12 +320,29 @@ export class OrganizationMoveContents {
         GROUP BY replica, partition`,
       params: {
         tenants: [...tenantIds],
-        partitions: [...(only ?? [])],
+        partition,
         expiry: Math.floor(this.expiryBoundMs / 1_000),
       },
-      settings: { ...EACH_PARTITION_ALONE, ...settings },
+      settings,
     });
   }
+}
+
+function ofTenants({ tenantColumn }: { tenantColumn: string }): string {
+  return `${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
+}
+
+/** The partitions named, one by one, of the tables that are compared. */
+function partitionsOf({
+  tables,
+  partitions,
+}: {
+  tables: readonly ComparedTable[];
+  partitions: ReadonlyMap<string, readonly string[]>;
+}): { table: ComparedTable; partition: string }[] {
+  return tables.flatMap((table) =>
+    (partitions.get(table.table) ?? []).map((partition) => ({ table, partition })),
+  );
 }
 
 function entriesOf({

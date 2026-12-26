@@ -32,8 +32,8 @@ interface TargetInUse {
 
 /**
  * Adds each late row the target lacks, but for those it deleted since the switch. The target is in
- * use: what it deletes between the look at its deletes and a table's last added row is deleted
- * again, table by table, so a run that ends early leaves no other table with such a row.
+ * use, so a row it deletes meanwhile can come back: each run deletes such rows again, table by
+ * table, those that an earlier run left as well.
  */
 export async function bringLateRows({
   tables,
@@ -61,17 +61,16 @@ export async function bringLateRows({
   }
   const added: AddedRows[] = [];
   for (const each of wanted) {
-    const { done, refusal } = await bringTable({ wanted: each, before: before.mutations, ...by });
+    const { done, refusal } = await bringTable({ wanted: each, ...by });
     if (done !== undefined) added.push(done);
     if (refusal !== undefined) refused.set(each.table, refusal);
   }
   return { added, refused };
 }
 
-/** Adds the rows of one table, and deletes again what the target deleted meanwhile. */
+/** Adds the rows of one table, and deletes again what the target deleted since the switch. */
 async function bringTable({
   wanted,
-  before,
   target,
   tenantIds,
   since,
@@ -79,32 +78,32 @@ async function bringTable({
   dropReturned,
 }: {
   wanted: LackingRows;
-  /** What the target had deleted when the rows to add were chosen. */
-  before: readonly MoveMutation[];
 } & TargetInUse): Promise<{ done?: AddedRows; refusal?: string }> {
-  const [done] = await addLacking([wanted]);
+  const takeBack = async () => {
+    const after = await target.mutationsSince({ since, tenantIds });
+    const { returned, refusal } = returnedOf({ wanted, after });
+    if (returned !== undefined) await dropReturned([returned]);
+    return refusal === undefined ? {} : { refusal };
+  };
+  const [done] = await addLacking([wanted]).catch(async (error: unknown) => {
+    // The rows may be there already. What fails here as well is left to the next run.
+    await takeBack().catch(() => undefined);
+    throw error;
+  });
   if (done === undefined) return { refusal: COUNTS_TWICE };
   const lacking = done.left > 0 ? { refusal: `${done.left} rows are still not there` } : {};
-  if (done.added === 0) return { done, ...lacking };
-  const after = await target.mutationsSince({ since, tenantIds });
-  const { returned, refusal } = returnedOf({ wanted, before, after });
-  if (returned !== undefined) await dropReturned([returned]);
-  return { done, ...lacking, ...(refusal === undefined ? {} : { refusal }) };
+  return { done, ...lacking, ...(await takeBack()) };
 }
 
-/** What the target deleted of a table while its rows were added, or why that is not known. */
+/** What the target deleted of a table since the switch, or why that is not known. */
 function returnedOf({
   wanted: { table, partitions, key, version },
-  before,
-  after: { mutations, incomplete },
+  after,
 }: {
   wanted: LackingRows;
-  before: readonly MoveMutation[];
   after: { readonly mutations: readonly MoveMutation[]; readonly incomplete: readonly string[] };
 }): { returned?: ReturnedRows; refusal?: string } {
-  const known = new Set(before.map((each) => `${each.table} ${each.id}`));
-  const newer = mutations.filter((each) => !known.has(`${each.table} ${each.id}`));
-  const { deleted, refusal } = deletesOf({ table, mutations: newer, incomplete });
+  const { deleted, refusal } = deletesOf({ table, ...after });
   if (refusal !== undefined) return { refusal: `${refusal}, so a deleted row may be back` };
   if (deleted.length === 0) return {};
   return { returned: { table, partitions, key, version, deletedSince: deleted } };
