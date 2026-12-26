@@ -736,7 +736,11 @@ describe("platform_test_monitor", () => {
     const { tools } = await client.listTools();
     const described = (name: string) => tools.find((tool) => tool.name === name)?.description;
 
-    for (const name of ["platform_test_monitor", "platform_backtest_monitor"]) {
+    for (const name of [
+      "platform_test_monitor",
+      "platform_backtest_monitor",
+      "platform_test_evaluator",
+    ]) {
       expect(described(name)).toContain("do not call it again on your own");
       expect(described(name)).toContain("a second call is a new paid run");
     }
@@ -820,5 +824,28 @@ describe("platform_list_monitors", () => {
 
     expect(plain.text).not.toContain("last 7 days");
     expect(week.text).toContain("last 7 days: 60% passed (6 of 10), 10 runs, cost 0.42 USD");
+  });
+});
+
+describe("platform_test_evaluator", () => {
+  /** @scenario Agent tests an evaluator on rows it sends */
+  it("sends the rows and answers each verdict, the matches and the cost", async () => {
+    answers["POST /api/v1/evaluators/test"] = () => ({
+      rows: [{ ...VERDICT, rowId: "1", expected: "true", agrees: false }],
+      agreement: { matched: 0, compared: 1 },
+      ...SPENT,
+    });
+    const body = {
+      evaluatorId: "evaluator_1",
+      rows: [{ variables: { input: "Where is my order?" }, expected: "true" }],
+      limitUsd: 0.5,
+    };
+
+    const { text } = await call("platform_test_evaluator", body);
+
+    expect(bodyOf("POST /api/v1/evaluators/test")).toEqual(body);
+    expect(text).toContain("fail (expected: true), row 1: The customer is angry.");
+    expect(text).toContain("0 of 1 match the expected answers");
+    expect(text).toContain("Cost: 0.0008 USD (2 judge calls, limit 0.5 USD)");
   });
 });

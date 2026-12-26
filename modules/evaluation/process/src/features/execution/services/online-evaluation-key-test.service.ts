@@ -1,4 +1,6 @@
 import {
+  type EvaluatorRestTestInput,
+  type EvaluatorRestTestResult,
   type OnlineEvaluationKeyRequest,
   type OnlineEvaluationRestBacktestInput,
   type OnlineEvaluationRestBacktestResult,
@@ -35,7 +37,7 @@ import type {
 
 type Draft = OnlineEvaluationTestInput["draft"];
 
-/** A dataset's rows hold the variables, so this query is never read. */
+/** Rows of a dataset, or typed ones, hold the variables, so this query is never read. */
 const UNREAD_SCOPE = { level: "trace", query: "SELECT TraceId FROM traces" } as const;
 
 type OnlineEvaluationKeyTestDeps = Readonly<{
@@ -177,6 +179,37 @@ export class OnlineEvaluationKeyTestService {
     });
     const result = await runs.datasetBacktests.backtest({
       input: { projectId, draft, datasetId, columns, expectedColumn, limit },
+      by: runs.by,
+    });
+    return { ...result, ...(await this.spendingOf({ projectId, by, allowance })) };
+  }
+
+  /** An evaluator on rows the caller typed, saved or described in the request. */
+  async testEvaluator({
+    projectId,
+    input: { rows, limitUsd, ...subject },
+    by,
+    signal,
+  }: OnlineEvaluationKeyRequest<EvaluatorRestTestInput>): Promise<EvaluatorRestTestResult> {
+    const { draft, allowance, runs } = await this.open({
+      projectId,
+      subject,
+      limitUsd,
+      by,
+      signal,
+      scope: UNREAD_SCOPE,
+    });
+    const { level: _level, query: _query, mappings: _mappings, schedule: _none, ...judge } = draft;
+    const result = await runs.datasetBacktests.testRows({
+      input: {
+        projectId,
+        draft: judge,
+        rows: rows.map(({ id, expected, ...row }, index) => ({
+          ...row,
+          id: id ?? String(index + 1),
+          expected: expected ?? null,
+        })),
+      },
       by: runs.by,
     });
     return { ...result, ...(await this.spendingOf({ projectId, by, allowance })) };

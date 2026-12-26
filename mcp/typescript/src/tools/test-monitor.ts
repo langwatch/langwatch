@@ -27,7 +27,7 @@ const bodyOf = <Params extends { days?: number }>({ days, ...params }: Params) =
 });
 
 /** One value on one line, cut to what is worth an agent's context. */
-function valueText(value: unknown): string {
+export function valueText(value: unknown): string {
   const text = (typeof value === "string" ? value : (JSON.stringify(value) ?? ""))
     .replaceAll(/\s+/g, " ")
     .trim();
@@ -40,7 +40,7 @@ function usdText(amount: number): string {
   return `${digits} USD`;
 }
 
-function spendingLines(spending: MonitorTestSpending): string[] {
+export function spendingLines(spending: MonitorTestSpending): string[] {
   const { limitUsd, totalCostUsd, judgeCalls, unknownCostCalls } = spending;
   const limit = limitUsd === null ? "" : `, limit ${usdText(limitUsd)}`;
   const known = totalCostUsd === null ? "unknown" : usdText(totalCostUsd);
@@ -49,7 +49,7 @@ function spendingLines(spending: MonitorTestSpending): string[] {
     `- Cost: ${total} (${judgeCalls} judge calls${limit})`,
     ...(unknownCostCalls > 0
       ? [
-          `- ${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown, not zero. limitUsd cannot stop such calls: only limit, the number of rows, caps them.`,
+          `- ${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown, not zero. limitUsd cannot stop such calls: only the number of rows caps them.`,
         ]
       : []),
     ...(spending.stoppedAtLimit
@@ -62,7 +62,8 @@ function spendingLines(spending: MonitorTestSpending): string[] {
   ];
 }
 
-const detailsOf = (details: string | null): string => (details ? `: ${valueText(details)}` : "");
+export const detailsOf = (details: string | null): string =>
+  details ? `: ${valueText(details)}` : "";
 
 const NO_MATCH =
   "The query matched no trace in this window, so nothing was judged. Raise days, or check the query with platform_check_monitor_query.";
@@ -104,7 +105,7 @@ export async function handleTestMonitor(params: TestMonitorParams): Promise<Moni
   );
 }
 
-const agreementLine = (
+export const agreementLine = (
   { matched, compared }: { matched: number; compared: number },
   comparedWith: string,
 ): string =>

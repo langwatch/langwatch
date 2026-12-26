@@ -8,5 +8,8 @@ export type {
   EvaluatorVersionSelector,
   EvaluatorVersionsResponse,
   EvaluatorLabelResponse,
+  TestEvaluatorBody,
+  EvaluatorTestRow,
+  EvaluatorTestResult,
 } from "./types";
 export { EvaluatorsApiError } from "./errors";

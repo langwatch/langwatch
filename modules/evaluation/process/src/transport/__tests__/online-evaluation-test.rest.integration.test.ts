@@ -3,6 +3,7 @@
  * The preview, test and backtest routes over the runtime a process mounts them on, with the
  * services the page runs: only the query engine, the judge and the peers are stood in for.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
+ * @see modules/evaluation/specs/evaluator-test-api.feature
  */
 import type { AnalyticsApi, LangWatchQLPassInput } from "@langwatch/analytics-contract";
 import {
@@ -45,6 +46,7 @@ import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.e
 import { DRAFT_TEST_CONCURRENCY } from "../../rules/evaluation-draft-test.rules.ts";
 import { EvaluationConfiguredJudgeService } from "../../services/evaluation-configured-judge.service.ts";
 import { OnlineEvaluationReaderService } from "../../services/online-evaluation-reader.service.ts";
+import { evaluatorTestRest } from "../evaluator-test.rest.ts";
 import { onlineEvaluationReaderCredential } from "../online-evaluation-estimate.rest.ts";
 import { onlineEvaluationTestRest } from "../online-evaluation-test.rest.ts";
 
@@ -304,6 +306,7 @@ async function mount({
     testOnlineEvaluationForKey: (request) => tests.test(request),
     backtestOnlineEvaluationForKey: (request) => tests.backtest(request),
     backtestOnlineEvaluationOnDatasetForKey: (request) => tests.backtestOnDataset(request),
+    testEvaluatorForKey: (request) => tests.testEvaluator(request),
   });
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
@@ -322,15 +325,18 @@ async function mount({
       },
     },
   });
-  const hono = runtime.mount(onlineEvaluationTestRest.router(), {
+  const mounting = {
     app: () => app,
-    credential: "project",
+    credential: "project" as const,
     onError: canonicalErrorResponse,
     middlewareContext: [bindMiddlewareContext(onlineEvaluationReaderCredential, () => CREDENTIAL)],
-  });
-  const send = async (path: string, body: unknown, signal?: AbortSignal) => {
-    const response = await hono.fetch(
-      new Request(`http://api.test/api/v1/monitors${path}`, {
+  };
+  const monitorsDoor = runtime.mount(onlineEvaluationTestRest.router(), mounting);
+  const evaluatorsDoor = runtime.mount(evaluatorTestRest.router(), mounting);
+  const sendTo = async (path: string, body: unknown, signal?: AbortSignal) => {
+    const door = path.startsWith("evaluators/") ? evaluatorsDoor : monitorsDoor;
+    const response = await door.fetch(
+      new Request(`http://api.test/api/v1/${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
@@ -339,7 +345,10 @@ async function mount({
     );
     return { status: response.status, body: await response.json() };
   };
-  return { send, statements, judged, costs, versionsRead, stores };
+  const send = (path: string, body: unknown, signal?: AbortSignal) =>
+    sendTo(`monitors${path}`, body, signal);
+  const testEvaluator = (body: unknown) => sendTo("evaluators/test", body);
+  return { send, testEvaluator, statements, judged, costs, versionsRead, stores };
 }
 
 const DATASET_BODY = {
@@ -739,4 +748,126 @@ describe("what a key may do", () => {
     expect(answer.status).toBe(422);
     expect(JSON.stringify(answer.body)).toContain(reason);
   });
+});
+
+describe("POST /api/v1/evaluators/test", () => {
+  const ROWS = [
+    { id: "late", variables: { input: "Where is my order?" }, expected: "true" },
+    { id: "refund", variables: { input: "Refund me now!" }, expected: "false" },
+  ];
+  const [ROW] = ROWS;
+
+  /** @scenario "A key tests a saved evaluator on rows it sends" */
+  it("answers each row beside its expected answer, and what the run cost", async () => {
+    const { testEvaluator, judged, stores, statements } = await mount();
+
+    const { status, body } = await testEvaluator({
+      evaluatorId: "evaluator_1",
+      rows: ROWS,
+      limitUsd: 1,
+    });
+
+    expect(status).toBe(200);
+    expect(body.rows).toEqual([
+      expect.objectContaining({ rowId: "late", passed: true, expected: "true", agrees: true }),
+      expect.objectContaining({ rowId: "refund", passed: true, expected: "false", agrees: false }),
+    ]);
+    expect(body).toMatchObject({
+      agreement: { matched: 1, compared: 2 },
+      limitUsd: 1,
+      totalCostUsd: 0.04,
+      judgeCalls: 2,
+      unknownCostCalls: 0,
+      stoppedAtLimit: false,
+    });
+    expect(JSON.stringify(judged)).toContain("Refund me now!");
+    expect([stores.mock.calls, statements]).toEqual([[], []]);
+  });
+
+  /** @scenario "A key tests an evaluator that is not saved" */
+  it("judges with the settings sent", async () => {
+    const { testEvaluator, judged, versionsRead } = await mount();
+
+    const { status } = await testEvaluator({ evaluator: JUDGE, rows: [ROW], limitUsd: 1 });
+
+    expect(status).toBe(200);
+    expect(JSON.stringify(judged)).toContain(JUDGE.settings.prompt);
+    expect(versionsRead).toEqual([]);
+  });
+
+  /** @scenario "A key tests an evaluator at a version on rows" */
+  it("reads the version asked for", async () => {
+    const { testEvaluator, versionsRead } = await mount();
+
+    await testEvaluator({
+      evaluatorId: "evaluator_1",
+      evaluatorVersion: 2,
+      rows: [ROW],
+      limitUsd: 1,
+    });
+
+    expect(versionsRead).toEqual([{ id: "evaluator_1", projectId: PROJECT, version: 2 }]);
+  });
+
+  /** @scenario "Rows sent without an id are named by their place" */
+  it("names rows from 1", async () => {
+    const { testEvaluator } = await mount();
+
+    const { body } = await testEvaluator({
+      evaluator: JUDGE,
+      rows: ROWS.map(({ variables }) => ({ variables })),
+      limitUsd: 1,
+    });
+
+    expect(body.rows.map((row: { rowId: string }) => row.rowId)).toEqual(["1", "2"]);
+  });
+
+  /** @scenario "Two rows with one id are refused" */
+  it("refuses a repeated id", async () => {
+    const { testEvaluator, judged } = await mount();
+
+    const { status, body } = await testEvaluator({
+      evaluator: JUDGE,
+      rows: [ROW, ROW],
+      limitUsd: 1,
+    });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("Give each row its own id.");
+    expect(judged).toEqual([]);
+  });
+
+  /** @scenario "An evaluator test that can cost money is refused without a limit" */
+  it("refuses a paid judge without limitUsd", async () => {
+    const { testEvaluator, judged } = await mount();
+
+    const { status, body } = await testEvaluator({ evaluatorId: "evaluator_1", rows: [ROW] });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("limitUsd");
+    expect(judged).toEqual([]);
+  });
+
+  /** @scenario "An evaluator test needs an evaluator" */
+  it("asks for an evaluator", async () => {
+    const { testEvaluator } = await mount();
+
+    const { status, body } = await testEvaluator({ rows: [ROW], limitUsd: 1 });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("Send evaluatorId for a saved evaluator");
+  });
+
+  /** @scenario "Each missing permission refuses an evaluator test" */
+  it.each(["evaluations:manage", "traces:view", "cost:view"])(
+    "refuses without %s",
+    async (denied) => {
+      const { testEvaluator, judged } = await mount({ denied });
+
+      const { status } = await testEvaluator({ evaluator: JUDGE, rows: [ROW], limitUsd: 1 });
+
+      expect(status).toBe(403);
+      expect(judged).toEqual([]);
+    },
+  );
 });

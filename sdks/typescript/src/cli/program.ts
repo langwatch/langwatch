@@ -17,6 +17,7 @@ import {
 } from "../internal/generated/redaction/sessionReport";
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
+import type { EvaluatorTestFlags } from "./commands/evaluators/testFlags";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
 import type { CreateModelProviderOptions } from "./commands/model-providers/create";
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
@@ -1647,6 +1648,33 @@ function registerEvaluatorCommands(program: Command): void {
     async (reference: string) => {
       const { evaluatorVersionsCommand: impl } = await import("./commands/evaluators/versions.js");
       return impl(reference);
+    },
+  );
+
+  emitsResult(
+    evaluatorCmd
+      .command("test [idSlugOrName]")
+      .description(
+        "Run an evaluator on rows you pass and compare with the answers you expect. Name a saved one, or pass --type. Stores no result. The judge calls are paid, and running the command again pays again",
+      )
+      .option(
+        "--row <json>",
+        'A row to judge, e.g. {"variables":{"input":"Where is my order?"},"expected":"true"} (repeatable)',
+        collectParam,
+      )
+      .option("--rows-file <path>", "Read the rows from a file: a JSON array, or one row a line")
+      .option("--label <label>", "Run the version this deploy label points at")
+      .option("--version <number>", "Run a specific version instead of the latest")
+      .option("--type <evaluatorType>", "Run a built-in evaluator that is not saved")
+      .option("--settings <json>", "The settings of --type as JSON, e.g. model and prompt")
+      .option(
+        "--limit-usd <usd>",
+        "The most this run may spend, in USD. Needed when the evaluator can cost money. It cannot stop calls that answer no cost, such as a workflow's or custom code's: there only the number of rows caps the run",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (reference: string | undefined, options: EvaluatorTestFlags) => {
+      const { testEvaluatorCommand: impl } = await import("./commands/evaluators/test.js");
+      return impl(reference, options);
     },
   );
 

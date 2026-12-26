@@ -26,7 +26,11 @@ const totalLabel = ({
 };
 
 /** What a test cost, and in plain words what is not known of it. */
-export const spendingLines = (spending: MonitorTestSpending): string[] => {
+export const spendingLines = (
+  spending: MonitorTestSpending,
+  /** What alone limits calls whose cost cannot be read. */
+  { rowCap }: { rowCap: string } = { rowCap: "--limit, the number of rows," },
+): string[] => {
   const { unknownCostCalls, judgeCalls, stoppedAtLimit, hasLateCosts } = spending;
   const warn = (text: string) => `  ${chalk.yellow(text)}`;
   return [
@@ -34,7 +38,7 @@ export const spendingLines = (spending: MonitorTestSpending): string[] => {
     ...(unknownCostCalls > 0
       ? [
           warn(
-            `${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown. --limit-usd cannot stop such calls: only --limit, the number of rows, caps them.`,
+            `${unknownCostCalls} of ${judgeCalls} calls answered no cost, so what they cost is unknown. --limit-usd cannot stop such calls: only ${rowCap} caps them.`,
           ),
         ]
       : []),

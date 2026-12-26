@@ -623,6 +623,7 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 ### Online evaluations
 
 ```bash
+langwatch evaluator test <id> --rows-file rows.json --limit-usd 0.5
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor test --level conversation --query-file conversations.sql --evaluator-id <id> --limit-usd 0.5
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>

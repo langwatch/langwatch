@@ -749,6 +749,7 @@
                 "evaluator types",
                 "evaluator create",
                 "evaluator update",
+                "evaluator test",
                 "evaluator versions",
                 "evaluator deploy",
                 "evaluator undeploy",
@@ -760,6 +761,7 @@
                 "evaluator types": "langwatch evaluator types -o json",
                 "evaluator create": "langwatch evaluator create \"my judge\" --type langevals/llm_boolean",
                 "evaluator update": "langwatch evaluator update <idOrSlug> --settings '{\"model\":\"openai/gpt-6-luna\"}'",
+                "evaluator test": "langwatch evaluator test <idOrSlug> --row '{\"variables\":{\"input\":\"hi\"},\"expected\":\"true\"}' --limit-usd <usd> -o json",
                 "evaluator versions": "langwatch evaluator versions <idOrSlug> -o json",
                 "evaluator deploy": "langwatch evaluator deploy <idOrSlug> production --version 2",
                 "evaluator undeploy": "langwatch evaluator undeploy <idOrSlug> staging",
@@ -774,6 +776,7 @@
                 "platform_create_evaluator",
                 "platform_list_evaluators",
                 "platform_get_evaluator",
+                "platform_test_evaluator",
                 "platform_update_evaluator",
                 "platform_delete_evaluator"
               ],

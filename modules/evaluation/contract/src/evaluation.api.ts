@@ -83,6 +83,7 @@ import type {
   EvaluatorCatalogue,
 } from "./evaluation.responses.ts";
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
+import type { EvaluatorRestTestInput, EvaluatorRestTestResult } from "./evaluator-test-rest.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type {
   OnlineEvaluationBackfill,
@@ -178,6 +179,10 @@ export interface EvaluationApi {
   backtestOnlineEvaluationOnDatasetForKey(
     request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetBacktestInput>,
   ): Promise<OnlineEvaluationRestDatasetBacktestResult>;
+  /** An evaluator, saved or not, judging rows the caller typed: the same limit and answer. */
+  testEvaluatorForKey(
+    request: OnlineEvaluationKeyRequest<EvaluatorRestTestInput>,
+  ): Promise<EvaluatorRestTestResult>;
   /** Nudges the evaluator runtime ahead of a run. */
   warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup>;
   executeForTrace(input: ExecuteEvaluationCommand): Promise<EvaluationExecutionResult>;

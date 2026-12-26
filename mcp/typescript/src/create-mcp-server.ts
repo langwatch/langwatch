@@ -11,6 +11,7 @@ import {
 } from "./documentation-fetch.ts";
 import { createDatasetSchema, datasetColumnDefinitionSchema } from "./schemas/create-dataset.ts";
 import {
+  evaluatorTestFields,
   MONITOR_DAILY_CAP_DESCRIPTION,
   MONITOR_EVALUATOR_LABEL_DESCRIPTION,
   MONITOR_PAID_RUN_DESCRIPTION,
@@ -1293,6 +1294,19 @@ function registerEvaluatorTools(server: McpServer): void {
       const { handleGetEvaluator } = await import("./tools/get-evaluator.ts");
       return {
         content: [{ type: "text", text: await handleGetEvaluator(params) }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_test_evaluator",
+    `Run an evaluator, saved or not, on rows you send, and compare each answer with the one you expect. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
+    evaluatorTestFields,
+    withToolLogging("platform_test_evaluator", async (params) => {
+      requireApiKey();
+      const { handleTestEvaluator } = await import("./tools/test-evaluator.ts");
+      return {
+        content: [{ type: "text", text: await handleTestEvaluator(params) }],
       };
     }),
   );

@@ -30,6 +30,8 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type EvaluatorRestTestInput,
+  type EvaluatorRestTestResult,
   type EvaluatorTestInput,
   type EvaluatorTestResult,
   type OnlineEvaluationBacktestInput,
@@ -358,7 +360,7 @@ interface EvaluationDraftTests {
 /** Previews, tests and backtests an online evaluation for an API key. */
 type EvaluationKeyTests = Pick<
   OnlineEvaluationKeyTestService,
-  "preview" | "test" | "backtest" | "backtestOnDataset"
+  "preview" | "test" | "backtest" | "backtestOnDataset" | "testEvaluator"
 >;
 
 type EvaluationSetup = FeatureSetup<
@@ -1417,6 +1419,12 @@ export class EvaluationModule implements EvaluationApiContract {
     request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetBacktestInput>,
   ): Promise<OnlineEvaluationRestDatasetBacktestResult> {
     return this.#keyTests.backtestOnDataset(request);
+  }
+
+  testEvaluatorForKey(
+    request: OnlineEvaluationKeyRequest<EvaluatorRestTestInput>,
+  ): Promise<EvaluatorRestTestResult> {
+    return this.#keyTests.testEvaluator(request);
   }
 
   async warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup> {

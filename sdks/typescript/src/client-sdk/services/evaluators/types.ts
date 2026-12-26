@@ -27,6 +27,18 @@ export type EvaluatorVersionSelector = { label?: string; version?: number };
 export type EvaluatorVersionsResponse =
   paths["/api/v1/evaluators/{evaluatorId}/versions"]["get"]["responses"]["200"]["content"]["application/json"];
 
+/** An evaluator, saved or described, the rows it judges and the most the run may spend. */
+export type TestEvaluatorBody = NonNullable<
+  paths["/api/v1/evaluators/test"]["post"]["requestBody"]
+>["content"]["application/json"];
+
+/** One row a test judges: its variables, and the answer you expect. */
+export type EvaluatorTestRow = TestEvaluatorBody["rows"][number];
+
+/** Each row's verdict beside its expected answer, and what the run cost. */
+export type EvaluatorTestResult =
+  paths["/api/v1/evaluators/test"]["post"]["responses"]["200"]["content"]["application/json"];
+
 /** A deploy label after it was moved. */
 export type EvaluatorLabelResponse =
   paths["/api/v1/evaluators/{evaluatorId}/labels/{label}"]["put"]["responses"]["200"]["content"]["application/json"];

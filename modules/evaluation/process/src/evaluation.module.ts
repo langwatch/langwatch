@@ -24,6 +24,7 @@ import { EvaluationStoredSizeService } from "./services/evaluation-stored-size.s
 import { EvaluationRedactStoredErrorsTask } from "./tasks/evaluation-redact-stored-errors.task.ts";
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
+import { evaluatorTestRest } from "./transport/evaluator-test.rest.ts";
 import { onlineEvaluationEstimateRest } from "./transport/online-evaluation-estimate.rest.ts";
 import { onlineEvaluationResultsRest } from "./transport/online-evaluation-results.rest.ts";
 import { onlineEvaluationTestRest } from "./transport/online-evaluation-test.rest.ts";
@@ -42,6 +43,7 @@ export const evaluationProcessModule: PublishedProcessModule<
     onlineEvaluationEstimateRest,
     onlineEvaluationResultsRest,
     onlineEvaluationTestRest,
+    evaluatorTestRest,
   )
   .provideMiddlewareContext({
     onlineEvaluationReaderCredential: (request) =>

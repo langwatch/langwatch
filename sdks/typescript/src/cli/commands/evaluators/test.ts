@@ -1,0 +1,87 @@
+import chalk from "chalk";
+
+import {
+  type EvaluatorResponse,
+  EvaluatorsApiService,
+  type EvaluatorTestResult,
+} from "@/client-sdk/services/evaluators";
+
+import { resolveCredentials } from "../../utils/apiKey";
+import { formatTable } from "../../utils/formatting";
+import type { CommandResult } from "../../utils/output";
+import { createSpinner } from "../../utils/spinner";
+import { failSpinner } from "../../utils/spinnerError";
+import { hiddenContentLines, verdictLabel } from "../monitors/resultLines";
+import { agreesLabel, spendingLines, usdLabel, valueLine } from "../monitors/testLines";
+import { findEvaluator, refusalFromReference } from "./findEvaluator";
+import { type EvaluatorTestFlags, readEvaluatorTest } from "./testFlags";
+
+const costOf = ({ costUsd, status }: EvaluatorTestResult["rows"][number]): string => {
+  if (costUsd !== null) return usdLabel(costUsd);
+  return status === "skipped" ? "-" : "unknown";
+};
+
+const printTest = (answer: EvaluatorTestResult): void => {
+  const { matched, compared } = answer.agreement;
+  console.log();
+  formatTable({
+    data: answer.rows.map((row) => ({
+      Row: row.rowId,
+      Result: verdictLabel(row),
+      Expected: valueLine(row.expected ?? "-"),
+      Same: agreesLabel(row.agrees),
+      Cost: costOf(row),
+      Details: valueLine(row.details ?? ""),
+    })),
+    headers: ["Row", "Result", "Expected", "Same", "Cost", "Details"],
+    colorMap: { Row: chalk.green },
+    emptyMessage: "  No row was judged.",
+  });
+  if (compared > 0) {
+    console.log(
+      `  ${chalk.gray("Agreement:")} ${matched} of ${compared} match the expected answers`,
+    );
+  }
+  const lines = [
+    ...spendingLines(answer, { rowCap: "the number of rows" }),
+    ...hiddenContentLines(answer),
+  ];
+  for (const line of lines) console.log(line);
+  console.log();
+};
+
+/**
+ * Judges the rows sent and stores no result. The calls are paid, so the request is sent once and
+ * never repeated, and the spending limit is the caller's to choose.
+ */
+export const testEvaluatorCommand = async (
+  reference: string | undefined,
+  flags: EvaluatorTestFlags,
+): Promise<CommandResult | void> => {
+  const body = readEvaluatorTest({ reference, flags });
+  await resolveCredentials();
+  const service = new EvaluatorsApiService();
+  const spinner = createSpinner("Judging the rows...").start();
+
+  let evaluator: EvaluatorResponse | undefined;
+  let answer: EvaluatorTestResult;
+  try {
+    evaluator = reference === undefined ? undefined : await findEvaluator({ service, reference });
+    answer = await service.test({
+      ...(evaluator === undefined ? {} : { evaluatorId: evaluator.id }),
+      ...body,
+    });
+    spinner.succeed("Done");
+  } catch (error) {
+    failSpinner({ spinner, error: refusalFromReference(error), action: "test the evaluator" });
+    process.exit(1);
+  }
+
+  return {
+    data: {
+      ...(evaluator ? { evaluator: { id: evaluator.id, name: evaluator.name } } : {}),
+      ...answer,
+    },
+    table: () => printTest(answer),
+  };
+};

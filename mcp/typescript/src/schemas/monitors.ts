@@ -76,13 +76,7 @@ export const monitorPreviewFields = {
     .describe("How many of the newest to read (default: 5, a backtest 20)"),
 };
 
-/** The fields of a run that judges, on top of a preview's. */
-export const monitorTestFields = {
-  ...monitorPreviewFields,
-  evaluatorId: z
-    .string()
-    .optional()
-    .describe("A saved evaluator, in place of the online evaluation's own"),
+const judgeFields = {
   evaluatorLabel: z.string().optional().describe("The evaluator's deploy label to run"),
   evaluatorVersion: z.number().int().positive().optional().describe("The version to run"),
   evaluator: z
@@ -92,6 +86,16 @@ export const monitorTestFields = {
     })
     .optional()
     .describe("An evaluator that is not saved, in place of evaluatorId"),
+};
+
+/** The fields of a run that judges, on top of a preview's. */
+export const monitorTestFields = {
+  ...monitorPreviewFields,
+  evaluatorId: z
+    .string()
+    .optional()
+    .describe("A saved evaluator, in place of the online evaluation's own"),
+  ...judgeFields,
   limitUsd: z
     .number()
     .positive()
@@ -114,7 +118,40 @@ export const monitorTestFields = {
     .describe("At level conversation, the conversations of traceIds"),
 };
 
-/** Said on both paid tools: a retry is judged and paid again. */
+/** An evaluator on rows the agent sends. */
+export const evaluatorTestFields = {
+  evaluatorId: z
+    .string()
+    .optional()
+    .describe("A saved evaluator, from platform_list_evaluators. Or send evaluator"),
+  ...judgeFields,
+  rows: z
+    .array(
+      z.object({
+        id: z.string().optional().describe("Names the row in the answer (default: its place)"),
+        variables: z
+          .record(z.string(), z.unknown())
+          .describe('What the evaluator reads, by name, e.g. {"input":"...","output":"..."}'),
+        expected: z
+          .string()
+          .optional()
+          .describe("The answer you expect: true, false, a label or a score"),
+      }),
+    )
+    .min(1)
+    .max(MONITOR_TEST_MAX_ROWS)
+    .describe("The rows to judge, 1 to 50"),
+  limitUsd: z
+    .number()
+    .positive()
+    .max(1000)
+    .optional()
+    .describe(
+      "The most this call may spend, in USD. Needed when the evaluator can cost money. Ask the user for the amount. It cannot stop calls that answer no cost, such as a workflow's or custom code's: there only the number of rows caps the run.",
+    ),
+};
+
+/** Said on each paid tool: a retry is judged and paid again. */
 export const MONITOR_PAID_RUN_DESCRIPTION =
   "The judge calls are paid. If the call times out or the connection drops, do not call it again on your own: it may have run, and a second call is a new paid run. Tell the user and ask first.";
 

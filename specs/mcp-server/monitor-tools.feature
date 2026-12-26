@@ -194,3 +194,8 @@ Feature: MCP online evaluation tools
   Scenario: The tools' examples name models that still answer
     When the agent lists the tools
     Then no description names a model its provider has shut down or is about to
+
+  @unit
+  Scenario: Agent tests an evaluator on rows it sends
+    When the agent calls platform_test_evaluator with an evaluator, rows and limitUsd
+    Then the answer has each verdict beside its expected answer, how many match and the cost

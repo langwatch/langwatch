@@ -141,3 +141,27 @@ Feature: Evaluator CLI Commands
     Given LANGWATCH_API_KEY is not set
     When I run "langwatch evaluator list"
     Then I see an error prompting me to configure my API key
+
+  @unit
+  Scenario: Test a saved evaluator on rows with the answers I expect
+    When I run "langwatch evaluator test my-evaluator --row <json> --row <json> --limit-usd 0.5"
+    Then I see each row's verdict beside the answer I expect, and how many match
+    And I see what the judge calls cost beside the limit
+
+  @unit
+  Scenario: Test an evaluator that is not saved on a file of rows
+    When I run "langwatch evaluator test --type langevals/llm_boolean --settings <json> --rows-file rows.json"
+    Then the rows of the file are judged with those settings
+    And the request has no spending limit, as I named none
+
+  @unit
+  Scenario: An evaluator test whose cost cannot be read says so
+    Given a workflow evaluator that answers no cost
+    When I test it on a row with a limit
+    Then I see that the cost is unknown and that only the number of rows caps the run
+
+  @unit
+  Scenario: A wrong flag of an evaluator test is refused before any request
+    When I run "langwatch evaluator test my-evaluator" without a row
+    Then the command fails and names the flag
+    And nothing is requested
