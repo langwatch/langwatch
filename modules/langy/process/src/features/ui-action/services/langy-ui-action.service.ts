@@ -76,7 +76,7 @@ export type UiActionBackendRunner = (args: {
   payload: unknown;
   experimentSlug?: string;
   /** Whether the caller's key may read dataset rows; a read without it leaves them out. */
-  canReadDatasets?: boolean;
+  canReadDatasets: boolean;
 }) => Promise<unknown>;
 
 /** The one slice of the conversation service dispatch needs. */
@@ -143,7 +143,7 @@ export class LangyUiActionService {
     kind: string;
     payload: unknown;
     experimentSlug?: string;
-    canReadDatasets?: boolean;
+    canReadDatasets: boolean;
   }): Promise<UiActionOutcome> {
     const conversation = await this.conversations.getById({
       id: conversationId,
@@ -220,7 +220,7 @@ export class LangyUiActionService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
-    canReadDatasets?: boolean;
+    canReadDatasets: boolean;
     /** What is left of the ceiling once the claim window is spent. */
     remainingMs: number;
   }): Promise<UiActionOutcome> {
@@ -287,7 +287,7 @@ export class LangyUiActionService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
-    canReadDatasets?: boolean;
+    canReadDatasets: boolean;
   }): Promise<UiActionOutcome> {
     const wait = this.uiActions.openResultWait();
     // What is left of the ceiling once the claim window is spent. Both the

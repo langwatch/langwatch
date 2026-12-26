@@ -129,7 +129,7 @@ export class LangyUiActionBackendService {
     definition,
     payload,
     experimentSlug,
-    canReadDatasets = false,
+    canReadDatasets,
   }: {
     projectId: string;
     /** The tenant's address, which is what an away link is built from. */
@@ -139,7 +139,7 @@ export class LangyUiActionBackendService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
-    canReadDatasets?: boolean;
+    canReadDatasets: boolean;
   }): Promise<unknown> {
     // The Explorer has no saved document to edit, so its away form is a link
     // rather than a write, and it needs no experiment named.

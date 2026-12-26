@@ -11,9 +11,10 @@ const RUN_STARTED = /workbench\.run\b/;
 const READS_SETUP = /experiment\W+get-state\b/;
 const READS_RESULTS = /experiment\W+results\b/;
 const VERSION_ONLY = /--fields\W+version\b/;
-const JQ_FILTER = /--jq[\s=]+(["'])(.*?)\1/g;
 /** `--output table` wins over `--jq` and prints the rows; `--format table` does not. */
 const TABLE_OUTPUT = /(?:--output|\s-o)[\s=]*["']?table\b/;
+/** Quoted, or a plain path the shell needs no quotes for. */
+const JQ_FILTER = /--jq[\s=]+(?:(["'])(.*?)\1|([^\s"']+))/g;
 const LIST = String.raw`\.(?:dataset|evaluations)`;
 const NAME = "(?:datasetRow|index|passed|status|targetId|traceId)";
 const FIELDS = String.raw`(?:\.${NAME}|\{ ?${NAME}(?: ?, ?${NAME})* ?\})`;
@@ -38,8 +39,8 @@ const INCLUDED = /--index\W+(\d+(?:\s*,\s*\d+)*)/;
 function printsNoRow(command: string): boolean {
   if (TABLE_OUTPUT.test(command)) return false;
   // Which filter wins depends on where each one stands, so every one has to print no row.
-  const filters = [...command.matchAll(JQ_FILTER)].map(([, , filter]) =>
-    (filter ?? "").replaceAll(/\s+/g, " ").trim(),
+  const filters = [...command.matchAll(JQ_FILTER)].map(([, , quoted, bare]) =>
+    (quoted ?? bare ?? "").replaceAll(/\s+/g, " ").trim(),
   );
   return (
     filters.length > 0 &&
