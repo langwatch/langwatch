@@ -88,10 +88,10 @@ const deleted = (annotationId: string, anchor: { anchorKind?: "evaluation"; anch
 describe("given annotation records that comments changed or were deleted", () => {
   /** @scenario "An example follows the correction it was made from" */
   it("follows the ones on a result, and no other", async () => {
-    const followCorrection = vi.fn(async () => {});
+    const follow = vi.fn(async () => {});
     const eventing = new EventSourcing({ eventStore: EventStoreMemory.createForTesting() });
     const annotation = eventing.register(annotationStandIn());
-    eventing.register(buildEvaluationCorrectionPipeline({ corrections: { followCorrection } }));
+    eventing.register(buildEvaluationCorrectionPipeline({ examples: { follow } }));
 
     await annotation.service.storeEvents(
       [
@@ -102,17 +102,15 @@ describe("given annotation records that comments changed or were deleted", () =>
       ],
       { tenantId: PROJECT },
     );
-    await vi.waitFor(() => expect(followCorrection).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(follow).toHaveBeenCalledTimes(2));
 
-    expect(followCorrection).toHaveBeenCalledWith({
+    expect(follow).toHaveBeenCalledWith({
       projectId: "project-1",
       annotationId: "changed",
-      evaluationId: "evaluation-1",
     });
-    expect(followCorrection).toHaveBeenCalledWith({
+    expect(follow).toHaveBeenCalledWith({
       projectId: "project-1",
       annotationId: "gone",
-      evaluationId: "evaluation-2",
     });
     await eventing.close();
   });

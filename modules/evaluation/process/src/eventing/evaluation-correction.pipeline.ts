@@ -18,7 +18,7 @@ import {
 } from "@langwatch/eventing";
 
 import type { EvaluationModule } from "../app/evaluation.app.ts";
-import type { EvaluationCorrectionService } from "../features/review/services/evaluation-correction.service.ts";
+import type { EvaluationExampleFollowService } from "../features/review/services/evaluation-example-follow.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 
 const EVALUATION_CORRECTION_PIPELINE_NAME = "evaluation_correction" as const;
@@ -36,15 +36,15 @@ const isOnResult = ({ anchorKind, anchorId }: AnnotationFact): boolean =>
   anchorKind === "evaluation" && Boolean(anchorId);
 
 export function buildEvaluationCorrectionPipeline({
-  corrections,
+  examples,
 }: {
-  corrections: Pick<EvaluationCorrectionService, "followCorrection">;
+  examples: Pick<EvaluationExampleFollowService, "follow">;
 }): EvaluationCorrectionPipeline {
   // The annotation is read again on delivery, so a repeated or late fact changes nothing more.
   const follow = async (fact: AnnotationFact): Promise<void> => {
-    if (!isOnResult(fact) || !fact.anchorId) return;
-    const { projectId, annotationId, anchorId: evaluationId } = fact;
-    await corrections.followCorrection({ projectId, annotationId, evaluationId });
+    if (!isOnResult(fact)) return;
+    const { projectId, annotationId } = fact;
+    await examples.follow({ projectId, annotationId });
   };
   const options = { enqueue: { filter: isOnResult } };
   return definePipeline({

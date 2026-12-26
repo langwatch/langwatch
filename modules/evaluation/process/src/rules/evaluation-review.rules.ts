@@ -121,22 +121,17 @@ export function isExampleOf({
   return judgeExamplesOf(judge.engine).some((example) => example.annotationId === annotationId);
 }
 
-/** The person's own correction of a result, among its trace's annotations. */
-export function ownCorrectionsIn({
+/** The corrections of one result, among its trace's annotations. */
+export function correctionsIn({
   annotations,
   evaluationId,
-  userId,
 }: {
   annotations: readonly Annotation[];
   evaluationId: string;
-  userId: string;
 }): Annotation[] {
   return annotations.filter(
-    (annotation) =>
-      annotation.anchorKind === "evaluation" &&
-      annotation.anchorId === evaluationId &&
-      annotation.userId === userId &&
-      Boolean(annotation.correction),
+    ({ anchorKind, anchorId, correction }) =>
+      anchorKind === "evaluation" && anchorId === evaluationId && Boolean(correction),
   );
 }
 

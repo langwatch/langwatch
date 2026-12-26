@@ -159,6 +159,7 @@ import { MonitorErrorRateService } from "../features/monitors/services/monitor-e
 import { MonitorTrendService } from "../features/monitors/services/monitor-trend.service.ts";
 import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
 import { EvaluationCorrectionService } from "../features/review/services/evaluation-correction.service.ts";
+import { EvaluationExampleFollowService } from "../features/review/services/evaluation-example-follow.service.ts";
 import { EvaluationReviewBatchService } from "../features/review/services/evaluation-review-batch.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
@@ -465,6 +466,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #onlineResults: OnlineEvaluationResultsService;
   readonly #reviewBatches: EvaluationReviewBatchService;
   readonly #corrections: EvaluationCorrectionService;
+  readonly #exampleFollow: EvaluationExampleFollowService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
   readonly #erasedTraces: EvaluationErasedTraceService;
@@ -545,7 +547,12 @@ export class EvaluationModule implements EvaluationApiContract {
       flags: dependencies.featureFlags,
       projects: dependencies.projects,
     });
+    this.#exampleFollow = EvaluationExampleFollowService.create({
+      annotations: dependencies.annotations,
+      evaluators: dependencies.evaluators,
+    });
     this.#reviewBatches = EvaluationReviewBatchService.create({
+      examples: this.#exampleFollow,
       batches: reviewBatches,
       results: onlineResults,
       windows: batchWindows,
@@ -563,6 +570,7 @@ export class EvaluationModule implements EvaluationApiContract {
       evaluators: dependencies.evaluators,
       traces: dependencies.traces,
       batches: this.#reviewBatches,
+      examples: this.#exampleFollow,
       editorFlag,
     });
     this.#lifecycle = lifecycle;
@@ -1229,7 +1237,7 @@ export class EvaluationModule implements EvaluationApiContract {
   ) => this.#onlineResults.listSummaries(input, by);
   /** evaluation_correction: a judge's example follows the correction it was made from (ADR-283). */
   correctionPipeline(): EvaluationCorrectionPipeline {
-    return buildEvaluationCorrectionPipeline({ corrections: this.#corrections });
+    return buildEvaluationCorrectionPipeline({ examples: this.#exampleFollow });
   }
 
   /** The review door's two halves (ADR-283); no peer calls them, so neither is on the contract. */

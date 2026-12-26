@@ -2,6 +2,7 @@
 import { removedWordsOf } from "../model/evaluation-correction.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useResultToReview } from "./use-result-to-review.ts";
 
 export function useOnlineEvaluationReview({
   projectId,
@@ -69,7 +70,16 @@ export function useReviewedResult({
   evaluationId: string;
 }) {
   const input = { projectId, evaluationId };
-  const result = monitorApi.evaluationReviews.getResult.useQuery(input);
+  const { query, result } = useResultToReview(input);
   const inputs = monitorApi.evaluations.getEvaluationInputs.useQuery(input);
-  return { result, inputs };
+  return {
+    result,
+    inputs: inputs.data ?? undefined,
+    isReading: !query.error && !inputs.error && (!result || inputs.isLoading),
+    error: query.error ?? inputs.error,
+    readAgain: () => {
+      void query.refetch();
+      void inputs.refetch();
+    },
+  };
 }

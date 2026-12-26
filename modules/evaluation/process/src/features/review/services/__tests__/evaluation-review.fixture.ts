@@ -7,7 +7,6 @@ import type { EvaluationRunData, ReviewBatchItem } from "@langwatch/evaluation-c
 import {
   type Evaluator,
   type EvaluatorApi,
-  EvaluatorExamplesUnavailableError,
   EvaluatorVersionNotFoundError,
   type JudgeExample,
 } from "@langwatch/evaluator-contract";
@@ -26,6 +25,7 @@ import type {
   OnlineEvaluationReviewSampleQuery,
 } from "../../../../repositories/online-evaluation-results.repository.ts";
 import { EvaluationCorrectionService } from "../evaluation-correction.service.ts";
+import { EvaluationExampleFollowService } from "../evaluation-example-follow.service.ts";
 import { EvaluationReviewBatchService } from "../evaluation-review-batch.service.ts";
 
 export const PROJECT_ID = "project-review";
@@ -117,8 +117,8 @@ type Setup = {
   readsContent?: boolean;
   /** Whether the person may see tool calls, which a judged text can quote. */
   readsTools?: boolean;
-  /** Whether the judge can hold examples at all. */
-  takesExamples?: boolean;
+  /** Whether an example cannot be brought in line with its correction right now. */
+  followFails?: boolean;
   sample?: ReviewBatchItem[];
   /** The version the online evaluation runs. */
   runningVersion?: number;
@@ -140,7 +140,7 @@ export function setUpReviews({
   editorOn = true,
   readsContent = true,
   readsTools = true,
-  takesExamples = true,
+  followFails = false,
   sample = itemsOf(40),
   runningVersion = 3,
   latest,
@@ -149,7 +149,7 @@ export function setUpReviews({
 }: Setup = {}) {
   const annotations = annotationStore();
   const held: JudgeExample[] = [];
-  /** What reached the judge from a changed or deleted correction. */
+  /** What reached the judges from a changed or deleted correction. */
   const followed: unknown[] = [];
   const sampled: OnlineEvaluationReviewSampleQuery[] = [];
   const monitor = buildMonitor({
@@ -169,14 +169,11 @@ export function setUpReviews({
       held.push(example);
       return { examples: [...held], version: 4 };
     },
-    updateJudgeExample: async ({ annotationId, evaluatorId, expected, note, caller }) => {
-      if (!takesExamples) throw new EvaluatorExamplesUnavailableError(evaluatorId);
-      followed.push({ annotationId, expected, note, caller });
-      return { examples: [], version: 5 };
+    followJudgeExample: async ({ annotationId, correction, caller }) => {
+      if (followFails) throw new Error("The evaluators could not be read");
+      followed.push({ annotationId, correction, caller });
     },
-    removeJudgeExample: async ({ annotationId, evaluatorId, caller }) => {
-      if (!takesExamples) throw new EvaluatorExamplesUnavailableError(evaluatorId);
-      followed.push({ annotationId, removed: true, caller });
+    removeJudgeExample: async ({ annotationId }) => {
       const left = held.filter((example) => example.annotationId !== annotationId);
       held.splice(0, held.length, ...left);
       return { examples: left, version: 5 };
@@ -208,9 +205,14 @@ export function setUpReviews({
     [ANN.id, "Ann"],
     [BEN.id, "Ben"],
   ]);
+  const examples = EvaluationExampleFollowService.create({
+    annotations: annotations.api,
+    evaluators,
+  });
   const editorFlag = { isOnStrictly: async () => editorOn };
   const batches = EvaluationReviewBatchService.create({
     batches: MemoryEvaluationReviewBatchRepository.create(),
+    examples,
     results: stored?.results ?? {
       findReviewSample: async (query) => {
         sampled.push(query);
@@ -240,11 +242,13 @@ export function setUpReviews({
     evaluators,
     traces,
     batches,
+    examples,
     editorFlag,
   });
   return {
     batches,
     corrections,
+    examples,
     annotations: annotations.stored,
     annotationApi: annotations.api,
     held,

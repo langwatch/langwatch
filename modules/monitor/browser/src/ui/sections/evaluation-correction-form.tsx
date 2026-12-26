@@ -40,20 +40,20 @@ export function EvaluationCorrectionForm({
   onSaved,
 }: EvaluationCorrectionFormProps) {
   const form = useEvaluationCorrection({ projectId, evaluationId, onCorrected, onSaved });
-  const { data } = form.result;
+  const { result } = form;
   // A failed refetch keeps the form and what was typed: the alert sits above them.
-  const failure = form.result.error ? (
+  const failure = form.readError ? (
     <HandledErrorAlert
-      error={form.result.error}
+      error={form.readError}
       fallbackTitle="Couldn't read this result"
-      onRetry={() => void form.result.refetch()}
+      onRetry={form.readAgain}
     />
   ) : null;
-  if (!data) {
+  if (!result) {
     if (!failure) return <Skeleton height="96px" data-testid="correction-loading" />;
     return <WithCancel onClose={onClose}>{failure}</WithCancel>;
   }
-  if (data.kind === null) {
+  if (result.kind === null) {
     return (
       <WithCancel onClose={onClose}>
         <Text textStyle="xs" color="fg.muted">
@@ -66,7 +66,7 @@ export function EvaluationCorrectionForm({
     <VStack align="stretch" gap={3} data-testid="correction-form">
       {failure}
       <CorrectionFields
-        result={data}
+        result={result}
         canTeach={canTeach}
         isSaving={form.isSaving}
         onClose={onClose}

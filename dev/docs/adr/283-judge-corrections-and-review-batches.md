@@ -32,8 +32,9 @@ page already reads each result. None of them connects a person's disagreement to
    the judge can no longer give, a label it lost or a score outside its range, are dropped on save,
    like failing answers. A save, a push or a sync that keeps them is refused when the judge changed
    since it was read, and runs again. An example follows its correction: annotation records that
-   the correction changed or is gone, and evaluation updates or removes the example as one new
-   version by the system, whoever changed it.
+   the correction changed or is gone, and evaluation updates or removes the example, on every judge
+   holding it, as one new version by the system, whoever changed it. A change made on the result
+   or in a batch is followed before it is answered too, so the page lists what the judge holds.
 3. **The judge reads examples before the result.** The LLM judge gets each as a user turn and the
    answer it should have given; the decision model gets them as text after its instructions.
    Together they take at most a quarter of what the judge can read; the oldest are left out first.
@@ -44,9 +45,10 @@ page already reads each result. None of them connects a person's disagreement to
    version it runs over the last 30 days (ids and the answer given, never trace text) and who
    reviewed each. An item a batch window judged twice is sampled at its latest result.
    `openMonitorId` is unique, so one batch is open per online evaluation. A review is one atomic
-   JSON merge; an agreement never replaces another person's correction. The person who corrected
-   may agree instead: the count follows, and their correction is deleted, its example with it. It
-   finishes at 20 reviews, or all of them in a smaller batch. The number shown is the last
+   JSON merge; an agreement never replaces another person's correction. The person who corrected,
+   in the batch or before it, may agree instead: the opened result shows their correction, which
+   is then deleted, its example with it. The result counts as agreed, or as corrected by another
+   person whose correction of it stands. A batch finishes at 20 reviews, or all of them in a smaller batch. The number shown is the last
    finished batch's.
 6. **Permissions.** Correcting and agreeing need `annotations:create` and `evaluations:view`.
    Adding or removing an example and starting or finishing a batch need `evaluations:update`.

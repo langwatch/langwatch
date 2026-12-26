@@ -2,7 +2,10 @@
  * How the Review tab reads: the agreement number, a batch's progress and each result's review.
  * Spec: modules/monitor/specs/online-evaluation-review-screens.feature
  */
-import { describeAnnotationCorrection } from "@langwatch/annotation-contract";
+import {
+  describeAnnotationCorrection,
+  describeAnnotationRemark,
+} from "@langwatch/annotation-contract";
 import {
   type EvaluationInputs,
   evaluationInputsPreviewSchema,
@@ -13,6 +16,7 @@ import {
   type ReviewBatchSummary,
   type ReviewCounts,
   type ReviewedAnswer,
+  type ReviewResult,
 } from "@langwatch/evaluation-contract";
 
 import { formatScore } from "./online-evaluation-results-words.ts";
@@ -58,6 +62,15 @@ export function batchFactsOf({
 /** Whether a person may agree: it has no review yet, or they take back their own correction. */
 export function canAgreeWith({ review }: ReviewItem): boolean {
   return review === null || (review.outcome === "corrected" && review.isOwn);
+}
+
+/** The person's own correction of the opened result, and what agreeing does to it. */
+export function ownCorrectionWordsOf({ correction }: Pick<ReviewResult, "correction">): string {
+  if (!correction) return "";
+  const { note, isExample } = correction;
+  const remark = describeAnnotationRemark({ comment: note, correction: correction.correction });
+  const deleted = isExample ? "it and the example made from it" : "it";
+  return `You corrected this result: ${remark.replace(/\.$/, "")}. Agree deletes ${deleted}.`;
 }
 
 export function reviewWordsOf({ review }: ReviewItem): string {

@@ -22,6 +22,7 @@ import {
   judgedTextsOf,
   canAgreeWith,
   nextToReviewOf,
+  ownCorrectionWordsOf,
   type ReviewItem,
   reviewWordsOf,
 } from "../../model/online-evaluation-review.ts";
@@ -167,6 +168,9 @@ function OpenedResult({
   const host = useMonitorHost();
   const [isCorrecting, setIsCorrecting] = useState(false);
   const { evaluationId, traceId } = item;
+  const reviewed = useReviewedResult({ projectId, evaluationId });
+  const canAgree = host.hasPermission("annotations:create") && canAgreeWith(item);
+  const ownCorrection = reviewed.result ? ownCorrectionWordsOf(reviewed.result) : "";
   return (
     <VStack
       align="stretch"
@@ -189,7 +193,12 @@ function OpenedResult({
           </Text>
         )}
       </HStack>
-      <WhatWasJudged projectId={projectId} evaluationId={evaluationId} />
+      <WhatWasJudged reviewed={reviewed} />
+      {canAgree && !isCorrecting && ownCorrection && (
+        <Text textStyle="sm" data-testid="review-own-correction">
+          {ownCorrection}
+        </Text>
+      )}
       {isCorrecting ? (
         <EvaluationCorrectionForm
           projectId={projectId}
@@ -206,10 +215,12 @@ function OpenedResult({
         <HStack gap={2} flexWrap="wrap">
           {host.hasPermission("annotations:create") && (
             <>
-              {canAgreeWith(item) && (
+              {canAgree && (
                 <Button
                   size="sm"
                   loading={review.isAgreeing}
+                  // Agreeing deletes their own correction, so it is read before they can.
+                  disabled={!reviewed.result}
                   onClick={() => review.agree({ batchId, evaluationId, onDone: onReviewed })}
                 >
                   Agree
@@ -241,25 +252,22 @@ function OpenedResult({
 }
 
 /** What the judge read and why it answered so. */
-function WhatWasJudged({ projectId, evaluationId }: { projectId: string; evaluationId: string }) {
-  const { result, inputs } = useReviewedResult({ projectId, evaluationId });
-  if (result.isLoading || inputs.isLoading) {
-    return <Skeleton height="96px" data-testid="review-judged-loading" />;
-  }
-  const error = result.error ?? inputs.error;
+function WhatWasJudged({
+  reviewed: { result, inputs, isReading, error, readAgain },
+}: {
+  reviewed: ReturnType<typeof useReviewedResult>;
+}) {
+  if (isReading) return <Skeleton height="96px" data-testid="review-judged-loading" />;
   if (error) {
     return (
       <HandledErrorAlert
         error={error}
         fallbackTitle="Couldn't read what was judged"
-        onRetry={() => {
-          void result.refetch();
-          void inputs.refetch();
-        }}
+        onRetry={readAgain}
       />
     );
   }
-  const texts = judgedTextsOf(inputs.data ?? undefined);
+  const texts = judgedTextsOf(inputs);
   return (
     <VStack align="stretch" gap={3}>
       {texts.map((judged) => (
@@ -270,7 +278,7 @@ function WhatWasJudged({ projectId, evaluationId }: { projectId: string; evaluat
           The text it judged is not here. Open the trace to read it.
         </Text>
       )}
-      {result.data?.reasoning && <LabelledText name="Reasoning" text={result.data.reasoning} />}
+      {result?.reasoning && <LabelledText name="Reasoning" text={result.reasoning} />}
     </VStack>
   );
 }

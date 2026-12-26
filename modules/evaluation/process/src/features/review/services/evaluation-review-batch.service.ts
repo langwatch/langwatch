@@ -3,7 +3,7 @@
  * and the number that says how often the judge agrees with them (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
-import type { AnnotationApi } from "@langwatch/annotation-contract";
+import type { Annotation, AnnotationApi } from "@langwatch/annotation-contract";
 import {
   OnlineEvaluationsEditorNotEnabledError,
   REVIEW_BATCH_DAYS,
@@ -40,8 +40,9 @@ import type {
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
 import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
-import { ownCorrectionsIn, reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
+import { correctionsIn, reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationExampleFollowService } from "./evaluation-example-follow.service.ts";
 import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
 
 const DAY_MS = 86_400_000;
@@ -61,6 +62,7 @@ type EvaluationReviewBatchDeps = Readonly<{
   users: Pick<UserApi, "getProfiles">;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   annotations: Pick<AnnotationApi, "list" | "delete">;
+  examples: Pick<EvaluationExampleFollowService, "followAtOnce">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
@@ -146,7 +148,10 @@ export class EvaluationReviewBatchService {
     return startedOf(started);
   }
 
-  /** The person who corrected a result takes that back by agreeing; another's correction stays. */
+  /**
+   * The person who corrected a result takes that back by agreeing. While another person's
+   * correction of it stands, the result still counts as corrected, by them.
+   */
   async agree(
     { projectId, batchId, evaluationId }: AgreeWithResultInput,
     by: By,
@@ -155,14 +160,22 @@ export class EvaluationReviewBatchService {
     const batch = await this.openBatch({ projectId, batchId });
     const item = batch.items.find((held) => held.evaluationId === evaluationId);
     if (!item) throw new ReviewBatchNotFoundError(batchId);
+    const corrections = await this.correctionsOf({ projectId, item });
+    const own = corrections.filter(({ userId }) => userId === by.id);
+    const [standing] = corrections.flatMap(({ id: annotationId, userId }) =>
+      userId && userId !== by.id ? [{ annotationId, userId }] : [],
+    );
+    const at = this.nowMs();
     const recording = await this.deps.batches.recordReview({
       projectId,
       id: batchId,
       evaluationId,
-      review: { outcome: "agreed", userId: by.id, annotationId: null, at: this.nowMs() },
+      review: standing
+        ? { outcome: "corrected", ...standing, at }
+        : { outcome: "agreed", userId: by.id, annotationId: null, at },
     });
     if (recording === "closed") throw new ReviewBatchClosedError(batchId);
-    if (recording === "recorded") await this.dropCorrection({ projectId, item, by });
+    if (recording === "recorded") await this.dropCorrections({ projectId, own });
     return this.countsOf({ projectId, batchId });
   }
 
@@ -201,23 +214,32 @@ export class EvaluationReviewBatchService {
     });
   }
 
-  /** The person agrees now, so their correction of the result goes, and its example with it. */
-  private async dropCorrection({
+  private async correctionsOf({
     projectId,
     item: { traceId, evaluationId },
-    by,
   }: {
     projectId: string;
     item: ReviewBatchItem;
-    by: By;
-  }): Promise<void> {
+  }): Promise<Annotation[]> {
     const annotations = await this.deps.annotations.list({
       projectId,
       traceIds: [traceId],
       anchor: "all",
     });
-    for (const { id } of ownCorrectionsIn({ annotations, evaluationId, userId: by.id })) {
+    return correctionsIn({ annotations, evaluationId });
+  }
+
+  /** The person agrees now, so their correction of the result goes, and its example with it. */
+  private async dropCorrections({
+    projectId,
+    own,
+  }: {
+    projectId: string;
+    own: readonly Annotation[];
+  }): Promise<void> {
+    for (const { id } of own) {
       await this.deps.annotations.delete({ id, projectId });
+      await this.deps.examples.followAtOnce({ projectId, annotationId: id });
     }
   }
 

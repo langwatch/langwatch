@@ -21,6 +21,8 @@ const { held, calls } = vi.hoisted(() => ({
     /** The error of the last read of the reviews, which keeps what it had. */
     reviewsError: null as unknown,
     result: null as unknown,
+    /** When the result was last read; one read before it was opened may be out of date. */
+    resultReadAt: Infinity,
     inputsOf: (evaluationId: string): unknown => ({ input: `Question of ${evaluationId}` }),
     /** Saves held back until the test lets them end. */
     late: null as (() => void)[] | null,
@@ -166,8 +168,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             }),
           },
           getResult: {
-            useQuery: ({ evaluationId }) =>
-              answered({ ...(held.result as ReviewResult), evaluationId }),
+            useQuery: ({ evaluationId }) => ({
+              ...answered({ ...(held.result as ReviewResult), evaluationId }),
+              dataUpdatedAt: held.resultReadAt,
+            }),
           },
           correct: mutation(calls.correct),
           addExample: mutation(calls.addExample),
@@ -266,6 +270,7 @@ beforeEach(() => {
   held.reviews = reviews();
   held.reviewsError = null;
   held.result = RESULT;
+  held.resultReadAt = Infinity;
   held.inputsOf = (evaluationId) => ({ input: `Question of ${evaluationId}` });
   held.late = null;
   for (const call of Object.values(calls)) call.mockReset();
@@ -393,6 +398,38 @@ describe("given an open batch", () => {
     await userEvent.click(screen.getByTestId("review-item"));
     expect(screen.getByRole("button", { name: "Disagree" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Agree" })).not.toBeInTheDocument();
+  });
+
+  /** @scenario A correction made before the batch shows on its result */
+  it.each([
+    [false, "Agree deletes it."],
+    [true, "Agree deletes it and the example made from it."],
+  ])("shows it with what Agree does to it (an example: %s)", async (isExample, words) => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 1 }) });
+    const correction = {
+      annotationId: "annotation_1",
+      correction: { passed: false },
+      note: "Past 30 days.",
+      isExample,
+    };
+    held.result = { ...RESULT, correction };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("review-own-correction")).toHaveTextContent(
+      `You corrected this result: Should be Fail. Past 30 days. ${words}`,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Agree" }));
+    expect(calls.agree).toHaveBeenCalledOnce();
+  });
+
+  /** @scenario A correction made before the batch shows on its result */
+  it("waits with Agree until the result is read since it was opened", () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 1 }) });
+    held.resultReadAt = 0;
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByRole("button", { name: "Agree" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Disagree" })).toBeEnabled();
   });
 
   /** @scenario A batch with enough reviews can be finished */

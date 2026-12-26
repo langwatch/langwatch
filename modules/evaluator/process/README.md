@@ -270,12 +270,12 @@ Keeps a corrected result on the judge as an example it reads before judging, as 
 addJudgeExample(input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
 ```
 
-#### `updateJudgeExample`
+#### `followJudgeExample`
 
-Gives an example the judge holds the answer and the note its correction has now, as one new version; one the judge cannot give takes the example off, and one not held changes nothing.
+Brings every judge of the project holding the correction's example in line with it, each as one new version: the answer and note it has now, or no example where it has none or the judge cannot give it. A judge that holds none is left as it is.
 
 ```typescript
-updateJudgeExample(input: EvaluatorLineageScope & Pick<JudgeExample, "annotationId" | "expected" | "note"> & { caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
+followJudgeExample(input: { projectId: string; annotationId: string; correction: Pick<JudgeExample, "expected" | "note"> | null; caller: EvaluatorCaller; }): Promise<void>;
 ```
 
 #### `removeJudgeExample`

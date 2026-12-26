@@ -32,6 +32,13 @@ Feature: Reviewing an online evaluation's results on its page
     Then they can agree with their own, and not with the other person's
 
   @integration
+  Scenario: A correction made before the batch shows on its result
+    Given a result a person corrected before the batch, which the batch shows as not reviewed
+    When they open it
+    Then it says how they corrected it, and that Agree deletes that and the example made from it
+    And they can agree only once the result is read as it is now
+
+  @integration
   Scenario: A batch with enough reviews can be finished
     Given a batch of 25 results with 20 reviewed
     When a person opens Review

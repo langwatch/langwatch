@@ -141,8 +141,9 @@ Feature: People review what an online evaluation answered
   Scenario: An example follows the correction it was made from
     Given a judge holding the example of a correction
     When the correction is changed, on the result or among the trace's annotations
-    Then the judge's example has the new answer and note
+    Then the judge's example has the new answer and note, before the change is answered
     And deleting the correction, or clearing what it corrects, takes the example off
+    And so it is once the result or its online evaluation is gone
     And a comment on anything else changes no judge
 
   @unit
@@ -202,13 +203,15 @@ Feature: People review what an online evaluation answered
     Given a batch result one person corrected
     When another person agrees with it
     Then the result still counts as corrected
+    And a result both corrected counts as corrected by the first once the second agrees
 
   @unit
   Scenario: A person takes their own correction back
     Given a batch result a person corrected
     When the same person agrees with it
     Then the result counts as agreed
-    And their correction is no longer on the trace
+    And their correction is no longer on the trace, nor its example on the judge
+    And so it is for a correction they made before the batch
 
   @unit
   Scenario: A batch finishes once enough of it is reviewed

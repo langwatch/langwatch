@@ -6,7 +6,6 @@
 import {
   type Annotation,
   type AnnotationApi,
-  AnnotationNotFoundError,
   readAnnotationScoreOptions,
 } from "@langwatch/annotation-contract";
 import {
@@ -25,7 +24,6 @@ import {
 } from "@langwatch/evaluation-contract";
 import {
   EvaluatorExamplesUnavailableError,
-  EvaluatorNotFoundError,
   JUDGE_EXAMPLES_MAX,
   type EvaluatorApi,
   type JudgeExamplesHeld,
@@ -44,11 +42,12 @@ import {
   exampleRoomOf,
   exampleVariablesOf,
   isExampleOf,
-  ownCorrectionsIn,
+  correctionsIn,
   type ReviewedJudge,
 } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationExampleFollowService } from "./evaluation-example-follow.service.ts";
 import type { EvaluationReviewBatchService } from "./evaluation-review-batch.service.ts";
 import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
 
@@ -60,10 +59,11 @@ type EvaluationCorrectionDeps = Readonly<{
   monitors: Pick<MonitorApi, "getById">;
   evaluators: Pick<
     EvaluatorApi,
-    "addJudgeExample" | "updateJudgeExample" | "removeJudgeExample" | "getById" | "atLabelOrLatest"
+    "addJudgeExample" | "removeJudgeExample" | "getById" | "atLabelOrLatest"
   >;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   batches: Pick<EvaluationReviewBatchService, "recordCorrection">;
+  examples: Pick<EvaluationExampleFollowService, "followAtOnce">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
 }>;
 
@@ -156,6 +156,7 @@ export class EvaluationCorrectionService {
       annotationId,
       by,
     });
+    if (own) await this.deps.examples.followAtOnce({ projectId, annotationId });
     return { annotationId };
   }
 
@@ -200,52 +201,6 @@ export class EvaluationCorrectionService {
       caller: { type: "user", id: by.id },
     });
     return this.heldOf({ held, monitor });
-  }
-
-  /**
-   * Brings the example made from a correction in line with it, once annotation recorded that the
-   * correction changed, was taken back or is gone. Without an example to change, nothing happens.
-   */
-  async followCorrection({
-    projectId,
-    evaluationId,
-    annotationId,
-  }: ReviewResultInput & { annotationId: string }): Promise<void> {
-    const run = await this.deps.runs.findRunByEvaluationId({ tenantId: projectId, evaluationId });
-    const monitor = run ? await this.monitorOf({ projectId, id: run.evaluatorId }) : undefined;
-    if (!monitor?.evaluator) return;
-    const [kept] = await this.correctionsAt({ projectId, id: annotationId });
-    const example = {
-      projectId,
-      evaluatorId: monitor.evaluator.id,
-      annotationId,
-      caller: { type: "system" as const },
-    };
-    try {
-      if (kept?.correction) {
-        const { correction: expected, comment } = kept;
-        await this.deps.evaluators.updateJudgeExample({
-          ...example,
-          expected,
-          note: comment ?? "",
-        });
-      } else await this.deps.evaluators.removeJudgeExample(example);
-    } catch (error) {
-      const holdsNone =
-        error instanceof EvaluatorExamplesUnavailableError ||
-        error instanceof EvaluatorNotFoundError;
-      if (!holdsNone) throw error;
-    }
-  }
-
-  /** The annotation as it is now; none once it is deleted. */
-  private async correctionsAt(input: { projectId: string; id: string }): Promise<Annotation[]> {
-    try {
-      return [await this.deps.annotations.getById(input)];
-    } catch (error) {
-      if (error instanceof AnnotationNotFoundError) return [];
-      throw error;
-    }
   }
 
   private async judgedText({
@@ -316,7 +271,8 @@ export class EvaluationCorrectionService {
       anchor: "all",
     });
     const { evaluationId } = run;
-    return ownCorrectionsIn({ annotations: found, evaluationId, userId: by.id })[0];
+    const corrections = correctionsIn({ annotations: found, evaluationId });
+    return corrections.find(({ userId }) => userId === by.id);
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {

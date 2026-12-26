@@ -105,44 +105,78 @@ describe("Feature: A judge learns from the results people corrected", () => {
 
     describe("when the correction of an example it holds changes", () => {
       const other = example({ annotationId: "annotation-2", note: "Curt" });
-      const versionsOf = async (app: App) =>
-        (await app.listVersions({ projectId, evaluatorId })).versions.length;
-      const follow = (app: App, change: Partial<Pick<JudgeExample, "annotationId" | "expected">>) =>
-        app.updateJudgeExample({
+      const after = { expected: { passed: true }, note: "It is kind after all" };
+      const latestOf = async (app: App, id = evaluatorId) => {
+        const { versions } = await app.listVersions({ projectId, evaluatorId: id });
+        return { examples: judgeExamplesOf(versions[0]?.engine), version: versions.length };
+      };
+      const follow = (
+        app: App,
+        correction: Pick<JudgeExample, "expected" | "note"> | null = after,
+      ) =>
+        app.followJudgeExample({
           projectId,
-          evaluatorId,
           annotationId: "annotation-1",
-          expected: { passed: true },
-          note: "It is kind after all",
+          correction,
           caller: { type: "system" },
-          ...change,
         });
 
       /** @scenario An example follows its changed correction */
       it("holds the new answer and note in its place, as one new version", async () => {
         const app = await judgeHolding({ examples: [example(), other] });
-        const changed = example({ expected: { passed: true }, note: "It is kind after all" });
 
-        expect(await follow(app, {})).toEqual({ examples: [changed, other], version: 4 });
-        expect(await add(app, changed)).toEqual({ examples: [changed, other], version: 4 });
-        expect(await versionsOf(app)).toBe(4);
+        await follow(app);
+
+        const held = { examples: [example(after), other], version: 4 };
+        expect(await latestOf(app)).toEqual(held);
+        expect(await add(app, example(after))).toEqual(held);
+        await follow(app);
+        expect(await latestOf(app)).toEqual(held);
       });
 
       /** @scenario An example follows its changed correction */
-      it("gives the example up when it cannot give the new answer", async () => {
+      it.each([
+        ["it cannot give the new answer", { expected: { label: "rude" }, note: "" }],
+        ["the correction is gone", null],
+      ])("gives the example up when %s", async (_, correction) => {
         const app = await judgeHolding({ examples: [example(), other] });
 
-        const held = await follow(app, { expected: { label: "rude" } });
+        await follow(app, correction);
 
-        expect(held).toEqual({ examples: [other], version: 4 });
+        expect(await latestOf(app)).toEqual({ examples: [other], version: 4 });
       });
 
       /** @scenario An example follows its changed correction */
-      it("writes nothing when it holds no example from that correction", async () => {
-        const app = await judgeHolding({ examples: [other] });
+      it("changes every judge holding it, and none that does not", async () => {
+        const app = await judgeHolding({ examples: [example()] });
+        for (const id of ["evaluator_second", "evaluator_without"]) {
+          await app.create({
+            id,
+            projectId,
+            name: id,
+            type: "evaluator",
+            config: boolean(),
+            caller: ada,
+          });
+        }
+        const second = { projectId, evaluatorId: "evaluator_second", caller: ada };
+        await app.addJudgeExample({ ...second, example: example() });
 
-        expect(await follow(app, {})).toEqual({ examples: [other], version: 2 });
-        expect(await versionsOf(app)).toBe(2);
+        await follow(app);
+
+        const held = [example(after)];
+        expect(await latestOf(app)).toEqual({ examples: held, version: 3 });
+        expect(await latestOf(app, "evaluator_second")).toEqual({ examples: held, version: 3 });
+        expect(await latestOf(app, "evaluator_without")).toEqual({ examples: [], version: 1 });
+      });
+
+      /** @scenario An example follows its changed correction */
+      it("changes nothing while online evaluations are off", async () => {
+        const app = await judgeHolding({ editorFlag: false });
+
+        await follow(app);
+
+        expect(await latestOf(app)).toEqual({ examples: [], version: 1 });
       });
     });
 

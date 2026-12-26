@@ -33,7 +33,7 @@ function setUpBatch({ size = 60 }: { size?: number } = {}) {
       );
     }
   };
-  const correct = (index: number) =>
+  const correct = (index: number, by = BEN) =>
     set.corrections.correct(
       {
         projectId: PROJECT_ID,
@@ -41,7 +41,7 @@ function setUpBatch({ size = 60 }: { size?: number } = {}) {
         correction: { passed: false },
         note: "",
       },
-      BEN,
+      by,
     );
   return { ...set, agreeWith, correct };
 }
@@ -200,6 +200,39 @@ describe("Feature: People review what an online evaluation answered in batches",
       expect(openBatch).toMatchObject({ reviewed: 2, agreed: 1, corrected: 1 });
       expect(openBatch?.items[0]?.review).toEqual({ outcome: "agreed", by: "Ben", isOwn: true });
       expect(annotations.map(({ anchorId }) => anchorId)).toEqual(["evaluation-2"]);
+    });
+
+    /** @scenario "A person takes their own correction back" */
+    it("deletes a correction the person made before the batch, its example with it", async () => {
+      const { batches, correct, corrections, annotations, followed } = setUpBatch();
+      const { annotationId } = await correct(1);
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      const result = { projectId: PROJECT_ID, evaluationId: "evaluation-1" };
+      expect(await corrections.getResult(result, BEN)).toMatchObject({
+        correction: { annotationId },
+      });
+
+      await batches.agree({ ...result, batchId }, BEN);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, BEN);
+      expect(openBatch).toMatchObject({ reviewed: 1, agreed: 1, corrected: 0 });
+      expect(annotations).toEqual([]);
+      expect(followed).toMatchObject([{ annotationId, correction: null }]);
+    });
+
+    /** @scenario "An agreement never replaces another person's correction" */
+    it("counts the other person's correction when one of two people who corrected agrees", async () => {
+      const { batches, correct, annotations } = setUpBatch();
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      await correct(1, ANN);
+      await correct(1, BEN);
+
+      await batches.agree({ projectId: PROJECT_ID, batchId, evaluationId: "evaluation-1" }, BEN);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, BEN);
+      expect(openBatch).toMatchObject({ reviewed: 1, agreed: 0, corrected: 1, people: ["Ann"] });
+      expect(openBatch?.items[0]?.review).toMatchObject({ outcome: "corrected", by: "Ann" });
+      expect(annotations.map(({ userId }) => userId)).toEqual([ANN.id]);
     });
 
     /** @scenario "A batch finishes once enough of it is reviewed" */

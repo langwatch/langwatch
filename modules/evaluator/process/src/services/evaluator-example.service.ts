@@ -40,7 +40,7 @@ export class EvaluatorExampleService {
 
   private constructor(
     private readonly deps: Readonly<{
-      repository: Pick<EvaluatorRepository, "findById" | "update" | "findVersion">;
+      repository: Pick<EvaluatorRepository, "findById" | "findAll" | "update" | "findVersion">;
       engines: Pick<EvaluatorEngineService, "isRecording">;
     }>,
   ) {}
@@ -76,8 +76,33 @@ export class EvaluatorExampleService {
     });
   }
 
-  /** The held example with its correction's answer and note; gone when the judge can't give it. */
-  update({
+  /**
+   * The example made from a correction, on every judge of the project that holds it, with the
+   * answer and note the correction has now; gone where there is none or the judge can't give it.
+   */
+  async follow({
+    annotationId,
+    correction,
+    projectId,
+    caller,
+  }: Omit<ExampleTarget, "evaluatorId"> & {
+    annotationId: string;
+    correction: Pick<JudgeExample, "expected" | "note"> | null;
+  }): Promise<void> {
+    if (!(await this.deps.engines.isRecording(projectId))) return;
+    const evaluators = await this.deps.repository.findAll({ projectId });
+    const holding = evaluators.filter(({ engine }) =>
+      judgeExamplesOf(engine).some((example) => example.annotationId === annotationId),
+    );
+    for (const { id: evaluatorId } of holding) {
+      const target = { projectId, evaluatorId, caller };
+      await (correction
+        ? this.update({ ...target, annotationId, ...correction })
+        : this.remove({ ...target, annotationId }));
+    }
+  }
+
+  private update({
     annotationId,
     expected,
     note,

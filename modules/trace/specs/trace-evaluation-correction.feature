@@ -62,7 +62,7 @@ Feature: Disagreeing with an evaluation result in the trace drawer
   Scenario: The form opens on the person's own earlier correction
     Given a person already corrected the result, with a note
     When they click Disagree again
-    Then the form holds their answer and their note
+    Then the form holds their answer and their note as they are now, whatever was read before
     And the example is ticked only if the judge holds it
 
   @integration

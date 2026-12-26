@@ -406,15 +406,14 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.examples.add(input);
   }
 
-  /** Brings a held example in line with its changed correction, as a new version. */
-  updateJudgeExample(
-    input: {
-      projectId: string;
-      evaluatorId: string;
-      caller: EvaluatorCaller;
-    } & Pick<JudgeExample, "annotationId" | "expected" | "note">,
-  ): Promise<JudgeExamplesHeld> {
-    return this.#dependencies.examples.update(input);
+  /** Brings the examples made from a correction in line with it, on every judge that holds one. */
+  followJudgeExample(input: {
+    projectId: string;
+    annotationId: string;
+    correction: Pick<JudgeExample, "expected" | "note"> | null;
+    caller: EvaluatorCaller;
+  }): Promise<void> {
+    return this.#dependencies.examples.follow(input);
   }
 
   /** Takes the example made from this correction off the judge, as a new version. */

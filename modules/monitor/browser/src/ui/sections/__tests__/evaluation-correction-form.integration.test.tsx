@@ -17,7 +17,7 @@ import { EvaluationCorrectionForm } from "../evaluation-correction-form.tsx";
 const { held, calls } = vi.hoisted(() => ({
   held: {
     /** What the form reads: replaced as one object, so a change is seen. */
-    read: { data: undefined as unknown, error: null as unknown },
+    read: { data: undefined as unknown, error: null as unknown, dataUpdatedAt: 0 },
     listeners: new Set<() => void>(),
   },
   calls: {
@@ -98,8 +98,13 @@ const result = (overrides: Partial<ReviewResult> = {}): ReviewResult => ({
   ...overrides,
 });
 
-const read = (data: ReviewResult | undefined, error: unknown = null) => {
-  held.read = { data, error };
+/** `dataUpdatedAt` 0 is an answer kept from before the form opened. */
+const read = (
+  data: ReviewResult | undefined,
+  error: unknown = null,
+  dataUpdatedAt: number = Infinity,
+) => {
+  held.read = { data, error, dataUpdatedAt };
   for (const listener of held.listeners) listener();
 };
 
@@ -302,6 +307,20 @@ describe("given a person who corrected the result before", () => {
     expect(exampleBox()).not.toBeChecked();
   });
 
+  /** @scenario The form opens on the person's own earlier correction */
+  it("waits for the note as it is now, not one read before it opened", () => {
+    read(earlier(true), null, 0);
+    draw();
+    expect(screen.queryByTestId("correction-form")).not.toBeInTheDocument();
+    expect(screen.getByTestId("correction-loading")).toBeInTheDocument();
+
+    const now = earlier(true);
+    const correction = now.correction && { ...now.correction, note: "Past 60 days" };
+    act(() => read({ ...now, correction }));
+
+    expect(screen.getByRole("textbox", { name: "Why" })).toHaveValue("Past 60 days");
+  });
+
   /** @scenario Unticking takes an earlier example off the judge */
   it("removes the example they untick, and says so", async () => {
     read(earlier(true));
@@ -366,10 +385,11 @@ describe("given a result that cannot be read", () => {
 
   /** @scenario A result that cannot be read keeps what was typed */
   it.each([
-    ["was never read", undefined, new Error("The connection was lost.")],
-    ["has no answer", result({ kind: null }), null],
-  ])("offers Cancel where the result %s", async (_, data, error) => {
-    read(data, error);
+    ["was never read", undefined, new Error("The connection was lost."), 0],
+    ["was not read again", result(), new Error("The connection was lost."), 0],
+    ["has no answer", result({ kind: null }), null, Infinity],
+  ])("offers Cancel where the result %s", async (_, data, error, readAt) => {
+    read(data, error, readAt);
     draw();
     expect(screen.queryByRole("button", { name: "Save correction" })).not.toBeInTheDocument();
 

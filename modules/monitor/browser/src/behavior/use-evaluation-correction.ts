@@ -3,6 +3,7 @@ import type { AnnotationCorrection } from "@langwatch/annotation-contract";
 
 import { savedWordsOf, takenOffWordsOf } from "../model/evaluation-correction.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useResultToReview } from "./use-result-to-review.ts";
 
 export type CorrectionToSave = {
   correction: AnnotationCorrection;
@@ -26,11 +27,11 @@ export function useEvaluationCorrection({
   onSaved: (words: string) => void;
 }) {
   const utils = monitorApi.useUtils();
-  const result = monitorApi.evaluationReviews.getResult.useQuery({ projectId, evaluationId });
+  const { query, result } = useResultToReview({ projectId, evaluationId });
   const addExample = monitorApi.evaluationReviews.addExample.useMutation();
   const removeExample = monitorApi.evaluationReviews.removeExample.useMutation();
   const correct = monitorApi.evaluationReviews.correct.useMutation();
-  const monitorId = result.data?.monitorId ?? null;
+  const monitorId = result?.monitorId ?? null;
 
   const reread = () => {
     void utils.evaluationReviews.getResult.invalidate();
@@ -65,6 +66,8 @@ export function useEvaluationCorrection({
   };
   return {
     result,
+    readError: query.error,
+    readAgain: () => void query.refetch(),
     save: (input: CorrectionToSave) => void save(input),
     isSaving: correct.isPending || addExample.isPending || removeExample.isPending,
     /** The correction was not kept. */

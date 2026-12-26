@@ -293,49 +293,57 @@ describe("Feature: People correct what an online evaluation answered", () => {
     });
   });
 
-  describe("given a correction the judge may hold an example of", () => {
-    const system = { type: "system" };
+  describe("given a correction a judge may hold an example of", () => {
+    const caller = { type: "system" };
     const corrected = async (setup: Parameters<typeof setUpReviews>[0] = {}) => {
       const set = setUpReviews(setup);
       const { annotationId } = await set.corrections.correct(SHOULD_FAIL, ANN);
-      return { ...set, annotationId, follows: { ...RESULT, annotationId } };
+      return { ...set, annotationId, follows: { projectId: PROJECT_ID, annotationId } };
     };
 
     /** @scenario "An example follows the correction it was made from" */
-    it("gives the judge the correction's answer and note as they are now", async () => {
-      const { corrections, annotationId, follows, followed } = await corrected();
+    it("gives the judges the changed answer and note before the change is answered", async () => {
+      const { corrections, annotationId, followed } = await corrected();
+      expect(followed).toEqual([]);
+
       await corrections.correct({ ...SHOULD_FAIL, note: "It is rude" }, ANN);
 
-      await corrections.followCorrection(follows);
+      const correction = { expected: { passed: false }, note: "It is rude" };
+      expect(followed).toEqual([{ annotationId, correction, caller }]);
+    });
 
-      expect(followed).toEqual([
-        { annotationId, expected: { passed: false }, note: "It is rude", caller: system },
-      ]);
+    /** @scenario "An example follows the correction it was made from" */
+    it("keeps the changed correction when its example cannot follow at once", async () => {
+      const { corrections, annotations } = await corrected({ followFails: true });
+
+      await corrections.correct({ ...SHOULD_FAIL, note: "It is rude" }, ANN);
+
+      expect(annotations).toMatchObject([{ comment: "It is rude" }]);
     });
 
     /** @scenario "An example follows the correction it was made from" */
     it.each(["deleted", "cleared"])("takes the example off once it is %s", async (how) => {
-      const { corrections, annotations, annotationId, follows, followed } = await corrected();
+      const { examples, annotations, annotationId, follows, followed } = await corrected();
       const [kept] = annotations;
       if (how === "deleted") annotations.splice(0);
       else if (kept) kept.correction = null;
 
-      await corrections.followCorrection(follows);
+      await examples.follow(follows);
 
-      expect(followed).toEqual([{ annotationId, removed: true, caller: system }]);
+      expect(followed).toEqual([{ annotationId, correction: null, caller }]);
     });
 
     /** @scenario "An example follows the correction it was made from" */
-    it("changes nothing where the judge takes no examples or the result is gone", async () => {
-      const code = await corrected({ takesExamples: false });
-      await code.corrections.followCorrection(code.follows);
-      code.annotations.splice(0);
-      await code.corrections.followCorrection(code.follows);
+    it("follows it without the result it corrected", async () => {
+      const runs = [runOf()];
+      const { examples, annotationId, follows, followed } = await corrected({ runs });
+      runs.splice(0);
 
-      const gone = await corrected();
-      await gone.corrections.followCorrection({ ...gone.follows, evaluationId: "elsewhere" });
+      await examples.follow(follows);
 
-      expect([...code.followed, ...gone.followed]).toEqual([]);
+      expect(followed).toMatchObject([
+        { annotationId, correction: { expected: { passed: false } } },
+      ]);
     });
   });
 

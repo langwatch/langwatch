@@ -30,7 +30,9 @@ Feature: A judge learns from the results people corrected
     Then a new version holds the example with them, its text and place unchanged
     And adding the same example again writes no other version
     And an answer the judge cannot give takes the example off
-    And a correction the judge holds no example from changes nothing
+    And a correction that is gone takes it off
+    And every judge holding an example from the correction follows it, and no other changes
+    And nothing changes in a project with online evaluations off
 
   @unit
   Scenario: A judge at its limit takes no more examples
