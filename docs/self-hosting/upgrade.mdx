@@ -48,7 +48,13 @@ To go back, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the api and the workers
 
 ### PII evaluations need the PII model and an Enterprise license
 
-PII Detection evaluations and guardrails (`presidio/pii_detection`) run only on the LangWatch PII model. Without the model, or without an Enterprise license, every check returns an error and no PII is looked for. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes). The upgrade does not change these evaluations or fix the error.
+PII Detection evaluations and guardrails (`presidio/pii_detection`) run only on the LangWatch PII model.
+
+Without the model or the license, no PII is looked for. Set both up before you upgrade: the license, `piiRedactionModel.enabled=true`, the image `langwatch/pii-redaction-model` in your registry if you mirror images, and room for one pod with 2 to 4 CPU and 7 GiB of memory.
+
+The upgrade keeps your PII evaluations and guardrails on when the model and the license are in place. Without them it switches them off, because they could not check any text. Switch them on again once both are there.
+
+A PII guardrail that is on and has no model to run on now answers `passed: false` over the API, where 3.35 answered `passed: true`. If your application blocks on `passed: false`, it blocks those texts until you set the model up.
 
 To enable the model:
 
