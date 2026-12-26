@@ -104,10 +104,18 @@ findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvalu
 
 #### `findByEvaluator`
 
-The project's monitors that run one evaluator, by id and name; of one mode when named.
+The project's monitors that run one evaluator, by id and name.
 
 ```typescript
 findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]>;
+```
+
+#### `findGuardrailsByEvaluator`
+
+The guardrails that run one evaluator, on or off, each with the version it runs.
+
+```typescript
+findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
 ```
 
 #### `isNameAvailable`

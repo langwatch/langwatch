@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   asksPiiPriceOnSave,
+  labelRunsPiiOf,
   type EditOrigin,
   type SavedMonitor,
 } from "../online-evaluation-edit.ts";
@@ -93,5 +94,63 @@ describe("asksPiiPriceOnSave", () => {
   /** @scenario "Saving an edit asks for the price only when it switches PII detection on" */
   it("asks nothing for a judge that is not PII detection", () => {
     expect(asksPiiPriceOnSave({ judge: LLM, origin: undefined })).toBe(false);
+  });
+
+  /** @scenario "The price is asked by the version the deploy label points at" */
+  it.each([
+    { save: "a label at PII, latest an LLM judge", judge: LLM, labelRunsPii: true, asks: true },
+    { save: "a label at an LLM judge, latest PII", judge: PII, labelRunsPii: false, asks: false },
+    {
+      save: "a label pointing nowhere, latest PII",
+      judge: PII,
+      labelRunsPii: undefined,
+      asks: true,
+    },
+    {
+      save: "PII written as a new version",
+      judge: PII,
+      labelRunsPii: false,
+      writesVersion: true,
+      asks: true,
+    },
+  ])("answers $asks for $save", ({ asks, save: _save, ...read }) => {
+    const origin = originOf({ judge: LLM, enabled: true });
+    expect(asksPiiPriceOnSave({ ...read, origin })).toBe(asks);
+  });
+
+  /** @scenario "The price is asked by the version the deploy label points at" */
+  it.each([
+    { was: "at an LLM judge", savedLabelRunsPii: false, asks: true },
+    { was: "at PII detection", savedLabelRunsPii: true, asks: false },
+  ])("answers $asks for a dropped label that was $was", ({ savedLabelRunsPii, asks }) => {
+    const origin = originOf({ judge: PII, enabled: true });
+    expect(asksPiiPriceOnSave({ judge: PII, origin, savedLabelRunsPii })).toBe(asks);
+  });
+});
+
+describe("labelRunsPiiOf", () => {
+  const versionOf = ({ version, evaluatorType }: { version: number; evaluatorType: string }) => ({
+    id: `version_${version}`,
+    type: "evaluator",
+    config: { evaluatorType },
+    version,
+  });
+  const versions = [
+    versionOf({ version: 2, evaluatorType: "langevals/llm_boolean" }),
+    versionOf({ version: 1, evaluatorType: "presidio/pii_detection" }),
+  ];
+  const labels = [
+    { label: "production", version: 1 },
+    { label: "staging", version: 2 },
+  ];
+
+  /** @scenario "The price is asked by the version the deploy label points at" */
+  it.each([
+    { label: "production", runsPii: true },
+    { label: "staging", runsPii: false },
+    { label: "canary", runsPii: undefined },
+    { label: undefined, runsPii: undefined },
+  ])("answers $runsPii for the label $label", ({ label, runsPii }) => {
+    expect(labelRunsPiiOf({ label, versions, labels })).toBe(runsPii);
   });
 });

@@ -29,6 +29,8 @@ export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]>;
+  /** The guardrails that run one evaluator, on or off, read at one moment. */
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
   /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
   findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;

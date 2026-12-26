@@ -164,6 +164,18 @@ describe("given an organization without the plan PII detection needs", () => {
     expect(await isOn(id)).toBe(true);
   });
 
+  /** @scenario "PII detection at a label counts as PII detection" */
+  it("turns an LLM judge into a PII evaluator whose label points at an LLM judge", async () => {
+    const { app } = await appWithLabels();
+    const { id } = await app.create(judge());
+
+    await app.update({ ...creation({ evaluatorLabel: "production" }), mappings: {}, id });
+
+    const saved = await app.getById({ id, projectId: PROJECT_ID });
+    expect(saved).toMatchObject({ enabled: true, evaluatorId: "pii" });
+    expect(saved.piiEnabledAt ?? null).toBeNull();
+  });
+
   /** @scenario "Everything else about PII detection needs no plan" */
   it("switches it off, and renames one that is on", async () => {
     const { app, plan, isOn } = appWithPlan({ kind: "available" });
@@ -250,23 +262,34 @@ describe("given an organization with the plan and the PII price", () => {
     expect(guardrail?.piiPriceConfirmedAt).toBeInstanceOf(Date);
     expect(await confirmedAt(app, id)).toBeNull();
   });
+
+  /** @scenario "A yes on a save that leaves PII detection is not kept" */
+  it("saves no yes when the save turns PII detection into an LLM judge", async () => {
+    const { app } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation());
+
+    await app.update({ ...judge(), mappings: {}, id, confirmsPiiPrice: true });
+
+    expect(await confirmedAt(app, id)).toBeNull();
+  });
 });
 
-describe("given an experiment that judges with PII detection", () => {
-  const published = {
-    projectId: PROJECT_ID,
-    experimentId: "experiment-1",
-    name: "Personal data",
-    checkType: PII_TYPE,
-    slug: "personal-data",
-    preconditions: [],
-    parameters: {},
-    mappings: {},
-    sample: 1,
-    enabled: true,
-    executionMode: "ON_MESSAGE",
-  };
+/** PII detection an experiment publishes switched on. */
+const published = {
+  projectId: PROJECT_ID,
+  experimentId: "experiment-1",
+  name: "Personal data",
+  checkType: PII_TYPE,
+  slug: "personal-data",
+  preconditions: [],
+  parameters: {},
+  mappings: {},
+  sample: 1,
+  enabled: true,
+  executionMode: "ON_MESSAGE",
+};
 
+describe("given an experiment that judges with PII detection", () => {
   /** @scenario "Publishing PII detection from an experiment needs the plan when that switches it on" */
   it("refuses to publish it without the plan, and writes nothing", async () => {
     const { app } = appWithPlan(NOT_PAID);
@@ -307,7 +330,7 @@ describe("given a server that cannot tell whether PII detection is paid for", ()
 
 describe("given PII detection that is on since before its price", () => {
   /** An app over one stored row, on without a date, as the release before the price left it. */
-  async function appWithOldRow() {
+  async function appWithOldRow({ experimentId = null }: { experimentId?: string | null } = {}) {
     const evaluators = new FakeMonitorEvaluators(["pii"], {
       pii: { evaluatorType: PII_TYPE, settings: {} },
     });
@@ -317,6 +340,7 @@ describe("given PII detection that is on since before its price", () => {
       projectId: PROJECT_ID,
       checkType: PII_TYPE,
       evaluatorId: "pii",
+      experimentId,
     });
     const repository = MemoryMonitorRepository.create({ seed: [{ ...row, evaluator: pii }] });
     const app = createMonitorTestApp({
@@ -324,7 +348,16 @@ describe("given PII detection that is on since before its price", () => {
       repositories: createMonitorTestRepositories(repository),
     });
     const stored = () => app.getById({ id: row.id, projectId: PROJECT_ID });
-    return { app, repository, row, stored };
+    const switchOff = () =>
+      repository.recordMove({
+        id: row.id,
+        projectId: PROJECT_ID,
+        revision: fromDate(row.updatedAt),
+        readCheckType: PII_TYPE,
+        checkType: PII_TYPE,
+        switchOff: true,
+      });
+    return { app, repository, row, stored, switchOff };
   }
 
   /** @scenario "A yes on PII detection that is already on counts as switching it on" */
@@ -342,18 +375,10 @@ describe("given PII detection that is on since before its price", () => {
 
   /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
   it("stays off when the move switches it off before a save that says on writes", async () => {
-    const { app, repository, row, stored } = await appWithOldRow();
+    const { app, repository, row, stored, switchOff } = await appWithOldRow();
     const write = repository.update.bind(repository);
     const update = vi.spyOn(repository, "update").mockImplementationOnce(async (input) => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      await repository.recordMove({
-        id: row.id,
-        projectId: PROJECT_ID,
-        revision: fromDate(row.updatedAt),
-        readCheckType: PII_TYPE,
-        checkType: PII_TYPE,
-        switchOff: true,
-      });
+      await switchOff();
       return write(input);
     });
 
@@ -364,6 +389,25 @@ describe("given PII detection that is on since before its price", () => {
     });
 
     expect(update).toHaveBeenCalledTimes(2);
+    expect(await stored()).toMatchObject({ enabled: false, name: "Names and emails" });
+  });
+
+  /** @scenario "A publish that read PII detection on does not undo the move's switch-off" */
+  it("stays off when the move switches it off before an experiment publishes it again", async () => {
+    const { app, repository, stored, switchOff } = await appWithOldRow({
+      experimentId: published.experimentId,
+    });
+    const write = repository.upsertForExperiment.bind(repository);
+    const upsert = vi
+      .spyOn(repository, "upsertForExperiment")
+      .mockImplementationOnce(async (input) => {
+        await switchOff();
+        return write(input);
+      });
+
+    await app.upsertForExperiment({ ...published, name: "Names and emails" });
+
+    expect(upsert).toHaveBeenCalledTimes(2);
     expect(await stored()).toMatchObject({ enabled: false, name: "Names and emails" });
   });
 });

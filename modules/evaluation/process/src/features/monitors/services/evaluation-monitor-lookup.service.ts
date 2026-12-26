@@ -15,7 +15,7 @@ import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contra
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
 type Deps = {
-  monitors: Pick<MonitorApi, "findBySlug" | "findByEvaluator" | "findById">;
+  monitors: Pick<MonitorApi, "findBySlug" | "findGuardrailsByEvaluator">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
 };
 
@@ -65,16 +65,9 @@ export class EvaluationMonitorLookupService {
 
   /** PII only: it is paid, so the upgrade switched it off, and off it must let text through. */
   async isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean> {
-    const { projectId } = input;
-    const named = await this.deps.monitors.findByEvaluator({
-      ...input,
-      executionMode: "AS_GUARDRAIL",
-    });
-    const guardrails = await Promise.all(
-      named.map(({ id }) => this.deps.monitors.findById({ projectId, id })),
-    );
-    const found = guardrails.filter((guardrail) => guardrail !== undefined);
-    return found.length > 0 && found.every((guardrail) => !guardrail.enabled && runsPii(guardrail));
+    const guardrails = await this.deps.monitors.findGuardrailsByEvaluator(input);
+    if (guardrails.length === 0) return false;
+    return guardrails.every((guardrail) => !guardrail.enabled && runsPii(guardrail));
   }
 
   /** A monitor with an evaluator runs its resolved version's engine and settings, as runs do. */

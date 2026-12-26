@@ -13,6 +13,7 @@ import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import {
   asksPiiPriceOnSave,
+  labelRunsPiiOf,
   type EditOrigin,
   type SavedMonitor,
 } from "../model/online-evaluation-edit.ts";
@@ -119,6 +120,8 @@ export type OnlineEvaluationForm = Readonly<{
   issues: FormIssues;
   /** Whether the form itself can save; a refused query alone does not block a retry. */
   canSave: boolean;
+  /** Whether a save switches PII detection on, which has a price to say yes to first. */
+  asksPiiPrice: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
   /** Whether a save writes a version of the evaluator it runs; always true for a new evaluation. */
@@ -544,7 +547,13 @@ export function useOnlineEvaluationForm({
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
   const issues = withRefusal({ formIssues, refusal });
 
-  const needsPriceAnswer = useNeedsPriceAnswer({ judge, origin });
+  const { asksPiiPrice, needsPriceAnswer } = usePiiPriceOnSave({
+    projectId,
+    judge,
+    origin,
+    label,
+    isJudgeChanged,
+  });
   const writer: Omit<SaveWriter, "onWritten"> = {
     projectId,
     write,
@@ -639,6 +648,7 @@ export function useOnlineEvaluationForm({
     setConditions: (next) => setKeptConditions({ kind: "list", conditions: next }),
     issues,
     canSave: !isBlocked,
+    asksPiiPrice,
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
@@ -651,9 +661,56 @@ export function useOnlineEvaluationForm({
   };
 }
 
-/** Whether this save asks for PII detection's price first: only where it has one. */
-function useNeedsPriceAnswer(save: { judge: JudgeDraft; origin: EditOrigin | undefined }): boolean {
-  return useMonitorHost().isPiiPriced() && asksPiiPriceOnSave(save);
+/** Whether the evaluator's version at a label detects PII; undefined without one, or until read. */
+function useLabelRunsPii({
+  projectId,
+  evaluatorId,
+  label,
+}: {
+  projectId: string;
+  evaluatorId: string | undefined;
+  label: string | undefined;
+}): boolean | undefined {
+  const { data } = monitorApi.evaluators.listVersions.useQuery(
+    { projectId, evaluatorId: evaluatorId ?? "" },
+    { enabled: !!evaluatorId && label !== undefined },
+  );
+  return labelRunsPiiOf({ label, versions: data?.versions ?? [], labels: data?.labels ?? [] });
+}
+
+/**
+ * Whether this save switches PII detection on, by the version its label points at, and whether
+ * that has a price here to say yes to.
+ */
+function usePiiPriceOnSave({
+  projectId,
+  judge,
+  origin,
+  label,
+  isJudgeChanged,
+}: {
+  projectId: string;
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+  label: string | undefined;
+  isJudgeChanged: boolean;
+}): { asksPiiPrice: boolean; needsPriceAnswer: boolean } {
+  const isPriced = useMonitorHost().isPiiPriced();
+  const evaluatorId = targetEvaluatorOf({ judge, origin });
+  const labelRunsPii = useLabelRunsPii({ projectId, evaluatorId, label });
+  const savedLabelRunsPii = useLabelRunsPii({
+    projectId,
+    evaluatorId: origin?.evaluatorId,
+    label: labelOf(origin),
+  });
+  const asksPiiPrice = asksPiiPriceOnSave({
+    judge,
+    origin,
+    labelRunsPii,
+    savedLabelRunsPii,
+    writesVersion: isJudgeChanged && judge.engine !== "specialised",
+  });
+  return { asksPiiPrice, needsPriceAnswer: isPriced && asksPiiPrice };
 }
 
 /**

@@ -78,21 +78,47 @@ export type EditOrigin = Readonly<{
   notes: readonly string[];
 }>;
 
+/** Whether the version a label points at detects PII; undefined for a label that points nowhere. */
+export function labelRunsPiiOf({
+  label,
+  versions,
+  labels,
+}: {
+  label: string | undefined;
+  versions: readonly Readonly<Parameters<typeof judgeOfEvaluator>[0] & { version: number }>[];
+  labels: readonly Readonly<{ label: string; version: number }>[];
+}): boolean | undefined {
+  const at = label === undefined ? undefined : labels.find((row) => row.label === label);
+  const version = at && versions.find((row) => row.version === at.version);
+  if (!version) return undefined;
+  const reading = judgeOfEvaluator(version);
+  return reading.kind === "editable" && reading.judge.engine === "pii";
+}
+
 /**
  * Whether saving asks for the PII price: only a save that switches PII detection on does, which a
- * new one, one turned into it and one that paused itself do, also with a picked evaluator.
+ * new one, one turned into it and one that paused itself do, also with a picked evaluator. A deploy
+ * label runs the version it points at, and a judge written as a new version can become that one.
  */
 export function asksPiiPriceOnSave({
   judge,
   origin,
+  labelRunsPii,
+  savedLabelRunsPii,
+  writesVersion = false,
 }: {
   judge: JudgeDraft;
   origin: EditOrigin | undefined;
+  labelRunsPii?: boolean | undefined;
+  savedLabelRunsPii?: boolean | undefined;
+  writesVersion?: boolean | undefined;
 }): boolean {
-  if (judgeRunOf(judge).engine !== "pii") return false;
+  const isPii = judgeRunOf(judge).engine === "pii";
+  if (!(labelRunsPii ?? isPii) && !(writesVersion && isPii)) return false;
   if (!origin) return true;
   const { enabled, autoPausedAt } = origin.monitor;
-  return enabled ? judgeRunOf(origin.judge).engine !== "pii" : Boolean(autoPausedAt);
+  if (!enabled) return Boolean(autoPausedAt);
+  return !(savedLabelRunsPii ?? judgeRunOf(origin.judge).engine === "pii");
 }
 
 /** What an edit needs beyond its origin: why its evaluator is not edited here, if it is not. */

@@ -268,6 +268,10 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.findByEvaluator(input);
   }
 
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]> {
+    return this.#monitors.findGuardrailsByEvaluator(input);
+  }
+
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
     return this.#monitors.getById(input);
   }

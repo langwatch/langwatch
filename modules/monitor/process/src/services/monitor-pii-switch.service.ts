@@ -17,7 +17,7 @@ import {
 } from "../rules/monitor-pii.rules.ts";
 
 type Deps = Readonly<{
-  repository: Pick<MonitorRepository, "findById" | "findByExperiment">;
+  repository: Pick<MonitorRepository, "findById">;
   evaluators: Pick<EvaluatorApi, "getById" | "atLabelOrLatest">;
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
 }>;
@@ -62,23 +62,30 @@ export class MonitorPiiSwitchService {
     if (input.enabled === false) return {};
     const existing = await this.deps.repository.findById(input);
     if (!existing || !(input.enabled ?? existing.enabled)) return {};
-    if (existing.enabled && (await this.runsPii(existing))) {
-      return input.confirmsPiiPrice ? this.switchOn(input) : {};
-    }
-    if (savesPiiDetectionNext({ input, existing })) return this.switchOn(input);
+    const isOnAlready = existing.enabled && (await this.runsPii(existing));
+    if (isOnAlready && !input.confirmsPiiPrice) return {};
     const evaluator = evaluatorId
       ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
       : existing.evaluator;
     const checkType = input.keepsCheckType ? existing.checkType : input.checkType;
     const evaluatorLabel =
       input.evaluatorLabel === undefined ? existing.evaluatorLabel : input.evaluatorLabel;
-    const isPii = await this.runsPii({ checkType, evaluator, evaluatorLabel });
+    const isLatestPii = runsPiiDetection({ checkType: existing.checkType, evaluator });
+    const isPii =
+      savesPiiDetectionNext({ input, existing, isLatestPii }) ||
+      (await this.runsPii({ checkType, evaluator, evaluatorLabel }));
     return isPii ? this.switchOn(input) : {};
   }
 
-  async onPublish(input: MonitorExperimentUpsertInput): Promise<PiiSwitch> {
+  /** Decided on the row the publish writes over, so its write is refused once that changed. */
+  async onPublish({
+    input,
+    existing,
+  }: {
+    input: MonitorExperimentUpsertInput;
+    existing: Monitor | undefined;
+  }): Promise<PiiSwitch> {
     if (!input.enabled || !runsPiiDetection(input)) return {};
-    const [existing] = await this.deps.repository.findByExperiment(input);
     if (existing?.enabled && runsPiiDetection(existing)) return {};
     return this.switchOn(input);
   }

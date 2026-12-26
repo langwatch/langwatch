@@ -42,6 +42,18 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then the save is refused as out of date and starts again from the stored evaluation
     And the evaluation stays off, also when the save says it is on
 
+  @unit
+  Scenario: The move leaves an evaluator that no longer detects personal data on
+    Given an evaluation whose PII evaluator was changed to an LLM judge or to code
+    When the move runs
+    Then it stays on
+
+  @unit
+  Scenario: A publish that read PII detection on does not undo the move's switch-off
+    Given an experiment's PII detection that is on when it is published again
+    When the move switches it off before the publish is written
+    Then the publish is stored and PII detection stays off
+
   # --- Switching it on ---
 
   @unit
@@ -122,6 +134,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     When the move switches it off
     Then its yes is gone
 
+  @unit
+  Scenario: A yes on a save that leaves PII detection is not kept
+    Given PII detection that is on
+    When a save turns it into an LLM judge and carries a yes to the price
+    Then no yes is saved
+
   # --- On the page ---
 
   @integration
@@ -140,6 +158,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     When a member switches PII detection on
     Then no dialog opens, it is on, and no yes to a price is saved
     And nothing offers to confirm a price
+
+  @integration
+  Scenario: An organization on the free list that accepted the price is shown it
+    Given an organization LangWatch pays PII detection for on LangWatch Cloud
+    When an admin has accepted the price in Data privacy, or that cannot be read yet
+    Then switching PII detection on shows its price first
 
   @integration
   Scenario: A self-hosted server without the licence says only what it needs
@@ -194,6 +218,24 @@ Feature: PII detection runs only once someone switches it on with its price know
     When the member saves it
     Then the price is asked when it was on with another judge, or had paused itself
     And it is not asked when PII detection was already on, with a yes or without, or when it is off
+
+  @unit
+  Scenario: The price is asked by the version the deploy label points at
+    Given an evaluator whose deploy label points at another version than its latest
+    When a save picks that label, drops it, or writes PII detection as a new version
+    Then the price is asked when that switches PII detection on, whatever the latest version is
+
+  @integration
+  Scenario: The editor asks the price by the version the picked label points at
+    Given an evaluator of the project whose label points at PII detection and whose latest version does not
+    When the member picks it with that label for a new evaluation and saves
+    Then the price is asked before anything is written, and the save carries the yes
+
+  @integration
+  Scenario: The previous drawer asks the price by the version the deploy label points at
+    Given the previous drawer and an evaluator whose label points at another version than its latest
+    When the member saves with that label
+    Then the price is asked when the label's version is PII detection, and only then
 
   @integration
   Scenario: Picking an evaluator that detects personal data asks for the price too

@@ -48,7 +48,11 @@ describe("<OnlineEvaluationDrawer /> deploy label", () => {
     clearOnlineEvaluationDrawerState();
     mockUpdateMutate.mockClear();
     state.mockVersions = {
-      versions: [{ version: 2 }, { version: 1 }],
+      versions: [2, 1].map((version) => ({
+        version,
+        type: "evaluator",
+        config: { evaluatorType: "langevals/exact_match" },
+      })),
       labels: [{ label: "production", version: 1 }],
       availableLabels: ["production", "staging"],
     };

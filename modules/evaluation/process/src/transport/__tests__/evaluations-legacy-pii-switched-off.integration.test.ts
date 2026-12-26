@@ -42,16 +42,21 @@ async function piiGuardrail({
     caller: { type: "user", id: "user-1" },
   });
   const monitors = monitorsOverMemory({ evaluators, seed: [], joined: [evaluator] });
-  const guard = (input: { name: string; enabled: boolean; checkType?: string }) =>
+  const guard = (input: {
+    name: string;
+    enabled: boolean;
+    checkType?: string;
+    executionMode?: "AS_GUARDRAIL" | "ON_MESSAGE";
+  }) =>
     monitors.create({
       checkType: evaluatorType,
+      executionMode: "AS_GUARDRAIL",
       ...input,
       projectId: PROJECT_ID,
       preconditions: [],
       parameters: {},
       mappings: {},
       sample: 1,
-      executionMode: "AS_GUARDRAIL",
       evaluatorId: evaluator.id,
     });
   const lookup = EvaluationMonitorLookupService.create({
@@ -118,6 +123,7 @@ describe.each([
   it("passes any text, empty included, and runs nothing once it is off", async () => {
     const { call, guard, ran, byEvaluator } = await piiGuardrail({ failsClosed });
     const guardrail = await guard({ name: "Personal data", enabled: false });
+    await guard({ name: "Online evaluation", enabled: true, executionMode: "ON_MESSAGE" });
 
     for (const slug of [guardrail.slug, byEvaluator]) {
       expect(await call(slug)).toMatchObject(SWITCHED_OFF);

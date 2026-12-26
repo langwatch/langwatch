@@ -5,7 +5,7 @@
 import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import { PII_DETECTION_EVALUATOR, type Evaluator } from "@langwatch/evaluator-contract";
 import type { Monitor, MonitorUpdateInput } from "@langwatch/monitor-contract";
-import { toDate, type Instant } from "@langwatch/time";
+import { nowInstant, toDate, type Instant } from "@langwatch/time";
 
 /** What a write that switches PII detection on, or confirms its price, stores. */
 export type PiiSwitch = { piiEnabledAt?: Instant; piiPriceConfirmedAt?: Instant };
@@ -19,6 +19,13 @@ export function piiSwitchOf({
     ...(piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {}),
     ...(piiPriceConfirmedAt ? { piiPriceConfirmedAt: toDate(piiPriceConfirmedAt) } : {}),
   };
+}
+
+/** The revision a switch-off writes: always after the one it read, also in the same millisecond. */
+export function switchOffRevisionOf(read: Instant): Instant {
+  const now = nowInstant();
+  const isLater = now.epochMilliseconds > read.epochMilliseconds;
+  return isLater ? now : read.add({ milliseconds: 1 });
 }
 
 /** The evaluator type an evaluator's config names, else the fallback. */
@@ -60,12 +67,16 @@ export function runsPiiDetection({
 export function savesPiiDetectionNext({
   input,
   existing,
+  isLatestPii,
 }: {
   input: Pick<MonitorUpdateInput, "checkType" | "confirmsPiiPrice"> & { keepsCheckType?: true };
   existing: Pick<Monitor, "checkType">;
+  /** The latest version detects already, so none is still to be saved and the label decides. */
+  isLatestPii: boolean;
 }): boolean {
   if (input.keepsCheckType || input.checkType !== PII_DETECTION_EVALUATOR) return false;
-  return existing.checkType !== PII_DETECTION_EVALUATOR || input.confirmsPiiPrice === true;
+  if (input.confirmsPiiPrice) return true;
+  return !isLatestPii && existing.checkType !== PII_DETECTION_EVALUATOR;
 }
 
 /**

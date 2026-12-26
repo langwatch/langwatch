@@ -255,6 +255,32 @@ describe("given Specialised model on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ evaluatorLabel: "production" });
   });
 
+  /** @scenario "The editor asks the price by the version the picked label points at" */
+  it("shows the price for a label at a PII version of an evaluator that now checks safety", async () => {
+    store.versions[SAFETY.id] = {
+      versions: [
+        { version: 3, type: "evaluator", config: SAFETY.config },
+        { version: 2, type: "evaluator", config: PERSONAL_DATA.config },
+      ],
+      labels: [{ label: "production", version: 2 }],
+      availableLabels: ["production"],
+    };
+    await openNew();
+    await pick(SAFETY.id);
+    await user().click(screen.getByRole("combobox", { name: "Uses version" }));
+    await user().click(await screen.findByRole("option", { name: /production/ }));
+    await save();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(wrote("monitors.create")).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({
+      evaluatorLabel: "production",
+      confirmsPiiPrice: true,
+    });
+  });
+
   /** @scenario "Test it runs the evaluator picked" */
   it.each([
     {

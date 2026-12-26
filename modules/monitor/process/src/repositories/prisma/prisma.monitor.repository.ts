@@ -32,11 +32,11 @@ import {
 import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
 import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
-import { type Instant, nowInstant, toDate } from "@langwatch/time";
+import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
-import { piiSwitchOf, type PiiSwitch } from "../../rules/monitor-pii.rules.ts";
+import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -193,12 +193,24 @@ export class PrismaMonitorRepository
   }
 
   async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
-    const { projectId, evaluatorId, executionMode } = input;
+    const { projectId, evaluatorId } = input;
     return this.prisma.monitor.findMany({
-      where: { projectId, evaluatorId, ...(executionMode ? { executionMode } : {}) },
+      where: { projectId, evaluatorId },
       select: { id: true, name: true },
       orderBy: { id: "asc" },
     });
+  }
+
+  async findGuardrailsByEvaluator(
+    input: MonitorsOfEvaluatorInput,
+  ): Promise<MonitorWithEvaluator[]> {
+    const { projectId, evaluatorId } = input;
+    const rows = await this.prisma.monitor.findMany({
+      where: { projectId, evaluatorId, executionMode: "AS_GUARDRAIL" },
+      include: { evaluator: true },
+      orderBy: { id: "asc" },
+    });
+    return rows.map(mapMonitorWithEvaluator);
   }
 
   async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
@@ -517,7 +529,7 @@ export class PrismaMonitorRepository
       },
       data: {
         checkType: input.checkType,
-        updatedAt: input.switchOff ? toDate(nowInstant()) : revision,
+        updatedAt: input.switchOff ? toDate(switchOffRevisionOf(input.revision)) : revision,
         ...(input.switchOff ? { enabled: false, piiPriceConfirmedAt: null } : {}),
         ...(queryOnlyPreconditions
           ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }

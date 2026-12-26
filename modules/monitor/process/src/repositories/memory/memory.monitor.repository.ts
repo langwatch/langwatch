@@ -37,7 +37,7 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
-import { piiSwitchOf, type PiiSwitch } from "../../rules/monitor-pii.rules.ts";
+import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -103,12 +103,22 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }
 
   async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
-    const { projectId, evaluatorId, executionMode } = input;
+    const { projectId, evaluatorId } = input;
     return this.#rows
       .filter((row) => row.projectId === projectId && row.evaluatorId === evaluatorId)
-      .filter((row) => !executionMode || row.executionMode === executionMode)
       .map(({ id, name }) => ({ id, name }))
       .toSorted((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  async findGuardrailsByEvaluator(
+    input: MonitorsOfEvaluatorInput,
+  ): Promise<MonitorWithEvaluator[]> {
+    const { projectId, evaluatorId } = input;
+    return this.#rows
+      .filter((row) => row.projectId === projectId && row.evaluatorId === evaluatorId)
+      .filter((row) => row.executionMode === "AS_GUARDRAIL")
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .map((row) => this.#withEvaluator(row));
   }
 
   async findBatchSchedules(input: {
@@ -383,7 +393,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
     if (input.switchOff) {
-      const updatedAt = toDate(nowInstant());
+      const updatedAt = toDate(switchOffRevisionOf(input.revision));
       Object.assign(row, { enabled: false, piiPriceConfirmedAt: null, updatedAt });
     }
     if (input.queryOnlyPreconditions) {

@@ -288,6 +288,36 @@ function contractCases(backend: Backend): void {
       expect(found[0]?.mappings).toEqual(mappings);
     });
 
+    /** @scenario "A switched-off PII guardrail lets text through" */
+    it("lists one evaluator's guardrails, on or off, and no online evaluation", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const projectId = backend.projectId();
+      const guardrail = { executionMode: "AS_GUARDRAIL" as const, evaluatorId };
+      const base = id("guardrails");
+      const on = await backend.repository().create(creation({ ...guardrail, id: `${base}-a` }));
+      const off = await backend
+        .repository()
+        .create({ ...creation({ ...guardrail, id: `${base}-b` }), enabled: false });
+      await backend.repository().create(creation({ evaluatorId }));
+      await backend
+        .repository()
+        .create(creation({ executionMode: "AS_GUARDRAIL", evaluatorId: backend.judgeId() }));
+
+      const found = await backend
+        .repository()
+        .findGuardrailsByEvaluator({ projectId, evaluatorId });
+
+      expect(found.map((row) => [row.id, row.enabled, row.evaluator?.id])).toEqual([
+        [on.id, true, evaluatorId],
+        [off.id, false, evaluatorId],
+      ]);
+      await expect(
+        backend
+          .repository()
+          .findGuardrailsByEvaluator({ projectId: backend.otherProjectId(), evaluatorId }),
+      ).resolves.toEqual([]);
+    });
+
     /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
     it("reads a workflow evaluator's saved workflow, and none for any other evaluator", async () => {
       const workflow = backend.workflowEvaluator();
@@ -670,7 +700,6 @@ function contractCases(backend: Backend): void {
       const created = await backend.repository().create({ ...input, enabled: true });
       const key = { id: created.id, projectId: backend.projectId() };
       const revision = fromDate(created.updatedAt);
-      await new Promise((resolve) => setTimeout(resolve, 5));
 
       const switchedOff = await backend.repository().recordMove({
         ...key,

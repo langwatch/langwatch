@@ -32,7 +32,7 @@ export const monitorProcessModule: PublishedProcessModule<
       tenants: "organization",
       title: "Online evaluations move to LangWatch engines and queries",
       description:
-        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match. Each is kept on or off as it was, except PII detection, which is switched off until someone switches it on.",
+        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match. Each is kept on or off as it was, except PII detection, which is switched off until someone switches it on. PII detection stays on where someone switched it on since its price was shown, in a project held because its editor flag is off, and in an organization that finished this step before.",
       // An older image ignores kept conditions and leaves a stale query on a level edit (ADR-274).
       needsOldWritersGone: true,
       requiresOperatorConfirmation: false,

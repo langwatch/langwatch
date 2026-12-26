@@ -65,7 +65,10 @@ import { SmallLabel } from "@langwatch/design-system/small-label";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 
 import { evaluatorApi } from "../../../behavior/evaluator-api.ts";
-import { useEvaluatorLabelOptions } from "../../../behavior/use-evaluator-label-options.ts";
+import {
+  type LabelledEvaluatorVersion,
+  useEvaluatorLabelOptions,
+} from "../../../behavior/use-evaluator-label-options.ts";
 import { usePiiPriceAsk } from "../../../behavior/use-pii-price-ask.tsx";
 import { EvaluatorSelectionBox } from "../../elements/evaluations/evaluator-selection-box.tsx";
 import { StepRadio } from "../../elements/evaluations/step-button.tsx";
@@ -244,7 +247,18 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   const updateMutation = evaluatorApi.monitors.update.useMutation({
     onSuccess: () => finishSave(monitorId),
   });
-  const piiPrice = usePiiPriceAsk({ projectId: project?.id, saved: monitorQuery.data });
+  const labelOptions = useEvaluatorLabelOptions({
+    projectId: project?.id,
+    evaluatorId: selectedEvaluator?.id,
+  });
+  const piiPrice = usePiiPriceAsk({
+    projectId: project?.id,
+    saved: savedAsItRuns({
+      saved: monitorQuery.data,
+      selectedEvaluator,
+      versionAt: labelOptions.versionAt,
+    }),
+  });
 
   // Compute all fields from the evaluator (pre-computed by API for both built-in and workflow)
 
@@ -316,11 +330,6 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
     threadIdleTimeout,
     evaluatorLabel,
   ]);
-  const labelOptions = useEvaluatorLabelOptions({
-    projectId: project?.id,
-    evaluatorId: selectedEvaluator?.id,
-  });
-
   // Mark form as dirty when user makes changes to non-form-managed state
   const markDirty = useCallback(() => setHasUnsavedChanges(true), []);
 
@@ -411,6 +420,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
         level,
         threadIdleTimeout,
         evaluatorLabel,
+        labelledVersion: labelOptions.versionAt(evaluatorLabel),
       },
       create: (payload) => piiPrice.ask(payload, createMutation.mutate),
       update: (payload) => piiPrice.ask(payload, updateMutation.mutate),
@@ -433,6 +443,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
     level,
     threadIdleTimeout,
     evaluatorLabel,
+    labelOptions,
   ]);
 
   // Run on text
@@ -808,6 +819,45 @@ function withPreconditionEdit(
   return { ...p, ...updates };
 }
 
+/** The check type of an evaluator, by the version a deploy label points at when there is one. */
+function checkTypeOf({
+  evaluator,
+  labelledVersion,
+}: {
+  evaluator: WireEvaluatorWithFields;
+  labelledVersion: LabelledEvaluatorVersion | undefined;
+}): string {
+  const { type, config } = labelledVersion ?? evaluator;
+  return monitorCheckType({
+    isWorkflowEvaluator: type === "workflow",
+    evaluatorKind: type,
+    evaluatorId: evaluator.id,
+    configuredEvaluatorType: (config as { evaluatorType?: string } | null)?.evaluatorType,
+  });
+}
+
+/** The saved evaluation with the check type its own deploy label runs. */
+function savedAsItRuns<
+  Saved extends {
+    checkType: string;
+    evaluatorId?: string | null | undefined;
+    evaluatorLabel?: string | null | undefined;
+  },
+>({
+  saved,
+  selectedEvaluator,
+  versionAt,
+}: {
+  saved: Saved | undefined;
+  selectedEvaluator: WireEvaluatorWithFields | null;
+  versionAt: (label: string | null | undefined) => LabelledEvaluatorVersion | undefined;
+}): Saved | undefined {
+  if (!saved || !selectedEvaluator || saved.evaluatorId !== selectedEvaluator.id) return saved;
+  const labelledVersion = versionAt(saved.evaluatorLabel);
+  if (!labelledVersion) return saved;
+  return { ...saved, checkType: checkTypeOf({ evaluator: selectedEvaluator, labelledVersion }) };
+}
+
 function monitorPayload({
   selectedEvaluator,
   projectId,
@@ -818,6 +868,7 @@ function monitorPayload({
   level,
   threadIdleTimeout,
   evaluatorLabel,
+  labelledVersion,
 }: {
   selectedEvaluator: WireEvaluatorWithFields;
   projectId: string;
@@ -828,20 +879,15 @@ function monitorPayload({
   level: EvaluationLevel;
   threadIdleTimeout: number | null;
   evaluatorLabel: string | undefined;
+  labelledVersion: LabelledEvaluatorVersion | undefined;
 }) {
-  const evaluatorConfig = selectedEvaluator.config as {
-    evaluatorType?: string;
+  const evaluatorConfig = (labelledVersion ?? selectedEvaluator).config as {
     settings?: Record<string, unknown>;
   } | null;
   return {
     projectId,
     name: name.trim(),
-    checkType: monitorCheckType({
-      isWorkflowEvaluator: selectedEvaluator.type === "workflow",
-      evaluatorKind: selectedEvaluator.type,
-      evaluatorId: selectedEvaluator.id,
-      configuredEvaluatorType: evaluatorConfig?.evaluatorType,
-    }),
+    checkType: checkTypeOf({ evaluator: selectedEvaluator, labelledVersion }),
     preconditions,
     settings: evaluatorSettingsSchema.parse(evaluatorConfig?.settings ?? {}),
     mappings: serializeMappingsToMappingState(mappings),

@@ -300,7 +300,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
     @integration
     Scenario: A switched-off PII guardrail lets text through
-      Given a saved PII evaluator whose only guardrail is switched off
+      Given a saved PII evaluator whose only guardrail is switched off, and an online evaluation of it that is on
       When the guardrails API is called with the guardrail's slug or with "evaluators/" and the evaluator's
       Then the answer is skipped with passed true, whatever the text and with the editor flag on or off
       And nothing runs and nothing is billed

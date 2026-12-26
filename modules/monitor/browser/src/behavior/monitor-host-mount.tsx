@@ -30,6 +30,10 @@ import {
   type MonitorScope,
   type MonitorSuccessNotice,
 } from "../model/monitor-host.ts";
+import { monitorApi } from "./monitor-api.ts";
+
+/** How long the free list's answer is kept: an admin who accepts the price refreshes it. */
+const FREE_LIST_STALE_MS = 5 * 60_000;
 
 /** The drawers a new evaluator is written and saved in. */
 const EVALUATOR_CREATE_DRAWERS = ["evaluatorEditor", "codeEvaluatorEditor"];
@@ -42,7 +46,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
   private readonly uiRoute: UiRoute;
   private readonly feedback: UiFeedback;
   private readonly flags: UiFlags;
-  private readonly isSaaS: boolean;
+  private readonly isPriced: boolean;
   private readonly drawer: ReturnType<typeof useDrawer>;
 
   constructor({
@@ -53,7 +57,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     uiRoute,
     feedback,
     flags,
-    isSaaS,
+    isPriced,
     drawer,
   }: {
     hostScope: MonitorScope;
@@ -63,7 +67,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     uiRoute: UiRoute;
     feedback: UiFeedback;
     flags: UiFlags;
-    isSaaS: boolean;
+    isPriced: boolean;
     drawer: ReturnType<typeof useDrawer>;
   }) {
     super();
@@ -74,7 +78,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.uiRoute = uiRoute;
     this.feedback = feedback;
     this.flags = flags;
-    this.isSaaS = isSaaS;
+    this.isPriced = isPriced;
     this.drawer = drawer;
   }
 
@@ -113,7 +117,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
   }
 
   isPiiPriced(): boolean {
-    return this.isSaaS && this.flags.flag(FrontendFlags.release_pii_redaction_model_free) !== true;
+    return this.isPriced;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {
@@ -152,6 +156,23 @@ class HostServiceMonitorHost extends MonitorHostApi {
 }
 
 /**
+ * Whether PII detection is charged for: on Cloud, unless the organization is on the free list and
+ * no admin has accepted the price since. Until that is known it is, so no charge goes unasked.
+ */
+function usePiiPriced(projectId: string | undefined): boolean {
+  const flags = useUiFlags();
+  const { isSaaS } = useUiDeployment();
+  const isOnFreeList =
+    isSaaS && flags.flag(FrontendFlags.release_pii_redaction_model_free) === true;
+  const snapshot = monitorApi.dataPrivacy.getSnapshot.useQuery(
+    { projectId: projectId ?? "" },
+    { enabled: isOnFreeList && !!projectId, staleTime: FREE_LIST_STALE_MS },
+  );
+  if (!isOnFreeList) return isSaaS;
+  return !snapshot.data || snapshot.data.piiModelFinancing?.kind === "ended";
+}
+
+/**
  * The mount the declaration names: one provider above the routed tree, so a
  * peer's screen reading this port finds it too. Default-exported because that
  * is what `mounts.load` resolves.
@@ -161,7 +182,6 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const lent = useUiCopyTargets();
   const scopeHost = useUiScope().scopeHost();
   const flags = useUiFlags();
-  const { isSaaS } = useUiDeployment();
   const drawer = useDrawer();
 
   const hostScope = useMemo<MonitorScope>(
@@ -172,6 +192,7 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
     }),
     [scopeHost],
   );
+  const isPriced = usePiiPriced(hostScope.projectId);
 
   const host = useMemo(
     () =>
@@ -183,10 +204,10 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
         uiRoute: route,
         feedback,
         flags,
-        isSaaS,
+        isPriced,
         drawer,
       }),
-    [hostScope, session, lent, navigation, route, feedback, flags, isSaaS, drawer],
+    [hostScope, session, lent, navigation, route, feedback, flags, isPriced, drawer],
   );
 
   return <MonitorHostProvider value={host}>{children}</MonitorHostProvider>;

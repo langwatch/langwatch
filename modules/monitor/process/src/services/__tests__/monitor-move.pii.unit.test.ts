@@ -16,6 +16,12 @@ import {
   PROJECT,
 } from "./monitor-move.fixture.ts";
 
+const RUNNABLE_CODE = {
+  code: "def evaluate(data):\n  return True",
+  inputs: [{ identifier: "output", type: "str" }],
+  outputs: [{ identifier: "passed", type: "bool" }],
+};
+
 const evaluation = () =>
   monitorRow({ id: "pii-evaluation", evaluatorId: "pii", checkType: PII.evaluatorType });
 
@@ -134,6 +140,23 @@ describe("given PII detection that is on when the move runs", () => {
 
     expect(moveSwitchesOff({ ...monitor, evaluator })).toBe(false);
     expect(moveSwitchesOff({ ...monitor, evaluator: null })).toBe(true);
+  });
+
+  /** @scenario "The move leaves an evaluator that no longer detects personal data on" */
+  it.each([
+    { now: "an LLM judge", data: { config: JUDGE } },
+    { now: "code", data: { type: "code", workflowId: null, config: RUNNABLE_CODE } as const },
+  ])("leaves on one whose PII evaluator was changed to $now", async ({ data }) => {
+    const { real, stored, move } = await harness({
+      seed: [evaluation()],
+      evaluators: { pii: PII },
+    });
+    await real.update({ id: "pii", projectId: PROJECT, data, caller: CALLER });
+
+    const report = await move();
+
+    expect((await stored("pii-evaluation"))?.enabled).toBe(true);
+    expect(itemOf(report.items, "pii-evaluation")?.query.notes).not.toContain("pii_switched_off");
   });
 
   /** @scenario "A project the move holds keeps its PII detection as it was" */

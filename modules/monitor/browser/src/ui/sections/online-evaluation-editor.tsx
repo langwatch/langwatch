@@ -54,12 +54,7 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
 import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
-import {
-  asksPiiPriceOnSave,
-  sharedEvaluatorNoteOf,
-  type EditContext,
-  type EditOrigin,
-} from "../../model/online-evaluation-edit.ts";
+import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
   estimateEngineOf,
@@ -603,13 +598,10 @@ function SaveIssues({ form }: { form: ReturnType<typeof useOnlineEvaluationForm>
 
 /** Whether Save would go through and needs a yes to the PII price first. */
 function asksPrice({
-  form,
-  origin,
-}: {
-  form: Pick<ReturnType<typeof useOnlineEvaluationForm>, "canSave" | "judge">;
-  origin: EditOrigin | undefined;
-}): boolean {
-  return form.canSave && asksPiiPriceOnSave({ judge: form.judge, origin });
+  canSave,
+  asksPiiPrice,
+}: Pick<ReturnType<typeof useOnlineEvaluationForm>, "canSave" | "asksPiiPrice">): boolean {
+  return canSave && asksPiiPrice;
 }
 
 /** What to know before saving an evaluation set up before this editor. */
@@ -775,7 +767,7 @@ export function OnlineEvaluationEditor({
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
   const piiPrice = usePiiPriceConfirm();
-  const onSave = () => piiPrice.ask({ isPii: asksPrice({ form, origin }), run: save });
+  const onSave = () => piiPrice.ask({ isPii: asksPrice(form), run: save });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>

@@ -105,6 +105,16 @@ export class MonitorService {
     return this.options.repository.findByEvaluator(monitorsOfEvaluatorInputSchema.parse(input));
   }
 
+  async findGuardrailsByEvaluator(
+    input: MonitorsOfEvaluatorInput,
+  ): Promise<MonitorWithEvaluator[]> {
+    const guardrails = await this.options.repository.findGuardrailsByEvaluator(
+      monitorsOfEvaluatorInputSchema.parse(input),
+    );
+    const versions = new Map<string, Promise<Evaluator>>();
+    return Promise.all(guardrails.map((guardrail) => this.readable(guardrail, versions)));
+  }
+
   async listEnabledGuardrailMonitors(
     input: MonitorEnabledGuardrailInput,
   ): Promise<EnabledGuardrailMonitor[]> {
@@ -361,19 +371,21 @@ export class MonitorService {
 
   /**
    * Publishing again rewrites the preconditions and keeps the row's query, so the query-only mark
-   * is stored again from the query as read; a row changed since is read once more (ADR-274).
+   * is stored again from the query as read; a row changed since is read once more (ADR-274), and
+   * one switched off since stays off.
    */
   async upsertForExperiment(
     input: MonitorExperimentUpsertInput,
-    { retried = false }: { retried?: boolean } = {},
+    { wasOn }: { wasOn?: boolean } = {},
   ): Promise<Monitor> {
-    const parsed = monitorExperimentUpsertInputSchema.parse(input);
-    const executionMode = monitorExecutionModeSchema.parse(parsed.executionMode);
-    const switchedOn = await this.piiSwitch.onPublish(parsed);
+    const given = monitorExperimentUpsertInputSchema.parse(input);
+    const executionMode = monitorExecutionModeSchema.parse(given.executionMode);
     const [existing] = await this.options.repository.findByExperiment({
-      projectId: parsed.projectId,
-      experimentId: parsed.experimentId,
+      projectId: given.projectId,
+      experimentId: given.experimentId,
     });
+    const parsed = wasOn && !existing?.enabled ? { ...given, enabled: false } : given;
+    const switchedOn = await this.piiSwitch.onPublish({ input: parsed, existing });
 
     try {
       return await this.options.repository.upsertForExperiment({
@@ -395,8 +407,9 @@ export class MonitorService {
         ...(existing ? { read: monitorReadOf(existing) } : {}),
       });
     } catch (error) {
-      if (!existing || retried || !(error instanceof MonitorNotFoundError)) throw error;
-      return this.upsertForExperiment(input, { retried: true });
+      const isRetry = wasOn !== undefined;
+      if (!existing || isRetry || !(error instanceof MonitorNotFoundError)) throw error;
+      return this.upsertForExperiment(input, { wasOn: existing.enabled });
     }
   }
 

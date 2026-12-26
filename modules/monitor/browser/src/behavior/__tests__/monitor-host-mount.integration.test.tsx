@@ -11,7 +11,16 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import MonitorHostMount from "../monitor-host-mount.tsx";
 
 const drawer = vi.hoisted(() => ({ openDrawer: vi.fn(), closeDrawer: vi.fn() }));
-const billing = vi.hoisted(() => ({ isSaaS: false, isFree: false }));
+const billing = vi.hoisted(() => ({
+  isSaaS: false,
+  isFree: false,
+  /** What Data privacy says of the free organization's price; undefined while it has not said. */
+  financing: undefined as { kind: string } | undefined,
+}));
+const scopeHost = vi.hoisted(() => ({
+  project: () => ({ id: "project-1", slug: "project-1" }),
+  organization: () => ({ id: "organization-1" }),
+}));
 const onCreated = vi.fn();
 
 vi.mock("@langwatch/browser-host/drawer", async (importOriginal) => ({
@@ -21,7 +30,7 @@ vi.mock("@langwatch/browser-host/drawer", async (importOriginal) => ({
 vi.mock("@langwatch/browser-host/capabilities", () => ({
   useUiHostServices: () => ({ session: {}, navigation: {}, route: {}, feedback: {} }),
   useUiCopyTargets: () => ({}),
-  useUiScope: () => ({ scopeHost: () => undefined }),
+  useUiScope: () => ({ scopeHost: () => scopeHost }),
   useUiDeployment: () => ({ isSaaS: billing.isSaaS }),
 }));
 vi.mock("@langwatch/browser-host/feature-flag", () => ({
@@ -29,6 +38,18 @@ vi.mock("@langwatch/browser-host/feature-flag", () => ({
     flag: ({ name }: { name: string }) =>
       name === "release_pii_redaction_model_free" && billing.isFree,
   }),
+}));
+
+vi.mock("../monitor-api.ts", () => ({
+  monitorApi: {
+    dataPrivacy: {
+      getSnapshot: {
+        useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
+          data: enabled && billing.financing ? { piiModelFinancing: billing.financing } : undefined,
+        }),
+      },
+    },
+  },
 }));
 
 function CreateButton() {
@@ -49,9 +70,11 @@ afterEach(() => vi.clearAllMocks());
 describe("whether PII detection has a price", () => {
   /** @scenario "Where PII detection has no price it is switched on without a question" */
   it.each([
-    { isSaaS: true, isFree: false, isPriced: "true" },
-    { isSaaS: true, isFree: true, isPriced: "false" },
-    { isSaaS: false, isFree: false, isPriced: "false" },
+    { isSaaS: true, isFree: false, financing: undefined, isPriced: "true" },
+    { isSaaS: true, isFree: true, financing: { kind: "financed" }, isPriced: "false" },
+    { isSaaS: true, isFree: true, financing: { kind: "kept_free" }, isPriced: "false" },
+    { isSaaS: false, isFree: false, financing: undefined, isPriced: "false" },
+    { isSaaS: false, isFree: true, financing: undefined, isPriced: "false" },
   ])("is $isPriced on Cloud: $isSaaS, free: $isFree", ({ isPriced, ...where }) => {
     Object.assign(billing, where);
     render(
@@ -60,6 +83,20 @@ describe("whether PII detection has a price", () => {
       </MonitorHostMount>,
     );
     expect(screen.getByTestId("priced")).toHaveTextContent(isPriced);
+  });
+
+  /** @scenario "An organization on the free list that accepted the price is shown it" */
+  it.each([
+    { who: "an admin accepted the price", financing: { kind: "ended" } },
+    { who: "Data privacy has not answered", financing: undefined },
+  ])("is true on the free list once $who", ({ financing }) => {
+    Object.assign(billing, { isSaaS: true, isFree: true, financing });
+    render(
+      <MonitorHostMount>
+        <PricedReader />
+      </MonitorHostMount>,
+    );
+    expect(screen.getByTestId("priced")).toHaveTextContent("true");
   });
 });
 

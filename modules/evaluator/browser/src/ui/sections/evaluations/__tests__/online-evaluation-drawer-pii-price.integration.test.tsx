@@ -62,6 +62,8 @@ async function saveStoredAs(stored: {
   enabled: boolean;
   checkType: string;
   autoPausedAt?: string;
+  evaluatorId?: string;
+  evaluatorLabel?: string;
 }) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   state.mockMonitor = { ...state.mockMonitor, ...stored };
@@ -113,5 +115,59 @@ describe("given the previous drawer saves PII detection", () => {
     expect(screen.queryByTestId("pii-price-question")).toBeNull();
     expect(mockUpdateMutate).toHaveBeenCalledExactlyOnceWith(SAVED);
     expect(mockUpdateMutate.mock.calls[0]?.[0]).not.toHaveProperty("confirmsPiiPrice");
+  });
+
+  describe("when the evaluator's production label points at another version than the latest", () => {
+    const EXACT_MATCH = "langevals/exact_match";
+    const labelledAt = (evaluatorType: string) => {
+      state.mockVersions = {
+        versions: [{ version: 1, type: "evaluator", config: { evaluatorType, settings: {} } }],
+        labels: [{ label: "production", version: 1 }],
+        availableLabels: ["production"],
+      };
+    };
+    const pickProduction = async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole("combobox", { name: "Deploy label" }));
+      await user.click(await screen.findByRole("option", { name: /production/ }));
+      await user.click(screen.getByTestId("online-evaluation-save"));
+    };
+
+    /** @scenario "The previous drawer asks the price by the version the deploy label points at" */
+    it("asks when the label points at PII detection and the latest version is not", async () => {
+      labelledAt(PII);
+      state.mockMonitor = Object.assign(state.mockMonitor, {
+        enabled: true,
+        checkType: EXACT_MATCH,
+        evaluatorId: "evaluator-2",
+        mappings: {
+          mapping: {
+            output: { source: "trace", key: "output" },
+            expected_output: { source: "trace", key: "output" },
+          },
+        },
+      });
+      render(<OnlineEvaluationDrawer open monitorId="monitor-1" />, { wrapper: Wrapper });
+
+      await pickProduction();
+
+      expect(await screen.findByTestId("pii-price-question")).toBeInTheDocument();
+      expect(mockUpdateMutate).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The previous drawer asks the price by the version the deploy label points at" */
+    it("asks nothing when the label points at another evaluator and the latest is PII", async () => {
+      labelledAt(EXACT_MATCH);
+      await saveStoredAs({
+        enabled: true,
+        checkType: EXACT_MATCH,
+        evaluatorLabel: "production",
+      });
+
+      expect(screen.queryByTestId("pii-price-question")).toBeNull();
+      expect(mockUpdateMutate).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ checkType: EXACT_MATCH, evaluatorLabel: "production" }),
+      );
+    });
   });
 });
