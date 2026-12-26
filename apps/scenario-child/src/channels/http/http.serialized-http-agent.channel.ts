@@ -212,6 +212,18 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
     return ScenarioSecretReferenceAdapter.redact({ message, secrets: this.secrets });
   }
 
+  /** An address with its secrets replaced: a parsed URL writes the host in lower case. */
+  private scrubAddress(address: string): string {
+    const lowered = Object.entries(this.secrets).map(([name, value]) => [
+      name,
+      value.toLowerCase(),
+    ]);
+    return ScenarioSecretReferenceAdapter.redact({
+      message: this.scrub(address),
+      secrets: Object.fromEntries(lowered),
+    });
+  }
+
   /**
    * Header values for a log line: masked by name, then scrubbed by value. The name list only covers
    * the headers that carry a credential by convention.
@@ -310,7 +322,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
     const upstreamRequestId = pickUpstreamRequestId(response.headers);
     this.logger.warn(
       {
-        url: redactUrlForLog(url),
+        url: this.scrubAddress(redactUrlForLog(url)),
         method,
         statusCode: response.status,
         durationMs,
@@ -321,7 +333,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
       "http call failed",
     );
     const refusal = new Error(
-      `HTTP ${response.status}: ${response.statusText} from ${this.scrub(urlForMessage(url))} (request-id: ${
+      `HTTP ${response.status}: ${response.statusText} from ${this.scrubAddress(urlForMessage(url))} (request-id: ${
         upstreamRequestId ?? "none"
       }): ${previewErrorBody(responseBody)}`,
     );
@@ -335,7 +347,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
   ): Promise<unknown> {
     const method = this.config.method.toUpperCase();
     const startedAt = nowInstant().epochMilliseconds;
-    const loggedUrl = redactUrlForLog(url);
+    const loggedUrl = this.scrubAddress(redactUrlForLog(url));
     const redactedHeaders = this.headersForLogs(headers);
     let response;
     try {
@@ -364,7 +376,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
         "http call failed",
       );
       throw new HttpAgentTransportError({
-        host: hostForMessage(url),
+        host: this.scrubAddress(hostForMessage(url)),
         reason: this.scrub(flattenErrorMessages(error)),
         cause: error,
       });

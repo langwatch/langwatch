@@ -118,6 +118,39 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
     });
   });
 
+  describe("given a secret resolved into the host of the address", () => {
+    const config = {
+      ...defaultConfig,
+      url: "https://{{ secrets.HOOK_ID }}.example.net/hook",
+      secrets: { HOOK_ID: "Hook-zq7marka" },
+    };
+    const answered = (status: number) => ({
+      ok: status === 200,
+      status,
+      statusText: "",
+      headers: new Headers(),
+      json: vi.fn(),
+      text: vi.fn().mockResolvedValue(""),
+    });
+
+    describe("when the adapter logs the request", () => {
+      /** @scenario "A secret in the host of the address is scrubbed from the request log line" */
+      it.each([
+        ["works", () => Promise.resolve(answered(200))],
+        ["is refused", () => Promise.resolve(answered(503))],
+        ["does not arrive", () => Promise.reject(new Error("connection reset"))],
+      ])("shows the placeholder in the host of a call that %s", async (_outcome, answer) => {
+        mockSsrfSafeFetch.mockImplementation(answer);
+        const adapter = createMockHttpAgentAdapter({ config, logger });
+
+        const outcome = await adapter.call(defaultInput).catch((error: unknown) => String(error));
+
+        expect([...lines]).toMatchObject([{ url: "https://[redacted].example.net" }]);
+        expect(`${JSON.stringify(lines)} ${outcome}`).not.toMatch(/zq7marka/i);
+      });
+    });
+  });
+
   describe("given the upstream returns 503 with a body", () => {
     describe("when the adapter executes a request", () => {
       /** @scenario HTTP adapter logs non-2xx responses with the length of the body */

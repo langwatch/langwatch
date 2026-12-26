@@ -160,7 +160,7 @@ type outbound struct {
 func (a *HTTPAgent) execute(ctx context.Context, out outbound) (any, error) {
 	method := strings.ToUpper(a.config.Method)
 	started := time.Now()
-	loggedURL := originForLogs(out.url)
+	loggedURL := a.scrub(originForLogs(out.url))
 	logHeaders := a.headersForLogs(out.headers.Map())
 	req := egress.Request{Method: method, URL: out.url, Headers: out.headers.Map()}
 	if method != "GET" {
@@ -202,7 +202,7 @@ func decodeResponse(resp *egress.Response) (any, error) {
 func (a *HTTPAgent) failOnErrorResponse(resp *egress.Response, rawURL string) error {
 	body := a.scrub(string(resp.Body))
 	requestID := upstreamRequestID(resp)
-	a.logger.Warn("http call failed", zap.String("url", originForLogs(rawURL)), zap.Int("statusCode", resp.Status),
+	a.logger.Warn("http call failed", zap.String("url", a.scrub(originForLogs(rawURL))), zap.Int("statusCode", resp.Status),
 		zap.Int("responseBodyLength", len(body)), zap.String("requestId", requestID))
 	if requestID == "" {
 		requestID = "none"
