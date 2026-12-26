@@ -37,6 +37,12 @@ Feature: Monitor service boundary
     Then the save is refused, naming the check type or its settings
     And nothing is written
 
+  @unit
+  Scenario: A new check type is held to the settings the monitor keeps
+    Given a stored monitor with settings of its evaluator
+    When a patch names another check type and no settings, and that type refuses the stored ones
+    Then the patch is refused, naming the settings, and nothing is written
+
   @integration
   Scenario: An older monitor whose check no run can use stays editable
     Given a stored monitor whose check type no evaluator has any more

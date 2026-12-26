@@ -143,6 +143,24 @@ describe("MonitorModule", () => {
     });
   });
 
+  describe("when a partial update names only the check type", () => {
+    /** @scenario "A new check type is held to the settings the monitor keeps" */
+    it("refuses a type the stored settings do not fit and keeps the monitor", async () => {
+      const { app, repository } = harness();
+
+      await expect(
+        app.patch({
+          id: "monitor-1",
+          projectId: "project-1",
+          changes: { checkType: "openai/moderation" },
+        }),
+      ).rejects.toMatchObject({ code: "monitor_check_settings_invalid" });
+      await expect(
+        repository.findById({ id: "monitor-1", projectId: "project-1" }),
+      ).resolves.toMatchObject({ checkType: "langevals/llm_boolean" });
+    });
+  });
+
   describe("when the project has no such monitor", () => {
     it("refuses a partial update by name and writes nothing", async () => {
       const { app, repository } = harness();

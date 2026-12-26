@@ -2,6 +2,7 @@
  * `POST /api/v1/monitors/estimate`: what a draft online evaluation matches and costs a day, for
  * a caller with an API key. The editor's own count (ADR-243): numbers and issues, never content.
  */
+import { findPreconditionProblems } from "@langwatch/analytics-contract";
 import {
   defineMiddlewareContext,
   defineRestRouter,
@@ -20,6 +21,16 @@ export const onlineEvaluationEstimateCredential = defineMiddlewareContext(
   instantEvalRestCredentialSchema,
 );
 
+/** A batch reads no conditions, so only a level that runs them refuses one no run can apply. */
+const estimateBodySchema = onlineEvaluationEstimateInputSchema
+  .omit({ projectId: true })
+  .superRefine(({ level, preconditions }, ctx) => {
+    if (level === "batch") return;
+    for (const { path, message } of findPreconditionProblems(preconditions)) {
+      ctx.addIssue({ code: "custom", path: ["preconditions", ...path], message });
+    }
+  });
+
 export const onlineEvaluationEstimateRest = defineRestRouter(EvaluationApi)
   .withNamespace("monitors")
   .withVersion(MANAGEMENT_API_VERSION)
@@ -32,7 +43,7 @@ export const onlineEvaluationEstimateRest = defineRestRouter(EvaluationApi)
     reason: "evaluation counts and prices a draft, and monitor cannot depend on it",
     deprecate: "move under a namespace evaluation owns in the next API version",
   })
-  .withInput(onlineEvaluationEstimateInputSchema.omit({ projectId: true }))
+  .withInput(estimateBodySchema)
   .withPermission(["evaluations:view", "traces:view"])
   .withoutAudit("read sent as a POST")
   .withMiddlewareContext(onlineEvaluationEstimateCredential)

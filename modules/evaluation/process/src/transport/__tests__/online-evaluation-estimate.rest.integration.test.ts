@@ -124,16 +124,34 @@ describe("POST /api/v1/monitors/estimate", () => {
     });
 
     /** @scenario "The REST estimate counts only the matches the conditions let through" */
-    it("refuses one on a field no run reads and counts nothing", async () => {
+    it.each(["spans.media", "traces.name", "nope"])(
+      "refuses one on %s, which no run reads, names the fields and counts nothing",
+      async (field) => {
+        const api = mount();
+
+        const response = await api.post({
+          ...DRAFT,
+          preconditions: [{ field, rule: "contains", value: "image" }],
+        });
+
+        expect(response.status).toBe(422);
+        expect(JSON.stringify(await response.json())).toContain("metadata.labels");
+        expect(api.asked).toEqual([]);
+      },
+    );
+
+    /** @scenario "The REST estimate counts only the matches the conditions let through" */
+    it("leaves the conditions of a batch unread, as a batch run does", async () => {
       const api = mount();
 
       const response = await api.post({
         ...DRAFT,
-        preconditions: [{ field: "spans.media", rule: "contains", value: "image" }],
+        level: "batch",
+        preconditions: [{ field: "traces.name", rule: "contains", value: "checkout" }],
       });
 
-      expect(response.status).toBe(422);
-      expect(api.asked).toEqual([]);
+      expect(response.status).toBe(200);
+      expect(api.asked).toHaveLength(1);
     });
   });
 

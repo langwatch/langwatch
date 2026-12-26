@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
+  MonitorCheckSettingsInvalidError,
   MonitorCheckTypeUnknownError,
   MonitorQueryInvalidError,
   type MonitorApi,
@@ -18,6 +19,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { ZodError } from "zod";
 
 import { modelPeers } from "./staff-access-model-peers.ts";
 
@@ -128,6 +130,7 @@ export function copyCatalog() {
     evaluatorId,
     experimentId = null,
     checkType = "langevals/exact_match",
+    parameters = {},
     level = "trace",
     query = {},
   }: {
@@ -136,6 +139,7 @@ export function copyCatalog() {
     evaluatorId: string | null;
     experimentId?: string | null;
     checkType?: string;
+    parameters?: Record<string, unknown>;
     level?: MonitorWithEvaluator["level"];
     query?: Partial<Pick<MonitorWithEvaluator, "query" | "endRule" | "schedule" | "dailyCapUsd">>;
   }) {
@@ -150,7 +154,7 @@ export function copyCatalog() {
       executionMode: "ON_MESSAGE",
       enabled: true,
       preconditions: [],
-      parameters: {},
+      parameters,
       mappings: null,
       sample: 1,
       level,
@@ -335,6 +339,9 @@ export function copyCatalog() {
     create: async (input) => {
       if (input.checkType === "langevals/not_a_thing") {
         throw new MonitorCheckTypeUnknownError(input.checkType);
+      }
+      if (input.parameters?.model === 42) {
+        throw new MonitorCheckSettingsInvalidError(input.checkType, new ZodError([]));
       }
       const sendsQuery = [input.query, input.endRule, input.schedule, input.dailyCapUsd].some(
         (field) => field !== undefined,

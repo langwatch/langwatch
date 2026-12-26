@@ -1,4 +1,8 @@
-import { filterFieldsEnum, PRECONDITION_RULES } from "@langwatch/analytics-contract";
+import {
+  filterFieldsEnum,
+  PRECONDITION_OFFERED_FIELDS,
+  PRECONDITION_RULES,
+} from "@langwatch/analytics-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -7,11 +11,13 @@ const checkPreconditionRuleSchema = z.enum(PRECONDITION_RULES);
 export type CheckPreconditionRule = z.infer<typeof checkPreconditionRuleSchema>;
 
 /** All fields usable in preconditions: every FilterField plus input/output */
-const checkPreconditionFieldsSchema = z.union([
-  filterFieldsEnum,
-  z.literal("input"),
-  z.literal("output"),
-]);
+const checkPreconditionFieldsSchema = z.union(
+  [filterFieldsEnum, z.literal("input"), z.literal("output")],
+  {
+    error: ({ input }) =>
+      `Unknown field ${JSON.stringify(input)}. Fields: ${PRECONDITION_OFFERED_FIELDS.join(", ")}.`,
+  },
+);
 
 export type CheckPreconditionFields = z.infer<typeof checkPreconditionFieldsSchema>;
 
