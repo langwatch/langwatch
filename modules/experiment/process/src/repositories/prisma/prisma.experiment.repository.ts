@@ -1,4 +1,5 @@
 import {
+  EXPERIMENT_LIST_KINDS,
   experimentRowWithoutHttpCredentials,
   experimentSchema,
   ExperimentNotFoundError,
@@ -6,6 +7,8 @@ import {
   ExperimentVersionNotFoundError,
   type Experiment,
   type ExperimentKind,
+  type ExperimentListKind,
+  type ExperimentPage,
   type ExperimentType,
   type ExperimentUsageCount,
   type SaveExperimentInput,
@@ -21,6 +24,7 @@ import { isEvaluationsWorkbench } from "../../rules/experiment-workbench-type.ru
 import {
   ArchivedExperimentWriteError,
   ExperimentRepository,
+  type EvaluationsListPageQuery,
   type ExperimentRowState,
   type WorkbenchWriteResult,
 } from "../experiment.repository.ts";
@@ -31,11 +35,88 @@ import {
  */
 export type ExperimentDatabase = Pick<
   PrismaClient,
-  "experiment" | "experimentVersion" | "$transaction" | "$executeRaw"
+  "experiment" | "experimentVersion" | "$transaction" | "$queryRaw" | "$executeRaw"
 >;
 
 const mapExperiment = (row: unknown): Experiment =>
   experimentSchema.parse(experimentRowWithoutHttpCredentials(row));
+
+const isLegacyTaskSql = Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND COALESCE("workbenchState" ->> 'task' = 'real_time', false))`;
+const hasKnownTaskSql = Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND COALESCE("workbenchState" ->> 'task' IN ('real_time', 'llm_app', 'prompt_creation', 'custom_evaluator', 'scan'), false))`;
+const taskKindSql = (task: string): Prisma.Sql =>
+  Prisma.sql`("workbenchState" IS NOT NULL AND jsonb_typeof("workbenchState") = 'object' AND "workbenchState" ->> 'task' = ${task})`;
+const typeKindSql = (type: ExperimentType): Prisma.Sql =>
+  Prisma.sql`("type"::text = ${type} AND NOT ${hasKnownTaskSql})`;
+
+const KIND_CONDITIONS: Record<ExperimentListKind, Prisma.Sql> = {
+  SDK: typeKindSql("BATCH_EVALUATION_V2"),
+  "Batch experiment": typeKindSql("BATCH_EVALUATION"),
+  "DSPy optimization": typeKindSql("DSPY"),
+  Workbench: typeKindSql("EVALUATIONS_V3"),
+  "Legacy live workflow": taskKindSql("real_time"),
+  "LLM app experiment": taskKindSql("llm_app"),
+  "Prompt experiment": taskKindSql("prompt_creation"),
+  "Evaluator experiment": taskKindSql("custom_evaluator"),
+  "Vulnerability scan": taskKindSql("scan"),
+};
+
+const escapeLikePattern = (value: string): string =>
+  value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+
+/** The saved workbench state reduced to its task, as the list row carries it. */
+const taskOnlyWorkbenchStateSql = Prisma.sql`
+  CASE
+    WHEN "workbenchState" IS NULL THEN NULL
+    WHEN "workbenchState" = 'null'::jsonb
+      OR "workbenchState" = 'false'::jsonb
+      OR "workbenchState" = '0'::jsonb
+      OR "workbenchState" = '""'::jsonb THEN NULL
+    WHEN jsonb_typeof("workbenchState") = 'object' THEN
+      CASE
+        WHEN jsonb_typeof("workbenchState" -> 'task') = 'string'
+          THEN jsonb_build_object('task', "workbenchState" -> 'task')
+        ELSE '{}'::jsonb
+      END
+    ELSE '{}'::jsonb
+  END`;
+
+const evaluationsListFilters = Pick<
+  EvaluationsListPageQuery,
+  "projectId" | "search" | "kinds" | "experimentIds"
+>;
+
+const evaluationsListWhere = (input: evaluationsListFilters): Prisma.Sql => {
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`"projectId" = ${input.projectId}`,
+    Prisma.sql`"archivedAt" IS NULL`,
+    Prisma.sql`NOT ${isLegacyTaskSql}`,
+  ];
+  if (input.experimentIds !== undefined) {
+    if (input.experimentIds.length === 0) return Prisma.sql`FALSE`;
+    conditions.push(Prisma.sql`"id" IN (${Prisma.join([...input.experimentIds])})`);
+  }
+  if (input.kinds !== undefined && input.kinds.length > 0) {
+    conditions.push(
+      Prisma.sql`(${Prisma.join(
+        input.kinds.map((kind) => KIND_CONDITIONS[kind]),
+        " OR ",
+      )})`,
+    );
+  }
+  const needle = input.search?.trim().toLowerCase();
+  if (needle) {
+    const pattern = `%${escapeLikePattern(needle)}%`;
+    const matches: Prisma.Sql[] = [
+      Prisma.sql`"name" ILIKE ${pattern}`,
+      Prisma.sql`"slug" ILIKE ${pattern}`,
+      ...EXPERIMENT_LIST_KINDS.filter((kind) => kind.toLowerCase().includes(needle)).map(
+        (kind) => KIND_CONDITIONS[kind],
+      ),
+    ];
+    conditions.push(Prisma.sql`(${Prisma.join(matches, " OR ")})`);
+  }
+  return Prisma.sql`${Prisma.join(conditions, " AND ")}`;
+};
 
 export class PrismaExperimentRepository extends ExperimentRepository {
   static create(database: ExperimentDatabase): PrismaExperimentRepository {
@@ -80,6 +161,56 @@ export class PrismaExperimentRepository extends ExperimentRepository {
       take: input.take,
     });
     return rows.map(mapExperiment);
+  }
+
+  async findEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
+    if (input.experimentIds?.length === 0) return { experiments: [], totalHits: 0 };
+    const where = evaluationsListWhere(input);
+    const skip = Math.max(0, Math.trunc(input.skip));
+    const take = Math.max(0, Math.trunc(input.take));
+    const [countRows, rows] = await this.database.$transaction(async (transaction) => {
+      const [countRows, rows] = await Promise.all([
+        transaction.$queryRaw<Array<{ totalHits: number }>>(Prisma.sql`
+          SELECT COUNT(*)::int AS "totalHits"
+            FROM "Experiment"
+           WHERE ${where}
+        `),
+        transaction.$queryRaw<unknown[]>(Prisma.sql`
+          SELECT "id", "name", "type", "slug", "projectId", "workflowId",
+                 "createdAt", "updatedAt", "archivedAt", "workbenchVersion",
+               ${taskOnlyWorkbenchStateSql} AS "workbenchState"
+          FROM "Experiment"
+           WHERE ${where}
+           ORDER BY "updatedAt" DESC, "id" DESC
+           LIMIT ${take} OFFSET ${skip}
+        `),
+      ]);
+      return [countRows, rows] as const;
+    });
+    return {
+      experiments: rows.map(mapExperiment),
+      totalHits: Number(countRows[0]?.totalHits ?? 0),
+    };
+  }
+
+  /**
+   * The list's project/search/kind filter set as ids, before status filtering or paging. The
+   * status path reads run summaries for these ids only, so a page or name/kind filter narrows the
+   * run-history scan instead of reading the whole project.
+   */
+  async findEvaluationsListCandidateIds(input: {
+    projectId: string;
+    search?: string | undefined;
+    kinds?: readonly ExperimentListKind[] | undefined;
+  }): Promise<string[]> {
+    const where = evaluationsListWhere(input);
+    const rows = await this.database.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id"
+        FROM "Experiment"
+       WHERE ${where}
+       ORDER BY "updatedAt" DESC, "id" DESC
+    `);
+    return rows.map((row) => row.id);
   }
 
   async count(input: { projectId: string }): Promise<number> {

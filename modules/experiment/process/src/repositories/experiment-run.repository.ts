@@ -4,6 +4,8 @@ import type {
   ExperimentRunListInput,
   ExperimentRunLookup,
   ExperimentRunPageInput,
+  ExperimentRunListingSummary,
+  ExperimentRunSummaryListInput,
   ExperimentRunWorkflowVersion,
   ExperimentRunWithItems,
 } from "@langwatch/experiment-contract";
@@ -55,6 +57,10 @@ export abstract class ExperimentRunRepository {
   abstract findAggregates(
     input: ExperimentRunListInput,
   ): Promise<Record<string, ExperimentRunAggregate>>;
+  /** Each experiment's run count and latest run; every experiment of the project when unnamed. */
+  abstract findSummaries(
+    input: ExperimentRunSummaryListInput,
+  ): Promise<Record<string, ExperimentRunListingSummary>>;
   abstract listPage(
     input: ExperimentRunPageInput,
   ): Promise<{ runs: ExperimentRun[]; totalHits: number }>;

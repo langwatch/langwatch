@@ -11,6 +11,40 @@ export const EXPERIMENT_TYPES = [
 export const experimentTypeSchema = z.enum(EXPERIMENT_TYPES);
 export type ExperimentType = z.infer<typeof experimentTypeSchema>;
 
+/** How the evaluations list names an experiment's kind, matching the browser's "Ran via" labels. */
+export const EXPERIMENT_LIST_KINDS = [
+  "SDK",
+  "Batch experiment",
+  "DSPy optimization",
+  "Workbench",
+  "Legacy live workflow",
+  "LLM app experiment",
+  "Prompt experiment",
+  "Evaluator experiment",
+  "Vulnerability scan",
+] as const;
+export const experimentListKindSchema = z.enum(EXPERIMENT_LIST_KINDS);
+export type ExperimentListKind = (typeof EXPERIMENT_LIST_KINDS)[number];
+
+export const EXPERIMENT_LIST_TYPE_LABELS: Record<ExperimentType, ExperimentListKind> = {
+  BATCH_EVALUATION_V2: "SDK",
+  BATCH_EVALUATION: "Batch experiment",
+  DSPY: "DSPy optimization",
+  EVALUATIONS_V3: "Workbench",
+};
+
+export const EXPERIMENT_LIST_TASK_LABELS: Record<string, ExperimentListKind> = {
+  real_time: "Legacy live workflow",
+  llm_app: "LLM app experiment",
+  prompt_creation: "Prompt experiment",
+  custom_evaluator: "Evaluator experiment",
+  scan: "Vulnerability scan",
+};
+
+export const EXPERIMENT_LIST_RUN_STATUSES = ["running", "completed", "stopped"] as const;
+export const experimentListRunStatusSchema = z.enum(EXPERIMENT_LIST_RUN_STATUSES);
+export type ExperimentListRunStatus = (typeof EXPERIMENT_LIST_RUN_STATUSES)[number];
+
 const experimentSchemaDefinition = z.object({
   id: z.string(),
   name: z.string().nullable(),

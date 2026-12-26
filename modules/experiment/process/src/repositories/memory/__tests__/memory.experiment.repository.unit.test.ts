@@ -1,4 +1,4 @@
-import { ExperimentNotFoundError } from "@langwatch/experiment-contract";
+import { ExperimentNotFoundError, type Experiment } from "@langwatch/experiment-contract";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -167,5 +167,166 @@ describe("the experiment's peer-written memory twins", () => {
 
     await expect(aborts.isAborted("run-1")).resolves.toBe(true);
     await expect(aborts.isAborted("run-2")).resolves.toBe(false);
+  });
+});
+
+describe("MemoryExperimentRepository.findEvaluationsListPage", () => {
+  const seed = async (
+    repository: MemoryExperimentRepository,
+    input: {
+      id: string;
+      name?: string;
+      type?: "BATCH_EVALUATION_V2" | "EVALUATIONS_V3";
+      workbenchState?: Experiment["workbenchState"];
+      workflowId?: string | null;
+    },
+  ) =>
+    repository.saveActive({
+      id: input.id,
+      projectId,
+      name: input.name ?? input.id,
+      type: input.type ?? "BATCH_EVALUATION_V2",
+      slug: input.id,
+      requestedSlug: input.id,
+      slugMode: "deduplicate",
+      workflowId: input.workflowId ?? null,
+      workbenchState: input.workbenchState ?? null,
+    });
+
+  /** @scenario "A page of the experiments list reads only the experiments on it" */
+  it("excludes legacy online evaluations and cuts the page after narrowing", async () => {
+    const repository = MemoryExperimentRepository.create();
+    await seed(repository, { id: "a", name: "Support agent" });
+    await seed(repository, {
+      id: "b",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "llm_app" },
+    });
+    await seed(repository, {
+      id: "c",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "real_time" },
+    });
+    await seed(repository, { id: "d", name: "Batch scoring" });
+
+    const first = await repository.findEvaluationsListPage({
+      projectId,
+      skip: 0,
+      take: 2,
+    });
+    const empty = await repository.findEvaluationsListPage({ projectId, skip: 3, take: 2 });
+
+    expect(first.totalHits).toBe(3);
+    expect(first.experiments).toHaveLength(2);
+    expect(first.experiments.map((row) => row.id)).not.toContain("c");
+    expect(empty).toEqual({ experiments: [], totalHits: 3 });
+  });
+
+  /** @scenario "A search matches an experiment by its name, slug or kind label" */
+  it("matches search text against name, slug and kind, and filters by kind", async () => {
+    const repository = MemoryExperimentRepository.create();
+    await seed(repository, { id: "support-1", name: "Support triage" });
+    await seed(repository, { id: "batch-2", name: "Batch scoring" });
+    await seed(repository, {
+      id: "eval-3",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "llm_app" },
+    });
+    await seed(repository, { id: "eval-4", type: "EVALUATIONS_V3" });
+
+    const byName = await repository.findEvaluationsListPage({
+      projectId,
+      search: "support",
+      skip: 0,
+      take: 25,
+    });
+    const byKind = await repository.findEvaluationsListPage({
+      projectId,
+      kinds: ["SDK"],
+      skip: 0,
+      take: 25,
+    });
+    const byWorkbenchKind = await repository.findEvaluationsListPage({
+      projectId,
+      search: "workbench",
+      skip: 0,
+      take: 25,
+    });
+
+    expect(byName.experiments.map((row) => row.id)).toEqual(["support-1"]);
+    expect(byKind.experiments.map((row) => row.id).toSorted()).toEqual(["batch-2", "support-1"]);
+    expect(byWorkbenchKind.experiments.map((row) => row.id)).toEqual(["eval-4"]);
+  });
+
+  it("narrows to named experiment ids, and matches none for an empty list", async () => {
+    const repository = MemoryExperimentRepository.create();
+    await seed(repository, { id: "a" });
+    await seed(repository, { id: "b" });
+
+    const named = await repository.findEvaluationsListPage({
+      projectId,
+      experimentIds: ["b"],
+      skip: 0,
+      take: 25,
+    });
+    const none = await repository.findEvaluationsListPage({
+      projectId,
+      experimentIds: [],
+      skip: 0,
+      take: 25,
+    });
+
+    expect(named.experiments.map((row) => row.id)).toEqual(["b"]);
+    expect(named.totalHits).toBe(1);
+    expect(none).toEqual({ experiments: [], totalHits: 0 });
+  });
+
+  /** @scenario "An empty kind list filters nothing, matching Prisma's list page" */
+  it("treats an empty kind list as no filter, as Prisma's does", async () => {
+    const repository = MemoryExperimentRepository.create();
+    await seed(repository, { id: "a" });
+    await seed(repository, {
+      id: "b",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "llm_app" },
+    });
+    await seed(repository, {
+      id: "c",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "real_time" },
+    });
+
+    const page = await repository.findEvaluationsListPage({
+      projectId,
+      kinds: [],
+      skip: 0,
+      take: 25,
+    });
+
+    expect(page.totalHits).toBe(2);
+    expect(page.experiments.map((row) => row.id).toSorted()).toEqual(["a", "b"]);
+  });
+
+  /** @scenario "The status path names the list's filter set as ids before status or paging" */
+  it("names the list's filter set as ids before status filtering or paging", async () => {
+    const repository = MemoryExperimentRepository.create();
+    await seed(repository, { id: "support-1", name: "Support triage" });
+    await seed(repository, { id: "batch-2", name: "Batch scoring" });
+    await seed(repository, {
+      id: "eval-3",
+      type: "EVALUATIONS_V3",
+      workbenchState: { task: "llm_app" },
+    });
+
+    const all = await repository.findEvaluationsListCandidateIds({ projectId });
+    const sdk = await repository.findEvaluationsListCandidateIds({ projectId, kinds: ["SDK"] });
+    const byName = await repository.findEvaluationsListCandidateIds({
+      projectId,
+      search: "support",
+    });
+
+    expect(all.toSorted()).toEqual(["batch-2", "eval-3", "support-1"]);
+    expect(sdk.toSorted()).toEqual(["batch-2", "support-1"]);
+    expect(byName).toEqual(["support-1"]);
   });
 });

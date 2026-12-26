@@ -2,10 +2,13 @@ import {
   experimentRowWithoutHttpCredentials,
   experimentSchema,
   ExperimentNotFoundError,
+  isLegacyOnlineEvaluationWorkbenchState,
   ExperimentTypeMismatchError,
   ExperimentVersionNotFoundError,
   type Experiment,
   type ExperimentKind,
+  type ExperimentListKind,
+  type ExperimentPage,
   type ExperimentType,
   type ExperimentUsageCount,
   type SaveExperimentInput,
@@ -16,10 +19,15 @@ import {
 } from "@langwatch/experiment-contract";
 import { nowInstant, toDate, type Instant } from "@langwatch/time";
 
+import {
+  experimentListKindOf,
+  matchesExperimentListSearch,
+} from "../../rules/experiment-evaluations-list.rules.ts";
 import { isEvaluationsWorkbench } from "../../rules/experiment-workbench-type.rules.ts";
 import {
   ArchivedExperimentWriteError,
   ExperimentRepository,
+  type EvaluationsListPageQuery,
   type ExperimentRowState,
   type WorkbenchWriteResult,
 } from "../experiment.repository.ts";
@@ -87,6 +95,45 @@ export class MemoryExperimentRepository extends ExperimentRepository {
 
   async findPage(input: { projectId: string; skip: number; take: number }): Promise<Experiment[]> {
     return (await this.findAll(input)).slice(input.skip, input.skip + input.take);
+  }
+
+  async findEvaluationsListPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
+    if (input.experimentIds?.length === 0) return { experiments: [], totalHits: 0 };
+    const experiments = this.active(input.projectId)
+      .filter(
+        (experiment) =>
+          !isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState) &&
+          (input.experimentIds === undefined || input.experimentIds.includes(experiment.id)) &&
+          (input.kinds === undefined ||
+            input.kinds.length === 0 ||
+            input.kinds.includes(experimentListKindOf(experiment))) &&
+          (input.search === undefined || matchesExperimentListSearch(experiment, input.search)),
+      )
+      .toSorted(newestFirst);
+    const skip = Math.max(0, Math.trunc(input.skip));
+    const take = Math.max(0, Math.trunc(input.take));
+    return {
+      experiments: experiments.slice(skip, skip + take).map(mapExperiment),
+      totalHits: experiments.length,
+    };
+  }
+
+  async findEvaluationsListCandidateIds(input: {
+    projectId: string;
+    search?: string | undefined;
+    kinds?: readonly ExperimentListKind[] | undefined;
+  }): Promise<string[]> {
+    return this.active(input.projectId)
+      .filter(
+        (experiment) =>
+          !isLegacyOnlineEvaluationWorkbenchState(experiment.workbenchState) &&
+          (input.kinds === undefined ||
+            input.kinds.length === 0 ||
+            input.kinds.includes(experimentListKindOf(experiment))) &&
+          (input.search === undefined || matchesExperimentListSearch(experiment, input.search)),
+      )
+      .toSorted(newestFirst)
+      .map((experiment) => experiment.id);
   }
 
   count(input: { projectId: string }): Promise<number> {

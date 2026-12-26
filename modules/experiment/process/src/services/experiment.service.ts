@@ -12,6 +12,7 @@ import {
   experimentRunLookupSchema,
   experimentRunPageInputSchema,
   experimentRunSlugPageInputSchema,
+  experimentRunSummaryListInputSchema,
   findOrCreateWorkflowExperimentInputSchema,
   recordEvaluatorResultInputSchema,
   recordTargetResultInputSchema,
@@ -24,6 +25,7 @@ import {
   type ExperimentDspyStepSummary,
   type ExperimentDspyStepsLookup,
   type ExperimentLookup,
+  type ExperimentListKind,
   type ExperimentPage,
   type ExperimentPageInput,
   type ExperimentSlugLookup,
@@ -34,6 +36,8 @@ import {
   type ExperimentRunLookup,
   type ExperimentRunPageInput,
   type ExperimentRunSlugPageInput,
+  type ExperimentRunListingSummary,
+  type ExperimentRunSummaryListInput,
   type ExperimentRunWithItems,
   type CompleteExperimentRunInput,
   type FindOrCreateWorkflowExperimentInput,
@@ -75,6 +79,7 @@ import type { ExperimentDspyRepository } from "../repositories/experiment-dspy.r
 import type { ExperimentRunRepository } from "../repositories/experiment-run.repository.ts";
 import {
   ArchivedExperimentWriteError,
+  type EvaluationsListPageQuery,
   type ExperimentRepository,
 } from "../repositories/experiment.repository.ts";
 import { isPostgresUniqueConflict } from "../rules/postgres-unique-conflict.rules.ts";
@@ -203,6 +208,24 @@ export class ExperimentService {
     ]);
 
     return { experiments, totalHits };
+  }
+
+  /** One page of the evaluations list, narrowed in storage before the page is cut. */
+  listEvaluationsPage(input: EvaluationsListPageQuery): Promise<ExperimentPage> {
+    return this.options.repository.findEvaluationsListPage(input);
+  }
+
+  /**
+   * The list's project/search/kind filter set as ids, before status filtering or paging. The
+   * status path reads run summaries for these ids only, so the run-history scan follows the
+   * page's own name/kind filters instead of the whole project.
+   */
+  listEvaluationsCandidateIds(input: {
+    projectId: string;
+    search?: string | undefined;
+    kinds?: readonly ExperimentListKind[] | undefined;
+  }): Promise<string[]> {
+    return this.options.repository.findEvaluationsListCandidateIds(input);
   }
 
   async findLatest(input: { projectId: string }): Promise<Experiment | null> {
@@ -448,6 +471,14 @@ export class ExperimentService {
 
   listRuns(input: ExperimentRunListInput): Promise<Record<string, ExperimentRun[]>> {
     return this.options.runRepository.findAll(experimentRunListInputSchema.parse(input));
+  }
+
+  listRunSummaries(
+    input: ExperimentRunSummaryListInput,
+  ): Promise<Record<string, ExperimentRunListingSummary>> {
+    return this.options.runRepository.findSummaries(
+      experimentRunSummaryListInputSchema.parse(input),
+    );
   }
 
   getRunAggregates = (
