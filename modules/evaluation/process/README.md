@@ -535,10 +535,10 @@ interface Input {
   projectId: string;
   evaluationId: string;
 }
-type Output = z.infer<typeof reviewResultSchema>; // ../contract/src/evaluation-review.schemas.ts:98
+type Output = z.infer<typeof reviewResultSchema>; // ../contract/src/evaluation-review.schemas.ts:107
 
 // evaluationReviews.correct
-// Input: correctResultInputSchema, ../contract/src/evaluation-review.schemas.ts:111
+// Input: correctResultInputSchema, ../contract/src/evaluation-review.schemas.ts:120
 interface Input {
   projectId: string;
   evaluationId: string;
@@ -549,18 +549,18 @@ interface Input {
   };
   note?: string;
 }
-// Output: correctedResultSchema, ../contract/src/evaluation-review.schemas.ts:116
+// Output: correctedResultSchema, ../contract/src/evaluation-review.schemas.ts:125
 interface Output {
   annotationId: string;
 }
 
 // evaluationReviews.addExample
-// Input: addReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:127
+// Input: addReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:136
 interface Input {
   projectId: string;
   annotationId: string;
 }
-// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:155
+// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:164
 interface Output {
   count: number;
   max: number;
@@ -569,38 +569,40 @@ interface Output {
 }
 
 // evaluationReviews.removeExample
-// Input: removeReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:139
+// Input: removeReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:148
 interface Input {
   projectId: string;
   monitorId: string;
   annotationId: string;
 }
-type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:155
+type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:164
 
 // evaluationReviews.getReviews
-// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:166
+// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:175
 interface Input {
   projectId: string;
   monitorId: string;
 }
-type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:253
+type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:264
 
 // evaluationReviews.startBatch
-type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:166
-// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:281
+type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:175
+// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:296
 interface Output {
   batchId: string;
   size: number;
 }
 
 // evaluationReviews.agree
-// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:273
+// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:288
 interface Input {
   projectId: string;
   batchId: string;
   evaluationId: string;
+  ownCorrectionId: string | null;
+  otherCorrectionId: string | null;
 }
-// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:195
+// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:204
 interface Output {
   size: number;
   reviewed: number;
@@ -610,12 +612,12 @@ interface Output {
 }
 
 // evaluationReviews.finishBatch
-// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:261
+// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:272
 interface Input {
   projectId: string;
   batchId: string;
 }
-type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:195
+type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:204
 ```
 
 ### `evaluations`
