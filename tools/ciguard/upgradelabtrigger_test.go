@@ -20,6 +20,7 @@ const goodGoCI = `on:
       - "enterprise/modules/*/process/src/*.module.ts"
       - "modules/*/process/src/migrations/*.ts"
       - "enterprise/modules/*/process/src/migrations/*.ts"
+      - "modules/evaluator/contract/src/evaluators.catalogue.ts"
 jobs:
   changes:
     outputs:
@@ -37,6 +38,7 @@ jobs:
               - 'enterprise/modules/*/process/src/*.module.ts'
               - 'modules/*/process/src/migrations/*.ts'
               - 'enterprise/modules/*/process/src/migrations/*.ts'
+              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
   test:
     needs: changes
     if: ${{ needs.changes.outputs.go == 'true' && needs.changes.outputs.heavy == 'true' }}
@@ -77,7 +79,14 @@ func TestUpgradelabTriggerHoldsOnThisRepository(t *testing.T) {
 // @scenario "A step-declaring path missing from go-ci's upgradelab filter is reported"
 func TestUpgradelabTriggerReportsMissingGlobs(t *testing.T) {
 	filter := withoutLine(t, goodGoCI, `              - 'modules/*/process/src/*.module.ts'`)
-	assert.Equal(t, []string{goCIWorkflow + ": the upgradelab filter misses modules/*/process/src/*.module.ts, so the coverage test skips on it"},
+	assert.Equal(t, []string{goCIWorkflow + ": the upgradelab filter misses modules/*/process/src/*.module.ts, so upgradelab's tests skip on it"},
+		upgradelabProblems(t, filter))
+}
+
+// @scenario "The evaluator list missing from go-ci's upgradelab filter is reported"
+func TestUpgradelabTriggerReportsTheMissingEvaluatorList(t *testing.T) {
+	filter := withoutLine(t, goodGoCI, `              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'`)
+	assert.Equal(t, []string{goCIWorkflow + ": the upgradelab filter misses modules/evaluator/contract/src/evaluators.catalogue.ts, so upgradelab's tests skip on it"},
 		upgradelabProblems(t, filter))
 }
 
