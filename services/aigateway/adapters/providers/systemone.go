@@ -94,9 +94,17 @@ func (r *BifrostRouter) dispatchAzureSystemOne(ctx context.Context, call systemO
 	if mapped := call.cred.DeploymentMap[call.model]; mapped != "" {
 		deployment = mapped
 	}
+	endpoint := azureSystemOneEndpoint(call.cred)
+	// The endpoint may name another host of the resource than the one checked
+	// with the credential, and this client cannot be pinned to a binding (ADR-203).
+	if ep, bound := domain.PrivateEndpointFor(call.cred.PrivateEndpoints.List(), urlHost(endpoint)); bound {
+		return nil, herr.NewLight(ctx, domain.ErrBadRequest, herr.M{
+			"reason": "customer endpoint " + ep.Hostname + " is bound to a private endpoint, which azure credentials cannot use yet",
+		})
+	}
 	return r.relaySystemOne(ctx, call.req, systemOneTarget{
 		provider:  "azure",
-		url:       azureSystemOneEndpoint(call.cred),
+		url:       endpoint,
 		model:     deployment,
 		keyHeader: "api-key",
 		keyValue:  call.cred.APIKey,
@@ -198,12 +206,16 @@ func typeSafeEndpoint(cred domain.Credential) string {
 // azureSystemOneEndpoint is the System One route of the credential's resource.
 // The three hosts of one Azure resource share its name and key, and only
 // services.ai.azure.com serves this route, so either of the others, with any
-// path copied from the portal, is read as that one. A proxy keeps its own host and path.
+// path copied from the portal, is read as that one. A proxy keeps its own host,
+// path and query, and the route is added to its path.
 func azureSystemOneEndpoint(cred domain.Credential) string {
 	endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
 	u, err := url.Parse(endpoint)
-	if err != nil || !isAzureResourceHost(endpoint) {
+	if err != nil {
 		return endpoint + azureSystemOnePath
+	}
+	if !isAzureResourceHost(endpoint) {
+		return u.JoinPath(azureSystemOnePath).String()
 	}
 	resource, _, _ := strings.Cut(u.Hostname(), ".")
 	return "https://" + resource + azureModelsHostSuffix + azureSystemOnePath

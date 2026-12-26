@@ -195,7 +195,14 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     Given an Azure endpoint on openai.azure.com, cognitiveservices.azure.com or services.ai.azure.com, with or without a copied path
     When the client POSTs /v1/systemone
     Then the call goes to that resource on services.ai.azure.com
-    But an endpoint on any other host keeps its own host and path
+    But an endpoint on any other host keeps its own host, path and query, with the route added to its path
+
+  @unit
+  Scenario: A System One call never reaches an Azure hostname bound to a private endpoint
+    Given an Azure endpoint on openai.azure.com, and the same resource's services.ai.azure.com hostname bound to a private endpoint
+    When the client POSTs /v1/systemone
+    Then the request is refused as a bad request naming the bound hostname
+    And the hostname is never resolved and no provider is called
 
   @unit
   Scenario: An Azure error on a System One call keeps its status
