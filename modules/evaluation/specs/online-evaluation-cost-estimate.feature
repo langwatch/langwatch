@@ -554,6 +554,13 @@ Feature: Cost strip for a draft online evaluation
       Then the application is asked for the estimate of the key's project, with the key's credential
       And the answer carries numbers only
 
+    @integration
+    Scenario: The REST estimate counts only the matches the conditions let through
+      Given a draft that keeps the condition input contains "refund"
+      When it is sent to POST /api/v1/monitors/estimate
+      Then the application is asked for the estimate with that condition
+      And a condition on a field no run reads is refused with 422, and nothing is counted
+
     @unit
     Scenario: An estimate from a server that does not name what it counted still reads
       Given a valid estimate without the unit matched is counted in

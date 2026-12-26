@@ -111,6 +111,32 @@ describe("POST /api/v1/monitors/estimate", () => {
     expect(api.asked).toEqual([[{ ...DRAFT, projectId: "project_1" }, { credential: CREDENTIAL }]]);
   });
 
+  describe("when the draft keeps conditions", () => {
+    /** @scenario "The REST estimate counts only the matches the conditions let through" */
+    it("asks for the estimate with them", async () => {
+      const api = mount();
+      const preconditions = [{ field: "input", rule: "contains", value: "refund" }];
+
+      const response = await api.post({ ...DRAFT, preconditions });
+
+      expect(response.status).toBe(200);
+      expect(api.asked).toMatchObject([[{ projectId: "project_1", preconditions }, {}]]);
+    });
+
+    /** @scenario "The REST estimate counts only the matches the conditions let through" */
+    it("refuses one on a field no run reads and counts nothing", async () => {
+      const api = mount();
+
+      const response = await api.post({
+        ...DRAFT,
+        preconditions: [{ field: "spans.media", rule: "contains", value: "image" }],
+      });
+
+      expect(response.status).toBe(422);
+      expect(api.asked).toEqual([]);
+    });
+  });
+
   describe("when the query cannot be counted", () => {
     /** @scenario "The REST estimate answers issues, not an error, for a query it cannot count" */
     it("answers 200 with the issues", async () => {

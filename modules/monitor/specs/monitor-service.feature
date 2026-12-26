@@ -24,6 +24,25 @@ Feature: Monitor service boundary
     When the repository stores both
     Then the first reads back disabled and the second reads back enabled
 
+  @integration
+  Scenario: The REST API creates a monitor switched off
+    When a monitor is created over REST with enabled false
+    Then it is answered and stored switched off
+    And one that leaves enabled out is stored switched on
+
+  @integration
+  Scenario: A check no run can use is refused by every save
+    Given a check type no evaluator has, and settings the evaluator's schema refuses
+    When a monitor is created or updated with either, in the editor or over REST
+    Then the save is refused, naming the check type or its settings
+    And nothing is written
+
+  @integration
+  Scenario: An older monitor whose check no run can use stays editable
+    Given a stored monitor whose check type no evaluator has any more
+    When an update over REST names neither its check type nor its parameters
+    Then the update is saved
+
   @unit
   Scenario: A module caller creates a monitor under the id it gives
     Given a create command from another module that names an id

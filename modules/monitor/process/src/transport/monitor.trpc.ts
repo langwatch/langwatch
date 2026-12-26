@@ -24,9 +24,8 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .spends()
     .runsCode()
     .withPermission("evaluations:create")
-    .handle(async ({ app, input, actor }) => {
+    .handle(({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
-      await app.assertCheckRunnable({ checkType: input.checkType, parameters });
 
       return app.create({ ...rest, parameters, ...monitorWriterOf(actor) });
     })
@@ -35,9 +34,8 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .spends()
     .runsCode()
     .withPermission("evaluations:update")
-    .handle(async ({ app, input, actor }) => {
+    .handle(({ app, input, actor }) => {
       const { settings: parameters, ...rest } = input;
-      await app.assertCheckRunnable({ checkType: input.checkType, parameters });
 
       return app.update({ ...rest, parameters, ...monitorWriterOf(actor) });
     })

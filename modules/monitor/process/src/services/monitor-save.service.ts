@@ -10,6 +10,7 @@ import {
 import { nowInstant } from "@langwatch/time";
 
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
+import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import {
   keepsMarkedSettings,
   monitorReadOf,
@@ -47,6 +48,7 @@ export class MonitorSaveService {
 
   /** Writes the query fields only where the project has them, with the plan derived from them. */
   async create(input: MonitorCreateInput): Promise<Monitor> {
+    assertMonitorCheckRunnable(input);
     const columns = await this.options.queries.columnsFor({
       projectId: input.projectId,
       write: input,
@@ -64,7 +66,8 @@ export class MonitorSaveService {
     );
   }
 
-  update(input: MonitorUpdateInput): Promise<Monitor> {
+  async update(input: MonitorUpdateInput): Promise<Monitor> {
+    assertMonitorCheckRunnable(input);
     return this.save({
       input,
       isFullSave: true,
@@ -77,6 +80,7 @@ export class MonitorSaveService {
   async patch(input: MonitorPatchInput): Promise<Monitor> {
     const { id, projectId, changes } = input;
     const existing = await this.options.monitors.getById({ id, projectId });
+    assertPatchedCheckRunnable({ existing, changes });
     await this.options.monitors.assertPatchParametersWillRun({ existing, changes });
 
     // Settings that no longer parse against their evaluator's schema are
@@ -196,6 +200,21 @@ export class MonitorSaveService {
       });
     }
   }
+}
+
+/** Holds only what the patch names, so an older monitor stays editable in its other fields. */
+function assertPatchedCheckRunnable({
+  existing,
+  changes,
+}: {
+  existing: Monitor;
+  changes: MonitorPatchInput["changes"];
+}): void {
+  if (changes.checkType === undefined && changes.parameters === undefined) return;
+  assertMonitorCheckRunnable({
+    checkType: changes.checkType ?? existing.checkType,
+    parameters: changes.parameters ?? {},
+  });
 }
 
 /** The write as it lands: one that keeps the check type is judged by the stored one. */

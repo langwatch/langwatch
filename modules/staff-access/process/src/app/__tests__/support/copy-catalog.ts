@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
+  MonitorCheckTypeUnknownError,
   MonitorQueryInvalidError,
   type MonitorApi,
   type MonitorStoredQuerySetting,
@@ -332,6 +333,9 @@ export function copyCatalog() {
       data.monitors.filter((monitor) => monitor.projectId === projectId),
     findUnreadableQuerySettings: async ({ id }) => monitorRules.unreadable.get(id) ?? [],
     create: async (input) => {
+      if (input.checkType === "langevals/not_a_thing") {
+        throw new MonitorCheckTypeUnknownError(input.checkType);
+      }
       const sendsQuery = [input.query, input.endRule, input.schedule, input.dailyCapUsd].some(
         (field) => field !== undefined,
       );

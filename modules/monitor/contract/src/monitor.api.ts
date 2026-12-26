@@ -25,7 +25,6 @@ import type {
   MonitorNameAvailabilityInput,
   MonitorPatchInput,
   MonitorReplicationInput,
-  MonitorRunnableCheckInput,
   MonitorSummary,
   MonitorToggleInput,
   MonitorUpdateInput,
@@ -98,8 +97,7 @@ export interface MonitorApi {
     evaluatorId: string;
   }): Promise<{ id: string; name: string }[]>;
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }>;
-  /** Refuses by name when this check cannot run; answers nothing when it can. */
-  assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void>;
+  /** Refuses, before anything is written, a check type or settings no run can use. */
   create(input: MonitorCreateInput): Promise<Monitor>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
   /** Applies a partial change, keeping every field the caller did not mention. */

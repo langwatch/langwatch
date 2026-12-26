@@ -223,7 +223,8 @@ export function createMonitorsRest(): Readonly<{
       .withStatus(201)
       .withDocs({
         tags: ["Monitors"],
-        description: "Create a new online evaluation monitor",
+        description:
+          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) =>
@@ -234,6 +235,7 @@ export function createMonitorsRest(): Readonly<{
             ...monitorWriterOf(actor),
             projectId: scope.id,
             name: input.name,
+            ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
             checkType: input.checkType,
             executionMode: input.executionMode,
             preconditions: input.preconditions,

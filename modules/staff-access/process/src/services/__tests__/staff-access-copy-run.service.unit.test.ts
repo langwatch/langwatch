@@ -247,6 +247,24 @@ describe("StaffAccessCopyRunService.execute", () => {
       expect(catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId)).toEqual([]);
     });
 
+    /** @scenario "A monitor whose check no run can use is skipped" */
+    it("skips it when no evaluator has its check type", async () => {
+      catalog.addMonitor({
+        projectId: sourceProjectId,
+        name: "Retired check",
+        evaluatorId: null,
+        checkType: "langevals/not_a_thing",
+      });
+
+      const { items } = await executeAll(await replanOfCopy());
+
+      expect(items.find((item) => item.kind === "monitor")).toMatchObject({
+        outcome: "skipped",
+        reason: "monitor_check_cannot_run",
+      });
+      expect(catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId)).toEqual([]);
+    });
+
     /** @scenario "A monitor with a stored query setting this release cannot read is skipped" */
     it("skips it rather than copying it without that setting", async () => {
       const monitor = catalog.addMonitor({

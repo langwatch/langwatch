@@ -26,7 +26,7 @@ const evaluator = evaluatorSchema.parse({
   name: "Toxicity",
   slug: "toxicity",
   type: "evaluator",
-  config: { evaluatorType: "langevals/toxicity", settings: { threshold: 3 } },
+  config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 3 } },
   workflowId: null,
   copiedFromEvaluatorId: null,
   archivedAt: null,
@@ -40,7 +40,7 @@ function monitorRow(overrides: Partial<MonitorWithEvaluator> = {}): MonitorWithE
     projectId,
     experimentId: null,
     evaluatorId: "evaluator-1",
-    checkType: "langevals/toxicity",
+    checkType: "langevals/llm_boolean",
     name: "Toxicity monitor",
     slug: "toxicity-monitor-1",
     executionMode: "ON_MESSAGE",
@@ -80,7 +80,7 @@ function harness(seed: MonitorWithEvaluator[] = []) {
 const createInput = {
   projectId,
   name: "Toxicity monitor",
-  checkType: "langevals/toxicity",
+  checkType: "langevals/llm_boolean",
   preconditions: [],
   parameters: {},
   sample: 1,
@@ -132,7 +132,7 @@ describe("a monitor pinned to an evaluator label", () => {
       monitorRow({ id: "monitor-2", slug: "toxicity-monitor-2" }),
     ]);
     evaluators.labelled["evaluator-1"] = {
-      production: { evaluatorType: "langevals/toxicity", settings: { threshold: 1 } },
+      production: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 1 } },
     };
 
     expect(thresholdOf(await app.getById({ id: "monitor-1", projectId }))).toBe(1);
@@ -148,13 +148,13 @@ describe("a monitor pinned to an evaluator label", () => {
       projectId,
       name: evaluator.name,
       type: "evaluator",
-      config: { evaluatorType: "langevals/toxicity", settings: { threshold: 3 } },
+      config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 3 } },
       caller,
     });
     await evaluators.update({
       id: evaluator.id,
       projectId,
-      data: { config: { evaluatorType: "langevals/toxicity", settings: { threshold: 5 } } },
+      data: { config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 5 } } },
       caller,
     });
     const app = createMonitorTestApp({
@@ -192,7 +192,7 @@ describe("a monitor pinned to an evaluator label", () => {
     expect(listed).toEqual([
       expect.objectContaining({
         id: "monitor-1",
-        checkType: "langevals/toxicity",
+        checkType: "langevals/llm_boolean",
         parameters: { threshold: 3 },
         evaluatorVersion: 1,
       }),
@@ -204,7 +204,7 @@ describe("a monitor pinned to an evaluator label", () => {
       }),
       expect.objectContaining({
         id: "monitor-3",
-        checkType: "langevals/toxicity",
+        checkType: "langevals/llm_boolean",
         parameters: { threshold: 9 },
       }),
     ]);
@@ -236,7 +236,7 @@ async function guardrailHarness(seed: MonitorWithEvaluator[]) {
     projectId,
     name: evaluator.name,
     type: "evaluator",
-    config: { evaluatorType: "langevals/toxicity", settings: { threshold: 3 } },
+    config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 3 } },
     caller,
   });
   await evaluators.update({
