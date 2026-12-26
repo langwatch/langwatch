@@ -14,6 +14,7 @@ export type IngestedFigure =
   | "instant_eval_judgments"
   | "instant_eval_judged_results"
   | "coding_agent_sessions"
+  | "online_evaluations"
   | "gateway";
 
 export interface IngestedRow {
@@ -21,6 +22,9 @@ export interface IngestedRow {
   readonly figure: IngestedFigure;
   readonly at: number;
   readonly costUsd?: number;
+  /** The kind of evaluator an online evaluation ran on, and whether the run failed. */
+  readonly engine?: string;
+  readonly failed?: boolean;
 }
 
 /** The install as its owner modules would count it, held in memory. */
@@ -141,6 +145,25 @@ export class UsageReportWorld {
           return {
             sessions: count("coding_agent_sessions")(input).length,
             ...(firstSessionAt === undefined ? {} : { firstSessionAt }),
+          };
+        },
+      },
+      evaluations: {
+        countUsage: async (input) => {
+          const rows = count("online_evaluations")(input);
+          const tally = (counted: readonly IngestedRow[]) => ({
+            runs: counted.length,
+            errors: counted.filter((row) => row.failed).length,
+          });
+          const engines = [...new Set(rows.map((row) => row.engine ?? "other"))];
+          return {
+            ...tally(rows),
+            byEngine: Object.fromEntries(
+              engines.map((engine) => [
+                engine,
+                tally(rows.filter((row) => (row.engine ?? "other") === engine)),
+              ]),
+            ),
           };
         },
       },

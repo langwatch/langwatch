@@ -5,6 +5,7 @@ import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
 import type { DashboardApi } from "@langwatch/dashboard-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { ConnectDeploymentView } from "@langwatch/enterprise-licensing-contract";
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { ExperimentApi } from "@langwatch/experiment-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { GithubApi } from "@langwatch/github-contract";
@@ -69,6 +70,7 @@ export interface UsageReportPeers {
   readonly datasets: Pick<DatasetApi, "countUsage">;
   readonly annotations: Pick<AnnotationApi, "countUsage">;
   readonly monitors: Pick<MonitorApi, "countUsage">;
+  readonly evaluations: Pick<EvaluationApi, "countUsage">;
   readonly experiments: Pick<ExperimentApi, "countUsage">;
   readonly prompts: Pick<PromptApi, "countUsage">;
   readonly workflows: Pick<WorkflowApi, "countUsage">;
@@ -410,6 +412,8 @@ export class UsageReportCollectionService {
     const instantEvals = await byProject((input) => peers.instantEvals.countUsage(input));
     const codingAgents = await byProject((input) => peers.codingAgents.countUsage(input));
     const gateway = await byProject((input) => peers.gateway.countUsage(input));
+    // Judges failing now is what this figure is for, so it is asked over seven days alone.
+    const evaluations = await peers.evaluations.countUsage({ projectIds, since: scope.sevenDays });
 
     return {
       ...windowed("traces", traces, (count) => count.traces),
@@ -423,6 +427,9 @@ export class UsageReportCollectionService {
         instantEvals,
         (count) => count.judgedResults,
       ),
+      online_evaluation_runs_7d: evaluations.runs,
+      online_evaluation_errors_7d: evaluations.errors,
+      online_evaluations_by_engine_7d: evaluations.byEngine,
       ...windowed("coding_agent_sessions", codingAgents, (count) => count.sessions),
       ...windowed("gateway_requests", gateway, (count) => count.requests),
       ...windowed("gateway_spend_usd", gateway, (count) => count.spendUsd),

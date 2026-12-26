@@ -13634,6 +13634,9 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
+      '@langwatch/evaluation-contract':
+        specifier: workspace:*
+        version: link:../../evaluation/contract
       '@langwatch/experiment-contract':
         specifier: workspace:*
         version: link:../../experiment/contract

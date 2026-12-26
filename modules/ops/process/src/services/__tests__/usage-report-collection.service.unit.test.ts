@@ -152,6 +152,7 @@ describe("given an install with the report switched fully on", () => {
         peers.instantEvals,
         peers.codingAgents,
         peers.gateway,
+        peers.evaluations,
       ];
       for (const owner of owners) {
         const original = owner.countUsage.bind(owner);
@@ -187,7 +188,8 @@ describe("given an install with the report switched fully on", () => {
         now: NOW,
       });
 
-      expect(asked).toBe(owners.length * 3);
+      // Three windows each; the online evaluations are asked over seven days alone.
+      expect(asked).toBe((owners.length - 1) * 3 + 1);
       expect(widest).toBe(1);
     });
 
@@ -452,6 +454,47 @@ describe("given an install whose ClickHouse owners each ask per project", () => 
 
       expect(mostInFlight).toBe(1);
       expect(payload).toMatchObject({ totalTraces: 2, gateway_requests: 2 });
+    });
+  });
+});
+
+describe("given an install whose online evaluations ran this week, one of them failing", () => {
+  beforeEach(() => {
+    for (const row of [
+      { at: "2026-09-20T00:00:00Z", engine: "llm_judge", failed: true },
+      { at: "2026-09-19T00:00:00Z", engine: "llm_judge" },
+      { at: "2026-09-19T00:00:00Z", engine: "code" },
+      { at: "2026-09-01T00:00:00Z", engine: "llm_judge", failed: true },
+    ]) {
+      state.rows.push({
+        ...row,
+        projectId: "project-1",
+        figure: "online_evaluations",
+        at: Date.parse(row.at),
+      });
+    }
+  });
+
+  describe("when the report is taken", () => {
+    /** @scenario "The report counts online evaluation runs and failures over seven days" */
+    it("carries the week's runs and failures, in all and per engine", async () => {
+      expect(await report()).toMatchObject({
+        online_evaluation_runs_7d: 3,
+        online_evaluation_errors_7d: 1,
+        online_evaluations_by_engine_7d: {
+          llm_judge: { runs: 2, errors: 1 },
+          code: { runs: 1, errors: 0 },
+        },
+      });
+    });
+  });
+
+  describe("when the customer switched the optional category off", () => {
+    /** @scenario "The online evaluation counts are part of the optional category" */
+    it("carries none of them", async () => {
+      const payload = await report({ switches: { optional: false, hostname: true } });
+
+      expect(Object.keys(payload).filter((key) => key.startsWith("online_evaluation"))).toEqual([]);
     });
   });
 });

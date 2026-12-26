@@ -32,6 +32,7 @@ import {
   licensingSecrets,
 } from "@langwatch/enterprise-licensing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
+import { EvaluationApi } from "@langwatch/evaluation-contract";
 import type {
   Event,
   RegisteredFoldProjection,
@@ -863,6 +864,7 @@ export class OpsModule implements OpsApi {
     datasets: DatasetApi,
     annotations: AnnotationApi,
     monitors: MonitorApi,
+    evaluations: EvaluationApi,
     experiments: ExperimentApi,
     prompts: PromptApi,
     workflows: WorkflowApi,

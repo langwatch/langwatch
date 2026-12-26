@@ -45,7 +45,7 @@ export interface UsageField {
 }
 
 /** The version of this dictionary. */
-export const USAGE_REPORT_SCHEMA_VERSION = 6;
+export const USAGE_REPORT_SCHEMA_VERSION = 7;
 
 /** Every field, in the order the docs page lists them. */
 export const USAGE_FIELDS: readonly UsageField[] = [
@@ -400,6 +400,27 @@ export const USAGE_FIELDS: readonly UsageField[] = [
     why: "How many results Instant Evals judged, one per question per judged text (recalls add no row).",
     source: "eval_results rows with Status judged, counted per organization and added up",
   }),
+  {
+    key: "online_evaluation_runs_7d",
+    category: "optional",
+    window: "7d",
+    why: "How many online evaluations the install's evaluators answered or failed. Skipped runs are left out.",
+    source: "evaluation_runs of each project's own online evaluations, counted per project",
+  },
+  {
+    key: "online_evaluation_errors_7d",
+    category: "optional",
+    window: "7d",
+    why: "How many of those runs failed, so an install whose judges stopped answering can be helped before somebody notices missing results.",
+    source: "evaluation_runs with Status error, counted per project",
+  },
+  {
+    key: "online_evaluations_by_engine_7d",
+    category: "optional",
+    window: "7d",
+    why: "The same two counts per kind of evaluator (LLM judge, decision model, code and so on), which says whether one kind is failing or all of them. Under our own names for the kinds, never the name of an evaluation or a model.",
+    source: "evaluation_runs.Engine, or the kind the evaluator type runs on where none is recorded",
+  },
   ...lifetimeAndWindows({
     key: "langy_turns",
     why: "How many questions Langy has answered, which says whether the assistant is used or only present.",
@@ -773,6 +794,10 @@ const usageReportBodySchemaDefinition = z.object({
   instant_eval_judged_results: z.number().optional(),
   instant_eval_judged_results_7d: z.number().optional(),
   instant_eval_judged_results_28d: z.number().optional(),
+  online_evaluation_runs_7d: z.number().optional(),
+  online_evaluation_errors_7d: z.number().optional(),
+  // Any engine name lands, so an install newer than this receiver is not refused.
+  online_evaluations_by_engine_7d: byOwnName(z.object({ runs: count, errors: count })).optional(),
   langy_turns: z.number().optional(),
   langy_turns_7d: z.number().optional(),
   langy_turns_28d: z.number().optional(),
