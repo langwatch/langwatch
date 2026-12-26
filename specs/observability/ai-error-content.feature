@@ -388,3 +388,10 @@ Feature: A failed AI call leaves its facts in the log, never its content
     When the query is asked for again, and when every attempt failed
     Then the line holds the kind of problem, its position and the length of the query
     And neither the query nor the sentence is in the line, also where the search falls back
+
+  @unit
+  Scenario: A failed scenario run is logged by its error's code and status
+    Given a run that fails, before it starts or in its child, with a sentence
+    When the failure line is written
+    Then the line holds the error's code, the HTTP status it names and its length
+    And the sentence is on the run and nowhere in the line
