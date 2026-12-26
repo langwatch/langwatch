@@ -552,8 +552,7 @@ jobs:
 
       # The cell builds both sides itself, but it passes its children only a few
       # environment variables, so the node-gyp fix above would not reach an
-      # install it ran. Installed here, its own install of head finds nothing to do.
-      # The release side runs no install at all (tools/upgradelab/cell/stack.go).
+      # install it ran. Installed here, its own install of either side finds nothing to do.
       - name: Install head
         working-directory: head
         run: CI=true pnpm install --frozen-lockfile
@@ -566,12 +565,17 @@ jobs:
         working-directory: head/apps/ui
         run: pnpm exec playwright install --with-deps chromium
 
+      # A built binary, because go run answers 1 for every failure and would hide exit code 2.
+      - name: Build upgradelab
+        working-directory: head
+        run: go build -o "$RUNNER_TEMP/upgradelab" ./cmd/upgradelab
+
       - name: Run the cell
         id: cell
         working-directory: head
         run: |
           set +e
-          go run ./cmd/upgradelab cell \
+          "$RUNNER_TEMP/upgradelab" cell \
             -deployment cloud -tier S -shape typical -seed 1 \
             -from-dir ../from -head-dir . \
             -postgres-base postgresql://prisma:prisma@localhost:5433 \
@@ -581,13 +585,39 @@ jobs:
           echo "exit=$status" >> "$GITHUB_OUTPUT"
           echo "upgradelab exited $status (0 passed, 1 an invariant did not, 2 the cell could not judge)"
 
+      # One saved evaluator of every type, judged by the last release with its Python
+      # evaluator service and again by head without it: tools/upgradelab/README.md.
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        if: ${{ !cancelled() }}
+        with:
+          enable-cache: true
+          cache-dependency-glob: "from/services/langevals/uv.lock"
+
+      - name: Saved evaluators judge the same after the upgrade
+        if: ${{ !cancelled() }}
+        working-directory: head
+        run: >-
+          "$RUNNER_TEMP/upgradelab" evaluators
+          -from-dir ../from -head-dir .
+          -postgres-base postgresql://prisma:prisma@localhost:5433
+          -clickhouse-base http://default:ci_password@localhost:8123
+          -run-dir "$RUNNER_TEMP/evaluators"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: upgrade-lab-evaluators
+          path: ${{ runner.temp }}/evaluators/
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Upgrade lab section
         if: always()
         working-directory: head
         run: >-
           node --experimental-strip-types .github/scripts/nightly-upgrade-lab.ts
           --cell "$CELL" --run-dir "$RUNNER_TEMP/cell" --exit-code "${{ steps.cell.outputs.exit || '2' }}"
-          --markdown "$RUNNER_TEMP/upgrade-lab.md"
+          --evaluators-dir "$RUNNER_TEMP/evaluators" --markdown "$RUNNER_TEMP/upgrade-lab.md"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -609,6 +639,7 @@ jobs:
       # closed, and this seed has no open suite runs for I5 to count (dev/docs/nightly-suite.md).
       # Any other result that is not pass, or no verdict, is red.
       - name: Verdict
+        if: ${{ !cancelled() }}
         working-directory: head
         run: >-
           node --experimental-strip-types .github/scripts/nightly-upgrade-lab.ts --verdict
