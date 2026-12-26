@@ -1163,6 +1163,7 @@
     "ReviewBatchClosedError",
     "ReviewBatchNotFoundError",
     "ReviewBatchUnfinishedError",
+    "ReviewCorrectionChangedError",
     "ReviewNoResultsError",
     "RoleBindingNotFoundError",
     "RoleBindingPrincipalInvalidError",
