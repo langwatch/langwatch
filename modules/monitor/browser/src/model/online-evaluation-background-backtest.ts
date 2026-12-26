@@ -19,8 +19,6 @@ import { testCostWordsOf, type TestEstimate } from "./online-evaluation-test-ran
 /** The most rows the pane judges with its own requests; a longer run goes to the background. */
 const PANE_MAX_ROWS = 100;
 
-type BacktestedDraft = OnlineEvaluationBacktestRun["draft"];
-
 const COUNT = new Intl.NumberFormat("en-US");
 
 /** How many rows a run is over: the picked count, or every row of a smaller dataset. */
@@ -95,9 +93,12 @@ function judgeKeyOf({
   level,
   query,
   evaluatorType,
-  settings,
-  engine,
-}: NonNullable<BacktestedDraft>): string {
+  settings = {},
+  engine = null,
+}: Pick<
+  OnlineEvaluationBacktestRunStartInput["draft"],
+  "level" | "query" | "evaluatorType" | "settings" | "engine"
+>): string {
   const failOn = engine && "failOn" in engine ? (engine.failOn ?? []) : [];
   return JSON.stringify([level, query.trim(), evaluatorType, settings, failOn], inKeyOrder);
 }
@@ -105,13 +106,12 @@ function judgeKeyOf({
 /** "Backtest started 24 Dec, 14:02", and whether another draft than the one shown was judged. */
 export function backgroundHeadingOf({
   run: { startedAt, draft: judged },
-  draft: { settings = {}, engine = null, ...draft },
+  draft,
 }: {
   run: Pick<OnlineEvaluationBacktestRun, "startedAt" | "draft">;
   draft: OnlineEvaluationBacktestRunStartInput["draft"];
 }): string {
-  const isOther =
-    judged !== null && judgeKeyOf(judged) !== judgeKeyOf({ ...draft, settings, engine });
+  const isOther = judged !== null && judgeKeyOf(judged) !== judgeKeyOf(draft);
   const start = format(toDate(Temporal.Instant.from(startedAt)), "d MMM, HH:mm");
   return isOther ? `Backtest of another draft, started ${start}` : `Backtest started ${start}`;
 }
