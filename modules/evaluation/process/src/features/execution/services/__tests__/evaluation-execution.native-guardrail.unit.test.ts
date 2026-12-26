@@ -113,4 +113,26 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       expect(langevalsEvaluate).not.toHaveBeenCalled();
     });
   });
+
+  describe("given a call to an exact check that is not a guardrail", () => {
+    /** @scenario "An exact check runs on the code engine under its stored type" */
+    it("asks the code engine and never the analysis service", async () => {
+      const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
+      const { service, executeNative } = buildService(langevalsEvaluate);
+
+      await service.executeForData({
+        projectId: "test-project-id",
+        evaluatorType: "langevals/exact_match",
+        data: { type: "default", data: { output: "Paris", expected_output: "paris" } },
+      });
+
+      expect(executeNative).toHaveBeenCalledWith(
+        expect.objectContaining({
+          evaluatorType: "langevals/exact_match",
+          exactCheck: expect.objectContaining({ projectId: "test-project-id" }),
+        }),
+      );
+      expect(langevalsEvaluate).not.toHaveBeenCalled();
+    });
+  });
 });

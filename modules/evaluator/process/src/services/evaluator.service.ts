@@ -28,6 +28,7 @@ import {
   type SingleEvaluationResult,
   type NativeEvaluatorExecutionInput,
   evaluatorWriteAuthorOf,
+  isExactCheckType,
 } from "@langwatch/evaluator-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -35,6 +36,7 @@ import type { EvaluatorRepository } from "../repositories/evaluator.repository.t
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import { EvaluatorCodeService } from "./evaluator-code.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
+import { EvaluatorExactCheckService } from "./evaluator-exact-check.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
 import { EvaluatorNativeService } from "./evaluator-native.service.ts";
@@ -118,6 +120,7 @@ function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
 export class EvaluatorService {
   private readonly code: EvaluatorCodeService;
   private readonly native = EvaluatorNativeService.create();
+  private readonly exactChecks: EvaluatorExactCheckService;
   private readonly execution: EvaluatorExecutionService;
   private readonly workflowVersions: EvaluatorWorkflowVersionService;
 
@@ -127,11 +130,16 @@ export class EvaluatorService {
 
   private constructor(private readonly options: EvaluatorServiceOptions) {
     this.code = EvaluatorCodeService.create(options);
+    this.exactChecks = EvaluatorExactCheckService.create(options);
     this.execution = EvaluatorExecutionService.create(options);
     this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
   }
 
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
+    const { evaluatorType, data, exactCheck } = input;
+    if (exactCheck && isExactCheckType(evaluatorType)) {
+      return this.exactChecks.execute({ ...exactCheck, evaluatorType, data });
+    }
     return this.native.execute(input);
   }
 

@@ -82,9 +82,20 @@ export type EvaluatorUpdateInput = {
   decisionAsks?: DecisionAsks | null;
 };
 
+/** What an exact check needs beyond its data to run in the project's code sandbox (ADR-287). */
+export type ExactCheckRun = Readonly<{
+  projectId: string;
+  settings: Record<string, unknown> | undefined;
+  /** How long the code may run before the sandbox stops it. */
+  timeoutMs: number;
+  signal?: AbortSignal | undefined;
+}>;
+
 export type NativeEvaluatorExecutionInput = {
   evaluatorType: string;
   data: Record<string, unknown>;
+  /** Given for an exact check, and only for one. */
+  exactCheck?: ExactCheckRun;
 };
 
 export type EvaluatorResultAugmentationInput = {
@@ -105,7 +116,10 @@ export type EvaluatorModelCount = Readonly<{
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
-  /** Runs a native evaluator through the NLP engine. */
+  /**
+   * Runs a native evaluator. An exact check the code engine cannot run here answers an error of
+   * type `EXACT_CHECK_ENGINE_UNAVAILABLE`; an engine that fails otherwise throws.
+   */
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
   /** Reshapes a native evaluator's raw result onto mapped data and dropped categories. */
   augmentResult(input: EvaluatorResultAugmentationInput): SingleEvaluationResult;

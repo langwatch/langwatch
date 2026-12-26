@@ -91,6 +91,14 @@ export class WorkflowExecutionFailedError extends HandledError {
   }
 }
 
+/** This process was started with no execution engine, so nothing it is asked to run can run. */
+export class WorkflowEngineNotConfiguredError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "WorkflowEngineNotConfiguredError";
+  }
+}
+
 /** The execution engine did not answer a synchronous dispatch before its deadline. */
 export class WorkflowExecutionTimedOutError extends HandledError {
   declare readonly code: "workflow_execution_timed_out";

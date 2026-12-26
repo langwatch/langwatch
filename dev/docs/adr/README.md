@@ -164,6 +164,7 @@ Reusable framework decisions live with their packages:
 | [280](./280-a-signed-in-mcp-client-lists-langwatch-models-on-the-platform.md)         | A signed-in MCP client lists LangWatch models on the platform and is offered no organization tool                          | Accepted                  |
 | [281](./281-language-detection-runs-in-nlpgo.md)                                      | Language detection runs in nlpgo, on a small copy of lingua-go                                                             | Proposed                  |
 | [282](./282-a-guardrail-passes-only-what-its-evaluator-judged.md)                     | A guardrail passes only what its evaluator judged, within 30 seconds                                                       | Proposed                  |
+| [287](./287-exact-checks-run-on-the-code-engine.md)                                   | Exact checks run on the code engine                                                                                        | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)
