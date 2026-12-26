@@ -4,6 +4,7 @@
  *           specs/model-providers/model-default-config-cascade.feature.
  */
 import type { WireOf } from "@langwatch/api/web";
+import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -17,8 +18,11 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SectionTitle } from "@langwatch/design-system/typography";
+import { useFeatureFlag } from "@langwatch/feature-flag-client";
+import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
 import {
   canonicalModelId,
+  isLangWatchJudgeModelId,
   isOwnDecisionModelId,
   isShutDownModel,
   LANGWATCH_DECISION_MODEL_ID,
@@ -45,6 +49,7 @@ import { modelProviderApi } from "../../behavior/model-provider-api.ts";
 import { useHostedDecisionModelAccess } from "../../behavior/use-hosted-decision-model.ts";
 import {
   DECISION_MODEL_DISPLAY_NAMES,
+  isLangWatchHostedModelId,
   isShownDecisionModel,
 } from "../../model/decision-model-options.ts";
 import {
@@ -99,6 +104,13 @@ export function DefaultModelsSection({
   customModels = [],
 }: DefaultModelsSectionProps) {
   const isUnavailable: UnavailableAtScopes = ({ model, scopes }) => {
+    // A LangWatch hosted model needs no provider key of the org's own, only that it is offered:
+    // Judge (preview) on Cloud with its flag on, Instant by the access answer.
+    if (isLangWatchHostedModelId(model)) {
+      if (!isLangWatchJudgeModelId(model)) return !isHostedOffered;
+      // No badge until the flag, or the organisation it is asked of, has answered.
+      return !isJudgePreviewOffered && !isJudgeUndecided;
+    }
     if (enabledProviderKeys && !enabledProviderKeys.has(model.split("/")[0] ?? "")) return true;
     return (
       isShutDownModel(model) && !isCustomModelInScopes({ model, scopes, customModels, hierarchy })
@@ -114,6 +126,20 @@ export function DefaultModelsSection({
   const { isOffered: isHostedOffered, isLoading: accessLoading } = useHostedDecisionModelAccess({
     projectId,
   });
+
+  // LangWatch Judge (preview) is a hosted model too: runs only on Cloud, with its flag on for the
+  // organization, which is asked of the organization only as the server's gate asks it.
+  const { isSaaS } = useUiDeployment();
+  const { enabled: isJudgeFlagOn, isLoading: isJudgeFlagLoading } = useFeatureFlag(
+    FrontendFlags.release_langwatch_judge_preview,
+    {
+      projectId: NOT_TARGETED,
+      organizationId: hierarchy.organization?.id ?? NOT_TARGETED,
+      enabled: !!projectId && !!hierarchy.organization,
+    },
+  );
+  const isJudgePreviewOffered = isSaaS && isJudgeFlagOn;
+  const isJudgeUndecided = isSaaS && (isJudgeFlagLoading || !hierarchy.organization);
 
   const utils = modelProviderApi.useUtils();
   const deleteMutation = modelProviderApi.modelProvider.deleteDefaultModelsConfig.useMutation();
@@ -163,13 +189,16 @@ export function DefaultModelsSection({
 
   const data = dataQuery.data;
 
-  // Fresh accounts (no providers + no configs) hide the section entirely, unless LangWatch
-  // Instant (preview) is offered: that account has a default to change with no key. It stays
-  // hidden while the offer loads, so the empty table never flashes. Orphan configs still show
-  // the table (red "Update needed" badges). Hidden via display:none, not an early return, so
-  // the query observer stays mounted.
+  // Fresh accounts (no providers + no configs) hide the section entirely, unless a LangWatch
+  // hosted model (Instant or Judge, preview) is offered: that account has a default to change with
+  // no key. It stays hidden while the offer loads, so the empty table never flashes. Orphan
+  // configs still show the table (red "Update needed" badges). Hidden via display:none, not an
+  // early return, so the query observer stays mounted.
   const isHidden =
-    noProvidersConfigured && data.configs.length === 0 && (accessLoading || !isHostedOffered);
+    noProvidersConfigured &&
+    data.configs.length === 0 &&
+    !isJudgePreviewOffered &&
+    (accessLoading || !isHostedOffered);
 
   const openAdd = () => host.openPlatformDrawer({ drawer: "defaultModelOverride" });
   const openEdit = (config: ConfigRow) =>
@@ -424,7 +453,7 @@ function ConfigCell({
             model={resolvedRoleModel}
             isBorrowed={isBorrowed}
             isInvalid={isUnavailable}
-            displayNames={displayNames}
+            displayNames={chipNames}
           />
         )}
       </ChipWithEdit>
