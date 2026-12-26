@@ -32,11 +32,13 @@ import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import {
   EvaluationEditorFlagService,
   ONLINE_EVALUATIONS_EDITOR_FLAG,
@@ -44,12 +46,17 @@ import {
 import {
   LLM_JUDGE_ANSWER_TOKENS,
   LLM_JUDGE_FRAMING_TOKENS,
+  priceEstimateCall,
 } from "../../rules/online-evaluation-estimate-pricing.rules.ts";
 import { ESTIMATE_MATCH_COUNT_LIMIT } from "../../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
-const VIEWER = { canSeeCosts: true, catalogue: { permissions: ["traces:view"] } } as const;
+const VIEWER = {
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  catalogue: { permissions: ["traces:view"] },
+} as const;
 
 type Condition = MonitorMatchPlan["conditions"][number];
 
@@ -177,7 +184,10 @@ function serviceOf({
   managed = false,
   nowMs,
   monitors: monitorsOverride,
+  inputs = {},
 }: {
+  /** Each trace's captured input, which a kept condition reads. */
+  inputs?: Record<string, string>;
   analytics?: ReturnType<typeof analyticsOf>;
   plan?: MonitorMatchPlan;
   issues?: { field: "query"; code: string; message: string }[];
@@ -226,6 +236,22 @@ function serviceOf({
         isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
       }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
+    }),
+    preconditions: EvaluationDraftPreconditionService.create({
+      traces: createApiFixture<TraceApi>({
+        findSummary: async ({ traceId }) =>
+          ({
+            attributes: {},
+            models: [],
+            occurredAt: 0,
+            totalDurationMs: 0,
+            containsErrorStatus: false,
+            computedInput: inputs[traceId] ?? null,
+            computedOutput: null,
+          }) as never,
+        getEvaluationSpans: async () => [],
+        getEvaluationEvents: async () => [],
+      }),
     }),
     cache,
     now: () => (nowMs ? Temporal.Instant.fromEpochMilliseconds(nowMs.value) : NOW),
@@ -528,6 +554,86 @@ describe("OnlineEvaluationEstimateService", () => {
       });
       expect(estimate.costPerCallUsd).toBeCloseTo(promptTokens * 1e-6);
       expect(estimate.costPerDayUsd).toBeCloseTo(promptTokens * 1e-6 * 200);
+    });
+
+    describe("when the sampled traces hold images and audio clips", () => {
+      const refsOf = (...kinds: string[]) =>
+        JSON.stringify(kinds.map((kind) => ({ kind, url: `/api/files/project_1/${kind}` })));
+      const rowsOf = (input: string, output = "") => [
+        {
+          TraceId: "t1",
+          input: "x".repeat(4_000),
+          online_estimate_input_media: input,
+          online_estimate_output_media: output,
+        },
+      ];
+      const estimateOf = async (model: string, sampleRows: Record<string, unknown>[]) => {
+        const seen: ModelCostEstimateInput[] = [];
+        const { service } = serviceOf({
+          analytics: analyticsOf({ sampleRows }),
+          estimateCost: (input) => {
+            seen.push(input);
+            return 0.001;
+          },
+        });
+        const engine = { kind: "llm_judge" as const, model };
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+        return { call: seen[0], estimate };
+      };
+      const TEXT_TOKENS = 1_000 + LLM_JUDGE_FRAMING_TOKENS;
+      const AUDIO = "gen_ai.usage.input_audio_tokens";
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("prices an image as input tokens and a clip as a minute of audio", async () => {
+        const rows = rowsOf(refsOf("image", "audio", "video"), refsOf("image"));
+
+        const { call, estimate } = await estimateOf("gemini/gemini-3.8-flash", rows);
+
+        // The output names the input's image again, so the call carries it once.
+        expect(call).toMatchObject({
+          promptTokens: TEXT_TOKENS + 1_600,
+          attrs: { [AUDIO]: 60 * 32 },
+        });
+        expect(estimate.pricing.tokensPerCall).toBe(TEXT_TOKENS + 1_600 + 1_920);
+      });
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("leaves out what the model does not read", async () => {
+        const rows = rowsOf(refsOf("image", "audio"));
+
+        const hearsNothing = await estimateOf("openai/gpt-6-luna", rows);
+        const readsText = await estimateOf("deepseek/deepseek-chat", rows);
+
+        expect(hearsNothing.call?.promptTokens).toBe(TEXT_TOKENS + 1_600);
+        expect(hearsNothing.call?.attrs).toEqual({});
+        expect(readsText.call?.promptTokens).toBe(TEXT_TOKENS);
+        expect(readsText.call?.attrs).toEqual({});
+      });
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("counts less text where the files fill the model's window", () => {
+        const engine = { kind: "llm_judge" as const, model: "openai/gpt-audio" };
+        const priceOf = (clips: number) =>
+          priceEstimateCall({
+            engine,
+            textBytes: 10_000_000,
+            media: { images: 0, clips },
+            priceModelCall: () => 1,
+          });
+
+        expect(priceOf(8).tokensPerCall).toBe(priceOf(0).tokensPerCall);
+        expect(priceOf(0).tokensPerCall).toBeLessThan(128_000);
+      });
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("counts no more files than one judge call carries", () => {
+        const engine = { kind: "llm_judge" as const, model: "gemini/gemini-3.8-flash" };
+        const media = { images: 30, clips: 10 };
+
+        const price = priceEstimateCall({ engine, textBytes: 0, media, priceModelCall: () => 1 });
+
+        expect(price.tokensPerCall).toBe(LLM_JUDGE_FRAMING_TOKENS + 6 * 1_600 + 2 * 1_920);
+      });
     });
 
     /** @scenario "An LLM judge on an unknown model is not priced" */
@@ -1194,6 +1300,90 @@ describe("OnlineEvaluationEstimateService", () => {
     });
     const { service } = serviceOf({ analytics, cache: hanging });
     const estimate = validOf(await service.estimate(inputOf(), BY));
+    expect(estimate.matched.perDay).toBe(200);
+  });
+});
+
+describe("given a draft that kept conditions from its earlier setup", () => {
+  const preconditions: OnlineEvaluationEstimateInput["preconditions"] = [
+    { field: "input", rule: "contains", value: "order" },
+  ];
+  const inputs = { t1: "my order", t2: "hello", t3: "hi", t4: "order 12" };
+  const sampleRows = Object.keys(inputs).map((TraceId) => ({ TraceId }));
+
+  /** @scenario "The estimate counts only the matches the kept conditions let through" */
+  it("counts the matches that meet them, once for the cache", async () => {
+    const analytics = analyticsOf({ matched: 4, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    const again = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    const without = validOf(await service.estimate(inputOf(), BY));
+
+    expect(estimate.matched.perDay).toBeCloseTo(2 / 7);
+    expect(estimate.calls.perDay).toBeCloseTo(2 / 7);
+    expect(again.matched).toEqual(estimate.matched);
+    expect(analytics.passes.filter((pass) => pass.pass.kind === "keys")).toHaveLength(1);
+    expect(without.matched.perDay).toBeCloseTo(4 / 7);
+  });
+
+  /** @scenario "The estimate counts only the matches the kept conditions let through" */
+  it("applies the share the checked matches give to the rest", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+
+    expect(estimate.matched).toEqual({ perDay: 100, isAtLeast: false });
+  });
+
+  /** @scenario "An estimate scaled by the kept conditions is no floor" */
+  it("says no at least once a share is scaled, and says it when none was met", async () => {
+    const capped = { matched: 1_000_001, sampleRows };
+    const { service } = serviceOf({ analytics: analyticsOf(capped), inputs });
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    expect(estimate.matched).toEqual({ perDay: 1_000_000 / 7 / 2, isAtLeast: false });
+
+    const none = serviceOf({ analytics: analyticsOf(capped), inputs: {} });
+    const unseen = validOf(await none.service.estimate(inputOf({ preconditions }), BY));
+    expect(unseen.matched).toEqual({ perDay: 0, isAtLeast: true });
+  });
+
+  /** @scenario "A conversation's estimate checks the conditions on the conversations it counts" */
+  it("checks one trace of each conversation, and none without one", async () => {
+    const analytics = analyticsOf({ matched: 4, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    await service.estimate(inputOf({ level: "conversation", preconditions }), BY);
+
+    const checked = analytics.passes.find(({ pass }) => pass.kind === "keys");
+    expect(checked?.sql).toContain("!= '' GROUP BY");
+    expect(checked?.sql).toBe(analytics.counts()[1]);
+  });
+
+  /** @scenario "The estimate of a condition no trace meets is zero" */
+  it("counts nothing and reads no trace for a condition no trace meets", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+    const unmet: typeof preconditions = [
+      { field: "traces.error", rule: "is", value: "query_only" },
+    ];
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions: unmet }), BY));
+
+    expect(estimate.matched).toEqual({ perDay: 0, isAtLeast: false });
+    expect(analytics.passes.some(({ pass }) => pass.kind === "keys")).toBe(false);
+  });
+
+  /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */
+  it("counts every match at batch level", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(
+      await service.estimate(inputOf({ level: "batch", preconditions }), BY),
+    );
+
     expect(estimate.matched.perDay).toBe(200);
   });
 });

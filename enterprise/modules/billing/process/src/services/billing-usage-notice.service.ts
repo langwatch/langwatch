@@ -1,5 +1,6 @@
 import type {
   LicensePurchaseNotificationPayload,
+  PiiFinancingCapNotice,
   PlanLimitNotificationContext,
   ResourceLimitNotificationContext,
   SelfHostedSignalNotificationPayload,
@@ -13,6 +14,8 @@ import {
   creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  piiFinancingCapNotice,
+  piiNotChargeableNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   seatRequestedNotice,
@@ -44,11 +47,9 @@ import {
 
 const logger = createLogger("ee:notification-service");
 
-const DEFAULT_APP_URL = "https://app.langwatch.ai";
+const NANO_USD_PER_USD = 1_000_000_000;
 
-// ---------------------------------------------------------------------------
-// Exported types
-// ---------------------------------------------------------------------------
+const DEFAULT_APP_URL = "https://app.langwatch.ai";
 
 export interface UsageLimitEmailData {
   organizationName: string;
@@ -62,10 +63,6 @@ export interface UsageLimitEmailData {
   logoUrl: string;
   severity: string;
 }
-
-// ---------------------------------------------------------------------------
-// Helpers (absorbed from billingNotificationRegistration.ts)
-// ---------------------------------------------------------------------------
 
 type NotificationServiceOptions = {
   config: {
@@ -98,10 +95,6 @@ export type CreditsPaymentAlert = Readonly<{
   reason?: string;
 }>;
 
-// ---------------------------------------------------------------------------
-// NotificationService - Channel dispatch (HOW to send)
-// ---------------------------------------------------------------------------
-
 /**
  * Channel dispatch service: owns all delivery channels (email, Slack, Hubspot). Contains
  * no business logic -- just "send X via channel Y."
@@ -121,15 +114,13 @@ export class NotificationService {
     this.usageLimitEmail = options.usageLimitEmail;
   }
 
-  /**
-   * Factory method for creating a NotificationService.
-   */
   static create(options: NotificationServiceOptions): NotificationService {
     return new NotificationService(options);
   }
 
   private getAdminLink(organizationId: string): string {
-    return `${this.config.baseHost ?? DEFAULT_APP_URL}/admin#/organizations/${organizationId}`;
+    const base = this.config.baseHost ?? DEFAULT_APP_URL;
+    return `${base}/ops/organizations?q=${encodeURIComponent(organizationId)}`;
   }
 
   private getOpsSubscriptionsLink(organizationId: string): string {
@@ -175,13 +166,6 @@ export class NotificationService {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Email
-  // -------------------------------------------------------------------------
-
-  /**
-   * Sends a usage-limit warning email to the specified recipient.
-   */
   async sendUsageLimitEmail({
     to,
     orgName,
@@ -204,13 +188,6 @@ export class NotificationService {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Slack
-  // -------------------------------------------------------------------------
-
-  /**
-   * Sends a Slack alert when a plan limit is reached.
-   */
   async sendSlackPlanLimitAlert(context: PlanLimitNotificationContext): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackPlanLimitChannel,
@@ -220,9 +197,6 @@ export class NotificationService {
     });
   }
 
-  /**
-   * Sends a Slack alert when a resource limit is reached.
-   */
   async sendSlackResourceLimitAlert(context: ResourceLimitNotificationContext): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackPlanLimitChannel,
@@ -316,6 +290,47 @@ export class NotificationService {
     });
   }
 
+  /** Operators hear that the PII model we pay for nears or passed its cap; false if unsent. */
+  async sendSlackPiiFinancingCap(input: PiiFinancingCapNotice): Promise<boolean> {
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackPlanLimitChannel,
+      message: (origin) =>
+        piiFinancingCapNotice.render({
+          props: {
+            organizationId: input.organizationId,
+            alert: input.alert,
+            at: input.at,
+            month: input.month,
+            spentUsd: input.spentNanoUsd / NANO_USD_PER_USD,
+            capUsd: input.capNanoUsd / NANO_USD_PER_USD,
+            adminUrl: this.getAdminLink(input.organizationId),
+          },
+          origin,
+        }),
+      missingConfigLog:
+        "SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the PII financing cap alert",
+      errorLog: "Failed to send the Slack PII financing cap notification",
+    });
+  }
+
+  /** Operators hear an admin accepted the PII price on a plan that cannot bill it. */
+  async sendSlackPiiNotChargeable(input: {
+    organizationId: string;
+    planName: string;
+  }): Promise<boolean> {
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackPlanLimitChannel,
+      message: (origin) =>
+        piiNotChargeableNotice.render({
+          props: { ...input, adminUrl: this.getAdminLink(input.organizationId) },
+          origin,
+        }),
+      missingConfigLog:
+        "SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the PII not chargeable alert",
+      errorLog: "Failed to send the Slack PII not chargeable notification",
+    });
+  }
+
   /** Sales hear that a person waits for a seat only they can sell. True once it went out. */
   async sendSlackSeatRequest(payload: {
     organizationId: string;
@@ -391,9 +406,6 @@ export class NotificationService {
     });
   }
 
-  /**
-   * Sends a Slack notification for a license purchase.
-   */
   async sendSlackLicensePurchase(payload: LicensePurchaseNotificationPayload): Promise<void> {
     await this.sendSlackMessage({
       channelUrl: this.config.slackSubscriptionsChannel,
@@ -416,10 +428,6 @@ export class NotificationService {
   private limitProps(context: PlanLimitNotificationContext | ResourceLimitNotificationContext) {
     return { ...context, adminUrl: this.getAdminLink(context.organizationId) };
   }
-
-  // -------------------------------------------------------------------------
-  // Hubspot
-  // -------------------------------------------------------------------------
 
   /**
    * Submits a HubSpot signup lead form when a new user registers.

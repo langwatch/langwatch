@@ -100,6 +100,39 @@ level, customer copy says traces or conversations, never "runs".
 9. **Test it.** At batch level Test it binds the latest closed window of the draft's schedule (a
    day when the draft has none) and reads a few of its items, as at the other levels.
 10. **Flag.** Everything above reads `release_online_evaluations_editor`.
+11. **Late traces.** A window is read once, just after it closes, so a trace that reaches us later
+    was in no batch. Each window stores up to when its late traces were judged (`lateReadAt`), its own
+    claim at first. When a window is due, and is claimed, the run first takes the recorded windows
+    not judged up to three days (`LATE_TRACE_LIMIT_MS`) past their end, and asks trace for the
+    traces stored since each one's mark (`TraceApi.findLateArrivals`, one read of
+    `trace_summaries`, at most 100,000 traces). Only a window it finished gets a new mark, so traces
+    a spent cap or a failed read kept out are judged by the next run that can, for up to 70 days.
+    A full read that stops inside a window stores its last trace id and when that read began, and
+    so does one the query limit stops, with the last id of the last page it read
+    (`lateAfterTraceId`, `lateSinceAt`); the next run goes on after that id, and the window's mark
+    then becomes when the first of those reads began, so what arrived meanwhile is still found.
+    Each is judged in the window that holds its stored date (`trace_summaries.OccurredAt`, the date
+    the window's own query reads), unless that window already has a run of it, and the
+    window's matched and sent grow by it; its status, times and settled fact stay. The window names
+    the late items its counts hold (`lateItems`, a trace or a conversation), before they are sent, so
+    one whose send fails is sent by the next run and one sent twice counts once. A late item the
+    judge then skipped on a spent cap or budget has a result, so once a run has sent its due windows
+    it looks up the ones whose latest result is such a skip and sends them again, under a job id of
+    that day, for as long as their window ended in the last 70 days. Sent last, they
+    queue for the day's cap behind the due windows' items, and a failed lookup holds up nothing else.
+    The order is that of sending: jobs run side by side, so near a spent cap a few may be judged first.
+    A run that stops before them leaves them to the next due window. What the window's own run sent is not sent again. Only the late traces are read again, never the whole window, so a
+    capped window's unread items stay unread. A conversation is judged again only when its latest
+    trace is the late one; its new result replaces the one it had in the window's counts. A window
+    stores whether it counts conversations or traces (`byConversation`), so its counts and its late
+    items keep that unit when the evaluation later reads the other; one an older release recorded
+    counts traces. The list and the Results tab count an item once per window too, at its latest run
+    and in the window's unit, and add up the cost of every run. The daily cap, the budgets and a window's 10,000 items hold. A failed or running
+    window takes none, and topic clustering takes none, as it groups a whole window at once. A
+    weekly evaluation therefore judges a late trace with the next week's window.
+12. **The result's date.** A batch item's reported event occurs on its window's last millisecond, so
+    its result, rollup and retention are on the day it is about, late or not. An older release
+    dated it when it was judged, so readers bound a window's runs from that millisecond on.
 
 ## Rationale / Trade-offs
 
@@ -107,8 +140,8 @@ Paging inside one command keeps the window's progress in one place and reuses th
 and the micro-batch already use; the price is a long command for a large window, bounded at 10,000
 items. Counting from the runs, rather than a tally beside them, means the numbers a member reads
 are the results the Results tab shows; the price is one nullable column on `evaluation_runs` and
-one grouped read per page of windows, bounded below by the earliest window end (a batch run is
-scheduled after its window closed). Neither write goes to Postgres per judged item; the window
+one grouped read per page of windows, bounded below by the last millisecond of the earliest window
+(where its runs are dated, item 12). Neither write goes to Postgres per judged item; the window
 row stays the durable record of what was matched and sent. Binding the period parameters, rather than
 scoping every view, keeps a statement free to read before its window (a 4-week baseline).
 

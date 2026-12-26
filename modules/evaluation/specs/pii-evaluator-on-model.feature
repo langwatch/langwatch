@@ -6,9 +6,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
   ADR-213. The evaluation module asks data-privacy's `evaluatePiiOnModel` for each
   `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
-  on Cloud, billed per character at the PII rate (ADR-201), a licensed one self-hosted, or one on
-  the PII redaction free list, at no charge. Every other organization is refused with an upgrade error. Presidio never answers a
-  check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
+  on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
+  organization on the free plan is refused with an upgrade error. Presidio never answers a check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
 
   Rule: A paid organization's check runs on the model and is billed
 
@@ -45,35 +44,42 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the model answers the check
       And the call is recorded at price zero
 
-  Rule: An organization on the PII redaction free list runs the evaluator at no charge
+  Rule: A check with no payer is skipped
 
-    Organizations that used the PII evaluator before it moved to the model keep it through the same
-    list that makes Strict redaction free, read once a minute per organization.
-
-    @unit
-    Scenario: A free-listed organization without a paid plan runs the PII evaluator at price zero
-      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
-      When the PII evaluator checks a text of 40 characters
-      Then the model answers the check
-      And the call is recorded with its 40 characters at price zero
+    Who pays is data-privacy's answer (modules/data-privacy/specs/pii-checks-need-a-payer.feature).
 
     @unit
-    Scenario: A free-listed organization on a paid plan is not charged for the PII evaluator
-      Given a Cloud organization on a paid plan that is on the release_pii_redaction_model_free list
+    Scenario: A check with no payer is skipped with the reason
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
       When the PII evaluator checks a text
-      Then the call is recorded at price zero
+      Then the evaluation is skipped, neither an error nor a pass
+      And its details say an admin can accept the price in Settings, Data privacy
 
     @unit
-    Scenario: A free-listed organization sees the PII evaluator as available
-      Given a Cloud organization on the free plan that is on the release_pii_redaction_model_free list
-      When the evaluator picker asks whether the PII evaluator runs
-      Then data-privacy answers that it is available
+    Scenario: A guardrail check with no payer is a skip, counted as a guardrail
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
+      When its PII guardrail checks a request
+      Then the guardrail gets a skipped result, which lets the text through unchecked
+      And staff see it counted as a guardrail
 
     @unit
-    Scenario: The free list is read once a minute for an organization's evaluator checks
-      Given a Cloud organization on the release_pii_redaction_model_free list
-      When the PII evaluator checks two texts within a minute
-      Then the free list is read once
+    Scenario: A check with no payer stays skipped on text that was already redacted
+      Given an organization whose traces LangWatch pays for, and whose PII checks need a payer
+      When its PII check reads a text that holds a redaction marker
+      Then the evaluation is still skipped with the reason, not failed for the marker
+
+    @unit
+    Scenario: The picker says how to turn the PII evaluator on
+      Given an organization with no payer for PII checks
+      When the evaluator picker lists the PII evaluator
+      Then it is unavailable, with the reason and a link to Data privacy
+      And where the plan cannot be charged yet, with a link to contact us
+
+    @integration
+    Scenario: A disabled PII evaluator card links to where it is turned on
+      Given an evaluator picker where the PII evaluator is unavailable with a link
+      When the member looks at its card
+      Then it says why and links there, and cannot be picked
 
   Rule: An organization without a paid plan is told to upgrade
 
@@ -270,11 +276,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A PII guardrail on the evaluate API never passes a text it could not check
+  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it is unpaid
 
     The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
     judge outage does not block the caller's traffic. A PII check that did not run has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop.
+    text, so letting it through would leak exactly what the guardrail is there to stop. One that is not
+    paid for is skipped instead: a price that was never accepted must not stop the caller's traffic.
 
     @integration
     Scenario: A PII guardrail on a deployment without the model does not pass
@@ -284,17 +291,39 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the details say the deployment has no PII model configured
 
     @integration
-    Scenario: A PII guardrail refused for its plan does not pass
-      Given a self-hosted organization without an Enterprise licence
-      When the guardrails API checks a text with PII detection
-      Then the answer has the error status and passed is false
-      And the details say PII detection needs an Enterprise licence
+    Scenario: A PII guardrail that is not paid for lets text through
+      Given an organization without the paid plan or the licence, or whose PII checks have no payer
+      When the guardrails API or the gateway checks a text with PII detection
+      Then the answer is skipped with passed true, with the editor flag on or off
+      And the details say what PII detection needs
+      And an evaluation outside a guardrail still fails with pii_model_plan_required
 
     @integration
     Scenario: Another evaluator's guardrail that errors still passes
       Given an exact match guardrail whose evaluator errors
       When the guardrails API runs it
       Then the answer has the error status and passed is true
+
+    @integration
+    Scenario: A guardrail whose evaluator ran out of time does not pass
+      Given a guardrail that is not PII detection and whose evaluator timed out
+      When the guardrails API runs it, whatever release_online_evaluations_editor says
+      Then the answer has the error status and passed is false
+      And an evaluator whose judge already asked its second model is not run again
+      And it stays not passed when its cost cannot be recorded
+
+    @unit
+    Scenario: A guardrail whose request timed out does not pass in the Python SDK
+      Given the evaluate API answers 504 or the request runs out of time, on any of its tries
+      When the Python SDK runs any evaluator as a guardrail
+      Then the result has the error status and passed is false
+
+    @unit
+    Scenario: A guardrail whose request timed out is not recorded as passed by the TypeScript SDK
+      Given the evaluate API answers 504 or the request runs out of time
+      When the TypeScript SDK runs any evaluator as a guardrail
+      Then the call throws
+      And the guardrail span records the error status with passed false
 
     @unit
     Scenario: A PII guardrail whose request fails does not pass in the Python SDK
@@ -544,7 +573,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a paid organization, and an evaluation whose input and output are 45 characters
       When the evaluation runs
       Then its result carries a cost in USD of 45 characters at the PII model's rate per character
-      And on the free list or self-hosted its cost is 0, the price the meter records
+      And self-hosted its cost is 0, the price the meter records
 
     @unit
     Scenario: A PII charge the meter could not record is not reported as a cost

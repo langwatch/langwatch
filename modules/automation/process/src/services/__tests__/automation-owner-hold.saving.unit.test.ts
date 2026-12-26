@@ -93,10 +93,15 @@ describe("given somebody saves an automation", () => {
     const rig = createPublicApiRig({ rows: [row] });
     const scope = { projectId: row.projectId, triggerId: row.id };
 
-    await rig.service.setActive({ ...scope, active: false });
+    await rig.service.setActive({ ...scope, active: false, saver: { userId: "user_1" } });
     expect(rig.rows.get(row.id)?.savedById).toBe(OLIVE);
 
-    await rig.service.update({ ...scope, actorId: ADAM, input: { name: "Renamed" } });
+    await rig.service.update({
+      ...scope,
+      actorId: ADAM,
+      saver: { userId: ADAM },
+      input: { name: "Renamed" },
+    });
     expect(rig.rows.get(row.id)?.savedById).toBe(ADAM);
   });
 });
@@ -113,6 +118,7 @@ describe("given an active automation that is held", () => {
       kind: "paused",
       subject: "automation",
       pausedReason: OWNER_HOLD_REASON,
+      pausedAt: null,
     });
   });
 });

@@ -7,6 +7,7 @@
 import {
   INSTANT_EVAL_ROUTING_PROBE_TEXT,
   type InstantEvalJudgeApi,
+  instantEvalCostUsd,
   type InstantEvalQuestion,
   instantEvalPriceUsd,
   instantEvalSpentCostUsd,
@@ -53,23 +54,26 @@ export class InstantEvalJudgePageRoutingService {
   }
 
   /**
-   * What is left of the run's ceiling, which bounds the page; an unrouted run sends neither. The
-   * flag is never read again; an own model or an unrouting leaf sends no route but keeps the
-   * ceiling (ADR-190 decision 14). A failed read throws, so the page intent retries.
+   * What is left of the run's ceiling, which bounds the page; an unrouted run sends neither while
+   * a hosted classifier answers. The flag is never read again; an own model or an unrouting leaf
+   * sends no route but keeps the ceiling (ADR-190 decision 14). A failed read throws and retries.
    */
   async routingOf({
     projectId,
     routed,
     questions,
+    requestTokens,
   }: {
     projectId: string;
     routed: InstantEvalRoutedRun | undefined;
     questions: readonly { question: InstantEvalQuestion }[];
+    /** Input tokens the page's requests send, which an unrouted run was priced at. */
+    requestTokens: () => number;
   }): Promise<{
     route?: typeof SEARCH_ROUTE;
     costCeiling?: InstantEvalQueryCostCeilingService;
   }> {
-    if (!routed) return {};
+    if (!routed) return this.#shownPriceRoutingOf({ projectId, questions, requestTokens });
     const usedNanoUsd = routed.spentNanoUsd + (routed.unbilledNanoUsd ?? 0);
     const costCeiling = InstantEvalQueryCostCeilingService.create({
       ceilingNanoUsd: Math.max(0, routed.ceilingNanoUsd - usedNanoUsd),
@@ -78,8 +82,42 @@ export class InstantEvalJudgePageRoutingService {
     const call = await this.deps.routing.routedSearchCall({
       text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
       questions: questions.map(({ question }) => question),
+      // The run was created routed, whichever flag allowed its questions.
+      coverage: "every_call",
     });
     return call.outcome === "routed" ? { route: SEARCH_ROUTE, costCeiling } : { costCeiling };
+  }
+
+  /**
+   * A run created unrouted, then judged where no hosted classifier is left: the route, held to the
+   * published rate its price was shown at, so it is never charged more and we never pay more.
+   */
+  async #shownPriceRoutingOf({
+    projectId,
+    questions,
+    requestTokens,
+  }: {
+    projectId: string;
+    questions: readonly { question: InstantEvalQuestion }[];
+    requestTokens: () => number;
+  }): Promise<{
+    route?: typeof SEARCH_ROUTE;
+    costCeiling?: InstantEvalQueryCostCeilingService;
+  }> {
+    const call = await this.deps.routing.routedSearchCall({
+      text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
+      questions: questions.map(({ question }) => question),
+      coverage: "every_call",
+    });
+    if (call.outcome !== "routed" || !call.isOnlyAnswer) return {};
+    if (await this.deps.ownModels.isOwnDecisionModel({ projectId })) return {};
+    const { pricing } = this.deps.judge;
+    const costUsd = instantEvalCostUsd({ inputTokens: requestTokens(), pricing });
+    const ceilingNanoUsd = Math.round(costUsd * NANO_USD_PER_USD);
+    return {
+      route: SEARCH_ROUTE,
+      costCeiling: InstantEvalQueryCostCeilingService.create({ ceilingNanoUsd }),
+    };
   }
 
   /**

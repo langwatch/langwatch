@@ -33,6 +33,7 @@ import {
   hiddenTextMarkerOf,
   hidesText,
   messageMatchesOf,
+  shortensMessageText,
   type MatchedTrace,
   type MessageMatch,
 } from "../../model/trigger-match-preview.ts";
@@ -102,11 +103,13 @@ function MessagePreview({
   state,
   isExample,
   isHiding,
+  isShortened,
 }: {
   state: MessagePreviewState;
   /** Built from example data, so it is never read as a real match. */
   isExample: boolean;
   isHiding: boolean;
+  isShortened: boolean;
 }) {
   return (
     <VStack align="stretch" gap={2} data-testid="message-preview">
@@ -121,8 +124,25 @@ function MessagePreview({
           The message that is sent can include the input and output hidden from you here.
         </Text>
       )}
+      {isShortened && (
+        <Text textStyle="xs" color="fg.muted">
+          Long text is shortened here. The message that is sent can include all of it.
+        </Text>
+      )}
     </VStack>
   );
+}
+
+/** The body of a drawn message, as its template left it. */
+function drawnTextOf(message: RenderedMessage): string {
+  switch (message.channel) {
+    case "email":
+      return message.html;
+    case "slack":
+      return message.text;
+    case "webhook":
+      return message.body;
+  }
 }
 
 /** Whether the trace half has settled, so the message never shows an example first. */
@@ -138,6 +158,7 @@ export function StatementMatchPreview({
   name,
   delivery,
   templates,
+  message: configuredMessage,
   cadence,
   rule,
 }: {
@@ -148,6 +169,8 @@ export function StatementMatchPreview({
   name: string;
   delivery: DeliveryDraft;
   templates: TriggerTemplateDraft | undefined;
+  /** The message configured on the stored automation, which its delivery carries. */
+  message: string | null;
   cadence: NotificationCadence;
   rule: ValueAlertRule;
 }) {
@@ -168,32 +191,45 @@ export function StatementMatchPreview({
       name: name.trim(),
       delivery,
       templates,
+      message: configuredMessage,
       matches: matches.length > 0 ? matches : EXAMPLE,
       rule: isValue ? rule : undefined,
     },
     isEnabled: isMessage && isSettled(state),
   });
-  if (state.kind === "idle") return null;
+  // A value alert watches one number, so it has no single traces to list.
+  const hasTraces = !(state.kind === "unavailable" && state.reason === "value");
+  if (state.kind === "idle" || (!hasTraces && !isMessage)) return null;
 
   const slug = host.project()?.slug ?? "";
   return (
     <SimpleGrid
-      columns={{ base: 1, lg: isMessage ? 2 : 1 }}
+      columns={{ base: 1, lg: isMessage && hasTraces ? 2 : 1 }}
       gap={6}
       data-testid="statement-match-preview"
     >
-      <Titled title="What it matches">
-        <MatchedTraces
-          state={state}
-          traceHref={(traceId) => `/${slug}/traces/${encodeURIComponent(traceId)}`}
-        />
-      </Titled>
+      {hasTraces && (
+        <Titled title="What it matches">
+          <MatchedTraces
+            state={state}
+            traceHref={(traceId) => `/${slug}/traces/${encodeURIComponent(traceId)}`}
+          />
+        </Titled>
+      )}
       {isMessage && (
         <Titled title="What it sends">
           <MessagePreview
             state={isSettled(state) ? message : { kind: "loading" }}
             isExample={isSettled(state) && matches.length === 0}
             isHiding={!isTextHiddenInMessages && hidesText(traces.slice(0, matches.length))}
+            isShortened={
+              message.kind === "ready" &&
+              shortensMessageText({
+                drawn: drawnTextOf(message.message),
+                action: delivery.action,
+                templates,
+              })
+            }
           />
         </Titled>
       )}

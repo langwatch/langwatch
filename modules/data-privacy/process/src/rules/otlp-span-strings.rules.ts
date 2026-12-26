@@ -1,5 +1,9 @@
-import { PRIVACY_PII_INCOMPLETE_MARKER_ATTR } from "@langwatch/data-privacy-contract";
+import {
+  PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
+  type ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { OtlpKeyValue, OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
+import { redactAttributeInTurns } from "@langwatch/redaction/pii";
 
 import type { ScopedText } from "./pii-model-scope.rules.ts";
 import { maskNationalIdsInText } from "./pii-national-id-findings.rules.ts";
@@ -25,6 +29,33 @@ export function maskSpanNationalIds(span: OtlpSpan, resource: OtlpResource | nul
   }
   if (typeof span.status?.message === "string" && span.status.message.length > 0) {
     span.status.message = maskNationalIdsInText(span.status.message);
+  }
+}
+
+/** The in-process secrets and essential-PII pass over one attribute set, in place. */
+export async function redactKeyValuesNative({
+  attributes,
+  policy,
+  compiled,
+}: {
+  attributes: readonly OtlpKeyValue[];
+  policy: ResolvedDataPrivacy;
+  compiled: {
+    secrets: readonly RegExp[] | undefined;
+    piiExceptions: readonly RegExp[] | undefined;
+  };
+}): Promise<void> {
+  for (const attr of attributes) {
+    const value = attr.value.stringValue;
+    if (typeof value !== "string" || value.length === 0) continue;
+    const { text } = await redactAttributeInTurns({
+      key: attr.key,
+      value,
+      policy,
+      compiledSecretPatterns: compiled.secrets,
+      compiledPiiExceptions: compiled.piiExceptions,
+    });
+    if (text !== value) attr.value.stringValue = text;
   }
 }
 

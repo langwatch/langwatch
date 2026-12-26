@@ -33,11 +33,10 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
-import { EvaluatorCodeService } from "./evaluator-code.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
-import { EvaluatorNativeService } from "./evaluator-native.service.ts";
+import { EvaluatorRunService } from "./evaluator-run.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
 import { EvaluatorWorkflowVersionService } from "./evaluator-workflow-version.service.ts";
 
@@ -116,8 +115,7 @@ function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
 }
 
 export class EvaluatorService {
-  private readonly code: EvaluatorCodeService;
-  private readonly native = EvaluatorNativeService.create();
+  private readonly runs: EvaluatorRunService;
   private readonly execution: EvaluatorExecutionService;
   private readonly workflowVersions: EvaluatorWorkflowVersionService;
 
@@ -126,21 +124,21 @@ export class EvaluatorService {
   }
 
   private constructor(private readonly options: EvaluatorServiceOptions) {
-    this.code = EvaluatorCodeService.create(options);
+    this.runs = EvaluatorRunService.create(options);
     this.execution = EvaluatorExecutionService.create(options);
     this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
   }
 
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.native.execute(input);
+    return this.runs.executeNative(input);
   }
 
   augmentResult(input: EvaluatorResultAugmentationInput): SingleEvaluationResult {
-    return this.native.augment(input);
+    return this.runs.augment(input);
   }
 
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.code.execute(input);
+    return this.runs.executeCode(input);
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator[]> {

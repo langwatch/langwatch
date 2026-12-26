@@ -350,6 +350,8 @@ const PREVIEW_MATCH_TEXT_MAX = 2_000;
 /** The email built from the matches given, or from the example data without them. */
 const automationApiPreviewMatchedEmailInputSchemaDefinition = z.object({
   ...automationApiPreviewEmailInputSchemaDefinition.shape,
+  /** The automation's configured message, which a delivery puts after the matches. */
+  message: z.string().nullable().optional(),
   matches: z
     .array(
       z.object({
@@ -495,6 +497,8 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
     subject: z.enum(["schedule", "alert", "automation"]),
     /** Set when the platform paused it, null when a person switched it off. */
     pausedReason: z.string().nullable(),
+    /** When it stopped acting, for a platform pause; null when a person switched it off. */
+    pausedAt: z.date().nullable(),
   }),
   z.object({ kind: z.literal("schedule"), nextRunAt: z.date().nullable() }),
   z.object({

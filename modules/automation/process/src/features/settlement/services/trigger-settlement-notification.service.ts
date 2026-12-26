@@ -432,7 +432,7 @@ export class TriggerSettlementNotificationService {
 
   private capturePostDispatch(error: unknown, context: Record<string, unknown>): void {
     const handled = error instanceof Error ? error : new Error(String(error));
-    logger.warn({ ...context, error: handled.message }, "Post-dispatch bookkeeping failed");
+    logger.warn({ ...context, error: handled }, "Post-dispatch bookkeeping failed");
     this.composition.observability.capture(handled, context);
   }
 }

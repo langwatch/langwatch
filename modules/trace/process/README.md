@@ -12,8 +12,8 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:238`; nothing else in this package is public.
-It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:246`; nothing else in this package is public.
+It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`.
 
 #### `extractInlineMediaFromEvent`
 
@@ -559,6 +559,14 @@ Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT
 
 ```typescript
 countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+```
+
+#### `findLateArrivals`
+
+Traces stored after a window holding their start was read, once per such window. Only those that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the read is none when its trace arrived over a day before it.
+
+```typescript
+findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
 ```
 
 #### `findTraceCosts`
@@ -1524,7 +1532,7 @@ type Response = unknown;
 
 |             |                                      |
 | ----------- | ------------------------------------ |
-| Declared at | `src/transport/traces.rest.ts:310`   |
+| Declared at | `src/transport/traces.rest.ts:307`   |
 | Base URL    | `/api/traces`, twin `/api/v1/traces` |
 | Addressing  | dated                                |
 | Credential  | project                              |
@@ -1534,13 +1542,13 @@ type Response = unknown;
 
 Search traces for a project
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:314`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:311`.
 
 Answers at `/api/traces/search`, `/api/v1/traces/search`; also, undocumented, `/api/traces/2026-08-07/search`, `/api/v1/traces/2026-08-07/search`, `/api/traces/latest/search`, `/api/v1/traces/latest/search`.
 
 ```typescript
 type Body = z.infer<typeof traceSearchBodySchema>; // ../contract/src/trace-rest.schemas.ts:131
-// Response: inline, src/transport/traces.rest.ts:319
+// Response: inline, src/transport/traces.rest.ts:316
 type Response = unknown;
 ```
 
@@ -1548,7 +1556,7 @@ type Response = unknown;
 
 Recommended trace wait for a scenario judge
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:341`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:338`.
 
 Answers at `/api/traces/settle-settings`, `/api/v1/traces/settle-settings`; also, undocumented, `/api/traces/2026-08-07/settle-settings`, `/api/v1/traces/2026-08-07/settle-settings`, `/api/traces/latest/settle-settings`, `/api/v1/traces/latest/settle-settings`.
 
@@ -1565,7 +1573,7 @@ interface Response {
 
 Discover what the trace filter fields hold
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:365`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:362`.
 
 Answers at `/api/traces/facets`, `/api/v1/traces/facets`; also, undocumented, `/api/traces/2026-08-07/facets`, `/api/v1/traces/2026-08-07/facets`, `/api/traces/latest/facets`, `/api/v1/traces/latest/facets`.
 
@@ -1587,7 +1595,7 @@ type Response = Record<string, unknown>;
 
 Derived coding-agent transcript for a trace: what the agent did, in order, with per-call token and cost economics. Empty entries for traces without coding-agent content.
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:398`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:395`.
 
 Answers at `/api/traces/:traceId/transcript`, `/api/v1/traces/:traceId/transcript`; also, undocumented, `/api/traces/2026-08-07/:traceId/transcript`, `/api/v1/traces/2026-08-07/:traceId/transcript`, `/api/traces/latest/:traceId/transcript`, `/api/v1/traces/latest/:traceId/transcript`.
 
@@ -1603,7 +1611,7 @@ type Response = z.infer<typeof transcriptRestResponseSchema>; // ../contract/src
 
 Update metadata on a trace after creation. Inserts a synthetic span carrying the new attributes through the standard ingestion pipeline. New keys are added, existing keys are updated, missing keys are preserved. Labels replace entirely.
 
-Permission `traces:update`. Declared at `src/transport/traces.rest.ts:437`.
+Permission `traces:update`. Declared at `src/transport/traces.rest.ts:434`.
 
 Answers at `/api/traces/:traceId/metadata`, `/api/v1/traces/:traceId/metadata`; also, undocumented, `/api/traces/2026-08-07/:traceId/metadata`, `/api/v1/traces/2026-08-07/:traceId/metadata`, `/api/traces/latest/:traceId/metadata`, `/api/v1/traces/latest/:traceId/metadata`.
 
@@ -1623,7 +1631,7 @@ interface Response {
 
 Get a single trace by ID.
 
-Permission `traces:view`. Declared at `src/transport/traces.rest.ts:463`.
+Permission `traces:view`. Declared at `src/transport/traces.rest.ts:460`.
 
 Answers at `/api/traces/:traceId`, `/api/v1/traces/:traceId`; also, undocumented, `/api/traces/2026-08-07/:traceId`, `/api/v1/traces/2026-08-07/:traceId`, `/api/traces/latest/:traceId`, `/api/v1/traces/latest/:traceId`.
 
@@ -2405,7 +2413,7 @@ interface Input {
   occurredAtMs?: number;
   tenantId?: string;
 }
-type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:311
+type Output = z.infer<typeof agentCallGraphSchema>; // ../contract/src/trace-read.contract.ts:332
 
 // traces.spanDetail
 // Input: inline, ../contract/src/traces.trpc.ts:639
@@ -2505,28 +2513,28 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `trace_processing` (aggregate `trace`)
 
-Declared at `src/eventing/trace-processing-projections.pipeline.ts:133`. Events: `spanReceivedEventSchema`, `spanRecordedEventSchema`, `topicAssignedEventSchema`, `logRecordReceivedEventSchema`, `logContributedEventSchema`, `metricDataPointCorrelatedEventSchema`, `originResolvedEventSchema`, `annotationAddedEventSchema`, `annotationRemovedEventSchema`, `annotationsBulkSyncedEventSchema`, `traceNameChangedEventSchema`, `evaluationOutcomeRecordedEventSchema`.
+Declared at `src/eventing/trace-processing-projections.pipeline.ts:134`. Events: `spanReceivedEventSchema`, `spanRecordedEventSchema`, `topicAssignedEventSchema`, `logRecordReceivedEventSchema`, `logContributedEventSchema`, `metricDataPointCorrelatedEventSchema`, `originResolvedEventSchema`, `annotationAddedEventSchema`, `annotationRemovedEventSchema`, `annotationsBulkSyncedEventSchema`, `traceNameChangedEventSchema`, `evaluationOutcomeRecordedEventSchema`.
 
 | Kind                           | Name                                                                                           | Handles                                                                 | Declared at                                                 |
 | ------------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
-| command                        | –                                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:189` |
-| command                        | `assignTopic`                                                                                  | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:195` |
-| command                        | `recordLogContribution`                                                                        | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:196` |
-| command                        | `recordMetricCorrelation`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:199` |
-| command                        | `resolveOrigin`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:202` |
-| command                        | `addAnnotation`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:203` |
-| command                        | `removeAnnotation`                                                                             | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:206` |
-| command                        | `bulkSyncAnnotations`                                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:209` |
-| command                        | `changeTraceName`                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:212` |
-| command                        | `recordEvaluationOutcome`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:213` |
-| peer subscriber                | `evaluationCompletedOutcome`                                                                   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md) | `src/eventing/trace-processing-projections.pipeline.ts:218` |
-| peer subscriber                | `evaluationReportedOutcome`                                                                    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)  | `src/eventing/trace-processing-projections.pipeline.ts:238` |
-| projection payload preparation | `≈ options.prepareEventForProjection`                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:153` |
-| ClickHouse fold projection     | `≈ TraceSummaryFoldProjection.create({ store: options.summaryStore, traceCanonicalisation: o…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:154` |
-| ClickHouse fold projection     | `≈ TraceAnalyticsFoldProjection.create({ store: options.derivedStore, traceCanonicalisation:…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:161` |
-| ClickHouse map projection      | `≈ SpanStorageMapProjection.create({ store: options.spanStore, spanCostService: runtime.span…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:168` |
-| ClickHouse map projection      | `≈ SpanAnalyticsMapProjection.create({ store: options.spanAnalyticsStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:175` |
-| ClickHouse map projection      | `≈ TraceAnalyticsRollupMapProjection.create({ store: options.rollupStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:182` |
+| command                        | –                                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:190` |
+| command                        | `assignTopic`                                                                                  | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:196` |
+| command                        | `recordLogContribution`                                                                        | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:197` |
+| command                        | `recordMetricCorrelation`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:200` |
+| command                        | `resolveOrigin`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:203` |
+| command                        | `addAnnotation`                                                                                | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:204` |
+| command                        | `removeAnnotation`                                                                             | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:207` |
+| command                        | `bulkSyncAnnotations`                                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:210` |
+| command                        | `changeTraceName`                                                                              | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:213` |
+| command                        | `recordEvaluationOutcome`                                                                      | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:214` |
+| peer subscriber                | `evaluationCompletedOutcome`                                                                   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md) | `src/eventing/trace-processing-projections.pipeline.ts:219` |
+| peer subscriber                | `evaluationReportedOutcome`                                                                    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)  | `src/eventing/trace-processing-projections.pipeline.ts:239` |
+| projection payload preparation | `≈ options.prepareEventForProjection`                                                          | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:154` |
+| ClickHouse fold projection     | `≈ TraceSummaryFoldProjection.create({ store: options.summaryStore, traceCanonicalisation: o…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:155` |
+| ClickHouse fold projection     | `≈ TraceAnalyticsFoldProjection.create({ store: options.derivedStore, traceCanonicalisation:…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:162` |
+| ClickHouse map projection      | `≈ SpanStorageMapProjection.create({ store: options.spanStore, spanCostService: runtime.span…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:169` |
+| ClickHouse map projection      | `≈ SpanAnalyticsMapProjection.create({ store: options.spanAnalyticsStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:176` |
+| ClickHouse map projection      | `≈ TraceAnalyticsRollupMapProjection.create({ store: options.rollupStore, spanCostService: r…` | –                                                                       | `src/eventing/trace-processing-projections.pipeline.ts:183` |
 
 ### Pipeline `trace_project_milestones` (aggregate `trace_project_milestone`)
 

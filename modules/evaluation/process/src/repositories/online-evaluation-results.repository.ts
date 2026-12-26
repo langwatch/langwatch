@@ -4,6 +4,7 @@
  */
 import type { ReviewBatchItem } from "@langwatch/evaluation-contract";
 
+import type { BatchConversationSpan } from "../rules/evaluation-batch-item.rules.ts";
 import type { BatchWindowRunCounts } from "../rules/evaluation-batch.rules.ts";
 import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
 
@@ -40,6 +41,14 @@ export type OnlineEvaluationResultBucket = {
   lastJudgedAt: number;
 };
 
+/**
+ * Set when a read holds batch runs: of each item (a trace, or in these windows a conversation) only
+ * the latest run in its window counts, and every run's cost does (ADR-261 §11).
+ */
+export type OnlineEvaluationBatchItems = Readonly<{
+  conversationSpans: readonly BatchConversationSpan[];
+}>;
+
 export type OnlineEvaluationResultBucketQuery = {
   tenantId: string;
   monitorIds: readonly string[];
@@ -50,6 +59,8 @@ export type OnlineEvaluationResultBucketQuery = {
   byVersion: boolean;
   /** Conversation-level evaluations: only the latest run of each conversation counts (ADR-260). */
   conversationMonitorIds?: readonly string[];
+  /** See {@link OnlineEvaluationBatchItems}; left out when no batch window ended in the range. */
+  batchItems?: OnlineEvaluationBatchItems;
 };
 
 /** The label a deterministic run that matched records (ADR-247); `matched` counts it. */
@@ -63,6 +74,8 @@ export type OnlineEvaluationScoreQuery = {
   bins: number;
   /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
   byConversation?: boolean;
+  /** See {@link OnlineEvaluationBatchItems}; left out when no batch window ended in the range. */
+  batchItems?: OnlineEvaluationBatchItems;
 };
 
 /** Equal-width bins between the lowest and highest score; all in the first when they match. */
@@ -84,6 +97,17 @@ export abstract class OnlineEvaluationResultsRepository {
   abstract findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
   ): Promise<(BatchWindowRunCounts | null)[]>;
+  /** Which of the listed traces have a run of the evaluation in the window that ends then. */
+  abstract findBatchTraceIds(input: OnlineEvaluationBatchTracesQuery): Promise<string[]>;
+  /** Which of the listed conversations have a run of the evaluation in that window. */
+  abstract findBatchConversationIds(
+    input: OnlineEvaluationBatchConversationsQuery,
+  ): Promise<string[]>;
+  /**
+   * The latest trace of each listed item (`batchItemKeyOf`) whose latest run in the window was
+   * skipped on a spent cap or budget.
+   */
+  abstract findBatchCappedTraceIds(input: OnlineEvaluationBatchCappedQuery): Promise<string[]>;
   /** How many of the topics' items each named evaluation has a verdict on; none-sharing omitted. */
   abstract findTopicOutcomeOverlap(
     input: OnlineEvaluationTopicOutcomeQuery,
@@ -135,6 +159,8 @@ export type OnlineEvaluationLatestResultQuery = {
   limit: number;
   /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
   byConversation?: boolean;
+  /** See {@link OnlineEvaluationBatchItems}; left out when no batch window ended in the range. */
+  batchItems?: OnlineEvaluationBatchItems;
 };
 
 /** A processed, errored or skipped result; `text` is its details, or its error text on an error. */
@@ -161,6 +187,8 @@ export type OnlineEvaluationFailureReasonQuery = {
   limit: number;
   /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
   byConversation?: boolean;
+  /** See {@link OnlineEvaluationBatchItems}; left out when no batch window ended in the range. */
+  batchItems?: OnlineEvaluationBatchItems;
 };
 
 export type FailureReason = {
@@ -201,8 +229,33 @@ export type TopicItemCounts = {
   passed: number;
 };
 
+export type OnlineEvaluationBatchTracesQuery = {
+  tenantId: string;
+  monitorId: string;
+  periodEndMs: number;
+  traceIds: readonly string[];
+};
+
+export type OnlineEvaluationBatchConversationsQuery = {
+  tenantId: string;
+  monitorId: string;
+  periodEndMs: number;
+  conversationIds: readonly string[];
+};
+
+export type OnlineEvaluationBatchCappedQuery = {
+  tenantId: string;
+  monitorId: string;
+  periodEndMs: number;
+  /** Whether the window counts a conversation once, else each trace once. */
+  byConversation: boolean;
+  items: readonly string[];
+};
+
 export type OnlineEvaluationBatchCountsQuery = {
   tenantId: string;
   monitorId: string;
   periodEndsMs: readonly number[];
+  /** The listed windows that count a conversation once; the others count each trace once. */
+  conversationEndsMs?: readonly number[];
 };

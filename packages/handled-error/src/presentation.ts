@@ -127,6 +127,17 @@ const str = (error: HandledErrorShape, key: string, fallback: string): string =>
   return typeof value === "string" && value.length > 0 ? value : fallback;
 };
 
+/** What a `trace_edit_hidden_value_unclear` calls each field it may name in `meta.field`. */
+const TRACE_EDIT_FIELD_LABELS: Readonly<Record<string, string>> = {
+  name: "name",
+  type: "type",
+  input: "input",
+  output: "output",
+  params: "attributes",
+  error: "error",
+  metadata: "metadata",
+};
+
 /** Whose limit a `budget_exceeded` names, by the gateway's `budget_scope`. */
 const BUDGET_SCOPE_OWNERS: Readonly<Record<string, string>> = {
   organization: "Your organization's",
@@ -558,6 +569,15 @@ const presentations = {
     title: "Attribute values withheld",
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
+  },
+  trace_edit_hidden_value_unclear: {
+    title: "Some values are hidden",
+    describe: (error) => {
+      const field = str(error, "field", "");
+      const known = Object.hasOwn(TRACE_EDIT_FIELD_LABELS, field);
+      const where = known ? ` in the ${TRACE_EDIT_FIELD_LABELS[field]}` : "";
+      return `This change would replace a hidden value${where}, so nothing was saved. Ask someone who can see every value on this span to make it.`;
+    },
   },
   scenario_run_has_many_traces: {
     title: "That is a scenario run id",
@@ -1557,6 +1577,16 @@ const presentations = {
         ? `Map a value to ${field} before running this evaluator.`
         : "Map all of its required fields before running it.";
     },
+  },
+  evaluator_no_verdict: {
+    title: "The evaluator gave no verdict",
+    describe: () =>
+      "It answered no pass, fail or score, so a guardrail does not pass. Pick an evaluator that answers one.",
+  },
+  evaluator_skipped: {
+    title: "The evaluator skipped this content",
+    describe: () =>
+      "It judged none of what was sent, so a guardrail does not pass. Check the fields you send and the evaluator's settings.",
   },
   evaluator_input_too_large: {
     title: "That's too much text for this evaluator",
@@ -2975,9 +3005,11 @@ const presentations = {
   account_under_review: {
     // A new account waits on a short review before it may spend, mint keys or send outside.
     // Reading and setting up still work; nothing the person does speeds it up.
-    title: "Your account is being reviewed",
-    describe: () =>
-      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+    title: "This isn't unlocked yet",
+    describe: (error) =>
+      error.meta.deployment === "self_hosted"
+        ? "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator."
+        : "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
   },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",
@@ -3483,6 +3515,11 @@ const presentations = {
     describe: () =>
       "The evaluation ran, but its result could not be recorded just now. Send the same request again in a few seconds.",
   },
+  engine_not_realtime: {
+    title: "This evaluation cannot run as a guardrail",
+    describe: () =>
+      "It reads stored traces, so it cannot answer while a request is running. Use an LLM judge, a decision, code or a specialised evaluator as the guardrail.",
+  },
   evaluation_response_timeout: {
     title: "The judge took too long to answer",
     describe: () =>
@@ -3802,13 +3839,17 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_observability_busy: {
+    title: "This store is busy",
+    describe: () => "It is at its limit of reads at once: one in a session, a few in all.",
+  },
   staff_observability_not_configured: {
     title: "This store is not configured",
     describe: () => "This deployment names no address for the store.",
   },
   staff_observability_store_unavailable: {
     title: "The store did not answer",
-    describe: () => "Prometheus failed, refused the read or took too long.",
+    describe: () => "The store failed, refused the read or took too long.",
   },
   staff_trace_busy: {
     title: "Another trace query is running",
@@ -5312,10 +5353,22 @@ const presentations = {
     describe: () =>
       "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
   },
+  data_privacy_read_around_staff_only: {
+    title: "LangWatch sets these patterns",
+    describe: () =>
+      "The patterns deep detection reads around are set by LangWatch. Contact support@langwatch.ai to add or change them. You can keep them as they are, or take them off the rule. Nothing was changed.",
+  },
   model_call_incomplete: {
     title: "The model could not finish this call",
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_checks_not_paid: {
+    title: "PII checks are a paid feature",
+    describe: (error) =>
+      error.meta.reason === "not_chargeable"
+        ? "PII checks cannot be charged on this organization's plan yet. Contact support@langwatch.ai to turn them on. Nothing was charged."
+        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.",
   },
   models_playground_not_enabled: {
     title: "The Playground isn't on for this organisation yet",
@@ -5326,6 +5379,16 @@ const presentations = {
     title: "PII calls need prepaid credits",
     describe: () =>
       "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
+  pii_financing_acceptance_required: {
+    title: "An admin must accept paying for PII redaction",
+    describe: () =>
+      "LangWatch has been paying for this organization's PII redaction. Changing its PII settings moves it to the paid price, which an organization admin accepts in Settings, then Data privacy. The PII settings were not changed.",
+  },
+  pii_financing_not_chargeable: {
+    title: "We cannot charge for this on your plan yet",
+    describe: () =>
+      "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
@@ -6319,6 +6382,13 @@ const presentations = {
       }
       return "Leave valueAlert out, or select a value AS value in the query.";
     },
+  },
+
+  trigger_query_changed: {
+    title: "The query just changed",
+    describe: () =>
+      "Someone saved another query while this automation was being switched on. Check the query " +
+      "and try again.",
   },
 
   trigger_query_conflict: {
@@ -7483,6 +7553,21 @@ const presentations = {
   gateway_guardrail_project_not_found: {
     title: "Project not found",
     describe: () => "It may have been deleted, or your access to it may have been removed.",
+  },
+  gateway_guardrail_changed: {
+    title: "This guardrail changed in the meantime",
+    describe: () =>
+      "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
+  },
+  gateway_guardrail_engine_not_allowed: {
+    title: "That evaluator does not run on the gateway",
+    describe: () =>
+      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
+  },
+  gateway_guardrail_variables_invalid: {
+    title: "Some variables have nothing to read",
+    describe: () =>
+      "Every variable the evaluator requires must read the input or the output of the call. The output exists only after the model call.",
   },
   gateway_guardrail_evaluator_invalid: {
     // The wire message names the stored execution mode and an internal code.

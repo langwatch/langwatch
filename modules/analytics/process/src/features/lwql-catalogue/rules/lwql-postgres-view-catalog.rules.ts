@@ -713,6 +713,9 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Name: { source: "name" },
       Description: { source: "description", content: "output" },
       EvaluatorId: { source: "evaluatorId" },
+      evaluatorLabel: "omit", // exposing it changes the view and needs a reprovision step
+      variables: "omit", // exposing it changes the view and needs a reprovision step
+      usesMonitor: "omit", // which of two ways the guardrail runs; internal until monitors go
       Direction: { source: "direction" },
       FailureMode: { source: "failureMode" },
       ArchivedAt: { source: "archivedAt" },
@@ -1607,6 +1610,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       monitorId: "omit", // the online evaluation a follow-up names, read only by automation
       queryMigration: "omit", // what the silent migration decided, read only by automation
       savedById: "omit", // who last saved the trigger, read only by automation
+      queryRefusedAt: "omit", // the count before a pause, read only by automation
     },
   }),
   virtual_key_scopes: defineTableCatalogue({

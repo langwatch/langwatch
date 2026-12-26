@@ -113,7 +113,7 @@ Feature: Platform ops functions
 
   @integration
   Scenario: upgrade.steps names the tenants a step held, parked or skipped
-    Given a tenant step that parked and held tenants, and a sweep whose checkpoint skipped some
+    Given a tenant step that parked and held tenants, and a sweep whose checkpoint skipped some and kept rows of others
     When the agent calls "upgrade.steps"
     Then each named tenant carries its id, its organization, its state and its row counts
     And a parked tenant carries its error, cleaned as a step's is
@@ -332,9 +332,11 @@ Feature: Platform ops functions
   Scenario: pii.usage_by_org answers the PII model's use and spend per organization and day
     Given a redeemed "ops:read" session naming "pii.usage_by_org"
     And gateway's ledger holds ACME's billed PII model batches on two days and Globex's free ones
-    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio and an evaluator check
+    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio, an evaluator check, guardrail checks and refused API calls
     When the agent calls "pii.usage_by_org" over the last 7 days
-    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures per use
+    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures for trace masking, evaluators, guardrails and the API apart
+    And a refused call is counted under its reason
+    And a Strict batch stopped at the monthly cap is not counted as gone to Presidio
     And the organizations come most estimated cost first, one since deleted with null slug and plan
     And each organization and each day carry the same figures per UTC day, an organization's days as one page
     And both sources are read over the whole UTC days the range touches

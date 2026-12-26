@@ -22,6 +22,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
@@ -56,8 +57,12 @@ function process(
         getExecutionProviders: async () => ({}),
       }),
       "feature-flag": createApiFixture<FeatureFlagApi>(),
-      evaluator: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+      evaluator: createApiFixture<EvaluatorApi>({
+        augmentResult: ({ result }) => result,
+        executeNative: async () => ({ status: "processed", passed: true, score: 1 }),
+      }),
       monitor: createApiFixture<MonitorApi>(),
+      "stored-object": createApiFixture<StoredObjectApi>(),
       dataset: createApiFixture<DatasetApi>(),
       "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>(),
       analytics: createApiFixture<AnalyticsApi>(),
@@ -160,7 +165,7 @@ describe("given a process that installs the evaluation feature", () => {
             settings: {},
           });
 
-          expect(["processed", "skipped", "error"]).toContain(result.status);
+          expect(result).toMatchObject({ status: "processed", passed: true });
         } finally {
           await runtime.stop();
         }

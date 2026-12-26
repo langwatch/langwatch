@@ -26,7 +26,8 @@ For batch experiments, use `langwatch.experiment` instead.
 import builtins
 import json
 import warnings
-from typing import Any, Dict, List, Literal, Optional, Union, cast, TYPE_CHECKING
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Literal, Optional, Union, cast, TYPE_CHECKING
 from uuid import UUID
 
 import httpx
@@ -88,6 +89,7 @@ if TYPE_CHECKING:
 # origin took too long", plus 499 for a call a deploy cut before it finished.
 # A 500 the evaluator itself returned is a deterministic problem retrying won't fix.
 _RETRYABLE_STATUS_CODES = frozenset({499, 502, 503, 504, 524})
+_TIMEOUT_STATUS_CODES = frozenset({504, 524})
 
 
 def _is_transient_evaluator_error(exc: BaseException) -> bool:
@@ -148,6 +150,7 @@ def evaluate(
     name: Optional[str] = None,
     settings: Optional[Dict[str, Any]] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ) -> EvaluationResultModel:
     """
     Run an evaluator or guardrail against provided data.
@@ -161,8 +164,13 @@ def evaluate(
         name: Human-readable name for this evaluation
         settings: Evaluator-specific settings
         as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
-            status="error" with passed=True, except "presidio/pii_detection", which answers
-            passed=False.
+            status="error" with passed=True, except on a timeout and for
+            "presidio/pii_detection", which answer passed=False. An answer from LangWatch that says passed=False is kept, whatever
+            a retry meets, and so is the refusal of a thread the API key may not read.
+        thread_id: A guardrail whose evaluator reads the conversation is given this thread's
+            stored turns. The API key needs traces:view. Also send the newest message in data.
+            Evaluators that read the whole conversation need the full list, newest turn
+            included, as data["conversation"], which replaces the stored turns.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -195,20 +203,29 @@ def evaluate(
                 settings=settings,
                 span=span,
                 as_guardrail=as_guardrail,
+                thread_id=thread_id,
             )
         except Exception as e:
             return _handle_exception(e, span, as_guardrail, slug)
+        refusals = _GuardrailRefusals(
+            as_guardrail=as_guardrail, asks_thread=thread_id is not None
+        )
+
         @_retry_evaluator_call
         def _post() -> httpx.Response:
             with create_client(timeout=900) as client:
-                response = settled_evaluate_response(client.post(**request_params))
+                with refusals.noting_timeouts():
+                    response = settled_evaluate_response(client.post(**request_params))
+                refusals.note(response)
                 better_raise_for_status(response)
                 return response
 
         try:
             response = _post()
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail, slug)
+            return _handle_exception(
+                e, span, as_guardrail, slug, is_refused=refusals.received
+            )
 
         return _handle_response(response.json(), span, as_guardrail)
 
@@ -221,6 +238,7 @@ async def async_evaluate(
     name: Optional[str] = None,
     settings: Optional[Dict[str, Any]] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ) -> EvaluationResultModel:
     """
     Async version of evaluate().
@@ -233,8 +251,13 @@ async def async_evaluate(
         name: Human-readable name for this evaluation
         settings: Evaluator-specific settings
         as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
-            status="error" with passed=True, except "presidio/pii_detection", which answers
-            passed=False.
+            status="error" with passed=True, except on a timeout and for
+            "presidio/pii_detection", which answer passed=False. An answer from LangWatch that says passed=False is kept, whatever
+            a retry meets, and so is the refusal of a thread the API key may not read.
+        thread_id: A guardrail whose evaluator reads the conversation is given this thread's
+            stored turns. The API key needs traces:view. Also send the newest message in data.
+            Evaluators that read the whole conversation need the full list, newest turn
+            included, as data["conversation"], which replaces the stored turns.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -265,22 +288,31 @@ async def async_evaluate(
                 settings=settings,
                 span=span,
                 as_guardrail=as_guardrail,
+                thread_id=thread_id,
             )
         except Exception as e:
             return _handle_exception(e, span, as_guardrail, slug)
+        refusals = _GuardrailRefusals(
+            as_guardrail=as_guardrail, asks_thread=thread_id is not None
+        )
+
         @_retry_evaluator_call
         async def _post() -> httpx.Response:
             async with create_async_client(timeout=900) as client:
-                response = settled_evaluate_response(
-                    await client.post(**request_params)
-                )
+                with refusals.noting_timeouts():
+                    response = settled_evaluate_response(
+                        await client.post(**request_params)
+                    )
+                refusals.note(response)
                 better_raise_for_status(response)
                 return response
 
         try:
             response = await _post()
         except Exception as e:
-            return _handle_exception(e, span, as_guardrail, slug)
+            return _handle_exception(
+                e, span, as_guardrail, slug, is_refused=refusals.received
+            )
 
         return _handle_response(response.json(), span, as_guardrail)
 
@@ -308,6 +340,7 @@ def _prepare_data(
     settings: Optional[Dict[str, Any]] = None,
     span: Optional["LangWatchSpan"] = None,
     as_guardrail: bool = False,
+    thread_id: Optional[str] = None,
 ):
     """Prepare request data for the evaluation API."""
     trace_data: Dict[str, Any] = {}
@@ -359,6 +392,7 @@ def _prepare_data(
             "data": _json_safe(dataDict),
             "settings": _json_safe(settings),
             "as_guardrail": as_guardrail,
+            **({} if thread_id is None else {"thread_id": thread_id}),
         },
         "headers": {
             **build_request_headers(get_api_key()),
@@ -436,11 +470,58 @@ def _handle_response(
 _FAIL_CLOSED_GUARDRAILS = frozenset({"presidio/pii_detection"})
 
 
+class _GuardrailRefusals:
+    """Whether any attempt of one guardrail call was answered as not passed, or ran out of time."""
+
+    def __init__(self, as_guardrail: bool, asks_thread: bool):
+        self._as_guardrail = as_guardrail
+        self._asks_thread = asks_thread
+        self.received = False
+
+    def note(self, response: httpx.Response) -> None:
+        if not self._as_guardrail:
+            return
+        # A thread the API key may not read is refused before the guardrail runs.
+        if self._asks_thread and response.status_code in (401, 403):
+            self.received = True
+        elif response.is_error and (
+            response.status_code in _TIMEOUT_STATUS_CODES
+            or _answers_not_passed(response)
+        ):
+            self.received = True
+
+    @contextmanager
+    def noting_timeouts(self) -> Iterator[None]:
+        """Keeps a try that ran out of time, whatever a later try fails with."""
+        try:
+            yield
+        except httpx.TimeoutException:
+            if self._as_guardrail:
+                self.received = True
+            raise
+
+
+def _answers_not_passed(response: httpx.Response) -> bool:
+    try:
+        body = response.json()
+    except (ValueError, httpx.HTTPError):
+        return False
+    return isinstance(body, dict) and body.get("passed") is False
+
+
+def _is_timeout(e: Exception) -> bool:
+    """Whether the call ran out of time, here or at LangWatch: its text was never judged."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return e.response.status_code in _TIMEOUT_STATUS_CODES
+    return isinstance(e, httpx.TimeoutException)
+
+
 def _handle_exception(
     e: Exception,
     span: Optional["LangWatchSpan"] = None,
     as_guardrail: bool = False,
     slug: Optional[str] = None,
+    is_refused: bool = False,
 ) -> EvaluationResultModel:
     """Handle exceptions during evaluation."""
     response: Dict[str, Any] = {
@@ -448,7 +529,11 @@ def _handle_exception(
         "details": repr(e),
     }
     if as_guardrail:
-        response["passed"] = slug not in _FAIL_CLOSED_GUARDRAILS
+        response["passed"] = (
+            slug not in _FAIL_CLOSED_GUARDRAILS
+            and not is_refused
+            and not _is_timeout(e)
+        )
     return _handle_response(
         response,
         span,

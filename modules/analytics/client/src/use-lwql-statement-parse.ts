@@ -42,7 +42,7 @@ export type LwqlStatementParse<Parsed> = {
   accepted: Parsed;
   /** Whether the parse prints back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
-  /** Whether the parse is this statement's but holds less than it says. */
+  /** Whether `parsed` holds less than its statement says; while checking, the last accepted one. */
   isBeyondWords: boolean;
   check: StatementCheckLike;
   /** Whether describe has accepted this very statement. */
@@ -107,6 +107,21 @@ function deriveCheck<Parsed>({
   return isDrawn ? { status: "valid" } : { status: "checking" };
 }
 
+/** Asked on each render: the caller's printer can start to print a statement it kept. */
+function isPrintedNow<Parsed>({
+  statement,
+  drawn,
+  printsBack,
+}: {
+  statement: string;
+  drawn: Drawn<Parsed>;
+  printsBack: (args: { statement: string; parsed: Parsed }) => boolean;
+}): boolean {
+  if (drawn.statement !== statement) return false;
+  if (drawn.printsBack) return true;
+  return statement !== "" && printsBack({ statement, parsed: drawn.parsed });
+}
+
 export function useLwqlStatementParse<Parsed>({
   initialStatement,
   initial,
@@ -144,17 +159,20 @@ export function useLwqlStatementParse<Parsed>({
       parsed: answer.parsed,
       printsBack: printsBack({ statement, parsed: answer.parsed }),
     };
-    if (accepted.statement !== statement) setAccepted(next);
+    setAccepted(next);
     if (drawn.statement !== statement) setDrawn(next);
   }
 
   const isDrawn = drawn.statement === statement;
+  const isPrintedBack = isPrintedNow({ statement, drawn, printsBack });
+  const isAcceptedBeyondWords = accepted.statement === statement && !accepted.printsBack;
+  if (isPrintedBack && isAcceptedBeyondWords) setAccepted({ ...accepted, printsBack: true });
   return {
     statement,
     parsed: isDrawn ? drawn.parsed : accepted.parsed,
     accepted: accepted.parsed,
-    isEditableInWords: isDrawn && drawn.printsBack,
-    isBeyondWords: isDrawn && !drawn.printsBack,
+    isEditableInWords: isPrintedBack,
+    isBeyondWords: isDrawn ? !isPrintedBack : accepted.statement !== "" && !accepted.printsBack,
     check: deriveCheck({
       statement,
       answer,

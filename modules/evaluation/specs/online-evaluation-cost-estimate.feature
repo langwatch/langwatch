@@ -42,6 +42,42 @@ Feature: Cost strip for a draft online evaluation
       Then the draft matches 200 traces a day
       And it makes 50 judge calls a day
 
+    # A moved evaluation still answers to the conditions it kept, after its query matches (ADR-274).
+    @unit
+    Scenario: The estimate counts only the matches the kept conditions let through
+      Given the draft matches 4 traces in the last 7 days and keeps the condition input contains "order"
+      And 2 of the 4 hold "order"
+      When the viewer asks for the estimate
+      Then the matched traces and the judge calls count the 2
+      And of more matches than are checked, the share that met the conditions stands for the rest
+      And asking again reads no trace again
+
+    @unit
+    Scenario: An estimate scaled by the kept conditions is no floor
+      Given the draft matches more than 1,000,000 traces and keeps a condition half of the checked ones meet
+      When the viewer asks for the estimate
+      Then the matched traces are half of the count, without "at least"
+      And when none of the checked ones meets it, the figure reads as at least 0
+
+    @unit
+    Scenario: A conversation's estimate checks the conditions on the conversations it counts
+      Given a conversation-level draft over traces that keeps a condition
+      When the viewer asks for the estimate
+      Then the condition is checked on one trace of each matching conversation
+      And a trace without a conversation is neither counted nor checked
+
+    @unit
+    Scenario: The estimate of a condition no trace meets is zero
+      Given a draft whose stored conditions no run can read, sent as a condition no trace meets
+      When the viewer asks for the estimate
+      Then it matches 0 traces a day, without "at least", and no trace is read
+
+    @unit
+    Scenario: A batch's estimate leaves the kept conditions out, as it runs
+      Given a batch-level draft with a kept condition
+      When the viewer asks for the estimate
+      Then every match counts
+
     @unit
     Scenario: A count that reaches its cap reads as a floor
       Given the draft matches more than 1,000,000 traces in the window
@@ -142,6 +178,16 @@ Feature: Cost strip for a draft online evaluation
       When the viewer asks for the estimate
       Then each call is priced at the model's rate for the sampled text plus the judge prompt
       And the daily cost is the cost of a call times the calls a day
+
+    @unit
+    Scenario: The images and audio an LLM judge reads are priced
+      Given the matched traces hold stored images and audio clips
+      When the viewer asks for an LLM judge estimate
+      Then an image is counted as 1,600 tokens at the model's input rate
+      And a clip is counted as 60 seconds of audio at the model's audio rate
+      And no more files are counted than one judge call carries
+      And a kind of file the model does not read costs nothing
+      And the files leave less of the model's window for the text
 
     @unit
     Scenario: An LLM judge on an unknown model is not priced

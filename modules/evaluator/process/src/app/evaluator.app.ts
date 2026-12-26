@@ -416,6 +416,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.examples.remove(input);
   }
 
+  /** The evaluator as given, with the variables the version it holds reads. */
+  describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields> {
+    return this.#dependencies.evaluators.enrichWithFields(input.evaluator);
+  }
+
   /** The latest version, the labels and the people behind each row. */
   async #enrich<T extends Evaluator>(input: { projectId: string; evaluators: T[] }): Promise<T[]> {
     if (input.evaluators.length === 0) return [];

@@ -11,6 +11,7 @@ import {
   StudioEvaluatorEditorToken,
 } from "@langwatch/evaluator-client";
 import { evaluatorTrpc } from "@langwatch/evaluator-contract";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
 import { evaluatorApi } from "./behavior/evaluator-api.ts";
 
@@ -28,6 +29,22 @@ export const evaluatorWeb = defineBrowserModule("evaluator")
     "pages/[project]/evaluators": {
       requires: "evaluations:view",
       load: () => import("./ui/sections/evaluators.screen.tsx"),
+    },
+    "pages/[project]/evaluators/new": {
+      path: "/:project/evaluators/new",
+      within: "project",
+      label: "New evaluator",
+      requires: "evaluations:manage",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/evaluator-page.screen.tsx"),
+    },
+    "pages/[project]/evaluators/[evaluatorId]": {
+      path: "/:project/evaluators/:evaluatorId",
+      within: "project",
+      label: "Evaluator",
+      requires: "evaluations:manage",
+      flags: [FrontendFlags.release_online_evaluations_editor],
+      load: () => import("./ui/sections/evaluator-page.screen.tsx"),
     },
     "pages/[project]/evaluations/[id]/edit": {
       load: () => import("./ui/sections/evaluation-edit.screen.tsx"),
@@ -74,8 +91,8 @@ export const evaluatorWeb = defineBrowserModule("evaluator")
     },
     onlineEvaluation: {
       load: async () => ({
-        default: (await import("./ui/sections/evaluations/online-evaluation-drawer.tsx"))
-          .OnlineEvaluationDrawer,
+        default: (await import("./ui/sections/evaluations/online-evaluation-drawer-entry.tsx"))
+          .OnlineEvaluationDrawerEntry,
       }),
     },
     guardrails: {

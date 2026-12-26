@@ -4,7 +4,7 @@ The browser half of [trace](../README.md). What a browser installs when it insta
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/trace.web.ts:25` (`defineBrowserModule("trace")`), exported as `traceWeb` at `./declaration`.
+Declared in `src/trace.web.ts:26` (`defineBrowserModule("trace")`), exported as `traceWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
@@ -23,8 +23,8 @@ A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`;
 | Drawer             | Opens                                                    | Opened from                                           |
 | ------------------ | -------------------------------------------------------- | ----------------------------------------------------- |
 | `traceV2Details`   | `src/ui/sections/explorer/trace-v2-details-drawer.tsx`   | evaluator, experiment, navigation, scenario, workflow |
-| `addDatasetRecord` | `src/ui/sections/datasets/add-dataset-record-drawer.tsx` | annotation                                            |
 | `traceDetails`     | `src/ui/sections/legacy-trace-drawer-redirect.tsx`       | –                                                     |
+| `addDatasetRecord` | `src/ui/sections/datasets/add-dataset-record-drawer.tsx` | annotation, monitor                                   |
 
 Opened from lists the other modules (and `ui`, the app) whose browser source names the drawer in a
 `…Drawer("<name>")` call, a `?drawer.open=<name>` link or by its token; a name held in a constant is not followed.

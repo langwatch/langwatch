@@ -41,6 +41,8 @@ type Accepted = Readonly<{
   customerIo: NurturingService;
   /** The Accept's claims: what it takes or clears counts only once everything is sent. */
   claims: NurturingClaimRepository;
+  /** The queue's 1-based delivery attempt of the Accept. */
+  deliveryAttempt?: number;
 }>;
 
 /**
@@ -71,12 +73,13 @@ export class NurturingSignupReplayService {
 
   async replay(accepted: Accepted): Promise<void> {
     const { organizations } = this.dependencies;
-    const { userId, customerIo, claims } = accepted;
+    const { userId, customerIo, claims, deliveryAttempt } = accepted;
     const memberships = await readFor({
       step: "sign-up memberships",
       read: () => organizations.findSignUpMemberships({ userId }),
     });
-    await this.dependencies.currentTraits.send({ userId, memberships, customerIo, claims });
+    const owed = { userId, memberships, customerIo, claims, deliveryAttempt };
+    await this.dependencies.currentTraits.send(owed);
     for (const membership of memberships) {
       await this.replayOrganization({ accepted, membership });
     }

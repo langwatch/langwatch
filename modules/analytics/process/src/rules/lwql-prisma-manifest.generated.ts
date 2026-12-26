@@ -810,6 +810,11 @@ export interface LwqlPrismaRows {
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
     readonly reportedAt: "DateTime?";
+    readonly lateReadAt: "DateTime?";
+    readonly lateItems: "String[]";
+    readonly lateAfterTraceId: "String?";
+    readonly lateSinceAt: "DateTime?";
+    readonly byConversation: "Boolean?";
   };
   readonly EvaluationReviewBatch: {
     readonly id: "String";
@@ -1206,6 +1211,7 @@ export interface LwqlPrismaRows {
     readonly active: "Boolean";
     readonly pausedReason: "String?";
     readonly pausedAt: "DateTime?";
+    readonly queryRefusedAt: "DateTime?";
     readonly savedById: "String?";
     readonly message: "String?";
     readonly deleted: "Boolean";
@@ -2488,6 +2494,9 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly description: "String?";
     readonly evaluatorId: "String";
+    readonly evaluatorLabel: "String?";
+    readonly variables: "Json?";
+    readonly usesMonitor: "Boolean";
     readonly direction: "GatewayGuardrailDirection";
     readonly failureMode: "GatewayGuardrailFailureMode";
     readonly archivedAt: "DateTime?";
@@ -3649,6 +3658,16 @@ export interface LwqlPrismaRows {
     readonly heldTexts: "BigInt";
     readonly heldCalls: "BigInt";
     readonly oversizedBatches: "Int";
+    readonly freeCharacters: "BigInt";
+    readonly freeCostNanoUsd: "BigInt";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PiiModelFinancing: {
+    readonly organizationId: "String";
+    readonly endedAt: "DateTime?";
+    readonly endedByUserId: "String?";
+    readonly keptFree: "Boolean";
+    readonly capNoticedMonth: "DateTime?";
     readonly updatedAt: "DateTime";
   };
 }

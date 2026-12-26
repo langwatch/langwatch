@@ -13,10 +13,13 @@ import {
 } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
+  type CodeEvaluatorConfig,
   type EvaluatorApi,
   type EvaluatorTypes,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
+  isExactCheckType,
+  isLlmJudgeEvaluator,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -31,6 +34,10 @@ import {
   executionResultOf,
   skippedForEmptyField,
 } from "../../../rules/evaluation-execution-result.rules.ts";
+import {
+  type JudgeTraceMedia,
+  judgeTraceMediaOf,
+} from "../../../rules/evaluation-judge-media-scan.rules.ts";
 import {
   HIDDEN_CONTENT_SKIP_DETAILS,
   INTERNAL_PROTECTIONS,
@@ -49,12 +56,12 @@ import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluat
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
+import { EvaluationExactCheckService } from "./evaluation-exact-check.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
-import {
-  EvaluationJudgingService,
-  type EvaluationJudgeRouting,
-  type EvaluationPlanReader,
-} from "./evaluation-judging.service.ts";
+import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
+import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
+import type { EvaluationJudgeRouting } from "./evaluation-judge-route.service.ts";
+import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import {
   EvaluationLanguageDetectionService,
@@ -66,6 +73,7 @@ import type {
   EvaluationMonitorReference,
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
@@ -113,6 +121,8 @@ export interface EvaluationExecutionDeps {
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
   plans?: EvaluationPlanReader;
   editorFlag?: { isOn(projectId: string): Promise<boolean> };
+  /** Reads the images and audio a judge is asked about. */
+  media: Pick<EvaluationJudgeMediaService, "read">;
 }
 
 // ---------------------------------------------------------------------------
@@ -161,6 +171,8 @@ export type TraceInputs =
       droppedCategories: string[];
       /** The trace's own system instructions, which the LLM judge reads as context (ADR-249). */
       systemInstructions: string;
+      /** The files of the trace's input and output, which its captured text leaves out. */
+      traceMedia: JudgeTraceMedia;
     };
 
 /** One trace scored, or the reason it was not, before either caller shapes it. */
@@ -187,9 +199,13 @@ type RunEvaluationParams = {
   droppedCategories?: string[] | undefined;
   /** The trace's own system instructions, for that same caller. */
   systemInstructions?: string | undefined;
+  /** The files an LLM judge reads beside the captured text; absent without a trace. */
+  traceMedia?: JudgeTraceMedia | undefined;
   workflowId?: string | null;
   evaluatorId?: string | null;
   evaluatorVersion?: number | null;
+  /** A draft's code, run in place of a saved version's. */
+  unsavedCode?: CodeEvaluatorConfig | undefined;
   parentCausalityDepth?: number;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
@@ -210,8 +226,10 @@ export class EvaluationExecutionService {
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
+  private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly languageDetection: EvaluationLanguageDetectionService;
+  private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
 
@@ -220,9 +238,11 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
+    this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     const { langevalsRun } = this;
     this.languageDetection = EvaluationLanguageDetectionService.create({ ...deps, langevalsRun });
+    this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
     this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
   }
@@ -273,14 +293,23 @@ export class EvaluationExecutionService {
     const built = await this.buildInputs(params).catch(skippedForEmptyField);
     if (built.kind === "skipped") return built;
     const droppedCategories = built.trace.privacy?.droppedCategories ?? [];
-    const { data, systemInstructions } = built;
-    return { kind: "built", data, droppedCategories, systemInstructions };
+    const { data, systemInstructions, traceMedia } = built;
+    return { kind: "built", data, droppedCategories, systemInstructions, traceMedia };
+  }
+
+  /** The files of a trace's input and output, for a caller that holds the rest of its content. */
+  async readTraceMedia(
+    params: Readonly<{ projectId: string; traceId: string; protections: ReadProtections }>,
+  ): Promise<JudgeTraceMedia> {
+    return judgeTraceMediaOf(
+      await this.traceLoading.loadTraceForEvaluation({ ...params, mappings: null }),
+    );
   }
 
   private async scoreTrace(params: TraceEvaluationParams): Promise<ScoredTrace> {
     const built = await this.buildInputs(params);
     if (built.kind === "skipped") return built;
-    const { trace, data, isThreadLevel, evaluationThreadId, settings } = built;
+    const { trace, data, isThreadLevel, evaluationThreadId, settings, traceMedia } = built;
     const { projectId, evaluatorType, workflowId, evaluatorId, evaluatorVersion } = params;
     const { idempotencyKey, monitor } = params;
 
@@ -294,6 +323,7 @@ export class EvaluationExecutionService {
       data,
       settings,
       trace,
+      traceMedia,
       workflowId,
       evaluatorId,
       evaluatorVersion,
@@ -373,6 +403,9 @@ export class EvaluationExecutionService {
       isThreadLevel,
       evaluationThreadId,
       settings: normalizedSettings,
+      // Only an LLM judge reads files, and a conversation's transcript is not one trace's text.
+      traceMedia:
+        isThreadLevel || !isLlmJudgeEvaluator(evaluatorType) ? {} : judgeTraceMediaOf(trace),
     };
   }
 
@@ -442,53 +475,22 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
+    const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
-      const native = { builtInType, data: data.data, settings };
-      return this.runNativeEvaluation({ ...native, droppedCategories });
+      return this.nativeRun.run({ ...check, builtInType });
     }
 
-    const { onlineEvaluation } = params;
-    const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-    const run = { ...check, onlineEvaluation, droppedCategories };
-    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run(run);
+    const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
+    const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
+    const guardrail = isGuardrail === true || guardrailDirection !== undefined;
+    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
       return this.languageDetection.run({ ...run, evaluator });
     }
+    if (isExactCheckType(builtInType)) {
+      const exactCheck = { ...run, evaluatorType: builtInType, evaluator };
+      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail });
+    }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
-  }
-
-  /**
-   * Native evaluators skip the analysis service; both they and the remote ones run through the
-   * shared augmenter, so redaction or drop at ingestion never hides a leak from the result.
-   */
-  private async runNativeEvaluation({
-    builtInType,
-    data,
-    settings,
-    droppedCategories,
-  }: {
-    builtInType: EvaluatorTypes;
-    data: Record<string, unknown>;
-    settings: Record<string, unknown> | undefined;
-    droppedCategories: string[];
-  }): Promise<SingleEvaluationResult> {
-    const nativeStart = performance.now();
-    const nativeResult = await this.deps.evaluators.executeNative({
-      evaluatorType: builtInType,
-      data,
-    });
-    this.deps.telemetry?.record({
-      evaluatorType: builtInType,
-      status: nativeResult.status,
-      durationMs: performance.now() - nativeStart,
-    });
-
-    return this.deps.evaluators.augmentResult({
-      evaluatorType: builtInType,
-      mappedData: data,
-      settings,
-      droppedCategories,
-      result: nativeResult,
-    });
   }
 }

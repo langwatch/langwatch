@@ -5,12 +5,10 @@ import { z } from "zod";
 import {
   annotationAnchorColumnsSchema,
   annotationAnchorScopeSchema,
-  refineAnnotationAnchorColumns,
-} from "./annotation-anchor.schemas.ts";
-import {
   annotationCorrectionSchema,
+  refineAnnotationAnchorColumns,
   refineAnnotationCorrection,
-} from "./annotation-correction.schemas.ts";
+} from "./annotation-anchor.schemas.ts";
 import { annotationQueueItemStatusSchema } from "./annotation-queue.schemas.ts";
 import { annotationScoreOptionSchema } from "./annotation-score.schemas.ts";
 

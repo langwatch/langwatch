@@ -4,17 +4,20 @@
  * batch's whole window. Nothing is reported; each priced call is an EVALUATION_TEST cost row.
  */
 import type {
+  EvaluatorTestInput,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestResult,
   OnlineEvaluationTestTrace,
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
+import { codeEvaluatorConfigSchema } from "@langwatch/evaluator-contract";
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useRef, useState } from "react";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import type { JudgeWrite } from "../model/online-evaluation-judge.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
+import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { testRequestsOf } from "../model/online-evaluation-test-range.ts";
 import { monitorApi } from "./monitor-api.ts";
 
@@ -48,13 +51,14 @@ type Draft = Readonly<{
   schedule?: BatchSchedule | undefined;
   /** The saved mappings the judge reads when the query selects no variable (ADR-274). */
   mappings?: OwnInputs["mappings"] | undefined;
+  /** The conditions under Only when a match must also meet. */
+  preconditions?: readonly CheckedCondition[] | undefined;
 }>;
 
 export type StartInput = Draft &
   Readonly<{
-    savedCodeEvaluatorId: string | undefined;
-    /** The saved version the editor shows, so the test runs the code on screen. */
-    savedCodeVersion?: number | undefined;
+    /** The workflow a picked workflow evaluator runs. */
+    workflowId?: string | undefined;
   }>;
 
 /** The range a test reads and how many examples of it. */
@@ -67,20 +71,33 @@ export type TestReads = Readonly<{
 /** The listed traces a test runs on, and at conversation level the conversations they end. */
 export type TestSelection = Readonly<{ traceIds: string[]; conversationIds?: string[] }>;
 
-/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
-export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
-  const { statement, write, savedCodeEvaluatorId, savedCodeVersion, level = "trace" } = input;
-  const schedule = level === "batch" ? input.schedule : undefined;
-  const isCode = write.type === "code";
+function readCodeOf({ code, inputs, outputs }: JudgeWrite["config"]) {
+  return codeEvaluatorConfigSchema.safeParse({ code, inputs, outputs });
+}
+
+/** The unsaved evaluator as a test runs it; code goes along as written, saved or not. */
+export function judgeTestDraftOf(write: JudgeWrite) {
+  const read = write.type === "code" ? readCodeOf(write.config) : undefined;
   return {
-    level,
-    query: statement.trim(),
-    evaluatorType: isCode ? `code/${savedCodeEvaluatorId ?? ""}` : write.evaluatorType,
+    evaluatorType: write.evaluatorType,
     settings: write.settings,
     engine: write.engine,
-    ...(isCode && savedCodeVersion !== undefined ? { evaluatorVersion: savedCodeVersion } : {}),
+    ...(read?.success ? { code: read.data } : {}),
+  } satisfies EvaluatorTestInput["draft"];
+}
+
+/** The unsaved evaluation as a test or a backtest hands it to the evaluation module. */
+export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft"] {
+  const { statement, write, level = "trace" } = input;
+  const schedule = level === "batch" ? input.schedule : undefined;
+  return {
+    ...judgeTestDraftOf(write),
+    level,
+    query: statement.trim(),
+    ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),
     ...(schedule ? { schedule } : {}),
     ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
+    ...(input.preconditions ? { preconditions: [...input.preconditions] } : {}),
   };
 }
 
@@ -141,8 +158,9 @@ function runKeyOf({ draft, reads }: Readonly<{ draft: Draft; reads: TestReads }>
   return JSON.stringify([draftKeyOf(draft), reads]);
 }
 
-function draftKeyOf({ statement, write, level = "trace", schedule }: Draft): string {
+function draftKeyOf({ statement, write, level = "trace", schedule, preconditions }: Draft): string {
   return JSON.stringify({
+    preconditions,
     statement: statement.trim(),
     write,
     level,

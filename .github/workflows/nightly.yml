@@ -441,8 +441,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # Upgrade lab: the last release upgraded to head under traffic, judged on its
   # invariants. tools/upgradelab/README.md; specs/upgrade/upgrade-matrix.feature.
-  # The cell manages its own redis-server; Postgres and ClickHouse are service
-  # containers handed to it directly, since haven's native datastores are
+  # The cell manages its own redis-server; Postgres (a service container)
+  # and ClickHouse (a step) are handed to it directly, since haven's native datastores are
   # brew-managed and do not run on Linux.
 
   upgrade-lab:
@@ -460,19 +460,6 @@ jobs:
           POSTGRES_PASSWORD: prisma
         options: >-
           --health-cmd "pg_isready -U prisma"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      clickhouse:
-        image: clickhouse/clickhouse-server:26.8.36.3
-        ports:
-          - 8123:8123
-        env:
-          CLICKHOUSE_DB: default
-          CLICKHOUSE_USER: default
-          CLICKHOUSE_PASSWORD: ci_password
-        options: >-
-          --health-cmd "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -495,6 +482,43 @@ jobs:
             !/docs/media/
             !/docs/images/
           sparse-checkout-cone-mode: false
+
+      # Head's upgrade makes ClickHouse read the cell's Postgres at localhost:5433 for LangWatchQL, so the server
+      # runs on the host's network, which a service container cannot. The grants and the custom_ settings prefix
+      # are what our ClickHouse ships (haven's clickhouse.go, infra/clickhouse-serverless).
+      - name: Start ClickHouse as the shipped image configures it
+        run: |
+          set -euo pipefail
+          config="$RUNNER_TEMP/clickhouse"
+          mkdir -p "$config"
+          cat > "$config/users.xml" <<'XML'
+          <clickhouse>
+            <users>
+              <default>
+                <access_management>1</access_management>
+                <named_collection_control>1</named_collection_control>
+                <show_named_collections>1</show_named_collections>
+              </default>
+            </users>
+          </clickhouse>
+          XML
+          cat > "$config/config.xml" <<'XML'
+          <clickhouse>
+            <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
+          </clickhouse>
+          XML
+          docker run -d --name clickhouse --network host \
+            -e CLICKHOUSE_DB=default -e CLICKHOUSE_USER=default -e CLICKHOUSE_PASSWORD=ci_password \
+            -v "$config/users.xml:/etc/clickhouse-server/users.d/zz-lwql-access-management.xml:ro" \
+            -v "$config/config.xml:/etc/clickhouse-server/config.d/zz-lwql-custom-settings.xml:ro" \
+            clickhouse/clickhouse-server:26.8.36.3
+          url=http://default:ci_password@localhost:8123/
+          for _ in $(seq 1 60); do
+            curl -fsS "$url" --data-binary "SELECT 1" > /dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS "$url" --data-binary "SELECT 1 SETTINGS custom_lwql_probe = 1"
+          curl -fsS "$url" --data-binary "SELECT * FROM postgresql('localhost:5433', 'postgres', 'pg_tables', 'prisma', 'prisma', 'pg_catalog') LIMIT 1 FORMAT Null"
 
       # The last release is the newest manifest in packages/upgrade/releases, as
       # migration-compat's previous-release job reads it; its tag is v<version>.
@@ -534,7 +558,7 @@ jobs:
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
-          version: 12.6.0
+          version: 12.10.1
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
         with:
@@ -552,8 +576,7 @@ jobs:
 
       # The cell builds both sides itself, but it passes its children only a few
       # environment variables, so the node-gyp fix above would not reach an
-      # install it ran. Installed here, its own install of head finds nothing to do.
-      # The release side runs no install at all (tools/upgradelab/cell/stack.go).
+      # install it ran. Installed here, its own install of either side finds nothing to do.
       - name: Install head
         working-directory: head
         run: CI=true pnpm install --frozen-lockfile
@@ -566,12 +589,17 @@ jobs:
         working-directory: head/apps/ui
         run: pnpm exec playwright install --with-deps chromium
 
+      # A built binary, because go run answers 1 for every failure and would hide exit code 2.
+      - name: Build upgradelab
+        working-directory: head
+        run: go build -o "$RUNNER_TEMP/upgradelab" ./cmd/upgradelab
+
       - name: Run the cell
         id: cell
         working-directory: head
         run: |
           set +e
-          go run ./cmd/upgradelab cell \
+          "$RUNNER_TEMP/upgradelab" cell \
             -deployment cloud -tier S -shape typical -seed 1 \
             -from-dir ../from -head-dir . \
             -postgres-base postgresql://prisma:prisma@localhost:5433 \
@@ -581,13 +609,39 @@ jobs:
           echo "exit=$status" >> "$GITHUB_OUTPUT"
           echo "upgradelab exited $status (0 passed, 1 an invariant did not, 2 the cell could not judge)"
 
+      # One saved evaluator of every type, judged by the last release with its Python
+      # evaluator service and again by head without it: tools/upgradelab/README.md.
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        if: ${{ !cancelled() }}
+        with:
+          enable-cache: true
+          cache-dependency-glob: "from/services/langevals/uv.lock"
+
+      - name: Saved evaluators judge the same after the upgrade
+        if: ${{ !cancelled() }}
+        working-directory: head
+        run: >-
+          "$RUNNER_TEMP/upgradelab" evaluators
+          -from-dir ../from -head-dir .
+          -postgres-base postgresql://prisma:prisma@localhost:5433
+          -clickhouse-base http://default:ci_password@localhost:8123
+          -run-dir "$RUNNER_TEMP/evaluators"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: upgrade-lab-evaluators
+          path: ${{ runner.temp }}/evaluators/
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Upgrade lab section
         if: always()
         working-directory: head
         run: >-
           node --experimental-strip-types .github/scripts/nightly-upgrade-lab.ts
           --cell "$CELL" --run-dir "$RUNNER_TEMP/cell" --exit-code "${{ steps.cell.outputs.exit || '2' }}"
-          --markdown "$RUNNER_TEMP/upgrade-lab.md"
+          --evaluators-dir "$RUNNER_TEMP/evaluators" --markdown "$RUNNER_TEMP/upgrade-lab.md"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -609,6 +663,7 @@ jobs:
       # closed, and this seed has no open suite runs for I5 to count (dev/docs/nightly-suite.md).
       # Any other result that is not pass, or no verdict, is red.
       - name: Verdict
+        if: ${{ !cancelled() }}
         working-directory: head
         run: >-
           node --experimental-strip-types .github/scripts/nightly-upgrade-lab.ts --verdict

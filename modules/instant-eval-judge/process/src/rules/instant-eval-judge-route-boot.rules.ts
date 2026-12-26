@@ -103,7 +103,7 @@ export function instantEvalJudgeRouteTableWithout({
   };
 }
 
-/** Every backend a route can call; the turn decision's is called outside every slot. */
+/** Every backend a route can call; the turn decision's sit outside every slot. */
 export function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<string> {
   return new Set([
     ...reachableBackendsOf(table),

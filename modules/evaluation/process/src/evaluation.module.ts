@@ -1,4 +1,8 @@
-import { credentialPrincipalOfToken, projectCredentialOfRequest } from "@langwatch/api/rest";
+import {
+  credentialPrincipalOfToken,
+  principalOfCredential,
+  projectCredentialOfRequest,
+} from "@langwatch/api/rest";
 import type { EvaluationApi, EvaluationServerConfig } from "@langwatch/evaluation-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep } from "@langwatch/upgrade/step";
@@ -17,6 +21,7 @@ import {
 import { evaluationRepositories } from "./repositories/evaluation-repositories.registry.ts";
 import { EvaluationStoredErrorRedactionService } from "./services/evaluation-stored-error-redaction.service.ts";
 import { EvaluationStoredSizeService } from "./services/evaluation-stored-size.service.ts";
+import { EvaluationRedactStoredErrorsTask } from "./tasks/evaluation-redact-stored-errors.task.ts";
 import { evaluationReviewTrpcTransport } from "./transport/evaluation-review.trpc.ts";
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
@@ -39,6 +44,9 @@ export const evaluationProcessModule: PublishedProcessModule<
   .provideMiddlewareContext({
     onlineEvaluationEstimateCredential: (request) =>
       credentialPrincipalOfToken(projectCredentialOfRequest(request)),
+    guardrailCallCredential: (request) => ({
+      principal: principalOfCredential(projectCredentialOfRequest(request)),
+    }),
   })
   .withEventing(evaluationProcessingEventing)
   .withEventing(evaluationLifecycleEventing)
@@ -79,6 +87,15 @@ export const evaluationProcessModule: PublishedProcessModule<
           signal,
           onProgress: (progress) => checkpoint.save({ report: progress }),
         }),
+    }),
+  ])
+  .withTasks(({ repositories, dependencies }) => [
+    EvaluationRedactStoredErrorsTask.create({
+      redaction: EvaluationStoredErrorRedactionService.create({
+        storedErrors: repositories.storedErrors,
+        traces: dependencies.traces,
+      }),
+      projects: dependencies.projects,
     }),
   ])
   .withIdIndexes(EVALUATION_ID_INDEXES, {

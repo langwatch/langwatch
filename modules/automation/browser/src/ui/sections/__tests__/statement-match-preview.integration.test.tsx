@@ -3,7 +3,12 @@
  * What an unsaved statement matches and the message it would send, over the real client.
  * Spec: modules/automation/specs/trigger-match-preview.feature
  */
-import type { TriggerMatchPlan, TriggerMatchPreview } from "@langwatch/automation-contract";
+import {
+  automationApiPreviewMatchedEmailInputSchema,
+  renderLiquid,
+  type TriggerMatchPlan,
+  type TriggerMatchPreview,
+} from "@langwatch/automation-contract";
 import { createUiQueryClient } from "@langwatch/browser/query-client";
 import { answeringUiTransport, type UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -24,6 +29,7 @@ const SLACK_WEBHOOK = {
   slackIntegrationId: "slack-1",
   slackChannelId: "",
 } as const;
+const WEBHOOK = { action: "SEND_WEBHOOK", url: "https://hooks.acme.com/in" } as const;
 
 function planOf(shape: "rows" | "value"): TriggerMatchPlan {
   return {
@@ -75,6 +81,16 @@ type Answers = {
   permissions?: string[];
 };
 
+/** The body the server draws: the automation's own template, or a default that cuts long text. */
+async function emailBodyOf(input: unknown): Promise<string> {
+  const { draft, matches } = automationApiPreviewMatchedEmailInputSchema.parse(input);
+  const { output } = await renderLiquid({
+    template: draft.emailBodyTemplate ?? "{{ matches[0].trace.output | truncate: 400 }}",
+    context: { matches: (matches ?? []).map((trace) => ({ trace })) },
+  });
+  return output;
+}
+
 /** Mounts the preview over a network answering the two reads and the email render. */
 function renderPreview(
   { matches = matched([]), traces = [], permissions = ["traces:view"] }: Answers = {},
@@ -88,7 +104,7 @@ function renderPreview(
     if (call.path === "automation.previewMatchedEmail") {
       return {
         subject: "Email subject",
-        html: "<p>Email</p>",
+        html: `<p>${await emailBodyOf(call.input)}</p>`,
         usedDefault: true,
         missingVariables: [],
         errors: [],
@@ -109,6 +125,7 @@ function renderPreview(
         name="Refunds"
         delivery={EMAIL}
         templates={undefined}
+        message={null}
         cadence="immediate"
         rule={DEFAULT_VALUE_RULE}
         {...props}
@@ -229,8 +246,8 @@ describe("StatementMatchPreview", () => {
   });
 
   describe("given a query with nothing single to list", () => {
-    /** @scenario "A value alert explains that it has no single matches" */
-    it("explains a value alert and shows an example alert with its threshold", async () => {
+    /** @scenario "A value alert shows only its message" */
+    it("shows an example alert with its threshold and no matches column", async () => {
       const { calls } = renderPreview(
         {},
         {
@@ -240,8 +257,8 @@ describe("StatementMatchPreview", () => {
         },
       );
 
-      expect(await screen.findByText(/A value alert watches one number/)).toBeVisible();
       await waitFor(() => expect(message()).toHaveTextContent("42"));
+      expect(screen.queryByText("What it matches")).toBeNull();
       expect(message()).toHaveTextContent("Example data");
       expect(calls).toEqual([]);
     });
@@ -321,6 +338,75 @@ describe("StatementMatchPreview", () => {
       expect(message()).toHaveTextContent("Question t1");
     });
 
+    /** @scenario "The preview shows the message configured on the automation" */
+    it("shows the configured message where the delivery carries it", async () => {
+      const configured = { message: "Call the customer back" };
+      const email = renderPreview(twoTraces, configured);
+      await screen.findByText("Email subject");
+      expect(email.inputOf("automation.previewMatchedEmail")).toMatchObject(configured);
+      cleanup();
+
+      renderPreview(twoTraces, { ...configured, delivery: SLACK_WEBHOOK });
+      await waitFor(() => expect(message()).toHaveTextContent("Msg: Call the customer back"));
+      cleanup();
+
+      const bot = { ...SLACK_WEBHOOK, slackChannelId: "C1" };
+      renderPreview(twoTraces, { ...configured, delivery: bot });
+      await waitFor(() => expect(message()).toHaveTextContent("Question t1"));
+      expect(message()).not.toHaveTextContent("Call the customer back");
+    });
+
+    /** @scenario "The preview says when it shortens long text" */
+    it.each([
+      { what: "a webhook's body", output: 5_000, says: true, delivery: WEBHOOK },
+      { what: "a webhook's body with short text", output: 50, says: false, delivery: WEBHOOK },
+      { what: "the default Slack message", output: 5_000, says: false, delivery: SLACK_WEBHOOK },
+      {
+        what: "an own Slack template",
+        output: 5_000,
+        says: true,
+        delivery: SLACK_WEBHOOK,
+        templates: { slackTemplateType: "string", slackTemplate: "{{ matches[0].trace.output }}" },
+      },
+      {
+        what: "an own Slack template that cuts it",
+        output: 5_000,
+        says: false,
+        delivery: SLACK_WEBHOOK,
+        templates: {
+          slackTemplateType: "string",
+          slackTemplate: "{{ matches[0].trace.output | truncate: 50 }}",
+        },
+      },
+      { what: "the default email", output: 5_000, says: false, delivery: EMAIL },
+      {
+        what: "an own email template",
+        output: 5_000,
+        says: true,
+        delivery: EMAIL,
+        templates: { emailBodyTemplate: "{{ matches[0].trace.output }}" },
+      },
+      {
+        what: "an own email template without trace text",
+        output: 5_000,
+        says: false,
+        delivery: EMAIL,
+        templates: { emailBodyTemplate: "Hey yyy, a trace matched." },
+      },
+    ])("says long text is shortened only where it is: $what", async (preview) => {
+      const { output, says, delivery, templates } = preview;
+      renderPreview(
+        { matches: matched(["t1"]), traces: [traceOf("t1", { output: "y".repeat(output) })] },
+        { delivery, templates },
+      );
+
+      const drawn = () =>
+        screen.queryByTitle("Email preview")?.getAttribute("srcdoc") ?? message().textContent;
+      await waitFor(() => expect(drawn()).toContain("yyy"));
+      const lines = screen.queryAllByText(/^Long text is shortened here\./);
+      expect(lines).toHaveLength(says ? 1 : 0);
+    });
+
     /** @scenario "Adding to a dataset shows no message" */
     it("lists the traces and shows no message for a dataset", async () => {
       renderPreview(twoTraces, { delivery: { action: "ADD_TO_DATASET", datasetId: "ds-1" } });
@@ -351,6 +437,7 @@ describe("StatementMatchPreview", () => {
           name=""
           delivery={{ action: "ADD_TO_DATASET", datasetId: "ds-1" }}
           templates={undefined}
+          message={null}
           cadence="immediate"
           rule={DEFAULT_VALUE_RULE}
         />

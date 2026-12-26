@@ -7,6 +7,7 @@
 
 import {
   estimateJudgedTextTokens,
+  GUARDRAIL_JUDGE_LIMITS,
   instantEvalQuestionTokens,
   INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT,
   INSTANT_EVAL_JUDGE_MODES,
@@ -59,8 +60,20 @@ export interface InstantEvalJudgeRoutePlan {
   readonly threshold?: number;
   /** Present when a gate picks between the primary and the escalation before either is asked. */
   readonly gate?: InstantEvalJudgeRouteGate;
+  /** The most a send may take while another model can be asked after it; a guardrail check's. */
+  readonly firstSendLimitMs?: number;
   /** Each planned backend's enabled fallbacks, in order. */
   readonly fallbacks: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * Whether a plan's first send is asked how sure it is: only a threshold compares an LLM's answer.
+ * The table refuses a threshold on a gated entry and an LLM in a pair, so neither has one to ask.
+ */
+export function isInstantEvalJudgeFirstSendCompared(
+  plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">,
+): boolean {
+  return plan.escalateTo !== undefined && plan.threshold !== undefined;
 }
 
 /**
@@ -163,7 +176,8 @@ function planForView({
     wanted,
     bucket,
   });
-  const { mode, entry } = usableEntryOf({ slot: routeSlot, requested: modeRequested, table });
+  const usable = usableEntryOf({ slot: routeSlot, requested: modeRequested, table });
+  const { mode, entry } = usable;
   return {
     job: route.job,
     kind,
@@ -182,6 +196,7 @@ function planForView({
     ...(entry.escalateTo ? { escalateTo: entry.escalateTo } : {}),
     ...(entry.threshold === undefined ? {} : { threshold: entry.threshold }),
     ...(entry.gate ? { gate: entry.gate } : {}),
+    ...(route.isGuardrail ? { firstSendLimitMs: GUARDRAIL_JUDGE_LIMITS.firstSendMs } : {}),
     fallbacks: fallbacksOf({ entry, table }),
   };
 }
@@ -276,6 +291,18 @@ export function usableEntryOf({
   return { mode: "instant", entry: slot.instant };
 }
 
+function enabledWithFallbacksOf({
+  backend,
+  table,
+}: {
+  backend: string | undefined;
+  table: InstantEvalJudgeRouteTable;
+}): string[] {
+  if (backend === undefined) return [];
+  const own = table.backends[backend]?.enabled === true ? [backend] : [];
+  return [...own, ...instantEvalJudgeEnabledFallbacksOf({ backend, table })];
+}
+
 function fallbacksOf({
   entry,
   table,
@@ -317,7 +344,7 @@ export interface InstantEvalJudgeRoutedAnswer {
   readonly backend?: string;
 }
 
-/** The answer per question one backend gave, or why it could not. */
+/** The answer per question one backend gave, or why it could not, and whether its time ran out. */
 export type InstantEvalJudgeLeg =
   | Readonly<{
       outcome: "answered";
@@ -326,14 +353,23 @@ export type InstantEvalJudgeLeg =
       isTextTruncated: boolean;
       limiterWaitMs: number;
     }>
-  | Readonly<{ outcome: "failed"; reason: InstantEvalSkipReason; error?: unknown }>;
+  | Readonly<{
+      outcome: "failed";
+      reason: InstantEvalSkipReason;
+      error?: unknown;
+      isTimedOut?: true;
+    }>;
 
 export type InstantEvalJudgeAnsweredLeg = Extract<InstantEvalJudgeLeg, { outcome: "answered" }>;
 
-/** A plan's first send: the primary's leg, and the partner's when the plan pairs. */
+/** What a run has asked so far: nothing, its first model, or another after it. */
+export type InstantEvalJudgeTriesState = "none" | "first" | "retried";
+
+/** A plan's first send: the primary's leg, the partner's when the plan pairs, and what it asked. */
 export type InstantEvalJudgeFirstLeg = Readonly<{
   primary: InstantEvalJudgeLeg;
   pairWith?: InstantEvalJudgeLeg;
+  tried: InstantEvalJudgeTriesState;
 }>;
 
 /**
@@ -482,10 +518,7 @@ function instantEvalJudgeLimiterTenantOf({
 export function instantEvalJudgeScenarioDecisionBackendsOf(
   table: InstantEvalJudgeRouteTable,
 ): string[] {
-  const backend = table.scenarioDecision?.backend;
-  if (backend === undefined) return [];
-  const own = table.backends[backend]?.enabled === true ? [backend] : [];
-  return [...own, ...instantEvalJudgeEnabledFallbacksOf({ backend, table })];
+  return enabledWithFallbacksOf({ backend: table.scenarioDecision?.backend, table });
 }
 
 /** A leg's own timeout or the stop it caused, as the channels and the limiter throw it. */

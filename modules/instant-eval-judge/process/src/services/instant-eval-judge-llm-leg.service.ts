@@ -23,16 +23,18 @@ import {
   type InstantEvalJudgeRoutedAnswer,
 } from "../rules/instant-eval-judge-route.rules.ts";
 import { findInstantEvalLlmVerdicts } from "../rules/instant-eval-judge-sureness.rules.ts";
+import { instantEvalLlmSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
 
 type InstantEvalJudgeLlmCall = Pick<
   InstantEvalLlmJudgeRequest,
   "wire" | "model" | "timeoutMs" | "reasoningEffort" | "maxOutputTokens"
 >;
 
-/** The answers read, and the last reason a question went unanswered. */
+/** The answers read, the last reason one is missing, and whether any ran out of time. */
 type InstantEvalJudgeLlmLegAnswers = Readonly<{
   answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
   reason: InstantEvalSkipReason;
+  isTimedOut?: true;
 }>;
 
 type InstantEvalJudgeLlmLegInput = Readonly<{
@@ -55,20 +57,28 @@ export class InstantEvalJudgeLlmLegService {
     return new InstantEvalJudgeLlmLegService(input);
   }
 
-  /** Each question's answer, taken as sure. */
+  /**
+   * Each question's answer. A question in `comparedIds` is also asked how sure the model is, and
+   * reads as unsure when it did not say; any other answer is compared with nothing, so it is sure.
+   */
   async ask({
     call,
     questions,
+    comparedIds,
   }: {
     call: InstantEvalJudgeLlmCall;
     questions: readonly InstantEvalQuestion[];
+    comparedIds?: ReadonlySet<string> | undefined;
   }): Promise<InstantEvalJudgeLlmLegAnswers> {
-    const sends = questions.map((question) => this.askOne({ call, question }));
+    const sends = questions.map((question) =>
+      this.askOne({ call, question, asksSureness: comparedIds?.has(question.id) === true }),
+    );
     // Every send settles before a stop is rethrown, so an answer landing after it is billed too.
     await Promise.allSettled(sends);
     const sent = await Promise.all(sends);
     const answers = new Map<string, InstantEvalJudgeRoutedAnswer>();
     let reason: InstantEvalSkipReason = "classifier_provider_unavailable";
+    const isTimedOut = sent.some((answer) => answer.outcome === "skipped" && answer.isTimedOut);
     sent.forEach((answer, at) => {
       if (answer.outcome !== "answered") {
         reason = answer.reason;
@@ -76,19 +86,26 @@ export class InstantEvalJudgeLlmLegService {
       }
       const question = questions[at]!;
       const [verdict] = findInstantEvalLlmVerdicts({ question, value: answer });
-      if (verdict) answers.set(question.id, { verdict, sureness: 1 });
-      else reason = "classifier_failed";
+      if (!verdict) {
+        reason = "classifier_failed";
+        return;
+      }
+      const isCompared = comparedIds?.has(question.id) === true;
+      const sureness = isCompared ? instantEvalLlmSurenessOf(answer.statedPercent) : 1;
+      answers.set(question.id, { verdict, sureness });
     });
-    return { answers, reason };
+    return { answers, reason, ...(isTimedOut ? { isTimedOut } : {}) };
   }
 
   /** One question; each is a send of the full text, so each one draws on the limiter. */
   private async askOne({
     call,
     question,
+    asksSureness,
   }: {
     call: InstantEvalJudgeLlmCall;
     question: InstantEvalQuestion;
+    asksSureness: boolean;
   }): Promise<InstantEvalLlmJudgeAnswer> {
     const { llmJudge, limiter, projectId, job, text, signal } = this.input;
     try {
@@ -100,7 +117,7 @@ export class InstantEvalJudgeLlmLegService {
       });
       await limiter.acquire(permit, signal);
       const answer = await llmJudge.judge(
-        { ...call, job, question, text },
+        { ...call, job, question, text, ...(asksSureness ? { asksSureness } : {}) },
         ...(signal ? [signal] : []),
       );
       const { inputTokens, outputTokens } = answer;

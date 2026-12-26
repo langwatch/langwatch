@@ -244,6 +244,135 @@ describe("a backfill's preview", () => {
   });
 });
 
+describe("the preview of an evaluation that keeps its own conditions", () => {
+  // As a save stores it: the conditions, and the mark that keeps the old path from judging.
+  const keeping = (condition: Record<string, unknown>) => ({
+    preconditions: [condition, { field: "traces.error", rule: "is", value: "query_only" }],
+    preconditionsAfterQuery: true,
+  });
+  const KEPT = keeping({ field: "input", rule: "contains", value: "order" });
+  const everyNth = (nth: number) => (traceId: string) =>
+    indexOf(traceId) % nth === 0 ? "my order" : "hello";
+
+  /** @scenario "The preview counts and prices only traces that meet the evaluation's own conditions" */
+  it("counts and prices only the matches that meet them", async () => {
+    const stored = {
+      traces: storedTraces({ count: 100 }),
+      inputOf: everyNth(4),
+      buckets: [bucketOf({ priced: 100, costUsd: 0.2 })],
+    };
+    const kept = await backfillHarness({ ...stored, monitor: traceMonitor(KEPT) }).preview(
+      WEEK_AGO,
+    );
+    const queryAlone = await backfillHarness({
+      ...stored,
+      monitor: traceMonitor({ ...KEPT, preconditionsAfterQuery: false }),
+    }).preview(WEEK_AGO);
+
+    expect(kept.toJudge).toEqual({ count: 25, precision: "exact" });
+    expect(kept.estimatedCostUsd).toBeCloseTo(0.05);
+    expect(queryAlone.toJudge).toEqual({ count: 100, precision: "exact" });
+  });
+
+  /** @scenario "Only traces that meet the conditions count as judged again" */
+  it("compares the traces that meet them with the results of those same traces", async () => {
+    const judgedBefore = (isJudged: (index: number) => boolean) =>
+      backfillHarness({
+        monitor: traceMonitor(KEPT),
+        traces: storedTraces({ count: 100 }),
+        inputOf: everyNth(4),
+        judged: Array.from({ length: 100 }, (_, index) => index)
+          .filter(isJudged)
+          .map((index) => ({
+            traceId: `trace-${index}`,
+            atVersion: false,
+            atOtherVersion: true,
+          })),
+      }).preview(WEEK_AGO);
+
+    expect(await judgedBefore((index) => index % 4 !== 0)).toMatchObject({
+      toJudge: { count: 25 },
+      mostlyJudgedByAnotherVersion: false,
+    });
+    expect(await judgedBefore((index) => index % 4 === 0)).toMatchObject({
+      toJudge: { count: 25 },
+      mostlyJudgedByAnotherVersion: true,
+    });
+  });
+
+  /** @scenario "The conditions are checked on a share of many matches and scaled" */
+  it("checks an even share of many matches and scales it", async () => {
+    const harness = backfillHarness({
+      monitor: traceMonitor(KEPT),
+      traces: storedTraces({ count: 1_000 }),
+      inputOf: (traceId) => (indexOf(traceId) % 10 === 0 ? "my order" : "hello"),
+    });
+
+    const { toJudge } = await harness.preview(WEEK_AGO);
+
+    expect(harness.conditionReads).toHaveLength(200);
+    expect(harness.conditionReads.map(indexOf).slice(0, 3)).toEqual([0, 5, 10]);
+    expect(harness.conditionReadTimes.slice(0, 2)).toEqual(
+      [0, 5].map((index) => storedTraces({ count: 6 })[index]?.occurredAt),
+    );
+    expect(indexOf(harness.conditionReads.at(-1) ?? "")).toBe(995);
+    expect(toJudge).toEqual({ count: 500, precision: "about" });
+  });
+
+  /** @scenario "A backfill judges the traces its preview counted" */
+  it.each([
+    {
+      condition: { field: "traces.origin", rule: "is", value: "application" },
+      attribute: "langwatch.origin",
+      met: "application",
+      other: "simulation",
+    },
+    {
+      condition: { field: "metadata.labels", rule: "contains", value: "billing" },
+      attribute: "langwatch.labels",
+      met: '["billing"]',
+      other: '["search"]',
+    },
+  ])("judges what the preview counts on $condition.field", async (example) => {
+    const { condition, attribute, met, other } = example;
+    const harness = backfillHarness({
+      monitor: traceMonitor(keeping(condition)),
+      traces: storedTraces({ count: 8 }),
+      attributesOf: (traceId) => ({ [attribute]: indexOf(traceId) % 4 === 0 ? met : other }),
+    });
+
+    const { toJudge } = await harness.preview(WEEK_AGO);
+    await harness.start(WEEK_AGO);
+    await harness.run();
+
+    expect(toJudge).toEqual({ count: 2, precision: "exact" });
+    expect(harness.sent).toHaveLength(8);
+    expect(await harness.judged()).toEqual(["trace-0", "trace-4"]);
+  });
+
+  /** @scenario "The preview of an evaluation with only its query counts every match" */
+  it("counts every match when the mark is the only stored condition", async () => {
+    const { preconditions } = KEPT;
+    const harness = backfillHarness({
+      monitor: traceMonitor({ ...KEPT, preconditions: preconditions.slice(1) }),
+      traces: storedTraces({ count: 10 }),
+    });
+
+    expect((await harness.preview(WEEK_AGO)).toJudge).toEqual({ count: 10, precision: "exact" });
+    expect(harness.conditionReads).toEqual([]);
+  });
+
+  /** @scenario "The preview counts nothing for conditions stored in a shape no run reads" */
+  it("counts none when the stored conditions are not a list", async () => {
+    const harness = backfillHarness({
+      monitor: traceMonitor({ ...KEPT, preconditions: {} }),
+      traces: storedTraces({ count: 10 }),
+    });
+
+    expect((await harness.preview(WEEK_AGO)).toJudge).toEqual({ count: 0, precision: "exact" });
+  });
+});
+
 describe("starting and stopping a backfill", () => {
   /** @scenario "One backfill runs per evaluation at a time" */
   it("refuses a second one while the first runs", async () => {

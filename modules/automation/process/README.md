@@ -6,7 +6,7 @@ The server half of [automation](../README.md). Automations: triggers and their f
 
 ## Installation
 
-`defineProcessModule("automation").withRepositories(automationRepositories).withChannels(automationChannels).withApi(AutomationModule).withTransports(…, automationTrpcTransport, emailSuppressionTrpcTransport, slackAutomationRest, unsubscribeRest).provideMiddlewareContext(…).withTasks(…).withMigrations(…).withEventing(automationsEventing).withEventing(automationMicrobatchEventing).withEventing(automationTraceErasureEventing)`, `src/automation.module.ts:27`.
+`defineProcessModule("automation").withRepositories(automationRepositories).withChannels(automationChannels).withApi(AutomationModule).withTransports(…, automationTrpcTransport, emailSuppressionTrpcTransport, slackAutomationRest, unsubscribeRest).provideMiddlewareContext(…).withTasks(…).withMigrations(…).withEventing(automationsEventing).withEventing(automationMicrobatchEventing).withEventing(automationTraceErasureEventing)`, `src/automation.module.ts:31`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable automation capability shared by transports and process peers.
 
-Peers call these through the token, declared at `../contract/src/automation.api.ts:93`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/automation.api.ts:94`; nothing else in this package is public.
 
 #### `getAllForProject`
 
@@ -193,7 +193,7 @@ saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promi
 Parse only: the plan a save of this query would store, or why it would be refused.
 
 ```typescript
-describeTriggerQuery(input: AutomationApiDescribeQueryInput): Promise<TriggerQueryDescription>;
+describeTriggerQuery(input: AutomationApiDescribeQueryInput, author: AutomationAuthor): Promise<TriggerQueryDescription>;
 ```
 
 #### `previewTriggerQueryMatches`
@@ -230,10 +230,10 @@ copyFollowUpActions(input: AutomationApiCopyFollowUpActionsInput): Promise<{ cop
 
 #### `setAutomationActive`
 
-Pausing and resuming, including the report's calendar entry.
+Pausing and resuming, a report's calendar entry included; a resume checks the query too.
 
 ```typescript
-setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+setAutomationActive(input: AutomationApiToggleTriggerInput, author: AutomationAuthor): Promise<Trigger>;
 ```
 
 #### `deactivateProjectTriggers`
@@ -271,7 +271,7 @@ getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<Publi
 Main's public-API create: held to the dashboard's rules, credentials never read back.
 
 ```typescript
-createPublicTrigger(input: { projectId: string; actorId: string; input: AutomationRestCreateInput; }): Promise<PublicTrigger>;
+createPublicTrigger(input: { projectId: string; actorId: string; /** The key the request came on: a query may read only what that key may. */ saver: LangWatchQLStatementSaver; input: AutomationRestCreateInput; }): Promise<PublicTrigger>;
 ```
 
 #### `updatePublicTrigger`
@@ -279,7 +279,7 @@ createPublicTrigger(input: { projectId: string; actorId: string; input: Automati
 Main's public-API update: channel and kind fixed, a sent-back placeholder keeps the secret.
 
 ```typescript
-updatePublicTrigger(input: { projectId: string; triggerId: string; actorId: string; input: AutomationRestUpdateInput; }): Promise<PublicTrigger>;
+updatePublicTrigger(input: { projectId: string; triggerId: string; actorId: string; /** The key the request came on: a query may read only what that key may. */ saver: LangWatchQLStatementSaver; input: AutomationRestUpdateInput; }): Promise<PublicTrigger>;
 ```
 
 #### `setPublicTriggerActive`
@@ -287,7 +287,7 @@ updatePublicTrigger(input: { projectId: string; triggerId: string; actorId: stri
 Main's public-API pause/resume: `trigger_not_found` on a miss; a resumed report re-syncs.
 
 ```typescript
-setPublicTriggerActive(input: { projectId: string; triggerId: string; active: boolean; }): Promise<PublicTrigger>;
+setPublicTriggerActive(input: { projectId: string; triggerId: string; active: boolean; /** Who a stored query is checked for before it is switched on. */ saver: LangWatchQLStatementSaver; }): Promise<PublicTrigger>;
 ```
 
 #### `deletePublicTrigger`
@@ -544,7 +544,7 @@ findEvaluationAlertFires(input: AutomationEvaluationAlertFireQuery): Promise<Aut
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/automation.rest.ts:158`   |
+| Declared at | `src/transport/automation.rest.ts:184`   |
 | Base URL    | `/api/triggers`, twin `/api/v1/triggers` |
 | Addressing  | dated                                    |
 | Credential  | project                                  |
@@ -554,19 +554,19 @@ findEvaluationAlertFires(input: AutomationEvaluationAlertFireQuery): Promise<Aut
 
 List the project's automations, newest first. Paused automations are included.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:162`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:188`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
 ```typescript
-// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:164)
+// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:190)
 ```
 
 #### `GET /:triggerId` · `getApiTriggersById`
 
 Get a trigger by its ID
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:183`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:209`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -581,7 +581,7 @@ interface Params {
 
 What this automation has done: its fires, newest first. Metadata only (no trace ids and no trace content). Send `nextCursor` back as `cursor` to read the page after this one.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:205`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:231`.
 
 Answers at `/api/triggers/:triggerId/fires`, `/api/v1/triggers/:triggerId/fires`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/fires`, `/api/v1/triggers/2026-08-07/:triggerId/fires`, `/api/triggers/latest/:triggerId/fires`, `/api/v1/triggers/latest/:triggerId/fires`.
 
@@ -598,7 +598,7 @@ interface Query {
 
 Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
-Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:230`.
+Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:256`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
@@ -611,7 +611,7 @@ type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src
 
 Update an automation. Every field is optional and what is left out is left alone, except `actionParams`, which replaces the delivery configuration as a whole. The delivery channel and an alert's graph cannot be changed.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:261`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:288`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -624,7 +624,7 @@ type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/
 
 Resume a paused automation. A report goes back on its schedule; the pause record is cleared.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:301`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:329`.
 
 Answers at `/api/triggers/:triggerId/enable`, `/api/v1/triggers/:triggerId/enable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/enable`, `/api/v1/triggers/2026-08-07/:triggerId/enable`, `/api/triggers/latest/:triggerId/enable`, `/api/v1/triggers/latest/:triggerId/enable`.
 
@@ -638,7 +638,7 @@ type Body = Record<string, unknown>;
 
 Pause an automation. A report stops claiming its schedule.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:327`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:356`.
 
 Answers at `/api/triggers/:triggerId/disable`, `/api/v1/triggers/:triggerId/disable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/disable`, `/api/v1/triggers/2026-08-07/:triggerId/disable`, `/api/triggers/latest/:triggerId/disable`, `/api/v1/triggers/latest/:triggerId/disable`.
 
@@ -651,7 +651,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Send this automation's message to the destination it is configured with, so you can confirm it arrives. Nothing is recorded as a fire.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:354`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:384`.
 
 Answers at `/api/triggers/:triggerId/test-fire`, `/api/v1/triggers/:triggerId/test-fire`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/test-fire`, `/api/v1/triggers/2026-08-07/:triggerId/test-fire`, `/api/triggers/latest/:triggerId/test-fire`, `/api/v1/triggers/latest/:triggerId/test-fire`.
 
@@ -664,7 +664,7 @@ type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/autom
 
 Delete (soft-delete) a trigger
 
-Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:378`.
+Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:408`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
@@ -852,7 +852,7 @@ interface Input {
 // Output: webhookDeliveryRowSchema.array() (inline, ../contract/src/automation.trpc.ts:90)
 
 // automation.getFireHistory
-// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:466
+// Input: automationApiFireHistoryTrpcInputSchema, ../contract/src/automation.trpc-schemas.ts:468
 interface Input {
   projectId: string;
   triggerId: string;
@@ -862,7 +862,7 @@ interface Input {
     id: string;
   } | null;
 }
-type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:438
+type Output = z.infer<typeof triggerFirePageSchema>; // ../contract/src/automation.trpc-schemas.ts:440
 
 // automation.getLatestEvaluation
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
@@ -881,7 +881,7 @@ type Output = {
 
 // automation.getNextFiring
 type Input = z.infer<typeof automationApiTriggerScopeSchema>; // ../contract/src/automation.trpc-schemas.ts:43
-type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:513
+type Output = z.infer<typeof nextFiringSchema>; // ../contract/src/automation.trpc-schemas.ts:517
 
 // automation.getRecentActivity
 // Input: automationApiRecentActivityInputSchema, ../contract/src/automation.trpc-schemas.ts:196
@@ -964,7 +964,7 @@ interface Output {
 
 // automation.previewTriggerEmail
 type Input = z.infer<typeof automationApiPreviewEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:344
-// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:385
+// Output: automationEmailPreviewSchema, ../contract/src/automation.trpc-schemas.ts:387
 interface Output {
   subject: string;
   html: string;
@@ -974,11 +974,11 @@ interface Output {
 }
 
 // automation.previewMatchedEmail
-type Input = z.infer<typeof automationApiPreviewMatchedEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:369
-type Output = z.infer<typeof automationEmailPreviewSchema>; // ../contract/src/automation.trpc-schemas.ts:385
+type Input = z.infer<typeof automationApiPreviewMatchedEmailInputSchema>; // ../contract/src/automation.trpc-schemas.ts:371
+type Output = z.infer<typeof automationEmailPreviewSchema>; // ../contract/src/automation.trpc-schemas.ts:387
 
 // automation.upsert
-type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:423
+type Input = z.infer<typeof automationApiUpsertInputSchema>; // ../contract/src/automation.trpc-schemas.ts:425
 type Output = z.infer<typeof triggerSchema>; // ../contract/src/trigger.ts:100
 
 // automation.describeQuery
@@ -991,7 +991,7 @@ interface Input {
 type Output = z.infer<typeof triggerQueryDescriptionSchema>; // ../contract/src/follow-up-actions.ts:78
 
 // automation.previewQueryMatches
-// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:524
+// Input: automationApiPreviewQueryMatchesInputSchema, ../contract/src/automation.trpc-schemas.ts:528
 interface Input {
   projectId: string;
   query: string;
@@ -1107,44 +1107,44 @@ Declared at `src/eventing/automation-microbatch.pipeline.ts:49`.
 
 ### Pipeline `automation_trace_erasure` (aggregate `automation_trace_erasure`)
 
-Declared at `src/eventing/automation-trace-erasure.pipeline.ts:164`. Events: `automationTraceRowsErasedEventSchema`, `automationTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/automation-trace-erasure.pipeline.ts:165`. Events: `automationTraceRowsErasedEventSchema`, `automationTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                             |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:169` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:170` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/automation-trace-erasure.pipeline.ts:171` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:170` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:171` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/automation-trace-erasure.pipeline.ts:172` |
 
 ### Pipeline `automations` (aggregate `trigger`)
 
-Declared at `src/eventing/automation.pipeline.ts:277`. Events: `triggerMatchRecordedEventSchema`, `...reportScheduleEventSchemas`.
+Declared at `src/eventing/automation.pipeline.ts:278`. Events: `triggerMatchRecordedEventSchema`, `...reportScheduleEventSchemas`.
 
 | Kind            | Name                                 | Handles                                                                                                                                       | Declared at                               |
 | --------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| command         | `recordTriggerMatch`                 | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:284` |
-| command         | `configureReportSchedule`            | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:299` |
-| command         | `pauseReportSchedule`                | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:300` |
-| command         | `resumeReportSchedule`               | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:301` |
-| command         | `requestReportRun`                   | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:302` |
-| command         | `settleReportRun`                    | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:303` |
-| process manager | `triggerSettlement`                  | intents `logOverflow`, `persistMatch`, `notifyDigest`, `persistMatch`, `notifyDigest`, `logOverflow`, `notifyDigest`, `persistMatch` (outbox) | `src/eventing/automation.pipeline.ts:304` |
-| process manager | `reportSchedule`                     | intents `dispatchReport` (outbox)                                                                                                             | `src/eventing/automation.pipeline.ts:409` |
-| process manager | `automationAudit`                    | every 1 d (`AUTOMATION_AUDIT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneAudit`, `recordAudit` (outbox)                          | `src/eventing/automation.pipeline.ts:425` |
-| process manager | `triggerSentRetention`               | every 1 d (`TRIGGER_SENT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneTriggerSent` (outbox)                                       | `src/eventing/automation.pipeline.ts:442` |
-| process manager | `graphAlertSweep`                    | every 30 s (`GRAPH_ALERT_SWEEP_INTERVAL_MS`); intents `evaluateGraph`                                                                         | `src/eventing/automation.pipeline.ts:457` |
-| peer subscriber | `traceSpanTriggerMatch`              | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:468` |
-| peer subscriber | `traceOriginTriggerMatch`            | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:490` |
-| peer subscriber | `evaluationCompletedTriggerMatch`    | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:508` |
-| peer subscriber | `evaluationReportedTriggerMatch`     | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:535` |
-| peer subscriber | `traceSpanGraphActivity`             | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:569` |
-| peer subscriber | `traceOriginGraphActivity`           | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:579` |
-| peer subscriber | `evaluationCompletedGraphActivity`   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:589` |
-| peer subscriber | `evaluationReportedGraphActivity`    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:599` |
-| peer subscriber | `monitorDeletedFollowUps`            | `lw.monitor.deleted` from [monitor](../../monitor/README.md)                                                                                  | `src/eventing/automation.pipeline.ts:613` |
-| peer subscriber | `monitorReplicatedFollowUps`         | `lw.monitor.replicated` from [monitor](../../monitor/README.md)                                                                               | `src/eventing/automation.pipeline.ts:620` |
-| peer subscriber | `evaluationBatchWindowSettledAlerts` | `lw.evaluation.batch_window_settled` from [evaluation](../../evaluation/README.md)                                                            | `src/eventing/automation.pipeline.ts:634` |
-| lane aliases    | `≈ MAIN_TRIGGER_LANE_ALIASES`        | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:640` |
-| retention       | `≈ deps.tenantRetention`             | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:641` |
+| command         | `recordTriggerMatch`                 | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:285` |
+| command         | `configureReportSchedule`            | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:300` |
+| command         | `pauseReportSchedule`                | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:301` |
+| command         | `resumeReportSchedule`               | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:302` |
+| command         | `requestReportRun`                   | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:303` |
+| command         | `settleReportRun`                    | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:304` |
+| process manager | `triggerSettlement`                  | intents `logOverflow`, `persistMatch`, `notifyDigest`, `persistMatch`, `notifyDigest`, `logOverflow`, `notifyDigest`, `persistMatch` (outbox) | `src/eventing/automation.pipeline.ts:305` |
+| process manager | `reportSchedule`                     | intents `dispatchReport` (outbox)                                                                                                             | `src/eventing/automation.pipeline.ts:410` |
+| process manager | `automationAudit`                    | every 1 d (`AUTOMATION_AUDIT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneAudit`, `recordAudit` (outbox)                          | `src/eventing/automation.pipeline.ts:426` |
+| process manager | `triggerSentRetention`               | every 1 d (`TRIGGER_SENT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneTriggerSent` (outbox)                                       | `src/eventing/automation.pipeline.ts:443` |
+| process manager | `graphAlertSweep`                    | every 30 s (`GRAPH_ALERT_SWEEP_INTERVAL_MS`); intents `evaluateGraph`                                                                         | `src/eventing/automation.pipeline.ts:458` |
+| peer subscriber | `traceSpanTriggerMatch`              | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:469` |
+| peer subscriber | `traceOriginTriggerMatch`            | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:491` |
+| peer subscriber | `evaluationCompletedTriggerMatch`    | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:513` |
+| peer subscriber | `evaluationReportedTriggerMatch`     | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:540` |
+| peer subscriber | `traceSpanGraphActivity`             | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:574` |
+| peer subscriber | `traceOriginGraphActivity`           | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:584` |
+| peer subscriber | `evaluationCompletedGraphActivity`   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:594` |
+| peer subscriber | `evaluationReportedGraphActivity`    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:604` |
+| peer subscriber | `monitorDeletedFollowUps`            | `lw.monitor.deleted` from [monitor](../../monitor/README.md)                                                                                  | `src/eventing/automation.pipeline.ts:618` |
+| peer subscriber | `monitorReplicatedFollowUps`         | `lw.monitor.replicated` from [monitor](../../monitor/README.md)                                                                               | `src/eventing/automation.pipeline.ts:625` |
+| peer subscriber | `evaluationBatchWindowSettledAlerts` | `lw.evaluation.batch_window_settled` from [evaluation](../../evaluation/README.md)                                                            | `src/eventing/automation.pipeline.ts:639` |
+| lane aliases    | `≈ MAIN_TRIGGER_LANE_ALIASES`        | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:645` |
+| retention       | `≈ deps.tenantRetention`             | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:646` |
 
 ### Tasks
 
@@ -1158,7 +1158,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:505`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:513`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:24` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:25` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:26` |

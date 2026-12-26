@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
   EvaluationExecutionService,
@@ -44,7 +45,12 @@ function unused(member: string) {
   };
 }
 
-function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluate"]>) {
+function buildService(
+  langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluate"]>,
+  resolveForEvaluator: EvaluationExecutionDeps["modelEnvResolver"]["resolveForEvaluator"] = unused(
+    "modelEnvResolver.resolveForEvaluator",
+  ),
+) {
   const { api: evaluators, executeNative } = createFakeEvaluatorApi();
   const deps: EvaluationExecutionDeps = {
     runs: { findTraceEvaluations: async () => [] },
@@ -61,7 +67,7 @@ function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluat
       format: unused("spanDigest.format"),
       formatThread: unused("spanDigest.formatThread"),
     },
-    modelEnvResolver: { resolveForEvaluator: unused("modelEnvResolver.resolveForEvaluator") },
+    modelEnvResolver: { resolveForEvaluator },
     langevalsClient: { evaluate: langevalsEvaluate },
     evaluators,
     workflowExecutor: { run: unused("workflowExecutor.run") },
@@ -81,6 +87,7 @@ function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluat
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
   };
 
   return { service: EvaluationExecutionService.create(deps), executeNative };
@@ -107,6 +114,56 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       expect(result.passed).toBe(false);
       expect(executeNative).toHaveBeenCalledWith(
         expect.objectContaining({ evaluatorType: API_KEYS_AND_SECRETS_DETECTION }),
+      );
+      expect(langevalsEvaluate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a guardrail call to an exact check", () => {
+    /** @scenario "A guardrail call stays on langevals" */
+    it.each([{ isGuardrail: true }, { guardrailDirection: "request" as const }])(
+      "asks langevals and never the code engine for %j",
+      async (guardrail) => {
+        const answer = { status: "processed" as const, passed: true, score: 1 };
+        const langevalsEvaluate = vi
+          .fn<LangevalsEvaluatorService["evaluate"]>()
+          .mockResolvedValue(answer);
+        const { service, executeNative } = buildService(langevalsEvaluate, async () => ({
+          env: {},
+          headers: {},
+        }));
+
+        const result = await service.executeForData({
+          projectId: "test-project-id",
+          evaluatorType: "langevals/exact_match",
+          data: { type: "default", data: { output: "Paris", expected_output: "paris" } },
+          ...guardrail,
+        });
+
+        expect(result).toEqual(answer);
+        expect(langevalsEvaluate).toHaveBeenCalledOnce();
+        expect(executeNative).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe("given a call to an exact check that is not a guardrail", () => {
+    /** @scenario "An exact check runs on the code engine under its stored type" */
+    it("asks the code engine and never the analysis service", async () => {
+      const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
+      const { service, executeNative } = buildService(langevalsEvaluate);
+
+      await service.executeForData({
+        projectId: "test-project-id",
+        evaluatorType: "langevals/exact_match",
+        data: { type: "default", data: { output: "Paris", expected_output: "paris" } },
+      });
+
+      expect(executeNative).toHaveBeenCalledWith(
+        expect.objectContaining({
+          evaluatorType: "langevals/exact_match",
+          exactCheck: expect.objectContaining({ projectId: "test-project-id" }),
+        }),
       );
       expect(langevalsEvaluate).not.toHaveBeenCalled();
     });

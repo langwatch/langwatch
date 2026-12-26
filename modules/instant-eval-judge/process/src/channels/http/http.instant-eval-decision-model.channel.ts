@@ -65,7 +65,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   }
 
   async classify(
-    { text, questions, decisionModel, isBilledToLangWatch }: InstantEvalDecisionModelRequest,
+    { text, questions, media, decisionModel, isBilledToLangWatch }: InstantEvalDecisionModelRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalDecisionModelAnswer> {
     const limits = INSTANT_EVAL_CLASSIFIER_LIMITS;
@@ -78,6 +78,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         providerModel: decisionModel.providerModel,
         text: prepared.text,
         questions,
+        media,
       }),
     );
 
@@ -162,7 +163,11 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
       });
       if (response.status === 200) {
-        const parsed: unknown = await response.json().catch(() => undefined);
+        const parsed: unknown = await response.json().catch((error: unknown) => {
+          // A body cut off by the caller's signal is its stop or a leg's timeout, not an answer.
+          if (signal?.aborted) throw error;
+          return undefined;
+        });
         return { kind: "answered", body: parsed };
       }
       const isBudgetExceeded =

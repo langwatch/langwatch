@@ -1,12 +1,5 @@
 import { createHash } from "node:crypto";
 
-import {
-  EvaluatorExecutionError,
-  evaluatorFailureHintOf,
-  evaluatorFailureOf,
-  type EvaluatorFailure,
-  providerErrorTextOf,
-} from "@langwatch/evaluation-contract";
 import type {
   EvaluatorApi,
   EvaluatorEngine,
@@ -20,33 +13,41 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import { generate } from "@langwatch/ksuid";
-import {
-  AiCallFailedError,
-  AiContentFilteredError,
-  type JudgeUsage,
-  type ModelProviderApi,
-} from "@langwatch/model-provider-contract";
-import { createLogger } from "@langwatch/observability";
+import { type JudgeUsage, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 import { llmJudgeExampleTurnsOf } from "../../../rules/evaluation-judge-examples.rules.ts";
-import { judgeProviderNameOf } from "../../../rules/evaluation-judge-provider.rules.ts";
+import {
+  type JudgeTraceMedia,
+  judgeMediaScanOf,
+} from "../../../rules/evaluation-judge-media-scan.rules.ts";
+import {
+  deafJudgeModelOf,
+  type JudgeMediaRead,
+  judgeMediaSkipOf,
+  type JudgeMediaView,
+  judgeMediaViewOf,
+} from "../../../rules/evaluation-judge-media.rules.ts";
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
+import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
 import {
   callEngineReadingOf,
   callResultOf,
-  sendsImage,
   sentFieldsOf,
 } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import {
   hasJudgeContent,
+  getLlmJudgeCatalogueModel,
+  llmJudgeFieldNamesOf,
+  type LlmJudgeRequest,
   llmJudgeRequestOf,
   llmJudgeResultOf,
+  type LlmJudgeSettings,
   llmJudgeSettingsOf,
+  llmJudgeTemplateOf,
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
@@ -56,100 +57,14 @@ import {
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
+import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
-
-const logger = createLogger("langwatch:evaluation:llm-judge");
 
 /** The feature the judge call names in the spend ledger; the evaluator's own model runs. */
 const LLM_JUDGE_FEATURE_KEY = "evaluator.create_default";
 /** One judge call's ceiling, the provider's own retries included. */
 const LLM_JUDGE_TIMEOUT_MS = 120_000;
-
-/** A failed call no cause names; the log names the judge's model under the run's reference. */
-const UNNAMED_FAILURE = "The judge model call failed. Run it again, or pick another model.";
-
-/** A passing provider failure, retried later by the queue rather than inside the job's slot. */
-function judgeProviderUnavailable({
-  cause,
-  failure,
-  provider,
-}: {
-  cause: AiCallFailedError;
-  failure: EvaluatorFailure;
-  provider: string;
-}): EvaluatorExecutionError {
-  const message =
-    failure.cause === "evaluator_rate_limited"
-      ? failure.hint
-      : "The judge model could not be reached";
-  return new EvaluatorExecutionError(providerErrorTextOf({ provider, text: message }), {
-    httpStatus: 503,
-    retryable: true,
-    reasons: [cause],
-  });
-}
-
-/** The fields a refused verdict broke, e.g. a label outside the categories; names, never values. */
-function schemaRefusalOf({
-  failure,
-  error,
-}: {
-  failure: EvaluatorFailure;
-  error: AiCallFailedError;
-}): string {
-  if (failure.cause !== "evaluator_no_verdict") return "";
-  const fields = /tool schema accepts \((.+)\)$/.exec(error.originalErrorMessage)?.[1];
-  return fields ? ` What the judge got wrong: ${fields}.` : "";
-}
-
-/** The error result a failed judge call records, or the retryable refusal a queued one throws. */
-function judgeCallFailure({
-  error,
-  queued,
-  projectId,
-  model,
-}: {
-  error: unknown;
-  queued: boolean;
-  projectId: string;
-  model: string | undefined;
-}): CausedEvaluationResult {
-  if (AiContentFilteredError.is(error)) {
-    const provider = judgeProviderNameOf(error.model ?? model);
-    const text = evaluatorFailureHintOf("evaluator_content_filtered");
-    const details = providerErrorTextOf({ provider, text });
-    return {
-      status: "error",
-      error_type: "JudgeCallFailed",
-      details,
-      traceback: [],
-      reason: "evaluator_content_filtered",
-    };
-  }
-  if (!AiCallFailedError.is(error)) throw error;
-  const provider = judgeProviderNameOf(error.model ?? model);
-  const failure = evaluatorFailureOf(error.originalErrorMessage);
-  // An empty account answers 429 too, but no retry refills it.
-  const retryable = error.retryable && failure.cause !== "evaluator_out_of_credit";
-  if (queued && retryable) throw judgeProviderUnavailable({ cause: error, failure, provider });
-  // A provider's text can echo a key or the judged content: neither the run nor the log keeps it.
-  const reference = generate("evaluation").toString();
-  logger.warn(
-    { projectId, reference, cause: failure.cause, model: error.model ?? model },
-    "The LLM judge's model call failed",
-  );
-  const text = failure.cause === "evaluator_error" ? UNNAMED_FAILURE : failure.hint;
-  const named = providerErrorTextOf({ provider, text });
-  const details = `${named}${schemaRefusalOf({ failure, error })} (reference ${reference})`;
-  return {
-    status: "error",
-    error_type: "JudgeCallFailed",
-    details,
-    traceback: [],
-    reason: failure.cause,
-    ...(error.costUsd !== undefined ? { cost: { currency: "USD", amount: error.costUsd } } : {}),
-  };
-}
 
 type EvaluationLlmJudgeDeps = Readonly<{
   models: Pick<ModelProviderApi, "judgeStructured" | "assertEvaluatorModelEnabled">;
@@ -157,6 +72,8 @@ type EvaluationLlmJudgeDeps = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
   evaluators: Pick<EvaluatorApi, "augmentResult">;
+  /** Reads the images and audio of the content, so none is judged as if it were not there. */
+  media: Pick<EvaluationJudgeMediaService, "read">;
   /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
   stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats" | "stableBlockSent">;
 }>;
@@ -177,12 +94,68 @@ type LlmJudgeRunData = {
   data: Record<string, unknown>;
   /** Names the prompt may read beyond the canonical fields, which win on a shared name. */
   placeholders?: Record<string, unknown>;
+  /** Whether those names are content on their own, as on a guardrail that fails closed. */
+  judgesPlaceholders?: true;
 };
+
+/** One judge run: the content, the engine, and the monitor and evaluation it is for. */
+type LlmJudgeCall = Readonly<{
+  projectId: string;
+  evaluatorType: string;
+  engine: EvaluatorJudgeEngine;
+  settings: Record<string, unknown> | undefined;
+  data: Record<string, unknown>;
+  droppedCategories: string[];
+  /** The online evaluation judging; its calls share one prompt cache key (ADR-249). */
+  monitorId?: string | undefined;
+  /** What repeats across the monitor's traces and how long its cache lasts (ADR-249). */
+  promptCache?: EvaluationMonitorPromptCache | undefined;
+  /** The files of the trace's input and output, which its captured text leaves out. */
+  traceMedia?: JudgeTraceMedia | undefined;
+  signal?: AbortSignal | undefined;
+  queued?: boolean;
+  /** The online evaluation the call's spend row names (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
+}>;
+
+type LlmJudgeAsk = Pick<
+  LlmJudgeCall,
+  "projectId" | "data" | "monitorId" | "promptCache" | "signal" | "onlineEvaluation"
+> &
+  Readonly<{
+    engine: EvaluatorJudgeEngine;
+    settings: LlmJudgeSettings;
+    queued: boolean;
+    view: JudgeMediaView;
+  }>;
+
+type LlmJudgeAnswer = { object: LlmJudgeVerdict; usage: JudgeUsage; costUsd: number | null };
+
+type LlmJudgeAsked =
+  | Extract<LlmJudgeRequest, { kind: "skip" }>
+  | { kind: "refused"; error: unknown }
+  | {
+      kind: "answered";
+      answered: LlmJudgeAnswer;
+      note: string;
+      judgedOn: JudgeMediaView["judgedOn"];
+    };
+
+const HEARS = { kind: "hears" } as const;
+
+function skippedResultOf({
+  details,
+  reason,
+}: Extract<LlmJudgeRequest, { kind: "skip" }>): CausedEvaluationResult {
+  return { status: "skipped", details, reason };
+}
 
 export class EvaluationLlmJudgeService {
   static create(deps: EvaluationLlmJudgeDeps): EvaluationLlmJudgeService {
     return new EvaluationLlmJudgeService(deps, EvaluationEditorFlagService.create(deps));
   }
+
+  private readonly failures = EvaluationJudgeFailureService.create();
 
   private constructor(
     private readonly deps: EvaluationLlmJudgeDeps,
@@ -206,7 +179,7 @@ export class EvaluationLlmJudgeService {
     projectId,
     evaluatorType,
     data,
-    settings,
+    settings: savedSettings,
     monitor,
     droppedCategories,
     signal,
@@ -214,6 +187,7 @@ export class EvaluationLlmJudgeService {
     trace,
     onlineEvaluation,
     systemInstructions,
+    traceMedia,
   }: {
     projectId: string;
     evaluatorType: string;
@@ -222,6 +196,8 @@ export class EvaluationLlmJudgeService {
     trace?: Pick<Trace, "spans"> | undefined;
     /** Those instructions, for a caller that holds them and not the trace. */
     systemInstructions?: string | undefined;
+    /** The files of the trace's input and output, which its captured text leaves out. */
+    traceMedia?: JudgeTraceMedia | undefined;
     /** The statement's variables; a built-in evaluator's data drops all but its own fields. */
     variables?: Readonly<Record<string, unknown>> | undefined;
     settings?: Record<string, unknown> | undefined;
@@ -239,14 +215,18 @@ export class EvaluationLlmJudgeService {
   }): Promise<LlmJudgeHere> {
     const reading = monitor
       ? ({ kind: "engine", engine: monitor.engine } as const)
-      : callEngineReadingOf({ evaluatorType, settings });
+      : callEngineReadingOf({ evaluatorType, settings: savedSettings });
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
     if (engine?.kind !== "llm_judge") return ELSEWHERE;
-    if (!monitor && sendsImage(data.data)) return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
+    // A call that names no model runs, and is checked, on the catalogue's, as in langevals.
+    const settings =
+      monitor || savedSettings?.model
+        ? savedSettings
+        : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
     if (!monitor) {
-      const refused = await this.callRefusalOf({ projectId, settings, data: data.data });
+      const refused = await this.callRefusalOf({ projectId, settings, data });
       if (refused) return { kind: "judged", result: refused };
     }
     const stable = judgeStableContextOf({
@@ -273,6 +253,7 @@ export class EvaluationLlmJudgeService {
       ...queued,
       droppedCategories,
       onlineEvaluation,
+      traceMedia,
     });
     return { kind: "judged", result: monitor ? result : callResultOf(result) };
   }
@@ -280,6 +261,7 @@ export class EvaluationLlmJudgeService {
   /**
    * What langevals answers a call before asking a model: the thrown refusal of a model the project
    * did not enable, or a skip when input, output and contexts are empty, whatever else was sent.
+   * With judgesPlaceholders the other fields are content too.
    */
   private async callRefusalOf({
     projectId,
@@ -288,13 +270,13 @@ export class EvaluationLlmJudgeService {
   }: {
     projectId: string;
     settings: Record<string, unknown> | undefined;
-    data: Record<string, unknown>;
+    data: LlmJudgeRunData;
   }): Promise<CausedEvaluationResult | undefined> {
     const model = settings?.model;
     if (typeof model === "string" && model) {
       await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
     }
-    if (hasJudgeContent(data)) return undefined;
+    if (data.judgesPlaceholders || hasJudgeContent(data.data)) return undefined;
     return {
       status: "skipped",
       details: "No content to evaluate",
@@ -335,87 +317,71 @@ export class EvaluationLlmJudgeService {
       : undefined;
   }
 
+  /** The files of the fields the judge reads, or the skip of a field that is one unread file. */
+  private async readMedia({
+    projectId,
+    settings,
+    data,
+    stableVariables,
+    traceMedia,
+    signal,
+  }: {
+    projectId: string;
+    settings: LlmJudgeSettings;
+    data: Record<string, unknown>;
+    stableVariables: readonly string[] | undefined;
+    traceMedia: JudgeTraceMedia | undefined;
+    signal: AbortSignal | undefined;
+  }): Promise<JudgeMediaRead> {
+    const names = llmJudgeFieldNamesOf({ prompt: llmJudgeTemplateOf(settings), stableVariables });
+    const scan = judgeMediaScanOf({ data, names, traceMedia });
+    const { found } = scan;
+    if (found.length === 0) return { scan, outcomes: [] };
+    const { model } = settings;
+    return { scan, outcomes: await this.deps.media.read({ found, projectId, model, signal }) };
+  }
+
   /**
    * One verdict. A provider failure after its retries records an error result; a refusal the
    * customer can fix (no provider for the model, media the model cannot read) is thrown. A
    * queued run makes one attempt and throws a passing failure back to its queue.
    */
   async judge({
-    projectId,
     evaluatorType,
     engine,
     settings,
-    data,
     droppedCategories,
-    signal,
-    monitorId,
-    promptCache,
+    traceMedia,
     queued = false,
-    onlineEvaluation,
-  }: {
-    projectId: string;
-    evaluatorType: string;
-    engine: EvaluatorJudgeEngine;
-    /** The online evaluation judging; its calls share one prompt cache key (ADR-249). */
-    monitorId?: string | undefined;
-    /** What repeats across the monitor's traces and how long its cache lasts (ADR-249). */
-    promptCache?: EvaluationMonitorPromptCache | undefined;
-    settings: Record<string, unknown> | undefined;
-    data: Record<string, unknown>;
-    droppedCategories: string[];
-    signal?: AbortSignal | undefined;
-    queued?: boolean;
-    /** The online evaluation the call's spend row names (ADR-275). */
-    onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
-  }): Promise<CausedEvaluationResult> {
+    ...call
+  }: LlmJudgeCall): Promise<CausedEvaluationResult> {
+    const { projectId, data, promptCache, signal } = call;
     const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
-    const budget = llmJudgeTokenBudgetOf(judgeSettings);
-    const examples = llmJudgeExampleTurnsOf({ engine, budget });
-    const request = llmJudgeRequestOf({
-      resultType: engine.resultType,
-      settings: { ...judgeSettings, maxTokens: budget - examples.tokens },
+    const media = await this.readMedia({
+      projectId,
+      settings: judgeSettings,
       data,
       stableVariables: promptCache?.stableVariables,
-      contextOnly: promptCache?.contextOnly,
+      traceMedia,
+      signal,
     });
-    if (request.kind === "skip") {
-      return { status: "skipped", details: request.details, reason: request.reason };
-    }
-    signal?.throwIfAborted();
-    const block = this.stableBlockOf({ projectId, monitorId, stableText: request.stableText });
-    const ttl = await this.cacheTtlOf({ block, ttl: promptCache?.ttl });
+    const unread = judgeMediaSkipOf({ found: media.scan.found, outcomes: media.outcomes });
+    if (unread.kind === "skip") return skippedResultOf(unread);
 
-    let answered: { object: LlmJudgeVerdict; usage: JudgeUsage; costUsd: number | null };
-    try {
-      answered = await this.deps.models.judgeStructured({
-        projectId,
-        featureKey: LLM_JUDGE_FEATURE_KEY,
-        ...(judgeSettings.model === undefined ? {} : { model: judgeSettings.model }),
-        system: request.system,
-        messages: [...examples.messages, ...request.messages],
-        schema: request.schema,
-        timeoutMs: LLM_JUDGE_TIMEOUT_MS,
-        deterministic: true,
-        ...(judgeSettings.temperature === undefined
-          ? {}
-          : { temperature: judgeSettings.temperature }),
-        ...(judgeSettings.reasoningEffort === undefined
-          ? {}
-          : { reasoningEffort: judgeSettings.reasoningEffort }),
-        promptCache: {
-          key: `${projectId}:${monitorId ?? "draft"}`,
-          ...(ttl ? { ttl } : {}),
-        },
-        ...(signal ? { signal } : {}),
-        ...(queued ? { maxRetries: 0 } : {}),
-        ...(onlineEvaluation ? { onlineEvaluation } : {}),
-      });
-    } catch (error) {
-      return judgeCallFailure({ error, queued, projectId, model: judgeSettings.model });
+    const ask = (view: JudgeMediaView) =>
+      this.ask({ ...call, queued, engine, settings: judgeSettings, view });
+    const first = await ask(judgeMediaViewOf(media));
+    const deaf = first.kind === "refused" ? deafJudgeModelOf({ ...media, ...first }) : HEARS;
+    const asked =
+      deaf.kind === "deaf"
+        ? await ask(judgeMediaViewOf({ ...media, deafModel: deaf.model }))
+        : first;
+    if (asked.kind === "skip") return skippedResultOf(asked);
+    if (asked.kind === "refused") {
+      const { error } = asked;
+      return this.failures.resultOf({ error, queued, projectId, model: judgeSettings.model });
     }
-    // Only a block the provider answered counts as sent; a refused call leaves no record.
-    if (block && promptCache?.ttl) await this.deps.stableBlocks?.stableBlockSent(block);
-
+    const { answered, note, judgedOn } = asked;
     const augmented = this.deps.evaluators.augmentResult({
       evaluatorType,
       mappedData: data,
@@ -425,9 +391,72 @@ export class EvaluationLlmJudgeService {
         engine,
         verdict: answered.object,
         costUsd: answered.costUsd,
-        note: request.note,
+        note,
       }),
     });
-    return withJudgeTokens({ result: augmented, usage: answered.usage });
+    return withJudgedOn({
+      result: withJudgeTokens({ result: augmented, usage: answered.usage }),
+      judgedOn,
+    });
+  }
+
+  /** One model call over the content as the judge reads it, or why there is nothing to ask. */
+  private async ask({
+    projectId,
+    engine,
+    settings,
+    data,
+    view,
+    monitorId,
+    promptCache,
+    queued,
+    onlineEvaluation,
+    signal,
+  }: LlmJudgeAsk): Promise<LlmJudgeAsked> {
+    const budget = llmJudgeTokenBudgetOf({ ...settings, mediaTokens: view.tokens });
+    const examples = llmJudgeExampleTurnsOf({ engine, budget });
+    const request = llmJudgeRequestOf({
+      resultType: engine.resultType,
+      settings: { ...settings, maxTokens: budget - examples.tokens },
+      data: { ...data, ...view.values },
+      stableVariables: promptCache?.stableVariables,
+      contextOnly: promptCache?.contextOnly,
+      media: view,
+    });
+    if (request.kind === "skip") return request;
+    signal?.throwIfAborted();
+    const block = this.stableBlockOf({ projectId, monitorId, stableText: request.stableText });
+    const ttl = await this.cacheTtlOf({ block, ttl: promptCache?.ttl });
+
+    let answered: LlmJudgeAnswer;
+    try {
+      answered = await this.deps.models.judgeStructured({
+        projectId,
+        featureKey: LLM_JUDGE_FEATURE_KEY,
+        ...(settings.model === undefined ? {} : { model: settings.model }),
+        system: request.system,
+        messages: [...examples.messages, ...request.messages],
+        schema: request.schema,
+        timeoutMs: LLM_JUDGE_TIMEOUT_MS,
+        deterministic: true,
+        ...(settings.temperature === undefined ? {} : { temperature: settings.temperature }),
+        ...(settings.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: settings.reasoningEffort }),
+        promptCache: {
+          key: `${projectId}:${monitorId ?? "draft"}`,
+          ...(ttl ? { ttl } : {}),
+        },
+        ...(signal ? { signal } : {}),
+        ...(queued ? { maxRetries: 0 } : {}),
+        ...(onlineEvaluation ? { onlineEvaluation } : {}),
+      });
+    } catch (error) {
+      return { kind: "refused", error };
+    }
+    // Only a block the provider answered counts as sent; a refused call leaves no record.
+    if (block && promptCache?.ttl) await this.deps.stableBlocks?.stableBlockSent(block);
+    const note = [request.note, view.note].filter(Boolean).join(" ");
+    return { kind: "answered", answered, note, judgedOn: view.judgedOn };
   }
 }

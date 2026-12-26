@@ -97,11 +97,11 @@ Feature: The statement editor previews what an automation matches, before it is 
       Then the editor says they need permission to see traces and runs no query
 
     @integration
-    Scenario: A value alert explains that it has no single matches
+    Scenario: A value alert shows only its message
       Given a value statement
       When the statement is confirmed
-      Then the editor says a value alert watches a number, so there are no traces to list
-      And the message shows an example alert with the rule's threshold
+      Then the message shows an example alert with the rule's threshold
+      And no matched traces are listed
 
   Rule: The message is shown as the chosen channel would get it
 
@@ -159,6 +159,33 @@ Feature: The statement editor previews what an automation matches, before it is 
       Given an email preview built from real matches
       When the editor asks the server to draw it
       Then the matches travel in the request's body, never in its URL
+
+    @unit
+    Scenario: A message preview leaves no trace text in the audit log
+      Given an email preview built from real matches
+      When the server answers it
+      Then the audit log holds no row for it, while a change to an automation still leaves one
+
+    @unit
+    Scenario: A message preview refused before it runs leaves no trace text either
+      Given an email preview built from real matches
+      When it is refused because the caller may not change automations, or its input is not valid
+      Then the audit log keeps the refused call with its matches redacted
+
+    # A Slack bot's message and a webhook's body carry no configured message, so neither shows one.
+    @unit @integration
+    Scenario: The preview shows the message configured on the automation
+      Given an automation with a configured message and a query that matches traces
+      When its message is previewed for email or an incoming Slack webhook
+      Then the configured message stands after the matches, as in the delivery
+
+    @unit @integration
+    Scenario: The preview says when it shortens long text
+      Given a matched trace whose output is longer than the preview draws
+      When the message is a webhook's body or a template of the automation's own that holds that text
+      Then a line under the message says long text is shortened here and the sent message can hold it all
+      And no line shows for a template that leaves the text out or cuts it shorter itself
+      And no line shows for the default email or Slack message, which shorten it themselves
 
     @unit
     Scenario: A value alert's test message is the alert, not an example trace

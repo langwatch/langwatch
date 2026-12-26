@@ -67,6 +67,8 @@ import {
   type TraceArchiveResult,
   type TraceErasureFiled,
   type TraceErasureInput,
+  type TraceErasureRepeatAnswer,
+  type TraceErasureRepeatInput,
   type TraceRemovalStateAnswer,
   type TraceRemovalStateInput,
   type TraceRestoreResult,
@@ -174,6 +176,8 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateArrival,
+  type LateArrivalsInput,
   type LateTraceCountInput,
   type TraceCandidate,
   type TraceCandidatePageInput,
@@ -311,6 +315,10 @@ import { TraceCanonicalisationService as TraceCanonicalisation } from "../featur
 import { TraceEventDerivationService } from "../features/derivation/services/trace-event-derivation.service.ts";
 import { TraceIOExtractionService } from "../features/derivation/services/trace-io-extraction.service.ts";
 import { TraceModelCostService } from "../features/derivation/services/trace-model-cost.service.ts";
+import {
+  holdsPlaceholder,
+  withPlaceholdersResolved,
+} from "../features/edit-overlay/rules/trace-edit-overlay-placeholder.rules.ts";
 import { redactPatchForViewer } from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import { restoreWithheldEdits } from "../features/edit-overlay/rules/trace-edit-overlay-restore.rules.ts";
 import type { TraceEditRemoval } from "../features/edit-overlay/services/trace-edit-overlay.service.ts";
@@ -455,6 +463,7 @@ import { TraceErasureJobService } from "../features/removal/services/trace-erasu
 import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
 import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
 import { TraceErasureRecoveryService } from "../features/removal/services/trace-erasure-recovery.service.ts";
+import { TraceErasureRepeatService } from "../features/removal/services/trace-erasure-repeat.service.ts";
 import { TraceErasureService } from "../features/removal/services/trace-erasure.service.ts";
 import { TraceRemovalCommandsService } from "../features/removal/services/trace-removal-commands.service.ts";
 import { TraceRemovalService } from "../features/removal/services/trace-removal.service.ts";
@@ -1107,6 +1116,7 @@ type TraceRemovalComposition = {
   requests: TraceRepositories["erasureRequests"];
   removals: TraceRemovalService;
   erasure: TraceErasureService;
+  repeats: TraceErasureRepeatService;
   job: TraceErasureJobService;
   recovery: TraceErasureRecoveryService;
   marking: TraceErasureMarkingService;
@@ -1705,6 +1715,12 @@ export class TraceModule implements TraceApi, CollectorApp {
         commands,
         recovery,
       }),
+      repeats: TraceErasureRepeatService.create({
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        storage: repositories.erasureStorage,
+        commands,
+      }),
       job: TraceErasureJobService.create({
         storage: repositories.erasureStorage,
         removals: repositories.removals,
@@ -1808,6 +1824,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     input: ErasureRequestInput & { callerUserId: string },
   ): Promise<ErasureRetryResult> {
     return this.#removalComposition().erasure.retryErasureRequest(input);
+  }
+
+  repeatErasures(input: TraceErasureRepeatInput): Promise<TraceErasureRepeatAnswer> {
+    return this.#removalComposition().repeats.repeatErasures(input);
   }
 
   /** Sends each project's trace ids first seen this month, for the upgrade step. */
@@ -2737,7 +2757,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     };
   }
 
-  /** The first correction has nothing to carry over or redact: the answer is the caller's patch. */
+  /** A first correction without placeholders has nothing to put back: the answer is the patch. */
   async saveTraceEditOverlayAsViewer(input: {
     projectId: string;
     traceId: string;
@@ -2746,7 +2766,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }): Promise<TraceEditOverlayDto> {
     const target = { projectId: input.projectId, traceId: input.traceId };
     const stored = await this.findTraceEditOverlay(target);
-    if (!stored) {
+    if (!stored && !holdsPlaceholder(input.patch)) {
       return this.saveTraceEditOverlay(
         { ...target, patch: input.patch },
         { id: input.viewerUserId },
@@ -2759,10 +2779,26 @@ export class TraceModule implements TraceApi, CollectorApp {
       route: "traceEditOverlay.upsert",
     });
     const view = await this.viewerOverlayView({ ...input, authorization });
+    const patch = restoreWithheldEdits({ incoming: input.patch, stored: stored?.patch, ...view });
+    // Read with nothing hidden only to put placeholders back.
+    // A value from it is stored only where hidden from the saver, and never answered.
+    const original = holdsPlaceholder(patch)
+      ? await this.findTrace({
+          ...target,
+          protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
+        })
+      : null;
     const saved = await this.saveTraceEditOverlay(
       {
         ...target,
-        patch: restoreWithheldEdits({ incoming: input.patch, stored: stored.patch, ...view }),
+        patch: withPlaceholdersResolved({
+          patch,
+          stored: stored?.patch,
+          shown: stored ? redactPatchForViewer({ patch: stored.patch, ...view }) : null,
+          original,
+          hiddenAttributes: view.protections.hiddenAttributes,
+          toolsHidden: view.toolCalls !== undefined,
+        }),
       },
       { id: input.viewerUserId },
     );
@@ -3109,6 +3145,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.countLateTraces(input);
   }
 
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]> {
+    return this.#dependencies.traces.existence.findLateArrivals(input);
+  }
+
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
   }
@@ -3117,13 +3157,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     projectId,
     traceIds,
     strict,
+    throwOnFailure,
   }: ErasedTraceIdsInput): Promise<string[]> {
     const { erasedIngest } = this.#dependencies.traces;
     const lookup = { tenantId: projectId, traceIds };
-    const erased = strict
-      ? await erasedIngest.confirmedErasedTraceIds(lookup)
-      : await erasedIngest.currentErasedTraceIds(lookup);
-    return [...erased];
+    if (strict) return [...(await erasedIngest.confirmedErasedTraceIds(lookup))];
+    return [...(await erasedIngest.currentErasedTraceIds({ ...lookup, throwOnFailure }))];
   }
 
   findTraceCosts(input: {

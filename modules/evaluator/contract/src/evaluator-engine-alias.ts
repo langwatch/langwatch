@@ -9,6 +9,7 @@ import {
   isJudgeEngine,
   judgeAnswersOf,
   keptFailOnOf,
+  keptJudgeExamplesOf,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
@@ -16,7 +17,6 @@ import {
   queryEngineOfSettings,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "./evaluator-engine.ts";
-import { keptJudgeExamplesOf } from "./evaluator-judge-examples.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 
 const JUDGE_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {

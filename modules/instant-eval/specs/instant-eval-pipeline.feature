@@ -586,6 +586,14 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And its page judges send no route and no cost ceiling
 
   @unit
+  Scenario: A run created unrouted is held to its shown price once no hosted classifier is left
+    Given a run created unrouted at the published rate, before the judge's table named no hosted classifier
+    When one of its pages is judged
+    Then the page sends the search route under a ceiling of its tokens at the published rate
+    And a row the ceiling has no room for is skipped as "query_cost_ceiling", never charged past the shown rate
+    And a page on an own decision model sends no route and no ceiling
+
+  @unit
   Scenario: A routed run with no rows is created unrouted
     Given a run that routes whose statement matches no row
     When it is created
@@ -597,6 +605,7 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     When its ceiling at the markup does not fit what is left of the dollar, but its unrouted price does
     Then the estimate shows the unrouted price and the run is created and held unrouted
     And a run whose unrouted price does not fit either is refused as before
+    And where no hosted classifier could judge it unrouted, the ceiling is the only price: it is shown, and refused when it does not fit
 
   @unit
   Scenario: A routed estimate's price is its maximum
@@ -610,6 +619,7 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     When it is estimated
     Then the ceiling is the judged tokens, the text once per question, at the ceiling rate, plus one row's worst case
     And more questions raise the maximum, not the typical charge
+    And where the deployed prices name their own run ceiling, it is their token rate and their amount per question asked of each row
 
   @unit
   Scenario: A routed run of one row can hold its first send

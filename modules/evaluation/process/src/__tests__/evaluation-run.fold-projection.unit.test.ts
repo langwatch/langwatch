@@ -11,6 +11,7 @@ import {
   evaluationReportedEventSchema,
   evaluationScheduledEventSchema,
   evaluationStartedEventSchema,
+  timedInReportOrder,
 } from "@langwatch/evaluation-contract";
 import type { FoldProjectionStore } from "@langwatch/eventing";
 import { createTenantId, FoldProjectionExecutor } from "@langwatch/eventing";
@@ -461,6 +462,22 @@ describe("evaluationRun foldProjection", () => {
 
         expect(await runOf([[passed], [late]])).toMatchObject(verdict);
         expect(await runOf([[passed, late]])).toMatchObject(verdict);
+      });
+
+      /** @scenario "Reports of one evaluation in one request or span keep the order they were sent in" */
+      it("keeps the passed result of one request when its failed report is accepted last", async () => {
+        const [sentFirst, sentSecond] = timedInReportOrder({
+          reports: [
+            { evaluationId: "eval-1", passed: false, createdAt: 2_000, occurredAt: 1_000 },
+            { evaluationId: "eval-1", passed: true, createdAt: 1_000, occurredAt: 1_000 },
+          ],
+        }).map(reportOf);
+
+        expect(await runOf([[sentSecond!], [sentFirst!]])).toMatchObject({
+          passed: true,
+          score: 1,
+        });
+        expect(await runOf([[sentSecond!, sentFirst!]])).toMatchObject({ passed: true, score: 1 });
       });
 
       /** @scenario "A run rebuilt from the event log holds the latest of its reports" */

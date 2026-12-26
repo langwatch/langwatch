@@ -7,10 +7,12 @@ import { describe, expect, it } from "vitest";
 
 /** @see modules/staff-access/specs/staff-access-functions.feature */
 import { MemoryStaffAccessChannels } from "../../channels/memory/memory.staff-access.channels.ts";
+import { StaffAccessLogFunctionReadsService } from "../../features/logs/services/staff-access-log-function-reads.service.ts";
 import { StaffAccessTraceFunctionReadsService } from "../../features/traces/services/staff-access-trace-function-reads.service.ts";
 import { StaffAccessActivityFunctionReadsService } from "../staff-access-activity-function-reads.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
 import { StaffAccessDigestFunctionService } from "../staff-access-digest-function.service.ts";
+import { StaffAccessErasureFunctionService } from "../staff-access-erasure-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
 import { StaffAccessExperimentReplayFunctionService } from "../staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
@@ -128,6 +130,11 @@ function evaluatorErrorsOver({
       projects: createApiFixture({}),
       ops: createApiFixture({}),
     }),
+    erasures: StaffAccessErasureFunctionService.create({
+      organizations: createApiFixture({}),
+      projects: createApiFixture({}),
+      traces: createApiFixture({}),
+    }),
     observability: StaffAccessObservabilityFunctionReadsService.create({
       channels: MemoryStaffAccessChannels.create(),
     }),
@@ -157,6 +164,12 @@ function evaluatorErrorsOver({
     }),
     platformTraces: StaffAccessTraceFunctionReadsService.create({
       tempo: { configured: false },
+      slots: { run: ({ read }) => read() },
+      projects: createApiFixture({}),
+      organizations: createApiFixture({}),
+    }),
+    logs: StaffAccessLogFunctionReadsService.create({
+      logs: { configured: false },
       slots: { run: ({ read }) => read() },
       projects: createApiFixture({}),
       organizations: createApiFixture({}),

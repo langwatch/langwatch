@@ -20,22 +20,21 @@ import {
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import type { OnlineEvaluationResults } from "@langwatch/evaluation-contract";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
-import { nowEpochMs } from "@langwatch/time";
+import { nowEpochMs, toEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useLastRunAt } from "../../behavior/use-last-run-at.ts";
 import { useOnlineEvaluationBackfill } from "../../behavior/use-online-evaluation-backfill.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
-import { useWeekSummary } from "../../behavior/use-week-summary.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { resultsRefreshMsOf } from "../../model/online-evaluation-backfill-words.ts";
@@ -45,7 +44,7 @@ import {
   traceLeadMsOf,
   type ResultTracesHrefOf,
 } from "../../model/online-evaluation-drilldown.ts";
-import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
+import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
 import { quietSinceWordsOf } from "../../model/online-evaluation-provenance.ts";
 import {
@@ -53,6 +52,7 @@ import {
   matchReadingOf,
   isResultWindowValue,
   linkedWindowOf,
+  momentOf,
   resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -116,31 +116,24 @@ function Refused({
   );
 }
 
-/**
- * A legacy experiment-backed evaluation is edited in its workbench, one the editor writes in full
- * in the editor, and any other in the drawer.
- */
+/** A legacy experiment-backed evaluation is edited in its workbench, any other in the editor. */
 function editMonitor({
   host,
   projectSlug,
   target,
-  monitor,
+  monitorId,
 }: {
   host: ReturnType<typeof useMonitorHost>;
   projectSlug: string;
   target: EditTarget;
-  monitor: SavedMonitor;
+  monitorId: string;
 }): void {
   if (target.kind === "workbench") {
     host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
     return;
   }
   if (target.kind !== "editor") return;
-  if (isEditableInEditor(monitor)) {
-    host.navigate(`/${projectSlug}/online-evaluations/${monitor.id}/edit`);
-  } else {
-    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: monitor.id } });
-  }
+  host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
 }
 
 /** Edit, off while its target is unknown; a note instead when the viewer cannot reach it. */
@@ -508,34 +501,72 @@ function ManageActions({
   );
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Since when an evaluation that is on judged nothing, by the last run of this week or of the
- * window shown, so a shorter window says the same. A link may name a past window: it says how quiet
- * the evaluation is today, by a last run from this week or a window that reaches it.
- */
-function quietWordsOf({
+/** Since when a running evaluation has had no result, once it is read. */
+function quietOf({
   monitor,
-  results,
-  weekLastRunAt,
-  isLinked,
+  ...read
+}: {
+  monitor: { enabled: boolean; level: string } | undefined | null;
+  lastRunAt: Parameters<typeof quietSinceWordsOf>[0]["lastRunAt"];
+  timeZone: string;
+}) {
+  if (!monitor) return null;
+  const { enabled, level } = monitor;
+  return quietSinceWordsOf({ ...read, enabled, level, now: nowEpochMs() });
+}
+
+/** Whether the evaluation judges traces as they arrive: it is on and has no schedule. */
+function isJudgingArrivals(
+  monitor: { enabled: boolean; level: string } | undefined | null,
+): boolean {
+  return monitor?.enabled === true && monitor.level !== "batch";
+}
+
+/** From when a paused evaluation judged nothing, as its notice says it; nothing when not stored. */
+function stoppedAtPropOf({
+  autoPausedAt,
   timeZone,
 }: {
-  monitor: Readonly<{ enabled: boolean; level: string }> | undefined;
-  results: OnlineEvaluationResults;
-  weekLastRunAt: number | null | undefined;
-  isLinked: boolean;
+  autoPausedAt: Parameters<typeof toEpochMs>[0] | null | undefined;
   timeZone: string;
-}): string | null {
-  // Before the week is read, a linked window cannot tell whether a later run followed it.
-  if (!monitor || (isLinked && weekLastRunAt === undefined)) return null;
-  const { end } = results.window;
-  const now = isLinked ? nowEpochMs() : end;
-  const isWindowRecent = now - end <= WEEK_MS;
-  const shown = isWindowRecent ? results.versions.map((version) => version.lastRunAt) : [];
-  const lastRunAt = Math.max(weekLastRunAt ?? 0, ...shown);
-  return quietSinceWordsOf({ ...monitor, lastRunAt, now, timeZone });
+}): { stoppedAt?: string } {
+  return autoPausedAt ? { stoppedAt: momentOf({ at: toEpochMs(autoPausedAt), timeZone }) } : {};
+}
+
+/** Why the evaluation could not be read, with a way to ask again. */
+function MonitorLoadError({
+  monitor,
+}: {
+  monitor: ReturnType<typeof useOnlineEvaluationResults>["monitor"];
+}) {
+  if (monitor.data || !monitor.isError) return null;
+  return (
+    <Box data-testid="monitor-details-error">
+      <HandledErrorAlert
+        error={monitor.error}
+        fallbackTitle="Couldn't load this online evaluation"
+        onRetry={() => void monitor.refetch()}
+      />
+    </Box>
+  );
+}
+
+/** Why the results could not be read; a refusal has its own page. */
+function ResultsLoadError({
+  results,
+}: {
+  results: ReturnType<typeof useOnlineEvaluationResults>["results"];
+}) {
+  if (!results.isError || refusalOf(results.error)) return null;
+  return (
+    <Box data-testid="results-error">
+      <HandledErrorAlert
+        error={results.error}
+        fallbackTitle="Couldn't load the results of this online evaluation"
+        onRetry={() => void results.refetch()}
+      />
+    </Box>
+  );
 }
 
 export default function OnlineEvaluationDetailsScreen() {
@@ -565,7 +596,12 @@ export default function OnlineEvaluationDetailsScreen() {
     refreshMs,
   });
 
-  const week = useWeekSummary({ projectId, monitorId, enabled: editor === true });
+  const lastRunAt = useLastRunAt({
+    projectId,
+    monitorId,
+    timeZone,
+    enabled: editor === true && isJudgingArrivals(monitor.data),
+  });
 
   const toggle = useToggleMonitor({
     projectId,
@@ -594,7 +630,8 @@ export default function OnlineEvaluationDetailsScreen() {
   if (!projectId || !projectSlug || !monitorId) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
 
-  if (editor === false || refusalOf(results.error) === "not_enabled") {
+  const refusal = refusalOf(results.error) ?? refusalOf(monitor.error);
+  if (editor === false || refusal === "not_enabled") {
     return (
       <Refused
         title="Results are not on for this project"
@@ -604,7 +641,7 @@ export default function OnlineEvaluationDetailsScreen() {
       />
     );
   }
-  if (refusalOf(monitor.error) === "not_found" || refusalOf(results.error) === "not_found") {
+  if (refusal === "not_found") {
     return (
       <Refused
         title="Online evaluation not found"
@@ -649,7 +686,7 @@ export default function OnlineEvaluationDetailsScreen() {
                   timeZone={timeZone}
                   editTarget={editTarget}
                   onEdit={() =>
-                    editMonitor({ host, projectSlug, target: editTarget, monitor: data })
+                    editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
                   }
                 />
               )}
@@ -663,20 +700,13 @@ export default function OnlineEvaluationDetailsScreen() {
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
           <EditLookupError target={editTarget} />
-          {!data && monitor.isError && (
-            <Box data-testid="monitor-details-error">
-              <HandledErrorAlert
-                error={monitor.error}
-                fallbackTitle="Couldn't load this online evaluation"
-                onRetry={() => void monitor.refetch()}
-              />
-            </Box>
-          )}
+          <MonitorLoadError monitor={monitor} />
           {data && !data.enabled && data.autoPausedReason && (
             <AutoPausedNotice
               reason={data.autoPausedReason}
               cause={data.autoPausedCause}
               plan={pausePlan}
+              {...stoppedAtPropOf({ autoPausedAt: data.autoPausedAt, timeZone })}
               canManage={canManage}
               onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
               onNavigate={(to) => host.navigate(to)}
@@ -704,15 +734,7 @@ export default function OnlineEvaluationDetailsScreen() {
               {(results.isLoading || editor === undefined) && (
                 <Skeleton height="320px" data-testid="results-loading" />
               )}
-              {results.isError && !refusalOf(results.error) && (
-                <Box data-testid="results-error">
-                  <HandledErrorAlert
-                    error={results.error}
-                    fallbackTitle="Couldn't load the results of this online evaluation"
-                    onRetry={() => void results.refetch()}
-                  />
-                </Box>
-              )}
+              <ResultsLoadError results={results} />
               {results.data && (
                 <OnlineEvaluationResultsBody
                   results={{
@@ -726,13 +748,7 @@ export default function OnlineEvaluationDetailsScreen() {
                   timeZone={timeZone}
                   matches={matchReadingOf(data?.evaluator ?? null)}
                   level={resultsLevelOf({ level: data?.level, query: data?.query })}
-                  quiet={quietWordsOf({
-                    monitor: data,
-                    results: results.data,
-                    weekLastRunAt: week?.lastRunAt,
-                    isLinked: window === null,
-                    timeZone,
-                  })}
+                  quiet={quietOf({ monitor: data, lastRunAt, timeZone })}
                   showsLabelShares={showsLabelSharesOf(data)}
                   tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
                   afterChart={

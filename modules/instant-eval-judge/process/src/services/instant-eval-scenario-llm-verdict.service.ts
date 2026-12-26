@@ -1,6 +1,7 @@
 /**
  * One scenario judgement's whole-call LLM leg: the judge's own verdict call, sent once per backend
- * however many criteria need it, and billed once. Only the caller's stop is rethrown.
+ * however many criteria need it, and billed once. Criteria whose route compares the answer share a
+ * send that also asks how sure it is. Only the caller's stop is rethrown.
  * @see modules/instant-eval-judge/specs/instant-eval-scenario-judge.feature
  */
 
@@ -24,6 +25,7 @@ import {
   instantEvalJudgeLlmCallWorstCaseNanoUsd,
 } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeLlmCallPermitOf } from "../rules/instant-eval-judge-route.rules.ts";
+import { instantEvalScenarioCallWithSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
 import {
   findInstantEvalScenarioVerdictReading,
   type InstantEvalScenarioVerdictReading,
@@ -54,6 +56,7 @@ type ScenarioLlmVerdictInput = Readonly<{
 
 export class InstantEvalScenarioLlmVerdictService {
   private readonly sends = new Map<string, Promise<ScenarioLlmVerdict>>();
+  private readonly answered = new Set<string>();
   private readonly reasonings = new Map<string, string>();
 
   private constructor(private readonly input: ScenarioLlmVerdictInput) {}
@@ -62,43 +65,61 @@ export class InstantEvalScenarioLlmVerdictService {
     return new InstantEvalScenarioLlmVerdictService(input);
   }
 
-  /** The explanation the backend's whole call gave; empty when it sent none or did not answer. */
+  /**
+   * The explanation the backend's whole call gave; empty when it sent none or did not answer, or
+   * when it answered both with and without the sureness, since one could contradict the other.
+   */
   explanationOf(backend: string): string {
-    return this.reasonings.get(backend) ?? "";
+    const sent = [true, false]
+      .map((asksSureness) => sendKeyOf({ backend, asksSureness }))
+      .filter((key) => this.answered.has(key));
+    return sent.length === 1 ? (this.reasonings.get(sent[0]!) ?? "") : "";
   }
 
   /**
    * A backend's reading of the whole call. The first criterion to ask sends it and its run is
-   * billed the tokens through `paid`; every later criterion reads the same answer at no cost.
+   * billed the tokens through `paid`; every later criterion reads the same answer at no cost, one
+   * that needs no sureness from a send that also asked it.
    */
   read({
     backend,
     call,
+    asksSureness,
     paid,
   }: {
     backend: string;
     call: InstantEvalScenarioLlmVerdictCall;
+    asksSureness: boolean;
     paid: (spend: { inputTokens: number; outputTokens: number }) => void;
   }): Promise<ScenarioLlmVerdict> {
-    const sent = this.sends.get(backend);
+    const key = sendKeyOf({ backend, asksSureness });
+    const sent = this.sends.get(key) ?? this.sends.get(sendKeyOf({ backend, asksSureness: true }));
     if (sent) return sent;
-    const send = this.send({ backend, call, paid });
-    this.sends.set(backend, send);
+    const send = this.send({ backend, call, asksSureness, paid });
+    this.sends.set(key, send);
     return send;
   }
 
   private async send({
     backend,
     call,
+    asksSureness,
     paid,
   }: {
     backend: string;
     call: InstantEvalScenarioLlmVerdictCall;
+    asksSureness: boolean;
     paid: (spend: { inputTokens: number; outputTokens: number }) => void;
   }): Promise<ScenarioLlmVerdict> {
     const { llmJudge, limiter, projectId, llmCall, signal } = this.input;
-    const { system, user } = llmCall;
-    const tools = llmCall.tools.filter((tool) => tool.name === INSTANT_EVAL_SCENARIO_VERDICT_TOOL);
+    const { user } = llmCall;
+    const own = {
+      system: llmCall.system,
+      tools: llmCall.tools.filter((tool) => tool.name === INSTANT_EVAL_SCENARIO_VERDICT_TOOL),
+    };
+    const { system, tools } = asksSureness ? instantEvalScenarioCallWithSurenessOf(own) : own;
+    // Unchanged when it lists no criteria or has its own field of that name, never a sureness.
+    const isSurenessAsked = tools !== own.tools;
     if (tools.length === 0) return { outcome: "failed", reason: "classifier_failed" };
     const { costCeiling, table, pricing } = this.input;
     const heldNanoUsd = costCeiling
@@ -121,8 +142,11 @@ export class InstantEvalScenarioLlmVerdictService {
       if (answer.outcome !== "answered") return { outcome: "failed", reason: answer.reason };
       const reading = findInstantEvalScenarioVerdictReading(answer.input);
       if (!reading) return { outcome: "failed", reason: "classifier_failed" };
-      if (reading.reasoning) this.reasonings.set(backend, reading.reasoning);
-      return { outcome: "read", ...reading };
+      const key = sendKeyOf({ backend, asksSureness });
+      this.answered.add(key);
+      if (reading.reasoning) this.reasonings.set(key, reading.reasoning);
+      const statedPercents = isSurenessAsked ? reading.statedPercents : new Map<string, number>();
+      return { outcome: "read", ...reading, statedPercents };
     } catch (error) {
       if (signal?.aborted) throw error;
       this.input.logger.error(
@@ -134,4 +158,8 @@ export class InstantEvalScenarioLlmVerdictService {
       costCeiling?.settle({ heldNanoUsd, costNanoUsd });
     }
   }
+}
+
+function sendKeyOf({ backend, asksSureness }: { backend: string; asksSureness: boolean }): string {
+  return `${asksSureness ? "sureness" : "plain"}:${backend}`;
 }

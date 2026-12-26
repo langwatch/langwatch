@@ -3,7 +3,7 @@ FROM node:24.22.1-alpine
 # node-pty requires native compilation tools
 RUN apk add --no-cache python3 make g++
 
-RUN corepack enable && corepack prepare pnpm@12.6.0 --activate
+RUN corepack enable && corepack prepare pnpm@12.10.1 --activate
 
 WORKDIR /app
 
@@ -42,7 +42,6 @@ COPY packages/ssrf ./packages/ssrf
 
 WORKDIR /app
 COPY mcp/typescript/ ./mcp/typescript/
-COPY services/langevals/ ./services/langevals/
 
 EXPOSE 3000
 

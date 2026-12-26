@@ -3,6 +3,7 @@ import {
   type EvaluationReportedEvent,
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
+  isAuditEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   type AppendStore,
@@ -140,6 +141,11 @@ export class EvaluationAnalyticsRollupMapProjection
   constructor(deps: { store: AppendStore<EvaluationAnalyticsRollupRow> }) {
     super();
     this.store = deps.store;
+  }
+
+  /** An audit judges a counted result again, so it adds no row. */
+  override map(event: { type: string; data?: unknown }): EvaluationAnalyticsRollupRow | null {
+    return isAuditEvaluationReport(event) ? null : super.map(event);
   }
 
   mapEvaluationCompleted(event: EvaluationCompletedEvent): EvaluationAnalyticsRollupRow {

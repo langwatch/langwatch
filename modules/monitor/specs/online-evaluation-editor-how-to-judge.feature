@@ -44,13 +44,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a tile that is switched off says why instead
 
   @integration
-  Scenario: Specialised model opens the form for ready-made evaluators
+  Scenario: Specialised model lists the project's evaluators
     When the editor opens
     Then hovering Specialised model says it holds ready-made evaluators such as RAG checks and content safety
     And no line says an engine cannot be set up here yet
     When the member picks Specialised model
-    Then the online evaluation drawer opens for a new evaluation
-    And the picked engine does not change
+    Then the project's evaluators are listed to pick from, and no drawer opens
 
   @integration
   Scenario: The editor offers Deterministic
@@ -507,15 +506,16 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then Run is disabled and the panel says to finish How to judge
 
   @integration
-  Scenario: Code is tested from its saved version
+  Scenario: Code is tested before it is saved
     Given a new evaluation with code
-    Then Run is disabled and the panel says to save the evaluation to test its code
+    When Test it runs
+    Then evaluations.testOnlineEvaluation is asked for the code as written
 
   @integration
-  Scenario: Code is tested at the version the editor shows
+  Scenario: Code is tested as the editor shows it
     Given a saved code evaluation whose label shows version 1
     When Test it runs
-    Then evaluations.testOnlineEvaluation is asked for that code at version 1, not the latest
+    Then evaluations.testOnlineEvaluation is asked for the code on screen, not the latest version's
 
   @integration
   Scenario: A test with no matching traces says so
@@ -564,6 +564,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then it says how many it lists, of about how many where the cost estimate already counted them
     And it says what running the listed ones is expected to cost when a judge call has a price
     And no read is made for either
+
+  @unit @integration
+  Scenario: Test it says its calls are billed when a judge call has no price
+    Given a judge whose model has no known price, and traces the query matches
+    Then the line above the list says each call is billed as a test
+    And it does not for a judge that costs nothing
 
   @integration
   Scenario: Listed traces that did not run are counted
@@ -925,18 +931,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the screen says it does not exist anymore
 
   @integration
-  Scenario: An evaluation the editor cannot write back whole is not edited here
-    Given a saved evaluation without a query, and a guardrail
-    When the member opens each edit address
-    Then the screen says why it cannot be edited here and offers the drawer
-    And the form is not shown
-
-  @integration
-  Scenario: A judge the editor cannot read shows How to judge as read only
-    Given a saved evaluation whose evaluator is a workflow
+  Scenario: An evaluation at a level the editor does not know is not edited here
+    Given a saved evaluation without a query at an unknown level
     When the member opens its edit address
-    Then How to judge says it cannot be edited here
-    And saving writes the query and leaves the evaluator alone
+    Then the screen says why it cannot be edited here
+    And the form is not shown
 
   @unit
   Scenario: A saved judge keeps its reasons on fail through an edit
@@ -945,10 +944,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the saved judge still holds the same reasons
 
   @unit
-  Scenario: A decision judge whose reasons carry descriptions shows How to judge as read only
+  Scenario: A decision judge whose reasons carry descriptions is kept as it is
     Given a saved decision judge whose reasons on fail have descriptions
     When the member opens its edit address
-    Then How to judge says it cannot be edited here, so a save cannot drop the descriptions
+    Then Specialised model shows it picked and says why, so a save cannot drop the descriptions
 
   @unit
   Scenario: Compare shows what a deterministic version changed

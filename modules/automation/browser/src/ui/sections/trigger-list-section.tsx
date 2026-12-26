@@ -183,21 +183,21 @@ function TriggerListSection({
             scroll="x"
             scrollLabel="Automations"
             tableLayout="fixed"
-            minWidth="880px"
+            minWidth="800px"
             headerLayout="content"
           >
             <ListTable.Header>
               <ListTable.Row>
-                <ListTable.ColumnHeader width="15%">Name</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="13%">Subject</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="19%">Condition</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="14%">Name</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="12%">Subject</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="21%">Condition</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="14%">Action</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="18%">Status</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="11%">
+                <ListTable.ColumnHeader width="13%">Status</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="12%">
                   <MetricHeader label="Last fired" help="When this automation last fired." />
                 </ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="3%" label="Actions" />
+                <ListTable.ColumnHeader width="9%">Active</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="5%" label="Actions" />
               </ListTable.Row>
             </ListTable.Header>
             <ListTable.Body>
@@ -224,7 +224,11 @@ function TriggerListSection({
                     </ListTable.Cell>
                     <ListTable.Cell>
                       <VStack align="start" gap={1} minWidth={0}>
-                        <Text textStyle="sm" data-testid="automation-condition">
+                        <Text
+                          textStyle="sm"
+                          overflowWrap="anywhere"
+                          data-testid="automation-condition"
+                        >
                           {condition}
                         </Text>
                         <NeverMatchesChip filters={trigger.filters} />

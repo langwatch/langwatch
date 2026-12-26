@@ -202,6 +202,10 @@
       "types": "./dist/components/brand/claude-mark.d.ts",
       "default": "./src/components/brand/claude-mark.tsx"
     },
+    "./judge-engine-mark": {
+      "types": "./dist/components/brand/judge-engine-mark.d.ts",
+      "default": "./src/components/brand/judge-engine-mark.tsx"
+    },
     "./provider-mark": {
       "types": "./dist/components/brand/provider-mark.d.ts",
       "default": "./src/components/brand/provider-mark.tsx"
@@ -450,6 +454,10 @@
     "./small-label": {
       "types": "./dist/components/forms/small-label.d.ts",
       "default": "./src/components/forms/small-label.tsx"
+    },
+    "./support-email-text": {
+      "types": "./dist/components/typography/support-email-text.d.ts",
+      "default": "./src/components/typography/support-email-text.tsx"
     },
     "./typography": {
       "types": "./dist/components/typography/typography.d.ts",

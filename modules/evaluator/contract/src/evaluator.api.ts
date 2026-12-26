@@ -11,9 +11,8 @@ import type {
   EvaluatorEngineMoveInput,
   EvaluatorEngineMoveReport,
 } from "./evaluator-engine-move.ts";
-import type { DecisionAsks } from "./evaluator-engine.ts";
+import type { DecisionAsks, JudgeExample, JudgeExamplesHeld } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
-import type { JudgeExample, JudgeExamplesHeld } from "./evaluator-judge-examples.ts";
 import type { EvaluatorProposal, EvaluatorProposalInput } from "./evaluator-proposal.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
 import type {
@@ -35,7 +34,7 @@ import type {
   EvaluatorWorkflowFields,
 } from "./evaluator.schemas.ts";
 import type { Evaluator, EvaluatorConfig, EvaluatorWithFields } from "./evaluator.ts";
-import type { SingleEvaluationResult } from "./evaluators.generated.ts";
+import type { SingleEvaluationResult } from "./evaluators.catalogue.ts";
 
 /** Which workflow version a workflow evaluator's run uses. */
 export type EvaluatorWorkflowRun =
@@ -83,9 +82,20 @@ export type EvaluatorUpdateInput = {
   decisionAsks?: DecisionAsks | null;
 };
 
+/** What an exact check needs beyond its data to run in the project's code sandbox (ADR-287). */
+export type ExactCheckRun = Readonly<{
+  projectId: string;
+  settings: Record<string, unknown> | undefined;
+  /** How long the code may run before the sandbox stops it. */
+  timeoutMs: number;
+  signal?: AbortSignal | undefined;
+}>;
+
 export type NativeEvaluatorExecutionInput = {
   evaluatorType: string;
   data: Record<string, unknown>;
+  /** Given for an exact check, and only for one. */
+  exactCheck?: ExactCheckRun;
 };
 
 export type EvaluatorResultAugmentationInput = {
@@ -106,7 +116,11 @@ export type EvaluatorModelCount = Readonly<{
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
-  /** Runs a native evaluator through the NLP engine. */
+  /**
+   * Runs a native evaluator. An exact check the code engine cannot run here answers an error of
+   * type `EXACT_CHECK_ENGINE_UNAVAILABLE`. Callers check the result's status, since a program that
+   * raises answers an error, and handle a throw, since an engine that gives no answer throws.
+   */
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
   /** Reshapes a native evaluator's raw result onto mapped data and dropped categories. */
   augmentResult(input: EvaluatorResultAugmentationInput): SingleEvaluationResult;
@@ -238,6 +252,8 @@ export interface EvaluatorApi {
    * monitor's pin). `version` names the version it reads; null when the evaluator has none.
    */
   atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
+  /** The evaluator as given, at the version it holds, with the variables that version reads. */
+  describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields>;
   /** Replicates the evaluator, and the workflow backing it, into another project. */
   copy(input: {
     evaluatorId: string;

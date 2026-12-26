@@ -11,18 +11,18 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:248` (30 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:284` (33 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
 
 | Kind                           | Name                                                                                                                                                                                                                                                                                                        | Declared at                                                                      |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                         | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:15`           |
+| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                         | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:19`           |
 | Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
 | Stores required                |                                                                                                                                                                                                                                                                                                             | `process/src/channels/http/http.data-privacy.channels.ts:21`                     |
-| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:15`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:182`                                        |
+| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:190`                                        |
 | Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
@@ -53,11 +53,42 @@ organization.
 
 - **Billing.** Every batch the model answers is priced at 0.00005 dollars per 100 characters and
   recorded once, as a `gateway_spend` row of request type `pii_redaction`; a fallback is never
-  priced. Organizations with `release_pii_redaction_model_free`, and every call on a self-hosted install
+  priced. Organizations with `release_pii_redaction_model_free` until one of their admins accepts the price, and every call on a self-hosted install
   (`IS_SAAS` unset, which runs the model itself), are recorded at zero. Billing
   reports the month on `langwatch_pii_redaction_usd` only once Stripe holds that meter
   ([ADR-201](../../dev/docs/adr/201-pii-redaction-model-call-is-metered.md),
   `specs/pii-redaction-billing.feature`).
+
+- **Financing.** On Cloud, an organization with `release_pii_redaction_model_free` is financed:
+  LangWatch pays the model until one of its admins changes a PII setting. That change is refused
+  with `pii_financing_acceptance_required` until an organization admin accepts the price, which
+  ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
+  `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`).
+  Once its unpriced calls cost LangWatch over 30 USD in a UTC month
+  (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict check stops until the 1st: neither the model
+  nor Presidio reads a trace, each span is marked, and the texts are counted as `financing_capped`.
+  The snapshot carries `stoppedUntil`, so the settings page says the check is stopped, until when and
+  what is stored meanwhile.
+  `release_pii_financing_cap_lifted` starts one organization's check again. Billing posts at most
+  one notice at 20 USD and one at the cap to the plan-limit Slack channel: each is claimed before it
+  is sent, so a crash in between loses it. Past the cap a rule that reads around patterns masks
+  likely names in those stretches locally, which can miss one (ADR-278 decision 9). The cap counts
+  the calls the model answered; a call that timed out, failed or came back malformed is not counted,
+  so the cost can run a little over it. Unpriced evaluators, guardrails and API calls count too, but
+  the cap never stops them. `WHILE_LANGWATCH_PAYS` in `pii-model-financing.rules.ts` decides what
+  each use does (`specs/pii-model-financing.feature`).
+  An acceptance no bill can charge is refused with `pii_financing_not_chargeable`, saves nothing and
+  tells operators; `pii-acceptance-charge.service.ts` is the one place that decides it.
+
+- **Checks need a payer.** `release_pii_checks_need_payer` (off by default) is the one switch. Off,
+  PII evaluators, guardrails and `/v1/pii` run free for a financed organization and priced for any
+  other. On, LangWatch pays for a financed organization's traces only, and every Cloud organization
+  needs an accepted price that can be charged. Without one an evaluator or guardrail is skipped with
+  a reason, so the guardrail lets the text through unchecked, and `/v1/pii` answers 402
+  `pii_checks_not_paid`. On the free plan a financed organization's evaluators and guardrails stay
+  skipped after an acceptance too (`plan_required`), while `/v1/pii` runs and is billed.
+  `release_pii_checks_unpaid` exempts one organization: a financed one also runs `/v1/pii` with no
+  accepted price. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed

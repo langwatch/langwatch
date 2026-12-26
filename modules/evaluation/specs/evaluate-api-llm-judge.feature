@@ -30,13 +30,6 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a moderation check, or an evaluator that is not an LLM judge, is called over the evaluate API
     Then langevals answers it as before
 
-  @unit
-  Scenario: A judge call whose content is an image stays on langevals
-    Given a project with release_online_evaluations_editor on
-    When a judge is called with an input, output or context that is one image and nothing else
-    Then langevals answers it, since the judge in the app reads text only
-    And a text that mentions an image address runs in the app
-
   # --- What the caller reads ---
 
   @unit
@@ -45,27 +38,45 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a pass/fail, a score and a category judge are each called with the flag off, then on
     Then the two response bodies are equal, the empty fields and the cost included
     And no token count reaches the caller
+    But with the flag on a category judge that answers only a label does not pass as a guardrail
+
+  @unit
+  Scenario: A judge call that names no model runs on the catalogue's model
+    Given a project with release_online_evaluations_editor on
+    When a judge is called with settings that name no model, as a dataset evaluation does
+    Then it is asked on the model its evaluator lists by default, not the project's default one
+    And it is refused when the project did not enable that model
+    And a call that names a model runs on that model
 
   @unit
   Scenario: A judge call with nothing to judge is skipped as before
     Given a project with release_online_evaluations_editor on
     When a judge is called with no input, output or context, as an evaluation and as a guardrail
     And one such call sends a policy field its prompt names
-    Then the response body equals the one with the flag off
-    And the guardrail passes and no model is called
+    Then an evaluation's response body equals the one with the flag off and no model is called
+    And with the flag off the guardrail is skipped and passes
+    And with the flag on it does not pass (guardrail-api.feature)
 
   @unit
   Scenario: A judge model the project did not enable is refused as before
     Given a judge whose model is outside the enabled and custom models of its provider
     When it is called over the evaluate API with the flag off, then on
     Then the two response bodies are equal and their hint says the model is not enabled
+    And as a guardrail they differ only in the verdict, which is passed false with the flag on
     And no judge call is made
 
   @unit
-  Scenario: A guardrail whose judge fails lets the request through as before
+  Scenario: A guardrail whose judge fails does not pass while the flag is on
     Given a project with release_online_evaluations_editor on
-    When a guardrail's judge call is refused by the provider
-    Then the response is an error with the kind and hint the caller reads today
+    When a guardrail's judge call is refused by the provider, on the guardrail or the evaluate route
+    Then the response is an error with the kind and hint the caller reads today, and a code
+    And it says passed false, so the request is blocked (ADR-282)
+
+  @unit
+  Scenario: A guardrail whose judge fails lets the request through as before while the flag is off
+    Given a project with release_online_evaluations_editor off, or one whose flag read fails
+    When a guardrail's judge call fails on langevals
+    Then the response is an error with the kind and hint the caller reads today and no code
     And it says passed true, so the request is not blocked
 
   # --- What the judge is asked ---
@@ -83,18 +94,18 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the judge reads those three names as they are written, as langevals sends them
 
   @unit
-  Scenario: A caller's variables over the token budget are left out and the output is judged
+  Scenario: A caller's variable over the token budget is cut and the output is judged
     Given a judge whose prompt names {{policy}}, sent larger than the evaluator's max tokens
     When it is called with an output, as a guardrail and as an evaluation
-    Then the judge reads the output whole and the name as it is written in the prompt
+    Then the judge reads the output whole and the policy cut keeping its opening and its ending
     And the verdict is the judge's, never a skip that lets the output through
-    And the result details name the variable that was left out
+    And the result details name the variable that was cut
 
   @unit
-  Scenario: Variables only too large together leave out the largest and keep the rest
+  Scenario: Variables only too large together cut the largest and keep the rest
     Given a judge whose prompt names three variables, each within the max tokens on its own
     When the three and the output are over the max tokens together
-    Then the smallest variables that fit are filled in and the others are left out
+    Then the smallest variables that fit are filled in whole and the largest is cut keeping both ends
     And the output is not cut to make room for them
 
   @unit

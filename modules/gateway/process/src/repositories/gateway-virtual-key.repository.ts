@@ -149,7 +149,10 @@ export abstract class GatewayVirtualKeyRepository {
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord[]>;
   /** Every unrevoked key of the organization, product-managed ones too: a suspension's read. */
-  abstract findUnrevokedInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]>;
+  abstract findUnrevokedInOrganization(
+    organizationId: string,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord[]>;
   /**
    * Unrevoked keys in these organizations the person created or holds: a suspension's read. A
    * product-managed key answers to no person (ADR-210), so it is never one of them.

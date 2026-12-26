@@ -112,7 +112,7 @@ describe("partsAcrossLevels", () => {
 });
 
 describe("unreadPartsFor", () => {
-  /** @scenario "A saved statement the words cannot say gains no condition when its level changes" */
+  /** @scenario "A saved evaluation left without a query gains no condition when its level changes" */
   it("gives a saved evaluation the level's variables alone, and a new one its conditions too", () => {
     for (const level of ["trace", "conversation"] as const) {
       const parts = defaultPartsFor(level);
@@ -491,12 +491,13 @@ describe("editReadingOf at batch level", () => {
       level: "batch",
       executionMode: "ON_MESSAGE",
       evaluatorId: "evaluator_1",
-      evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+      evaluator: { id: "evaluator_1", name: "Daily", type: "code", config: { code: "x = 1" } },
       preconditions: [],
       mappings: null,
       sample: 1,
       dailyCapUsd: null,
       evaluatorLabel: null,
+      threadIdleTimeout: null,
       parameters: {},
     } as SavedMonitor;
     expect(editReadingOf(saved).kind).toBe("editable");

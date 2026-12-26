@@ -10,6 +10,7 @@ import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
 import { bodyText, bodyType } from "../rules/canonical-log-correlation.rules.ts";
+import { withReportedAgainMarked } from "../rules/canonical-log-evaluation-result.rules.ts";
 import {
   canonicalPayloadParts,
   logRedactionRecordKey,
@@ -100,7 +101,7 @@ export class CanonicalLogService {
       }
     }
     return {
-      accepted: tally.accepted,
+      accepted: withReportedAgainMarked(tally.accepted),
       rejectedLogRecords: tally.rejectedLogRecords,
       errors: tally.errors,
     };

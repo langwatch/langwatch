@@ -2,12 +2,11 @@
  * Test harness for the LangWatchQL analytics SQL isolation proof. Starts a ClickHouse container
  * and applies the *shipped* provisioning from `../provisioning` to it.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Readable } from "node:stream";
-import { clearTimeout, setTimeout } from "node:timers";
+import { setTimeout } from "node:timers";
 import { fileURLToPath } from "node:url";
 
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
@@ -15,7 +14,9 @@ import type { LangWatchQLResourceLimits } from "@langwatch/analytics-contract/la
 import type { ClickHouseSchemaLock } from "@langwatch/clickhouse-client";
 import {
   cloneClickHouseTemplate,
+  keepExpiredTestRows,
   nativeClickHouseBaseUrl,
+  startOneAtATime,
   testClickHouseProfilePins,
 } from "@langwatch/clickhouse-client/testing";
 import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
@@ -55,6 +56,7 @@ import {
   CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML,
   LangWatchQLServerConfigService,
 } from "./support/langwatch-ql-server-config.service.ts";
+import { readLogUpToMarker } from "./support/read-log-up-to-marker.ts";
 
 /** Every version of the migrated template starts with this; building one drops the others. */
 const MIGRATED_TEMPLATE_PREFIX = "lwql_migrated_template_";
@@ -455,7 +457,7 @@ async function containerServer({
     .slice(0, 16);
 
   const configDirectory = mkdtempSync(join(tmpdir(), "lwql-config-"));
-  const container = await new ClickHouseContainer(image)
+  const configured = new ClickHouseContainer(image)
     .withUsername(ADMIN_USER)
     .withPassword(ADMIN_PASSWORD)
     .withLabels({
@@ -487,8 +489,11 @@ async function containerServer({
     // Reaching PostgreSQL on the docker host; see the module comment.
     .withExtraHosts([{ host: "host.docker.internal", ipAddress: "host-gateway" }])
     .withReuse()
-    .withStartupTimeout(120_000)
-    .start();
+    .withStartupTimeout(120_000);
+  const container = await startOneAtATime({
+    key: `${image} ${configDigest}`,
+    start: () => configured.start(),
+  });
   return {
     httpUrl: container.getHttpUrl(),
     username: ADMIN_USER,
@@ -571,6 +576,7 @@ export async function startLangWatchQLClickHouse({
       target: factDatabase,
       build: ({ database, lock }) => runShippedMigrations({ connectionUrl, database, lock }),
     });
+    await keepExpiredTestRows({ client: admin, database: factDatabase });
   } else {
     await applyAsAdmin(
       Object.entries(FACT_TABLE_DDL).map(
@@ -2005,7 +2011,7 @@ export interface LangWatchQLPostgresHarness {
   asReader(sql: string): Promise<PostgresExecResult>;
   /** Runs statements as the superuser, each committing alone, a few `docker exec` calls in all. */
   applyAsAdmin(statements: string[]): Promise<void>;
-  /** Everything the server has logged so far. */
+  /** Everything the server had logged when it was called. */
   readLog(): Promise<string>;
   /** Clears the server's table statistics, so the next {@link rowsRead} is a delta. */
   resetStatistics(): Promise<void>;
@@ -2402,7 +2408,11 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
     asAdmin,
     asReader,
     applyAsAdmin,
-    readLog: () => readContainerLog(container.logs()),
+    async readLog() {
+      const marker = `lwql-log-marker-${randomUUID()}`;
+      await applyAsAdmin([`SELECT '${marker}'`]);
+      return readLogUpToMarker({ stream: await container.logs(), marker });
+    },
     async resetStatistics() {
       await applyAsAdmin(["SELECT pg_stat_reset()"]);
     },
@@ -2521,40 +2531,6 @@ export async function mapPostgresIntoClickHouse({
     }),
   ]);
   return lwqlTables;
-}
-
-/**
- * Drains a container log stream into a string. `logs()` follows the container, so it never ends
- * on its own: collection stops once the stream has been quiet for a moment, bounded by a hard
- * cap.
- */
-async function readContainerLog(
-  streamPromise: Promise<Readable>,
-  { quietMs = 400, maxMs = 8_000 } = {},
-): Promise<string> {
-  const stream = await streamPromise;
-  return new Promise<string>((resolve) => {
-    let buffer = "";
-    let settled = false;
-    let quiet: ReturnType<typeof setTimeout> | undefined;
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(quiet);
-      clearTimeout(cap);
-      stream.destroy();
-      resolve(buffer);
-    };
-    const cap = setTimeout(finish, maxMs);
-    quiet = setTimeout(finish, quietMs);
-    stream.on("data", (chunk: Buffer | string) => {
-      buffer += chunk.toString();
-      clearTimeout(quiet);
-      quiet = setTimeout(finish, quietMs);
-    });
-    stream.on("end", finish);
-    stream.on("error", finish);
-  });
 }
 
 /**

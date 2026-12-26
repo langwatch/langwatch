@@ -164,6 +164,14 @@ Feature: Ops runs the system migration passes and names their cohorts
     Then the next hourly pass drives the step
     And with nothing else waiting the hourly passes stop
 
+  # The minute's wake asks only the serving roster, so a long rollout costs no pass a minute.
+  @unit
+  Scenario: A step that waited for an older release starts within a minute of its end
+    Given a pass that skipped a step because an older image was live
+    When the scheduled wake comes round each minute
+    Then no pass runs while the older image is live
+    And the first wake after it is gone runs a pass, without waiting for the hourly one
+
   @unit
   Scenario: An operator's rollback pins the tenant on the step's own state
     Given organization "acme" finalized the authorization engine step

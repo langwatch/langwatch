@@ -5,13 +5,11 @@ import { z } from "zod";
 import {
   annotationAnchorColumnsSchema,
   annotationAnchorScopeSchema,
-  refineAnnotationAnchorColumns,
-} from "./annotation-anchor.schemas.ts";
-import {
   annotationCorrectionSchema,
+  refineAnnotationAnchorColumns,
   refineAnnotationCorrection,
   type AnnotationCorrection,
-} from "./annotation-correction.schemas.ts";
+} from "./annotation-anchor.schemas.ts";
 import { annotationScoreOptionsSchema } from "./annotation-score.schemas.ts";
 
 export const ANNOTATION_KSUID_RESOURCE = "annotation";

@@ -11,6 +11,7 @@ import { z } from "zod";
 import type {
   InstantEvalJudgeRouteRequest,
   InstantEvalJudgeRouting,
+  InstantEvalSearchCeilingRates,
 } from "./instant-eval-judge-route.ts";
 import type {
   InstantEvalScenarioJudgeAnswer,
@@ -69,9 +70,9 @@ export interface InstantEvalJudgeApi {
    */
   queryHoldPricing(): Promise<InstantEvalPricing>;
   /**
-   * Whether yes or no questions really route with the search route, and the most it can cost us.
-   * Unrouted off Cloud, for any other kind, for none or over 20, or where the table's search
-   * slots reach only the hosted classifier: callers then send no route.
+   * Whether these questions really route with the search route, and the most it can cost us.
+   * Unrouted off Cloud, with no question, for a call `coverage` leaves out, or where the table
+   * reaches only the hosted classifier: callers then send no route (ADR-190 decision 18).
    */
   routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
   /**
@@ -158,6 +159,11 @@ export function instantEvalUnavailableDecisionModelSkipOf({
   return reason === "not_enabled" ? "classifier_not_configured" : "classifier_key_invalid";
 }
 
+/** An image or an audio clip a decision model reads beside the text, and the text naming it. */
+export type InstantEvalMediaPart =
+  | Readonly<{ type: "text"; text: string }>
+  | Readonly<{ type: "image" | "audio"; data: string; mediaType: string }>;
+
 /** One text and every question about it, judged for a project. */
 export interface InstantEvalClassification {
   /** Names the share of the rate the request draws on; the classifier never sees it. */
@@ -168,6 +174,8 @@ export interface InstantEvalClassification {
   readonly signal?: AbortSignal;
   /** Present when the project runs on its own decision model instead of LangWatch's. */
   readonly decisionModel?: InstantEvalOwnDecisionModel;
+  /** Read by an own model on the `gemini_decisions` wire alone; the caller sends none to others. */
+  readonly media?: readonly InstantEvalMediaPart[];
   /** Present when the call is routed; absent, the hosted classifier answers alone, as before. */
   readonly route?: InstantEvalJudgeRouteRequest;
   /** A routed call's spend cap, shared by every call of one judged query (ADR-190 decision 13). */
@@ -224,18 +232,38 @@ export const INSTANT_EVALS_HOSTED_DISABLED_FLAG = "instant_evals_hosted_disabled
  */
 export const INSTANT_EVALS_ROUTED_FLAG = "release_instant_evals_routed";
 
+/**
+ * Routes what the routed flag leaves out too: scores, categories, mixes, more than 20 questions
+ * and guardrail checks. Alone it routes yes or no calls as well (ADR-190 decision 18).
+ */
+export const INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG = "release_instant_evals_routed_every_call";
+
+/** Which Instant calls may route: small yes or no calls, or every one the table can answer. */
+export type InstantEvalRoutedCoverage = "yes_no" | "every_call";
+
 /** The questions and the longest text a routed search call may carry. */
 export interface InstantEvalRoutedSearchCallInput {
   readonly text: string;
   readonly questions: readonly InstantEvalQuestion[];
+  /** Absent, `yes_no`. An install with no hosted classifier always reads it as `every_call`. */
+  readonly coverage?: InstantEvalRoutedCoverage;
 }
 
-/** `ceilingNanoUsd`: the most the call's sends can cost us, summed over the plan, in nano-USD. */
+/**
+ * `ceilingNanoUsd`: the most the call's sends can cost us, summed over its plans, in nano-USD.
+ * `isOnlyAnswer`: no hosted classifier is here, so the call cannot be answered unrouted instead.
+ * `runCeiling`: the deployed prices' own rates for a routed run's maximum, when they name any.
+ */
 export type InstantEvalRoutedSearchCall =
   | Readonly<{ outcome: "unrouted" }>
-  | Readonly<{ outcome: "routed"; ceilingNanoUsd: number }>;
+  | Readonly<{
+      outcome: "routed";
+      ceilingNanoUsd: number;
+      isOnlyAnswer?: true;
+      runCeiling?: InstantEvalSearchCeilingRates;
+    }>;
 
-/** The most questions one routed call takes: Evals' own cap, and LLM legs send one each. */
+/** The most questions a `yes_no` routed call takes: Evals' own cap; LLM legs send one each. */
 export const INSTANT_EVAL_ROUTED_MAX_QUESTIONS = 20;
 
 /** One judge call. A signal stops the classifier, never the record of what it was paid. */
@@ -399,6 +427,8 @@ export const INSTANT_EVAL_SKIP_REASONS = [
   "classifier_key_invalid",
   // An own decision model's provider is down or answered unreadably; retry later (ADR-182).
   "classifier_provider_unavailable",
+  // A guardrail check ran out of its time before any backend answered (ADR-190 decision 18).
+  "classifier_timed_out",
   // A query's or run page's cost ceiling had no room for this send's worst case: nothing sent.
   "query_cost_ceiling",
 ] as const;
@@ -430,6 +460,8 @@ export interface InstantEvalJudgement {
   /** One per question asked, in the order asked. Empty when skipped. */
   readonly verdicts: readonly InstantEvalVerdict[];
   readonly skippedReason?: InstantEvalSkipReason;
+  /** Set on a routed skip when a model asked for it ran out of its time. */
+  readonly isTimedOut?: true;
   /** Input tokens the classifier billed for. Zero for a skip. */
   readonly inputTokens: number;
   /**
@@ -524,6 +556,8 @@ export interface InstantEvalJudgeCompletionCall {
   readonly billedAs?: InstantEvalBilledAs;
   /** Instant only: the project's routed Instant flag is on, so a routable call sends `search`. */
   readonly isInstantRouted?: boolean;
+  /** Instant only: the project's every-call flag is on, so a score or category routes too. */
+  readonly isEveryCallRouted?: boolean;
 }
 
 /** Why a charged completion has no answer: nothing writable, or written outside the schema. */

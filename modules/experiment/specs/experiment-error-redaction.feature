@@ -42,6 +42,41 @@ Feature: Experiment runs keep no key text in their errors
     And page after page, every experiment result of every week is read once
 
   @integration
+  Scenario: The stored-error cleanup passes a result already past its retention
+    Given a leaked experiment result past its retention that ClickHouse has not deleted yet, so it stores no newer version of it
+    And a leaked experiment result still within its retention
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then the expired result is left for retention to delete and counted as kept
+    And the other result reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: The stored-error cleanup deletes an expired result whose trace was erased
+    Given a leaked experiment result past its retention that ClickHouse has not deleted yet
+    And its trace deleted forever
+    When the background step "experiment:redact-stored-evaluator-errors" runs
+    Then no row of that result is left
+
+  @integration
+  Scenario: The stored-error cleanup finishes from a checkpoint stopped at an expired result
+    Given a cleanup that an earlier release stopped at an expired result, with its checkpoint saved just before that result
+    When the background step "experiment:redact-stored-evaluator-errors" runs again from that checkpoint
+    Then the expired result is counted as kept, and the step finishes
+
+  @integration
+  Scenario: The stored-error task rewrites a result kept before its retention was raised
+    Given a leaked experiment result the background step kept because it was past its retention
+    And its retention was raised before ClickHouse deleted it
+    When an operator runs the "experiment-redact-stored-errors" task for the project
+    Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
+    And running the task again changes nothing
+
+  @integration
+  Scenario: A run with an expired result the stored-error cleanup kept still opens and lists
+    Given a leaked experiment result past its retention that ClickHouse has not deleted yet
+    When the background step "experiment:redact-stored-evaluator-errors" has finished and kept it
+    Then the experiment's run opens with all its results and is listed, with the error text as it was stored
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked experiment result with every column filled
     When the background step "experiment:redact-stored-evaluator-errors" runs

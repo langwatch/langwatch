@@ -7,6 +7,10 @@ import type {
   ReportEvaluationCommandData,
 } from "./evaluation-event.commands.ts";
 import type {
+  GuardrailConversationInput,
+  GuardrailConversationReading,
+} from "./evaluation-guardrail-call.ts";
+import type {
   DatasetEvaluationRow,
   EvaluationCostRecord,
   EvaluationModelLookup,
@@ -23,6 +27,8 @@ import type {
   CustomEvaluator,
   EvaluationInputs,
   EvaluationProjectScope,
+  EvaluatorTestInput,
+  EvaluatorTestResult,
   OnlineEvaluationBacktestInput,
   OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
@@ -78,7 +84,6 @@ import type {
 } from "./evaluation.responses.ts";
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
-import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
 import type {
   OnlineEvaluationBackfill,
   OnlineEvaluationBackfillPreview,
@@ -118,6 +123,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  /** Runs an unsaved evaluator on the rows given, as the member; reports nothing. */
+  testEvaluator(options: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult>;
   /**
    * Runs an unsaved online evaluation on the latest past traces its query matched, as the member,
    * each verdict set beside the saved evaluation's stored one; reports nothing.
@@ -226,6 +236,16 @@ export interface EvaluationApi {
   runEvaluator(input: RunEvaluatorInput): Promise<SingleEvaluationResult>;
   /** Runs one guardrail's evaluator until its deadline or the caller's abort; records its cost. */
   checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
+  /**
+   * Whether the project's REST and SDK guardrails pass only what their evaluator judged
+   * (ADR-282, `release_online_evaluations_editor`). Two exceptions: a disabled monitor passes, and
+   * the Python SDK passes a call that got no answer, except for PII detection.
+   */
+  guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
+  /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */
+  readGuardrailConversation(
+    input: GuardrailConversationInput,
+  ): Promise<GuardrailConversationReading>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */
@@ -249,8 +269,6 @@ export interface EvaluationApi {
   }): boolean;
   /** One topic-clustering call to langevals, staging an oversized body; aborts with the signal. */
   requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
-  /** One Presidio batch through langevals: main's `/presidio/pii_detection/evaluate` call. */
-  detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 }
 
 export const EvaluationApi = moduleApi<EvaluationApi>()("evaluation");

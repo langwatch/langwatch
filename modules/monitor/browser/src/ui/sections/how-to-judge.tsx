@@ -1,7 +1,7 @@
 /**
  * The editor's "How to judge" section: the engine, then its body. LLM judge and Decision model
- * share a prompt and answers; code takes the query's variables; Deterministic reads a column; PII
- * detection picks kinds of personal data. @see online-evaluation-editor-how-to-judge.feature
+ * share a prompt and answers; code takes the query's variables; Deterministic reads a column;
+ * Specialised model picks an evaluator. @see online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
 import {
@@ -32,7 +32,7 @@ import {
 } from "../../behavior/use-pii-redaction.ts";
 import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { namesInUseOf } from "../../model/online-evaluation-code-names.ts";
+import { codeParametersOf, namesInUseOf } from "../../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
   codeForVariables,
@@ -49,7 +49,7 @@ import {
   type JudgePromptMode,
 } from "../../model/online-evaluation-judge.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
-import { EnginePicker } from "../blocks/engine-picker.tsx";
+import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
 import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
@@ -57,6 +57,8 @@ import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+import { SavedEvaluatorJudge } from "./saved-evaluator-judge.tsx";
+import type { UsesVersion } from "./version-history-dialog.tsx";
 
 const DECISION_TAKES_ONE_PROMPT =
   "A decision model reads one question, so it takes a single prompt.";
@@ -119,7 +121,7 @@ function DecisionModelField({
       )}
       {models.status === "ready" && listed.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <Box flex="1 1 240px" minWidth="200px" maxWidth="320px">
+          <Box flex="1 1 300px" minWidth="200px" maxWidth="380px">
             <ProviderModelSelector
               model={judge.decisionModel}
               query={{ data: decisionModelRowsOf(listed), isLoading: false }}
@@ -173,9 +175,9 @@ function LlmModelField({
       <HStack gap={2} flexWrap="wrap">
         {(defaultModel.status === "settled" || defaultModel.status === "none") && (
           <Box
-            flex="1 1 180px"
+            flex="1 1 280px"
             minWidth={defaultModel.status === "none" ? "264px" : "180px"}
-            maxWidth="264px"
+            maxWidth="380px"
           >
             <Lent
               of={ModelSelectorToken}
@@ -222,6 +224,7 @@ function JudgeBody({
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
+  /** The names the prompt completes after {{. */
   variables: readonly string[];
   issues: readonly JudgeIssue[];
   modelPrice?: string | undefined;
@@ -301,21 +304,15 @@ const CODE_OUTPUTS = [
   { identifier: "details", type: "str" },
 ];
 
-/** The parameters the code's entry line takes, read back from the code. */
-function codeParametersOf(code: string): string[] {
-  const line = /def __call__\(([\s\S]*?)\)/.exec(code)?.[1] ?? "";
-  return line
-    .split(",")
-    .map((part) => part.trim().split(/[:=\s]/)[0] ?? "")
-    .filter((name) => name.length > 0 && name !== "self");
-}
-
 function CodeBody({
   judge,
   onChange,
   variables,
   error,
+  hasQuery,
 }: {
+  /** Whether a query passes the variables, which the code may then not take. */
+  hasQuery: boolean;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
@@ -348,7 +345,7 @@ function CodeBody({
         </Box>
         {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
       </RowField>
-      {!isInStep && variables.length > 0 && (
+      {hasQuery && !isInStep && variables.length > 0 && (
         <Alert.Root status="info" size="sm" data-testid="code-inputs-differ">
           <Alert.Indicator />
           <Alert.Content>
@@ -405,21 +402,11 @@ function PiiBody({
 
 /** Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). */
 function TopicsBody({ error }: { error?: string | undefined }) {
+  if (!error) return null;
   return (
-    <VStack align="stretch" gap={2} data-testid="topics-body">
-      <Text textStyle="sm">
-        Each window, the conversations it matched are grouped into topics, and each one is labelled
-        with its topic. Topics found once keep their names, so one window compares with the next.
-      </Text>
-      <Text textStyle="xs" color="fg.muted">
-        It uses the embeddings and topic models set in Settings, so there is no model to pick here.
-      </Text>
-      {error && (
-        <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
-          {error}
-        </Text>
-      )}
-    </VStack>
+    <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
+      {error}
+    </Text>
   );
 }
 
@@ -448,12 +435,23 @@ export function HowToJudgeSection({
   onChange,
   variables,
   issues,
-  readOnlyReason,
+  savedNote,
+  uses,
   modelPrice,
   defaultModel,
   ownInputs,
   isBatch = false,
+  standalone,
 }: {
+  /** Set where the judge is edited with no query before it, on an evaluator's own page. */
+  standalone?:
+    | Readonly<{
+        engines: readonly EngineKind[];
+        /** Names the prompt completes beside the ones it already reads. */
+        offered: readonly string[];
+        onOpenSpecialised: () => void;
+      }>
+    | undefined;
   projectId: string;
   /** Where the model a new LLM judge starts on stands. */
   defaultModel: DefaultJudgeModel;
@@ -466,8 +464,10 @@ export function HowToJudgeSection({
   isBatch?: boolean;
   /** Shown once Save was pressed. */
   issues: readonly JudgeIssue[];
-  /** Why the saved evaluator cannot be edited here; the section then shows only that. */
-  readOnlyReason?: string | undefined;
+  /** Why the evaluator the evaluation runs is not edited in this form, when it is not. */
+  savedNote?: string | undefined;
+  /** The version Specialised model runs of the evaluator picked, where it is an engine here. */
+  uses?: UsesVersion | undefined;
   /** What the picked model costs per 1,000 judged traces, once the strip has priced it. */
   modelPrice?: string | undefined;
 }) {
@@ -475,84 +475,86 @@ export function HowToJudgeSection({
   const host = useMonitorHost();
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
   return (
-    <EditorSection number={2} title="How to judge" testId="how-to-judge">
+    <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
-        {readOnlyReason ? (
-          <Alert.Root status="info" size="sm" data-testid="judge-read-only">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Title>How to judge cannot be edited here.</Alert.Title>
-              <Alert.Description>{readOnlyReason}</Alert.Description>
-            </Alert.Content>
-          </Alert.Root>
-        ) : (
-          <>
-            <EnginePicker
-              value={judge.engine}
-              isMicrobatchEnabled={isMicrobatchEnabled}
-              isBatch={isBatch}
-              onOpenDrawer={() => host.openOverlay({ drawer: "onlineEvaluation" })}
-              onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
-            />
-            {!judge.engine && (
-              <Text
-                textStyle="xs"
-                color={engineError ? "fg.error" : "fg.muted"}
-                textAlign="center"
-                borderWidth="1px"
-                borderStyle="dashed"
-                borderColor={engineError ? "border.error" : "border.emphasized"}
-                borderRadius="lg"
-                paddingX={4}
-                paddingY={5}
-                data-testid="engine-empty"
-              >
-                {engineError ?? "Pick how to judge. The body below follows the engine."}
-              </Text>
-            )}
-            {(judge.engine === "llm_judge" || judge.engine === "decision") && (
-              <JudgeBody
-                projectId={projectId}
-                judge={judge}
-                onChange={onChange}
-                variables={variables}
-                issues={issues}
-                modelPrice={modelPrice}
-                defaultModel={defaultModel}
-              />
-            )}
-            {judge.engine === "query" && (
-              <QueryJudgeBody
-                judge={judge.query}
-                onChange={(query) => onChange({ ...judge, query })}
-                variables={variables}
-                error={issueOf(issues, "column")}
-              />
-            )}
-            {judge.engine === "pii" && (
-              <PiiBody
-                projectId={projectId}
-                judge={judge}
-                onChange={onChange}
-                error={issueOf(issues, "pii")}
-              />
-            )}
-            {judge.engine === "topics" && <TopicsBody error={engineError} />}
-            {judge.engine === "code" && (
-              <CodeBody
-                judge={judge}
-                onChange={onChange}
-                variables={variables}
-                error={issueOf(issues, "code")}
-              />
-            )}
-            {variables.length === 0 && readsVariables(judge) && (
-              <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
-                Nothing reaches the judge yet. Add a variable in What to evaluate.
-              </Text>
-            )}
-          </>
+        <EnginePicker
+          value={judge.engine}
+          isMicrobatchEnabled={isMicrobatchEnabled}
+          isBatch={isBatch}
+          engines={standalone?.engines}
+          onOpenSpecialised={standalone?.onOpenSpecialised}
+          onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
+        />
+        {!judge.engine && (
+          <Text
+            textStyle="xs"
+            color={engineError ? "fg.error" : "fg.muted"}
+            textAlign="center"
+            borderWidth="1px"
+            borderStyle="dashed"
+            borderColor={engineError ? "border.error" : "border.emphasized"}
+            borderRadius="lg"
+            paddingX={4}
+            paddingY={5}
+            data-testid="engine-empty"
+          >
+            {engineError ?? "Pick how to judge."}
+          </Text>
+        )}
+        {(judge.engine === "llm_judge" || judge.engine === "decision") && (
+          <JudgeBody
+            projectId={projectId}
+            judge={judge}
+            onChange={onChange}
+            variables={[...new Set([...variables, ...(standalone?.offered ?? [])])]}
+            issues={issues}
+            modelPrice={modelPrice}
+            defaultModel={defaultModel}
+          />
+        )}
+        {judge.engine === "query" && (
+          <QueryJudgeBody
+            judge={judge.query}
+            onChange={(query) => onChange({ ...judge, query })}
+            variables={variables}
+            error={issueOf(issues, "column")}
+          />
+        )}
+        {judge.engine === "pii" && (
+          <PiiBody
+            projectId={projectId}
+            judge={judge}
+            onChange={onChange}
+            error={issueOf(issues, "pii")}
+          />
+        )}
+        {judge.engine === "specialised" && uses && (
+          <SavedEvaluatorJudge
+            projectId={projectId}
+            projectSlug={host.scope().projectSlug ?? ""}
+            judge={judge}
+            variables={variables}
+            onChange={onChange}
+            error={issueOf(issues, "saved")}
+            note={savedNote}
+            uses={uses}
+          />
+        )}
+        {judge.engine === "topics" && <TopicsBody error={engineError} />}
+        {judge.engine === "code" && (
+          <CodeBody
+            judge={judge}
+            onChange={onChange}
+            variables={variables}
+            error={issueOf(issues, "code")}
+            hasQuery={standalone === undefined}
+          />
+        )}
+        {!standalone && variables.length === 0 && readsVariables(judge) && (
+          <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
+            Nothing reaches the judge yet. Add a variable in What to evaluate.
+          </Text>
         )}
       </VStack>
     </EditorSection>

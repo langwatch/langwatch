@@ -28,6 +28,7 @@ const REASON_OF_CODE = [
   ["classifier_key_invalid", "evaluator_credential_invalid"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "classifier_input_too_large"],
   ["classifier_failed", "evaluator_error"],
   ["query_cost_ceiling", "evaluator_error"],

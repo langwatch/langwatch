@@ -27,6 +27,14 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
   },
 }));
 
+let editorFlag = false;
+vi.mock("@langwatch/browser-host/feature-flag", () => ({
+  useUiFlags: () => ({
+    flag: ({ name }: { name: string }) =>
+      name === "release_online_evaluations_editor" ? editorFlag : undefined,
+  }),
+}));
+
 const PII_CHECK: Evaluator = {
   id: "evaluator-1",
   projectId: "test-project-id",
@@ -52,6 +60,7 @@ describe("GuardrailsDrawer", () => {
     vi.clearAllMocks();
     clearGuardrailsDrawerState();
     registeredOnSelect = undefined;
+    editorFlag = false;
   });
 
   afterEach(() => {
@@ -155,6 +164,53 @@ describe("GuardrailsDrawer", () => {
 
         expect(mockCloseDrawer).toHaveBeenCalledOnce();
       });
+    });
+  });
+
+  describe("given release_online_evaluations_editor is on", () => {
+    const judgeAsking = (prompt: string): Evaluator => ({
+      ...PII_CHECK,
+      name: "Refund policy",
+      slug: "refund-policy",
+      config: { evaluatorType: "langevals/llm_boolean", settings: { prompt } },
+    });
+
+    const open = async (evaluator: Evaluator) => {
+      editorFlag = true;
+      const user = userEvent.setup();
+      renderDrawer();
+      await selectEvaluator(user, evaluator);
+      return user;
+    };
+
+    /** @scenario "The snippets send the variables the evaluator reads" */
+    it.each(["python-async", "python", "typescript", "go", "bash"])(
+      "sends the variables the prompt names in the %s snippet",
+      async (language) => {
+        const user = await open(judgeAsking("Is {{output}} right for {{order}}?"));
+        await screen.findByText("Python (async)");
+        await user.selectOptions(document.body.querySelector("select")!, language);
+
+        await waitFor(() => expect(document.body.textContent).toMatch(/"?order"?: /));
+        expect(document.body.textContent).toMatch(/"?output"?: /);
+      },
+    );
+
+    /** @scenario "An evaluator that reads the conversation is sent a thread" */
+    it("sends the thread's id for a prompt that names the conversation", async () => {
+      await open(judgeAsking("Did the agent help? {{conversation}}"));
+
+      await waitFor(() => expect(document.body.textContent).toContain("thread_id=thread_id"));
+      expect(document.body.textContent).not.toContain('"conversation"');
+      expect(document.body.textContent).toContain('"input": user_input');
+    });
+
+    /** @scenario "A Deterministic evaluator shows why it cannot be a guardrail" */
+    it("shows the reason and no code for a Deterministic evaluator", async () => {
+      await open({ ...PII_CHECK, config: { evaluatorType: "langwatch/query" } });
+
+      expect(await screen.findByText("This evaluator cannot be a guardrail")).toBeInTheDocument();
+      expect(screen.queryByText("Integration Code")).not.toBeInTheDocument();
     });
   });
 });

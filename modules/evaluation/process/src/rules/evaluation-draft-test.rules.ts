@@ -27,6 +27,7 @@ import {
 import { Temporal } from "@langwatch/time";
 
 import { batchTimeWindowOf, getLatestClosedBatchWindow } from "./evaluation-batch.rules.ts";
+import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 
 /** How far back a test looks for traces its query matches. */
 export const DRAFT_TEST_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -147,6 +148,8 @@ export type DraftTestTraceInput = Readonly<{
   variables: Record<string, unknown>;
   /** The input the draft's own mappings built, or the answer of a trace they build none for. */
   mapped?: MappedDraftInput;
+  /** The files of the trace's input and output, for a draft that judges its query's variables. */
+  traceMedia?: JudgeTraceMedia;
 }>;
 
 /** What the mappings of a draft whose query selects no variable give for one trace (ADR-274). */
@@ -156,6 +159,8 @@ export type MappedDraftInput =
       data: EvaluationDispatchData;
       droppedCategories: string[];
       systemInstructions: string;
+      /** The files of the trace's input and output, which its captured text leaves out. */
+      traceMedia: JudgeTraceMedia;
     }>
   | Readonly<{ kind: "settled"; result: SingleEvaluationResult }>;
 
@@ -202,7 +207,7 @@ export function draftTestTraceOf({
 export const TIMED_OUT: SingleEvaluationResult = {
   status: "error",
   error_type: "EvaluationTestTimedOut",
-  details: "The test ran out of time while this trace was being judged.",
+  details: "The test ran out of time while this was being judged.",
   traceback: [],
 };
 
@@ -217,7 +222,7 @@ export const TOO_LARGE: SingleEvaluationResult = {
 /** The skip a trace gets when the test's time ran out before its call started. */
 export const OUT_OF_TIME: SingleEvaluationResult = {
   status: "skipped",
-  details: "The test ran out of time before this trace was judged.",
+  details: "The test ran out of time before this was judged.",
 };
 
 /** The answer for a member without `cost:view`: every cost reads null, as on a trace (ADR-245). */

@@ -302,5 +302,18 @@ func TestPartWeightsMeasuresEachPart(t *testing.T) {
 	weights := PartWeights(runs, []Script{script})
 
 	assert.Equal(t, map[ScriptPart]float64{{script, "1/2"}: 175, {script, "2/2"}: 550}, weights)
-	assert.Contains(t, Render(Weights{Parts: weights}, []int64{1}, nil), "@x/big  test:integration  1/2  175\n@x/big  test:integration  2/2  550\n")
+	out := Render(Weights{Scripts: map[Script]float64{script: 725}, Parts: weights}, []int64{1}, nil)
+	assert.True(t, strings.HasSuffix(out, "@x/big  test:integration  725\n\n# Each part of those scripts, measured on its own.\n@x/big  test:integration  1/2  175\n@x/big  test:integration  2/2  550\n"), out)
+}
+
+// @scenario "A part that rounds to zero seconds gets no line"
+func TestRenderLeavesOutAPartThatRoundsToZero(t *testing.T) {
+	script := Script{Package: "@x/big", Script: "test:integration"}
+
+	out := Render(Weights{Parts: map[ScriptPart]float64{{script, "1/2"}: 0.4, {script, "2/2"}: 550}}, []int64{1}, nil)
+	assert.NotContains(t, out, "  1/2  ")
+	assert.Contains(t, out, "@x/big  test:integration  2/2  550\n")
+
+	empty := Render(Weights{Parts: map[ScriptPart]float64{{script, "1/2"}: 0}}, []int64{1}, nil)
+	assert.NotContains(t, empty, "# Each part of those scripts")
 }
