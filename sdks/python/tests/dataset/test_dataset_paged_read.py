@@ -375,3 +375,17 @@ class TestGetDatasetPagedRead:
 
             assert [entry.entry["index"] for entry in dataset.entries] == list(range(300))
             assert server.record_pages[-1] == {"page": 2, "limit": 256}
+
+
+class TestListAllRecordIds:
+    """list_all_record_ids(), the read a replace makes before its upload"""
+
+    def test_answers_every_id_in_order_through_refused_pages(self):
+        server = FakeDatasetServer(
+            row_count=40, row_bytes=lambda _: MB, page_cap_bytes=5 * MB
+        )
+
+        ids = _service(server).list_all_record_ids("product-images")
+
+        assert ids == [f"rec_{i}" for i in range(40)]
+        assert server.refused_pages[0] == {"page": 1, "limit": 16}

@@ -52,6 +52,23 @@ Feature: Guardrails Drawer
     And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
     Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
 
+  # The three scenarios below ride release_online_evaluations_editor (ADR-282).
+  Scenario: The snippets send the variables the evaluator reads
+    Given release_online_evaluations_editor is on
+    And I selected an LLM judge whose prompt names {{output}} and {{order}}
+    When I switch through every snippet language
+    Then every snippet sends "output" and "order"
+
+  Scenario: An evaluator that reads the conversation is sent a thread
+    Given release_online_evaluations_editor is on
+    And I selected an LLM judge whose prompt names {{conversation}}
+    Then every snippet sends the thread's id instead of a conversation
+
+  Scenario: A Deterministic evaluator shows why it cannot be a guardrail
+    Given release_online_evaluations_editor is on
+    When I select a Deterministic evaluator
+    Then the drawer says it cannot be a guardrail and shows no code
+
   Scenario: Python code shows async by default
     Given the guardrails code block is displayed
     Then the Python tab should be active by default
@@ -143,6 +160,20 @@ Feature: Guardrails Drawer
     When I select this evaluator
     Then the code should use the evaluator ID as fallback
     Or a warning should suggest generating a slug
+
+  @unit
+  Scenario: Variables get names each language accepts
+    Given an evaluator that reads "class", and two variables that would share a name
+    When the code is shown in Python, TypeScript or Go
+    Then each variable has its own parameter name that the language accepts
+    And the request still sends the variables under their own names
+
+  @unit
+  Scenario: The snippets read a judge that is written as messages
+    Given a judge whose settings hold both messages and a prompt
+    When the code is shown
+    Then it sends the variables the messages name, not the prompt's
+    And it sends the thread's id when the messages name {{conversation}}
 
   Scenario: API key placeholder in code
     Given the guardrails code block is displayed

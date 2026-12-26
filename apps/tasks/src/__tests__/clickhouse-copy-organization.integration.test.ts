@@ -20,7 +20,7 @@ import {
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ClickHousePasswordFileError } from "@langwatch/process-stores/clickhouse-password-file";
 import { createTestLogger } from "@langwatch/test-harness";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { clickhouseCopyOrganization } from "../clickhouse-copy-organization.ts";
 
@@ -110,7 +110,6 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
     const server = new URL(source.url);
     server.pathname = "/";
     admin = createClient({ url: server.toString() });
-    await admin.command({ query: `CREATE DATABASE IF NOT EXISTS ${targetDatabase}` });
     for (const tenant of [ORG, ...Object.values(PROJECTS)]) {
       await admin.command({
         query: `INSERT INTO ${sourceDatabase}.trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', 'trace-${tenant}', now64(3), now64(3), now64(3)`,
@@ -137,6 +136,7 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
   describe("when it plans the copy of one organization", () => {
     /** @scenario "The copy takes the organization and every project in its teams" */
     it("counts the organization's own rows and every project's in its teams, and no other organization's", async () => {
+      const printed = vi.spyOn(process.stdout, "write").mockReturnValue(true);
       const report = await clickhouseCopyOrganization({
         input: { environment: environmentWith(), connections: { database: { client: prisma } } },
         args: ["--org", ORG, "--label", "dedicated"],
@@ -148,12 +148,22 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
         sourceRows: 4,
         verdict: "planned",
       });
+      const note = printed.mock.calls
+        .map(([line]) => String(line))
+        .find((l) => l.includes("pause"));
+      printed.mockRestore();
+      expect(note?.split(": ")[1]?.trim().split(", ").toSorted()).toEqual(
+        [ORG, PROJECTS.app, PROJECTS.archived, PROJECTS.governance].toSorted(),
+      );
     });
 
-    /** @scenario "The task is a dry run unless told otherwise" */
-    it("leaves the target without a table: a dry run never migrates it", async () => {
+    /**
+     * @scenario "The task is a dry run unless told otherwise"
+     * @scenario "A dry run plans against a server whose database does not exist yet"
+     */
+    it("leaves the target without a database: a dry run never migrates it", async () => {
       const result = await admin!.query({
-        query: "SELECT count() AS n FROM system.tables WHERE database = {database:String}",
+        query: "SELECT count() AS n FROM system.databases WHERE name = {database:String}",
         query_params: { database: targetDatabase },
         format: "JSONEachRow",
       });

@@ -12,9 +12,9 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`InsightApi`)
 
-Each person's own insights in a project. Every operation refuses with `insights_not_enabled` while `release_insights` is off for the project, and an insight another person owns answers `insight_not_found`, exactly as an id no insight has.
+Each person's own insights in a project, and its team insights. Every operation refuses with `insights_not_enabled` while `release_insights` is off; another person's insight answers `insight_not_found`, as an unknown id does. Team reads name no reader (ADR-006, 14 and 15).
 
-Peers call these through the token, declared at `../contract/src/insight.api.ts:33`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/insight.api.ts:38`; nothing else in this package is public.
 
 #### `findInsights`
 
@@ -22,6 +22,14 @@ The reader's own insights in the project, newest first, each with their own stat
 
 ```typescript
 findInsights(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
+```
+
+#### `findTeamInsights`
+
+The project's newest team insights, each with the reader's own state (ADR-006, 1 and 4).
+
+```typescript
+findTeamInsights(input: { projectId: string } & Reader): Promise<InsightEntry[]>;
 ```
 
 #### `fileInsight`
@@ -32,9 +40,17 @@ Files an insight the reader owns; the answer is the entry as their inbox will sh
 fileInsight(input: FileInsightInput & Reader): Promise<InsightEntry>;
 ```
 
+#### `fileTeamInsight`
+
+Files a team insight from a team Langy turn, the project's and nobody's. Its turn source is read from the turn, never from the input; one already filed with that source is renewed. Any bad action refuses it whole with `validation_error`, naming each in `meta.fieldErrors`.
+
+```typescript
+fileTeamInsight(input: FileTeamInsightInput): Promise<InsightRecord>;
+```
+
 #### `markInsightsSeen`
 
-Ids the reader does not own are skipped, like ids no insight has.
+Ids of another person's insights are skipped, like ids no insight has.
 
 ```typescript
 markInsightsSeen(input: { projectId: string; insightIds: readonly string[] } & Reader): Promise<void>;
@@ -80,6 +96,30 @@ Out of the reader's Inbox and unread count for the chosen days; "Still relevant"
 postponeInsight(input: PostponeInsightInput & Reader): Promise<void>;
 ```
 
+#### `getReactions`
+
+Each member's opened, reacted and acted on the project's team insights the filters match, one entry each. A personal insight, or another project's, is left out like an unknown id.
+
+```typescript
+getReactions(input: GetInsightReactionsInput): Promise<InsightReactions[]>;
+```
+
+#### `getInsightReactions`
+
+One team insight's reactions; a personal or another project's answers `insight_not_found`.
+
+```typescript
+getInsightReactions(input: { projectId: string; insightId: string }): Promise<InsightReactions>;
+```
+
+#### `findBySource`
+
+The project's insights filed from this turn source, kind and ref matched exactly.
+
+```typescript
+findBySource(input: FindInsightsBySourceInput): Promise<InsightRecord[]>;
+```
+
 #### `listInsightsForAgent`
 
 The reader's own insights, for an outside agent reading them by REST or MCP.
@@ -90,7 +130,7 @@ listInsightsForAgent(input: { projectId: string } & Reader): Promise<InsightEntr
 
 #### `getInsightForAgent`
 
-One of the reader's own insights, for an outside agent.
+One of the reader's own insights or a team insight, by id, for an outside agent.
 
 ```typescript
 getInsightForAgent(input: { projectId: string; insightId: string } & Reader): Promise<InsightEntry>;
@@ -122,7 +162,7 @@ findDailyRuns(input: { projectId: string } & Reader): Promise<InsightDailyRun[]>
 
 #### `findDailyRunSettings`
 
-The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that filed nothing.
+The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that did not end well.
 
 ```typescript
 findDailyRunSettings(input: { projectId: string } & Reader): Promise<InsightBoardDailyRun[]>;
@@ -166,7 +206,7 @@ findOperatorDailySchedules(input: { limit: number }): Promise<InsightOperatorDai
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/insight.rest.ts:29`       |
+| Declared at | `src/transport/insight.rest.ts:30`       |
 | Base URL    | `/api/insights`, twin `/api/v1/insights` |
 | Addressing  | dated                                    |
 | Credential  | project                                  |
@@ -176,39 +216,53 @@ findOperatorDailySchedules(input: { limit: number }): Promise<InsightOperatorDai
 
 List the key owner's own insights in the project, newest first
 
-Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:33`.
+Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:34`.
 
 Answers at `/api/insights`, `/api/v1/insights`; also, undocumented, `/api/insights/2026-08-07`, `/api/v1/insights/2026-08-07`, `/api/insights/latest`, `/api/v1/insights/latest`.
 
 ```typescript
-// Response: insightEntrySchema.array() (inline, src/transport/insight.rest.ts:37)
+// Response: insightEntrySchema.array() (inline, src/transport/insight.rest.ts:38)
 ```
 
 #### `GET /:insightId` · `getApiInsightsById`
 
-Get one of the key owner's own insights by its ID
+Get one of the key owner's insights, or one of the project's team insights, by its ID
 
-Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:48`.
+Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:49`.
 
 Answers at `/api/insights/:insightId`, `/api/v1/insights/:insightId`; also, undocumented, `/api/insights/2026-08-07/:insightId`, `/api/v1/insights/2026-08-07/:insightId`, `/api/insights/latest/:insightId`, `/api/v1/insights/latest/:insightId`.
 
 ```typescript
-// Params: insightRestParamsSchema, ../contract/src/insight.ts:349
+// Params: insightRestParamsSchema, ../contract/src/insight.ts:471
 interface Params {
   insightId: string;
 }
-type Response = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:307
+type Response = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:346
+```
+
+#### `GET /:insightId/reactions` · `getApiInsightsByIdReactions`
+
+Get each member's reactions to one of the project's team insights
+
+Permission `analytics:view`. Declared at `src/transport/insight.rest.ts:76`.
+
+Answers at `/api/insights/:insightId/reactions`, `/api/v1/insights/:insightId/reactions`; also, undocumented, `/api/insights/2026-08-07/:insightId/reactions`, `/api/v1/insights/2026-08-07/:insightId/reactions`, `/api/insights/latest/:insightId/reactions`, `/api/v1/insights/latest/:insightId/reactions`.
+
+```typescript
+type Params = z.infer<typeof insightRestParamsSchema>; // ../contract/src/insight.ts:471
+type Response = z.infer<typeof insightReactionsSchema>; // ../contract/src/insight.ts:402
 ```
 
 ## tRPC transport
 
 ### `insights`
 
-Contract `../contract/src/insight.trpc.ts:36`, router `src/transport/insight.trpc.ts:29`.
+Contract `../contract/src/insight.trpc.ts:39`, router `src/transport/insight.trpc.ts:29`.
 
 | Procedure                         | Kind     | Gate                                         | Input                                 | Output                           |
 | --------------------------------- | -------- | -------------------------------------------- | ------------------------------------- | -------------------------------- |
 | `insights.getAll`                 | query    | Permission `analytics:view`                  | `insightProjectScopeSchema`           | inline                           |
+| `insights.getTeam`                | query    | Permission `analytics:view`                  | `insightProjectScopeSchema`           | inline                           |
 | `insights.file`                   | mutation | Permission `analytics:view`                  | `fileInsightInputSchema`              | `insightEntrySchema`             |
 | `insights.markSeen`               | mutation | Permission `analytics:view`                  | `markInsightsSeenInputSchema`         | inline                           |
 | `insights.archive`                | mutation | Permission `analytics:view`                  | `insightScopeSchema`                  | inline                           |
@@ -216,6 +270,7 @@ Contract `../contract/src/insight.trpc.ts:36`, router `src/transport/insight.trp
 | `insights.runAction`              | mutation | Permission `analytics:view and langy:create` | `runInsightActionInputSchema`         | `insightActionRunSchema`         |
 | `insights.comment`                | mutation | Permission `analytics:view and langy:create` | `commentOnInsightInputSchema`         | `insightCommentSentSchema`       |
 | `insights.postpone`               | mutation | Permission `analytics:view`                  | `postponeInsightInputSchema`          | inline                           |
+| `insights.getReactions`           | query    | Permission `analytics:view`                  | `getInsightReactionsInputSchema`      | inline                           |
 | `insights.getBoardDailyRun`       | query    | Permission `analytics:view`                  | `insightBoardDailyRunScopeSchema`     | `insightDailyRunSettingSchema`   |
 | `insights.getDailyRuns`           | query    | Permission `analytics:view`                  | `insightProjectScopeSchema`           | inline                           |
 | `insights.configureBoardDailyRun` | mutation | Permission `analytics:view and langy:create` | `configureInsightDailyRunInputSchema` | inline                           |
@@ -224,41 +279,45 @@ Contract `../contract/src/insight.trpc.ts:36`, router `src/transport/insight.trp
 
 ```typescript
 // insights.getAll
-// Input: insightProjectScopeSchema, ../contract/src/insight.ts:315
+// Input: insightProjectScopeSchema, ../contract/src/insight.ts:365
 interface Input {
   projectId: string;
 }
-// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:39)
+// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:42)
+
+// insights.getTeam
+type Input = z.infer<typeof insightProjectScopeSchema>; // ../contract/src/insight.ts:365
+// Output: insightEntrySchema.array() (inline, ../contract/src/insight.trpc.ts:47)
 
 // insights.file
-type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:335
-type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:307
+type Input = z.infer<typeof fileInsightInputSchema>; // ../contract/src/insight.ts:448
+type Output = z.infer<typeof insightEntrySchema>; // ../contract/src/insight.ts:346
 
 // insights.markSeen
-// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:360
+// Input: markInsightsSeenInputSchema, ../contract/src/insight.ts:484
 interface Input {
   projectId: string;
   insightIds: string[];
 }
-// Output: inline, ../contract/src/insight.trpc.ts:47
+// Output: inline, ../contract/src/insight.trpc.ts:55
 type Output = unknown;
 
 // insights.archive
-// Input: insightScopeSchema, ../contract/src/insight.ts:343
+// Input: insightScopeSchema, ../contract/src/insight.ts:465
 interface Input {
   projectId: string;
   insightId: string;
 }
-// Output: inline, ../contract/src/insight.trpc.ts:51
+// Output: inline, ../contract/src/insight.trpc.ts:59
 type Output = unknown;
 
 // insights.keep
-type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:343
-// Output: inline, ../contract/src/insight.trpc.ts:55
+type Input = z.infer<typeof insightScopeSchema>; // ../contract/src/insight.ts:465
+// Output: inline, ../contract/src/insight.trpc.ts:63
 type Output = unknown;
 
 // insights.runAction
-// Input: runInsightActionInputSchema, ../contract/src/insight.ts:382
+// Input: runInsightActionInputSchema, ../contract/src/insight.ts:506
 interface Input {
   projectId: string;
   insightId: string;
@@ -266,7 +325,7 @@ interface Input {
   clickId: string;
   editedDraft?: string;
 }
-// Output: insightActionRunSchema, ../contract/src/insight.ts:400
+// Output: insightActionRunSchema, ../contract/src/insight.ts:524
 type Output =
   | {
       outcome: "sent";
@@ -279,14 +338,14 @@ type Output =
     };
 
 // insights.comment
-// Input: commentOnInsightInputSchema, ../contract/src/insight.ts:415
+// Input: commentOnInsightInputSchema, ../contract/src/insight.ts:539
 interface Input {
   projectId: string;
   insightId: string;
   clickId: string;
   text: string;
 }
-// Output: insightCommentSentSchema, ../contract/src/insight.ts:423
+// Output: insightCommentSentSchema, ../contract/src/insight.ts:547
 interface Output {
   status: "started" | "queued";
   turnId: string;
@@ -294,17 +353,32 @@ interface Output {
 }
 
 // insights.postpone
-// Input: postponeInsightInputSchema, ../contract/src/insight.ts:434
+// Input: postponeInsightInputSchema, ../contract/src/insight.ts:558
 interface Input {
   projectId: string;
   insightId: string;
   days: 1 | 3 | 7;
 }
-// Output: inline, ../contract/src/insight.trpc.ts:68
+// Output: inline, ../contract/src/insight.trpc.ts:76
 type Output = unknown;
 
+// insights.getReactions
+// Input: getInsightReactionsInputSchema, ../contract/src/insight.ts:415
+interface Input {
+  projectId: string;
+  insightIds?: string[];
+  source?: {
+    kind: "evaluation_investigation";
+    ref: {
+      monitorId: string;
+      idempotencyKey: string;
+    };
+  };
+}
+// Output: insightReactionsSchema.array() (inline, ../contract/src/insight.trpc.ts:81)
+
 // insights.getBoardDailyRun
-// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:326
+// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:327
 interface Input {
   projectId: string;
   board: {
@@ -312,25 +386,25 @@ interface Input {
     id: string;
   };
 }
-type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:276
+type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:277
 
 // insights.getDailyRuns
-type Input = z.infer<typeof insightProjectScopeSchema>; // ../contract/src/insight.ts:315
-// Output: insightBoardDailyRunSchema.array() (inline, ../contract/src/insight.trpc.ts:78)
+type Input = z.infer<typeof insightProjectScopeSchema>; // ../contract/src/insight.ts:365
+// Output: insightBoardDailyRunSchema.array() (inline, ../contract/src/insight.trpc.ts:91)
 
 // insights.configureBoardDailyRun
-type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:339
-// Output: inline, ../contract/src/insight.trpc.ts:82
+type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:340
+// Output: inline, ../contract/src/insight.trpc.ts:95
 type Output = unknown;
 
 // insights.turnOffBoardDailyRun
-type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:351
-// Output: inline, ../contract/src/insight.trpc.ts:86
+type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:352
+// Output: inline, ../contract/src/insight.trpc.ts:99
 type Output = unknown;
 
 // insights.runBoardDailyRunNow
-type Input = z.infer<typeof runInsightDailyRunNowInputSchema>; // ../contract/src/insight-daily-run.ts:375
-// Output: insightDailyRunRequestedSchema, ../contract/src/insight-daily-run.ts:390
+type Input = z.infer<typeof runInsightDailyRunNowInputSchema>; // ../contract/src/insight-daily-run.ts:376
+// Output: insightDailyRunRequestedSchema, ../contract/src/insight-daily-run.ts:391
 interface Output {
   requestId: string;
   requestedAt: number;
@@ -365,18 +439,19 @@ Declared at `src/eventing/insight-daily-run.pipeline.ts:103`. Events: `INSIGHT_D
 
 ### Pipeline `insight_processing` (aggregate `insight`)
 
-Declared at `src/eventing/insight.pipeline.ts:41`. Events: `INSIGHT_EVENT_SCHEMAS`.
+Declared at `src/eventing/insight.pipeline.ts:43`. Events: `INSIGHT_EVENT_SCHEMAS`.
 
 | Kind                | Name                                                           | Handles | Declared at                           |
 | ------------------- | -------------------------------------------------------------- | ------- | ------------------------------------- |
-| command             | `fileInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:48` |
-| command             | `renewInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:49` |
-| command             | `markInsightSeen`                                              | –       | `src/eventing/insight.pipeline.ts:50` |
-| command             | `archiveInsight`                                               | –       | `src/eventing/insight.pipeline.ts:51` |
-| command             | `keepInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:52` |
-| command             | `postponeInsight`                                              | –       | `src/eventing/insight.pipeline.ts:53` |
-| Postgres projection | `≈ createInsightProjection({ store: deps.insightStore })`      | –       | `src/eventing/insight.pipeline.ts:46` |
-| Postgres projection | `≈ createInsightReaderProjection({ store: deps.readerStore })` | –       | `src/eventing/insight.pipeline.ts:47` |
+| command             | `fileInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:50` |
+| command             | `renewInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:51` |
+| command             | `markInsightSeen`                                              | –       | `src/eventing/insight.pipeline.ts:52` |
+| command             | `archiveInsight`                                               | –       | `src/eventing/insight.pipeline.ts:53` |
+| command             | `keepInsight`                                                  | –       | `src/eventing/insight.pipeline.ts:54` |
+| command             | `postponeInsight`                                              | –       | `src/eventing/insight.pipeline.ts:55` |
+| command             | `actOnInsight`                                                 | –       | `src/eventing/insight.pipeline.ts:56` |
+| Postgres projection | `≈ createInsightProjection({ store: deps.insightStore })`      | –       | `src/eventing/insight.pipeline.ts:48` |
+| Postgres projection | `≈ createInsightReaderProjection({ store: deps.readerStore })` | –       | `src/eventing/insight.pipeline.ts:49` |
 
 ### Tasks
 

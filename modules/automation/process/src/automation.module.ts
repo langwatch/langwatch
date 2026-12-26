@@ -1,5 +1,9 @@
 import { ClientAddress } from "@langwatch/api/policy";
-import { projectRequestContextOf } from "@langwatch/api/rest";
+import {
+  credentialPrincipalOfToken,
+  projectCredentialOfRequest,
+  projectRequestContextOf,
+} from "@langwatch/api/rest";
 import type { AutomationApi, AutomationServerConfig } from "@langwatch/automation-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep, type MigrationStepRun } from "@langwatch/upgrade/step";
@@ -37,6 +41,8 @@ export const automationProcessModule: PublishedProcessModule<
   )
   .provideMiddlewareContext({
     projectRequestContext: projectRequestContextOf,
+    automationRestCredential: (request) =>
+      credentialPrincipalOfToken(projectCredentialOfRequest(request)),
     unsubscribeCallerAddress: (request) => ClientAddress.resolvedFor(request) ?? null,
   })
   .withTasks(({ config }) => [SlackAlertTask.create({ baseHost: config.publicBaseUrl ?? "" })])

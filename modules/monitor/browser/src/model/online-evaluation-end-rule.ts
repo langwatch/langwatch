@@ -3,7 +3,12 @@
  * it: the reserved attribute, an "Also ends when" condition over traces, quiet minutes. ADR-260.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
-import { monitorEndRuleSchema, type MonitorEndRule } from "@langwatch/monitor-contract";
+import {
+  MONITOR_DEFAULT_END_RULE,
+  MONITOR_DEFAULT_QUIET_MINUTES,
+  monitorEndRuleSchema,
+  type MonitorEndRule,
+} from "@langwatch/monitor-contract";
 
 /** The end rule as the controls hold it; the minutes stay as typed until saved. */
 export type EndRuleDraft = Readonly<{
@@ -17,14 +22,12 @@ export type EndRuleDraft = Readonly<{
 /** The most quiet minutes the contract takes: one week. */
 const MAX_QUIET_MINUTES = 10_080;
 
-export const DEFAULT_QUIET_MINUTES = 30;
-
 /** A new conversation-level evaluation ends on the reserved attribute or after 30 quiet minutes. */
 export const DEFAULT_END_RULE: EndRuleDraft = {
-  onEndedAttribute: true,
-  alsoEndsWhen: null,
+  onEndedAttribute: MONITOR_DEFAULT_END_RULE.onEndedAttribute,
+  alsoEndsWhen: MONITOR_DEFAULT_END_RULE.alsoEndsWhen,
   isQuietOn: true,
-  quietMinutes: String(DEFAULT_QUIET_MINUTES),
+  quietMinutes: String(MONITOR_DEFAULT_QUIET_MINUTES),
 };
 
 /** A stored end rule read into the controls; a missing or unreadable one reads as the default. */
@@ -36,7 +39,7 @@ export function endRuleDraftOf(stored: unknown): EndRuleDraft {
     onEndedAttribute: rule.onEndedAttribute,
     alsoEndsWhen: rule.alsoEndsWhen,
     isQuietOn: rule.quietMinutes !== null,
-    quietMinutes: String(rule.quietMinutes ?? DEFAULT_QUIET_MINUTES),
+    quietMinutes: String(rule.quietMinutes ?? MONITOR_DEFAULT_QUIET_MINUTES),
   };
 }
 

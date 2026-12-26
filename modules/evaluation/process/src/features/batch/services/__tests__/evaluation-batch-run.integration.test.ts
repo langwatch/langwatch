@@ -1,9 +1,3 @@
-/**
- * @vitest-environment node
- * @see modules/evaluation/specs/online-evaluation-batch-level.feature
- * One batch window over ClickHouse: scratch `traces` and `conversations` tables, the period
- * parameters bound to the window, each pass answered as the LangWatchQL passes read. ADR-261.
- */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import type {
   AnalyticsApi,
@@ -11,6 +5,13 @@ import type {
   LangWatchQLProtections,
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-batch-level.feature
+ * One batch window over ClickHouse: scratch `traces` and `conversations` tables, the period
+ * parameters bound to the window, each pass answered as the LangWatchQL passes read. ADR-261.
+ */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   evaluationReportedEventDataSchema,
   type ExecuteEvaluationCommandData,
@@ -22,6 +23,7 @@ import {
 import { generate } from "@langwatch/ksuid";
 import { AiCallFailedError } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -112,6 +114,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     executeLangWatchQL: async () => ({ columns: [], rows: [] }) as never,
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
     resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     executeLangWatchQLPass: async (input: LangWatchQLPassInput) => {
@@ -170,11 +173,16 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
       windows,
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       analytics,
       budgets: { check: async () => ({ kind: "may_run" }) },
       costs: { recordCost: async () => "cost" },
       confirmedOrganization: { allowsUnattendedSpend: async () => true },
       topics: input.topics ?? MemoryEvaluationTopicsChannel.create(),
+      models: { findModelToCall: async () => null },
       dispatch: async (data) => {
         sent.push(data);
       },

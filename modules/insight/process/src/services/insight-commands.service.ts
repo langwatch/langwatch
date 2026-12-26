@@ -1,4 +1,5 @@
 import type {
+  InsightActedEventData,
   InsightFiledEventData,
   InsightPostponedEventData,
   InsightReaderEventData,
@@ -16,6 +17,7 @@ type InsightCommandSenders = {
   archiveInsight: CommandSender<InsightReaderEventData & Envelope>;
   keepInsight: CommandSender<InsightReaderEventData & Envelope>;
   postponeInsight: CommandSender<InsightPostponedEventData & Envelope>;
+  actOnInsight: CommandSender<InsightActedEventData & Envelope>;
 };
 
 /**
@@ -57,6 +59,10 @@ export class InsightCommandsService {
 
   async postponeInsight(input: InsightPostponedEventData & Envelope): Promise<void> {
     await this.senders().postponeInsight.send(input);
+  }
+
+  async actOnInsight(input: InsightActedEventData & Envelope): Promise<void> {
+    await this.senders().actOnInsight.send(input);
   }
 
   private senders(): InsightCommandSenders {

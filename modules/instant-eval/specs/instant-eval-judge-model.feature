@@ -350,18 +350,73 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
     @unit @regression
     Scenario: A judge call whose spend cannot be recorded fails, never reporting a cost
       Given a judge call whose every spend append is refused before the queue stores it
+      And the outbox was never sent the fact, because its pipeline is not connected
       When the judge answers
       Then the append is tried three times under one request id, each within 500 ms
       And the call fails with instant_eval_spend_not_recorded, which a queued evaluation retries
-      And the price that could not be recorded is logged with its request id
+      And the fact that could not be recorded is logged whole, with its request id
+
+    @unit @regression
+    Scenario: A judge call whose outbox write is rejected keeps its verdict, since the row may be stored
+      Given a judge call whose every spend append is refused before the queue stores it
+      And the outbox write is rejected after it may have reached the database
+      When the judge answers
+      Then the verdict and its price are returned, since the worker bills a row that was stored
+      And the call is not failed, so a caller's retry cannot charge it a second time
+      And the unconfirmed fact is logged whole, with its request id
 
     @unit @regression
     Scenario: A judge call whose spend append may have landed keeps its verdict, charged once
       Given a judge call whose every spend append fails after the queue may have stored it
+      And the outbox does not keep the fact, or does not answer in time
       When the judge answers
       Then the verdict and its price are returned, since the row can still land under its request id
       And the call is not failed, so a caller's retry cannot charge it a second time
       And the unconfirmed price is logged with its request id
+
+    @unit @regression
+    Scenario: A judge call's priced fact that cannot be appended lands once the queue is back
+      Given the queue refuses every append of a judge call's priced fact for hours
+      When the judge answers
+      Then the verdict is returned and the fact is kept in the outbox under its request id
+      And the worker sends it again with a growing wait while the queue stays down
+      And once the queue is back the call is charged exactly once
+
+    @unit @regression
+    Scenario: A judge call's priced fact the worker can never send ends dead, after waits that grow
+      Given the queue refuses every append of a judge call's priced fact, and the call kept it
+      When the worker sends it on the provider-usage schedule
+      Then each attempt is one send, and the wait before the next attempt grows
+      And after 21 attempts the fact is dead in the outbox, not recorded and not deleted
+
+    @unit @regression
+    Scenario: A run's or judged query's spend that cannot be appended lands once the queue is back
+      Given a run or a judged query whose spend append the queue refuses
+      When its spend is recorded
+      Then the fact is kept in the outbox under its own request id
+      And once the queue is back it is recorded once
+
+    @unit
+    Scenario: A run's or judged query's spend neither store takes is logged whole
+      Given a run or a judged query whose spend append the queue refuses
+      And the outbox refuses to keep the fact too
+      When its spend is recorded
+      Then the whole fact and both errors are logged at error, so it can be recorded by hand
+      And the append's own error is thrown, so a run's finish retries under the same request id
+
+    @unit @regression
+    Scenario: A judge call's priced fact that lands late and is sent again is charged once
+      Given every append of a judge call's fact outlasts its deadline, so the fact is kept in the outbox
+      And those appends then reach the queue and the call is charged
+      When the worker sends the kept fact too
+      Then one fact is stored and the charge does not change
+
+    @unit
+    Scenario: The daily prune clears the judge's recorded facts from the outbox and keeps the failed ones
+      Given one kept fact that was recorded and one that ended dead, both over two days old
+      When the daily prune runs
+      Then the recorded one's row is deleted
+      And the dead one stays for an operator to send again
 
     @unit
     Scenario: A guardrail check writes one cost row

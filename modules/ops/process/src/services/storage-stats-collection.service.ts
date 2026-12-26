@@ -52,8 +52,9 @@ export class StorageStatsCollectionService {
     return new StorageStatsCollectionService(options);
   }
 
-  private backupsFailing = false;
-  private backupLogAbsent = false;
+  /** By endpoint: one with no backup log never makes another's log look recovered. */
+  private readonly backupsFailing = new Set<string>();
+  private readonly backupLogAbsent = new Set<string>();
 
   private constructor(private readonly options: StorageStatsCollectionOptions) {
     const name = options.clusterName?.trim();
@@ -141,13 +142,13 @@ export class StorageStatsCollectionService {
         this.readBackupRow({ reading, row });
       }
 
-      if (this.backupsFailing || this.backupLogAbsent) {
+      const wasFailing = this.backupsFailing.delete(instance.target);
+      const wasAbsent = this.backupLogAbsent.delete(instance.target);
+      if (wasFailing || wasAbsent) {
         this.options.logger.info(
           { instance: instance.target },
           "ClickHouse backup stats collection recovered",
         );
-        this.backupsFailing = false;
-        this.backupLogAbsent = false;
       }
     } catch (error) {
       this.reportBackupFailure({ instance, error });
@@ -191,7 +192,7 @@ export class StorageStatsCollectionService {
     error: unknown;
   }): void {
     if (isMissingBackupLog(error)) {
-      if (this.backupLogAbsent) {
+      if (this.backupLogAbsent.has(instance.target)) {
         return;
       }
 
@@ -199,12 +200,12 @@ export class StorageStatsCollectionService {
         { instance: instance.target },
         "ClickHouse has no system.backup_log, so no backup status is collected; this instance has never taken a backup",
       );
-      this.backupLogAbsent = true;
+      this.backupLogAbsent.add(instance.target);
 
       return;
     }
 
-    if (this.backupsFailing) {
+    if (this.backupsFailing.has(instance.target)) {
       this.options.logger.debug({ error }, "failed to collect ClickHouse backup stats");
 
       return;
@@ -214,7 +215,7 @@ export class StorageStatsCollectionService {
       { error, instance: instance.target },
       "failed to collect ClickHouse backup stats from system.backup_log (further failures suppressed until recovery)",
     );
-    this.backupsFailing = true;
+    this.backupsFailing.add(instance.target);
   }
 }
 

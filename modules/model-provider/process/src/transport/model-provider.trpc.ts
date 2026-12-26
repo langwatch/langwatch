@@ -205,12 +205,15 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   .procedure("validateKeyWithCustomUrl")
   .spends()
   .withPermission("project:update")
-  .handle(({ app, input }) =>
-    app.validateStoredKey({
-      projectId: input.projectId,
-      provider: input.provider,
-      customBaseUrl: input.customBaseUrl,
-    }),
+  .handle(({ app, input, actor }) =>
+    app.validateStoredKey(
+      {
+        projectId: input.projectId,
+        provider: input.provider,
+        customBaseUrl: input.customBaseUrl,
+      },
+      actor,
+    ),
   )
 
   .procedure("getResolvedDefault")

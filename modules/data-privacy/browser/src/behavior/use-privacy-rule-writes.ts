@@ -13,10 +13,13 @@ export type PrivacyRuleTarget = {
   personalOnly: boolean;
 };
 
+/** An admin accepted paying for the PII redaction LangWatch paid for until this write. */
+type PaidPii = { acceptPaidPii?: true };
+
 /** Saves and removes a rule through the procedure pair the anchor names. */
 export function usePrivacyRuleWrites(anchor: PrivacyAnchor): {
-  save: (input: PrivacyRuleTarget & { config: DataPrivacyConfig }) => Promise<unknown>;
-  remove: (input: PrivacyRuleTarget) => Promise<unknown>;
+  save: (input: PrivacyRuleTarget & PaidPii & { config: DataPrivacyConfig }) => Promise<unknown>;
+  remove: (input: PrivacyRuleTarget & PaidPii) => Promise<unknown>;
   isSaving: boolean;
   isRemoving: boolean;
 } {

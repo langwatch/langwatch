@@ -89,6 +89,7 @@ const peers: ApiDoorPeers = {
     hasProjectPermission: refuseEverything,
     getApiKeyProjectDecision: refuseEverything,
     listApiKeyBindings: refuseEverything,
+    findClosedPersonalProjects: async () => new Set(),
     getDecision: refuseEverything,
     getProjectAnyDecision: refuseEverything,
     checkScopeLineage: refuseEverything,
@@ -276,6 +277,22 @@ describe("a route asking several permissions (E2)", () => {
       });
 
       expect(hasApiKeyPermission.mock.calls.map(([input]) => input.permission)).toEqual(asked);
+    });
+
+    /** @scenario "PP61c Staying on a page is not a new look" */
+    it("records no look when an open connection asks again", async () => {
+      const { identities, hasApiKeyPermission } = doorsHolding(asked);
+
+      await identities.project.authenticate({
+        request: keyRequest(),
+        permission: asked[0],
+        permissions: asked,
+        recheck: true,
+      });
+
+      expect(hasApiKeyPermission.mock.calls.map(([input]) => input)).toEqual(
+        asked.map((permission) => expect.objectContaining({ permission, recordsLook: false })),
+      );
     });
   });
 
@@ -1099,10 +1116,11 @@ describe("the organization's second-factor gate (Q184)", () => {
 });
 
 describe("the door's review hold (ADR-223 decision 3)", () => {
-  function held(underReview: readonly string[]) {
+  function held(underReview: readonly string[], { selfHosted = false } = {}) {
     const asked: string[] = [];
     const { authz } = ApiDoorService.create({
       ...peers,
+      selfHosted,
       organizations: {
         ...peers.organizations,
         isUnderReview: async ({ userId }) => {
@@ -1124,15 +1142,25 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
 
   describe("given a person whose account waits on review", () => {
     /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
-    it("refuses with account_under_review and the review words, asking organization by user id", async () => {
+    it("refuses with account_under_review, asking organization by user id", async () => {
       const { assertReviewSettled, asked } = held(["user-unsure"]);
 
       await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
         code: "account_under_review",
         httpStatus: 403,
-        message: "Your account is being reviewed; this unlocks shortly.",
+        meta: expect.not.objectContaining({ deployment: "self_hosted" }),
       });
       expect(asked).toEqual(["user-unsure"]);
+    });
+
+    /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
+    it("sends the person to their administrator on a self-hosted install", async () => {
+      const { assertReviewSettled } = held(["user-unsure"], { selfHosted: true });
+
+      await expect(assertReviewSettled({ userId: "user-unsure" })).rejects.toMatchObject({
+        code: "account_under_review",
+        meta: { deployment: "self_hosted" },
+      });
     });
   });
 

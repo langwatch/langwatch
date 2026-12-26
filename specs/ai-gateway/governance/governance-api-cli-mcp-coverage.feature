@@ -162,14 +162,15 @@ Feature: AI Gateway Governance — API + CLI + MCP coverage (agentic-first parit
   @bdd @governance-mcp @agent-end-to-end @dogfood-gate
   Scenario: An agent can fully set up governance via MCP (admin happy path)
     Given an agent connects with carol's apiKey (scope `governance:*`)
+    When the agent lists its MCP tools
+    Then no ingestion template write is offered (ADR-280: an org template is authored in the product or over REST)
     When the agent calls a sequence of MCP tools to:
       1. governance_ingestion_templates_list (read existing platform templates)
-      2. governance_ingestion_templates_create (fork claude_code into org)
-      3. governance_anomaly_rules_create (rule on org spend > $100/day)
-      4. governance_role_bindings_assign_to_user (give ben governance:view)
-      5. governance_audit_log_query (verify steps 2-4 emitted audit rows)
+      2. governance_anomaly_rules_create (rule on org spend > $100/day)
+      3. governance_role_bindings_assign_to_user (give ben governance:view)
+      4. governance_audit_log_query (verify steps 2 and 3 emitted audit rows)
     Then every step succeeds with the appropriate side-effect
-    And every state-change step emits the matching audit row visible in step 5
+    And steps 2 and 3, the state changes, each emit the matching audit row visible in step 4
     # Real-user dogfood gate — the test that proves the MCP surface is
     # genuinely agentic-usable. Mirrors the dogfood discipline from
     # IngestionTemplate v1 (enterprise/modules/governance/assets/ingestion-templates/<slug>/dogfood.md).

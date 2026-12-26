@@ -64,6 +64,12 @@ export function conversationEndCheckOf(stored: unknown): ConversationEndCheck {
   return { endsOnArrival: true, statement: `SELECT TraceId FROM traces WHERE ${where}` };
 }
 
+/** Whether the end rule also ends a conversation after quiet minutes, with no end check. */
+export function endsWhenQuiet(stored: unknown): boolean {
+  const parsed = monitorEndRuleSchema.safeParse(stored);
+  return parsed.success && (parsed.data.quietMinutes ?? 0) > 0;
+}
+
 /** Whether a command for a conversation-level monitor is its quiet end rather than an arrival. */
 export function isQuietEnd(data: ExecuteEvaluationCommandData): boolean {
   return data.conversation?.stage !== "arrival" && (data.threadIdleTimeout ?? 0) > 0;
