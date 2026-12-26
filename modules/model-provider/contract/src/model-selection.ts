@@ -8,8 +8,10 @@ import {
 import { expandLatestAlias, isLatestAlias, pickChatModel } from "./catalog/latest-aliases.ts";
 import {
   allLitellmModels,
+  catalogVendorIds,
   findModelById,
   isChatSurfaceCatalogModel,
+  providerIdForCatalogVendor,
 } from "./catalog/model-catalog.ts";
 import {
   isShutDownModel,
@@ -286,7 +288,7 @@ const allCustomModelIds = (
 const groupOptionsByProvider = (selectOptions: ModelOption[]): GroupedModelOptions => {
   const byProvider: Record<string, ModelOption[]> = {};
   for (const option of selectOptions) {
-    const provider = option.value.split("/")[0]!;
+    const provider = providerIdForCatalogVendor(option.value.split("/")[0]!);
     byProvider[provider] ??= [];
     byProvider[provider].push(option);
   }
@@ -326,9 +328,11 @@ const servedModelSets = (
   for (const [providerKey, config] of Object.entries(modelProviders)) {
     if (!config.servedModels?.length) continue;
     const served = new Set(config.servedModels);
-    const prefix = `${providerKey}/`;
-    const overlaps = options.some(
-      (option) => option.startsWith(prefix) && served.has(option.slice(prefix.length)),
+    const prefixes = catalogVendorIds(providerKey).map((vendor) => `${vendor}/`);
+    const overlaps = options.some((option) =>
+      prefixes.some(
+        (prefix) => option.startsWith(prefix) && served.has(option.slice(prefix.length)),
+      ),
     );
     if (overlaps) sets.set(providerKey, served);
   }
@@ -337,10 +341,10 @@ const servedModelSets = (
 
 /** Whether the provider's own model list, when known, carries this registry id. */
 const isServedByProvider = (option: string, served: Map<string, Set<string>>): boolean => {
-  const provider = option.split("/")[0]!;
-  const set = served.get(provider);
+  const vendor = option.split("/")[0]!;
+  const set = served.get(providerIdForCatalogVendor(vendor));
   if (!set || isLatestAlias(option)) return true;
-  return set.has(option.slice(provider.length + 1));
+  return set.has(option.slice(vendor.length + 1));
 };
 
 /** Combines registry models (`options`, filtered by `mode`) with custom models, custom first. */
@@ -356,7 +360,7 @@ export const getCustomModels = (
 
   // Include registry models from enabled providers, filtered by mode
   for (const option of options) {
-    const provider = option.split("/")[0]!;
+    const provider = providerIdForCatalogVendor(option.split("/")[0]!);
     if (!modelProviders[provider]?.enabled) continue;
 
     const registryMode = allLitellmModels[option]?.mode;
@@ -399,7 +403,9 @@ export function modelSelectionFrom({
     models: getCustomModels(providersByKey, options, mode),
     featureKey,
   }).filter(
-    (model) => customModelIdSet.has(model) || !withoutRegistryModels.has(model.split("/")[0]!),
+    (model) =>
+      customModelIdSet.has(model) ||
+      !withoutRegistryModels.has(providerIdForCatalogVendor(model.split("/")[0]!)),
   );
   const displayNames = buildCustomModelDisplayNames([...providers]);
   const selectOptions: ModelOption[] = allModels.map((modelValue) => ({

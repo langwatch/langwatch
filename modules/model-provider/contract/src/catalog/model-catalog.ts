@@ -172,15 +172,42 @@ export function findModelById(modelId: string): LLMModelEntry[] {
   return entry ? [entry] : [];
 }
 
+/**
+ * Catalogue vendor ids that differ from the provider id a row carries. The catalogue files
+ * Mistral models under `mistralai` and Voyage models under `voyageai` (and some under
+ * `voyage`), while provider rows use `mistral` and `voyage` — the same mapping the gateway
+ * applies in `HOSTED_CATALOG_PREFIXES`. Without it those providers list no catalogue models.
+ */
+const CATALOG_VENDOR_ALIASES: Record<string, readonly string[]> = {
+  mistral: ["mistralai"],
+  voyage: ["voyageai"],
+};
+
+export function catalogVendorIds(provider: string): readonly string[] {
+  return [provider, ...(CATALOG_VENDOR_ALIASES[provider] ?? [])];
+}
+
+/** The provider id a catalogue vendor id belongs to: `mistralai` models sit on a `mistral` row. */
+export function providerIdForCatalogVendor(vendor: string): string {
+  for (const [provider, aliases] of Object.entries(CATALOG_VENDOR_ALIASES)) {
+    if (aliases.includes(vendor)) return provider;
+  }
+  return vendor;
+}
+
 export function getProviderModelOptions(
   provider: string,
   mode: "chat" | "embedding",
 ): { value: string; label: string }[] {
+  const vendors = new Set(catalogVendorIds(provider));
+  const seen = new Set<string>();
   return Object.values(llmModels.models)
-    .filter((model) => model.provider === provider && model.mode === mode)
-    .map((model) => {
+    .filter((model) => vendors.has(model.provider) && model.mode === mode)
+    .flatMap((model) => {
       const value = model.id.split("/").slice(1).join("/");
-      return { value, label: value };
+      if (seen.has(value)) return [];
+      seen.add(value);
+      return [{ value, label: value }];
     });
 }
 
@@ -195,7 +222,8 @@ export function getPickableProviderModelOptions(
 }
 
 export function getModelsForProvider(provider: string): LLMModelEntry[] {
-  return Object.values(llmModels.models).filter((model) => model.provider === provider);
+  const vendors = new Set(catalogVendorIds(provider));
+  return Object.values(llmModels.models).filter((model) => vendors.has(model.provider));
 }
 
 export function getAllProviders(): string[] {
