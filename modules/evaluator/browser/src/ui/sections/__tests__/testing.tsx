@@ -28,13 +28,16 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
   readonly queries: Record<string, string | undefined>[] = [];
   readonly successes: EvaluatorSuccessNotice[] = [];
   readonly failures: EvaluatorFailureNotice[] = [];
+  readonly navigations: string[] = [];
 
   constructor(
     private readonly options: {
       scope?: Partial<EvaluatorScope>;
       grants?: ReadonlySet<string>;
       copyTargets?: readonly EvaluatorCopyTarget[];
+      params?: Readonly<Record<string, string | undefined>>;
       query?: Readonly<Record<string, string | undefined>>;
+      editorEnabled?: boolean;
     } = {},
   ) {
     super();
@@ -55,7 +58,7 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
   }
 
   route(): EvaluatorRouteReading {
-    return { params: {}, query: this.options.query ?? {} };
+    return { params: this.options.params ?? {}, query: this.options.query ?? {} };
   }
 
   setQuery(next: Readonly<Record<string, string | undefined>>): void {
@@ -64,6 +67,14 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
 
   openOverlay(request: EvaluatorOverlayRequest): void {
     this.overlays.push(request);
+  }
+
+  navigate(to: string): void {
+    this.navigations.push(to);
+  }
+
+  isEditorEnabled(): boolean {
+    return this.options.editorEnabled ?? false;
   }
 
   succeeded(notice: EvaluatorSuccessNotice): void {

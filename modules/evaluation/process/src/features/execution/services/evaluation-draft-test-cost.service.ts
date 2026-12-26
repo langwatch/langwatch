@@ -10,6 +10,19 @@ const logger = createLogger("langwatch:evaluation:draft-test");
 
 const COST_ID_RESOURCE = "evaluationtest";
 
+/** What a call judged, as its cost row names it: a dataset's row, a typed row or a trace. */
+function judgedItemOf({
+  traceId,
+  row,
+}: {
+  traceId: string;
+  row: Readonly<{ datasetId?: string; rowId: string }> | undefined;
+}): Record<string, string> {
+  if (row === undefined) return { trace_id: traceId };
+  if (row.datasetId === undefined) return { row_id: row.rowId };
+  return { dataset_id: row.datasetId, dataset_row_id: row.rowId };
+}
+
 /** The call's cost row; one that cannot be written is logged, and the verdict still answers. */
 export async function recordDraftTestCost({
   costs,
@@ -17,16 +30,16 @@ export async function recordDraftTestCost({
   draft,
   userId,
   traceId,
-  datasetRow,
+  row,
   result,
 }: {
   costs: Pick<EvaluationCostService, "recordEntry">;
   projectId: string;
-  draft: OnlineEvaluationTestInput["draft"];
+  draft: Pick<OnlineEvaluationTestInput["draft"], "evaluatorType">;
   userId: string;
   traceId: string;
-  /** A backtest's dataset row, named on the cost row in place of a trace. */
-  datasetRow?: Readonly<{ datasetId: string; rowId: string }>;
+  /** A row judged in place of a trace, named on the cost row; a typed one has no dataset. */
+  row?: Readonly<{ datasetId?: string; rowId: string }>;
   result: SingleEvaluationResult;
 }): Promise<void> {
   const cost = result.status === "error" ? null : result.cost;
@@ -41,9 +54,7 @@ export async function recordDraftTestCost({
       referenceId: projectId,
       amount: cost.amount,
       currency: cost.currency,
-      extraInfo: datasetRow
-        ? { dataset_id: datasetRow.datasetId, dataset_row_id: datasetRow.rowId, user_id: userId }
-        : { trace_id: traceId, user_id: userId },
+      extraInfo: { ...judgedItemOf({ traceId, row }), user_id: userId },
     });
   } catch (error) {
     logger.error(

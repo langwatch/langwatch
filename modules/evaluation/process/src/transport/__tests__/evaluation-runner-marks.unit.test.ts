@@ -47,6 +47,7 @@ describe("evaluation runner marks", () => {
       "backtestOnlineEvaluation",
       "backtestOnlineEvaluationOnTraces",
       "runEvaluation",
+      "testEvaluator",
       "testOnlineEvaluation",
       "warmupLambda",
     ]);

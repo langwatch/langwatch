@@ -167,6 +167,50 @@ export function variableMappingOf({
     : { type: "value", value: variable.expression };
 }
 
+/** The expression that reads the level's field called `name`; undefined when it has none. */
+export function fieldExpressionOf({
+  name,
+  level,
+}: {
+  name: string;
+  level: EditorLevel;
+}): string | undefined {
+  return expressionOfPath({ path: [name], level });
+}
+
+/** What a variable reads in a word or two: its field's name, or its expression. */
+export function fieldLabelOf({
+  variable,
+  level,
+}: {
+  variable: QueryVariable;
+  level: EditorLevel;
+}): string {
+  const path = pathOfExpression({ expression: variable.expression, level });
+  if (!path) return variable.expression;
+  const [head, key] = path;
+  if (key === undefined) {
+    return fixedFieldsOf(level).find((field) => field.key === head)?.label ?? variable.expression;
+  }
+  return head === "spans" ? `${key} output` : key;
+}
+
+/** The parts with the variable called `name` reading an expression, added when it is not there. */
+export function withVariableReading({
+  parts,
+  name,
+  expression,
+}: {
+  parts: QueryParts;
+  name: string;
+  expression: string;
+}): QueryParts {
+  if (parts.variables.some((variable) => variable.name === name)) {
+    return withVariableExpression({ parts, name, expression });
+  }
+  return { ...parts, variables: [...parts.variables, { name, expression }] };
+}
+
 /** The expression a picked mapping reads; undefined when the mapping names nothing readable. */
 export function expressionOfMapping({
   mapping,
