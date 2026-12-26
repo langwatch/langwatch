@@ -97,6 +97,7 @@ export function buildInstantEvalMonitor({
       ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
     });
   const execution = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -135,12 +136,14 @@ export function buildInstantEvalMonitor({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting,
     monitorJudgments,
     projects,
     ...(plans ? { plans } : {}),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
   const costRecorder = new TestCostRecorder();

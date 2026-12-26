@@ -1,4 +1,5 @@
 /** @see modules/evaluation/specs/guardrail-api.feature */
+import { hasNoVerdict } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,6 +7,7 @@ import {
   findMissingGuardrailVariables,
   guardrailBodyOf,
   guardrailDataOf,
+  readsStoredConversation,
 } from "../guardrail-call.rules.ts";
 
 const JUDGE = "langevals/llm_boolean";
@@ -78,6 +80,31 @@ describe("findMissingGuardrailVariables", () => {
         settings: { prompt: "Is it rude?" },
       }),
     ).toEqual(["input"]);
+  });
+});
+
+describe("readsStoredConversation", () => {
+  it.each([
+    [{ checkType: JUDGE, sent: {}, requiredFields: [] }, true],
+    [{ checkType: "langevals/query_resolution", sent: {}, requiredFields: [] }, true],
+    [{ checkType: "code/evaluator_2", sent: {}, requiredFields: ["conversation"] }, true],
+    [{ checkType: "code/evaluator_2", sent: {}, requiredFields: ["reply"] }, false],
+    [{ checkType: "langevals/competitor_blocklist", sent: {}, requiredFields: [] }, false],
+    [{ checkType: JUDGE, sent: { conversation: "hi" }, requiredFields: [] }, false],
+  ])("answers for %j", (input, expected) => {
+    expect(readsStoredConversation(input)).toBe(expected);
+  });
+});
+
+describe("hasNoVerdict", () => {
+  it.each([
+    [{ passed: true }, false],
+    [{ passed: false }, false],
+    [{ passed: null, score: 0 }, false],
+    [{ passed: null, score: null, label: "complaint" }, true],
+    [{}, true],
+  ])("answers for %j", (verdict, expected) => {
+    expect(hasNoVerdict({ status: "processed", ...verdict })).toBe(expected);
   });
 });
 

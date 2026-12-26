@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithDesignSystem } from "../../../testing/index.tsx";
@@ -31,7 +32,7 @@ describe("DailyBarChart", () => {
   });
 
   /** @scenario "Hovering a bar names its day and the axis labels the month" */
-  it("titles each bar, labels the axis and reads the summary aloud", () => {
+  it("titles each bar, labels the axis and reads the summary aloud", async () => {
     renderWithDesignSystem(
       <DailyBarChart
         bars={Array.from({ length: 30 }, (_, index) => ({
@@ -39,13 +40,18 @@ describe("DailyBarChart", () => {
           title: `${index + 1} Nov: ${index + 1} events`,
         }))}
         axis={["1 Nov", "15 Nov", "30 Nov"]}
+        axisMiddleBar={14}
         summary="Events per day this month, from 1 Nov."
         data-testid="month-chart"
       />,
     );
     expect(screen.getByTestId("month-chart")).toBeInTheDocument();
-    expect(screen.getAllByTestId("daily-bar")[2]).toHaveAttribute("title", "3 Nov: 3 events");
-    expect(screen.getByText("15 Nov")).toBeInTheDocument();
+    const bar = screen.getAllByTestId("daily-bar")[2]!;
+    expect(bar).toHaveAttribute("aria-label", "3 Nov: 3 events");
+    await userEvent.setup().hover(bar);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("3 Nov: 3 events");
+    const middle = Number.parseFloat(getComputedStyle(screen.getByText("15 Nov")).left);
+    expect(middle).toBeCloseTo((14.5 / 30) * 100);
     expect(screen.getByText("Events per day this month, from 1 Nov.")).toBeInTheDocument();
   });
 

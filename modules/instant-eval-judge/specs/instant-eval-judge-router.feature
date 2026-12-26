@@ -109,7 +109,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: A pair names decision models only
     Given a route table pairing an LLM backend, or a pair member whose fallback is an LLM
     When the deployment starts
-    Then the table is refused as malformed, since an LLM's yes or no would always win the pair
+    Then the table is refused as malformed, since how sure an LLM says it is and a decision model's probability are not one scale
 
   @unit
   Scenario: A slot is picked by job, length bucket and arithmetic flag
@@ -260,8 +260,57 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: An unsure score or category answer escalates to the LLM leg
     Given a plan that escalates when an answer's sureness is below the threshold
     When a score is widely spread or has no distribution, or a category's top two options are close
-    Then the LLM answers with a score in the range or one offered label, taken as sure
+    Then the LLM answers with a score in the range or one offered label, compared with nothing and not asked how sure it is
     And when the LLM answers nothing readable the decision model's verdict is kept, flagged
+
+  @unit
+  Scenario: An unsure LLM primary escalates on how sure it says it is
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When a yes-or-no, score or category question is judged
+    Then the same single call asks, after the reasoning and the answer, how likely the answer is right from 0 to 100
+    And its sureness is that number's distance above 50 over 50, so 50 or less is 0 and 100 is 1
+    And an answer under the threshold is judged by the escalation on the full text, with both calls billed
+    And an answer at or over the threshold is kept and the escalation is not called
+
+  @unit
+  Scenario: An LLM primary that does not say how sure it is escalates
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When the number is missing, out of range or not a number
+    Then the answer has a sureness of 0 and escalates, with no error and no dropped answer
+    And when the escalation fails too, the primary's answer is kept, flagged
+
+  @unit
+  Scenario: Only an LLM answer the router compares is asked how sure it is
+    Given routes where an LLM answers alone, as the escalation or behind a gate
+    When the call is judged
+    Then the LLM's prompt and tool are the ones sent without the sureness field, and its answer stands
+    And an LLM that answers for a decision primary that is down is asked, only for the kinds that escalate
+    And a guardrail is asked wherever the same check run directly is
+    And an LLM that stands in for the primary and is the escalation itself is not asked, since its answer is final
+    And a send's worst case counts the longer prompt only where the number is asked
+
+  @unit
+  Scenario: A model that already answered a question is not asked it again
+    Given a decision primary that is down and an LLM that answers in its place, unsure
+    When that LLM is also the escalation, or a fallback of an escalation that is down
+    Then its answer is kept and it is neither asked nor billed a second time
+    And a fallback of the escalation is still asked the questions it did not answer
+    And the questions that fallback leaves out go to the next one, a decision model as an LLM
+    And no failed escalation is named when the escalation's own model already answered
+
+  @unit
+  Scenario: How sure an LLM says it is never reaches a verdict
+    Given an LLM primary that says it is 70 percent sure and is kept
+    When the verdict is read
+    Then yes or no is still a probability of one or zero, a score its number and a category its label
+    And the stated number is in no field of the verdict
+
+  @unit
+  Scenario: A route table takes an LLM primary with an escalation and a threshold
+    Given a route table whose entry has an LLM primary, an escalation and a threshold
+    When the judge starts
+    Then the table is accepted and the entry routes
+    And a pair with an LLM backend is still refused
 
   @unit
   Scenario: Questions of several kinds in one call are routed per kind and merged in order
@@ -490,20 +539,63 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the answer is routed whatever the caller's flags say, and says it is the only answer there is
 
   @unit
-  Scenario: A routed guardrail asks one backend and never escalates
+  Scenario: A guardrail check is planned as the same check run directly
     Given a route table whose slots gate, pair or escalate
-    When a guardrail check of any kind is planned
-    Then it asks the table's guardrail backend, or the slot's primary where the table names none
-    And only that backend's own fallbacks follow it
-    And its ceiling counts only those sends
-    And with no hosted classifier it stays a guardrail when that backend is off, and fails by its own mode
+    When a guardrail check of any kind is planned on the search or the llm_judge job
+    Then its plan is the direct check's: the same models, gate, pair, escalation and fallbacks
+    And it differs only in the 5 seconds its first try may take
 
   @unit
-  Scenario: A table's guardrail backend is checked at start
-    Given a route table that names a guardrail backend
-    When the table is read
-    Then an unknown backend is refused, naming it
-    And a known one no slot asks is still checked for a price and a key
+  Scenario: A guardrail asks the model of the same check run directly
+    Given a route table with no hosted classifier
+    When the same check runs directly and as a guardrail
+    Then both ask the same model and give the same answer at the same cost
+
+  @unit
+  Scenario: A guardrail's first try has 5 seconds, then its fallback is asked once
+    Given a guardrail whose first model has a fallback and does not answer
+    When 5 seconds pass
+    Then the fallback is asked, with the time that is left of the 12 seconds
+    And its answer is the guardrail's answer
+    But a model with no other model left to ask keeps its own timeout within the 12 seconds
+
+  @unit
+  Scenario: A guardrail's first try is short only while another model can still be asked
+    Given a guardrail whose route may ask fallbacks, a pair or an escalation
+    When its first model is asked
+    Then it has 5 seconds where a fallback or the escalation can still be asked after it
+    And it keeps its own timeout where the only ones named are switched off or asked beside it
+
+  @unit
+  Scenario: A guardrail asks at most two models in turn
+    Given a guardrail whose first model has a fallback and an escalation
+    When the first model and the fallback fail, or the fallback's answer is unsure
+    Then no third model is asked, and an unsure answer is the guardrail's answer
+    And the same check run directly still asks the escalation
+
+  @unit
+  Scenario: A guardrail escalates an unsure first answer, and keeps it when the escalation gives none
+    Given a guardrail whose first model answers under the threshold and whose route has an escalation
+    When the escalation answers, fails or has given no answer 9 seconds into the check
+    Then an answer of the escalation is the guardrail's answer, as in the same check run directly
+    And without one the first answer is, flagged, and the check is not a timeout
+    And both sends are billed
+
+  @unit
+  Scenario: A model that runs out of its time says so, and a slow refusal does not
+    Given a model that sends no headers, stops in the middle of its answer or answers 503 late
+    When its time runs out, or its 503 arrives
+    Then the first two are timeouts, whatever the clock says, and the 503 is a failure of the provider
+
+  @unit
+  Scenario: A guardrail with no answer in 12 seconds is not judged
+    Given a guardrail whose first model and fallback both give no answer
+    When 12 seconds pass
+    Then the check is skipped as timed out, never passed, and what its sends paid is kept
+    And a model whose own shorter limit ran out is a timeout too
+    And a first try that ran out of time before a failing fallback is a timeout too
+    But two models that fail, however slowly, say their provider is unavailable
+    And a stop by the caller is the caller's stop, not a timeout
 
   @unit
   Scenario: The deployed prices may set the rates of a routed run's maximum
@@ -588,6 +680,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a free organization, a routed call whose worst case does not fit its dollar, and an install with no hosted classifier
     When the call is judged
     Then it is refused as the free budget exhausted, nothing is sent and no hold is left
+
+  @unit
+  Scenario: A call that carries no route is held and refused as a routed one where no classifier is
+    Given a free organization, a call that carries no route, and an install with no hosted classifier
+    When the call is judged
+    Then the worst case of the route it takes is held before it is sent, and settled to what it cost
+    And a call whose worst case does not fit the dollar is refused, and nothing is sent
 
   @unit
   Scenario: A hold store that fails sends no routed call, and keeps a paid verdict
@@ -719,21 +818,27 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an own model reads no flag and asks the table nothing
 
   @unit
-  Scenario: A guardrail on LangWatch Instant sends no route
+  Scenario: The routed Instant flag alone moves a guardrail as it moves the direct check
     Given the routed Instant flag is on for the project's organization and the every-call flag is off
     And a request or response guardrail whose judge is LangWatch Instant (preview)
-    When the guardrail runs
-    Then the judge call carries no route
-    And the routed flag is not read, because it never routes a guardrail
+    When the guardrail runs where a hosted classifier can answer
+    Then the judge call carries the "search" route, marked as a guardrail
 
   @unit
-  Scenario: A guardrail sends the guardrail route with the every-call flag, or with no classifier
-    Given the every-call flag is on for the project's organization, or the table names no hosted classifier
+  Scenario: A guardrail sends the route of the same check run directly, marked as a guardrail
+    Given any combination of the judge router, routed Instant and every-call flags
     When a guardrail runs on LangWatch Instant (preview) or on LangWatch Evals (preview)
-    Then the judge call carries the search route marked as a guardrail
-    And its own 0.8 s or 5 s limit still ends it
-    And with no hosted classifier no flag is read
-    And a table read that fails still sends the guardrail route, so no second model is asked
+    Then the judge call carries the route the direct check sends: llm_judge where the judge router flag is on, else search
+    And the route is marked as a guardrail, which only sets its time limits
+    And with no hosted classifier it is sent whatever the flags say
+    And a flag read or a table read that fails sends no route, as for a direct check
+
+  @unit
+  Scenario: A routing flag that does not answer in time reads as off
+    Given a flag store that does not answer
+    When a judge or a guardrail runs on LangWatch's hosted model
+    Then its routing flags read as off after 2 seconds in all, and the call is judged
+    And where no hosted classifier can answer it is still sent the search route
 
   @unit
   Scenario: With the every-call flag a score or category judge sends the search route

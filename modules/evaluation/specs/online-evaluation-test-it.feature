@@ -93,6 +93,53 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the read is not refused for lacking a time range
     And a window that does not start after the epoch counts as no window
 
+  # --- Conditions kept from an earlier setup (ADR-274) ---
+
+  @unit
+  Scenario: Test it lists and judges only the traces the kept conditions let through
+    Given the query matches three traces and the draft keeps two conditions
+    And one of the three meets both, checked as a live run checks them
+    When the member previews and tests the draft
+    Then only that trace is listed and judged
+    And a named trace that does not meet them is left out of the answer
+
+  @unit
+  Scenario: Test it looks past the first matches for traces that meet the conditions
+    Given the query matches 60 traces and one in ten meets the kept condition
+    When the member previews 3 traces
+    Then 3 traces that meet the condition are listed and the preview says more matched
+
+  @unit
+  Scenario: A preview says how many matches the kept conditions were checked on
+    Given the query matches 300 traces and none of the first 200 meets the kept condition
+    When the member previews the draft
+    Then no trace is listed and the preview says 200 matches were checked
+    And a preview that checked every match, or found enough of them, says no such count
+
+  @unit
+  Scenario: The kept conditions are checked on 200 matches at most
+    Given a query that repeats a trace's row, so its pages name 301 traces
+    When the member previews the draft with a kept condition none of them meets
+    Then the condition is checked on 200 traces and the preview says so
+
+  @unit
+  Scenario: Conditions no run can read list nothing, and no trace is read for them
+    Given a draft whose stored conditions no run can read, sent as a condition no trace meets
+    When the member previews and tests the draft
+    Then no trace is listed and no judge runs
+    And no trace's summary, spans or events are read
+
+  @unit
+  Scenario: A batch is tested without the kept conditions, as it runs
+    When the member tests a batch-level draft with kept conditions
+    Then every trace of its window the query matches is judged
+
+  @unit
+  Scenario: A condition on text the member may not read lists nothing it would reveal
+    Given a member who may not read captured input
+    When they preview a draft with the condition input contains "order"
+    Then no trace is listed
+
   # --- Previewing the traces before any judge runs ---
 
   @unit

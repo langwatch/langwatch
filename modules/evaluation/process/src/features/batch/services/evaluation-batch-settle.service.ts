@@ -10,6 +10,7 @@ import {
   batchWindowSettledFactOf,
   isBatchWindowSettled,
 } from "../../../rules/evaluation-batch-settle.rules.ts";
+import { batchCountEndsOf } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-settle");
@@ -57,10 +58,7 @@ export class EvaluationBatchSettleService {
         await this.reportMonitor({ windows: group, isOn, nowMs });
       }
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "The batch clock could not read the windows to record as settled",
-      );
+      logger.warn({ error }, "The batch clock could not read the windows to record as settled");
     }
   }
 
@@ -80,7 +78,7 @@ export class EvaluationBatchSettleService {
       const counts = await this.deps.results.findBatchCounts({
         tenantId: key.projectId,
         monitorId: key.monitorId,
-        periodEndsMs: windows.map((window) => window.periodEndMs),
+        ...batchCountEndsOf(windows),
       });
       for (const [index, window] of windows.entries()) {
         const read = counts[index] ?? null;
@@ -92,7 +90,7 @@ export class EvaluationBatchSettleService {
       }
     } catch (error) {
       logger.warn(
-        { ...key, error: error instanceof Error ? error.message : String(error) },
+        { ...key, error },
         "A settled batch window could not be recorded; the next tick tries again",
       );
     }

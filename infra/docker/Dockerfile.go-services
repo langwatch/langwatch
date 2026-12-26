@@ -47,9 +47,8 @@ COPY services/go.* services/
 COPY tools/go.* tools/
 COPY sdks/go/go.* sdks/go/
 COPY infra/clickhouse-serverless/go.* infra/clickhouse-serverless/
-# services/go.mod replaces these modules with vendored copies.
+# services/go.mod replaces this module with a vendored copy.
 COPY services/third_party/scenario-go/ services/third_party/scenario-go/
-COPY services/third_party/lingua-go/ services/third_party/lingua-go/
 RUN --mount=type=cache,target=/go/pkg/mod,id=go-mod-${TARGETARCH} \
     go mod download && go mod verify
 
@@ -90,6 +89,10 @@ RUN set -eux; \
     find /pylibs -type d -name "tests" -prune -exec rm -rf {} +; \
     find /pylibs/babel/locale-data -type f ! -name 'en*.dat' ! -name 'root.dat' -delete 2>/dev/null || true; \
     du -sh /pylibs
+# The runtime writes no bytecode, so without this each format check compiles these libraries again.
+RUN python -m compileall -q --invalidation-mode unchecked-hash \
+      /pylibs/sqlglot /pylibs/markdown /pylibs/jsonschema /pylibs/jsonschema_specifications \
+      /pylibs/referencing /pylibs/attr /pylibs/attrs
 
 # ─── Runtime every target shares ───────────────────────────────────────────────
 # distroless/python3 (Python 3.11) provides a stdlib python3 for the code-block

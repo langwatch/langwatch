@@ -73,6 +73,7 @@ import {
   type EvaluatorWorkflowArchiveCascadePipeline,
 } from "../eventing/evaluator-workflow-archive-cascade.pipeline.ts";
 import type { EvaluatorRepositories } from "../repositories/evaluator.repositories.ts";
+import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
@@ -246,6 +247,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         projects: dependencies.projects,
         flags: dependencies.flags,
         privacy: dependencies.privacy,
+        models: dependencies.modelProviders,
         isSaas: config.isSaas,
       }),
     });
@@ -388,6 +390,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   /** The evaluator at a label, or the latest when no label is given or the label points nowhere. */
   atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     return this.#dependencies.versions.atLabelOrLatest(input);
+  }
+
+  /** The evaluator as given, with the variables the version it holds reads. */
+  describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields> {
+    return this.#dependencies.evaluators.enrichWithFields(input.evaluator);
   }
 
   /** The latest version, the labels and the people behind each row. */
@@ -632,6 +639,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }
       return created;
     }
+    // Before any model is resolved: with none set up, that refusal would hide this one.
+    assertNotRetired(input.config);
     const [resolvedDefault, resolvedEmbedding] = await Promise.all([
       this.#resolveDefaultModel(input.projectId, input.config),
       this.#resolveEmbeddingsModel(input.projectId, input.config),

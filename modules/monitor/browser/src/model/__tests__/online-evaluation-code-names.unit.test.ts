@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  codeParametersOf,
   codeWithRename,
   isReservedInPython,
   namesInUseOf,
@@ -97,6 +98,13 @@ describe("a query variable renamed in a code judge", () => {
     expect(renamed([line])).toBe(codeOf({ variable: "output", lines: [line] }));
   });
 
+  /** @scenario "A rename reaches only the variable's own references" */
+  it("renames in the first class alone when the code has several", () => {
+    const helper = "\n\nclass Tone:\n    def __call__(self, output):\n        return output";
+    const code = (variable: string) => codeOf({ variable, lines: [`return ${variable}`] }) + helper;
+    expect(codeWithRename({ code: code("output"), rename: RENAME })).toBe(code("answer"));
+  });
+
   /** @scenario "A rename to a name the code already uses leaves the code as it is" */
   it("leaves the code alone when another parameter has the new name", () => {
     const code = codeOf({ variable: "output", lines: ["return {}"] });
@@ -121,6 +129,19 @@ describe("a query variable renamed in a code judge", () => {
     expect(codeWithRename({ code, rename: RENAME })).toBe(code);
     const other = codeOf({ variable: "question", lines: ["return output"] });
     expect(codeWithRename({ code: other, rename: RENAME })).toBe(other);
+  });
+});
+
+describe("the variables a code judge takes", () => {
+  /** @scenario "The variables are the ones the judge reads" */
+  it.each([
+    ['output: str = "x" * LIMIT', ["output"]],
+    ["output=max(1, LIMIT), policy: dict[str, int] = BASE | {}", ["output", "policy"]],
+    ["key=lambda left, right: left * right, *, output", ["key", "output"]],
+    ["output, **kwargs", ["output"]],
+  ])("reads the parameters of %j and no name in a default", (parameters, taken) => {
+    const code = `class Code:\n    def __call__(self, ${parameters}):\n        return output\n`;
+    expect(codeParametersOf(code)).toEqual(taken);
   });
 });
 

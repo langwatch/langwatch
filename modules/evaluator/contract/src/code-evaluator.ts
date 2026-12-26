@@ -31,6 +31,8 @@ export type CodeEvaluatorExecutionInput = {
   evaluatorId: string;
   /** The version whose code runs; absent or null, the latest. */
   version?: number | null;
+  /** Code still being written, run in place of any saved version; `evaluatorId` is not read. */
+  unsaved?: CodeEvaluatorConfig | undefined;
   data: Record<string, unknown>;
   traceId?: string;
   parentCausalityDepth?: number;
@@ -113,6 +115,22 @@ export const defaultCodeEvaluatorConfig: CodeEvaluatorConfig = {
   ],
   outputs: codeEvaluatorOutputFields.map((field) => ({ ...field })),
 };
+
+/** The built-in evaluators that run as code; their programs are the `./exact-checks` subpath. */
+export const EXACT_CHECK_TYPES = [
+  "langevals/exact_match",
+  "langevals/basic",
+  "langevals/competitor_blocklist",
+  "langevals/valid_format",
+] as const;
+
+export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];
+
+export const isExactCheckType = (evaluatorType: string): evaluatorType is ExactCheckType =>
+  (EXACT_CHECK_TYPES as readonly string[]).includes(evaluatorType);
+
+/** The error type of a run the code engine cannot do here at all, so another service must. */
+export const EXACT_CHECK_ENGINE_UNAVAILABLE = "ExactCheckEngineUnavailable";
 
 export const CODE_EVALUATOR_CHECK_PREFIX = "code/";
 export const isCodeEvaluatorCheckType = (value: string): boolean =>

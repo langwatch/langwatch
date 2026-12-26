@@ -147,6 +147,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       question,
       text,
       timeoutMs,
+      asksSureness,
       reasoningEffort,
       maxOutputTokens,
     }: InstantEvalLlmJudgeRequest,
@@ -158,7 +159,12 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       text,
       budgetTokens: instantEvalLlmContentBudgetTokensOf(wire),
     });
-    const prompt = instantEvalLlmJudgePromptOf({ job, question, text: fitted.text });
+    const prompt = instantEvalLlmJudgePromptOf({
+      job,
+      question,
+      text: fitted.text,
+      ...(asksSureness ? { asksSureness } : {}),
+    });
     const body = instantEvalLlmJudgeBodyOf({
       wire,
       model,
@@ -179,7 +185,14 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       );
       return { outcome: "skipped", reason: "classifier_failed", inputTokens, outputTokens };
     }
-    return { outcome: "answered", ...reading.value, inputTokens, outputTokens };
+    const { statedPercent } = reading;
+    return {
+      outcome: "answered",
+      ...reading.value,
+      ...(statedPercent === undefined ? {} : { statedPercent }),
+      inputTokens,
+      outputTokens,
+    };
   }
 
   async call(
@@ -249,6 +262,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       return this.skip({ wire, reason: "classifier_not_configured" });
     }
     let response: Awaited<ReturnType<typeof undiciFetch>>;
+    const timeout = AbortSignal.timeout(timeoutMs);
     try {
       response = await undiciFetch(route.url, {
         method: "POST",
@@ -256,14 +270,14 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
         redirect: "error",
         headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: requestSignal({ signal, timeoutMs }),
+        signal: requestSignal({ signal, timeout }),
         ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
       });
     } catch (error) {
       if (signal?.aborted) throw error;
       return {
         ...this.skip({ wire, reason: "classifier_provider_unavailable" }),
-        isUsageUnread: true,
+        ...unreadOf(timeout),
       };
     }
     if (response.status !== 200) {
@@ -289,7 +303,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     const parsed: unknown = await response.json().catch(() => undefined);
     // A body cut off mid-read (the timeout fires after the headers) carries no usage either.
     if (parsed === undefined) {
-      return { ...this.skip({ wire, reason: "classifier_failed" }), isUsageUnread: true };
+      return { ...this.skip({ wire, reason: "classifier_failed" }), ...unreadOf(timeout) };
     }
     return { outcome: "sent", body: parsed };
   }
@@ -318,6 +332,21 @@ function skipped(reason: InstantEvalSkipReason): SkippedAnswer {
   return { outcome: "skipped", reason, inputTokens: 0, outputTokens: 0 };
 }
 
+/** Read from the send's own timer, never from the clock: a slow refusal is not a timeout. */
+function unreadOf(timeout: AbortSignal): Pick<SkippedAnswer, "isUsageUnread" | "isTimedOut"> {
+  return { isUsageUnread: true, ...(timeout.aborted ? { isTimedOut: true } : {}) };
+}
+
+function requestSignal({
+  signal,
+  timeout,
+}: {
+  signal: AbortSignal | undefined;
+  timeout: AbortSignal;
+}): AbortSignal {
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 function authHeadersOf({
   wire,
   apiKey,
@@ -330,15 +359,4 @@ function authHeadersOf({
   }
   if (wire === "gemini_generate_content") return { "x-goog-api-key": apiKey };
   return { authorization: `Bearer ${apiKey}` };
-}
-
-function requestSignal({
-  signal,
-  timeoutMs,
-}: {
-  signal: AbortSignal | undefined;
-  timeoutMs: number;
-}): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }

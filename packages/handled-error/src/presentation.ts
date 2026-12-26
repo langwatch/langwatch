@@ -1419,6 +1419,10 @@ const presentations = {
     describe: () =>
       "This evaluation runs with its evaluator's settings. Change them on the evaluator instead.",
   },
+  monitor_changed: {
+    title: "This online evaluation changed since you opened it",
+    describe: () => "Your change was not saved. Reload the page, then make it again.",
+  },
   monitor_not_found: {
     title: "Online evaluation not found",
     describe: () => "It may have been deleted. Reload the list and pick another one.",
@@ -1567,6 +1571,16 @@ const presentations = {
         ? `Map a value to ${field} before running this evaluator.`
         : "Map all of its required fields before running it.";
     },
+  },
+  evaluator_no_verdict: {
+    title: "The evaluator gave no verdict",
+    describe: () =>
+      "It answered no pass, fail or score, so a guardrail does not pass. Pick an evaluator that answers one.",
+  },
+  evaluator_skipped: {
+    title: "The evaluator skipped this content",
+    describe: () =>
+      "It judged none of what was sent, so a guardrail does not pass. Check the fields you send and the evaluator's settings.",
   },
   evaluator_input_too_large: {
     title: "That's too much text for this evaluator",
@@ -7401,6 +7415,10 @@ const presentations = {
     title: "The gateway does not call that address",
     describe: () => OUTBOUND_REFUSAL_REMEDY,
   },
+  virtual_key_changed: {
+    title: "This virtual key changed in the meantime",
+    describe: () => "Someone saved this key after you opened it. Check it and try again.",
+  },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
     // field, so the only useful sentence is the one that gets it saved.
@@ -7505,6 +7523,21 @@ const presentations = {
   gateway_guardrail_project_not_found: {
     title: "Project not found",
     describe: () => "It may have been deleted, or your access to it may have been removed.",
+  },
+  gateway_guardrail_changed: {
+    title: "This guardrail changed in the meantime",
+    describe: () =>
+      "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
+  },
+  gateway_guardrail_engine_not_allowed: {
+    title: "That evaluator does not run on the gateway",
+    describe: () =>
+      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
+  },
+  gateway_guardrail_variables_invalid: {
+    title: "Some variables have nothing to read",
+    describe: () =>
+      "Every variable the evaluator requires must read the input or the output of the call. The output exists only after the model call.",
   },
   gateway_guardrail_evaluator_invalid: {
     // The wire message names the stored execution mode and an internal code.

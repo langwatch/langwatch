@@ -255,6 +255,14 @@ Feature: Worker graceful shutdown does not sever in-flight ClickHouse work
     So that giving up never becomes the severing it exists to prevent
 
   @unit @shutdown-ordering
+  Scenario: A process that gives up on its drain still says it is leaving
+    Given a terminating process whose drain outran its budget
+    When the shutdown moves on
+    Then its serving roster entry is set to lapse in two minutes, not removed
+    And no connection is closed, because the drain still uses them
+    So that an upgrade step waits until its last write is over, but not the full ten minutes
+
+  @unit @shutdown-ordering
   Scenario: A hung drain in a process that is not terminating still releases its handles
     Given an App whose event-sourcing consumer never finishes draining
     And the process is staying up, as when tests reset the App between files

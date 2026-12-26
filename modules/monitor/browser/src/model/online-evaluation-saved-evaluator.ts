@@ -7,6 +7,7 @@ import type { WireOf } from "@langwatch/api/web";
 import {
   AVAILABLE_EVALUATORS,
   evaluatorTypeAliasOfVersion,
+  hasEvaluatorPage,
   type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import {
@@ -118,17 +119,17 @@ export function missingFieldsIssueOf({
   return `${saved.name} reads ${names}, and the query selects none. Add one in What to evaluate.`;
 }
 
-/** Where a saved evaluator is edited: a workflow in Studio, any other in the evaluators library. */
+/** Where a saved evaluator is edited: a workflow in Studio, others on their page or drawer. */
 export function savedEvaluatorHref({
   projectSlug,
   saved,
 }: {
   projectSlug: string;
-  saved: Pick<SavedEvaluator, "id" | "type" | "workflowId">;
+  saved: Pick<SavedEvaluator, "id" | "type" | "config" | "workflowId">;
 }): string {
   if (saved.type === "workflow" && saved.workflowId) {
     return `/${projectSlug}/studio/${saved.workflowId}`;
   }
-  const drawer = saved.type === "code" ? "codeEvaluatorEditor" : "evaluatorEditor";
-  return `/${projectSlug}/evaluators?drawer.open=${drawer}&drawer.evaluatorId=${saved.id}`;
+  if (hasEvaluatorPage(saved)) return `/${projectSlug}/evaluators/${saved.id}`;
+  return `/${projectSlug}/evaluators?drawer.open=evaluatorEditor&drawer.evaluatorId=${saved.id}`;
 }

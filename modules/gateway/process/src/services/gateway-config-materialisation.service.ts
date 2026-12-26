@@ -42,6 +42,7 @@ import {
   type GatewayConfigPayload,
 } from "../rules/gateway-config-wire.rules.ts";
 import { settleBefore } from "../rules/gateway-deadline.rules.ts";
+import { guardrailsVersion } from "../rules/gateway-guardrails-version.rules.ts";
 import { privateEndpointsVersion } from "../rules/gateway-private-endpoints-version.rules.ts";
 import { ownsProviderCredential } from "../rules/virtual-key-provider-credential.rules.ts";
 import type { GatewayA2aTargetService } from "./gateway-a2a-target.service.ts";
@@ -186,6 +187,14 @@ export class GatewayConfigMaterialiserService {
     const bindings = await this.bindingsOf(vk.organizationId);
     const parts = [token, ...keyIds, ...(a2a ? [a2a] : []), ...(epoch ? [epoch] : [])];
     parts.push(...privateEndpointsVersion(bindings));
+    const { guardrailAttachments } = parseVirtualKeyConfig(vk.config);
+    if (guardrailAttachments.some(({ guardrailIds }) => guardrailIds.length > 0)) {
+      const guardrails = await this.budgetDecisions.guardrailBundle({
+        traceProjectId: traceProject?.id ?? null,
+        guardrailAttachments,
+      });
+      parts.push(...guardrailsVersion(guardrails));
+    }
     const licensed = await this.scopeResolution.isEntitledLicence({ vk });
     return [...parts, ...langwatchModelsVersionParts({ vk, traceProject, licensed })].join(".");
   }
@@ -467,9 +476,3 @@ export class GatewayConfigMaterialiserService {
     });
   }
 }
-
-// Resolves the policy-side of the bundle (model aliases + rules) from the
-// VK's RoutingPolicy when present, else the VK config defaults — legacy VK
-// config keys are stripped post bug-7 step (iv), so the fallback is always
-// empty and the RP read becomes source of truth once routingPolicyId is set.
-// Empty-rules normalize to the wire-contracted shape regardless of DB content.

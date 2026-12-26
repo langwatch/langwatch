@@ -129,24 +129,31 @@ describe("canonical log preparation", () => {
     },
   );
 
-  /** @scenario "A repeated event says how many came before it in its request" */
-  it("counts the records of one event on one trace, and leaves every other record alone", async () => {
-    const result = { traceId: "a".repeat(32), eventName: "gen_ai.evaluation.result" };
+  /** @scenario "A result reported again in its request says so" */
+  it("marks a result only when a later one names the same evaluation", async () => {
+    const result = (attributes: Record<string, string>) => ({
+      traceId: "a".repeat(32),
+      eventName: "gen_ai.evaluation.result",
+      attributes: Object.entries({ "gen_ai.evaluation.name": "tone", ...attributes }).map(
+        ([key, stringValue]) => ({ key, value: { stringValue } }),
+      ),
+    });
+    const first = result({ "langwatch.evaluation.id": "eval-1" });
 
     const { accepted } = await prepare([
-      result,
-      { traceId: "b".repeat(32), eventName: "gen_ai.evaluation.result" },
-      { traceId: "a".repeat(32), body: { stringValue: "no event" } },
-      result,
-      { traceId: "a".repeat(32), body: { stringValue: "no event" } },
+      first,
+      result({ "langwatch.evaluation.id": "eval-2" }),
+      result({}),
+      { ...first, eventName: "another.event" },
+      first,
+      result({}),
+      { ...first, traceId: "" },
+      result({ "langwatch.evaluation.id": "eval-1", "gen_ai.evaluation.name": "" }),
     ]);
 
-    expect(accepted.map(({ record }) => record.repeatInRequest)).toEqual([
-      undefined,
-      undefined,
-      undefined,
-      1,
-      undefined,
+    expect(accepted.map(({ record }) => record.isReportedAgainInRequest ?? false)).toEqual([
+      true,
+      ...Array.from({ length: 7 }, () => false),
     ]);
   });
 

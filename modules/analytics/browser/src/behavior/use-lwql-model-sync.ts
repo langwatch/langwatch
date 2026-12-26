@@ -8,6 +8,7 @@ import type { LwqlEditorMarker } from "../model/lwql-language/lwql-marker.ts";
 import {
   applyLwqlMarkers,
   clearLwqlModelState,
+  litLineDecorations,
   paramDecorations,
   setLwqlModelState,
 } from "./lwql-monaco.ts";
@@ -17,18 +18,20 @@ export type LwqlMountedEditor = Readonly<{
   editor: editor.IStandaloneCodeEditor;
 }>;
 
-/** Keeps a mounted editor's model in step with the schema, parameters, markers and text. */
+/** Keeps a mounted editor's model in step with the schema, parameters, marks and text. */
 export function useLwqlModelSync({
   mounted,
   schema,
   parameters,
   markers,
+  litLines,
   value,
 }: {
   mounted: LwqlMountedEditor | null;
   schema: LangWatchQLSchema | undefined;
   parameters: readonly LwqlParameter[];
   markers: readonly LwqlEditorMarker[];
+  litLines: readonly number[];
   value: string;
 }): void {
   const decorations = useRef<editor.IEditorDecorationsCollection | null>(null);
@@ -49,10 +52,13 @@ export function useLwqlModelSync({
   useEffect(() => {
     const model = mounted?.editor.getModel();
     if (!mounted || !model) return;
-    const next = paramDecorations({ model, parameters });
+    const next = [
+      ...paramDecorations({ model, parameters }),
+      ...litLineDecorations({ model, lines: litLines }),
+    ];
     if (decorations.current) decorations.current.set(next);
     else decorations.current = mounted.editor.createDecorationsCollection(next);
-  }, [mounted, parameters, value]);
+  }, [mounted, parameters, litLines, value]);
 
   useEffect(() => {
     const model = mounted?.editor.getModel();

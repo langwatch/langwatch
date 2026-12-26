@@ -2,9 +2,15 @@
  * The shapes the `evaluations.*` tRPC door takes and answers with. Door
  * specific: nothing here is part of the callable capability's own vocabulary.
  */
-import { evaluatorEngineSchema, evaluatorsSchema } from "@langwatch/evaluator-contract";
+import {
+  codeEvaluatorConfigSchema,
+  evaluatorEngineSchema,
+  evaluatorsSchema,
+  isRetiredEvaluatorType,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { Temporal } from "@langwatch/time";
+import { checkPreconditionsSchema } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { evaluationInputsPreviewSchema } from "./evaluation-inputs-preview.ts";
@@ -60,10 +66,10 @@ export const evaluationRunMappingsSchema: EvaluationRunMappingsSchema =
   evaluationRunMappingsSchemaDefinition;
 export type EvaluationRunMappings = z.infer<typeof evaluationRunMappingsSchema>;
 
-/** Which evaluator a re-score names: a built-in id, or a project's own. */
+/** Which evaluator a re-score names: a built-in id, a retired one or a project's own. */
 const evaluationRunEvaluatorTypeSchemaDefinition = z.union([
   evaluatorsSchema.keyof(),
-  z.string().refine((value) => value.startsWith("custom/")),
+  z.string().refine((value) => value.startsWith("custom/") || isRetiredEvaluatorType(value)),
 ]);
 export interface EvaluationRunEvaluatorTypeSchema extends Named<
   typeof evaluationRunEvaluatorTypeSchemaDefinition
@@ -168,6 +174,10 @@ const onlineEvaluationDraftSchemaDefinition = z
     mappings: evaluationRunMappingsSchema.optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /** The code as the member edited it, run in place of the saved version's. */
+    code: codeEvaluatorConfigSchema.optional(),
+    /** The conditions a match must also meet, as a live run checks them; never at batch level. */
+    preconditions: checkPreconditionsSchema.optional(),
     /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
     schedule: z
       .object({
@@ -213,6 +223,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
     schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
+    preconditions: onlineEvaluationDraftSchemaDefinition.shape.preconditions,
     /** The draft's own mappings and evaluator, listed when the query selects no variable. */
     mapped: z
       .object({
@@ -254,6 +265,8 @@ const onlineEvaluationTestPreviewSchemaDefinition = z.object({
   traces: z.array(onlineEvaluationTestPreviewTraceSchema),
   /** Whether the query matched more traces than the preview lists. */
   hasMore: z.boolean(),
+  /** The matches the conditions were checked on, when others went unchecked and too few met. */
+  checkedMatches: z.number().int().positive().optional(),
 });
 export interface OnlineEvaluationTestPreviewSchema extends Named<
   typeof onlineEvaluationTestPreviewSchemaDefinition
@@ -358,6 +371,54 @@ export interface OnlineEvaluationBacktestResultSchema extends Named<
 export const onlineEvaluationBacktestResultSchema: OnlineEvaluationBacktestResultSchema =
   onlineEvaluationBacktestResultSchemaDefinition;
 export type OnlineEvaluationBacktestResult = z.infer<typeof onlineEvaluationBacktestResultSchema>;
+
+/** An unsaved evaluator run on rows the member typed, edited or picked. */
+const evaluatorTestInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    /** The evaluator alone: a row holds its variables, so there is no query to read. */
+    draft: onlineEvaluationDraftSchemaDefinition.omit({
+      level: true,
+      query: true,
+      mappings: true,
+      schedule: true,
+    }),
+    rows: z
+      .array(
+        z
+          .object({
+            /** Names the row in the answer. */
+            id: z.string().min(1).max(200),
+            variables: z.record(z.string().min(1), z.unknown()),
+            /** The answer the member expects; null or empty, the row is not compared. */
+            expected: z.string().nullable().default(null),
+            /** The trace the row was read from: an LLM judge also gets its files. */
+            traceId: z.string().min(1).max(200).optional(),
+            /** The text a changed variable had in that trace, whose files stay with it. */
+            captured: z.record(z.string().min(1), z.string()).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(ONLINE_EVALUATION_BACKTEST_MAX_ROWS),
+  })
+  .strict();
+export interface EvaluatorTestInputSchema extends Named<
+  typeof evaluatorTestInputSchemaDefinition
+> {}
+export const evaluatorTestInputSchema: EvaluatorTestInputSchema =
+  evaluatorTestInputSchemaDefinition;
+export type EvaluatorTestInput = z.input<typeof evaluatorTestInputSchema>;
+
+const evaluatorTestResultSchemaDefinition = onlineEvaluationBacktestResultSchemaDefinition.omit({
+  rowCount: true,
+});
+export interface EvaluatorTestResultSchema extends Named<
+  typeof evaluatorTestResultSchemaDefinition
+> {}
+export const evaluatorTestResultSchema: EvaluatorTestResultSchema =
+  evaluatorTestResultSchemaDefinition;
+export type EvaluatorTestResult = z.infer<typeof evaluatorTestResultSchema>;
 
 /**
  * An unsaved online evaluation run on the latest traces (conversations, at conversation level)
@@ -472,6 +533,8 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
     projectId: z.string().min(1),
     level: z.enum(["trace", "conversation", "batch"]),
     query: z.string().trim().min(1).max(20_000),
+    /** The conditions a match must also meet, as a live run checks them; never at batch level. */
+    preconditions: checkPreconditionsSchema.optional(),
     /** The share of matches judged, 0 to 1; absent judges every match. */
     sample: z.number().min(0).max(1).optional(),
     engine: onlineEvaluationEstimateEngineSchema,

@@ -98,6 +98,12 @@ Feature: Start an online evaluation from templates
     And typing "jailbreak" lists "Prompt injection"
 
   @integration
+  Scenario: Searching for a language check finds the template on LangWatch Instant
+    When a member types "language detection" in the template search
+    Then "Replies in the right language" is the only template listed
+    And opening it and saving creates an evaluator that judges with LangWatch's decision model
+
+  @integration
   Scenario: A search no template matches offers to build your own
     When a member types a word no template carries
     Then no card is listed
@@ -113,7 +119,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: Explain my use case leads the gallery and starts Describe it from the search
     Given a member searched "refund"
-    Then "Explain my use case" sits above the templates, starting from "refund"
+    Then "Explain my use case" sits above the templates
     When they press "Describe it" on it
     Then Describe it opens with "refund" written in
 

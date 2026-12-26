@@ -30,7 +30,7 @@ import {
   topicWindowFailureOf,
   topicWindowFailureReasonOf,
 } from "./evaluation-topic-clustering.rules.ts";
-import { checkCallsNoModel } from "./online-evaluation-budget.rules.ts";
+import { checkCallsNoModel, spendDayOf } from "./online-evaluation-budget.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -187,6 +187,28 @@ function owedWindowsFrom({
 }
 
 /**
+ * Whether the latest slot at `nowMs` is the schedule's last of its UTC day, the day a cap covers.
+ * Refused late traces go out only then, so they never take the cap of the day's other windows.
+ */
+export function isLastBatchSlotOfDay({
+  schedule,
+  nowMs,
+}: {
+  schedule: MonitorSchedule;
+  nowMs: number;
+}): boolean {
+  const slotAt = (atOrBeforeMs: number) =>
+    cronFireTimesAtOrBefore({
+      cron: schedule.cron,
+      timezone: schedule.timezone,
+      atOrBeforeMs,
+      count: 1,
+    })[0];
+  const slot = slotAt(nowMs);
+  return slot === undefined || slotAt(spendDayOf(slot).endsAt - 1) === slot;
+}
+
+/**
  * The windows ending at the slots after `sinceMs` up to `untilMs`, at most the newest
  * {@link BATCH_CATCH_UP_WINDOWS}; with no `sinceMs`, only the latest closed one.
  */
@@ -289,14 +311,21 @@ export function batchRunDedupId(data: {
   return `batch:${data.monitorId}:${data.dueEndMs}:${data.occurredAt}`;
 }
 
-/** One batch item's job identity: the evaluation, the window and the trace. */
-export function batchItemJobId(data: {
-  tenantId: string;
-  evaluatorId: string;
-  traceId: string;
-  batch?: { periodEndMs: number } | undefined;
-}): string {
-  return `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
+/**
+ * One batch item's job identity: the evaluation, the window and the trace, and for one judged
+ * again after a spent cap refused it, the day of the retry.
+ */
+export function batchItemJobId(
+  data: {
+    tenantId: string;
+    evaluatorId: string;
+    traceId: string;
+    batch?: { periodEndMs: number } | undefined;
+  },
+  { retryDay }: { retryDay?: string } = {},
+): string {
+  const id = `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
+  return retryDay === undefined ? id : `${id}:retry:${retryDay}`;
 }
 
 /** The status a window ends with, from how its paging stopped and the items it may read. */
@@ -449,7 +478,8 @@ export type BatchWindowRunCounts = BatchItemCounts & BatchVerdicts;
 
 /** A batch run as its window's counts read it. */
 export type BatchItemRun = Readonly<{
-  traceId: string;
+  /** What counts once: its trace, or its conversation in an evaluation over conversations. */
+  item: string;
   status: string;
   reason: string | null;
   updatedAt: number;
@@ -458,14 +488,14 @@ export type BatchItemRun = Readonly<{
 }>;
 
 /**
- * A window's counts over its runs: each trace once, as its latest run's outcome, so a replay or
+ * A window's counts over its runs: each item once, as its latest run's outcome, so a replay or
  * a resend under a new evaluation id never counts twice.
  */
 export function batchCountsOfRuns(runs: readonly BatchItemRun[]): BatchWindowRunCounts {
   const latest = new Map<string, BatchItemRun>();
   for (const run of runs) {
-    const known = latest.get(run.traceId);
-    if (!known || run.updatedAt >= known.updatedAt) latest.set(run.traceId, run);
+    const known = latest.get(run.item);
+    if (!known || run.updatedAt >= known.updatedAt) latest.set(run.item, run);
   }
   const counts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
   const verdicts = { passed: 0, withVerdict: 0, scored: 0, scoreSum: 0 };
@@ -514,4 +544,15 @@ export function batchFailureReasonOf(error: unknown): string {
   return error instanceof HandledError && error.fault === "customer"
     ? error.message
     : BATCH_UNEXPLAINED_REASON;
+}
+
+/** The ends a counts read lists, and which of those windows count conversations. */
+export function batchCountEndsOf(
+  windows: readonly Readonly<{ periodEndMs: number; byConversation: boolean | null }>[],
+): { periodEndsMs: number[]; conversationEndsMs: number[] } {
+  const byConversation = windows.filter((window) => window.byConversation === true);
+  return {
+    periodEndsMs: windows.map((window) => window.periodEndMs),
+    conversationEndsMs: byConversation.map((window) => window.periodEndMs),
+  };
 }

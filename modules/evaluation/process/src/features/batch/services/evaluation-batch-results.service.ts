@@ -9,7 +9,11 @@ import { nowInstant } from "@langwatch/time";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
 import { areBatchResultsGone } from "../../../rules/evaluation-batch-settle.rules.ts";
-import { shownBatchStatusOf, type BatchItemCounts } from "../../../rules/evaluation-batch.rules.ts";
+import {
+  batchCountEndsOf,
+  shownBatchStatusOf,
+  type BatchItemCounts,
+} from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
 /** A window none of whose runs has landed yet, or whose runs passed their retention. */
@@ -42,11 +46,10 @@ export class EvaluationBatchResultsService {
     }
     await this.deps.monitors.getById({ projectId, id: monitorId });
     const windows = await this.deps.windows.findRecent({ projectId, monitorId, limit });
-    const periodEndsMs = windows.map((window) => window.periodEndMs);
     const counts = await this.deps.results.findBatchCounts({
       tenantId: projectId,
       monitorId,
-      periodEndsMs,
+      ...batchCountEndsOf(windows),
     });
     const nowMs = this.deps.now?.() ?? nowInstant().epochMilliseconds;
     return {

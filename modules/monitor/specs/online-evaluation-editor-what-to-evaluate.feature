@@ -1,7 +1,7 @@
 Feature: What to evaluate in the online evaluation editor
   Behind release_online_evaluations_editor the online evaluations page opens a new editor at
   /:project/online-evaluations/new. Its "What to evaluate" section shows one LangWatchQL
-  statement three ways: Plain words (one sentence of tokens), Variables (filters and variables
+  statement three ways: Simple (one sentence of tokens), Variables (filters and variables
   as rows) and Query (the statement itself). Every view edits the same statement. Each edit is
   parsed through monitor.describeQuery after a short pause (parse only, no ClickHouse), and the
   sentence and rows are drawn from that parse. A condition the vocabulary does not know shows as
@@ -32,7 +32,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A new evaluation starts from a statement that reads the input and the output
     When the editor opens
-    Then Plain words reads "Every trace from your live application, not tests or simulations, the judge reads the input and the output."
+    Then Simple reads "Every trace from your live application, not tests or simulations, the judge reads the input and the output."
     And the Query tab holds the same statement over traces
 
   @integration
@@ -40,16 +40,16 @@ Feature: What to evaluate in the online evaluation editor
     Given the Query tab is open
     When the member types a condition on a metadata attribute
     Then monitor.describeQuery is asked once, for the last statement typed, after the pause
-    And Plain words reads the condition as a token, such as "Metadata channel = web"
+    And Simple reads the condition as a token, such as "Metadata channel = web"
 
   @integration
   Scenario: A condition the vocabulary does not know is one Custom condition token
     When the statement holds a condition that describe marks as custom
-    Then Plain words shows it as one "Custom condition" token
+    Then Simple shows it as one "Custom condition" token
     And the token shows the condition's SQL
 
   @integration
-  Scenario: Adding a condition in Plain words prints it into the query
+  Scenario: Adding a condition in Simple prints it into the query
     When the member adds the condition "Input mentions refund" from the sentence
     Then the Query tab holds "positionCaseInsensitive(CapturedInput, 'refund') > 0" in its WHERE
     And the sentence shows the new token at once, before describe answers
@@ -70,7 +70,7 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: Adding a variable in Variables selects it in the query
     When the member adds "The trace as readable text" as a variable from the field picker
     Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
-    And Plain words reads it among what the judge reads
+    And Simple reads it among what the judge reads
     And the picker offers no conversation-level field at trace level
 
   @integration
@@ -88,7 +88,7 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A variable's details say what it reads in words, not the column
     Given the default statement
-    When the member opens the input variable in Plain words
+    When the member opens the input variable in Simple
     Then it reads "The judge reads {{input}} from the input."
     And no column name like CapturedInput shows
 
@@ -100,26 +100,34 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A condition the field's form cannot write shows its SQL instead of a form
     When the statement holds "TotalCost = 0", an operator the Cost form does not offer
-    Then Plain words names it by its kind, "Trace condition"
+    Then Simple names it by its kind, "Trace condition"
     And opening it shows the condition's SQL, not a form showing another operator
 
   @integration
-  Scenario: A typed statement with parts the words cannot show is read in words but edited in Query
-    When the member types a statement with an ORDER BY, GROUP BY, comment or unaliased selection
-    Then Plain words draws its conditions and variables and says the query says more than words show
-    And the words cannot be edited, so no edit drops the part they leave out
+  Scenario: A query the words cannot show in full opens in Query with Simple closed
+    When the statement holds an ORDER BY, GROUP BY, comment or unaliased selection
+    Then the Query tab is open and Simple cannot be opened
+    And Variables shows the level and leaves out its filters and variables
+    When the member removes that part
+    Then Simple can be opened again and Query stays open
+
+  @integration
+  Scenario: Saving a query the words cannot show in full keeps all of it
+    Given a saved evaluation whose query has an ORDER BY
+    When the member opens it, renames it and saves
+    Then the saved query still has the ORDER BY
 
   @integration
   Scenario: A statement that does not parse keeps the last good sentence and names the issue
     When the member types a statement that describe refuses with an issue at a line and column
     Then the Query tab shows the issue's message and its line and column
-    And Plain words and Variables keep the last statement that parsed and ask to fix the query first
+    And Simple and Variables keep the last statement that parsed and say where the issue is
 
   @integration
   Scenario: A statement written in words that does not parse names the issue where it was written
-    Given the editor is open in Plain words
+    Given the editor is open in Simple
     When a variable is added that the parse refuses
-    Then Plain words says the query cannot be saved and names the issue
+    Then Simple says the query cannot be saved and names the issue
     And the sentence stays editable so the variable can be removed
     And the cost strip waits for a statement that parses
     And Open Query shows the same issue in the Query tab
@@ -148,9 +156,16 @@ Feature: What to evaluate in the online evaluation editor
 
   @integration
   Scenario: The cost strip says when a figure is a floor, under a cent or not priced
-    When the estimate was counted on the last 24 hours, with counts that are floors and a cost under a cent
-    Then the strip shows "at least" before the counts, "under $0.01 a day" and the last 24 hours
+    When the estimate was counted on the last 24 hours, with counts that are floors
+    Then the strip shows "at least" before the counts and the cost, and the last 24 hours
+    And calls that cost nothing show "$0.00 a day" without "at least"
+    And an exact cost under a cent shows "under $0.01 a day"
     And an estimate with no price shows "Not priced"
+
+  @integration
+  Scenario: The cost of PII detection never reads as a floor
+    Given PII detection, priced at the most a call can cost, on counts that are floors
+    Then the strip shows "at least" before the counts and not before the cost
 
   @integration
   Scenario: The cost strip says when it cannot estimate
@@ -161,7 +176,7 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: A member writes a custom condition
     When the member picks "Custom condition" in the condition form and writes "TotalCost > 0.01 OR TraceName = 'checkout'"
     Then the Query tab holds "(TotalCost > 0.01 OR TraceName = 'checkout')" in its WHERE
-    And Plain words shows it as one "Custom condition" token
+    And Simple shows it as one "Custom condition" token
 
   @integration
   Scenario: A custom condition opens as editable SQL
@@ -176,23 +191,17 @@ Feature: What to evaluate in the online evaluation editor
     Then the form says "Write the condition in SQL."
 
   @integration
-  Scenario: A query that runs on the micro-batch says when it is judged
-    When describe plans the statement on the micro-batch
-    Then the section says the traces are checked once a minute, so results come about a minute after a trace settles
-    And once the query is cleared the section no longer says so
-
-  @integration
   Scenario: A member keeps only traces that called a tool
     When the member picks "Tool called" in the condition form and writes "issue_refund"
     Then the Query tab holds "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'issue_refund')" in its WHERE
-    And Plain words shows it as "Tool called = issue_refund"
+    And Simple shows it as "Tool called = issue_refund"
 
   @integration
   Scenario: A member keeps only traces whose conversation ended
     When the member picks "Conversation ended" in the condition form
-    Then the form asks for no value and says it runs once a span marks the conversation as over
+    Then the form asks for no value
     And Done puts "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.conversation.ended'] = 'true')" in the WHERE
-    And Plain words shows it as "Conversation ended"
+    And Simple shows it as "Conversation ended"
 
   @integration
   Scenario: The form offers Tool called and Conversation ended wherever the editor is on
@@ -213,7 +222,7 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: A member adds the tools a trace called as a variable
     When the member adds "Tools called" as a variable
     Then the Query tab selects "tool_names(TraceId) AS tools"
-    And Plain words reads "the tools called"
+    And Simple reads "the tools called"
 
   @integration
   Scenario: The variable menu offers Tools called wherever the editor is on
@@ -248,7 +257,7 @@ Feature: What to evaluate in the online evaluation editor
     When the member adds "Span output" as a variable with the span "get_order" and the path "$.status"
     Then the Query tab selects "span_output(TraceId, 'get_order', '$.status') AS status"
     And the Variables tab shows it as the span output of get_order at $.status
-    And Plain words reads "the get_order output at $.status as status"
+    And Simple reads "the get_order output at $.status as status"
 
   @integration
   Scenario: A span output form with no span name names the input it is about
@@ -359,14 +368,13 @@ Feature: What to evaluate in the online evaluation editor
     Given a saved online evaluation whose query is "SELECT TraceId FROM traces" and whose preconditions hold "Input contains refund"
     When the member opens it in the editor
     Then an "Only when" block under What to evaluate shows the field "Input", the rule "contains" and the value "refund"
-    And a note says the conditions come from this evaluation's earlier setup
 
   @integration
   Scenario: Kept conditions the query does not answer to yet say so
     Given a saved online evaluation that had its own query before the upgrade, with conditions stored beside it
     When the member opens it in the editor
     Then the "Only when" note says everything the query matches is judged, and that saving applies the conditions
-    And once a save has applied them, the note says a match is judged only when every one holds
+    And once a save has applied them, the note is gone
 
   @integration
   Scenario: A new evaluation has no Only when block and saves no conditions

@@ -87,8 +87,14 @@ export class EvaluationCommandDispatcherService {
     });
   }
 
-  /** Sends one batch window's item at once, keyed by its evaluation, window and trace (ADR-261). */
-  async sendBatchItem(data: ExecuteEvaluationCommandData): Promise<void> {
+  /**
+   * Sends one batch window's item at once, keyed by its evaluation, window and trace (ADR-261).
+   * A retry is keyed by its day too: the refused send's key outlives the cap that refused it.
+   */
+  async sendBatchItem(
+    data: ExecuteEvaluationCommandData,
+    retry: { retryDay?: string } = {},
+  ): Promise<void> {
     if (!this.#commands) {
       throw new Error(
         "evaluation_processing registered no executeEvaluation sender; this process hosts no evaluation pipeline",
@@ -98,7 +104,7 @@ export class EvaluationCommandDispatcherService {
     await this.#commands.executeEvaluation.send(data, {
       delay: 0,
       deduplication: {
-        makeId: batchItemJobId,
+        makeId: (item) => batchItemJobId(item, retry),
         ttlMs: BATCH_ITEM_DEDUP_TTL_MS,
         shouldSurviveDispatch: true,
       },

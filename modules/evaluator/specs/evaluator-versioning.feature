@@ -188,6 +188,12 @@ Feature: Evaluator versions and deploy labels
     Then the evaluator is read once for all of them
 
   @unit
+  Scenario: The variables of an evaluator are those of the version at the label
+    Given a code evaluator whose "production" version reads "question" and whose latest also reads "answer"
+    When the evaluator at "production" is read with its variables
+    Then only "question" is listed
+
+  @unit
   Scenario: An archived evaluator runs no version
     Given an archived code evaluator whose "production" label points at version 1
     When its code is run at version 1, or it is resolved for a run at a label

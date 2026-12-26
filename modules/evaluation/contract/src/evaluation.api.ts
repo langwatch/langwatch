@@ -7,8 +7,8 @@ import type {
   ReportEvaluationCommandData,
 } from "./evaluation-event.commands.ts";
 import type {
-  GuardrailConversation,
   GuardrailConversationInput,
+  GuardrailConversationReading,
 } from "./evaluation-guardrail-call.ts";
 import type {
   DatasetEvaluationRow,
@@ -27,6 +27,8 @@ import type {
   CustomEvaluator,
   EvaluationInputs,
   EvaluationProjectScope,
+  EvaluatorTestInput,
+  EvaluatorTestResult,
   OnlineEvaluationBacktestInput,
   OnlineEvaluationBacktestResult,
   OnlineEvaluationTestInput,
@@ -121,6 +123,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  /** Runs an unsaved evaluator on the rows given, as the member; reports nothing. */
+  testEvaluator(options: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult>;
   /**
    * Runs an unsaved online evaluation on the latest past traces its query matched, as the member,
    * each verdict set beside the saved evaluation's stored one; reports nothing.
@@ -236,7 +243,9 @@ export interface EvaluationApi {
    */
   guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
   /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */
-  readGuardrailConversation(input: GuardrailConversationInput): Promise<GuardrailConversation>;
+  readGuardrailConversation(
+    input: GuardrailConversationInput,
+  ): Promise<GuardrailConversationReading>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */

@@ -183,6 +183,7 @@ export function createEvaluationTestDoorInfrastructure(): Pick<
     runner: { runEvaluation: unreachable("evaluator runtime") },
     draftTests: {
       test: unreachable("online evaluation test runtime"),
+      testRows: unreachable("online evaluation test runtime"),
       preview: unreachable("online evaluation test runtime"),
       backtest: unreachable("online evaluation test runtime"),
       backtestOnTraces: unreachable("online evaluation test runtime"),
@@ -307,7 +308,6 @@ export const installableEvaluation: typeof evaluationProcessModule = {
 export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   foldCacheTtlSeconds: 300,
   langevalsEndpoint: undefined,
-  nlpServiceUrl: undefined,
   stagingThresholdBytes: undefined,
   stagingTtlSeconds: 600,
   evaluationMaxPayloadBytes: 16_000_000,
@@ -316,9 +316,8 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   inputsHardCeilingBytes: EVAL_INPUTS_HARD_CEILING_BYTES,
   azureContentSafetyEndpoint: undefined,
   enablePresidio: undefined,
-  enableLingua: undefined,
   evaluatorRetryWindowMinutes: 120,
   blockLocalHttpCalls: true,
   allowedProxyHosts: [],
-  isSaas: false,
+  isSaas: true,
 };

@@ -18,7 +18,7 @@ import type {
 } from "@langwatch/otlp/trace-request";
 import {
   isHeldOutIdentifierAttribute,
-  redactStringNative,
+  redactStringInTurns,
   reservesModelOrToolName,
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
@@ -105,18 +105,18 @@ export class OtlpSpanPiiRedactionService {
    * and resource attribute of a span. Runs the secrets scrubber (when enabled) and
    * essential-PII recognizers (when the effective level is essential).
    */
-  private applyNativeSpanPass(
+  private async applyNativeSpanPass(
     span: OtlpSpan,
     resource: OtlpResource | null,
     policy: ResolvedDataPrivacy,
-  ): void {
+  ): Promise<void> {
     if (!this.policy.nativePassActive(policy)) {
       return;
     }
 
     const compiled = this.policy.compileNativePatterns(policy);
     for (const attrs of spanAttributeSetsOf(span)) {
-      redactKeyValuesNative({ attributes: attrs, policy, compiled });
+      await redactKeyValuesNative({ attributes: attrs, policy, compiled });
     }
 
     if (
@@ -124,7 +124,7 @@ export class OtlpSpanPiiRedactionService {
       typeof span.status.message === "string" &&
       span.status.message.length > 0
     ) {
-      const { text } = redactStringNative({
+      const { text } = await redactStringInTurns({
         text: span.status.message,
         policy,
         compiledSecretPatterns: compiled.secrets,
@@ -136,7 +136,7 @@ export class OtlpSpanPiiRedactionService {
     }
 
     if (resource?.attributes) {
-      redactKeyValuesNative({ attributes: resource.attributes, policy, compiled });
+      await redactKeyValuesNative({ attributes: resource.attributes, policy, compiled });
     }
   }
 
@@ -199,7 +199,9 @@ export class OtlpSpanPiiRedactionService {
       return;
     }
 
-    for (const { span, resource } of spans) this.applyNativeSpanPass(span, resource, native.policy);
+    for (const { span, resource } of spans) {
+      await this.applyNativeSpanPass(span, resource, native.policy);
+    }
     await this.escalateAfterNative({ spans, policy: native.policy, level: native.level, tenantId });
   }
 

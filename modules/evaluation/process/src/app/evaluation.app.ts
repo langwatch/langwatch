@@ -30,6 +30,8 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type EvaluatorTestInput,
+  type EvaluatorTestResult,
   type OnlineEvaluationBacktestInput,
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationTraceBacktestInput,
@@ -58,14 +60,13 @@ import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
+import { openAiApiKey, Secret } from "@langwatch/secrets";
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
-import { languageDetectionEndpointOf } from "../channels/language-detection.channel.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
@@ -93,6 +94,7 @@ import {
   EvaluationBatchItemInputsService,
   type StoredInputsResolution,
 } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
+import { EvaluationBatchLateTracesService } from "../features/batch/services/evaluation-batch-late-traces.service.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
 import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
@@ -112,6 +114,7 @@ import { EvaluationConfirmedOrganizationService } from "../features/execution/se
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDraftBacktestService } from "../features/execution/services/evaluation-draft-backtest.service.ts";
+import { EvaluationDraftPreconditionService } from "../features/execution/services/evaluation-draft-precondition.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -134,6 +137,7 @@ import { EvaluationModelCascadeService } from "../features/execution/services/ev
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
 import { EvaluationQueryMatchService } from "../features/execution/services/evaluation-query-match.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../features/execution/services/evaluation-retired-evaluator.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
@@ -152,7 +156,6 @@ import type { EvaluationRepositories } from "../repositories/evaluation.reposito
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
 import { resultReasonFieldOf } from "../rules/evaluation-failure-cause.rules.ts";
-import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
@@ -191,13 +194,14 @@ function draftTestsOf({
   traceBacktests,
 }: {
   tests: Pick<EvaluationDraftTests, "test" | "preview">;
-  backtests: Pick<EvaluationDraftTests, "backtest">;
+  backtests: Pick<EvaluationDraftTests, "backtest" | "testRows">;
   traceBacktests: Pick<EvaluationTraceBacktestService, "backtest">;
 }): EvaluationDraftTests {
   return {
     test: (input) => tests.test(input),
     preview: (input) => tests.preview(input),
     backtest: (input) => backtests.backtest(input),
+    testRows: (input) => backtests.testRows(input),
     backtestOnTraces: (input) => traceBacktests.backtest(input),
   };
 }
@@ -241,6 +245,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       test: async () => unavailable("online evaluation test runtime"),
       preview: async () => unavailable("online evaluation test runtime"),
       backtest: async () => unavailable("online evaluation test runtime"),
+      testRows: async () => unavailable("online evaluation test runtime"),
       backtestOnTraces: async () => unavailable("online evaluation test runtime"),
     },
   };
@@ -317,6 +322,10 @@ interface EvaluationDraftTests {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  testRows(input: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult>;
   backtestOnTraces(input: {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
@@ -413,7 +422,6 @@ export class EvaluationModule implements EvaluationApiContract {
   };
   static readonly secrets = {
     openAi: openAiApiKey,
-    nlpInternal: nlpInternalSecret,
     azureContentSafety: Secret.load("AZURE_CONTENT_SAFETY_KEY", { optional: true }),
   } as const;
 
@@ -456,6 +464,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies,
     estimateCache,
     onlineResults,
+    batchWindows,
     members,
     commands,
     clustering,
@@ -471,6 +480,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies: EvaluationSetup["dependencies"];
     estimateCache: EvaluationRepositories["estimateCache"];
     onlineResults: EvaluationRepositories["onlineResults"];
+    batchWindows: EvaluationRepositories["batchWindows"];
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
@@ -500,10 +510,12 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
       }),
+      preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
       cache: estimateCache,
     });
     this.#onlineResults = OnlineEvaluationResultsService.create({
       repository: onlineResults,
+      windows: batchWindows,
       monitors: dependencies.monitors,
       traces: dependencies.traces,
       editorFlag: EvaluationEditorFlagService.create({
@@ -650,6 +662,9 @@ export class EvaluationModule implements EvaluationApiContract {
       results: repositories.onlineResults,
     });
     const models = EvaluationModelCascadeService.create(dependencies.modelProviders);
+    const preconditions = EvaluationDraftPreconditionService.create({
+      traces: dependencies.traces,
+    });
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       backfills: EvaluationBackfillService.create({
@@ -665,10 +680,12 @@ export class EvaluationModule implements EvaluationApiContract {
           modelProviders: dependencies.modelProviders,
           projects: dependencies.projects,
           editorFlag,
+          preconditions,
           cache: repositories.estimateCache,
         }),
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
         pages: backfillPages,
+        preconditions,
       }),
       clock: EvaluationBatchClockService.create({
         backfills: repositories.backfills,
@@ -691,8 +708,14 @@ export class EvaluationModule implements EvaluationApiContract {
           costs,
           confirmedOrganization,
           topics: channels.topics,
+          lateTraces: EvaluationBatchLateTracesService.create({
+            windows: repositories.batchWindows,
+            traces: dependencies.traces,
+            results: repositories.onlineResults,
+            analytics: dependencies.analytics,
+          }),
           models,
-          dispatch: (data) => commands.sendBatchItem(data),
+          dispatch: (data, retry) => commands.sendBatchItem(data, retry),
         }),
         monitors: dependencies.monitors,
         windows: repositories.batchWindows,
@@ -739,23 +762,12 @@ export class EvaluationModule implements EvaluationApiContract {
         telemetry,
         spend: providerSpend,
       }),
-      languageDetectionClient: LangevalsEvaluatorService.create({
-        langevals: channels.languageDetection,
-        staging,
-        config: {
-          endpoint:
-            config.nlpServiceUrl &&
-            languageDetectionEndpointOf({ nlpServiceUrl: config.nlpServiceUrl }),
-          maxRetries: LANGEVALS_MAX_RETRIES,
-          timeoutMs: LANGEVALS_TIMEOUT_MS,
-        },
-        telemetry,
-      }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
       judges: dependencies.judges,
       privacy: dependencies.privacy,
       decisionModels: dependencies.modelProviders,
+      isSaas: config.isSaas,
       judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
       monitorJudgments: EvaluationMonitorJudgmentsService.create({
         results: channels.instantEvalResults,
@@ -763,7 +775,6 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       projects: dependencies.projects,
       plans: dependencies.plans,
-      installEnvironment: environment.read(),
       telemetry,
       llmJudge: EvaluationLlmJudgeService.create({
         models: dependencies.modelProviders,
@@ -778,6 +789,7 @@ export class EvaluationModule implements EvaluationApiContract {
     const runner = EvaluationVerdictRunService.create({ execution });
     const draftTests = EvaluationDraftTestService.create({
       flag: editorFlag,
+      preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
       monitors: dependencies.monitors,
       analytics: dependencies.analytics,
       runner,
@@ -858,6 +870,7 @@ export class EvaluationModule implements EvaluationApiContract {
             runner,
             costs,
             traces: dependencies.traces,
+            execution,
           }),
           tests: draftTests,
           traceBacktests: EvaluationTraceBacktestService.create({
@@ -904,6 +917,10 @@ export class EvaluationModule implements EvaluationApiContract {
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
+        }),
+        retiredJudges: EvaluationRetiredEvaluatorService.create({
+          decisionModels: dependencies.modelProviders,
+          isSaas: config.isSaas,
         }),
         executionReceipt: EvaluationExecutionReceiptService.create({
           execution,
@@ -979,7 +996,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies: EvaluationSetup["dependencies"];
     repositories: Pick<
       EvaluationRepositories,
-      "runs" | "monitorPerformance" | "estimateCache" | "onlineResults"
+      "runs" | "monitorPerformance" | "estimateCache" | "onlineResults" | "batchWindows"
     >;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
@@ -1025,6 +1042,7 @@ export class EvaluationModule implements EvaluationApiContract {
       dependencies,
       estimateCache: repositories.estimateCache,
       onlineResults: repositories.onlineResults,
+      batchWindows: repositories.batchWindows,
       members,
       commands,
       lifecycle,
@@ -1237,7 +1255,7 @@ export class EvaluationModule implements EvaluationApiContract {
       const unavailable =
         key === PII_DETECTION_EVALUATOR
           ? piiEvaluatorAvailabilityOf(piiAccess).unavailable
-          : findUnavailability({ evaluatorType: key, environment });
+          : undefined;
 
       catalogue[key] = {
         ...evaluator,
@@ -1282,6 +1300,13 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult> {
     return this.#draftTests.backtest({ input, by });
+  }
+
+  testEvaluator(options: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult> {
+    return this.#draftTests.testRows(options);
   }
 
   backtestOnlineEvaluationOnTraces(options: {

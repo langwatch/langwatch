@@ -212,7 +212,7 @@ export class GatewayInternalDoorService {
       return refuse(503, {
         type: "service_unavailable",
         code: "guardrail_deadline_exceeded",
-        message: "a fail-closed guardrail had no verdict before its deadline; retry the request",
+        message: "a fail-closed guardrail had no verdict; retry the request",
         retryable: true,
       });
     }
@@ -236,6 +236,16 @@ export class GatewayInternalDoorService {
           policiesTriggered: verdict.policies_triggered,
         },
         "guardrail check did not allow the request",
+      );
+    } else if (verdict.reason) {
+      logger.warn(
+        {
+          vkId: parsed.data.vk_id,
+          projectId: parsed.data.project_id,
+          direction: parsed.data.direction,
+          reason: verdict.reason,
+        },
+        "guardrail let the request through without a verdict",
       );
     }
     return answer(verdict);

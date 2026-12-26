@@ -32,11 +32,13 @@ import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import {
   EvaluationEditorFlagService,
   ONLINE_EVALUATIONS_EDITOR_FLAG,
@@ -50,7 +52,11 @@ import { ESTIMATE_MATCH_COUNT_LIMIT } from "../../rules/online-evaluation-estima
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
-const VIEWER = { canSeeCosts: true, catalogue: { permissions: ["traces:view"] } } as const;
+const VIEWER = {
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  catalogue: { permissions: ["traces:view"] },
+} as const;
 
 type Condition = MonitorMatchPlan["conditions"][number];
 
@@ -178,7 +184,10 @@ function serviceOf({
   managed = false,
   nowMs,
   monitors: monitorsOverride,
+  inputs = {},
 }: {
+  /** Each trace's captured input, which a kept condition reads. */
+  inputs?: Record<string, string>;
   analytics?: ReturnType<typeof analyticsOf>;
   plan?: MonitorMatchPlan;
   issues?: { field: "query"; code: string; message: string }[];
@@ -227,6 +236,22 @@ function serviceOf({
         isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
       }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
+    }),
+    preconditions: EvaluationDraftPreconditionService.create({
+      traces: createApiFixture<TraceApi>({
+        findSummary: async ({ traceId }) =>
+          ({
+            attributes: {},
+            models: [],
+            occurredAt: 0,
+            totalDurationMs: 0,
+            containsErrorStatus: false,
+            computedInput: inputs[traceId] ?? null,
+            computedOutput: null,
+          }) as never,
+        getEvaluationSpans: async () => [],
+        getEvaluationEvents: async () => [],
+      }),
     }),
     cache,
     now: () => (nowMs ? Temporal.Instant.fromEpochMilliseconds(nowMs.value) : NOW),
@@ -1275,6 +1300,103 @@ describe("OnlineEvaluationEstimateService", () => {
     });
     const { service } = serviceOf({ analytics, cache: hanging });
     const estimate = validOf(await service.estimate(inputOf(), BY));
+    expect(estimate.matched.perDay).toBe(200);
+  });
+});
+
+describe("given a draft that kept conditions from its earlier setup", () => {
+  const preconditions: OnlineEvaluationEstimateInput["preconditions"] = [
+    { field: "input", rule: "contains", value: "order" },
+  ];
+  const inputs = { t1: "my order", t2: "hello", t3: "hi", t4: "order 12" };
+  const sampleRows = Object.keys(inputs).map((TraceId) => ({ TraceId }));
+
+  /** @scenario "The estimate counts only the matches the kept conditions let through" */
+  it("counts the matches that meet them, once for the cache", async () => {
+    const analytics = analyticsOf({ matched: 4, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    const again = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    const without = validOf(await service.estimate(inputOf(), BY));
+
+    expect(estimate.matched.perDay).toBeCloseTo(2 / 7);
+    expect(estimate.calls.perDay).toBeCloseTo(2 / 7);
+    expect(again.matched).toEqual(estimate.matched);
+    expect(analytics.passes.filter((pass) => pass.pass.kind === "keys")).toHaveLength(1);
+    expect(without.matched.perDay).toBeCloseTo(4 / 7);
+  });
+
+  /** @scenario "The estimate counts only the matches the kept conditions let through" */
+  it("applies the share the checked matches give to the rest", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+
+    expect(estimate.matched).toEqual({ perDay: 100, isAtLeast: false });
+  });
+
+  /** @scenario "An estimate scaled by the kept conditions is a minimum only when the count was" */
+  it("keeps at least from a count that stopped at its limit, and says it when none was met", async () => {
+    const capped = { matched: 1_000_001, sampleRows };
+    const { service } = serviceOf({ analytics: analyticsOf(capped), inputs });
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    expect(estimate.matched).toEqual({ perDay: 1_000_000 / 7 / 2, isAtLeast: true });
+    expect(estimate.calls.isAtLeast).toBe(true);
+
+    const exact = serviceOf({ analytics: analyticsOf({ matched: 1_000_000, sampleRows }), inputs });
+    const whole = validOf(await exact.service.estimate(inputOf({ preconditions }), BY));
+    expect(whole.matched).toEqual({ perDay: 1_000_000 / 7 / 2, isAtLeast: false });
+
+    const none = serviceOf({ analytics: analyticsOf(capped), inputs: {} });
+    const unseen = validOf(await none.service.estimate(inputOf({ preconditions }), BY));
+    expect(unseen.matched).toEqual({ perDay: 0, isAtLeast: true });
+  });
+
+  /** @scenario "A conversation's estimate checks the conditions on the conversations it counts" */
+  it("checks one trace of each conversation, and none without one", async () => {
+    const analytics = analyticsOf({ matched: 4, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    await service.estimate(inputOf({ level: "conversation", preconditions }), BY);
+
+    const checked = analytics.passes.find(({ pass }) => pass.kind === "keys");
+    expect(checked?.sql).toContain("!= '' GROUP BY");
+    expect(checked?.sql).toBe(analytics.counts()[1]);
+  });
+
+  /** @scenario "The estimate of a condition no trace meets is zero" */
+  it("counts nothing and reads no trace for a condition no trace meets", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+    const unmet: typeof preconditions = [
+      { field: "traces.error", rule: "is", value: "query_only" },
+    ];
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions: unmet }), BY));
+
+    expect(estimate.matched).toEqual({ perDay: 0, isAtLeast: false });
+    expect(analytics.passes.some(({ pass }) => pass.kind === "keys")).toBe(false);
+
+    const capped = serviceOf({
+      analytics: analyticsOf({ matched: 1_000_001, sampleRows }),
+      inputs,
+    });
+    const none = validOf(await capped.service.estimate(inputOf({ preconditions: unmet }), BY));
+    expect(none.matched).toEqual({ perDay: 0, isAtLeast: false });
+    expect(none.calls).toMatchObject({ perDay: 0, isAtLeast: false });
+  });
+
+  /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */
+  it("counts every match at batch level", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(
+      await service.estimate(inputOf({ level: "batch", preconditions }), BY),
+    );
+
     expect(estimate.matched.perDay).toBe(200);
   });
 });

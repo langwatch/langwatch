@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import { errorFacts, holdsForeignText } from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -187,6 +188,25 @@ describe("LangevalsEvaluatorService", () => {
           retryable: true,
         });
         expect(broken).toMatchObject({ httpStatus: 502, retryable: false });
+      });
+    });
+  });
+
+  describe("given the evaluator service answers with the text it was sent", () => {
+    describe("when the failure is logged", () => {
+      /** @scenario "An error that quotes another service's answer is logged without it" */
+      it("states the failure by its code and status, and the caller still reads the answer", async () => {
+        answerStatus(500, JSON.stringify({ detail: "cannot judge zq7marka" }));
+
+        const error = await evaluationFailure();
+
+        expect(error.message).toContain("zq7marka");
+        expect(holdsForeignText(error)).toBe(true);
+        expect(JSON.stringify(errorFacts(error))).not.toContain("zq7marka");
+        expect(errorFacts(error)).toMatchObject({
+          code: "evaluator_execution_error",
+          meta: { httpStatus: 500 },
+        });
       });
     });
   });

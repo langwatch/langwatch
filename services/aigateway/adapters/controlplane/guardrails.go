@@ -3,9 +3,11 @@ package controlplane
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -18,12 +20,20 @@ import (
 
 // EvaluatePre runs pre-request guardrails.
 func (c *Client) EvaluatePre(ctx context.Context, bundle *domain.Bundle, req *domain.Request) (domain.GuardrailVerdict, error) {
-	return c.evaluateGuardrail(ctx, bundle, "request", req.Body, c.guardrailTimeouts.Pre)
+	return c.evaluateGuardrail(ctx, bundle, guardrailCall{
+		direction: "request", content: req.Body, timeout: c.guardrailTimeouts.Pre,
+	})
 }
 
 // EvaluatePost runs post-response guardrails.
-func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, _ *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) {
-	return c.evaluateGuardrail(ctx, bundle, "response", resp.Body, c.guardrailTimeouts.Post)
+func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, req *domain.Request, resp *domain.Response) (domain.GuardrailVerdict, error) { //nolint:revive // the app port sets this signature
+	call := guardrailCall{
+		direction: "response", content: resp.Body, timeout: c.guardrailTimeouts.Post,
+	}
+	if bundle.Config.Guardrails.ResponseReadsRequest && req != nil {
+		call.request = req.Body
+	}
+	return c.evaluateGuardrail(ctx, bundle, call)
 }
 
 // EvaluateChunk runs stream-chunk guardrails.
@@ -34,7 +44,12 @@ func (c *Client) EvaluatePost(ctx context.Context, bundle *domain.Bundle, _ *dom
 // allow the gateway could not justify and an allow a guardrail actually
 // granted are not the same thing to whoever is watching enforcement.
 func (c *Client) EvaluateChunk(ctx context.Context, bundle *domain.Bundle, _ *domain.Request, chunk []byte) (domain.GuardrailVerdict, error) {
-	verdict, err := c.evaluateGuardrail(ctx, bundle, "stream_chunk", chunk, c.guardrailTimeouts.StreamChunk)
+	verdict, err := c.evaluateGuardrail(ctx, bundle, guardrailCall{
+		direction: "stream_chunk", content: chunk, timeout: c.guardrailTimeouts.StreamChunk,
+	})
+	if err == nil && verdict.FailedOpen {
+		recordStreamChunkFailOpen(ctx, errors.New(verdict.FailOpenReason))
+	}
 	if err != nil {
 		c.logger.Debug("guardrail_chunk_fail_open", zap.Error(err))
 		recordStreamChunkFailOpen(ctx, err)
@@ -91,6 +106,13 @@ type guardrailCheckResponse struct {
 	Decision          string   `json:"decision"`
 	Reason            string   `json:"reason,omitempty"`
 	PoliciesTriggered []string `json:"policies_triggered,omitempty"`
+	// FailedOpen names the guardrails that let an allowed call through without a verdict.
+	FailedOpen []guardrailFailedOpen `json:"failed_open,omitempty"`
+}
+
+type guardrailFailedOpen struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 // contentFor packs the raw payload into the contract's content object.
@@ -144,11 +166,35 @@ func assistantText(payload []byte) string {
 	return string(payload)
 }
 
-func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, direction string, content []byte, timeout time.Duration) (domain.GuardrailVerdict, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+// guardrailCall is one direction's check: what it judges and how long it may take.
+type guardrailCall struct {
+	direction string
+	content   []byte
+	// request is the body the model answered, only for a response check that reads it.
+	request []byte
+	timeout time.Duration
+}
+
+// contentOf packs the judged payload, with the request beside a reply that is
+// read together with it.
+func contentOf(call guardrailCall) (guardrailCheckContent, error) {
+	packed, err := contentFor(call.direction, call.content)
+	if err != nil || len(call.request) == 0 {
+		return packed, err
+	}
+	request, err := contentFor("request", call.request)
+	if err != nil {
+		return packed, err
+	}
+	packed.Messages, packed.Tools, packed.MCPs = request.Messages, request.Tools, request.MCPs
+	return packed, nil
+}
+
+func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, call guardrailCall) (domain.GuardrailVerdict, error) {
+	ctx, cancel := context.WithTimeout(ctx, call.timeout)
 	defer cancel()
 
-	packed, err := contentFor(direction, content)
+	packed, err := contentOf(call)
 	if err != nil {
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err
 	}
@@ -156,9 +202,9 @@ func (c *Client) evaluateGuardrail(ctx context.Context, bundle *domain.Bundle, d
 	body, err := json.Marshal(guardrailCheckRequest{
 		VirtualKeyID: bundle.VirtualKeyID,
 		ProjectID:    bundle.ProjectID,
-		Direction:    direction,
+		Direction:    call.direction,
 		Content:      packed,
-		GuardrailIDs: bundle.Config.Guardrails.IDs(direction),
+		GuardrailIDs: bundle.Config.Guardrails.IDs(call.direction),
 	})
 	if err != nil {
 		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, err
@@ -206,11 +252,29 @@ func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) 
 	case "modify":
 		return domain.GuardrailVerdict{Action: domain.GuardrailModify, Message: result.Reason}, nil
 	case "allow":
-		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, nil
+		reason := failOpenReason(result)
+		return domain.GuardrailVerdict{
+			Action:         domain.GuardrailAllow,
+			FailedOpen:     reason != "",
+			FailOpenReason: reason,
+		}, nil
 	}
 	// An unrecognized verdict means the two sides disagree about the wire
 	// shape. Surface it as an error so the caller's failure mode decides,
 	// rather than silently allowing the request.
 	return domain.GuardrailVerdict{Action: domain.GuardrailAllow},
 		fmt.Errorf("guardrail check returned unknown decision %q", result.Decision)
+}
+
+// failOpenReason names each guardrail that failed open with why, for the span. It is empty on an
+// allow every guardrail granted. A control plane that names none gives the reason alone.
+func failOpenReason(result guardrailCheckResponse) string {
+	if len(result.FailedOpen) == 0 {
+		return result.Reason
+	}
+	reasons := make([]string, 0, len(result.FailedOpen))
+	for _, f := range result.FailedOpen {
+		reasons = append(reasons, f.ID+": "+f.Reason)
+	}
+	return strings.Join(reasons, "; ")
 }

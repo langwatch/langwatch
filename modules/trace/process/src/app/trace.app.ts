@@ -176,6 +176,8 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateArrival,
+  type LateArrivalsInput,
   type LateTraceCountInput,
   type TraceCandidate,
   type TraceCandidatePageInput,
@@ -3143,6 +3145,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.countLateTraces(input);
   }
 
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]> {
+    return this.#dependencies.traces.existence.findLateArrivals(input);
+  }
+
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
   }
@@ -5083,7 +5089,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       this.assertPredefinedEventPayload(rawBody);
       return body;
     } catch (error) {
-      logger.warn({ error, body: rawBody, projectId }, "invalid event received");
+      logger.warn({ error, projectId }, "invalid event received");
       this.reportError(error);
       throw new TrackedEventInvalidError(this.describeValidationError(error));
     }

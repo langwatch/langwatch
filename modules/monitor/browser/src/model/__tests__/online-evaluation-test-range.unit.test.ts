@@ -62,6 +62,21 @@ describe("given the line under the menus", () => {
     expect(lineOf({ listed: 50, hasMore: false })).toBe("about $0.02 to run");
     expect(lineOf({ listed: 0, hasMore: false })).toBe("");
   });
+
+  /** @scenario "Test it says its calls are billed when a judge call has no price" */
+  it("says each call is billed only when its price is not known", () => {
+    expect(lineOf({ estimate: { isUnpriced: true } })).toBe(
+      "Latest 5 listed, more matched · Each call is billed as a test",
+    );
+    expect(lineOf({ hasMore: false, estimate: { costPerCallUsd: 0 } })).toBe("");
+  });
+
+  /** @scenario "Test it says how many matches its conditions were checked on when it lists too few" */
+  it("counts the checked matches in place of the estimate", () => {
+    expect(lineOf({ listed: 3, checkedMatches: 200, estimate: {} })).toBe(
+      "3 of the first 200 match",
+    );
+  });
 });
 
 describe("given the examples of a run", () => {
@@ -77,5 +92,15 @@ describe("given the examples of a run", () => {
     }
     expect(testCountOf({ value: "20", fallback: 5 })).toBe(20);
     expect(testCountOf({ value: "many", fallback: 5 })).toBe(5);
+  });
+
+  /** @scenario "A long list of rows is judged whole" */
+  it("still judges every row past a hundred, at most 10 at once", () => {
+    for (const count of [101, 750]) {
+      const { requests, atOnce } = testRequestsOf(rows(count));
+      expect(requests.flat()).toEqual(rows(count));
+      expect((requests[0]?.length ?? 0) * atOnce).toBeLessThanOrEqual(10);
+      expect(atOnce).toBeGreaterThanOrEqual(1);
+    }
   });
 });

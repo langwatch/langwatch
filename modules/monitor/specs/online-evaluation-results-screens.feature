@@ -513,6 +513,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
       When the viewer opens its Results tab
       Then the headline reads "Matched", "17" and "of 850 traces, 2%"
+      And the pass rate its chart draws reads "Pass rate", "98%" and "17 of 850 failed" beside it
       And the cost reads "$0.00"
 
     @unit

@@ -37,6 +37,10 @@ export const Default: Story = {};
 
 export const WithBadges: Story = { args: { badges: <Badge>HTTP</Badge> } };
 
+export const TitleBesideTheIcon: Story = {
+  args: { titlePlacement: "beside", tag: <Badge size="xs">v3</Badge>, meta: "Online evaluation" },
+};
+
 export const Selected: Story = { args: { selected: true, menu: undefined } };
 
 export const LongText: Story = {

@@ -32,7 +32,7 @@ const INSTANT_EVAL_JUDGE_BACKEND_KINDS = [
 ] as const;
 export type InstantEvalJudgeBackendKind = (typeof INSTANT_EVAL_JUDGE_BACKEND_KINDS)[number];
 
-/** The kinds that answer as an LLM: one question per call, taken as sure. */
+/** The kinds that answer as an LLM: one question per call, asked how sure it is when compared. */
 export const INSTANT_EVAL_JUDGE_LLM_KINDS = [
   "anthropic_messages",
   "openai_responses",
@@ -182,7 +182,8 @@ const routeEntrySchema = z
     escalateTo: z.string().min(1).optional(),
     /**
      * Escalate when the answer's sureness is below it. Yes or no: |2p - 1|, so 0.7 escalates
-     * 0.15 < p < 0.85. A score or a category: its kind's sureness rule, also from 0 to 1.
+     * 0.15 < p < 0.85. A score or a category: its kind's sureness rule, also from 0 to 1. An LLM
+     * primary, any kind: how sure it says it is, 50 or less as 0 and 100 as 1.
      */
     threshold: z.number().gt(0).lte(1).optional(),
     pairWith: z.string().min(1).optional(),
@@ -302,14 +303,6 @@ const instantEvalJudgeRouteTableSchemaDefinition = z
       .object({ backend: z.string().min(1) })
       .readonly()
       .optional(),
-    /**
-     * The one backend, with its fallbacks, that answers a routed guardrail check of any kind. A
-     * table without it asks the primary of the slot the check would take (ADR-190 decision 18).
-     */
-    guardrail: z
-      .object({ backend: z.string().min(1) })
-      .readonly()
-      .optional(),
   })
   .superRefine((table, ctx) => {
     for (const issue of routeTableIssues(table)) ctx.addIssue({ code: "custom", message: issue });
@@ -342,10 +335,6 @@ function routeTableIssues(table: RouteTableShape): string[] {
   }
   issues.push(...kindIssues({ table, slotKeys }));
   issues.push(...scenarioDecisionIssues(table));
-  const guardrail = table.guardrail?.backend;
-  if (guardrail !== undefined && !table.backends[guardrail]) {
-    issues.push(`guardrail: unknown backend ${guardrail}`);
-  }
   return issues;
 }
 
@@ -600,8 +589,8 @@ function pairMembersOf({
 }
 
 /**
- * An LLM answers yes or no, a probability of one or zero, so it would always win a pair's
- * confidence pick; pairs are for decision models, and an LLM only escalates.
+ * How sure an LLM says it is and a decision model's probability are not one scale, so a pair's
+ * pick could not compare them; pairs are for decision models.
  */
 function isLlmBackendOf(table: RouteTableShape) {
   return (name: string): boolean => {
@@ -609,7 +598,7 @@ function isLlmBackendOf(table: RouteTableShape) {
   };
 }
 
-/** Whether a backend answers as an LLM: one question per call, taken as sure. */
+/** Whether a backend answers as an LLM: one question per call. */
 export function isInstantEvalJudgeLlmBackend({
   backend,
   table,
@@ -741,7 +730,7 @@ const instantEvalJudgeRouteRequestSchemaDefinition = z
     inputView: inputViewSchema.optional(),
     /** e.g. sentiment, intent, language, handoff, tool_args, grounding; a key of the mapping. */
     questionCategory: z.string().min(1).optional(),
-    /** A check with 0.8 s or 5 s to answer: one backend is asked, no gate, pair or escalation. */
+    /** A guardrail check: the backends of any other call, within `GUARDRAIL_JUDGE_LIMITS`. */
     isGuardrail: z.boolean().optional(),
     /** The partial views the caller rendered; a plan for a view not sent judges the full text. */
     views: z.object({ text: z.string().optional(), tools: z.string().optional() }).optional(),
@@ -762,8 +751,16 @@ export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteR
  */
 export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
 
-/** The search route of a guardrail check, which asks one backend and never escalates. */
-export const GUARDRAIL_ROUTE: InstantEvalJudgeRouteRequest = { job: "search", isGuardrail: true };
+/**
+ * How long a guardrail check may take in all, and its first send while another model is left to
+ * ask. An unsure answer's escalation ends by `escalateByMs`, so that answer can still be returned
+ * before the gateway's own 12 s, which start up to 2 s earlier (ADR-190 decision 18).
+ */
+export const GUARDRAIL_JUDGE_LIMITS = {
+  totalMs: 12_000,
+  firstSendMs: 5_000,
+  escalateByMs: 9_000,
+} as const;
 
 /** A short text for a table read: whether search routes does not depend on the text. */
 export const INSTANT_EVAL_ROUTING_PROBE_TEXT = "x";

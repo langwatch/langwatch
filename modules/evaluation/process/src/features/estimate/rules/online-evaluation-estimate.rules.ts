@@ -322,6 +322,27 @@ export function dailyOf({
   return { perDay: Math.min(count, limit) / days, isAtLeast };
 }
 
+/**
+ * A daily figure cut to the share of checked matches that met the draft's kept conditions. It is a
+ * minimum when the count it scales is one, or when none met and matches were left unchecked. None
+ * met with every match checked is zero, however many there are.
+ */
+export function meetingConditions({
+  matched,
+  count,
+  met,
+  checked,
+}: {
+  matched: Readonly<{ perDay: number; isAtLeast: boolean }>;
+  count: number;
+  met: number;
+  checked: number;
+}): Readonly<{ perDay: number; isAtLeast: boolean }> {
+  if (checked === 0) return matched;
+  if (met === 0) return { perDay: 0, isAtLeast: checked < count };
+  return { ...matched, perDay: matched.perDay * (met / checked) };
+}
+
 /** Read beside the variables, never sent as text. */
 const UNSIZED_COLUMNS = new Set(["TraceId", INPUT_MEDIA_COLUMN, OUTPUT_MEDIA_COLUMN]);
 

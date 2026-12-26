@@ -5,7 +5,6 @@ import {
   evaluatorConfigSchema,
   evaluatorIdOrSlugInputSchema,
   evaluatorTypeSchema,
-  fieldType,
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
@@ -32,12 +31,16 @@ import {
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import {
+  assertNotRetired,
+  builtInEvaluatorWithFields,
+  codeEvaluatorWithFields,
+} from "../rules/evaluator-fields.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
-import { EvaluatorCodeService } from "./evaluator-code.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
-import { EvaluatorNativeService } from "./evaluator-native.service.ts";
+import { EvaluatorRunService } from "./evaluator-run.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
 import { EvaluatorWorkflowVersionService } from "./evaluator-workflow-version.service.ts";
 
@@ -61,63 +64,8 @@ export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
   engineFrom?: Evaluator;
 };
 
-function evaluatorResultFieldType(identifier: string): string {
-  if (identifier === "score") return "float";
-  if (identifier === "passed") return "bool";
-
-  return "str";
-}
-
-/** The evaluator runtime this module composes over its own repository. */
-function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const config = codeEvaluatorConfigSchema.safeParse(evaluator.config);
-
-  return {
-    ...evaluator,
-    fields: config.success ? config.data.inputs : [],
-    outputFields: config.success ? config.data.outputs : [...standardEvaluatorOutputFields],
-  };
-}
-
-function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const evaluatorConfig = evaluatorConfigSchema.safeParse(evaluator.config);
-  const evaluatorType =
-    evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
-      ? evaluatorConfig.data.evaluatorType
-      : undefined;
-  const definition = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS]
-    : undefined;
-  const fields: EvaluatorField[] = definition
-    ? [
-        ...definition.requiredFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-        })),
-        ...definition.optionalFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-          optional: true,
-        })),
-      ]
-    : [];
-  const outputFields = definition
-    ? Object.keys(definition.result).map((identifier) => ({
-        identifier,
-        type: evaluatorResultFieldType(identifier),
-      }))
-    : [...standardEvaluatorOutputFields];
-
-  return {
-    ...evaluator,
-    fields,
-    outputFields: outputFields.length ? outputFields : [...standardEvaluatorOutputFields],
-  };
-}
-
 export class EvaluatorService {
-  private readonly code: EvaluatorCodeService;
-  private readonly native = EvaluatorNativeService.create();
+  private readonly runs: EvaluatorRunService;
   private readonly execution: EvaluatorExecutionService;
   private readonly workflowVersions: EvaluatorWorkflowVersionService;
 
@@ -126,21 +74,21 @@ export class EvaluatorService {
   }
 
   private constructor(private readonly options: EvaluatorServiceOptions) {
-    this.code = EvaluatorCodeService.create(options);
+    this.runs = EvaluatorRunService.create(options);
     this.execution = EvaluatorExecutionService.create(options);
     this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
   }
 
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.native.execute(input);
+    return this.runs.executeNative(input);
   }
 
   augmentResult(input: EvaluatorResultAugmentationInput): SingleEvaluationResult {
-    return this.native.augment(input);
+    return this.runs.augment(input);
   }
 
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.code.execute(input);
+    return this.runs.executeCode(input);
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator[]> {
@@ -217,6 +165,8 @@ export class EvaluatorService {
     if (parsed.data === "code") {
       codeEvaluatorConfigSchema.parse(config);
     }
+    // A copy carries its source as it is, a check the upgrade has not moved yet included.
+    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({

@@ -12,6 +12,7 @@ import {
   INSTANT_EVALS_ROUTED_FLAG,
   type InstantEvalJudgeApi,
   type InstantEvalQuestion,
+  type InstantEvalSearchCeilingRates,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -30,6 +31,17 @@ type SearchRoutingDeps = {
 };
 
 type RoutedAsk = { projectId: string; questions: readonly InstantEvalQuestion[] };
+type RoutedRequests = {
+  projectId: string;
+  requests: readonly { text: string; questions: readonly InstantEvalQuestion[] }[];
+};
+type QueryBounds =
+  | Readonly<{ outcome: "unbounded" }>
+  | Readonly<{
+      outcome: "bounded";
+      oneRequestNanoUsd: number;
+      rates: InstantEvalSearchCeilingRates | undefined;
+    }>;
 type FlagScope = { kind: "project"; projectId: string; organizationId: string };
 
 export class InstantEvalSearchRoutingService {
@@ -45,6 +57,32 @@ export class InstantEvalSearchRoutingService {
     if (await this.#isFlagOn({ flag: INSTANT_EVALS_SEARCH_ROUTER_FLAG, scope })) return true;
     const { isRouted } = await this.#routingOf({ projectId, scope, questions });
     return isRouted;
+  }
+
+  /**
+   * What the dearest of a query's requests can cost at worst and the deployed rates, which its
+   * ceiling is made of. Many questions on a short text can cost more than one on a long text.
+   * Unbounded where the leaf does not route one of them or cannot be read.
+   */
+  async getQueryBounds({ projectId, requests }: RoutedRequests): Promise<QueryBounds> {
+    try {
+      let oneRequestNanoUsd = 0;
+      let rates: InstantEvalSearchCeilingRates | undefined;
+      for (const request of requests) {
+        // The query already routes, whichever flag allowed its questions.
+        const call = await this.deps.judges.routedSearchCall({
+          ...request,
+          coverage: "every_call",
+        });
+        if (call.outcome !== "routed") return { outcome: "unbounded" };
+        oneRequestNanoUsd = Math.max(oneRequestNanoUsd, call.ceilingNanoUsd);
+        rates = call.runCeiling;
+      }
+      return { outcome: "bounded", oneRequestNanoUsd, rates };
+    } catch (error) {
+      logger.error({ projectId, error }, "Instant Eval query bounds could not be read");
+      return { outcome: "unbounded" };
+    }
   }
 
   /**

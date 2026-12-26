@@ -231,7 +231,7 @@ describe("WorkflowEvaluationService.run", () => {
   });
 
   describe("given the caller has already stopped waiting", () => {
-    /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
+    /** @scenario "the control plane stops a request-direction check at 12 seconds" */
     it("starts no workflow run and answers an error result", async () => {
       const run = vi.fn<WorkflowApi["run"]>();
       const caller = new AbortController();

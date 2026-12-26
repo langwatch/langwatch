@@ -30,10 +30,7 @@ export function runAgentSandboxKeyReap(deps: AgentSandboxKeyReapDeps): () => Pro
         before: startedAt - REAP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Agent sandbox key reap outbox retention failed",
-      );
+      logger.warn({ error }, "Agent sandbox key reap outbox retention failed");
     }
   };
 }

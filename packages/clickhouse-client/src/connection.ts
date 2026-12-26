@@ -1,5 +1,6 @@
 import type { ClickHouseConfiguration } from "./config.ts";
 import { SHARED_CLICKHOUSE_TARGET } from "./idIndexFlags.ts";
+import type { OrganizationMoves, StagedServer } from "./organizationMoves.ts";
 import {
   createTenantRouter,
   type PrivateRouteRefusalFactory,
@@ -45,6 +46,16 @@ export interface ClickHouseConnectionServiceOptions<Client extends ClickHouseClo
   maxTenantCacheEntries?: number | undefined;
   /** What a refused private route throws; the router's plain error by default. */
   refusal?: PrivateRouteRefusalFactory | undefined;
+  /** The organizations that can move between servers while this process runs. */
+  moving?: MovingOrganizations | undefined;
+}
+
+/** The staged servers a process may start to serve, and the routes that change as it does. */
+export interface MovingOrganizations {
+  readonly moves: Pick<OrganizationMoves, "assertKnown">;
+  /** Every private route by organisation, live ones included; the moves change it in place. */
+  readonly routes: ReadonlyMap<string, string>;
+  readonly staged: readonly StagedServer[];
 }
 
 export interface ClickHouseInstance<Client extends ClickHouseCloseableClient> {
@@ -60,13 +71,35 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
     string,
     { instance: string; cluster: string; target: string }
   >();
+  /** Clients of a server this process already serves, resolving names in a move's database. */
+  private readonly moveUrls = new Set<string>();
+  /** Private routes by organisation: the configured ones, or the moving ones in place of them. */
+  private readonly routes: ReadonlyMap<string, string>;
   private state: "open" | "closing" | "closed" = "open";
 
-  private constructor(
-    private readonly configuration: ClickHouseConfiguration,
-    private readonly router: TenantRouter,
-    private readonly clientFactory: ClickHouseClientFactory<Client>,
-  ) {
+  private readonly configuration: ClickHouseConfiguration;
+  private readonly router: TenantRouter;
+  private readonly clientFactory: ClickHouseClientFactory<Client>;
+  private readonly moving: MovingOrganizations | undefined;
+
+  private constructor({
+    configuration,
+    router,
+    clientFactory,
+    moving,
+  }: {
+    configuration: ClickHouseConfiguration;
+    router: TenantRouter;
+    clientFactory: ClickHouseClientFactory<Client>;
+    moving?: MovingOrganizations | undefined;
+  }) {
+    this.configuration = configuration;
+    this.router = router;
+    this.clientFactory = clientFactory;
+    this.moving = moving;
+    this.routes =
+      moving?.routes ??
+      new Map([...configuration.privateRoutes].map(([id, { url }]) => [id, url] as const));
     const shared = configuration.shared;
     if (shared !== undefined) {
       this.endpointByUrl.set(shared.url, {
@@ -86,14 +119,23 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
         target: route.organizationId,
       });
     }
+    for (const { organizationId, url } of moving?.staged ?? []) {
+      if (this.endpointByUrl.has(url)) continue;
+      this.endpointByUrl.set(url, {
+        instance: organizationId,
+        cluster: organizationId,
+        target: organizationId,
+      });
+    }
   }
 
   static create<Client extends ClickHouseCloseableClient>(input: {
     configuration: ClickHouseConfiguration;
     router: TenantRouter;
     clientFactory: ClickHouseClientFactory<Client>;
+    moving?: MovingOrganizations | undefined;
   }): ClickHouseConnection<Client> {
-    return new ClickHouseConnection(input.configuration, input.router, input.clientFactory);
+    return new ClickHouseConnection(input);
   }
 
   async resolve(tenantId: string): Promise<Client> {
@@ -145,8 +187,8 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
         tenantId,
       );
     }
-    const configured = this.configuration.privateRoutes.get(organizationId);
-    if (configured !== undefined) return { kind: "private", organizationId, url: configured.url };
+    const url = this.routes.get(organizationId);
+    if (url !== undefined) return { kind: "private", organizationId, url };
     const route = await this.router.routeOrganization(organizationId);
     this.assertOpen();
     return route;
@@ -168,12 +210,32 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
    */
   resolveOrganization(organizationId: string): Client {
     this.assertOpen();
-    const route = this.configuration.privateRoutes.get(organizationId);
-    if (route === undefined) {
+    this.moving?.moves.assertKnown({ organizationId });
+    const url = this.routes.get(organizationId);
+    if (url === undefined) {
       this.router.assertRoutable(organizationId);
       return this.shared();
     }
-    return this.clientFor(route.url);
+    return this.clientFor(url);
+  }
+
+  /** The server of `client`, for statements whose names resolve in another of its databases. */
+  inDatabase({ client, database }: { client: Client; database: string }): Client {
+    this.assertOpen();
+    const [url] = [...this.clientByUrl].find(([, created]) => created === client) ?? [];
+    const endpoint = url === undefined ? undefined : this.endpointByUrl.get(url);
+    if (url === undefined || endpoint === undefined) {
+      throw new Error("A move's database is reached through a client this connection created.");
+    }
+    const named = new URL(url);
+    named.pathname = `/${database}`;
+    named.searchParams.delete("database");
+    const moveUrl = named.toString();
+    if (!this.endpointByUrl.has(moveUrl)) {
+      this.endpointByUrl.set(moveUrl, endpoint);
+      this.moveUrls.add(moveUrl);
+    }
+    return this.clientFor(moveUrl);
   }
 
   /** Returns the shared endpoint when this process is configured to have one. */
@@ -199,9 +261,16 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
     this.assertOpen();
     const instances: ClickHouseInstance<Client>[] = [];
     for (const [url, endpoint] of this.endpointByUrl) {
+      if (!this.serves({ url, target: endpoint.target })) continue;
       instances.push({ target: endpoint.target, client: this.clientFor(url) });
     }
     return instances;
+  }
+
+  /** Whether an endpoint serves statements now: not a staged one, nor a move's own database. */
+  private serves({ url, target }: { url: string; target: string }): boolean {
+    if (this.moveUrls.has(url)) return false;
+    return target === "shared" || this.routes.get(target) === url;
   }
 
   /** Lists only endpoints already materialised by a caller; never creates one. */
@@ -304,8 +373,10 @@ export class ClickHouseConnectionService<Client extends ClickHouseCloseableClien
   private readonly clientFactory: ClickHouseClientFactory<Client>;
   private readonly maxTenantCacheEntries: number | undefined;
   private readonly refusal: PrivateRouteRefusalFactory | undefined;
+  private readonly moving: MovingOrganizations | undefined;
 
   private constructor(options: ClickHouseConnectionServiceOptions<Client>) {
+    this.moving = options.moving;
     this.directory = options.directory;
     this.clientFactory = options.clientFactory;
     this.maxTenantCacheEntries = options.maxTenantCacheEntries;
@@ -319,10 +390,13 @@ export class ClickHouseConnectionService<Client extends ClickHouseCloseableClien
   }
 
   connect(configuration: ClickHouseConfiguration): ClickHouseConnection<Client> {
-    const routes = new Map<string, string>();
-    for (const route of configuration.privateRoutes.values()) {
-      routes.set(route.organizationId, route.url);
-    }
+    const routes =
+      this.moving?.routes ??
+      new Map(
+        [...configuration.privateRoutes.values()].map(
+          ({ organizationId, url }) => [organizationId, url] as const,
+        ),
+      );
     const router = createTenantRouter({
       table: {
         routes,
@@ -348,6 +422,7 @@ export class ClickHouseConnectionService<Client extends ClickHouseCloseableClien
       configuration,
       router,
       clientFactory: this.clientFactory,
+      moving: this.moving,
     });
   }
 }

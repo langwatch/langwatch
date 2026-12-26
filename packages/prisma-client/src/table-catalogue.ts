@@ -31,6 +31,8 @@ export const prismaTableCatalogue = {
   "SeatRequest": "SeatRequest",
   "OverseerAccessRequest": "OverseerAccessRequest",
   "OrganizationSeatLease": "OrganizationSeatLease",
+  "ClickHouseServerMove": "ClickHouseServerMove",
+  "ClickHouseServerMoveReport": "ClickHouseServerMoveReport",
   "OrganizationAccessNotice": "OrganizationAccessNotice",
   "Team": "Team",
   "Organization": "Organization",
@@ -708,6 +710,29 @@ export const prismaModelFieldCatalogue = {
     "expiresAt",
     "createdAt"
   ],
+  "ClickHouseServerMove": [
+    "organizationId",
+    "label",
+    "number",
+    "phase",
+    "heldSince",
+    "heldUntil",
+    "writeDatabase",
+    "writeRole",
+    "returnRole",
+    "direction",
+    "note",
+    "copiedSince",
+    "createdAt",
+    "updatedAt"
+  ],
+  "ClickHouseServerMoveReport": [
+    "organizationId",
+    "processId",
+    "number",
+    "earlierWrites",
+    "reportedAt"
+  ],
   "OrganizationAccessNotice": [
     "id",
     "organizationId",
@@ -1211,7 +1236,12 @@ export const prismaModelFieldCatalogue = {
     "error",
     "startedAt",
     "finishedAt",
-    "reportedAt"
+    "reportedAt",
+    "lateReadAt",
+    "lateItems",
+    "lateAfterTraceId",
+    "lateSinceAt",
+    "byConversation"
   ],
   "OnlineEvaluationBackfill": [
     "id",
@@ -3038,6 +3068,9 @@ export const prismaModelFieldCatalogue = {
     "description",
     "evaluatorId",
     "evaluator",
+    "evaluatorLabel",
+    "variables",
+    "usesMonitor",
     "direction",
     "failureMode",
     "archivedAt",
@@ -4340,6 +4373,8 @@ export const prismaRelationCatalogue = {
   "SeatRequest": {},
   "OverseerAccessRequest": {},
   "OrganizationSeatLease": {},
+  "ClickHouseServerMove": {},
+  "ClickHouseServerMoveReport": {},
   "OrganizationAccessNotice": {},
   "Team": {
     "members": "TeamUser",

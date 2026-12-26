@@ -26,7 +26,7 @@ function dataFor(input: {
   upstream?: Record<string, unknown>;
 }) {
   return EvaluationDataService.create(
-    createApiFixture<EvaluationExecutionDeps>({ installEnvironment: {} }),
+    createApiFixture<EvaluationExecutionDeps>({}),
   ).buildDataForEvaluation({
     evaluatorType: input.evaluatorType,
     trace: TRACE,

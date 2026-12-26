@@ -79,7 +79,10 @@ export function monitorApiModule() {
           },
           evaluations: {
             previewOnlineEvaluationTest: {
-              fetch: () => Promise.resolve({ traces: [LISTED], hasMore: false, cutToDays: null }),
+              fetch: (input: Record<string, unknown>) => {
+                store.writes.push({ procedure: "backtestList", input });
+                return Promise.resolve({ traces: [LISTED], hasMore: false, cutToDays: null });
+              },
             },
           },
         })) as never,
@@ -89,6 +92,7 @@ export function monitorApiModule() {
               useQuery: (_input: unknown, options?: { enabled?: boolean }) =>
                 answered(options?.enabled === false ? undefined : store.monitors),
             },
+            rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
               useQuery: (input: { level: string; query: string }, options: { enabled: boolean }) =>
                 answered(
@@ -132,7 +136,12 @@ export function monitorApiModule() {
           {
             availableEvaluators: { useQuery: () => answered({ "presidio/pii_detection": {} }) },
             listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
-            estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
+            estimateOnlineEvaluationCost: {
+              useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
+                if (options.enabled) store.writes.push({ procedure: "estimate", input });
+                return answered(undefined);
+              },
+            },
             testOnlineEvaluation: mutation("test", () => ({
               window: WINDOW,
               traces: [verdict()],

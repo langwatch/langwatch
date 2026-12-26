@@ -101,9 +101,35 @@ Feature: Batch level in the online evaluation editor
     Then the closing parenthesis sits on its own line after the comment
     And the closing ; is left out
 
-  @unit @integration
-  Scenario: A saved statement the words cannot say gains no condition when its level changes
-    Given a saved evaluation over all traffic whose query holds a comment
+  # A batch accepts a query over either view, so the item picked does not say what it reads.
+  @integration
+  Scenario: The batch's question follows the view its query reads
+    Given a batch-level evaluation over traces whose query Simple cannot show in full and whose question reads {{output}}
+    When the member leaves Trace as the batch item and writes a query over conversations
+    Then the question reads {{conversation}}
+    And picking Conversation as the item leaves it reading {{conversation}}
+    When they write a query over traces that selects only output
+    Then the question reads {{output}}
+
+  @integration
+  Scenario: A query the words cannot show in full stays as written when its level changes
+    Given a saved evaluation whose query holds an ORDER BY and a comment
+    When the member picks Conversation, then Batch
+    Then the Query tab still shows the query as it was written, and it is checked at the level picked
+    When they save
+    Then the query is saved as written, with only the bounds of the batch's window added
+    And the judge still reads the variables the query selects
+
+  @integration
+  Scenario: Simple opens once the batch item is the one the typed query reads
+    Given the member picked Batch over traces and typed a query over conversations that Simple can show in full
+    Then Simple is closed, since the item is a trace
+    When the member picks Conversation as the item
+    Then Simple opens and the query stays as typed
+
+  @unit
+  Scenario: A saved evaluation left without a query gains no condition when its level changes
+    Given a saved evaluation whose query was emptied
     When the member picks Batch or Conversation
     Then the new statement reads the level's default variables with no application condition
     And a new evaluation still starts from its live application
@@ -158,7 +184,7 @@ Feature: Batch level in the online evaluation editor
 
   @integration
   Scenario: The level settings offer Batch
-    When the member opens the level token in Plain words
+    When the member opens the level token in Simple
     Then Trace, Conversation and Batch can be picked, with no "Soon" label
 
   @integration
@@ -166,13 +192,14 @@ Feature: Batch level in the online evaluation editor
     When the member picks Batch
     Then the period offers Hourly, Daily and Weekly, with Daily picked
     And the item offers Trace and Conversation
-    And the hint names this hour at the project's minute, such as "Every day at 16:37, over the day before."
+    And the hour picked is this hour at the project's minute
+    And picking Hourly, which has no hour to pick, says when it runs
 
   @integration
   Scenario: Picking Batch over traces bounds the statement by the window
     When the member picks Batch
     Then the Query tab reads FROM traces and bounds OccurredAt by the period start and end
-    And Plain words reads "Every day's traces from your live application, not tests or simulations, the judge reads the input and the output."
+    And Simple reads "Every day's traces from your live application, not tests or simulations, the judge reads the input and the output."
 
   @integration
   Scenario: Picking Conversation as the batch item reads the conversations view
@@ -190,7 +217,7 @@ Feature: Batch level in the online evaluation editor
 
   @integration
   Scenario: A weekly batch of conversations saves from plain words alone
-    Given a new evaluation on Plain words
+    Given a new evaluation on Simple
     When the member opens the level, picks Batch, Weekly and Conversation, then closes it and saves
     Then no refusal about the batch's window is shown at any step
     And the online evaluation is written over conversations bounded by the week, with the weekly schedule

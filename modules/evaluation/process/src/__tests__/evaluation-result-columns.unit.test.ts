@@ -240,13 +240,13 @@ describe("Feature: An online evaluation run records its result columns", () => {
       /** @scenario An evaluator that answers skipped records a skipped run with its result columns */
       it("reports a skipped run with the evaluator's details and the result columns", async () => {
         const reported = await run({
-          checkType: "lingua/language_detection",
-          executionResult: { status: "skipped", details: "Input has less than 7 words" },
+          checkType: "openai/moderation",
+          executionResult: { status: "skipped", details: "Input is too short" },
         });
 
         expect(reported).toMatchObject({
           status: "skipped",
-          details: "Input has less than 7 words",
+          details: "Input is too short",
           origin: "online",
           engine: "specialised",
           judgedOn: null,
@@ -410,6 +410,29 @@ describe("Feature: An online evaluation run records its result columns", () => {
       expect(projection.handleEvaluationReported(reported, projection.init()).origin).toBe(
         "evaluate",
       );
+    });
+
+    /** @scenario An audit sent under a stored result's id replaces nothing in the event log */
+    it("gives an audit's report a key and a job of its own", async () => {
+      const reportOf = async (origin: "online" | "audit") => {
+        const validated = Report.schema.validate({ ...payload, origin });
+        if (!validated.success) throw new Error("the report command was refused");
+        const [event] = await new Report().handle({
+          tenantId: createTenantId("project-1"),
+          aggregateId: "eval-evaluate",
+          type: EVALUATION_COMMAND_TYPES.REPORT,
+          data: validated.data,
+        });
+        return {
+          key: evaluationReportedEventSchema.parse(event).idempotencyKey,
+          job: Report.makeJobId?.(validated.data),
+        };
+      };
+      const [online, audit] = [await reportOf("online"), await reportOf("audit")];
+
+      expect(online.key).toBe("project-1:eval-evaluate:reported");
+      expect(audit.key).toBe("project-1:eval-evaluate:audit:reported");
+      expect(audit.job).not.toBe(online.job);
     });
 
     /** @scenario A report with an origin this release does not know is refused */

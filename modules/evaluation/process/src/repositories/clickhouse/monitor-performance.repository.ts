@@ -114,7 +114,7 @@ const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }
         *,
         row_number() OVER (
           PARTITION BY TenantId, EvaluatorId, ConversationId
-          ORDER BY ScheduledAt DESC, EvaluationId DESC
+          ORDER BY ScheduledAt DESC, JudgedAt DESC, EvaluationId DESC
         ) AS ConversationRank
       FROM (
         SELECT
@@ -129,11 +129,13 @@ const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }
           tupleElement(Latest, 7) AS IsGuardrail,
           tupleElement(Latest, 8) AS Origin,
           tupleElement(Latest, 9) AS ConversationId,
-          tupleElement(Latest, 10) AS ScheduledAt
+          tupleElement(Latest, 10) AS ScheduledAt,
+          JudgedAt
         FROM (
           SELECT
             TenantId,
             EvaluationId,
+            max(UpdatedAt) AS JudgedAt,
             argMax(
               tuple(
                 TraceId, EvaluatorId, Status, Score, Passed, Label, IsGuardrail, Origin,
@@ -392,7 +394,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         {
           tenantId: input.tenantId,
           evaluatorCount: input.evaluatorIds.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to load online evaluation performance",
       );

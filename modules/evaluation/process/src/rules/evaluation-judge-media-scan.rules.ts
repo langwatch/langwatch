@@ -45,7 +45,12 @@ export type JudgeMediaScan = Readonly<{
 
 /** The files of a trace's own input and output, beside the text its capture kept. */
 export type JudgeTraceMedia = Readonly<
-  Partial<Record<"input" | "output", Readonly<{ text: string; files: readonly JudgeMediaFile[] }>>>
+  Partial<
+    Record<"input" | "output", Readonly<{ text: string; files: readonly JudgeMediaFile[] }>>
+  > & {
+    /** The captured text of each field changed since: its side's files stay with it. */
+    capturedAs?: Readonly<Record<string, string>> | undefined;
+  }
 >;
 
 const TOKEN_OPEN = "\uE000";
@@ -433,7 +438,9 @@ function withTraceFiles({
 }): unknown {
   if (!traceMedia) return scanned;
   const text = typeof value === "string" ? value : "";
-  const captured = capturedFilesOf({ field, text, traceMedia });
+  const { capturedAs } = traceMedia;
+  const source = capturedAs && Object.hasOwn(capturedAs, field) ? capturedAs[field] : undefined;
+  const captured = capturedFilesOf({ field, text: source ?? text, traceMedia });
   if (captured.length === 0) return scanned;
   // A file another field also holds is sent once and labelled in both.
   const present = typeof scanned === "string" ? scanned : (JSON.stringify(scanned) ?? "");

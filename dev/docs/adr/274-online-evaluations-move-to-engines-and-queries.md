@@ -40,8 +40,8 @@ every row the move writes, and so does this release with the editor flag turned 
    reports what a pass would do. Neither step sends an evaluation command.
 
 2. **The evaluator step.** Candidates are non-archived evaluators of `type: "evaluator"` whose
-   config names a langevals-run type. Native, code, workflow, `langwatch/query`, topic clustering and
-   language detection evaluators are not candidates and are not reported.
+   config names a langevals-run type, or language detection. Native, code, workflow,
+   `langwatch/query` and topic clustering evaluators are not candidates and are not reported.
 
    | Type                                                                                        | Outcome                                                                       | Written version                                                                                                                |
    | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -57,8 +57,10 @@ every row the move writes, and so does this release with the editor flag turned 
    leaves it `pii_access_unreadable` and holds the organization `pending` in both steps. Leaving an
    evaluator `pii_model_unavailable` is an automatic wait; decision 12 says how it ends.
 
-   `lingua/language_detection` is not a candidate: it runs in nlpgo under its own type and settings
-   ([ADR-281](./281-language-detection-runs-in-nlpgo.md)), so there is nothing to move or report.
+   `lingua/language_detection` moves to `langevals/llm_boolean` on the `decision` engine, with the
+   question its settings ask. When only its online evaluations say which language, the evaluator step
+   leaves it `settings_on_monitor` and the monitor step moves it. Organizations that finished these
+   steps before get it from `monitor:move-retired-evaluators` ([ADR-286](./286-language-detection-asks-a-decision-model.md)).
 
    `azure/*` and `openai/moderation` run today on the customer's own Azure or OpenAI key, and are
    mostly skipped without one. A model question would start judging and paying, so they stay.
@@ -172,8 +174,8 @@ every row the move writes, and so does this release with the editor flag turned 
      their preconditions and the legacy fields (decisions 4 and 9).
    - The monitor step declares `needsOldWritersGone`, so it starts once every live process ships
      it. A release too old to announce itself counts as running for 30 minutes after the upgrade.
-     Until then "Run for organization" is refused with that reason, the hourly pass keeps asking,
-     and evaluations not moved yet run on their preconditions and take edits, which the move reads.
+     Until then "Run for organization" is refused with that reason, the worker asks every
+     minute and runs a pass once it is gone, and evaluations not moved yet run on their preconditions and take edits, which the move reads.
      Beside a moved row, an older process would do three things wrong. With the editor flag on it
      judges after a match without checking the kept conditions. With the flag off there and on
      here, it judges a conversation end on the thread path without claiming it, so the micro-batch

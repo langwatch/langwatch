@@ -112,7 +112,7 @@ describe("partsAcrossLevels", () => {
 });
 
 describe("unreadPartsFor", () => {
-  /** @scenario "A saved statement the words cannot say gains no condition when its level changes" */
+  /** @scenario "A saved evaluation left without a query gains no condition when its level changes" */
   it("gives a saved evaluation the level's variables alone, and a new one its conditions too", () => {
     for (const level of ["trace", "conversation"] as const) {
       const parts = defaultPartsFor(level);
@@ -484,6 +484,7 @@ describe("editReadingOf at batch level", () => {
     const saved = {
       id: "monitor_1",
       name: "Daily",
+      updatedAt: "2026-12-20T10:00:00.000Z",
       checkType: "code/evaluator_1",
       query: "SELECT TraceId FROM traces",
       endRule: null,

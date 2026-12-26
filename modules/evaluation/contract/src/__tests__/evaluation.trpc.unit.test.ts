@@ -28,6 +28,7 @@ describe("given the evaluations tRPC declaration", () => {
       "runEvaluation",
       "startOnlineEvaluationBackfill",
       "stopOnlineEvaluationBackfill",
+      "testEvaluator",
       "testOnlineEvaluation",
       "warmupLambda",
     ]);
@@ -52,6 +53,15 @@ describe("given the evaluations tRPC declaration", () => {
       });
 
       expect(parsed?.success).toBe(true);
+    });
+
+    /** @scenario "A check the upgrade has not moved can be tried out" */
+    it("accepts a retired evaluator id, and refuses one the product never had", () => {
+      const accepts = (evaluatorType: string) =>
+        evaluationTrpc.members.runEvaluation?.input.validate({ ...runInput, evaluatorType });
+
+      expect(accepts("lingua/language_detection")).toBe(true);
+      expect(accepts("legacy/never_existed")).toBe(false);
     });
 
     it("accepts a project's own custom evaluator", () => {

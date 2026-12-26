@@ -184,7 +184,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   });
 });
 
-describe("Feature: A guardrail run keeps LangWatch Instant on the single call", () => {
+describe("Feature: A guardrail run is marked for the judge", () => {
   const monitor = {
     id: "monitor-1",
     name: "Rude",
@@ -195,7 +195,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
   };
 
   describe("given a guardrail evaluate call", () => {
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run the guardrail mark", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 
@@ -205,7 +205,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
       expect(runs[0]?.isGuardrail).toBe(true);
     });
 
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run the mark when as_guardrail is set on the evaluate path", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 
@@ -216,7 +216,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
   });
 
   describe("given a plain evaluate call", () => {
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run no guardrail mark", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 

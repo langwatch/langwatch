@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  * @see modules/evaluation/specs/online-evaluation-deterministic.feature
+ * @see modules/evaluation/specs/evaluator-test-on-rows.feature
  */
 import {
   LangWatchQLRateLimitedError,
@@ -29,11 +30,13 @@ import {
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
+import { EvaluationDraftPreconditionService } from "../evaluation-draft-precondition.service.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import type { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -81,6 +84,35 @@ function inputOf(overrides: Partial<OnlineEvaluationTestInput["draft"]> = {}, li
   });
 }
 
+/** The traces' summaries, as the kept conditions read them. */
+function summariesOf({
+  traces,
+  reads,
+}: {
+  traces: Record<string, Record<string, unknown>>;
+  /** Each trace whose summary was read. */
+  reads: string[];
+}) {
+  return createApiFixture<TraceApi>({
+    findSummary: async ({ traceId }) => {
+      reads.push(traceId);
+      return (
+        traceId in traces
+          ? {
+              attributes: {},
+              models: [],
+              occurredAt: NOW,
+              totalDurationMs: 0,
+              containsErrorStatus: false,
+              computedInput: traces[traceId]?.input,
+              computedOutput: traces[traceId]?.output,
+            }
+          : null
+      ) as never;
+    },
+  });
+}
+
 /** A project whose last 7 days hold these traces, each with its row of variables. */
 function harness({
   traces = { "trace-a": { input: "hi", output: "hello" } },
@@ -103,8 +135,11 @@ function harness({
   mapped = {},
   droppedCategories = [],
   keptDays = 0,
+  canSeeContent = true,
   files = {},
 }: {
+  /** Whether the member may read the traces' captured input and output. */
+  canSeeContent?: boolean;
   /** The files of each trace's input and output, or a store that cannot give a trace. */
   files?: Record<string, JudgeTraceMedia> | "unreadable";
   /** How many days the project keeps traces; 0 keeps them for good. */
@@ -135,11 +170,16 @@ function harness({
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
   const inputReads: Parameters<EvaluationExecutionService["readInputs"]>[0][] = [];
+  const summaryReads: string[] = [];
   const fileReads: Parameters<EvaluationExecutionService["readTraceMedia"]>[0][] = [];
   const analytics = createApiFixture<AnalyticsApi>({
     resolveRunCaller: async () => ({
       project: { id: PROJECT_ID, lwqlKey: "key" },
-      protections: { catalogue: { permissions: [] } },
+      protections: {
+        canSeeCapturedInput: canSeeContent,
+        canSeeCapturedOutput: canSeeContent,
+        catalogue: { permissions: [] },
+      },
     }),
     describeLangWatchQLStatement: async () => ({
       valid: true,
@@ -227,6 +267,9 @@ function harness({
         return files[input.traceId] ?? {};
       },
     },
+    preconditions: EvaluationDraftPreconditionService.create({
+      traces: summariesOf({ traces, reads: summaryReads }),
+    }),
     costs: {
       recordEntry: async (entry) => {
         costs.push(entry);
@@ -247,6 +290,7 @@ function harness({
     runs,
     inputReads,
     fileReads,
+    summaryReads,
     costs,
     counted,
     described,
@@ -574,7 +618,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(result.traces[0]?.details).toBe(new OnlineEvaluationTestUnavailableError().message);
       expect(result.traces[1]?.details).toMatch(
-        /^The evaluator failed on this trace \(reference evaluation_\w+\)\.$/,
+        /^The evaluator failed \(reference evaluation_\w+\)\.$/,
       );
     });
 
@@ -593,7 +637,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(runs).toHaveLength(1);
       expect(result.traces.map((trace) => trace.status)).toEqual(["error", "processed"]);
-      expect(result.traces[0]?.details).toMatch(/^The evaluator failed on this trace/);
+      expect(result.traces[0]?.details).toMatch(/^The evaluator failed \(/);
     });
 
     /** @scenario A built-in judge reads the selected conversation transcript as written */
@@ -645,12 +689,12 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(runs).toHaveLength(10);
       expect(aborted).toEqual(Object.keys(traces).slice(0, 10));
       expect(result.traces.slice(0, 10).map((trace) => trace.details)).toEqual(
-        Array(10).fill("The test ran out of time while this trace was being judged."),
+        Array(10).fill("The test ran out of time while this was being judged."),
       );
       expect(result.traces[10]).toMatchObject({
         traceId: "t11",
         status: "skipped",
-        details: "The test ran out of time before this trace was judged.",
+        details: "The test ran out of time before this was judged.",
       });
       expect(result.hasLateCosts).toBe(true);
     });
@@ -978,6 +1022,31 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect((error as MonitorQueryInvalidError).issues).toEqual([
         expect.objectContaining({ code: "no_variables" }),
       ]);
+    });
+  });
+
+  describe("given a code evaluator whose code the member changed and did not save", () => {
+    /** @scenario "A test reads the edited code on traces too" */
+    it("runs the changed code on each trace the query matches", async () => {
+      const traces = {
+        "trace-a": { input: "hi", output: "hello" },
+        "trace-b": { input: "bye", output: "see you" },
+      };
+      const { service, runs } = harness({ traces });
+      const code = {
+        code: "class Code: ...",
+        inputs: [{ identifier: "input", type: "str" }],
+        outputs: [{ identifier: "passed", type: "bool" }],
+      };
+      const draft = {
+        evaluatorType: "code/evaluator-1",
+        evaluatorVersion: 3,
+        engine: { kind: "code" as const, source: "inline" as const },
+        code,
+      };
+      await service.test({ input: inputOf(draft), by: USER });
+
+      expect(runs.map((run) => run.unsavedCode)).toEqual([code, code]);
     });
   });
 
@@ -1496,12 +1565,146 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
 
       expect(result.traces[0]?.details).toBe(
-        "The test ran out of time while this trace was being judged.",
+        "The test ran out of time while this was being judged.",
       );
       expect(result.hasLateCosts).toBe(true);
       expect(costs).toEqual([]);
       settle();
       await vi.waitFor(() => expect(costs.map((cost) => cost.amount)).toEqual([0.01]));
     });
+  });
+});
+
+describe("given a draft that kept conditions from its earlier setup", () => {
+  const traces = {
+    "trace-a": { input: "where is my order", output: "it left Portugal" },
+    "trace-b": { input: "order 12 please", output: "on its way" },
+    "trace-c": { input: "good morning", output: "hello" },
+  };
+  const preconditions: OnlineEvaluationTestInput["draft"]["preconditions"] = [
+    { field: "input", rule: "contains", value: "Order" },
+    { field: "output", rule: "not_contains", value: "Portugal" },
+  ];
+  const listedIds = (result: { traces: readonly { traceId: string }[] }) =>
+    result.traces.map((trace) => trace.traceId);
+
+  /** @scenario "Test it lists and judges only the traces the kept conditions let through" */
+  it("lists and judges only the matches that meet every condition", async () => {
+    const { service, runs } = harness({ traces });
+
+    const preview = await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+    const result = await service.test({ input: inputOf({ preconditions }), by: USER });
+
+    expect(listedIds(preview)).toEqual(["trace-b"]);
+    expect(preview.hasMore).toBe(false);
+    expect(listedIds(result)).toEqual(["trace-b"]);
+    expect(runs).toHaveLength(1);
+  });
+
+  /** @scenario "Test it lists and judges only the traces the kept conditions let through" */
+  it("leaves out a named trace that does not meet them", async () => {
+    const { service, runs } = harness({ traces });
+    const input = {
+      ...inputOf({ preconditions }, 1),
+      traceIds: ["trace-a", "trace-c", "trace-b"],
+    };
+
+    expect(listedIds(await service.test({ input, by: USER }))).toEqual(["trace-b"]);
+    expect(runs).toHaveLength(1);
+  });
+
+  /** @scenario "Test it looks past the first matches for traces that meet the conditions" */
+  it("reads further matches until enough of them meet the conditions", async () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 60 }, (_, index) => [
+        `trace-${String(index).padStart(3, "0")}`,
+        { input: index % 10 === 9 ? "my order" : "hello", output: "" },
+      ]),
+    );
+    const { service } = harness({ traces: many });
+
+    const preview = await service.preview({
+      input: { ...previewOf(3), preconditions },
+      by: USER,
+    });
+
+    expect(listedIds(preview)).toEqual(["trace-009", "trace-019", "trace-029"]);
+    expect(preview.hasMore).toBe(true);
+  });
+
+  /** @scenario "A preview says how many matches the kept conditions were checked on" */
+  it("counts the checked matches only when others went unchecked and too few met", async () => {
+    const manyOf = (count: number, isMet: (index: number) => boolean) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `trace-${String(index).padStart(3, "0")}`,
+          { input: isMet(index) ? "my order" : "hello", output: "" },
+        ]),
+      );
+    const previewWith = (rows: ReturnType<typeof manyOf>) =>
+      harness({ traces: rows }).service.preview({
+        input: { ...previewOf(3), preconditions },
+        by: USER,
+      });
+
+    const unseen = await previewWith(manyOf(300, (index) => index >= 250));
+    expect(unseen).toMatchObject({ traces: [], hasMore: true, checkedMatches: 200 });
+    expect(await previewWith(manyOf(60, () => false))).not.toHaveProperty("checkedMatches");
+    expect(await previewWith(manyOf(300, () => true))).not.toHaveProperty("checkedMatches");
+  });
+
+  /** @scenario "The kept conditions are checked on 200 matches at most" */
+  it("checks 200 traces when a statement that repeats its rows gave more", async () => {
+    const ids = Array.from(
+      { length: 301 },
+      (_, index) => `trace-${String(index).padStart(3, "0")}`,
+    );
+    const rows = Object.fromEntries(ids.map((id) => [id, { input: "hello", output: "" }]));
+    const [first = "", ...rest] = ids;
+    const keyRows = [...Array.from({ length: 100 }, () => first), ...rest];
+    const { service } = harness({ traces: rows, keyRows });
+
+    const preview = await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+
+    expect(preview).toMatchObject({ traces: [], hasMore: true, checkedMatches: 200 });
+  });
+
+  /** @scenario "Conditions no run can read list nothing, and no trace is read for them" */
+  it("lists nothing for the condition no trace meets", async () => {
+    const { service, runs, summaryReads } = harness({ traces });
+    const unmet: typeof preconditions = [
+      { field: "traces.error", rule: "is", value: "query_only" },
+    ];
+
+    const input = { ...previewOf(), preconditions: unmet };
+    expect((await service.preview({ input, by: USER })).traces).toEqual([]);
+    const tested = await service.test({ input: inputOf({ preconditions: unmet }), by: USER });
+    expect(tested.traces).toEqual([]);
+    expect(runs).toEqual([]);
+    expect(summaryReads).toEqual([]);
+
+    await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+    expect(summaryReads).toEqual(["trace-a", "trace-b", "trace-c"]);
+  });
+
+  /** @scenario "A batch is tested without the kept conditions, as it runs" */
+  it("judges every match at batch level", async () => {
+    const { service } = harness({ traces });
+
+    const result = await service.test({
+      input: inputOf({ level: "batch", preconditions }),
+      by: USER,
+    });
+
+    expect(listedIds(result)).toEqual(["trace-a", "trace-b", "trace-c"]);
+  });
+
+  /** @scenario "A condition on text the member may not read lists nothing it would reveal" */
+  it("checks hidden text as absent", async () => {
+    const { service } = harness({ traces, canSeeContent: false });
+
+    const preview = await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+
+    expect(preview.traces).toEqual([]);
   });
 });

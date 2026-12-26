@@ -1,7 +1,7 @@
 Feature: A new online evaluation judges the live application's traffic
   A new online evaluation starts with one condition that keeps the traffic of the live application
   and leaves out simulations, experiments, playground runs and other tests. It is an ordinary
-  condition: Plain words shows it, the Query tab holds it as LangWatchQL, and removing it judges
+  condition: Simple shows it, the Query tab holds it as LangWatchQL, and removing it judges
   everything. A trace whose origin is not known yet counts as application, as it does in every
   other origin filter. The condition comes from one function of the evaluator contract, which the
   templates use too.
@@ -22,13 +22,13 @@ Feature: A new online evaluation judges the live application's traffic
       Then the condition is checked on the arriving trace as an origin filter
       And the evaluation stays off the micro-batch
 
-  Rule: Plain words shows it and lets people remove it
+  Rule: Simple shows it and lets people remove it
 
     @integration
     Scenario: A new evaluation says it reads the live application
       Given a new online evaluation
       When the editor opens
-      Then Plain words reads "Every trace from your live application, not tests or simulations"
+      Then Simple reads "Every trace from your live application, not tests or simulations"
       And the Query tab holds the condition on the origin attribute
 
     @integration

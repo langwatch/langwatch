@@ -187,7 +187,7 @@ export function parseConnectionUrl({
   try {
     parsed = new URL(url);
   } catch {
-    throw new MigrationError(`Invalid CLICKHOUSE_URL: "${url}". Must be a valid URL.`, "preflight");
+    throw new MigrationError("CLICKHOUSE_URL is not a valid URL", "preflight");
   }
 
   // Use database override if provided, otherwise extract from URL path
@@ -1289,8 +1289,8 @@ export async function runMigrations(options: GooseOptions = {}): Promise<void> {
   } catch (error) {
     if (error instanceof MigrationError) {
       logger.error(
-        { phase: error.phase, cause: error.cause?.message },
-        `ClickHouse migration failed in ${error.phase} phase: ${error.message}`,
+        { phase: error.phase, error },
+        `ClickHouse migration failed in ${error.phase} phase`,
       );
     } else {
       logger.error({ error }, "Failed to run ClickHouse migrations");

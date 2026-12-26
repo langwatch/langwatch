@@ -1,5 +1,5 @@
 /**
- * The one-statement automation editor (release_online_evaluations_editor): Plain words and Query
+ * The one-statement automation editor (release_online_evaluations_editor): Simple and Query
  * over one LangWatchQL statement, a When row, the estimate, the destination, Send a test and Save.
  * Spec: modules/automation/specs/automations-page.feature
  */
@@ -15,7 +15,7 @@ import type {
   ValueAlertRule,
 } from "@langwatch/automation-contract";
 import { Drawer } from "@langwatch/design-system/drawer";
-import { Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
+import { Code, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 import { useState } from "react";
 
@@ -48,6 +48,7 @@ import {
   effectiveDelivery,
   opensInStatementEditor,
   shouldProposeValueShape,
+  VALUE_QUERY_EXAMPLE,
 } from "../../model/statement-trigger-draft.ts";
 import { describeTriggerCondition } from "../../model/trigger-condition-words.ts";
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
@@ -58,7 +59,7 @@ import { StatementMatchPreview } from "./statement-match-preview.tsx";
 type Parsed = { plan: TriggerMatchPlan } | undefined;
 
 const TABS = [
-  { value: "words", label: "Plain words" },
+  { value: "words", label: "Simple" },
   { value: "query", label: "Query" },
 ] as const;
 
@@ -150,13 +151,7 @@ function StatementWords({
   statement: string;
   evaluationName: string | undefined;
 }) {
-  if (!plan) {
-    return (
-      <Text textStyle="sm" color="fg.muted">
-        Write a query on traces or evaluations in Query.
-      </Text>
-    );
-  }
+  if (!plan) return null;
   const subject = subjectWords({ plan, evaluationName });
   const condition = describeTriggerCondition({
     query: statement,
@@ -171,6 +166,42 @@ function StatementWords({
       Watches {subject}, and fires on {condition}.
     </Text>
   );
+}
+
+/** About how many traces match a day and, of many, a query to alert on a rate with. */
+function MatchEstimate({
+  plan,
+  matchesPerDay,
+  isSaved,
+}: {
+  plan: TriggerMatchPlan | undefined;
+  matchesPerDay: number | undefined;
+  /** A saved automation keeps its kind, so an alert on a rate is a separate one. */
+  isSaved: boolean;
+}) {
+  if (matchesPerDay === undefined) return null;
+  return (
+    <VStack align="stretch" gap={1} data-testid="statement-estimate">
+      <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
+      {shouldProposeValueShape({ plan, matchesPerDay }) && (
+        <VStack align="stretch" gap={1} data-testid="statement-value-advice">
+          <Text textStyle="xs" color="fg.muted">
+            {isSaved
+              ? "To alert on a rate, create a separate automation with a query such as:"
+              : "To alert on a rate instead, use a query such as:"}
+          </Text>
+          <Code size="sm" variant="surface" whiteSpace="pre-wrap" wordBreak="break-word">
+            {VALUE_QUERY_EXAMPLE}
+          </Code>
+        </VStack>
+      )}
+    </VStack>
+  );
+}
+
+/** Without a query the Simple tab is empty, so a new automation opens where it is written. */
+function firstTabOf(trigger: StoredStatementTrigger | undefined): string {
+  return trigger?.query ? "words" : "query";
 }
 
 function StatementEditorBody({
@@ -199,6 +230,7 @@ function StatementEditorBody({
   const [cadence, setCadence] = useState<NotificationCadence>(
     (trigger?.notificationCadence as NotificationCadence | undefined) ?? DEFAULT_FOLLOW_UP_CADENCE,
   );
+  const [tab, setTab] = useState(firstTabOf(trigger));
   const [hasAttempted, setHasAttempted] = useState(false);
   const useDescribe = (query: string) => useDescribeStatement({ projectId, monitorId, query });
   const parse = useLwqlStatementParse<Parsed>({
@@ -294,6 +326,8 @@ function StatementEditorBody({
         </Field.Root>
         <StatementEditorTabs
           tabs={TABS}
+          tab={tab}
+          onTabChange={setTab}
           panes={{
             words: (
               <VStack align="stretch" gap={3}>
@@ -324,17 +358,7 @@ function StatementEditorBody({
             Fix the query to save.
           </Text>
         )}
-        {matchesPerDay !== undefined && (
-          <VStack align="stretch" gap={1} data-testid="statement-estimate">
-            <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
-            {shouldProposeValueShape({ plan, matchesPerDay }) && (
-              <Text textStyle="xs" color="fg.muted" data-testid="statement-value-advice">
-                That is one message per match. A value alert fires once when a count or rate crosses
-                a line: select it AS value, with a count() AS n.
-              </Text>
-            )}
-          </VStack>
-        )}
+        <MatchEstimate plan={plan} matchesPerDay={matchesPerDay} isSaved={trigger !== undefined} />
         <VStack align="stretch" gap={2}>
           <InlinePicker
             label="Action"

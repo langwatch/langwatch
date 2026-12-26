@@ -84,6 +84,7 @@ type Tables = {
   virtualKeys: Map<string, GatewayVirtualKeyRecord>;
   connectColumns: Map<string, MemoryGatewayConnectColumns>;
   providerCredentials: Map<string, VirtualKeyProviderCredentialKeys>;
+  guardrails: Map<string, GatewayGuardrailResource>;
 };
 
 /**
@@ -103,7 +104,7 @@ export class MemoryGatewayStore {
   connectColumns = new Map<string, MemoryGatewayConnectColumns>();
   /** A key's own provider credential by key id, held in clear as a cipher would open it. */
   providerCredentials = new Map<string, VirtualKeyProviderCredentialKeys>();
-  readonly guardrails = new Map<string, GatewayGuardrailResource>();
+  guardrails = new Map<string, GatewayGuardrailResource>();
   /** The audit trail, oldest first; the audit twin appends and a test reads it back. */
   readonly auditEntries: AppendGatewayAuditInput[] = [];
   readonly groups: readonly MemoryGatewayGroup[];
@@ -116,6 +117,8 @@ export class MemoryGatewayStore {
   readonly routingPolicies: readonly MemoryGatewayRoutingPolicy[];
   readonly evaluators: readonly { id: string; slug: string | null }[];
   #nextId = 0;
+  /** Settles when the last transaction asked for is over. */
+  #lastTransaction: Promise<unknown> = Promise.resolve();
 
   private constructor(seed: MemoryGatewaySeed) {
     this.groups = seed.groups ?? [];
@@ -135,14 +138,24 @@ export class MemoryGatewayStore {
     return `${prefix}_${this.#nextId.toString().padStart(8, "0")}`;
   }
 
-  /** Runs `work` over the tables and the audit trail; a throw restores them as they were. */
+  /**
+   * Runs `work` over the tables and the audit trail; a throw restores them as they were. One runs
+   * at a time, so a restore never undoes another's writes; `work` must not call this again.
+   */
   async atomically<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.#lastTransaction.then(() => this.#runOrRestore(work));
+    this.#lastTransaction = turn.catch(() => undefined);
+    return turn;
+  }
+
+  async #runOrRestore<T>(work: () => Promise<T>): Promise<T> {
     const before: Tables = {
       budgets: new Map(this.budgets),
       bucketBoundaries: new Map(this.bucketBoundaries),
       virtualKeys: new Map(this.virtualKeys),
       connectColumns: new Map(this.connectColumns),
       providerCredentials: new Map(this.providerCredentials),
+      guardrails: new Map(this.guardrails),
     };
     const auditEntriesBefore = this.auditEntries.length;
     try {
@@ -153,6 +166,7 @@ export class MemoryGatewayStore {
       this.virtualKeys = before.virtualKeys;
       this.connectColumns = before.connectColumns;
       this.providerCredentials = before.providerCredentials;
+      this.guardrails = before.guardrails;
       this.auditEntries.splice(auditEntriesBefore);
       throw error;
     }

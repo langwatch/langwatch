@@ -42,6 +42,44 @@ Feature: Cost strip for a draft online evaluation
       Then the draft matches 200 traces a day
       And it makes 50 judge calls a day
 
+    # A moved evaluation still answers to the conditions it kept, after its query matches (ADR-274).
+    @unit
+    Scenario: The estimate counts only the matches the kept conditions let through
+      Given the draft matches 4 traces in the last 7 days and keeps the condition input contains "order"
+      And 2 of the 4 hold "order"
+      When the viewer asks for the estimate
+      Then the matched traces and the judge calls count the 2
+      And of more matches than are checked, the share that met the conditions stands for the rest
+      And asking again reads no trace again
+
+    @unit
+    Scenario: An estimate scaled by the kept conditions is a minimum only when the count was
+      Given the draft keeps a condition half of the checked matches meet
+      When it matches more than 1,000,000 traces, so the count stopped there
+      Then the matched traces are at least half of 1,000,000
+      And of an exact count they are half of it, without "at least"
+      And when none of the checked ones meets it and others went unchecked, the figure is at least 0
+
+    @unit
+    Scenario: A conversation's estimate checks the conditions on the conversations it counts
+      Given a conversation-level draft over traces that keeps a condition
+      When the viewer asks for the estimate
+      Then the condition is checked on one trace of each matching conversation
+      And a trace without a conversation is neither counted nor checked
+
+    @unit
+    Scenario: The estimate of a condition no trace meets is zero
+      Given a draft whose stored conditions no run can read, sent as a condition no trace meets
+      When the viewer asks for the estimate
+      Then it matches 0 traces a day, without "at least", and no trace is read
+      And it does too when the traces before the condition are more than the count's cap
+
+    @unit
+    Scenario: A batch's estimate leaves the kept conditions out, as it runs
+      Given a batch-level draft with a kept condition
+      When the viewer asks for the estimate
+      Then every match counts
+
     @unit
     Scenario: A count that reaches its cap reads as a floor
       Given the draft matches more than 1,000,000 traces in the window

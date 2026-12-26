@@ -55,7 +55,7 @@ Feature: A failed AI call leaves its facts in the log, never its content
 
   @unit
   Scenario: Errors around an AI error are logged without their text
-    Given an error that holds an AI SDK error in its cause, a list or a plain field
+    Given an error that holds an AI SDK error in its cause, a list, a map, a set or a plain field
     When it is logged with or without a message
     Then neither its own text nor that of the errors beside it is in the line
     And an error with no AI SDK error in it is logged as before
@@ -96,6 +96,26 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Then the line holds its type and its call sites
     And the marker is nowhere in the line
     And the caller still reads the sentence
+
+  @unit
+  Scenario: A database refusal keeps Postgres's own code
+    Given a deadlock and a statement that ran out of time, each inside Prisma's error
+    When it is logged
+    Then the line holds the code Postgres gave, which tells the two apart
+    And the line holds the model and the columns Prisma named
+
+  @unit
+  Scenario: An HTTP error of our own keeps its sentence
+    Given an error of ours with an HTTP status, whose sentence we wrote
+    When it is logged, plain or inside another error
+    Then the line holds its sentence and its status
+
+  @unit
+  Scenario: A refused transform statement is logged by its place
+    Given an ingestion source whose statement the gateway refuses, with an answer that quotes it
+    When the batch is read without the transform
+    Then the line holds the number of refusals, the statement, the line and the column
+    And the marker is nowhere in the line
 
   @unit
   Scenario: Customer.io's refusal is logged by its length
@@ -275,6 +295,20 @@ Feature: A failed AI call leaves its facts in the log, never its content
     When the child process ends
     Then the parent reads the whole result line
     And the child ends with exit code 1
+
+  @unit
+  Scenario: Text that arrived from outside is logged by its length
+    Given a tracked event, a broadcast or a cancellation that cannot be read or sent
+    And a provider that refuses a credential check with a sentence
+    When the line about it is written
+    Then the line holds the ids, the codes and the length that are known
+    And the text itself is nowhere in the line
+
+  @unit
+  Scenario: A span the pipeline refused is noted by the error's type
+    Given a span whose hand-off fails with an error that quotes the marker
+    When the failure is noted on the request's own span
+    Then the note holds the error's type and never its message
 
   @unit
   Scenario: A failed node's log line never holds what the node was given

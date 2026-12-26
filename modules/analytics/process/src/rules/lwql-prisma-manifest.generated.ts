@@ -383,6 +383,29 @@ export interface LwqlPrismaRows {
     readonly expiresAt: "DateTime";
     readonly createdAt: "DateTime";
   };
+  readonly ClickHouseServerMove: {
+    readonly organizationId: "String";
+    readonly label: "String";
+    readonly number: "Int";
+    readonly phase: "String";
+    readonly heldSince: "DateTime?";
+    readonly heldUntil: "DateTime?";
+    readonly writeDatabase: "String?";
+    readonly writeRole: "String?";
+    readonly returnRole: "String?";
+    readonly direction: "String?";
+    readonly note: "String?";
+    readonly copiedSince: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly ClickHouseServerMoveReport: {
+    readonly organizationId: "String";
+    readonly processId: "String";
+    readonly number: "Int";
+    readonly earlierWrites: "Int";
+    readonly reportedAt: "DateTime";
+  };
   readonly OrganizationAccessNotice: {
     readonly id: "String";
     readonly organizationId: "String";
@@ -810,6 +833,11 @@ export interface LwqlPrismaRows {
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
     readonly reportedAt: "DateTime?";
+    readonly lateReadAt: "DateTime?";
+    readonly lateItems: "String[]";
+    readonly lateAfterTraceId: "String?";
+    readonly lateSinceAt: "DateTime?";
+    readonly byConversation: "Boolean?";
   };
   readonly OnlineEvaluationBackfill: {
     readonly id: "String";
@@ -2476,6 +2504,9 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly description: "String?";
     readonly evaluatorId: "String";
+    readonly evaluatorLabel: "String?";
+    readonly variables: "Json?";
+    readonly usesMonitor: "Boolean";
     readonly direction: "GatewayGuardrailDirection";
     readonly failureMode: "GatewayGuardrailFailureMode";
     readonly archivedAt: "DateTime?";

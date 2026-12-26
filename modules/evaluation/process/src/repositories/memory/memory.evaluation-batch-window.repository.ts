@@ -1,9 +1,13 @@
 import type { BatchWindowStatus } from "../../rules/evaluation-batch.rules.ts";
-import type {
-  BatchLatestEnd,
-  BatchWindowKey,
-  BatchWindowRecord,
-  EvaluationBatchWindowRepository,
+import {
+  BATCH_WINDOWS_ENDING_LIMIT,
+  type BatchLateCursor,
+  type BatchLatestEnd,
+  type BatchWindowClaim,
+  type BatchWindowKey,
+  type BatchWindowRecord,
+  type BatchWindowUnit,
+  type EvaluationBatchWindowRepository,
 } from "../evaluation-batch-window.repository.ts";
 
 function keyOf({ projectId, monitorId, periodEndMs }: BatchWindowKey): string {
@@ -14,6 +18,7 @@ function keyOf({ projectId, monitorId, periodEndMs }: BatchWindowKey): string {
 export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWindowRepository {
   readonly #rows = new Map<string, BatchWindowRecord>();
   readonly #reported = new Set<string>();
+  readonly #lateItems = new Map<string, ReadonlySet<string>>();
 
   static create(): MemoryEvaluationBatchWindowRepository {
     return new MemoryEvaluationBatchWindowRepository();
@@ -50,8 +55,9 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
   async claim({
     periodStartMs,
     nowMs,
+    byConversation,
     ...key
-  }: BatchWindowKey & { periodStartMs: number; nowMs: number }): Promise<boolean> {
+  }: BatchWindowClaim): Promise<boolean> {
     if (this.#rows.has(keyOf(key))) return false;
     this.#rows.set(keyOf(key), {
       ...key,
@@ -62,6 +68,9 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       error: null,
       startedAtMs: nowMs,
       finishedAtMs: null,
+      lateReadAtMs: nowMs,
+      lateCursor: null,
+      byConversation: byConversation ?? null,
     });
     return true;
   }
@@ -89,16 +98,14 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
     periodStartMs,
     nowMs,
     crashError,
+    byConversation,
     ...key
-  }: BatchWindowKey & {
-    periodStartMs: number;
-    nowMs: number;
-    crashError: string;
-  }): Promise<boolean> {
+  }: BatchWindowClaim & { crashError: string }): Promise<boolean> {
     const row = this.#rows.get(keyOf(key));
     const storedBefore = row?.status === "failed" && row.error === crashError;
     if (!row || (row.status !== "crashed" && !storedBefore)) return false;
     this.#reported.delete(keyOf(key));
+    this.#lateItems.delete(keyOf(key));
     this.#rows.set(keyOf(key), {
       ...row,
       periodStartMs,
@@ -108,6 +115,9 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       error: null,
       startedAtMs: nowMs,
       finishedAtMs: null,
+      lateReadAtMs: nowMs,
+      lateCursor: null,
+      byConversation: byConversation ?? null,
     });
     return true;
   }
@@ -152,6 +162,118 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
 
   async markReported(key: BatchWindowKey & { nowMs: number }): Promise<void> {
     if (this.#rows.has(keyOf(key))) this.#reported.add(keyOf(key));
+  }
+
+  async findEndingAfter({
+    projectId,
+    monitorId,
+    afterMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<BatchWindowRecord[]> {
+    return [...this.#rows.values()]
+      .filter((row) => row.projectId === projectId && row.monitorId === monitorId)
+      .filter((row) => row.periodEndMs > afterMs)
+      .toSorted((left, right) => left.periodEndMs - right.periodEndMs)
+      .slice(0, BATCH_WINDOWS_ENDING_LIMIT);
+  }
+
+  async markLateRead({
+    projectId,
+    monitorId,
+    periodEndsMs,
+    readAtMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    periodEndsMs: readonly number[];
+    readAtMs: number;
+  }): Promise<void> {
+    for (const periodEndMs of periodEndsMs) {
+      const id = keyOf({ projectId, monitorId, periodEndMs });
+      const row = this.#rows.get(id);
+      if (row) this.#rows.set(id, { ...row, lateReadAtMs: readAtMs, lateCursor: null });
+    }
+  }
+
+  async saveLateCursor({
+    cursor,
+    ...key
+  }: BatchWindowKey & { cursor: BatchLateCursor }): Promise<void> {
+    const row = this.#rows.get(keyOf(key));
+    if (row) this.#rows.set(keyOf(key), { ...row, lateCursor: cursor });
+  }
+
+  async addLateItems({
+    items,
+    uncounted = [],
+    byConversation,
+    ...key
+  }: BatchWindowKey & {
+    items: readonly string[];
+    uncounted?: readonly string[];
+    byConversation: boolean;
+  }): Promise<number> {
+    const row = this.#rows.get(keyOf(key));
+    if (!row || items.length + uncounted.length === 0) return 0;
+    const held = new Set([...(this.#lateItems.get(keyOf(key)) ?? []), ...uncounted]);
+    const all = new Set([...held, ...items]);
+    const count = all.size - held.size;
+    this.#lateItems.set(keyOf(key), all);
+    this.#rows.set(keyOf(key), {
+      ...row,
+      matched: row.matched + count,
+      sent: row.sent + count,
+      byConversation: row.byConversation ?? byConversation,
+    });
+    return count;
+  }
+
+  async findLateItems(key: BatchWindowKey): Promise<string[]> {
+    return [...(this.#lateItems.get(keyOf(key)) ?? [])];
+  }
+
+  async findEndsWithLateItems({
+    projectId,
+    monitorId,
+    afterMs,
+  }: {
+    projectId: string;
+    monitorId: string;
+    afterMs: number;
+  }): Promise<number[]> {
+    return [...this.#rows.entries()]
+      .filter(([, row]) => row.projectId === projectId && row.monitorId === monitorId)
+      .filter(([id, row]) => row.periodEndMs > afterMs && this.#lateItems.has(id))
+      .map(([, row]) => row.periodEndMs)
+      .toSorted((left, right) => left - right);
+  }
+
+  async findUnits({
+    projectId,
+    monitorIds,
+    afterMs,
+    untilMs,
+  }: {
+    projectId: string;
+    monitorIds: readonly string[];
+    afterMs: number;
+    untilMs: number;
+  }): Promise<BatchWindowUnit[]> {
+    return [...this.#rows.values()]
+      .filter((row) => row.projectId === projectId && monitorIds.includes(row.monitorId))
+      .filter((row) => row.periodEndMs > afterMs && row.periodEndMs <= untilMs)
+      .toSorted(
+        (left, right) =>
+          left.monitorId.localeCompare(right.monitorId) || left.periodEndMs - right.periodEndMs,
+      )
+      .map(({ monitorId, periodEndMs, byConversation }) => ({
+        monitorId,
+        periodEndMs,
+        byConversation,
+      }));
   }
 
   async findRecent({

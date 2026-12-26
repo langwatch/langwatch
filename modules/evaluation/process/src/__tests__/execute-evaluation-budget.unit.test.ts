@@ -4,6 +4,7 @@
  * @see modules/evaluation/specs/online-evaluation-budgets.feature
  */
 import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
+import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nowEpochMs } from "@langwatch/time";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -368,18 +369,31 @@ describe("an online evaluation under a blocking budget that is spent", () => {
   });
 
   /** @scenario "A check that calls no model is never stopped" */
-  it.each(["langevals/valid_format", "lingua/language_detection"])(
-    "runs %s without asking",
-    async (checkType) => {
-      const run = harness({ answer: budgetSpent() });
-      run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
+  it("runs a format check without asking", async () => {
+    const run = harness({ answer: budgetSpent() });
+    const checkType = "langevals/valid_format";
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
 
-      await run.evaluate();
+    await run.evaluate();
 
-      expect(run.judge).toHaveBeenCalledTimes(1);
-      expect(run.channel.checked).toEqual([]);
-    },
-  );
+    expect(run.judge).toHaveBeenCalledTimes(1);
+    expect(run.channel.checked).toEqual([]);
+  });
+
+  /** @scenario "An online evaluation naming a retired evaluator counts toward the caps and budgets" */
+  /** @scenario "The budget and the variables of an unmoved online evaluation are its judge's" */
+  it("stops a retired evaluator a spent budget covers", async () => {
+    const run = harness({ answer: budgetSpent() });
+    const checkType = "lingua/language_detection";
+    run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
+
+    await run.evaluate();
+
+    expect(run.judge).not.toHaveBeenCalled();
+    expect(run.channel.checked).toEqual([
+      expect.objectContaining({ model: LANGWATCH_WRITTEN_MODEL_ID }),
+    ]);
+  });
 
   /** @scenario "A guardrail is charged but never stopped" */
   it("judges a guardrail without asking", async () => {
