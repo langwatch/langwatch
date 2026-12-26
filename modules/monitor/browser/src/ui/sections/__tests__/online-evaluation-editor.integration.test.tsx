@@ -1345,7 +1345,14 @@ describe("given a priced model", () => {
   const strip = () => screen.getByTestId("cost-strip");
   const stripNote = () => screen.getByTestId("cost-strip-note");
 
-  const openSavedJudgeOn = (model: string, grants?: ReadonlySet<string>) => {
+  const MATCHED_PREVIEW = {
+    window: TEST_RESULT.window,
+    traces: [{ traceId: "trace_1", variables: { input: "question" } }],
+    hasMore: true,
+    cutToDays: null,
+  };
+
+  const openSavedJudgeOn = (model: string, grants: ReadonlySet<string> = EDITOR_GRANTS) => {
     store.saved = {
       kind: "found",
       monitor: savedMonitor({
@@ -1358,105 +1365,100 @@ describe("given a priced model", () => {
         },
       }),
     };
-
-    /** @scenario "The cost strip names the hosted model once, as the picker does" */
-    it("names the picked hosted model by the picker's name, and in full on hover", async () => {
-      store.estimate = estimateOf({
-        pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
-      });
-      renderNew();
-      await pickEngine("decision");
-      await pickModel(/LangWatch Instant/);
-      await waitFor(
-        () => expect(stripNote()).toHaveTextContent("priced at the Instant (preview) rate"),
-        {
-          timeout: 3000,
-        },
-      );
-      expect(stripNote()).toHaveAttribute("title", stripNote().textContent ?? "");
-    });
-
-    /** @scenario "The cost strip prices no Decision model nobody picked" */
-    it("shows no cost and no price while no Decision model is chosen", async () => {
-      store.preview = {
-        window: TEST_RESULT.window,
-        traces: [{ traceId: "trace_1", variables: { input: "question" } }],
-        hasMore: true,
-        cutToDays: null,
-      };
-      store.estimate = estimateOf({
-        pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
-      });
-      renderNew();
-      await pickEngine("decision");
-      await waitFor(
-        () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
-        {
-          timeout: 3000,
-        },
-      );
-      expect(stripNote()).not.toHaveTextContent("default");
-      expect(stripNote()).not.toHaveTextContent("priced");
-      expect(strip()).toHaveTextContent("None yet");
-      expect(screen.queryByText(/per 1,000/)).toBeNull();
-      expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
-        "Pick a decision model",
-      );
-      expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
-      await pickModel(/LangWatch Instant/);
-      await waitFor(() => expect(screen.getByTestId("test-plan")).toHaveTextContent("to run"), {
-        timeout: 3000,
-      });
-    });
-
-    /** @scenario "The cost strip prices no Decision model nobody picked" */
-    it("shows no cost while no model is chosen and the list of them fails to load", async () => {
-      store.decision = { kind: "fail" };
-      store.estimate = estimateOf({});
-      renderNew();
-      await pickEngine("decision");
-      await waitFor(
-        () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
-        { timeout: 3000 },
-      );
-      expect(strip()).toHaveTextContent("None yet");
-      expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
-    });
-
-    /** @scenario "A picked hosted model keeps its price for a member who cannot read its release" */
-    it("prices a saved hosted model without analytics:view, though none is listed", async () => {
-      store.estimate = estimateOf({});
-      openSavedJudgeOn(
-        "langwatch/instant-evals",
-        new Set(["evaluations:view", "evaluations:manage"]),
-      );
-      await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the Decision model"), {
-        timeout: 3000,
-      });
-      expect(strip()).toHaveTextContent("$0.04 a day");
-    });
-
-    /** @scenario "The cost strip prices no LLM judge model the project cannot call" */
-    it("shows no cost when the project has no provider to pick an LLM judge model from", async () => {
-      store.providers = [{ provider: "custom", enabled: true }];
-      store.estimate = estimateOf({
-        pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
-      });
-      renderNew();
-      await pickEngine("llm_judge");
-      await waitFor(
-        () =>
-          expect(stripNote()).toHaveTextContent("Pick a model your project can call to see a cost"),
-        { timeout: 3000 },
-      );
-      expect(stripNote()).not.toHaveTextContent("priced as");
-      expect(strip()).toHaveTextContent("None yet");
-      expect(strip()).toHaveTextContent("100 a day");
-      expect(screen.queryByText(/per 1,000/)).toBeNull();
-    });
-
-    renderEdit();
+    renderEdit({ grants });
   };
+
+  /** @scenario "The cost strip names the hosted model once, as the picker does" */
+  it("names the picked hosted model by the picker's name, and in full on hover", async () => {
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    await pickModel(/LangWatch Instant/);
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent("priced at the Instant (preview) rate"),
+      {
+        timeout: 3000,
+      },
+    );
+    expect(stripNote()).toHaveAttribute("title", stripNote().textContent ?? "");
+  });
+
+  /** @scenario "The cost strip prices no Decision model nobody picked" */
+  it("shows no cost and no price while no Decision model is chosen", async () => {
+    store.preview = MATCHED_PREVIEW;
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
+      {
+        timeout: 3000,
+      },
+    );
+    expect(stripNote()).not.toHaveTextContent("default");
+    expect(stripNote()).not.toHaveTextContent("priced");
+    expect(strip()).toHaveTextContent("None yet");
+    expect(screen.queryByText(/per 1,000/)).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
+      "Pick a decision model",
+    );
+    expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
+    await pickModel(/LangWatch Instant/);
+    await waitFor(() => expect(screen.getByTestId("test-plan")).toHaveTextContent("to run"), {
+      timeout: 3000,
+    });
+  });
+
+  /** @scenario "The cost strip prices no Decision model nobody picked" */
+  it("shows no cost while no model is chosen and the list of them fails to load", async () => {
+    store.preview = MATCHED_PREVIEW;
+    store.decision = { kind: "fail" };
+    store.estimate = estimateOf({});
+    renderNew();
+    await pickEngine("decision");
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent("Pick a decision model to see a cost"),
+      { timeout: 3000 },
+    );
+    expect(strip()).toHaveTextContent("None yet");
+    expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
+  });
+
+  /** @scenario "A picked hosted model keeps its price for a member who cannot read its release" */
+  it("prices a saved hosted model without analytics:view, though none is listed", async () => {
+    store.estimate = estimateOf({});
+    openSavedJudgeOn(
+      "langwatch/instant-evals",
+      new Set(["evaluations:view", "evaluations:manage"]),
+    );
+    await waitFor(() => expect(stripNote()).toHaveTextContent("priced as the Decision model"), {
+      timeout: 3000,
+    });
+    expect(strip()).toHaveTextContent("$0.04 a day");
+  });
+
+  /** @scenario "The cost strip prices no LLM judge model the project cannot call" */
+  it("shows no cost when the project has no provider to pick an LLM judge model from", async () => {
+    store.providers = [{ provider: "custom", enabled: true }];
+    store.estimate = estimateOf({
+      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(
+      () =>
+        expect(stripNote()).toHaveTextContent("Pick a model your project can call to see a cost"),
+      { timeout: 3000 },
+    );
+    expect(stripNote()).not.toHaveTextContent("priced as");
+    expect(strip()).toHaveTextContent("None yet");
+    expect(strip()).toHaveTextContent("100 a day");
+    expect(screen.queryByText(/per 1,000/)).toBeNull();
+  });
 
   /** @scenario "The cost strip prices no LLM judge model the project cannot call" */
   it("shows no cost for a named model whose provider is switched off", async () => {
@@ -1513,6 +1515,7 @@ describe("given a priced model", () => {
 
   /** @scenario "An own decision model is not priced at the hosted rate" */
   it("shows no price for the project's own decision model and says its provider bills it", async () => {
+    store.preview = MATCHED_PREVIEW;
     store.decision = {
       kind: "ready",
       own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
