@@ -230,6 +230,28 @@ describe("the LangWatch models door with routed Instant", () => {
         vi.useRealTimers();
       }
     });
+
+    /** @scenario "A routed Instant read that does not answer in time leaves the call unrouted" */
+    it.each([
+      { late: "routed", stalled: undefined },
+      { late: "every-call", stalled: true },
+    ])("still routes on the other flag when the $late one never answers", async ({ stalled }) => {
+      vi.useFakeTimers();
+      try {
+        const { judge, call, isInstantRouted } = doorOver();
+        isInstantRouted.mockImplementation(({ isEveryCall }) =>
+          isEveryCall === stalled ? new Promise(() => {}) : Promise.resolve(true),
+        );
+
+        const answering = call("decisions", decisions([PREDICATE]));
+        await vi.advanceTimersByTimeAsync(INSTANT_ROUTING_READ_WAIT_MS);
+        await answering;
+
+        expect(judge.mock.calls[0]?.[0]).toMatchObject({ route: { job: "search" } });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe("when a routed call is charged without an answer or stopped", () => {

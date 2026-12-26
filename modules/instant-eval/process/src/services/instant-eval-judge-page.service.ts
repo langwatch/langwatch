@@ -381,6 +381,8 @@ export class InstantEvalJudgePageService {
         projectId: input.projectId,
         routed: input.routed,
         questions: loaded.questions,
+        requestTokens: () =>
+          this.judgeRows.sizeOf({ rows, questions: loaded.questions }).requestTokens,
       });
       // A recalled verdict is still written to the run's own judgements, so its page stays whole.
       const judged = await this.judgeRows.judgeRows({
