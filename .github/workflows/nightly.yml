@@ -110,9 +110,9 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: "*/go.sum"
 
-      # The blocking checks of langwatch-app-ci.yml's lint job, each recorded as
-      # pass or fail so a check that starts failing on main is new tonight.
-      # Keep this list in step with that job.
+      # The blocking checks of langwatch-app-ci.yml's lint job and format-ci.yml,
+      # each recorded as pass or fail so a check that starts failing on main is
+      # new tonight. Keep this list in step with those jobs.
       - name: Pull request lint checks
         run: |
           check() {
