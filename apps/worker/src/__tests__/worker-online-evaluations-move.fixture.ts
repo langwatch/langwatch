@@ -15,6 +15,8 @@ import {
 } from "@langwatch/monitor-contract";
 import { MigrationPassAlreadyRunningError, OpsApi } from "@langwatch/ops-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
+import { PrismaDriverAdapterService } from "@langwatch/prisma-client";
+import { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationRecord } from "@langwatch/system-migrations";
 
@@ -28,6 +30,8 @@ export const OPERATOR = { id: "user_operator" };
 /** Its own Redis database keeps this worker's jobs from every other test process. */
 export const REDIS_DB_INDEX = "13";
 export const PII_TYPE = "presidio/pii_detection";
+/** What judges a language check here: the project holds no decision model. */
+export const NORMAL_MODEL = "openai/gpt-5-mini";
 /** How long the PII check keeps an organization's licence answer, plus a margin. */
 export const LICENCE_ANSWER_KEPT_MS = 62_000;
 /** How long a step waits for the worker's own pass to let the organization go. */
@@ -136,8 +140,40 @@ export async function storedLanguageCheck({
   };
 }
 
+/** The project's normal model, as its settings store it: no decision model is set up. */
+async function setNormalModel({
+  databaseUrl,
+  organizationId,
+  projectId,
+}: {
+  databaseUrl: string;
+  organizationId: string;
+  projectId: string;
+}): Promise<void> {
+  const prisma = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+  });
+  try {
+    await prisma.modelDefaultConfig.create({
+      data: {
+        organizationId,
+        config: { DEFAULT: NORMAL_MODEL },
+        scopes: { create: [{ scopeType: "PROJECT", scopeId: projectId }] },
+      },
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 /** One project holding one online evaluation per langevals type, plus the precondition shapes. */
-export async function seedPreviousRelease(application: Application) {
+export async function seedPreviousRelease({
+  application,
+  databaseUrl,
+}: {
+  application: Application;
+  databaseUrl: string;
+}) {
   const { organization, team } = await application
     .service(OrganizationApi)
     .createForProvisioning({ name: "Acme" });
@@ -149,6 +185,7 @@ export async function seedPreviousRelease(application: Application) {
     language: "python",
     framework: "other",
   });
+  await setNormalModel({ databaseUrl, organizationId: organization.id, projectId: project.id });
   const evaluators = application.service(EvaluatorApi);
   const monitors = application.service(MonitorApi);
   const types = Object.keys(AVAILABLE_EVALUATORS).filter((type) => LANGEVALS_RUN.test(type));

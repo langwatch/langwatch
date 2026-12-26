@@ -33,6 +33,7 @@ import {
   RETIRED_STEP,
   LICENCE_ANSWER_KEPT_MS,
   LICENCE_KEYS,
+  NORMAL_MODEL,
   enterpriseLicence,
   runStep,
   seedLanguageCheck,
@@ -54,7 +55,7 @@ describe.skipIf(!liveStoresConfigured)(
     let lastPassAt = 0;
 
     beforeAll(async () => {
-      worker = await bootIsolatedLiveWorker({
+      const booted = await bootIsolatedLiveWorker({
         redisDbIndex: REDIS_DB_INDEX,
         environment: {
           LANGWATCH_LICENSE_PUBLIC_KEY: LICENCE_KEYS.publicKey,
@@ -62,9 +63,10 @@ describe.skipIf(!liveStoresConfigured)(
           PII_REDACTION_MODEL_ENDPOINT: "http://127.0.0.1:9/pii",
         },
       });
-      seeded = await seedPreviousRelease(worker.application);
+      worker = booted;
+      seeded = await seedPreviousRelease(booted);
       first = await runBothSteps({
-        application: worker.application,
+        application: booted.application,
         organizationId: seeded.organizationId,
       });
       lastPassAt = Date.now();
@@ -132,14 +134,14 @@ describe.skipIf(!liveStoresConfigured)(
             // The evaluator step, or the worker's own pass, may have moved it before this one.
             engine: {
               outcome: expect.stringMatching(/^(moved|already_moved)$/),
-              after: { engineKind: "decision" },
+              after: { engineKind: "llm_judge" },
             },
             query: { outcome: "mapped" },
           });
           expect(await storedLanguageCheck({ application, projectId, check })).toEqual({
             checkType: "langevals/llm_boolean",
             evaluatorType: "langevals/llm_boolean",
-            model: expect.any(String),
+            model: NORMAL_MODEL,
             prompt: expect.stringContaining(`The right language is ${language}.`),
           });
         },

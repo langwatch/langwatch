@@ -69,6 +69,7 @@ function guardrailsOver({
     }),
     workflowExecutor: { run: runWorkflow },
     judges: createApiFixture<InstantEvalJudgeApi>({}),
+    projectModels: { findModelToCall: async () => null },
     decisionModels: createApiFixture<ModelProviderApi>({}),
     privacy: createApiFixture<DataPrivacyApi>({}),
     media: judgeFiles(),

@@ -326,6 +326,7 @@ export function buildExecutionDeps(
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
     }),
     retiredJudges: EvaluationRetiredEvaluatorService.create({
+      projectModels: { findModelToCall: async () => null },
       decisionModels: {
         resolveDecisionModel: async () => ({ kind: "langwatch" }),
         listDecisionModelsForProject: async () => [],

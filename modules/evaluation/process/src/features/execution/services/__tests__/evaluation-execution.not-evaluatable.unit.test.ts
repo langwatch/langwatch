@@ -50,6 +50,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],

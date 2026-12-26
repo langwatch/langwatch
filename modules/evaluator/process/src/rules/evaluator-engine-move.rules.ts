@@ -120,13 +120,13 @@ function recordOf(value: unknown): Record<string, unknown> {
 
 /** The history line a moved version carries. */
 export function engineMoveCommitMessageOf(
-  move: { kind: "judge"; engine: EvaluatorEngine } | { kind: "pii" } | { kind: "retired" },
+  move: { kind: "judge" | "retired"; engine: EvaluatorEngine } | { kind: "pii" },
 ): string {
   if (move.kind === "pii") return "Moved to the LangWatch PII model by the upgrade";
-  if (move.kind === "retired") return "Moved to a decision model question by the upgrade";
-  return move.engine.kind === "decision"
-    ? "Moved to the decision model judge by the upgrade"
-    : "Moved to LangWatch's LLM judge by the upgrade";
+  if (move.engine.kind !== "decision") return "Moved to LangWatch's LLM judge by the upgrade";
+  return move.kind === "retired"
+    ? "Moved to a decision model question by the upgrade"
+    : "Moved to the decision model judge by the upgrade";
 }
 
 function canonical(value: unknown): unknown {
