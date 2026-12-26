@@ -53,6 +53,9 @@ export function traceLinksFor(traceId: string | undefined): TraceLinks {
   return HandledError.traceLinks(traceId);
 }
 
+/** Marks an error rebuilt from another service's answer, whose text no log line may keep. */
+const RELAYED_ERROR = Symbol.for("langwatch.relayed-error");
+
 /** One runtime constructor shared by every copy of this package in a realm. */
 const HANDLED_ERROR_RUNTIME = Symbol.for("@langwatch/handled-error/runtime/v1");
 
@@ -232,8 +235,8 @@ export const HandledError: typeof HandledErrorRuntime = handledErrorConstructor(
 
 /**
  * Deserialize a herr wire envelope into a HandledError chain. A `tree_zebra` herr from service
- * A IS a `tree_zebra` HandledError here — same code, same meta, same reasons; nothing marks it
- * as having crossed a wire.
+ * A IS a `tree_zebra` HandledError here: same code, same meta, same reasons. The logger alone
+ * tells it apart, and logs its code without its text.
  */
 export function handledErrorFromHerr(
   body: HerrEnvelope,
@@ -256,6 +259,7 @@ export function handledErrorFromHerr(
         reasons: (body.reasons ?? []).map((r) => handledErrorFromHerr(r)),
       });
       this.name = code;
+      Object.defineProperty(this, RELAYED_ERROR, { value: true });
     }
   })();
 }

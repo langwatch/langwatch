@@ -1,8 +1,13 @@
 import {
+  holdsAccessToken,
   type LangWatchModel,
   type LangWatchModelPricing,
   listLangWatchModels,
 } from "../langwatch-api-models.ts";
+import { LangWatchApiError } from "../langwatch-api.ts";
+
+const NEEDS_MODELS_CALL =
+  "This caller cannot call LangWatch models in this project: it needs the models:call permission there. A signed-in person needs a project role that grants it, such as Member; an API key needs it among its own permissions.";
 
 /** What each LangWatch model family does and the gateway routes that answer it. */
 const JOBS: { prefix: string; job: string }[] = [
@@ -58,9 +63,18 @@ const jobOf = (model: LangWatchModel): string =>
 
 /** Handles platform_list_models: each LangWatch model the key can call, its job and price. */
 export async function handleListLangWatchModels(): Promise<string> {
-  const models = (await listLangWatchModels()).filter(({ id }) => id.startsWith("langwatch/"));
+  let listed;
+  try {
+    listed = await listLangWatchModels();
+  } catch (error) {
+    if (error instanceof LangWatchApiError && error.code === "permission_denied") {
+      return NEEDS_MODELS_CALL;
+    }
+    throw error;
+  }
+  const models = listed.filter(({ id }) => id.startsWith("langwatch/"));
   if (models.length === 0) {
-    return "This key can call no LangWatch models. A key must be bound to one project and hold models:call.";
+    return "No LangWatch models are available here: they may be off for this organization, or an API key must be bound to one project and hold models:call.";
   }
   const lines = [`# LangWatch models (${models.length})\n`];
   for (const model of models) {
@@ -72,7 +86,9 @@ export async function handleListLangWatchModels(): Promise<string> {
     );
   }
   lines.push(
-    "Call them through the LangWatch gateway with the same API key; every answer reports its cost in usage.cost_usd.",
+    holdsAccessToken()
+      ? "Calling a model needs a LangWatch API key with models:call: the gateway does not take this sign-in. Every answer reports its cost in usage.cost_usd."
+      : "Call them through the LangWatch gateway with the same API key; every answer reports its cost in usage.cost_usd.",
   );
   return lines.join("\n");
 }

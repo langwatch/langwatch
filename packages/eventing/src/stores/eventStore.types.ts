@@ -92,6 +92,8 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     anchorOccurredAtMs?: number;
+    /** Every copy sent under one idempotency key, not only the first. */
+    everyCopy?: boolean;
   }): Promise<readonly EventType[]>;
 
   /**
@@ -122,6 +124,8 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     upToEvent: EventType;
+    /** Every copy sent under one idempotency key, not only the first. */
+    everyCopy?: boolean;
   }): Promise<readonly EventType[]>;
 
   /**

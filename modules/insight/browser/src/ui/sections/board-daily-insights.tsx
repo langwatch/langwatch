@@ -207,7 +207,7 @@ function DailyInsightsDropdown({
           <Text textStyle="caption" color="fg.muted">
             {turnedOff ?? scheduleWords({ settings, hasWidgets: !isEmpty })}
           </Text>
-          {/* A run that filed nothing says so, and why. */}
+          {/* How the last run ended, and why. */}
           <Text textStyle="caption" color="fg.muted">
             {lostRun === null
               ? lastRunWords({ lastRun, now, timezone: settings.timezone })

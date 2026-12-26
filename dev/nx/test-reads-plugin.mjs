@@ -35,6 +35,7 @@ export const reads = {
     "modules/suite/browser/src/**/*",
   ],
   "@langwatch/analytics-process": [
+    "apps/tasks/src/storage-seed/dashboards-demo-langy.ts",
     "dev/docs/**/*",
     "docs/api-reference/query/**/*",
     "docs/features/langwatchql/**/*",
@@ -81,6 +82,11 @@ export const reads = {
     "modules/staff-access/process/src/features/traces/rules/trace-vocabulary.generated.json",
     "services/{aigateway,nlpgo,langyagent}/**/*.go",
     "pkg/{httpmiddleware,lifecycle,otelsetup}/**/*.go",
+  ],
+  "@langwatch/staff-access-process": [
+    "packages/{eventing,group-queue,upgrade}/src/**/*.ts",
+    "modules/evaluation/process/src/features/**/*.ts",
+    "services/aigateway/**/*.go",
   ],
   "@langwatch/internal-slack": ["modules/automation/**/*", ".oxlintrc.native.jsonc"],
   "@langwatch/identity-process": ["modules/auth/**/*"],
@@ -190,6 +196,7 @@ export const reads = {
     "modules/analytics/process/src/rules/lwql-stock-widget-ids.generated.json",
   ],
   "@langwatch/dashboard-process": ["docs/features/dashboards.mdx"],
+  "@langwatch/project-process": ["docs/coding-agents/privacy.mdx"],
   "@langwatch/webhook-verify": ["specs/webhooks/signature-vectors.json"],
   "@langwatch/oxlint-rules": [
     ".oxlintrc.jsonc",

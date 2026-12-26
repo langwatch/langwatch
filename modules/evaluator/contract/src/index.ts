@@ -24,7 +24,7 @@ export {
   type EvaluationResultSkippedSchema,
   type MoneySchema,
   type SingleEvaluationResultSchema,
-} from "./evaluators.generated.ts";
+} from "./evaluators.catalogue.ts";
 export type {
   BatchEvaluationResult,
   EvaluationResult,
@@ -32,7 +32,7 @@ export type {
   EvaluationResultSkipped,
   Money,
   SingleEvaluationResult,
-} from "./evaluators.generated.ts";
+} from "./evaluators.catalogue.ts";
 
 export * from "./evaluation-result-parsing.ts";
 export * from "./select-best-compare-prompts.ts";
@@ -42,3 +42,5 @@ export * from "./evaluator-engine-alias.ts";
 export * from "./evaluator-engine-move.ts";
 export * from "./evaluator-failure-log.ts";
 export * from "./evaluator-template.ts";
+export * from "./evaluator-proposal.ts";
+export * from "./prompt-variables.ts";

@@ -1,4 +1,4 @@
-import { SIGNED_UP_EVENT_TYPE } from "@langwatch/auth-contract";
+import { SESSION_RENEWED_EVENT_TYPE, SIGNED_UP_EVENT_TYPE } from "@langwatch/auth-contract";
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import {
   SAAS_USAGE_REPORT_AGGREGATE_TYPE,
@@ -52,6 +52,7 @@ import { describe, expect, it, vi } from "vitest";
 /**
  * @vitest-environment node
  * @see enterprise/modules/nurturing/specs/nurturing.feature
+ * @see specs/features/customer-io-nurturing-integration.feature
  */
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
 import { MemoryPostHogChannel } from "../../channels/memory/memory.posthog.channel.ts";
@@ -120,6 +121,7 @@ function nurturingOverMemoryPostHog(users: UserApi = peopleWithEmails()) {
     claims: {
       claim: async (key: string) => !seen.has(key) && Boolean(seen.add(key)),
       release: async (key: string) => void seen.delete(key),
+      confirm: async () => undefined,
     },
     customerIo: NurturingService.create({
       users,
@@ -448,6 +450,42 @@ describe("nurturing's authSignedUp peer subscriber", () => {
       await settle();
 
       expect(posthog.tracked).toEqual([{ userId: "user-1", event: "signed_up", properties: {} }]);
+    });
+  });
+});
+
+/** Auth's renewed-session fact for `userId`, as its auth_lifecycle pipeline records it. */
+function sessionRenewedFact(userId: string): Event {
+  return {
+    id: `evt-session-renewed-${userId}`,
+    aggregateId: userId,
+    aggregateType: "user",
+    tenantId: createTenantId(userId),
+    createdAt: 1_000,
+    occurredAt: 1_000,
+    type: SESSION_RENEWED_EVENT_TYPE,
+    version: "2026-09-29",
+    data: { tenantId: userId, userId, occurredAt: 1_000 },
+    idempotencyKey: `${userId}:session_renewed:1000`,
+  } as Event;
+}
+
+describe("nurturing's sessionRenewed peer subscriber", () => {
+  describe("when auth records a member's renewed session", () => {
+    /** @scenario "A member's renewed session pushes last_active_at to Customer.io" */
+    it("identifies the person in Customer.io with last_active_at", async () => {
+      const { customerIoFetch, deliverFact } = nurturingOverMemoryPostHog();
+
+      await deliverFact(sessionRenewedFact("user-renewing"));
+      await settle();
+
+      const bodies = customerIoFetch.mock.calls.map(([, init]) =>
+        typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+      );
+      expect(bodies).toContainEqual({
+        userId: "user-renewing",
+        traits: { last_active_at: expect.any(Number), email: "user-renewing@example.com" },
+      });
     });
   });
 });
@@ -783,7 +821,7 @@ describe("nurturing's usageReportReceived peer subscriber", () => {
       const claim = vi.fn(async () => true);
       const delivery = NurturingDeliveryService.create({
         erasedUsers: MemoryNurturingErasedUserRepository.create(),
-        claims: { claim, release: async () => undefined },
+        claims: { claim, confirm: async () => undefined, release: async () => undefined },
         customerIo: undefined,
         posthog: undefined,
         users: createApiFixture<UserApi>({}),

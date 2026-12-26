@@ -5,10 +5,15 @@
  */
 import {
   AutomationNotInProjectError,
+  GraphAlertChannelUnsupportedError,
+  GraphAlertSeverityRequiredError,
+  GraphAlertThresholdRequiredError,
   GraphNotInProjectError,
   hasActionableTriggerFilters,
+  NOTIFY_TRIGGER_ACTIONS,
   ProjectNotFoundError,
   TriggerFiltersRequiredError,
+  type AutomationApiUpsertInput,
   type Trigger,
 } from "@langwatch/automation-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -65,6 +70,18 @@ export class AutomationRulesService {
     const exists = await this.collaborators.automation.customGraphExistsInProject(input);
 
     if (!exists) throw new GraphNotInProjectError(input.customGraphId, input.projectId);
+  }
+
+  /** A graph alert notifies only, and names its threshold, severity and a graph of its project. */
+  async assertGraphAlertDraft(input: AutomationApiUpsertInput): Promise<void> {
+    if (!NOTIFY_TRIGGER_ACTIONS.has(input.action)) throw new GraphAlertChannelUnsupportedError();
+    if (!input.graphAlert) throw new GraphAlertThresholdRequiredError();
+    if (!input.alertType) throw new GraphAlertSeverityRequiredError();
+
+    await this.assertCustomGraphInProject({
+      customGraphId: input.customGraphId ?? "",
+      projectId: input.projectId,
+    });
   }
 
   /** Refuses a trace automation with no condition. */

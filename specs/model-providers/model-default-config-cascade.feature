@@ -449,3 +449,38 @@ Feature: Model default config cascade
     Given a config { "DEFAULT": "openai/gpt-5-mini", "EMBEDDINGS": "openai/text-embedding-3-small" }
     When it is updated by id to { "EMBEDDINGS": "openai/text-embedding-3-large" }
     Then it holds only EMBEDDINGS, since an edit by id removes the keys it leaves out
+
+  # The form previews what saving will store (issue 10988): the Inherit entry of a new
+  # config shows the role its scope keeps, worked out by the same rule the save uses.
+
+  @unit
+  Scenario: The Inherit preview of a new config shows the roles its scope keeps
+    Given a project's config { "DEFAULT": "A", "FAST": "B" } under an organization whose config sets FAST "C"
+    When a new config is started on that project
+    Then the Inherit entry for FAST shows "B" from the project
+    And saving the new config with only DEFAULT "D" stores FAST "B"
+
+  @unit
+  Scenario: The preview keeps a role only where every picked scope sets the same model
+    Given two projects, each with its own config, both setting FAST "B" but different DEFAULTs
+    When a new config is started on both projects
+    Then the Inherit entry for FAST shows "B" and the one for DEFAULT shows the wider scope's model, as saving would store
+
+  @unit
+  Scenario: Editing a saved config previews the wider scopes as before
+    Given a project's saved config { "DEFAULT": "A", "FAST": "B" } under an organization whose config sets FAST "C"
+    When that config is edited
+    Then the Inherit entry for FAST shows "C" from the organization
+
+  @unit
+  Scenario: A kept role whose model that role no longer runs is dropped in the preview as in the save
+    Given a project's config stored LANGY "openai/gpt-5-pro" before LANGY refused that model
+    When a new config with only FAST is started on that project
+    Then the Inherit entry for LANGY does not show "openai/gpt-5-pro"
+    And saving the new config keeps no LANGY, as the preview showed
+
+  @unit
+  Scenario: A feature model the new config keeps at its scope wins over the role picked in it
+    Given a project's config sets the New prompt model to "X"
+    When a new config on that project picks DEFAULT "D" and leaves New prompt model on Inherit
+    Then the New prompt model row's Inherit entry shows "X", the model it will run on after saving

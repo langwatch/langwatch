@@ -185,6 +185,13 @@ Feature: A query error tells the caller how to fix it
       Then none is refused
 
     @unit
+    Scenario: An online evaluation query a skill prints runs inside its pass window
+      Given a skill prints a query stored on an online evaluation, which holds no time bound of its own
+      And release_lwql_require_time_bound is on
+      When the online evaluation runs the query over a window
+      Then the query is accepted and reads from the start of the window only
+
+    @unit
     Scenario: UNBOUNDED_TIME_RANGE says whether the read had no condition or one the scan cannot use
       Given release_lwql_require_time_bound is off
       When a successful read has no lower bound its scan can use on a view's time column
@@ -215,6 +222,32 @@ Feature: A query error tells the caller how to fix it
     Scenario: Scan and time refusals carry the same reads
       Given a run refused with query_scan_limit_exceeded or query_timeout
       Then its code, status, retryable and duration are as before, and it carries the same meta.reads and leading hint
+
+    @unit
+    Scenario: A limit refusal on a view no filter makes cheaper says to read fewer columns
+      Given a refused run that reads prompt_versions, whose rows PostgreSQL holds, with or without a condition on CreatedAt
+      Then the read's window is "no-effect" and the hint proposes no time bound
+      And the hint is "A time range or a filter on prompt_versions does not make this read shorter: read fewer columns, and leave out ConfigData if you can."
+      And with no wide column read it ends "choose only the columns you need."
+      And when every read is such a read, meta.ignoresTimeRange is true and the hint is the only tip of a time or scan refusal
+      And on a memory refusal the registry's tips follow the hint, because a filter can still lower the memory used
+
+    @unit
+    Scenario: A timeout's advice fits the database that stopped the run
+      Given a statement that reads prompt_versions, whose rows PostgreSQL holds, and a ClickHouse view
+      When PostgreSQL cancels its read at the statement timeout
+      Then the hint is the one for the PostgreSQL read, and it is the only tip
+      And meta.ignoresTimeRange is true, even when the ClickHouse read has no lower bound
+      When ClickHouse stops the same statement at its own time limit instead
+      Then the hint, if any, is the one for the ClickHouse read, and the registry's tips follow
+      And meta holds no ignoresTimeRange
+
+    @unit
+    Scenario: A table with no time column is not told to use a time range
+      Given a timed-out run that reads only annotation_queue_scores, which PostgreSQL holds and which has no time column
+      Then meta.reads lists it with the window "no-effect" and no timeColumn
+      And meta.ignoresTimeRange is true
+      And the only tip is "A time range or a filter on annotation_queue_scores does not make this read shorter: choose only the columns you need."
 
     @unit
     Scenario: A refusal's reads and hint carry no SQL, literal, project or twin name

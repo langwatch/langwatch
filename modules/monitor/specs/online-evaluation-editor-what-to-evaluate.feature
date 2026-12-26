@@ -18,14 +18,9 @@ Feature: What to evaluate in the online evaluation editor
     And the page offers no "More evaluation types" button that opens the old drawer
 
   @integration
-  Scenario: With the editor on, an evaluation the editor writes in full opens in the editor
-    When a member edits a trace-level evaluation whose judge the editor can write
-    Then it opens /<project>/online-evaluations/<id>/edit
-
-  @integration
-  Scenario: With the editor on, an evaluation the editor cannot write opens in the drawer
-    When a member edits a conversation-level evaluation without a query, one with a workflow evaluator, one with a specialised model or a trace-level one set up before queries
-    Then it opens in the online evaluation drawer
+  Scenario: With the editor on, every evaluation opens in the editor
+    When a member edits a trace-level evaluation whose judge the editor can write, a conversation-level one without a query, one with a workflow evaluator, one with a specialised model or a trace-level one set up before queries
+    Then each opens /<project>/online-evaluations/<id>/edit, and no drawer opens
 
   @integration
   Scenario: Without the flag the page offers only the drawer
@@ -397,6 +392,16 @@ Feature: What to evaluate in the online evaluation editor
     Given a saved online evaluation whose preconditions hold "Input contains refund"
     When the member clears the value and saves
     Then nothing is written and the block says to fill in every condition or remove it
+
+  @integration
+  Scenario: A kept condition on a field no longer offered stops the save until it is removed
+    Given a saved online evaluation whose preconditions hold "Trace Name does not contain health" and "Input contains refund"
+    When the member opens it in the editor
+    Then the block shows the field "Trace Name", the rule "does not contain" and the value "health"
+    When the member saves
+    Then nothing is written and the block says Trace Name can no longer be used and to remove that condition
+    When the member removes that condition and saves
+    Then the update writes only "Input contains refund"
 
   @integration
   Scenario: A kept condition may match a single space

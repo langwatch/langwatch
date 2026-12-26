@@ -186,6 +186,94 @@ Feature: Evaluation service boundary
     And the reachable tenant's run reads "[redacted]" in place of the key
 
   @integration
+  Scenario: A page of the stored-error cleanup reads one week from where the last page stopped
+    Given a project with evaluation runs in several weeks, each week far larger than a page
+    When the background step "evaluation:redact-stored-evaluator-errors" reads the page after a key in the middle of a week
+    Then ClickHouse reads a small part of that week, and nothing of the other weeks
+    And page after page, every evaluation run of every week is read once
+
+  @integration
+  Scenario: The stored-error cleanup redacts a run's newest version in each week it is stored in
+    Given a leaked evaluation run stored in two weeks, a newer version in the later one
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the newest version of each week reads "[redacted]" in place of the key
+    And a version whose copy would tie with another week's version is left as it is and counted as kept
+
+  @unit
+  Scenario: The stored-error cleanup resumes in the week it stopped in
+    Given a checkpoint naming a tenant, a week and the last key swept in it
+    When the step runs again from its checkpoint
+    Then it sweeps the rest of that week and the tenant's later weeks, and nothing before them
+
+  @unit
+  Scenario: A cleanup half done by an older release sweeps its current tenant again
+    Given a checkpoint of an older release, naming a tenant and a key but no week
+    When the step runs again from its checkpoint
+    Then that tenant is swept from its first week, and rows already redacted are not rewritten
+    And the tenants finished before it are not swept again
+
+  @unit
+  Scenario: The stored-error cleanup reports the rows it kept per project
+    Given leaked runs of several projects that no newer version can replace
+    When the cleanup finishes, or fails at a later row
+    Then it logs each project's id and how many of its rows it kept, with no row key or text
+    And its checkpoint holds the same counts, for at most 100 projects
+
+  @integration
+  Scenario: The stored-error cleanup passes a run already past its retention
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet, so it stores no newer version of it
+    And a leaked evaluation run still within its retention
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the expired run is left for retention to delete and counted as kept
+    And the other run reads "[redacted]" in place of the key
+
+  @unit
+  Scenario: The stored-error task runs the cleanup again for the named projects only
+    Given the background step has finished, and two projects still hold a leaked run
+    When an operator runs a module's "redact-stored-errors" task for one of them, without --apply and then with it
+    Then the first run writes nothing, and the second rewrites that project's run and no other
+    And each run logs the project's rewritten and kept counts, and a further run rewrites nothing
+
+  @unit
+  Scenario: The stored-error task refuses to start without a project it knows
+    When an operator runs the task without a project id, with an unknown option, or with an unknown project among others
+    Then the task refuses before it reads or writes a row
+
+  @unit
+  Scenario: The stored-error task ends a failed project's erasure check and names no row
+    Given a project whose rewrite fails after some rows of a trace erased meanwhile were written
+    When an operator runs the task with --apply for it and another project
+    Then the erased trace's rows are deleted, and the other project is still cleaned
+    And the task fails naming the project, with no row key or error text in its message or log
+
+  @unit
+  Scenario: The stored-error task tries an erasure check again until it runs
+    Given the lookup of erased traces fails after the task rewrote a row, and answers a little later
+    When an operator runs the task with --apply for the project
+    Then the task waits and tries the lookup again, and deletes the row of a trace erased meanwhile
+
+  @unit
+  Scenario: The stored-error task names the traces of an erasure check it could not run
+    Given the lookup of erased traces keeps failing after the task rewrote some rows
+    When an operator runs the task with --apply for the project
+    Then the task gives up after about four minutes and fails
+    And the project's line names the traces that were not checked, and no row key or error text
+
+  @integration
+  Scenario: The stored-error task rewrites a run kept before its retention was raised
+    Given a leaked evaluation run the background step kept because it was past its retention
+    And its retention was raised before ClickHouse deleted it
+    When an operator runs the "evaluation-redact-stored-errors" task for the project
+    Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
+    And running the task again changes nothing
+
+  @integration
+  Scenario: A run the stored-error cleanup kept still opens and lists
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet
+    When the background step "evaluation:redact-stored-evaluator-errors" has finished and kept it
+    Then the run opens by its id and is listed on its trace, with the error text as it was stored
+
+  @integration
   Scenario: The stored-error cleanup's newer version keeps every other column of the row
     Given a leaked evaluation run with every column filled
     When the background step "evaluation:redact-stored-evaluator-errors" runs
@@ -416,44 +504,6 @@ Feature: Evaluation service boundary
     Given topic clustering's deadline has already fired
     When it asks evaluation for a batch clustering
     Then the call rejects with the abort and nothing is posted
-
-  @unit
-  Scenario: PII detection sends nothing when the deployment names no langevals endpoint
-    Given a deployment with no langevals endpoint configured
-    When data privacy asks evaluation to detect PII in a batch of texts
-    Then the answer is not configured
-    And nothing is posted to langevals
-
-  @unit
-  Scenario: PII detection posts a batch to langevals' Presidio evaluator and returns one result per text
-    Given a deployment with a langevals endpoint
-    When data privacy asks evaluation to detect PII in two texts for a set of entities
-    Then the texts are posted to the Presidio PII detection route with each entity lowercased and switched on
-    And the answer carries one result per text
-
-  @unit
-  Scenario: An empty PII batch reaches no langevals
-    Given a deployment with a langevals endpoint
-    When data privacy asks evaluation to detect PII in no texts
-    Then the answer carries no results and nothing is posted
-
-  @unit
-  Scenario: A langevals PII detection failure is refused with the answer's body
-    Given langevals answers a PII batch with a server error
-    When data privacy asks evaluation to detect PII
-    Then it is refused carrying the body langevals answered
-
-  @unit
-  Scenario: A PII answer that is not one result per text is refused
-    Given langevals answers a PII batch of two texts with one result
-    When data privacy asks evaluation to detect PII
-    Then it is refused naming the expected and received result counts
-
-  @unit
-  Scenario: A PII answer whose unset fields langevals sends as null is accepted as sent
-    Given langevals answers a PII batch with label, details and cost set to null
-    When data privacy asks evaluation to detect PII
-    Then the answer carries each result with its unset fields still null
 
   @unit
   Scenario: An evaluator result whose unset fields langevals sends as null is accepted as sent

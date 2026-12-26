@@ -260,6 +260,7 @@
               "cli": [
                 "monitor list",
                 "monitor get",
+                "monitor check-query",
                 "monitor create",
                 "monitor update",
                 "monitor delete"
@@ -267,7 +268,8 @@
               "hints": {
                 "monitor list": "langwatch monitor list -o json",
                 "monitor get": "langwatch monitor get <id> -o json",
-                "monitor create": "langwatch monitor create \"toxicity guard\" --check-type ragas/toxicity",
+                "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
+                "monitor create": "langwatch monitor create \"Request solved\" --evaluator-id <id> --level conversation --query-file conversations.sql",
                 "monitor update": "langwatch monitor update <id> --enabled false",
                 "monitor delete": "langwatch monitor delete <id>"
               },
@@ -279,6 +281,7 @@
               "mcp": [
                 "platform_list_monitors",
                 "platform_get_monitor",
+                "platform_check_monitor_query",
                 "platform_create_monitor",
                 "platform_update_monitor",
                 "platform_delete_monitor"
@@ -1012,7 +1015,11 @@
         },
         "platform": {
           "ui": "/insights",
-          "mcp": ["platform_list_insights", "platform_get_insight"],
+          "mcp": [
+            "platform_list_insights",
+            "platform_get_insight",
+            "platform_get_insight_reactions"
+          ],
           "skill": null,
           "docs": null
         },
@@ -1022,7 +1029,7 @@
       "sync": null,
       "produces": ["insights"],
       "consumes": ["traces"],
-      "notes": "Behind the release_insights flag. The two MCP tools and the REST reads also need the release_insight_actions flag, and answer 403 insight_actions_not_enabled while it is off."
+      "notes": "Behind the release_insights flag. platform_list_insights, platform_get_insight and the personal REST reads also need the release_insight_actions flag, and answer 403 insight_actions_not_enabled while it is off. platform_get_insight_reactions and its REST read need only release_insights."
     },
     {
       "id": "ai-gateway",
@@ -1611,7 +1618,7 @@
                 "python": "langwatch.model_providers",
                 "typescript": "langwatch.modelProviders"
               },
-              "cli": ["model-provider list", "model-provider set"],
+              "cli": ["model-provider list", "model-provider create", "model-provider set"],
               "skill": null,
               "docs": null
             },
