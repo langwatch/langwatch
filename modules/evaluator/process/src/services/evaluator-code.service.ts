@@ -12,6 +12,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
+import { wholeTimerMs } from "@langwatch/time";
 import {
   type WorkflowApi,
   type StudioClientEvent,
@@ -215,7 +216,7 @@ export class EvaluatorCodeService {
       ...(input.signal ? { signal: input.signal } : {}),
       ...(input.answerWithinMs === undefined
         ? {}
-        : { timeoutMs: Math.max(1, Math.floor(input.answerWithinMs)) }),
+        : { timeoutMs: wholeTimerMs(input.answerWithinMs) }),
     });
   }
 
