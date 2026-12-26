@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ type deadlineRecordingExecutor struct {
 }
 
 func (d *deadlineRecordingExecutor) Execute(ctx context.Context, _ app.WorkflowRequest) (*app.WorkflowResult, error) {
+	d.calls++
 	var deadline time.Time
 	deadline, d.named = ctx.Deadline()
 	d.left = time.Until(deadline)
@@ -37,7 +39,14 @@ func TestExecuteSync_TheCallersDeadlineReachesTheEngine(t *testing.T) {
 			exec := &deadlineRecordingExecutor{}
 			router := NewRouter(RouterDeps{App: app.New(app.WithWorkflowExecutor(exec))})
 
-			postExecuteSync(t, router, CallerTimeoutHeader, value)
+			rec := postExecuteSync(t, router, CallerTimeoutHeader, value)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d; want 200, body: %q", rec.Code, rec.Body.String())
+			}
+			if exec.calls != 1 {
+				t.Fatalf("the workflow executed %d time(s); want 1", exec.calls)
+			}
 
 			if exec.named != (want > 0) {
 				t.Fatalf("deadline named = %v; want %v", exec.named, want > 0)

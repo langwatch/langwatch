@@ -23,7 +23,7 @@ function notUpYet(): EvaluatorExecutionError {
 /** What a run throws while too many code runs are in progress in the sandbox. */
 function sandboxBusy(): EvaluatorExecutionError {
   return new EvaluatorExecutionError(evaluatorFailureHintOf("evaluator_busy"), {
-    meta: { evaluatorType: "code/evaluator-1", retryAfterMs: 5_000 },
+    meta: { evaluatorType: "code/evaluator-1", retryAfterMs: 5_000, retryBacksOff: false },
     httpStatus: 503,
     retryable: true,
   });
@@ -208,6 +208,20 @@ describe("an evaluation whose code got no turn in the sandbox", () => {
 
     expect(deps.retries.retryEvaluation).toHaveBeenCalledWith(
       expect.objectContaining({ delayMs: 5_000 }),
+    );
+  });
+
+  /** @scenario "A run that stays busy is tried again every 5 seconds" */
+  it.each([2, 8])("is tried again after 5 seconds when attempt %i fails too", async (attempt) => {
+    const deps = buildExecutionDeps({ executionError: sandboxBusy() });
+
+    await EvaluationExecutionIntentService.create(deps).handle(firstTriedAgo(60_000, attempt));
+
+    expect(deps.retries.retryEvaluation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ attempt: attempt + 1 }),
+        delayMs: 5_000,
+      }),
     );
   });
 

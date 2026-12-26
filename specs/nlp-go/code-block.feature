@@ -195,6 +195,13 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When the service logs it
       Then it is a warning with the fault "capacity", not an error of the platform
 
+    @unit
+    Scenario: A workflow node whose workflow got no turn is busy too
+      Given a node that runs another workflow, as a custom component or an agent
+      When the run of that workflow ends with the error type "code_runner_busy"
+      Then the node ends with "code_runner_busy", so the caller can try again
+      And an error whose message only names that type stays the node's own
+
     # A run that calls LangWatch may start a workflow whose own code runs here.
     # The run gives its turn away while the call is open, or the two would wait
     # for each other.

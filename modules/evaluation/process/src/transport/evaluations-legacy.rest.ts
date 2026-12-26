@@ -722,7 +722,7 @@ async function withinGuardrailDeadline({
     signal,
     callerWaiting: () => callerWaiting() && !judge.signal.aborted,
     judgeDeadline: judge.signal,
-    judgeTimeLeftMs: () => Math.max(1, judgeEndsAt - nowEpochMs()),
+    judgeTimeLeftMs: () => Math.max(1, Math.floor(judgeEndsAt - nowEpochMs())),
   }).then(failedClosedAnswer, (error: unknown) =>
     failedClosedOnError({ error, signal, projectId }),
   );

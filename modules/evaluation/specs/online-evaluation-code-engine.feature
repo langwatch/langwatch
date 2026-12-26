@@ -137,6 +137,13 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     And a queued online run is tried again after 5 seconds instead of recording it
 
   @unit
+  Scenario: A run that stays busy is tried again every 5 seconds
+    Given a queued online evaluation whose code got no turn on attempt 2 or attempt 8
+    When its next attempt is planned
+    Then it starts 5 seconds later
+    And an evaluator service that is not up keeps its doubling wait
+
+  @unit
   Scenario: A queued online run that stays busy past the retry window records the error
     Given a queued online evaluation on code whose next attempt is after its retry window
     When the sandbox answers that too many code runs are in progress

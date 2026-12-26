@@ -119,11 +119,15 @@ describe("EvaluatorCodeService execute", () => {
 
   describe("when the caller waits a set time for the answer", () => {
     /** @scenario "A guardrail names its own time limit to the engine" */
-    it("names that time on the engine call", async () => {
+    it.each([
+      [28_000, 28_000],
+      [27_998.6, 27_998],
+      [0.4, 1],
+    ])("names %s ms on the engine call as %s", async (answerWithinMs, timeoutMs) => {
       const waits: (number | undefined)[] = [];
       const service = buildService({
-        execute: async ({ timeoutMs }) => {
-          waits.push(timeoutMs);
+        execute: async (call) => {
+          waits.push(call.timeoutMs);
           return { status: "success", result: { passed: true } };
         },
       });
@@ -132,10 +136,10 @@ describe("EvaluatorCodeService execute", () => {
         projectId: "test-project-id",
         evaluatorId: "evaluator_code_errors_test",
         data: { output: "hello" },
-        answerWithinMs: 28_000,
+        answerWithinMs,
       });
 
-      expect(waits).toEqual([28_000]);
+      expect(waits).toEqual([timeoutMs]);
     });
   });
 

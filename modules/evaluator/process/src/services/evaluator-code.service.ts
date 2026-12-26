@@ -213,7 +213,9 @@ export class EvaluatorCodeService {
       causalityDepth: input.parentCausalityDepth ?? 0,
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
-      ...(input.answerWithinMs === undefined ? {} : { timeoutMs: input.answerWithinMs }),
+      ...(input.answerWithinMs === undefined
+        ? {}
+        : { timeoutMs: Math.max(1, Math.floor(input.answerWithinMs)) }),
     });
   }
 
