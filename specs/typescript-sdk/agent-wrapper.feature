@@ -284,8 +284,11 @@ Feature: connectAgent turns a function into a simulation target
 
     Scenario: SIGINT and SIGTERM send deregister
       Given a connected agent
-      When the process receives SIGTERM
+      When the process receives SIGINT or SIGTERM
       Then a deregister frame is sent before the process exits
+      And application listeners registered with process.on or process.once can finish their cleanup
+      And repeated deliveries during disconnect do not start another shutdown
+      And the last connected SDK copy re-sends the signal only when the application has no listener
 
     Scenario: The socket keeps the event loop alive while connected
       Given a connected agent and nothing else pending
