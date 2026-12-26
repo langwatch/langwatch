@@ -130,6 +130,7 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Given a classifier cost
     When the price is computed
     Then it is the cost times the markup
+    And a routed judgement's cost is the sum of what its calls cost, with or without input tokens
 
   # ---------------------------------------------------------------------------
   # Transport, retries and refusals

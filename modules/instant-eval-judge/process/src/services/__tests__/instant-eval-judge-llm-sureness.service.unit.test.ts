@@ -331,13 +331,19 @@ describe("InstantEvalJudgeRouterService with an LLM whose answer is compared wit
   });
 
   /** @scenario "Only an LLM answer the router compares is asked how sure it is" */
-  it("does not ask, and never escalates, on a guardrail", async () => {
-    const { classify, asked } = harness({ llm: () => says({ verdict: true }) });
+  it("asks and escalates on a guardrail as on the direct check", async () => {
+    const answers = () => inTurn(says({ verdict: true }, 60), says({ verdict: false }));
+    const guardrail = harness({ llm: answers() });
+    const direct = harness({ llm: answers() });
 
-    const judgement = await classify([UPSET], undefined, true);
+    const judgement = await guardrail.classify([UPSET], undefined, true);
 
-    expect(judgement.routing).toMatchObject({ escalated: 0 });
-    expect(asked()).toEqual([{ model: "llm-model-a", id: "upset", asksSureness: undefined }]);
+    expect(judgement).toEqual(await direct.classify([UPSET]));
+    expect(judgement.verdicts).toEqual([{ questionId: "upset", probability: 0 }]);
+    expect(guardrail.asked()).toEqual([
+      { model: "llm-model-a", id: "upset", asksSureness: true },
+      { model: "llm-model-b", id: "upset", asksSureness: undefined },
+    ]);
   });
 
   /** @scenario "Only an LLM answer the router compares is asked how sure it is" */

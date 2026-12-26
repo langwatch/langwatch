@@ -1,33 +1,24 @@
 /**
- * Which first answers of a routed run are compared by how sure they are, and what the comparison
- * decides: the questions to escalate, or a pair's surer leg.
+ * What the router does with how sure its first answers are: which questions compare them, which
+ * answers are too unsure to keep, and which leg of a pair is the surer one.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
 import type { InstantEvalQuestion } from "@langwatch/instant-eval-judge-contract";
 
-import type {
-  InstantEvalJudgeAnsweredLeg,
-  InstantEvalJudgeRoutePlan,
+import {
+  isInstantEvalJudgeFirstSendCompared,
+  type InstantEvalJudgeAnsweredLeg,
+  type InstantEvalJudgeRoutePlan,
 } from "./instant-eval-judge-route.rules.ts";
 import { isUnsureAnswer } from "./instant-eval-judge-sureness.rules.ts";
-
-/**
- * Whether a plan's first send is asked how sure it is: only a threshold compares an LLM's answer.
- * The table refuses a threshold on a gated entry and an LLM in a pair, so neither has one to ask.
- */
-export function isInstantEvalJudgeFirstSendCompared(
-  plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">,
-): boolean {
-  return plan.escalateTo !== undefined && plan.threshold !== undefined;
-}
 
 /** These questions when the plan compares its first answers, for a send to ask how sure it is. */
 export function instantEvalJudgeComparedIdsOf({
   plan,
   questions,
 }: {
-  plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">;
+  plan: InstantEvalJudgeRoutePlan;
   questions: readonly InstantEvalQuestion[];
 }): ReadonlySet<string> {
   const compared = isInstantEvalJudgeFirstSendCompared(plan) ? questions : [];
@@ -62,22 +53,15 @@ export function instantEvalJudgeUnsureQuestionsOf({
   return { unsure, answeredBy: [...answeredBy] };
 }
 
-/** Per question the pair's surer leg by its kind's rule, the primary's on a tie. */
-export function instantEvalJudgeSurerLegsOf({
-  questions,
-  primary,
-  pairWith,
+/** Of the legs that answered, at least one, the surest of this question; the first on a tie. */
+export function instantEvalJudgeSurerLegOf({
+  questionId,
+  legs,
 }: {
-  questions: readonly InstantEvalQuestion[];
-  primary: InstantEvalJudgeAnsweredLeg;
-  pairWith: InstantEvalJudgeAnsweredLeg;
-}): ReadonlyMap<string, InstantEvalJudgeAnsweredLeg> {
-  const surenessOf = (leg: InstantEvalJudgeAnsweredLeg, id: string) =>
-    leg.answers.get(id)?.sureness ?? -1;
-  return new Map(
-    questions.map(({ id }) => [
-      id,
-      surenessOf(primary, id) >= surenessOf(pairWith, id) ? primary : pairWith,
-    ]),
-  );
+  questionId: string;
+  legs: readonly InstantEvalJudgeAnsweredLeg[];
+}): InstantEvalJudgeAnsweredLeg {
+  const surenessIn = (leg: InstantEvalJudgeAnsweredLeg) =>
+    leg.answers.get(questionId)?.sureness ?? -1;
+  return legs.reduce((best, leg) => (surenessIn(leg) > surenessIn(best) ? leg : best));
 }

@@ -7,6 +7,7 @@
 
 import {
   estimateJudgedTextTokens,
+  GUARDRAIL_JUDGE_LIMITS,
   instantEvalQuestionTokens,
   INSTANT_EVAL_JUDGE_ARITHMETIC_SLOT,
   INSTANT_EVAL_JUDGE_MODES,
@@ -59,8 +60,20 @@ export interface InstantEvalJudgeRoutePlan {
   readonly threshold?: number;
   /** Present when a gate picks between the primary and the escalation before either is asked. */
   readonly gate?: InstantEvalJudgeRouteGate;
+  /** The most a send may take while another model can be asked after it; a guardrail check's. */
+  readonly firstSendLimitMs?: number;
   /** Each planned backend's enabled fallbacks, in order. */
   readonly fallbacks: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * Whether a plan's first send is asked how sure it is: only a threshold compares an LLM's answer.
+ * The table refuses a threshold on a gated entry and an LLM in a pair, so neither has one to ask.
+ */
+export function isInstantEvalJudgeFirstSendCompared(
+  plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">,
+): boolean {
+  return plan.escalateTo !== undefined && plan.threshold !== undefined;
 }
 
 /**
@@ -164,8 +177,7 @@ function planForView({
     bucket,
   });
   const usable = usableEntryOf({ slot: routeSlot, requested: modeRequested, table });
-  const { mode } = usable;
-  const entry = route.isGuardrail ? guardrailEntryOf({ entry: usable.entry, table }) : usable.entry;
+  const { mode, entry } = usable;
   return {
     job: route.job,
     kind,
@@ -184,6 +196,7 @@ function planForView({
     ...(entry.escalateTo ? { escalateTo: entry.escalateTo } : {}),
     ...(entry.threshold === undefined ? {} : { threshold: entry.threshold }),
     ...(entry.gate ? { gate: entry.gate } : {}),
+    ...(route.isGuardrail ? { firstSendLimitMs: GUARDRAIL_JUDGE_LIMITS.firstSendMs } : {}),
     fallbacks: fallbacksOf({ entry, table }),
   };
 }
@@ -278,22 +291,6 @@ export function usableEntryOf({
   return { mode: "instant", entry: slot.instant };
 }
 
-/** A guardrail check's entry: the table's guardrail backend, else the slot's primary, alone. */
-function guardrailEntryOf({
-  entry,
-  table,
-}: {
-  entry: InstantEvalJudgeRouteEntry;
-  table: InstantEvalJudgeRouteTable;
-}): InstantEvalJudgeRouteEntry {
-  return { primary: table.guardrail?.backend ?? entry.primary };
-}
-
-/** The table's guardrail backend when it is switched on, then its enabled fallbacks. */
-export function instantEvalJudgeGuardrailBackendsOf(table: InstantEvalJudgeRouteTable): string[] {
-  return enabledWithFallbacksOf({ backend: table.guardrail?.backend, table });
-}
-
 function enabledWithFallbacksOf({
   backend,
   table,
@@ -347,7 +344,7 @@ export interface InstantEvalJudgeRoutedAnswer {
   readonly backend?: string;
 }
 
-/** The answer per question one backend gave, or why it could not. */
+/** The answer per question one backend gave, or why it could not, and whether its time ran out. */
 export type InstantEvalJudgeLeg =
   | Readonly<{
       outcome: "answered";
@@ -356,14 +353,23 @@ export type InstantEvalJudgeLeg =
       isTextTruncated: boolean;
       limiterWaitMs: number;
     }>
-  | Readonly<{ outcome: "failed"; reason: InstantEvalSkipReason; error?: unknown }>;
+  | Readonly<{
+      outcome: "failed";
+      reason: InstantEvalSkipReason;
+      error?: unknown;
+      isTimedOut?: true;
+    }>;
 
 export type InstantEvalJudgeAnsweredLeg = Extract<InstantEvalJudgeLeg, { outcome: "answered" }>;
 
-/** A plan's first send: the primary's leg, and the partner's when the plan pairs. */
+/** What a run has asked so far: nothing, its first model, or another after it. */
+export type InstantEvalJudgeTriesState = "none" | "first" | "retried";
+
+/** A plan's first send: the primary's leg, the partner's when the plan pairs, and what it asked. */
 export type InstantEvalJudgeFirstLeg = Readonly<{
   primary: InstantEvalJudgeLeg;
   pairWith?: InstantEvalJudgeLeg;
+  tried: InstantEvalJudgeTriesState;
 }>;
 
 /**

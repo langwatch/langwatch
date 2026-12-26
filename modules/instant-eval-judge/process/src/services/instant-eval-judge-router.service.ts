@@ -6,6 +6,7 @@
  */
 
 import {
+  GUARDRAIL_JUDGE_LIMITS,
   INSTANT_EVAL_QUESTION_KINDS,
   InstantEvalJudgeStoppedError,
   instantEvalSkipped,
@@ -18,6 +19,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 
+import { instantEvalJudgeComparedIdsOf } from "../rules/instant-eval-judge-compared.rules.ts";
 import {
   instantEvalJudgeClassifierCostOf,
   instantEvalJudgeClassifierWorstCaseNanoUsd,
@@ -28,7 +30,6 @@ import {
   instantEvalMergedJudgementOf,
   type InstantEvalJudgeKindPart,
 } from "../rules/instant-eval-judge-route-merge.rules.ts";
-import { instantEvalJudgeComparedIdsOf } from "../rules/instant-eval-judge-route-sureness.rules.ts";
 import { instantEvalJudgeRoutePlanOf } from "../rules/instant-eval-judge-route.rules.ts";
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import {
@@ -61,11 +62,33 @@ export class InstantEvalJudgeRouterService {
   }
 
   /**
+   * A guardrail check answers within its limit, or is a skip that says a model or the whole check
+   * ran out of time and carries what its sends paid. Any other call keeps its backends' timeouts.
+   */
+  async classify(input: RoutedClassification): Promise<InstantEvalJudgement> {
+    if (!input.route.isGuardrail) return this.routed(input);
+    const limit = AbortSignal.timeout(GUARDRAIL_JUDGE_LIMITS.totalMs);
+    const signal = input.signal ? AbortSignal.any([input.signal, limit]) : limit;
+    try {
+      const judgement = await this.routed({ ...input, signal });
+      const isTimedOut = judgement.isTimedOut || (limit.aborted && !input.signal?.aborted);
+      if (!judgement.skippedReason || !isTimedOut) return judgement;
+      return { ...judgement, isTimedOut: true, skippedReason: "classifier_timed_out" };
+    } catch (error) {
+      if (!limit.aborted || input.signal?.aborted) throw error;
+      const skipped = instantEvalSkipped("classifier_timed_out");
+      if (!(error instanceof InstantEvalJudgeStoppedError)) return skipped;
+      const { inputTokens, outputTokens, costNanoUsd } = error;
+      return { ...skipped, inputTokens, outputTokens, costNanoUsd };
+    }
+  }
+
+  /**
    * Routed when the router can take every question (yes or no always, a score or category when
    * the table routes its kind); otherwise the whole call takes today's classifier call, priced as
    * a routed one so a run whose calls all carry a route never bills some tokens at zero.
    */
-  async classify(input: RoutedClassification): Promise<InstantEvalJudgement> {
+  private async routed(input: RoutedClassification): Promise<InstantEvalJudgement> {
     const { questions } = input;
     const groups = instantEvalJudgeKindGroupsOf({ questions, table: this.deps.table });
     if (groups.length === 0) return this.unrouted(input);

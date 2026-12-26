@@ -117,6 +117,14 @@ export function instantEvalJudgeClassifierCostOf({
   return Math.round(instantEvalCostUsd({ inputTokens }) * NANO_USD_PER_USD);
 }
 
+/** A plan's longer text, its view or the full one: what any send of the plan may carry. */
+export function instantEvalJudgeLongestTextOf({
+  text,
+  fullText,
+}: Readonly<{ text: string; fullText: string }>): string {
+  return text.length > fullText.length ? text : fullText;
+}
+
 /**
  * Output tokens a decision model is allowed per question: it answers a probability or a label,
  * and Decisions reports none. Priced only where the pricing sets an output rate for it.

@@ -107,6 +107,7 @@ export function routedHoldHarness({
   usageBilled,
   searchCeilingNanoUsd = WORST_CASE_NANO,
   hasClassifier = true,
+  isDefaultRouted = false,
   holds,
   clock = { now: 0 },
   isSpendRowLate = false,
@@ -117,6 +118,8 @@ export function routedHoldHarness({
   /** Null is a call the leaf names no worst case for. */
   searchCeilingNanoUsd?: number | null;
   hasClassifier?: boolean;
+  /** A call that carries no route takes the search route, as where no hosted classifier is. */
+  isDefaultRouted?: boolean;
   holds?: (store: MemoryInstantEvalJudgeHoldRepository) => InstantEvalJudgeHoldRepository;
   clock?: { now: number };
   /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
@@ -178,6 +181,7 @@ export function routedHoldHarness({
     routePricing,
     limiter,
     isCloud: true,
+    defaultRoute: isDefaultRouted ? SEARCH_ROUTE : undefined,
     routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd ?? undefined,
     recordSpendPriced: async (fact) => {
       unprojected.push(fact);
