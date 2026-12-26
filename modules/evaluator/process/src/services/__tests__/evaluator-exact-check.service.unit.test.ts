@@ -16,7 +16,9 @@ import { describe, expect, it } from "vitest";
 import { EvaluatorExactCheckService } from "../evaluator-exact-check.service.ts";
 
 const PASSED: WorkflowRunAnswer = { status: "success", result: { passed: true, score: 1 } };
-const RULES = { rules: [{ field: "output", rule: "contains", value: "refund" }] };
+/** A pattern, which only the sandbox judges. */
+const RULES = { rules: [{ field: "output", rule: "matches_regex", value: "ref.nd" }] };
+const PLAIN_RULES = { rules: [{ field: "output", rule: "contains", value: "refund" }] };
 
 const failed = (type: string, message: string): WorkflowRunAnswer => ({
   status: "error",
@@ -29,12 +31,14 @@ async function check({
   settings = RULES,
   data = { input: "where is it", output: "your refund" },
   isGuardrail = false,
+  isDirectOnly = false,
 }: {
   answer?: () => WorkflowRunAnswer;
   evaluatorType?: ExactCheckType;
   settings?: Record<string, unknown>;
   data?: Record<string, unknown>;
   isGuardrail?: boolean;
+  isDirectOnly?: boolean;
 }) {
   const events: StudioClientEvent[] = [];
   const programs: FixedProgram[] = [];
@@ -59,6 +63,7 @@ async function check({
     settings,
     timeoutMs: 30_000,
     isGuardrail,
+    isDirectOnly,
     data,
   });
   return { result, events, programs };
@@ -128,6 +133,45 @@ describe("given a guardrail, which holds a request open", () => {
       },
     ]);
     expect(guardrail.result).toEqual({ status: "processed", passed: true, score: 1 });
+  });
+});
+
+describe("given a check this process can judge itself", () => {
+  /** @scenario "A check answered in our process starts no code" */
+  it.each([
+    { isGuardrail: false },
+    { isGuardrail: true },
+    { isGuardrail: true, isDirectOnly: true },
+  ])("answers basic rules and exact match with no run, for %j", async (call) => {
+    const rules = await check({ ...call, settings: PLAIN_RULES });
+    const match = await check({
+      ...call,
+      evaluatorType: "langevals/exact_match",
+      settings: {},
+      data: { input: "", output: "Paris", expected_output: "Rome" },
+    });
+
+    expect(rules).toEqual({
+      result: { status: "processed", passed: true, score: 1 },
+      events: [],
+      programs: [],
+    });
+    expect(match).toMatchObject({
+      result: { status: "processed", passed: false },
+      events: [],
+      programs: [],
+    });
+  });
+
+  /** @scenario "A streamed chunk is judged in our process, or stays on langevals" */
+  it("starts no code for a chunk whose check needs the sandbox", async () => {
+    const { result, events, programs } = await check({ isGuardrail: true, isDirectOnly: true });
+
+    expect([...events, ...programs]).toEqual([]);
+    expect(result).toMatchObject({
+      error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+      details: "no_time_for_the_sandbox",
+    });
   });
 });
 

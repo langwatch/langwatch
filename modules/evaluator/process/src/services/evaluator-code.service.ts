@@ -30,6 +30,7 @@ import {
   missingCodeVariablesOf,
   thrownRunDetailsOf,
 } from "../rules/evaluator-code-engine.rules.ts";
+import { directAnswerOf } from "../rules/evaluator-direct-check.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 
 const defaultLogger = createLogger("langwatch:evaluators:code");
@@ -127,7 +128,18 @@ export class EvaluatorCodeService {
         : [];
       if (missing.length > 0) return codeVariablesMissingResultOf(missing);
 
-      const answer = await this.run({ input, name, config });
+      const inputs = Object.fromEntries(
+        config.inputs.map(({ identifier }) => [
+          identifier,
+          formatInputValue(input.data[identifier]),
+        ]),
+      );
+      // A fixed program nobody changed needs no sandbox (ADR-287).
+      const direct = directAnswerOf({ config, data: inputs });
+      const answer: WorkflowRunAnswer =
+        direct.kind === "answered"
+          ? { status: "success", result: direct.answer }
+          : await this.run({ input, inputs, name, config });
       if (engineRun) {
         if (answer.status !== "success") {
           return codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs });
@@ -171,16 +183,15 @@ export class EvaluatorCodeService {
   /** The code's one-node graph run in the engine's sandbox, its declared variables as inputs. */
   private async run({
     input,
+    inputs,
     name,
     config,
   }: {
     input: CodeEvaluatorExecutionInput;
+    inputs: Record<string, string>;
     name: string;
     config: CodeEvaluatorConfig;
   }): Promise<WorkflowRunAnswer> {
-    const inputs = Object.fromEntries(
-      config.inputs.map(({ identifier }) => [identifier, formatInputValue(input.data[identifier])]),
-    );
     const event: StudioClientEvent = {
       type: "execute_flow",
       payload: {

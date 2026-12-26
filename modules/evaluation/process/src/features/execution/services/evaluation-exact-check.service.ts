@@ -61,9 +61,9 @@ type EvaluationExactCheckDeps = Readonly<{
 }>;
 
 /**
- * The exact checks, on the code engine (ADR-287), guardrails included. langevals answers a streamed
- * chunk, and a server that cannot run the program. Any other failure is thrown or is the result,
- * so a guardrail without a verdict follows its failure mode (ADR-282).
+ * The exact checks, guardrails included, by the evaluator module: in its process, or as code
+ * (ADR-287). langevals answers a streamed chunk that needs the sandbox, and a server that cannot
+ * run the program. Any other failure is thrown or is the result (ADR-282).
  */
 export class EvaluationExactCheckService {
   static create(deps: EvaluationExactCheckDeps): EvaluationExactCheckService {
@@ -77,11 +77,6 @@ export class EvaluationExactCheckService {
   }
 
   async run(run: ExactCheckRunParams): Promise<SingleEvaluationResult> {
-    // The gateway waits 50 ms for a chunk, less than a Python process takes to start.
-    if (run.guardrailDirection === "stream_chunk") {
-      return this.#runOnLangevals({ run, reason: "stream_chunk" });
-    }
-
     const { evaluatorType, data, settings, droppedCategories } = run;
     const fields = fieldsOf(run);
     if (evaluatorType === "langevals/valid_format" && !fields.output) {
@@ -108,7 +103,9 @@ export class EvaluationExactCheckService {
     run: ExactCheckRunParams;
     fields: ExactCheckFields;
   }): Promise<SingleEvaluationResult> {
-    const { evaluatorType, projectId, settings, signal, isGuardrail } = run;
+    const { evaluatorType, projectId, settings, signal, isGuardrail, guardrailDirection } = run;
+    // The gateway waits 50 ms for a chunk, less than a Python process takes to start.
+    const isDirectOnly = guardrailDirection === "stream_chunk";
     const timeoutMs = isGuardrail ? GUARDRAIL_TIMEOUT_MS : TIMEOUT_MS;
     const startedAt = performance.now();
     const record = (status: SingleEvaluationResult["status"]): void =>
@@ -121,7 +118,7 @@ export class EvaluationExactCheckService {
       const result = await this.deps.evaluators.executeNative({
         evaluatorType,
         data: fields,
-        exactCheck: { projectId, settings, timeoutMs, isGuardrail, signal },
+        exactCheck: { projectId, settings, timeoutMs, isGuardrail, isDirectOnly, signal },
       });
       throwIfCodeEngineBusy({ result, evaluatorType });
       const isAnswer =

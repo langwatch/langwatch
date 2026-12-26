@@ -101,6 +101,7 @@ describe("given a code engine that runs the program", () => {
           settings: SETTINGS,
           timeoutMs: 30_000,
           isGuardrail: false,
+          isDirectOnly: false,
           signal: undefined,
         },
       },
@@ -216,24 +217,35 @@ describe("given a guardrail", () => {
       });
 
       expect(await run()).toEqual(PASSED);
-      expect(codeRuns).toMatchObject([{ exactCheck: { timeoutMs: 10_000, isGuardrail: true } }]);
+      expect(codeRuns).toMatchObject([
+        { exactCheck: { timeoutMs: 10_000, isGuardrail: true, isDirectOnly: false } },
+      ]);
       expect(langevalsRuns).toEqual([]);
     },
   );
 });
 
-describe("given a call langevals answers", () => {
-  /** @scenario "A streamed chunk stays on langevals" */
-  it("does not ask the code engine for a streamed chunk", async () => {
-    const { run, codeRuns } = exactCheck({
-      isGuardrail: true,
-      guardrailDirection: "stream_chunk",
-    });
+describe("given a guardrail on a streamed chunk", () => {
+  const chunk = { isGuardrail: true, guardrailDirection: "stream_chunk" } as const;
 
-    expect(await run()).toEqual(FROM_LANGEVALS);
-    expect(codeRuns).toEqual([]);
+  /** @scenario "A streamed chunk is judged in our process, or stays on langevals" */
+  it("asks for an answer with no code run, and gives it", async () => {
+    const { run, codeRuns, langevalsRuns } = exactCheck(chunk);
+
+    expect(await run()).toEqual(PASSED);
+    expect(codeRuns).toMatchObject([{ exactCheck: { isDirectOnly: true } }]);
+    expect(langevalsRuns).toEqual([]);
   });
 
+  /** @scenario "A streamed chunk is judged in our process, or stays on langevals" */
+  it("asks langevals when the check needs the sandbox", async () => {
+    const { run } = exactCheck({ ...chunk, answer: () => unavailable("no_time_for_the_sandbox") });
+
+    expect(await run()).toEqual(FROM_LANGEVALS);
+  });
+});
+
+describe("given a call langevals answers", () => {
   /** @scenario "A server that cannot run the program uses langevals" */
   it("sends langevals the same data and settings, and logs why without the texts", async () => {
     const { run, langevalsRuns, recorded, lines } = exactCheck({

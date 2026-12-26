@@ -9,6 +9,7 @@ import type { WorkflowApi, WorkflowRunAnswer } from "@langwatch/workflow-contrac
 import { fixedProgramEventOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import { codeEngineFailureOf, codeEngineResultOf } from "../rules/evaluator-code-engine.rules.ts";
+import { directAnswerOf } from "../rules/evaluator-direct-check.rules.ts";
 import {
   exactCheckFailureKindOf,
   exactCheckUnavailableResultOf,
@@ -31,8 +32,8 @@ type ExactCheckOptions = Readonly<{
 }>;
 
 /**
- * An exact check as the Python program of its settings, on the code engine (ADR-287). The program
- * is ours, so its run is prepared with no key, no project secret and no trace.
+ * An exact check as the Python program of its settings (ADR-287). This process answers the programs
+ * it knows; the code engine runs the others with no key, no project secret and no trace.
  */
 export class EvaluatorExactCheckService {
   static create(options: ExactCheckOptions): EvaluatorExactCheckService {
@@ -44,6 +45,10 @@ export class EvaluatorExactCheckService {
   async execute(input: ExactCheckExecution): Promise<SingleEvaluationResult> {
     const program = exactCheckProgramOf(input);
     if (program.kind === "refused") return exactCheckUnavailableResultOf("settings_not_accepted");
+
+    const direct = directAnswerOf({ config: program.config, data: input.data });
+    if (direct.kind === "answered") return codeEngineResultOf(direct.answer);
+    if (input.isDirectOnly) return exactCheckUnavailableResultOf("no_time_for_the_sandbox");
 
     let answer: WorkflowRunAnswer;
     try {

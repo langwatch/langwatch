@@ -82,7 +82,7 @@ export type EvaluatorUpdateInput = {
   decisionAsks?: DecisionAsks | null;
 };
 
-/** What an exact check needs beyond its data to run in the project's code sandbox (ADR-287). */
+/** What an exact check needs beyond its data, to be answered here or in the sandbox (ADR-287). */
 export type ExactCheckRun = Readonly<{
   projectId: string;
   settings: Record<string, unknown> | undefined;
@@ -90,6 +90,8 @@ export type ExactCheckRun = Readonly<{
   timeoutMs: number;
   /** A guardrail holds a request open, so it never waits for the project's own function. */
   isGuardrail?: boolean;
+  /** The caller cannot wait for a sandbox to start, so only an answer without one helps. */
+  isDirectOnly?: boolean;
   signal?: AbortSignal | undefined;
 }>;
 

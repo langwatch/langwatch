@@ -1,6 +1,7 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   API_KEYS_AND_SECRETS_DETECTION,
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
   type EvaluatorApi,
   type EvaluatorResultAugmentationInput,
   type NativeEvaluatorExecutionInput,
@@ -129,8 +130,8 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       data: { type: "default" as const, data: { output: "Paris", expected_output: "paris" } },
     };
 
-    /** @scenario "A streamed chunk stays on langevals" */
-    it("asks langevals and never the code engine for a streamed chunk", async () => {
+    /** @scenario "A streamed chunk is judged in our process, or stays on langevals" */
+    it("asks langevals for a streamed chunk that needs the sandbox", async () => {
       const answer = { status: "processed" as const, passed: true, score: 1 };
       const langevalsEvaluate = vi
         .fn<LangevalsEvaluatorService["evaluate"]>()
@@ -139,6 +140,12 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
         env: {},
         headers: {},
       }));
+      executeNative.mockResolvedValue({
+        status: "error",
+        error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+        details: "no_time_for_the_sandbox",
+        traceback: [],
+      });
 
       const result = await service.executeForData({
         ...EXACT_MATCH,
@@ -147,7 +154,9 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
 
       expect(result).toEqual(answer);
       expect(langevalsEvaluate).toHaveBeenCalledOnce();
-      expect(executeNative).not.toHaveBeenCalled();
+      expect(executeNative).toHaveBeenCalledWith(
+        expect.objectContaining({ exactCheck: expect.objectContaining({ isDirectOnly: true }) }),
+      );
     });
 
     /** @scenario "A guardrail runs on the code engine within its own time" */

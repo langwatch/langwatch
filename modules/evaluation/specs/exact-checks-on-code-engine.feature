@@ -6,15 +6,63 @@ Feature: Exact checks run on the code engine
 
   ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist`,
   `langevals/valid_format`, `ragas/context_precision`, `ragas/context_recall` and
-  `ragas/context_f1` keep their type, settings and results. Each runs as a short Python
-  program written from its settings, in the NLP service's code sandbox, guardrails included.
-  langevals answers only a streamed chunk, and a server whose sandbox cannot run the program.
+  `ragas/context_f1` keep their type, settings and results. Each is a short Python program
+  written from its settings. Our own process answers exact match and plain basic rules, with the
+  program's own verdict. The code sandbox of the NLP service runs the others, guardrails included.
+  langevals answers only a streamed chunk that needs the sandbox, and a server whose sandbox
+  cannot run the program.
+
+  Rule: our own process answers the checks it can judge as their program does
+
+    @unit
+    Scenario: A check answered in our process starts no code
+      Given an exact match, or basic rules that only look for text
+      When it runs from an evaluation, a guardrail or a streamed chunk
+      Then it has its verdict, and the code engine is not asked
+      And a code evaluator that holds the same program is answered the same way
+
+    @unit
+    Scenario: An exact match answered in our process has the program's own verdict
+      Given texts that Python and JavaScript read differently, as numbers, JSON or letters
+      When each pair is judged by our process and by the Python program, for every setting
+      Then the verdict, the score and the details are the same
+
+    @unit
+    Scenario: Basic rules answered in our process have the program's own verdict
+      Given rules that look for text, and patterns that are only words, or words with | between
+      When each text is judged by our process and by the Python program
+      Then the verdict, the score and the details are the same
+
+    @unit
+    Scenario: A pattern a member wrote runs in the sandbox
+      Given a basic rule with a regular expression
+      When our process reaches that rule
+      Then the sandbox runs the whole check
+      And a plain rule that fails before it is reached is answered in our process
+
+    @unit
+    Scenario: A pair our process cannot judge as Python does runs in the sandbox
+      Given a very long text, JSON nested very deep, a number too large, or half of a character
+      When our process is asked for the verdict
+      Then it leaves the check to the sandbox
+
+    @unit
+    Scenario: A check with changed code runs in the sandbox
+      Given a code evaluator that holds the program of an exact match or of basic rules
+      When a member changes any of its code, or the inputs it reads
+      Then the sandbox runs their code
+      And our process answers it again once the change is undone
+
+    @unit
+    Scenario: The other exact checks run in the sandbox
+      When a competitor blocklist or a format check runs
+      Then our process leaves it to the sandbox
 
   Rule: the code engine answers, with nothing for the customer to set up
 
     @unit
     Scenario: An exact check runs on the code engine under its stored type
-      Given an evaluation that runs one of the seven exact checks with its stored settings
+      Given an evaluation that runs an exact check our process does not answer
       When it judges an answer
       Then the code engine runs the program for those settings, and langevals is not called
       And the verdict and the score are the evaluation's result
@@ -132,10 +180,11 @@ Feature: Exact checks run on the code engine
   Rule: langevals answers only where the code engine cannot
 
     @unit
-    Scenario: A streamed chunk stays on langevals
+    Scenario: A streamed chunk is judged in our process, or stays on langevals
       Given a gateway guardrail that reads each chunk of a streamed answer, and has 50 ms for it
       When an exact check runs on a chunk
-      Then langevals answers, and the code engine is not asked
+      Then our process answers an exact match or plain basic rules
+      And langevals answers the others, and the code engine is not asked
 
     @unit
     Scenario: A server that cannot run the program uses langevals

@@ -11,6 +11,8 @@ import { WorkflowEngineNotConfiguredError } from "@langwatch/workflow-contract";
 
 export type ExactCheckUnavailability =
   | "settings_not_accepted"
+  /** A streamed chunk waits less than a Python process takes to start. */
+  | "no_time_for_the_sandbox"
   | "engine_not_configured"
   | "code_blocks_disabled"
   | "code_runner_missing"

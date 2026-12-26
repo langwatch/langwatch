@@ -1,6 +1,6 @@
 /**
  * The exact checks: built-in evaluators with one right answer, each written from its settings as
- * a Python program the code engine runs (ADR-287). The program gives langevals' verdict.
+ * a Python program with langevals' verdict (ADR-287). The evaluator module answers some itself.
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import {
