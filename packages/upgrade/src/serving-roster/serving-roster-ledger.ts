@@ -25,6 +25,12 @@ export type ServingRosterLedger = Pick<
   "writeRosterEntry" | "findLiveRoster"
 > & {
   removeRosterEntry(input: { processId: string }): Promise<void>;
+  /** Backdates an entry so it is `staleAfterMs` old in `liveForMs`; never makes it younger. */
+  lapseRosterEntry(input: {
+    processId: string;
+    liveForMs: number;
+    staleAfterMs: number;
+  }): Promise<void>;
   /** Deletes entries dead for `deadForMs` (plan 2026-10-08 F-10); absent, nothing is pruned. */
   pruneRoster?(input: { deadForMs: number }): Promise<number>;
   /** Writers before the roster (Round 47 E2); absent, none are assumed. */

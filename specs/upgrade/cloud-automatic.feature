@@ -73,6 +73,14 @@ Feature: Cloud upgrades run on deploy while old and new builds serve side by sid
     When the worker stops
     Then no process is live
 
+  # The process exits within seconds, but a statement it already sent can still finish in the store.
+  @unit
+  Scenario: A process that exits while still writing holds old-writer steps for two more minutes
+    Given an old api and a worker that declares step "trace:backfill-cost" recorded their roster entries
+    When the api gives up on a drain that is still writing and exits
+    Then old writers are not gone for step "trace:backfill-cost" for two minutes
+    And after more than two minutes they are gone, without waiting out the ten minute stale bound
+
   @unit
   Scenario: A stop whose delete fails still stops, and the row lapses at the stale bound
     Given a worker recorded its roster entry
