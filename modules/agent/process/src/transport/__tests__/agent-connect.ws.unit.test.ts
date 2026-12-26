@@ -7,7 +7,11 @@ import { createServer, type Server, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 
-import { PROTOCOL_VERSION, relayPayloadCaps } from "@langwatch/agent-contract";
+import {
+  AgentRegisterRefusedError,
+  PROTOCOL_VERSION,
+  relayPayloadCaps,
+} from "@langwatch/agent-contract";
 import type { AgentConnectCaller, StoredCall } from "@langwatch/agent-contract";
 import type { ConnectUpgradeRouter, UpgradeHandler } from "@langwatch/api";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -210,10 +214,12 @@ async function startPod({
   pingIntervalMs = 10_000,
   pongWaitMs = 200,
   credentials = resolvingCredentials,
+  findRefusal,
 }: {
   pingIntervalMs?: number;
   pongWaitMs?: number;
   credentials?: AgentConnectCaller;
+  findRefusal?: () => Promise<Error | null>;
 } = {}) {
   const runtime = ConnectedAgentRuntimeService.create({
     podId: `pod_${Math.random().toString(36).slice(2)}`,
@@ -232,6 +238,7 @@ async function startPod({
     replicaCount: 1,
     pingIntervalMs,
     pongWaitMs,
+    ...(findRefusal ? { findRefusal } : {}),
   });
   gateway.mount(createUpgradeRouter(server));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -422,8 +429,8 @@ function frameOf(raw: WebSocket.RawData): Record<string, unknown> {
   return JSON.parse(bytes.toString("utf8"));
 }
 
-/** One registered instance on a started pod, and a call dispatched at its agent. */
-async function dispatchToRegisteredInstance(pod: Awaited<ReturnType<typeof startPod>>) {
+/** One registered instance on a started pod, and a call on its way to its agent. */
+async function placeCall(pod: Awaited<ReturnType<typeof startPod>>, signal?: AbortSignal) {
   await pod.runtime.dispatcher.start();
   const { socket, registered } = connectAndRegister(pod.url, registerFrame());
   const frames: Record<string, unknown>[] = [];
@@ -432,6 +439,7 @@ async function dispatchToRegisteredInstance(pod: Awaited<ReturnType<typeof start
   const agents = registeredFrame.agents as { id: string }[];
   const pending = pod.runtime.dispatcher.dispatch({
     projectId: "proj_1",
+    ...(signal ? { signal } : {}),
     agent: {
       id: agents[0]?.id ?? "",
       name: "support-agent",
@@ -449,6 +457,12 @@ async function dispatchToRegisteredInstance(pod: Awaited<ReturnType<typeof start
       run: {},
     },
   });
+  return { socket, pending, frames };
+}
+
+/** The same, once the instance has the call and said so. */
+async function dispatchToRegisteredInstance(pod: Awaited<ReturnType<typeof startPod>>) {
+  const { socket, pending, frames } = await placeCall(pod);
   await vi.waitFor(() => expect(frames.some((frame) => frame.type === "call")).toBe(true));
   const callId = String(frames.find((frame) => frame.type === "call")?.callId);
   const send = (frame: Record<string, unknown>) =>
@@ -456,6 +470,47 @@ async function dispatchToRegisteredInstance(pod: Awaited<ReturnType<typeof start
   send({ type: "ack", callId });
   return { socket, pending, callId, send };
 }
+
+describe("ConnectGateway access of an open socket", () => {
+  const ended = new AgentRegisterRefusedError({
+    reason: "permission_denied",
+    message: "The API key needs the scenarios:manage permission to connect an agent.",
+  });
+
+  /** @scenario "PP61e An agent's open connection is sent no call once its access has ended" */
+  it("sends no call once access has ended, says why and closes", async () => {
+    const pod = await startPod({ findRefusal: async () => ended });
+    try {
+      const caller = new AbortController();
+      const { socket, pending, frames } = await placeCall(pod, caller.signal);
+
+      expect(await new Promise((resolve) => socket.once("close", resolve))).toBe(1008);
+      // No other instance serves the agent, so the call would wait for one.
+      caller.abort();
+      await expect(pending).rejects.toBeInstanceOf(Error);
+      expect(frames).toEqual([
+        expect.objectContaining({ type: "refused", code: "permission_denied" }),
+      ]);
+      await vi.waitFor(() => expect(pod.gateway.sessionCount).toBe(0));
+    } finally {
+      await stopPod(pod);
+    }
+  });
+
+  /** @scenario "PP61e An agent's open connection is sent no call once its access has ended" */
+  it("sends the call while access stands", async () => {
+    const pod = await startPod({ findRefusal: async () => null });
+    try {
+      const { socket, pending, callId, send } = await dispatchToRegisteredInstance(pod);
+      send({ type: "result", callId, output: "On its way." });
+
+      await expect(pending).resolves.toMatchObject({ output: "On its way." });
+      socket.close();
+    } finally {
+      await stopPod(pod);
+    }
+  });
+});
 
 describe("ConnectGateway result frames", () => {
   let pod: Awaited<ReturnType<typeof startPod>>;

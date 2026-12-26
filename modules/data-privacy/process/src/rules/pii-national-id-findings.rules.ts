@@ -7,9 +7,13 @@ import type { PiiModelFinding } from "@langwatch/data-privacy-contract";
 import { NATIONAL_ID_PII_ENTITIES } from "@langwatch/redaction";
 import {
   aadhaarValid,
+  allReadings,
+  applyEdits,
   cpfValid,
   findEssentialPii,
+  mergeRanges,
   NATIONAL_ID_VALIDATORS,
+  sourceRange,
 } from "@langwatch/redaction/pii";
 
 import { codeUnitToCodepointConverter } from "./pii-analysis.rules.ts";
@@ -49,7 +53,9 @@ function requestedNationalIds(entities: readonly string[]): string[] {
   return NATIONAL_ID_ENTITIES.filter((entity) => requested.has(entity));
 }
 
-type FoundId = Readonly<{ start: number; end: number; entity: string; raw: string }>;
+type FoundInView = Readonly<{ start: number; end: number; entity: string; raw: string }>;
+/** `isEscaped` when the text writes the number with JSON escapes in it, so not as `raw`. */
+type FoundId = FoundInView & Readonly<{ isEscaped: boolean }>;
 
 const isDigit = (char: string | undefined): boolean =>
   char !== undefined && char >= "0" && char <= "9";
@@ -96,13 +102,26 @@ function touchesCutEdge({
   return cutBefore || cutAfter;
 }
 
-/**
- * Every check-digit-valid national ID in `text`, in UTF-16 offsets, scanned in overlapping
- * windows so a text past the native engine's scan limit is read to its end. A match at a cut
- * edge is left to the neighbouring window, which sees the whole number.
- */
+/** Every check-digit-valid national ID in `text`, in UTF-16 offsets, however its JSON is read. */
 function findNationalIds({ text, wanted }: { text: string; wanted: readonly string[] }): FoundId[] {
-  const byStart = new Map<number, FoundId>();
+  const ids: FoundId[] = [];
+  for (const reading of allReadings(text)) {
+    for (const found of findInView({ text: reading.view, wanted })) {
+      const { start, end } = sourceRange(reading, found);
+      const isEscaped = text.slice(start, end) !== found.raw;
+      ids.push({ ...found, start, end, isEscaped });
+    }
+  }
+  return mergeRanges(ids);
+}
+
+/**
+ * The national IDs of one reading, scanned in overlapping windows so a text past the native
+ * engine's scan limit is read to its end. A match at a cut edge is left to the neighbouring
+ * window, which sees the whole number.
+ */
+function findInView({ text, wanted }: { text: string; wanted: readonly string[] }): FoundInView[] {
+  const byStart = new Map<number, FoundInView>();
   for (let from = 0; from < text.length; from += SCAN_WINDOW - SCAN_OVERLAP) {
     const window = text.slice(from, from + SCAN_WINDOW);
     for (const found of findEssentialPii({ text: window, entities: wanted })) {
@@ -116,7 +135,7 @@ function findNationalIds({ text, wanted }: { text: string; wanted: readonly stri
     }
     if (from + SCAN_WINDOW >= text.length) break;
   }
-  return [...byStart.values()].toSorted((a, b) => a.start - b.start);
+  return [...byStart.values()];
 }
 
 type Located = Readonly<{ found: FoundId; start: number; end: number }>;
@@ -187,9 +206,9 @@ export function withNationalIdFindings({
 type MaskedAnswer = { kind: "masked"; text: string } | { kind: "withheld" };
 
 /**
- * The anonymized text with the added numbers masked: rebuilt at the merged offsets when the
- * model's text is its findings' mask, else each written number made only of added ones is masked,
- * and rebuilt from the original after all if one still shows; withheld when it cannot be rebuilt.
+ * The anonymized text with the added numbers masked: rebuilt at the merged offsets when it is the
+ * findings' mask, else each written run of added numbers is masked, rebuilding if one still shows.
+ * Withheld when it cannot be rebuilt, or when an added number is written with escapes.
  */
 function maskedAnswer({
   text,
@@ -209,6 +228,8 @@ function maskedAnswer({
   if (model.kind === "rebuilt" && model.masked === anonymized && all.kind === "rebuilt") {
     return { kind: "masked", text: all.masked };
   }
+  // Rebuilt from the findings, the text would show again whatever else the model hid in it.
+  if (missed.some(({ found }) => found.isEscaped)) return { kind: "withheld" };
   const entityOf = new Map(missed.map(({ found }) => [found.raw, found.entity]));
   const masked = withWrittenIdsMasked({ text: anonymized, entityOf }).replace(DIGIT_RUN, (run) =>
     maskedRun({ run, entityOf }),
@@ -301,13 +322,6 @@ function stillShows({ text, raw }: { text: string; raw: string }): boolean {
  */
 export function maskNationalIdsInText(text: string): string {
   const found = findNationalIds({ text, wanted: NATIONAL_ID_ENTITIES });
-  if (found.length === 0) return text;
-  let out = "";
-  let at = 0;
-  for (const id of found) {
-    if (id.start < at) continue;
-    out += `${text.slice(at, id.start)}[${id.entity}]`;
-    at = id.end;
-  }
-  return out + text.slice(at);
+  const edits = found.map(({ start, end, entity }) => ({ start, end, marker: `[${entity}]` }));
+  return applyEdits({ text, edits });
 }

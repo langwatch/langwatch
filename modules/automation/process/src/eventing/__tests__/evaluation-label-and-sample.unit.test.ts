@@ -163,6 +163,21 @@ describe("a backfill result written for history", () => {
   });
 });
 
+describe("an audit result", () => {
+  /** @scenario "An audit result starts no automation and changes no label" */
+  it("matches no trigger and adds or removes no label, on a guardrail too", async () => {
+    for (const audit of [
+      row({ origin: "audit" }),
+      row({ origin: "audit", passed: false }),
+      row({ origin: "audit", passed: false, isGuardrail: true }),
+    ]) {
+      const landed = await land({ triggers: [labelTrigger()], row: audit, held: labelled });
+
+      expect(landed).toEqual({ sent: [], writes: [] });
+    }
+  });
+});
+
 describe("a dataset trigger on evaluations with a sample rate of 0.5", () => {
   /** @scenario "A result matched on an evaluations query is sampled by its trace id" */
   it("records a match only for the trace whose id hashes under the rate", async () => {

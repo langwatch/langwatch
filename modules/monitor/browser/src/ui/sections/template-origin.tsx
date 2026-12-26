@@ -94,7 +94,7 @@ export function TemplateOriginSection({
     <VStack align="stretch" gap={2} marginX={3} marginBottom={2}>
       <HStack>
         <Badge size="sm" variant="subtle" data-testid="template-origin">
-          From template: {start.templateName}
+          {start.origin}
         </Badge>
       </HStack>
       {start.readsSpan && hasSpanSlot(what.statement) && (

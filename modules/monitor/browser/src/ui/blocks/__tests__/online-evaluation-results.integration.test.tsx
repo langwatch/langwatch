@@ -271,7 +271,7 @@ describe("OnlineEvaluationResultsBody late traces", () => {
     renderBody({ results: { ...resultsOf({ overrides }), lateTraces: 120 } });
 
     expect(screen.getByTestId("results-late-traces")).toHaveTextContent(
-      "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+      "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival",
     );
   });
 

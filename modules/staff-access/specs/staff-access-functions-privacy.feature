@@ -3,7 +3,8 @@ Feature: The PII model scope ops functions
   model, and the content categories the model never reads. Support configures it for a customer
   through an approved staff session: privacy.pii_model_scope reads each project's level, fields,
   skipped categories and the tier whose rule sets them; privacy.set_pii_model_scope writes the
-  fields and skipped categories on one existing Strict or Custom rule through data privacy. The
+  fields, skipped categories and patterns on one existing rule through data privacy;
+  privacy.pii_read_around_estimates reads what the patterns would have read and cost per day. The
   write is reached only by an "org:support" approval, and the organization's audit log names the
   staff principal, the approver and the reason before data privacy is asked. ADR-202.
 
@@ -33,6 +34,21 @@ Feature: The PII model scope ops functions
     And it answers the project's scope after the write
 
   @integration
+  Scenario: privacy.set_pii_model_scope sets, keeps and takes away the patterns
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope"
+    When the agent gives patterns in count mode, then leaves them out, then gives null
+    Then data privacy is asked to set them, to keep them and to take them away
+    And a mode other than count and redact is refused with "staff_function_bad_input"
+
+  @integration
+  Scenario: privacy.pii_read_around_estimates answers a project's counted days as numbers
+    Given a redeemed "org:metadata" session on ACME naming "privacy.pii_read_around_estimates"
+    When the agent asks for the last 7 days of "acme-support"
+    Then each counted day answers its characters, our expected cost and the customer's price, and no text
+    And the days come as a page, oldest first
+    And a project of Globex is refused with "project_not_found"
+
+  @integration
   Scenario: privacy.set_pii_model_scope passes on the refusal for a project of another organization
     Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_scope"
     When the agent names a project of Globex
@@ -58,6 +74,20 @@ Feature: The PII model scope ops functions
     And ACME's audit log refuses writes
     When the agent sets a scope
     Then it is refused with "staff_access_audit_unavailable"
+    And data privacy is asked nothing
+
+  @integration
+  Scenario: privacy.set_pii_model_kept_free marks the approved organization after the audit row
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_kept_free", approved with the name typed
+    When the agent keeps ACME free
+    Then a "staffAccess.write" row naming the function, Olivia and the reason is in ACME's audit log before data privacy is asked
+    And it answers the mark, and whether ACME is on the free list
+
+  @integration
+  Scenario: privacy.set_pii_model_kept_free takes no organization of its own
+    Given a redeemed "org:support" session on ACME naming "privacy.set_pii_model_kept_free"
+    When the agent calls it naming another organization, or without the mark
+    Then each call is refused with "staff_function_bad_input"
     And data privacy is asked nothing
 
   @integration

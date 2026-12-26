@@ -14,6 +14,7 @@ import {
 import { AlertCircle, CheckCircle2, Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { SupportEmailText } from "../typography/support-email-text.tsx";
 import { isToastControl, useToastStack, useToastSwipe } from "./toast-interactions.ts";
 
 /** How many cards a collapsed stack shows: the newest and two peeking behind it. */
@@ -148,7 +149,11 @@ export function Toaster({
                   {toast.title && <Toast.Title>{toast.title}</Toast.Title>}
                   {toast.description && (
                     <Toast.Description color="inherit" opacity={1}>
-                      {toast.description}
+                      {typeof toast.description === "string" ? (
+                        <SupportEmailText>{toast.description}</SupportEmailText>
+                      ) : (
+                        toast.description
+                      )}
                     </Toast.Description>
                   )}
                   {renderMeta?.(toast.meta)}

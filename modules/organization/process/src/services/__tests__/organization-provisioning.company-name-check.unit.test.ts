@@ -26,6 +26,7 @@ import { MemorySignUpReviewRepository } from "../../repositories/memory/memory.s
 import { PrismaSignUpAttemptRepository } from "../../repositories/prisma/prisma.sign-up-attempt.repository.ts";
 import type { SignUpAttemptRepository } from "../../repositories/sign-up-attempt.repository.ts";
 import { OrganizationProvisioningService } from "../organization-provisioning.service.ts";
+import { SignUpAwaitingReviewService } from "../sign-up-awaiting-review.service.ts";
 import { SignUpCardService } from "../sign-up-card.service.ts";
 import { SignUpDecisionModelService } from "../sign-up-decision-model.service.ts";
 import { SignUpPolicyService } from "../sign-up-policy.service.ts";
@@ -44,6 +45,16 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
   const reported: unknown[] = [];
   let ids = 0;
   const signals = { reportError: (failure: unknown) => void reported.push(failure) };
+  const reviewService = SignUpReviewService.create({
+    attempts,
+    holds: reviews,
+    awaiting: SignUpAwaitingReviewService.create({
+      attempts,
+      users: { getProfiles: async () => [] },
+      now: nowInstant,
+    }),
+    now: nowInstant,
+  });
   const screening = SignUpScreeningService.create({
     mode: "watch",
     modelMode: "off",
@@ -57,6 +68,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
     }),
     attempts,
     reviews,
+    addressHolds: reviewService,
     users: {
       findById: async ({ id }) =>
         id === "user_sam" ? { email: "sam.jones@acme.io", name: "Sam Jones" } : null,
@@ -93,7 +105,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
         now: nowInstant,
         logger: createTestLogger().logger,
       }),
-      reviews: SignUpReviewService.create({ attempts, holds: reviews, now: nowInstant }),
+      reviews: reviewService,
       traces: SignUpScreeningTraceService.create({
         channel: MemorySignUpScreeningTraceChannel.create(),
         projectId: undefined,

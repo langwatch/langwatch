@@ -33,6 +33,10 @@ import type {
   SecurityLakeSourceUpdateRequest,
 } from "@langwatch/enterprise-governance-contract";
 import type * as enterpriseGovernanceContractModule from "@langwatch/enterprise-governance-contract";
+import type {
+  ProjectPersonalPrivacy,
+  ProjectPersonalPrivacyInput,
+} from "@langwatch/project-contract";
 
 // Wire DTO: adds hasPollerCursor and traceProjectArchived.
 // Named View not Source to avoid confusion with server row.
@@ -228,6 +232,13 @@ export type GovernanceApiMap = ContractApiMap<typeof activityMonitorTrpc> &
           input: { organizationId: string; actor: string };
           output: GovernanceActorWorkspace | null;
         };
+      };
+    };
+
+    project: {
+      /** Whether a personal project is closed to the reader (ADR-272). */
+      personalPrivacy: {
+        query: { input: ProjectPersonalPrivacyInput; output: ProjectPersonalPrivacy };
       };
     };
 

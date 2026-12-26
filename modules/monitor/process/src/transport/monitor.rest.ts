@@ -17,8 +17,12 @@ import {
   MonitorApi,
   monitorAppliedTemplatesSchema,
   monitorApplyTemplatesInputSchema,
+  monitorDescribeQueryInputSchema,
+  monitorQueryDefaultsSchema,
+  monitorQueryDescriptionSchema,
   monitorTemplateSpanNamesSchema,
   monitorRestCreateInputSchema,
+  monitorRestDefaultsQuerySchema,
   monitorRestDeletedSchema,
   monitorRestIdParamsSchema,
   monitorRestResponseSchema,
@@ -31,7 +35,7 @@ import {
 import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
-import { monitorDrawerPath } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -75,12 +79,13 @@ function monitorWire(params: {
     updatedAt: monitor.updatedAt.toISOString(),
     autoPausedAt: monitor.autoPausedAt ? monitor.autoPausedAt.toISOString() : null,
     autoPausedReason: monitor.autoPausedReason ?? null,
+    autoPausedCause: monitor.autoPausedCause ?? null,
     evaluatorLabel: monitor.evaluatorLabel ?? null,
     createdById: monitor.createdById ?? null,
     updatedById: monitor.updatedById ?? null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
-      path: monitorDrawerPath(monitor.id),
+      path: monitorPath(monitor),
     }),
     // Present only where the project has the query fields; the read left them out otherwise.
     ...(monitor.query === undefined ? {} : { query: monitor.query }),
@@ -133,6 +138,39 @@ export function createMonitorsRest(): Readonly<{
           "List the tool span names the project sent in the last 7 days, most sent first, to fill a template that reads a span.",
       })
       .handle(({ app, scope }) => app.findTemplateSpanNames({ projectId: scope.id }))
+
+      .get("/defaults", "getApiMonitorsDefaults")
+      .withQuery(monitorRestDefaultsQuerySchema)
+      .withPermission("evaluations:view")
+      .withOutput(monitorQueryDefaultsSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Get the default query",
+        description:
+          "Get the query and end rule the online evaluation editor starts with at a level: the live application's traffic only, without simulations, experiments or other tests. Create does not apply them by itself: send `query` (and `endRule` at level conversation) to use them. With `evaluatorId` the answer also carries the evaluator's checkType and the names it reads from the query.",
+        responses: notFound,
+      })
+      .handle(({ app, input, scope }) =>
+        app.getQueryDefaults({
+          projectId: scope.id,
+          level: input.level,
+          evaluatorId: input.evaluatorId,
+        }),
+      )
+
+      .post("/describe-query", "postApiMonitorsDescribeQuery")
+      .keepsRecords()
+      .withInput(monitorDescribeQueryInputSchema.omit({ projectId: true }))
+      .withPermission("evaluations:view")
+      .withoutAudit("read sent as a POST")
+      .withOutput(monitorQueryDescriptionSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Check a query",
+        description:
+          "Check a query before saving it: whether an online evaluation at this level can run it, where each condition is decided and which variables it gives the judge. An invalid query answers 200 with `valid: false` and every issue, with the line and column when known. Nothing is saved or run. Count what it matches with POST /api/v1/monitors/estimate.",
+      })
+      .handle(({ app, input, scope }) => app.describeQuery({ ...input, projectId: scope.id }))
 
       .post("/templates/apply", "postApiMonitorsTemplatesApply")
       .spends()

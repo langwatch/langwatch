@@ -18,6 +18,13 @@ Feature: One statement edited in words or as a query
     Then the Query tab names the line and column of the issue
 
   @integration
+  Scenario: Words left behind by a Query edit stay readable under a small notice
+    Given a Query edit with an issue at line 3 left the words not editable
+    Then the words still show, with one small line under them
+    And it says the issue is on line 3, that Query shows it, and that the words are the last version that worked
+    And it offers Open Query
+
+  @integration
   Scenario: A check that could not run offers Retry
     Given a statement whose check failed
     When I click Retry
@@ -40,3 +47,10 @@ Feature: One statement edited in words or as a query
   Scenario: A caller places the tab switch in its own frame
     Given a frame that puts the tab switch in a header
     Then the switch renders inside that header and the body below it
+
+  @integration
+  Scenario: A caller draws its own input for the statement
+    Given a caller that draws its own input, such as an editor that completes from a schema
+    When the Query tab is open
+    Then the caller's input shows in place of the code box with the statement, the refusals and the change handler
+    And the refusals still show under it

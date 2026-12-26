@@ -14,8 +14,11 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserFullProfile } from "@langwatch/user-contract";
 import { vi } from "vitest";
 
+import type { BoardRepository } from "../../repositories/board.repository.ts";
 import type { DashboardRepositories } from "../../repositories/dashboard.repositories.ts";
 import { MemoryDashboardRepositories } from "../../repositories/memory/memory.dashboard.repositories.ts";
+import type { DashboardAccessService } from "../../services/dashboard-access.service.ts";
+import { DashboardDataFromService } from "../../services/dashboard-data-from.service.ts";
 import { DashboardModule } from "../dashboard.app.ts";
 
 /** Everything visible: the caller the gates are measured against. */
@@ -87,6 +90,8 @@ export function createDashboardTestProjects(
     organizations?: Readonly<Record<string, string>>;
     /** Personal projects, each by the user who owns it. */
     personalOwners?: Readonly<Record<string, string>>;
+    /** The projects that combine others and hold no data of their own. */
+    aggregateIds?: readonly string[];
   }> = {},
 ): ProjectApi {
   const slug = input.slug ?? "project-one";
@@ -100,7 +105,7 @@ export function createDashboardTestProjects(
     organizationId: organizationOf(id),
     isPersonal: input.personalOwners?.[id] !== undefined,
     ownerUserId: input.personalOwners?.[id] ?? null,
-    kind: "application",
+    kind: input.aggregateIds?.includes(id) ? "aggregate" : "application",
   });
   return createApiFixture<ProjectApi>({
     findSummaryById: async () => ({ name: "Project One", slug }),
@@ -134,8 +139,19 @@ export function createDashboardTestAuthz(
       ),
       organizationRole: null,
     }),
+    authorizeContentPermission: async () => undefined,
   });
 }
+
+/** The Data from rule over the fixture peers, for a board service built without the app. */
+export const createDashboardTestDataFrom = (
+  over: Readonly<{ repository: BoardRepository; access: DashboardAccessService }>,
+) =>
+  DashboardDataFromService.create({
+    ...over,
+    projects: createDashboardTestProjects(),
+    authz: createDashboardTestAuthz(),
+  });
 
 /** Members by id, each answered with the name given; an id not given has no profile. */
 export function createDashboardTestUsers(names: Readonly<Record<string, string | null>> = {}) {

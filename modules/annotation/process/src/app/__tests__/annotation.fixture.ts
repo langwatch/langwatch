@@ -56,6 +56,7 @@ export function createAnnotationTestTraces(): TraceApi {
   return createApiFixture<TraceApi>({
     findExistingTraceIds: async () => [],
     loadTraces: async () => [],
+    findErasedTraceIds: async () => [],
   });
 }
 

@@ -1,3 +1,4 @@
+import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { UNNAMED_FAILURE, type EvaluationV3Event } from "@langwatch/experiment-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { StudioServerEvent } from "@langwatch/workflow-contract";
@@ -126,6 +127,59 @@ describe("given a target that produced outputs", () => {
       expect(
         extractTargetOutput({ passed: null, details: undefined }, { isEvaluatorAsTarget: true }),
       ).toBeUndefined();
+    });
+  });
+});
+
+describe("given an evaluator that answered with an error", () => {
+  const answered = {
+    status: "error",
+    details: "401 is not an order with items",
+    hint: "The evaluator returned an error.",
+  };
+  const byComponent = (outputs: Record<string, unknown>) =>
+    evaluatorResultOf(
+      mapNlpEvent({
+        event: componentEvent("target-1.eval-1", { status: "success", outputs }),
+        rowIndex: 0,
+        targetNodes: new Set(["target-1"]),
+      }),
+    ).result;
+  const byWorkflow = (outputs: Record<string, unknown>) =>
+    evaluatorResultOf(
+      mapWorkflowEvaluatorResult({
+        rowIndex: 0,
+        targetId: "target-1",
+        evaluatorId: "eval-1",
+        executionState: { status: "success", outputs },
+      }),
+    ).result;
+
+  /** @scenario "An experiment files an evaluator's failure under the cause its answer names" */
+  it.each([
+    ["a component evaluator", byComponent],
+    ["a workflow's evaluator node", byWorkflow],
+  ])("carries the cause %s's answer names, never one its text suggests", (_name, map) => {
+    const result = map(answered);
+
+    expect(result).toMatchObject({ details: answered.details, reason: "evaluator_error" });
+    expect(result).not.toHaveProperty("domainError");
+    expect(map({ status: "error", details: answered.details })).not.toHaveProperty("reason");
+  });
+
+  it("keeps a refused provider key on the handled channel", () => {
+    const hint = evaluatorFailureHintOf("evaluator_credential_invalid");
+
+    expect(byComponent({ status: "error", details: "401 invalid api key", hint })).toMatchObject({
+      reason: "evaluator_credential_invalid",
+      domainError: { meta: { reason: "auth_failed" } },
+    });
+  });
+
+  it("leaves the hint out of an evaluator column's cell", () => {
+    expect(extractTargetOutput(answered, { isEvaluatorAsTarget: true })).toEqual({
+      status: "error",
+      details: answered.details,
     });
   });
 });
