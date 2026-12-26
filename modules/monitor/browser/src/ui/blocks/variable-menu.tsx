@@ -10,17 +10,17 @@ import {
   type FieldMapping,
   VariableMappingInput,
 } from "@langwatch/design-system/variable-mapping";
+import {
+  describeSpanOutputProblem,
+  type EditorLevel,
+  SPAN_OUTPUT_SOURCE,
+  type SpanOutputWords,
+  type VariableSourceKey,
+  variableSourcesFor,
+} from "@langwatch/monitor-contract/draft";
 import { useId, useState, type ReactElement } from "react";
 
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import {
-  SPAN_OUTPUT_SOURCE,
-  describeSpanOutputProblem,
-  type EditorLevel,
-  type SpanOutputWords,
-  variableSourcesFor,
-  type VariableSourceKey,
-} from "../../model/online-evaluation-query-words.ts";
 
 function SourceButton({
   label,

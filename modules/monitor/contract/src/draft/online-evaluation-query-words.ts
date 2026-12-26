@@ -8,13 +8,13 @@ import {
   applicationTrafficConditionOf,
   isApplicationTrafficCondition,
 } from "@langwatch/evaluator-contract";
+
 import {
   MONITOR_DEFAULT_VARIABLES,
   printMonitorQuery,
   type MonitorConditionKind,
   type MonitorMatchPlan,
-} from "@langwatch/monitor-contract";
-
+} from "../index.ts";
 import { isPeriodCondition } from "./online-evaluation-batch.ts";
 
 /** One top-level AND condition of the WHERE, as source text, with its vocabulary kind. */

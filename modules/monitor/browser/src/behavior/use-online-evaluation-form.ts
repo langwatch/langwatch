@@ -5,12 +5,37 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
+import {
+  type BatchSchedule,
+  codeInputsOf,
+  codeWithRename,
+  DEFAULT_JUDGE,
+  detectVariableRename,
+  type EndRuleIssues,
+  endRuleOf,
+  hasEndRuleIssues,
+  isSameJudge,
+  type JudgeDraft,
+  judgeIssuesOf,
+  judgeOverSelection,
+  judgeRunOf,
+  type JudgeSource,
+  judgeSourceOf,
+  type JudgeWrite,
+  judgeWriteOf,
+  type NamedExpression,
+  type QuerySelection,
+  savedCheckTypeOf,
+  type SavedEvaluator,
+  sourceAfterEdit,
+  sourceOverQuery,
+  sourceWithRename,
+  type VariableRename,
+  withQueryColumnFor,
+} from "@langwatch/monitor-contract/draft";
 import { useEffect, useRef, useState } from "react";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
-import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
-import { codeWithRename } from "../model/online-evaluation-code-names.ts";
-import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import {
   asksPiiPriceOnSave,
   versionRunsPiiOf,
@@ -18,35 +43,12 @@ import {
   type SavedMonitor,
 } from "../model/online-evaluation-edit.ts";
 import {
-  endRuleOf,
-  hasEndRuleIssues,
-  type EndRuleIssues,
-} from "../model/online-evaluation-end-rule.ts";
-import {
   endRuleRefusalOf,
   hasIssues,
   queryRefusalOf,
   readDailyCap,
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
-import {
-  judgeOverSelection,
-  judgeSourceOf,
-  sourceAfterEdit,
-  sourceOverQuery,
-  sourceWithRename,
-  type JudgeSource,
-} from "../model/online-evaluation-judge-source.ts";
-import {
-  DEFAULT_JUDGE,
-  isSameJudge,
-  judgeIssuesOf,
-  judgeRunOf,
-  codeInputsOf,
-  judgeWriteOf,
-  type JudgeDraft,
-  type JudgeWrite,
-} from "../model/online-evaluation-judge.ts";
 import { ownInputsOf, type OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import {
   keptConditionsIssueOf,
@@ -55,18 +57,8 @@ import {
   type KeptCondition,
   type KeptConditions,
 } from "../model/online-evaluation-preconditions.ts";
-import type { QuerySelection } from "../model/online-evaluation-prompt-over-query.ts";
-import {
-  savedCheckTypeOf,
-  type SavedEvaluator,
-} from "../model/online-evaluation-saved-evaluator.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
-import {
-  detectVariableRename,
-  type NamedExpression,
-  type VariableRename,
-} from "../model/online-evaluation-variable-rename.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
 import { useJudgeWithModel, type DefaultJudgeModel } from "./use-default-judge-model.ts";

@@ -8,7 +8,7 @@ import {
   MONITOR_DEFAULT_QUIET_MINUTES,
   monitorEndRuleSchema,
   type MonitorEndRule,
-} from "@langwatch/monitor-contract";
+} from "../index.ts";
 
 /** The end rule as the controls hold it; the minutes stay as typed until saved. */
 export type EndRuleDraft = Readonly<{

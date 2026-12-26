@@ -1,3 +1,5 @@
+import { nowInstant, type Instant } from "@langwatch/time";
+
 /**
  * The batch level as the editor holds it: the period a batch covers, the item it judges, the
  * WHERE that bounds its statement by the window, and the words for its schedule. Pure. ADR-261.
@@ -10,9 +12,7 @@ import {
   monitorScheduleSchema,
   type MonitorBatchPeriod,
   type MonitorSchedule,
-} from "@langwatch/monitor-contract";
-import { nowInstant, type Instant } from "@langwatch/time";
-
+} from "../index.ts";
 import type { EditorLevel } from "./online-evaluation-query-words.ts";
 
 export type BatchSchedule = MonitorSchedule;

@@ -6,13 +6,13 @@
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Button, Skeleton, VStack } from "@langwatch/design-system/primitives";
 import type { EvaluatorEditorPageProps } from "@langwatch/monitor-client";
+import { judgeOfEvaluator } from "@langwatch/monitor-contract/draft";
 import type { ReactNode } from "react";
 
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { judgeOfEvaluator } from "../../model/online-evaluation-judge.ts";
 import {
   templateDecisionModelOf,
   templateStartOf,

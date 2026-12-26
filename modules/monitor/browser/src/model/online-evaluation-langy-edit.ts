@@ -3,15 +3,15 @@
  * sentence can say them, and how many items match now. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-edit-with-langy.feature
  */
+
 import {
   conditionLabel,
-  parseConditionWords,
   type EditorLevel,
+  parseConditionWords,
   type QueryCondition,
   type QueryParts,
   type QueryVariable,
-} from "./online-evaluation-query-words.ts";
-
+} from "@langwatch/monitor-contract/draft";
 /** The parts of the sentence to light: conditions by their text, variables by their name. */
 export type LitParts = Readonly<{
   conditions: ReadonlySet<string>;

@@ -5,6 +5,28 @@ import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import {
+  batchBoundingOf,
+  batchHintOf,
+  batchItemOf,
+  batchPeriodOf,
+  batchScheduleOf,
+  boundedForBatch,
+  DEFAULT_QUERY_PARTS,
+  defaultPartsFor,
+  describeBatchLimit,
+  newBatchMinuteOf,
+  parseBatchSlot,
+  partsAcrossLevels,
+  partsFromPlan,
+  printsBack,
+  printStatement,
+  scheduleOf,
+  unreadPartsFor,
+  windowDaysOf,
+  withSlot,
+  withWindowDays,
+} from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -14,31 +36,7 @@ import {
   noBatchYetOf,
   testBatchLineOf,
 } from "../online-evaluation-batch-words.ts";
-import {
-  batchHintOf,
-  batchItemOf,
-  describeBatchLimit,
-  batchPeriodOf,
-  batchScheduleOf,
-  parseBatchSlot,
-  batchBoundingOf,
-  boundedForBatch,
-  newBatchMinuteOf,
-  scheduleOf,
-  windowDaysOf,
-  withSlot,
-  withWindowDays,
-} from "../online-evaluation-batch.ts";
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
-import {
-  DEFAULT_QUERY_PARTS,
-  defaultPartsFor,
-  partsAcrossLevels,
-  partsFromPlan,
-  printStatement,
-  unreadPartsFor,
-  printsBack,
-} from "../online-evaluation-query-words.ts";
 
 const CONDITION = { text: "Attributes['metadata.env'] = 'prod'", kind: "attribute" as const };
 

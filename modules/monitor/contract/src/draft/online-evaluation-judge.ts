@@ -26,8 +26,8 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import { DEFAULT_LLM_JUDGE_MODEL } from "@langwatch/monitor-contract";
 
+import { DEFAULT_LLM_JUDGE_MODEL } from "../index.ts";
 import { isReservedInPython } from "./online-evaluation-code-names.ts";
 import {
   DEFAULT_QUERY_JUDGE,

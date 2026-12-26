@@ -6,22 +6,22 @@
 import { HStack, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
-
 import {
   BATCH_PERIOD_OPTIONS,
-  WEEKDAY_OPTIONS,
-  WINDOW_DAY_OPTIONS,
   batchHintOf,
   batchPeriodOf,
-  parseBatchSlot,
-  hourOptionsOf,
-  isBatchPeriod,
-  viewerTimeZone,
-  windowDaysOf,
   type BatchSchedule,
   type BatchSlot,
-} from "../../model/online-evaluation-batch.ts";
-import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
+  type EditorLevel,
+  hourOptionsOf,
+  isBatchPeriod,
+  parseBatchSlot,
+  viewerTimeZone,
+  WEEKDAY_OPTIONS,
+  WINDOW_DAY_OPTIONS,
+  windowDaysOf,
+} from "@langwatch/monitor-contract/draft";
+
 import { SettingRow } from "../elements/setting-row.tsx";
 
 const ITEMS = [

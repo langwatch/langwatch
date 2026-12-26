@@ -9,12 +9,11 @@ import {
   COMPARISON_EVALUATOR_TYPE,
   LEGACY_PAIRWISE_EVALUATOR_TYPE,
 } from "@langwatch/experiment-contract";
-
 import {
   configuredTypeOf,
-  savedKindOf,
   type SavedEvaluator,
-} from "./online-evaluation-saved-evaluator.ts";
+  savedKindOf,
+} from "@langwatch/monitor-contract/draft";
 
 /** A row of the project's evaluators as the picker draws it. */
 export type SavedEvaluatorRow = Pick<

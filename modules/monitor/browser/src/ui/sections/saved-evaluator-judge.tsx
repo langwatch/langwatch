@@ -15,6 +15,11 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SearchInput } from "@langwatch/design-system/search-input";
+import {
+  type JudgeDraft,
+  type SavedEvaluator,
+  savedKindOf,
+} from "@langwatch/monitor-contract/draft";
 import { ExternalLink, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -27,8 +32,6 @@ import {
   savedEvaluatorOf,
   type SavedEvaluatorRow,
 } from "../../model/online-evaluation-evaluator-picker.ts";
-import type { JudgeDraft } from "../../model/online-evaluation-judge.ts";
-import { savedKindOf, type SavedEvaluator } from "../../model/online-evaluation-saved-evaluator.ts";
 import { EditorRow } from "../elements/editor-row.tsx";
 import type { UsesVersion } from "./version-history-dialog.tsx";
 

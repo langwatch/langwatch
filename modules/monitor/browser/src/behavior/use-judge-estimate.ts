@@ -6,7 +6,8 @@ import {
   deriveEstimateEngine,
   type JudgeDraft,
   judgeRunOf,
-} from "../model/online-evaluation-judge.ts";
+} from "@langwatch/monitor-contract/draft";
+
 import { pricePerThousand } from "../model/online-evaluation-price.ts";
 import { type DecisionModels, useDecisionModels } from "./use-decision-models.ts";
 import { useModelCallable } from "./use-model-callable.ts";

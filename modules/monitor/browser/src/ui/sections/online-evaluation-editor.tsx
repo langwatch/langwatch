@@ -8,6 +8,13 @@ import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-gua
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Flex, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { isLangWatchDecisionModelId } from "@langwatch/model-provider-contract";
+import {
+  describeBatchLimit,
+  describeBatchOverlap,
+  judgeRunOf,
+  sentenceReadingOf,
+  unreadVariablesOf,
+} from "@langwatch/monitor-contract/draft";
 import { History } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -43,14 +50,8 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
-import { describeBatchLimit, describeBatchOverlap } from "../../model/online-evaluation-batch.ts";
 import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
-import {
-  judgeRunOf,
-  sentenceReadingOf,
-  unreadVariablesOf,
-} from "../../model/online-evaluation-judge.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";

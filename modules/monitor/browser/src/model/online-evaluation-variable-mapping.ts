@@ -9,17 +9,16 @@ import type {
   FieldMapping,
   NestedField,
 } from "@langwatch/design-system/variable-mapping";
-
 import {
-  freeVariableName,
-  printSpanOutput,
-  quoteLiteral,
-  parseSpanOutput,
-  variableSourcesFor,
   type EditorLevel,
+  freeVariableName,
+  parseSpanOutput,
+  printSpanOutput,
   type QueryParts,
   type QueryVariable,
-} from "./online-evaluation-query-words.ts";
+  quoteLiteral,
+  variableSourcesFor,
+} from "@langwatch/monitor-contract/draft";
 
 /** The one source the picker offers: what a trace, or a conversation, can be read as. */
 export const VARIABLE_SOURCE_ID = "trace";

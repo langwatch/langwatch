@@ -1,3 +1,4 @@
+import { savedKindOf } from "@langwatch/monitor-contract/draft";
 /**
  * Which of the project's evaluators an online evaluation can run as they are.
  * @see modules/monitor/specs/online-evaluation-editor-saved-evaluator.feature
@@ -8,7 +9,6 @@ import {
   offeredEvaluatorsOf,
   type SavedEvaluatorRow,
 } from "../online-evaluation-evaluator-picker.ts";
-import { savedKindOf } from "../online-evaluation-saved-evaluator.ts";
 
 const row = (overrides: Partial<SavedEvaluatorRow>): SavedEvaluatorRow => ({
   id: "evaluator_1",

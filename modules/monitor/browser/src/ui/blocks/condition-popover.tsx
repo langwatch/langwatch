@@ -3,14 +3,14 @@
  * add link. Done prints the words back to a condition; Remove drops it.
  */
 import { Popover } from "@langwatch/design-system/popover";
-import { useState, type ReactElement } from "react";
-
 import {
+  type ConditionScope,
   parseConditionWords,
   printCondition,
-  type ConditionScope,
   type QueryCondition,
-} from "../../model/online-evaluation-query-words.ts";
+} from "@langwatch/monitor-contract/draft";
+import { useState, type ReactElement } from "react";
+
 import { ConditionForm } from "./condition-form.tsx";
 
 export function ConditionPopover({

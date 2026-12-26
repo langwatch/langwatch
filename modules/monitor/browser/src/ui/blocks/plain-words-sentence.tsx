@@ -5,33 +5,31 @@
  */
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import { Plus } from "lucide-react";
-import { Fragment, useId, useState, type ReactNode } from "react";
-
-import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
-import { periodNounOf } from "../../model/online-evaluation-batch.ts";
 import {
   canHoldQueryResult,
-  missingQueryResultWords,
-} from "../../model/online-evaluation-deterministic.ts";
-import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
-import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
-import {
   conditionLabel,
-  parseConditionWords,
-  isApplicationCondition,
-  variableLabel,
   describeVariableSource,
+  type EditorLevel,
+  isApplicationCondition,
+  missingQueryResultWords,
+  parseConditionWords,
+  periodNounOf,
+  type QueryParts,
+  type QueryVariable,
+  type SentenceReading,
+  variableLabel,
   withCondition,
   withoutCondition,
   withoutVariable,
   withSpanOutputVariable,
   withVariable,
-  type EditorLevel,
-  type QueryParts,
-  type QueryVariable,
-} from "../../model/online-evaluation-query-words.ts";
+} from "@langwatch/monitor-contract/draft";
+import { Plus } from "lucide-react";
+import { Fragment, useId, useState, type ReactNode } from "react";
+
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
   NO_PROJECT_FIELDS,
   variableMappingSourcesOf,

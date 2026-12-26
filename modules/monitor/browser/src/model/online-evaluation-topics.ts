@@ -6,9 +6,9 @@
 import { OTHER_TOPIC_LABEL, type OnlineEvaluationTopics } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { batchPeriodOf } from "@langwatch/monitor-contract/draft";
 import { escapeValue } from "@langwatch/trace-contract";
 
-import { batchPeriodOf } from "./online-evaluation-batch.ts";
 import { resultTracesHrefOf } from "./online-evaluation-drilldown.ts";
 import { formatPercent, judgedCountOf } from "./online-evaluation-results-words.ts";
 
