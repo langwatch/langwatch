@@ -9,13 +9,34 @@ import {
 } from "@langwatch/workflow-contract";
 
 import type { WorkflowNlpRuntime } from "../app/workflow.app.ts";
-import { NlpInvokeTimeoutError } from "../channels/workflow-nlp-lambda.channel.ts";
+import {
+  InvokePayloadTooLargeError,
+  NlpInvokeTimeoutError,
+} from "../channels/workflow-nlp-lambda.channel.ts";
+import { isInvokeThrottled } from "../rules/nlp-lambda-invoke-retry.rules.ts";
 import { STUDIO_SYNC_TIMEOUT_DEFAULT_MS } from "../rules/studio-sync.rules.ts";
 import { WorkflowNlpExecutionService } from "./workflow-nlp-execution.service.ts";
 
 const defaultLogger = createLogger("langwatch:workflows:studio-sync");
 
 type StudioSyncOptions = { runtime: WorkflowNlpRuntime; logger: Pick<Logger, "error"> };
+
+const TOO_MANY_REQUESTS = 429;
+const PAYLOAD_TOO_LARGE = 413;
+
+/** An invoke refused before the engine ran, as the status an engine over HTTP would answer. */
+function refusedInvokeOf(error: unknown): unknown {
+  const isTooLarge = error instanceof InvokePayloadTooLargeError;
+  if (!isTooLarge && !isInvokeThrottled(error)) return error;
+  if (!(error instanceof Error)) return error;
+  return new WorkflowExecutionFailedError({
+    reasons: [error],
+    meta: {
+      upstreamStatus: isTooLarge ? PAYLOAD_TOO_LARGE : TOO_MANY_REQUESTS,
+      errorType: error.name,
+    },
+  });
+}
 
 /** A peer's prepared Studio event run to completion on its project's own engine. */
 export class WorkflowStudioSyncService {
@@ -50,7 +71,7 @@ export class WorkflowStudioSyncService {
           error.name === "TimeoutError" &&
           budget.aborted &&
           !input.signal?.aborted);
-      if (!pastDeadline) throw error;
+      if (!pastDeadline) throw refusedInvokeOf(error);
       logger.error(
         { projectId: input.projectId, origin: input.origin, timeoutMs },
         "nlpgo execute_sync did not answer in time",

@@ -112,6 +112,14 @@ describe("given a server that cannot run the program", () => {
         () => failed("code_runner_error", 'exec: "python3": executable file not found in $PATH'),
       ],
       [
+        "code_runner_missing",
+        () => failed("code_runner_error", "fork/exec /opt/python3: no such file or directory"),
+      ],
+      [
+        "code_runner_missing",
+        () => failed("code_runner_error", "fork/exec /opt/python3: permission denied"),
+      ],
+      [
         "library_missing",
         () => failed("code_runner_error", "ModuleNotFoundError: No module named 'sqlglot'"),
       ],
@@ -142,6 +150,17 @@ describe("given a run that fails in another way", () => {
   /** @scenario "Code that raises is an error with Python's message" */
   it("answers Python's own message", async () => {
     const message = "error: missing ), unterminated subpattern at position 0";
+    const { result } = await check({ answer: () => failed("code_runner_error", message) });
+
+    expect(result).toMatchObject({ status: "error", details: message });
+    expect(result).not.toMatchObject({ error_type: EXACT_CHECK_ENGINE_UNAVAILABLE });
+  });
+
+  /** @scenario "Another failure of the code engine does not move the check to langevals" */
+  it.each([
+    "fork/exec /opt/python3: resource temporarily unavailable",
+    "fork/exec /opt/python3: cannot allocate memory",
+  ])("keeps an overloaded sandbox a failed run: %s", async (message) => {
     const { result } = await check({ answer: () => failed("code_runner_error", message) });
 
     expect(result).toMatchObject({ status: "error", details: message });

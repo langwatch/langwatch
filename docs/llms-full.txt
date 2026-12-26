@@ -83139,6 +83139,7 @@ To stop any single statement from a worker running too long, add `statement_time
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 

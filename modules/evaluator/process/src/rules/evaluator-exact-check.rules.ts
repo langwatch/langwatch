@@ -19,8 +19,9 @@ export type ExactCheckUnavailability =
 /** The node error type of a code runner that was never started. */
 const CODE_RUNNER_UNAVAILABLE = "code_runner_unavailable";
 const CODE_BLOCKS_DISABLED = /^code blocks are disabled:/;
-/** How Go reports an interpreter it could not start. */
-const INTERPRETER_NOT_STARTED = /^(fork\/exec |exec: )/;
+/** How Go reports that there is no interpreter; an overloaded server fails to start one too. */
+const INTERPRETER_MISSING =
+  /^(?:fork\/exec |exec: ).*(?:executable file not found|no such file or directory|permission denied)/;
 const LIBRARY_MISSING = /^ModuleNotFoundError: No module named '(sqlglot|markdown|jsonschema)'/;
 
 /** Why the failed run could not have worked on this server, or "ran" for any other failure. */
@@ -30,7 +31,7 @@ export function exactCheckFailureKindOf(
   if (!error) return "ran";
   if (CODE_BLOCKS_DISABLED.test(error.message)) return "code_blocks_disabled";
   if (error.type === CODE_RUNNER_UNAVAILABLE) return "code_runner_missing";
-  if (INTERPRETER_NOT_STARTED.test(error.message)) return "code_runner_missing";
+  if (INTERPRETER_MISSING.test(error.message)) return "code_runner_missing";
   if (LIBRARY_MISSING.test(error.message)) return "library_missing";
   return "ran";
 }

@@ -112,6 +112,42 @@ describe("given a code engine that runs the program", () => {
     expect(codeRuns[0]?.data).toEqual({ input: "", output: "42", expected_output: "true" });
   });
 
+  /** @scenario "An exact match with no text to compare is refused" */
+  it.each([
+    { missing: "output", data: { expected_output: "x" } },
+    { missing: "output", data: { output: null, expected_output: "x" } },
+    { missing: "expected_output", data: { output: "x" } },
+    { missing: "expected_output", data: { output: "x", expected_output: null } },
+    { missing: "output", data: {} },
+  ])("refuses an exact match of $data, naming $missing", async ({ missing, data }) => {
+    const { run, codeRuns, langevalsRuns } = exactCheck({ data });
+
+    await expect(run()).rejects.toMatchObject({
+      code: "evaluator_missing_field",
+      meta: { field: missing },
+    });
+    expect([...codeRuns, ...langevalsRuns]).toEqual([]);
+  });
+
+  /** @scenario "An exact match with no text to compare is refused" */
+  it("compares an empty text, which is a value", async () => {
+    const { run, codeRuns } = exactCheck({ data: { output: "", expected_output: "x" } });
+
+    expect(await run()).toEqual(PASSED);
+    expect(codeRuns[0]?.data).toEqual({ input: "", output: "", expected_output: "x" });
+  });
+
+  /** @scenario "The other checks read a missing text as empty" */
+  it.each(["langevals/basic", "langevals/competitor_blocklist"] as const)(
+    "runs %s on a trace with no input and no output",
+    async (evaluatorType) => {
+      const { run, codeRuns } = exactCheck({ evaluatorType, data: { output: null } });
+
+      expect(await run()).toEqual(PASSED);
+      expect(codeRuns[0]?.data).toEqual({ input: "", output: "", expected_output: "" });
+    },
+  );
+
   /** @scenario "An answer that is empty is skipped by the format check" */
   it.each([undefined, ""])("skips a format check of %j", async (output) => {
     const { run, codeRuns, langevalsRuns } = exactCheck({
@@ -167,6 +203,11 @@ describe("given a code engine that fails", () => {
       { httpStatus: 503, retryable: true },
     ],
     [
+      "an engine with no room for the run",
+      new WorkflowExecutionFailedError({ meta: { upstreamStatus: 429 } }),
+      { httpStatus: 503, retryable: true, meta: { retryAfterMs: 5_000 } },
+    ],
+    [
       "a failed request",
       new WorkflowExecutionFailedError({ meta: { upstreamStatus: 500 } }),
       { httpStatus: 502, meta: { httpStatus: 500 } },
@@ -181,5 +222,18 @@ describe("given a code engine that fails", () => {
     await expect(run()).rejects.toMatchObject({ code: "evaluator_execution_error", ...expected });
     expect(langevalsRuns).toEqual([]);
     expect(recorded).toMatchObject([{ status: "error" }]);
+  });
+
+  /** @scenario "A text too large for the code engine is skipped" */
+  it("refuses a text the engine cannot take, as langevals did", async () => {
+    const { run, langevalsRuns, recorded } = exactCheck({
+      answer: () => {
+        throw new WorkflowExecutionFailedError({ meta: { upstreamStatus: 413 } });
+      },
+    });
+
+    await expect(run()).rejects.toMatchObject({ code: "evaluator_input_too_large" });
+    expect(langevalsRuns).toEqual([]);
+    expect(recorded).toMatchObject([{ status: "skipped" }]);
   });
 });

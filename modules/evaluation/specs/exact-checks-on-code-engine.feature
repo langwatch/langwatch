@@ -36,6 +36,19 @@ Feature: Exact checks run on the code engine
       When "langevals/exact_match" runs
       Then the program reads "42" and "true"
 
+    @unit
+    Scenario: An exact match with no text to compare is refused
+      Given an answer or an expected answer that is missing or null
+      When "langevals/exact_match" runs
+      Then the evaluation stops with the missing field named, and no code runs
+      And an empty text is compared, since it is a value
+
+    @unit
+    Scenario: The other checks read a missing text as empty
+      Given a trace with no input and no output
+      When "langevals/basic" or "langevals/competitor_blocklist" runs
+      Then the program reads empty texts, as langevals did
+
   Rule: the verdicts are langevals' own
 
     @unit
@@ -75,8 +88,13 @@ Feature: Exact checks run on the code engine
     Scenario: Another failure of the code engine does not move the check to langevals
       When the code engine times out, cannot be reached or answers with a failure
       Then the evaluation fails with the same error a langevals failure gives
-      And one that cannot be reached is marked to be tried again
+      And one that cannot be reached, or has no room for the run, is marked to be tried again
       And langevals is not called
+
+    @unit
+    Scenario: A text too large for the code engine is skipped
+      When the code engine refuses a run because its texts are too large
+      Then the evaluation is skipped as too large, as langevals skips it
 
     @unit
     Scenario: Code that raises is an error with Python's message

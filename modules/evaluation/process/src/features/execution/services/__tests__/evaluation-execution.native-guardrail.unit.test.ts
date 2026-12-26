@@ -45,7 +45,12 @@ function unused(member: string) {
   };
 }
 
-function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluate"]>) {
+function buildService(
+  langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluate"]>,
+  resolveForEvaluator: EvaluationExecutionDeps["modelEnvResolver"]["resolveForEvaluator"] = unused(
+    "modelEnvResolver.resolveForEvaluator",
+  ),
+) {
   const { api: evaluators, executeNative } = createFakeEvaluatorApi();
   const deps: EvaluationExecutionDeps = {
     runs: { findTraceEvaluations: async () => [] },
@@ -62,7 +67,7 @@ function buildService(langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluat
       format: unused("spanDigest.format"),
       formatThread: unused("spanDigest.formatThread"),
     },
-    modelEnvResolver: { resolveForEvaluator: unused("modelEnvResolver.resolveForEvaluator") },
+    modelEnvResolver: { resolveForEvaluator },
     langevalsClient: { evaluate: langevalsEvaluate },
     evaluators,
     workflowExecutor: { run: unused("workflowExecutor.run") },
@@ -112,6 +117,34 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       );
       expect(langevalsEvaluate).not.toHaveBeenCalled();
     });
+  });
+
+  describe("given a guardrail call to an exact check", () => {
+    /** @scenario "A guardrail call stays on langevals" */
+    it.each([{ isGuardrail: true }, { guardrailDirection: "request" as const }])(
+      "asks langevals and never the code engine for %j",
+      async (guardrail) => {
+        const answer = { status: "processed" as const, passed: true, score: 1 };
+        const langevalsEvaluate = vi
+          .fn<LangevalsEvaluatorService["evaluate"]>()
+          .mockResolvedValue(answer);
+        const { service, executeNative } = buildService(langevalsEvaluate, async () => ({
+          env: {},
+          headers: {},
+        }));
+
+        const result = await service.executeForData({
+          projectId: "test-project-id",
+          evaluatorType: "langevals/exact_match",
+          data: { type: "default", data: { output: "Paris", expected_output: "paris" } },
+          ...guardrail,
+        });
+
+        expect(result).toEqual(answer);
+        expect(langevalsEvaluate).toHaveBeenCalledOnce();
+        expect(executeNative).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("given a call to an exact check that is not a guardrail", () => {

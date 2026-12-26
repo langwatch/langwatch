@@ -24,7 +24,7 @@ executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>
 
 #### `executeNative`
 
-Runs a native evaluator. An exact check the code engine cannot run here answers an error of type `EXACT_CHECK_ENGINE_UNAVAILABLE`; an engine that fails otherwise throws.
+Runs a native evaluator. An exact check the code engine cannot run here answers an error of type `EXACT_CHECK_ENGINE_UNAVAILABLE`. Callers check the result's status, since a program that raises answers an error, and handle a throw, since an engine that gives no answer throws.
 
 ```typescript
 executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;

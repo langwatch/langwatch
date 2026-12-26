@@ -1,5 +1,9 @@
 import { convertTo } from "@langwatch/dataset-contract";
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorExecutionError,
+  EvaluatorInputTooLargeError,
+  EvaluatorMissingFieldError,
+} from "@langwatch/evaluation-contract";
 import {
   EXACT_CHECK_ENGINE_UNAVAILABLE,
   type EvaluatorApi,
@@ -22,6 +26,9 @@ import type { EvaluationLangevalsRunService } from "./evaluation-langevals-run.s
 const TIMEOUT_MS = 30_000;
 /** What a synchronous caller is told to wait before asking an engine that is not up yet again. */
 const NOT_UP_YET_RETRY_AFTER_MS = 5_000;
+/** What an engine answers while it starts, and what AWS answers when it has no room for the run. */
+const BUSY_STATUSES: ReadonlySet<number | undefined> = new Set([429, 503]);
+const PAYLOAD_TOO_LARGE_STATUS = 413;
 
 type ExactCheckRunParams = {
   evaluatorType: ExactCheckType;
@@ -63,7 +70,7 @@ export class EvaluationExactCheckService {
     if (run.isGuardrail) return this.#runOnLangevals({ run, reason: "guardrail" });
 
     const { evaluatorType, data, settings, droppedCategories } = run;
-    const texts = textsOf(data);
+    const texts = textsOf(run);
     if (evaluatorType === "langevals/valid_format" && !texts.output) {
       return { status: "skipped", details: "Output is empty" };
     }
@@ -107,8 +114,9 @@ export class EvaluationExactCheckService {
       if (isAnswer) record(result.status);
       return result;
     } catch (error) {
-      record("error");
-      throw failureOf({ error, evaluatorType });
+      const failure = failureOf({ error, evaluatorType });
+      record(failure instanceof EvaluatorInputTooLargeError ? "skipped" : "error");
+      throw failure;
     }
   }
 
@@ -136,13 +144,25 @@ export class EvaluationExactCheckService {
   }
 }
 
-/** The fields as the text langevals is sent, so the program reads what langevals would. */
-function textsOf(data: Record<string, unknown>): Record<string, string> {
-  return {
-    input: convertTo(data.input, "string") ?? "",
-    output: convertTo(data.output, "string") ?? "",
-    expected_output: convertTo(data.expected_output, "string") ?? "",
-  };
+const TEXT_FIELDS = ["input", "output", "expected_output"] as const;
+
+/**
+ * The fields as the text langevals is sent. A required one with no value is refused, as langevals
+ * refused it: two missing texts would be equal. An empty text is a value.
+ */
+function textsOf({
+  data,
+  evaluator,
+}: Pick<ExactCheckRunParams, "data" | "evaluator">): Record<string, string> {
+  return Object.fromEntries(
+    TEXT_FIELDS.map((field) => {
+      const text = convertTo(data[field], "string");
+      if (text === undefined && evaluator.requiredFields.includes(field)) {
+        throw new EvaluatorMissingFieldError(field, evaluator.name);
+      }
+      return [field, text ?? ""];
+    }),
+  );
 }
 
 /** An engine failure as the error a langevals failure gives, retried by the same rules. */
@@ -157,8 +177,12 @@ function failureOf({ error, evaluatorType }: { error: unknown; evaluatorType: st
   }
   const status = error instanceof WorkflowExecutionFailedError ? error.meta.upstreamStatus : null;
   const upstreamStatus = typeof status === "number" ? status : undefined;
+  if (upstreamStatus === PAYLOAD_TOO_LARGE_STATUS) {
+    const meta = { evaluatorType, httpStatus: upstreamStatus };
+    return new EvaluatorInputTooLargeError({ meta, ...reasons });
+  }
   const isUnreachable = error instanceof Error && error.message.includes("fetch failed");
-  if (isUnreachable || upstreamStatus === 503) {
+  if (isUnreachable || BUSY_STATUSES.has(upstreamStatus)) {
     return new EvaluatorExecutionError("Evaluator cannot be reached", {
       meta: { evaluatorType, retryAfterMs: NOT_UP_YET_RETRY_AFTER_MS },
       httpStatus: 503,
