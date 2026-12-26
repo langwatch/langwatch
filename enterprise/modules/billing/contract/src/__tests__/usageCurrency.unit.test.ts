@@ -11,7 +11,7 @@ import {
   usagePriceIn,
 } from "../index.ts";
 
-const answered = <Data>(data: Data) => ({ isLoading: false, data });
+const answered = <const Data>(data: Data) => ({ isLoading: false, data });
 const LOADING = { isLoading: true };
 const FAILED = { isLoading: false };
 
