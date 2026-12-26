@@ -306,6 +306,29 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
     });
   });
 
+  /** @scenario "On Postgres a person's sign-in methods are read oldest first" */
+  it("reads the ways in by when they were attached, whatever order they were written in", async () => {
+    const { userId } = await takenOnPerson({ confirmed: false });
+    await prisma.identifier.create({
+      data: {
+        id: `${userId}-first`,
+        userId,
+        provider: "passkey",
+        state: "DETACHED",
+        attachedAt: new Date(0),
+      },
+    });
+
+    const { identifiers } = await repositories.heads.findHeads({ userId });
+
+    expect(Object.keys(identifiers)).toEqual([
+      `${userId}-first`,
+      `${userId}-address`,
+      `${userId}-password-idf`,
+      `${userId}-github-idf`,
+    ]);
+  });
+
   /** @scenario "On Postgres identity's read serves no pre-proof password or link after an adoption" */
   it("serves only the password a reset set once the reset adopted the account", async () => {
     const { userId } = await takenOnPerson({ confirmed: false });
