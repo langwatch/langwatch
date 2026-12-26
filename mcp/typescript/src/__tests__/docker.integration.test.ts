@@ -44,7 +44,6 @@ async function waitForHealth(): Promise<boolean> {
 /** Builds and starts the image; false, with the container removed, when it never came up. */
 async function startContainer(): Promise<boolean> {
   try {
-    // Build from repo root (mcp-server needs langevals/ for build)
     const repoRoot = process.cwd().replace(/\/mcp-server.*$/, "");
     execSync(`docker build -t ${IMAGE_NAME} -f mcp/typescript/Dockerfile .`, {
       cwd: repoRoot,

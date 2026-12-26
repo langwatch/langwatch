@@ -9,6 +9,7 @@ import {
   type CodeEvaluatorConfig,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
 
 /** The node error type the code block reports for a run it stopped at its time limit. */
 const CODE_BLOCK_TIMEOUT = "code_block_timeout";
@@ -72,6 +73,24 @@ export function codeRunFailureOf(
     details: error?.message ?? "Code evaluator execution failed",
     traceback: error?.traceback,
   });
+}
+
+const PAYLOAD_TOO_LARGE_STATUS = 413;
+const MEBIBYTE = 1024 * 1024;
+
+/** What the author reads for a run that threw: the size, when the run was refused for it. */
+export function thrownRunDetailsOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  if (!(error instanceof WorkflowExecutionFailedError)) return error.message;
+  const { upstreamStatus, bytes, limitBytes } = error.meta;
+  if (upstreamStatus !== PAYLOAD_TOO_LARGE_STATUS) return error.message;
+  if (typeof bytes !== "number" || typeof limitBytes !== "number") {
+    return "The code and its inputs are too large to run. Send shorter inputs.";
+  }
+  // Rounded up, so a run just over the limit never reads as the limit itself.
+  const size = Math.ceil((bytes / MEBIBYTE) * 10) / 10;
+  const limit = Math.floor((limitBytes / MEBIBYTE) * 10) / 10;
+  return `The code and its inputs are ${size} MB, over the limit of ${limit} MB. Send shorter inputs.`;
 }
 
 /** A failed run as the code engine records it: a timeout, code that cannot compile, or a raise. */

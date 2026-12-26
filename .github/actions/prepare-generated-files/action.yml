@@ -3,9 +3,8 @@ description: >-
   Runs the repository root's `start:prepare:files` and `ensure:built`, replayed
   from the Nx cache when none of their inputs changed.
 
-# `start:prepare:files` runs the generators (the Prisma client, the langevals
-# evaluator types, the langy skill catalogue, the feature map and the
-# setup-skill bodies). `ensure:built` then builds the workspace packages that
+# `start:prepare:files` runs the generators (the Prisma client, the langy
+# skill catalogue, the feature map and the setup-skill bodies). `ensure:built` then builds the workspace packages that
 # resolve a built `dist` rather than their own source: the TypeScript SDK (which
 # also writes its gitignored src/internal/generated files), the MCP server,
 # ksuid and mail.
