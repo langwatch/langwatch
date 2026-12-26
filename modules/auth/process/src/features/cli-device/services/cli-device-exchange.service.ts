@@ -165,7 +165,10 @@ async function exchange({
 }): Promise<CliDeviceFlowAnswer> {
   const parsed = exchangeRequestSchema.safeParse(posted(raw));
 
-  if (!parsed.success) throw refused("invalid_request", "device_code is required", 400);
+  if (!parsed.success) {
+    const field = String(parsed.error.issues[0]?.path[0] ?? "device_code");
+    throw refused("invalid_request", `A valid ${field} is required`, 400);
+  }
 
   const { device_code } = parsed.data;
 
@@ -228,7 +231,7 @@ async function assertMayMintKey({
   if (!mintsKey || (record.credential_type ?? "device_session") === "project_api_key") return;
   if (!(await flow.directory().isHeldForReview({ userId }))) return;
   await flow.sessions().releaseExchangeClaim(record.device_code);
-  throw new AccountUnderReviewError();
+  throw new AccountUnderReviewError({ selfHosted: flow.selfHosted });
 }
 
 /** A login in one organization, the flow older CLIs ask for: one key, one session. */

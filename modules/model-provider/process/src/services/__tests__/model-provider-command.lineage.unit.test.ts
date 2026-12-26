@@ -44,7 +44,10 @@ function harness({ organization = true }: { organization?: boolean } = {}) {
     }),
     ids: { generate: () => "provider-1" },
     onboardingDefaults: { seed: async () => {} },
-    writeAuthorization: { assertCanWrite: async () => {} },
+    writeAuthorization: {
+      assertCanWrite: async () => {},
+      assertPassesOwnerOnlyRule: async () => {},
+    },
     credentialPolicy: ModelProviderKeysService.create(),
     standing: createApiFixture<AuthzApi>({ getStanding }),
     apiKeys: createApiFixture<ApiKeyApi>({

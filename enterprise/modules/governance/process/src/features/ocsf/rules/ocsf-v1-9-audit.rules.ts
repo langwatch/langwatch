@@ -26,9 +26,12 @@ function auditActivityId(action: string): number {
 export function auditEntryToOcsfEvent({
   entry,
   organizationId,
+  isErrorHidden = false,
 }: {
   entry: AuditLogExportEntry;
   organizationId: string;
+  /** Says that it failed without its error, for a reader who may not see inside the project. */
+  isErrorHidden?: boolean;
 }): OcsfEvent {
   const actor = entry.actorUserId ?? entry.userId ?? undefined;
   const failed = entry.error !== null && entry.error !== "";
@@ -42,7 +45,7 @@ export function auditEntryToOcsfEvent({
     organizationId,
     actor: { userUid: actor, subjectUserUid: entry.userId ?? undefined },
     failed,
-    ...(failed ? { message: entry.error ?? undefined } : {}),
+    ...(failed && !isErrorHidden ? { message: entry.error ?? undefined } : {}),
     ...(entry.targetId
       ? { resource: { uid: entry.targetId, type: entry.targetKind ?? undefined } }
       : {}),

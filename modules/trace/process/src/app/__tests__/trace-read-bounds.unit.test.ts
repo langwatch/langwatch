@@ -66,7 +66,7 @@ function harness(
     traces: {
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
       erasedIngest: {
-        erasedTraceIds: async () => new Set(),
+        currentErasedTraceIds: async () => new Set(),
         confirmedErasedTraceIds: async () => new Set(),
       },
       existence: {

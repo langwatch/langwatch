@@ -573,7 +573,7 @@ describe("given a widget on a board", () => {
     const READER_STEP = "Pick a shorter time range.";
     const MEMORY_READER_STEP = "A shorter time range may help.";
     const OVER_MEMORY = "Nothing is broken. This widget needed more memory than LangWatch allows.";
-    const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
+    const OVER_TIME = "Nothing is broken. This widget took longer than LangWatch allows.";
     const OVER_DATA = "Nothing is broken. This widget had to read more data than LangWatch allows.";
 
     /** @scenario "A built-in widget that fails on a limit says nothing is broken" */
@@ -613,7 +613,7 @@ describe("given a widget on a board", () => {
     });
 
     /** @scenario "An editable widget that fails on time says its query ran too long" */
-    it("tells an editable card its query took longer than the 60 s a widget may take", async () => {
+    it("tells an editable card its query took longer than a widget may take", async () => {
       const run = frameRuns(() => Promise.reject(TIMED_OUT));
       render(boardWidget({ limitAudience: { kind: "editable", onEditCode: vi.fn() } }));
       await run();
@@ -684,7 +684,7 @@ describe("given a widget on a board", () => {
     /** @scenario "A failed limit card carries short words beside the full words" */
     it.each([
       [OUT_OF_MEMORY, `${OVER_MEMORY} ${MEMORY_READER_STEP}`, "Hit the memory limit."],
-      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took longer than 60 s."],
+      [TIMED_OUT, `${OVER_TIME} ${READER_STEP}`, "Took too long."],
       [READ_TOO_MUCH, `${OVER_DATA} ${READER_STEP}`, "Read too much data."],
     ])("holds hidden short words beside the full ones for %#", async (error, full, short) => {
       const run = frameRuns(() => Promise.reject(error));
@@ -1126,6 +1126,28 @@ describe("given an empty widget on a board", () => {
       ).toBeTruthy();
     });
   });
+
+  describe("when its evaluations query needs the model no evaluation carries", () => {
+    /** @scenario "AC217 Needs model" */
+    it("names the model and says to choose one in the evaluator's settings", async () => {
+      const run = frameRuns(() =>
+        Promise.resolve(
+          resultWith(
+            report({
+              state: "missing",
+              unit: "evaluations",
+              fields: [{ field: "Model", label: "model", present: 0 }],
+            }),
+          ),
+        ),
+      );
+      render(boardWidget({}));
+      await run();
+
+      expect(screen.getByText("Needs model")).toBeTruthy();
+      expect(screen.getByText("Choose a model in the evaluator's settings.")).toBeTruthy();
+    });
+  });
 });
 
 describe("given a widget whose card wants to know when it is empty", () => {
@@ -1157,6 +1179,19 @@ describe("given a widget whose card wants to know when it is empty", () => {
     const onEmptyChange = vi.fn();
     frameRuns(() => new Promise(() => undefined));
     render(boardWidget({ onEmptyChange }));
+    expect(onEmptyChange).toHaveBeenLastCalledWith(false);
+  });
+
+  /** @scenario "The frame tells its card when the widget shows no data" */
+  it("says not empty once an empty widget's frame leaves its card", async () => {
+    const onEmptyChange = vi.fn();
+    const run = frameRuns(() => Promise.resolve(resultWith(report({}))));
+    const { unmount } = render(boardWidget({ onEmptyChange }));
+    await run();
+    expect(onEmptyChange).toHaveBeenLastCalledWith(true);
+
+    unmount();
+
     expect(onEmptyChange).toHaveBeenLastCalledWith(false);
   });
 });

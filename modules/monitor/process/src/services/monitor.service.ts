@@ -51,15 +51,10 @@ import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.ser
 import { MonitorParametersService } from "./monitor-parameters.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
-  Pick<
-    Parameters<MonitorRepository["update"]>[0],
-    | "matchPlan"
-    | "cappedUntil"
-    | "systemCreated"
-    | "preconditionsAfterQuery"
-    | "keepsCheckType"
-    | "read"
-  >;
+  Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
+
+/** `matchPlan` is derived from the query by the caller, never taken from a writer. */
+type Planned<T> = T & { matchPlan?: MonitorMatchPlan | null | undefined };
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -252,11 +247,7 @@ export class MonitorService {
     return { success: true };
   }
 
-  /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
-  async create({
-    matchPlan,
-    ...input
-  }: MonitorCreateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
+  async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
     const parsed = monitorCreateInputSchema.parse(input);
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
     const evaluator = await this.options.evaluators.getById({
@@ -285,18 +276,17 @@ export class MonitorService {
     matchPlan,
     cappedUntil,
     systemCreated,
+    evaluatorSince,
     preconditionsAfterQuery,
     keepsCheckType,
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
-    if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-    if (parsed.evaluatorId !== undefined) {
-      await this.options.evaluators.getById({
-        id: parsed.evaluatorId,
-        projectId: parsed.projectId,
-      });
+    const { evaluatorId, projectId } = parsed;
+    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
+    if (evaluatorId !== undefined) {
+      await this.options.evaluators.getById({ id: evaluatorId, projectId });
     }
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
 
@@ -306,6 +296,7 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
+      ...(evaluatorSince === undefined ? {} : { evaluatorSince }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
@@ -402,7 +393,7 @@ export class MonitorService {
     return { available: holder === undefined || holder === parsed.checkId };
   }
 
-  async replicate(input: MonitorReplicationInput): Promise<Monitor> {
+  async replicate({ matchPlan, ...input }: Planned<MonitorReplicationInput>): Promise<Monitor> {
     const parsed = monitorReplicationInputSchema.parse(input);
     const source = await this.getById({
       id: parsed.sourceMonitorId,
@@ -431,6 +422,7 @@ export class MonitorService {
     // project rather than having it fire the moment it is replicated.
     const replica = await this.options.repository.createReplica({
       ...source,
+      ...(matchPlan === undefined ? {} : { matchPlan }),
       id,
       projectId: parsed.targetProjectId,
       experimentId: null,

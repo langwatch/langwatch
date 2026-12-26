@@ -48,9 +48,9 @@ on:
       - "skills/**"
       - "feature-map.json"
       - "modules/trace/contract/src/trace-format.schemas.ts"
+      - "modules/evaluator/contract/src/evaluators.catalogue.ts"
       - "modules/evaluator/contract/src/evaluators.native.ts"
       - "modules/model-provider/contract/src/catalog/model-catalog.json"
-      - "services/langevals/ts-integration/evaluators.generated.ts"
   workflow_dispatch:
 
 permissions:
@@ -136,9 +136,9 @@ jobs:
               - 'skills/**'
               - 'feature-map.json'
               - 'modules/trace/contract/src/trace-format.schemas.ts'
+              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
               - 'modules/evaluator/contract/src/evaluators.native.ts'
               - 'modules/model-provider/contract/src/catalog/model-catalog.json'
-              - 'services/langevals/ts-integration/evaluators.generated.ts'
               - '.github/workflows/go-services.yaml'
 
   docker:
