@@ -248,6 +248,43 @@ Feature: Online evaluations judge traces that arrive late
       And the window's matched and sent stay as they were
       And a trace the window's own run sent is not judged again
 
+    @unit
+    Scenario: Late traces a spent cap refused are sent after the window that is due
+      Given a late trace that was sent, and then skipped because the daily cap was spent
+      When the evaluation's next window is due
+      Then the window's own traces are sent first
+      And the refused trace is sent after them, under a job of that day
+      And it waits for the next run when the project's query limit refuses its read
+
+    @unit
+    Scenario: New late traces are judged when the refused ones cannot be looked up
+      Given a late trace that was not sent yet
+      And the lookup of the late traces a spent cap refused fails
+      When the evaluation's next window is due
+      Then the late trace and the window that is due are judged
+
+    @integration
+    Scenario: A batch item sent again counts once in the results
+      Given a batch evaluation that sent a trace again in its window, refused or judged before
+      And a window over conversations that judged a conversation again
+      When the results are read
+      Then each item counts once per window, at its latest run
+      And the cost of every run is counted
+      And a ClickHouse without the window column yet counts every run
+
+    @unit
+    Scenario: The results count each window in the unit it was judged in
+      Given a window judged by trace, with two traces of one conversation
+      And a later window judged by conversation
+      When the Results tab and the list are read
+      Then the first window counts both traces and the second counts the conversation once
+
+    @unit
+    Scenario: The memory and Postgres batch window stores name each window's unit alike
+      Given windows of two evaluations, some over conversations
+      When the units of the windows that ended in a range are listed
+      Then each evaluation's windows in the range come back oldest first with their unit
+
     @integration
     Scenario: The late items a spent cap refused are read from evaluation_runs
       Given late items of a window, some refused by a spent cap or budget and one judged after that
