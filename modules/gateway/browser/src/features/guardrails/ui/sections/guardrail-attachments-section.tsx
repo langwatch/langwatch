@@ -60,17 +60,14 @@ export function GuardrailAttachmentsSection({
   /** The key's revision that `attachments` were read at. */
   revision: string;
   canAttach: boolean;
-  onSaved: () => void;
+  /** Reads the key again; the ticks are kept until it is done. */
+  onSaved: () => Promise<unknown>;
 }) {
   const host = useGatewayHost();
-  const serverAttachedIds = attachedGuardrailIds(attachments);
-  const [checked, setChecked] = useState<Set<string>>(serverAttachedIds);
-
-  const [checkedAt, setCheckedAt] = useState(revision);
-  if (checkedAt !== revision) {
-    setCheckedAt(revision);
-    setChecked(serverAttachedIds);
-  }
+  const attached = attachedGuardrailIds(attachments);
+  /** Only what this person changed: guardrail id to on or off. */
+  const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const isOn = (id: string) => changes.get(id) ?? attached.has(id);
 
   const guardrailsQuery = api.gatewayGuardrails.list.useQuery(
     { projectId: projectId ?? "" },
@@ -81,7 +78,10 @@ export function GuardrailAttachmentsSection({
     organizationId,
     virtualKeyId: vkId,
     projectId: projectId ?? "",
-    onSaved,
+    onSaved: async () => {
+      await onSaved();
+      setChanges(new Map());
+    },
   });
 
   if (!projectId) {
@@ -139,23 +139,8 @@ export function GuardrailAttachmentsSection({
     rows: rows.filter((r) => r.direction === dir),
   })).filter((g) => g.rows.length > 0);
 
-  const dirty =
-    checked.size !== serverAttachedIds.size ||
-    [...checked].some((id) => !serverAttachedIds.has(id));
-
-  const toggle = (id: string) => {
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
   const switched = new Map(
-    rows
-      .filter(({ id }) => checked.has(id) !== serverAttachedIds.has(id))
-      .map(({ id }) => [id, checked.has(id)]),
+    rows.filter(({ id }) => isOn(id) !== attached.has(id)).map(({ id }) => [id, isOn(id)]),
   );
 
   return (
@@ -176,9 +161,9 @@ export function GuardrailAttachmentsSection({
                 <Checkbox
                   key={row.id}
                   data-testid="gateway-guardrail-attach"
-                  checked={checked.has(row.id)}
-                  disabled={!canAttach}
-                  onCheckedChange={() => toggle(row.id)}
+                  checked={isOn(row.id)}
+                  disabled={!canAttach || isSaving}
+                  onCheckedChange={() => setChanges(new Map(changes).set(row.id, !isOn(row.id)))}
                 >
                   <HStack gap={2}>
                     <Text fontSize="sm">{row.name}</Text>
@@ -212,7 +197,7 @@ export function GuardrailAttachmentsSection({
             size="sm"
             colorPalette="orange"
             data-testid="gateway-guardrail-attach-save"
-            disabled={!canAttach || !dirty}
+            disabled={!canAttach || switched.size === 0}
             loading={isSaving}
             onClick={() => void save({ seen: { attachments, revision }, switched })}
           >

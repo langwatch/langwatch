@@ -185,6 +185,37 @@ describe("given two people who read a virtual key at the same revision", () => {
     expect((await read())?.config).toMatchObject(attaching("gr_first").config);
   });
 
+  /** @scenario "A key revoked since it was read is refused as changed" */
+  it("refuses a stale revision as changed, and the current one as revoked", async () => {
+    const { app, read, seenRevision } = await readOnce();
+    const key = { id: "vk_demo", organizationId: ORGANIZATION_ID, actorUserId: ACTOR.user.id };
+
+    await app.revokeVirtualKey(key);
+
+    await expect(
+      app.updateVirtualKey({ ...key, name: "late", seenRevision }),
+    ).rejects.toMatchObject({ code: "virtual_key_changed", httpStatus: 409 });
+    const revision = (await read())!.revision.toString();
+    await expect(
+      app.updateVirtualKey({ ...key, name: "late", seenRevision: revision }),
+    ).rejects.toMatchObject({ httpStatus: 400 });
+  });
+
+  it("keeps the saved one when two updates that also set the scopes run at once", async () => {
+    const { app, read, seenRevision } = await readOnce();
+    const scopes = [{ scopeType: "PROJECT" as const, scopeId: "demo" }];
+
+    const results = await Promise.allSettled([
+      app.updateVirtualKey({ ...attaching("gr_first"), scopes, seenRevision }),
+      app.updateVirtualKey({ ...attaching("gr_second"), scopes, seenRevision }),
+    ]);
+
+    expect(results.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+    const saved = await read();
+    expect(saved?.config).toMatchObject(attaching("gr_first").config);
+    expect(saved?.revision.toString()).toBe((BigInt(seenRevision) + 1n).toString());
+  });
+
   /** @scenario "An update that names no revision is saved as before" */
   it("saves an update that names no revision over a key saved since", async () => {
     const { app, read, seenRevision } = await readOnce();

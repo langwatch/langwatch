@@ -1,7 +1,7 @@
 Feature: Two people edit one virtual key at the same moment
   Every update of a virtual key writes its whole list of attached guardrails. An update may name the
-  revision of the key it was made from. The gateway then refuses it when the key was saved since, so
-  one person's guardrail is never removed by another person's save.
+  revision of the key it was made from. The gateway then refuses it when the key was saved since,
+  so an update that names a revision never removes a guardrail saved since.
 
   Rule: The update names the revision it was made from
 
@@ -17,6 +17,13 @@ Feature: Two people edit one virtual key at the same moment
       Given two updates that name the same revision
       When Postgres runs both at once
       Then one is saved and the other is refused with "virtual_key_changed"
+
+    @unit
+    Scenario: A key revoked since it was read is refused as changed
+      Given a virtual key that was revoked since it was read
+      When an update names the revision from before
+      Then it is refused with "virtual_key_changed"
+      And an update that names the current revision is refused because the key is revoked
 
     @unit
     Scenario: An update that names no revision is saved as before
@@ -51,3 +58,28 @@ Feature: Two people edit one virtual key at the same moment
       Given a virtual key page whose key keeps changing
       When the save is refused twice
       Then the page says the key changed and nothing more is sent
+
+    @integration
+    Scenario: What was ticked stays after a second refusal
+      Given a virtual key page that shows the key as a colleague saved it
+      When this person's save is refused twice
+      Then the guardrails this person ticked are still ticked
+      And saving again applies them beside the colleague's
+
+    @integration
+    Scenario: What was ticked stays after the key was saved for another reason
+      Given a virtual key page with a guardrail ticked and not yet saved
+      When the key is renamed and the page reads it again
+      Then the guardrail is still ticked and can be saved
+
+    @integration
+    Scenario: What was ticked never moves to another key
+      Given a virtual key page with a guardrail ticked and not yet saved
+      When the page goes straight to another virtual key
+      Then the tick is not carried to that key
+
+    @integration
+    Scenario: A key that moved to another project is not saved again
+      Given a virtual key page whose key moves to another project during the save
+      When the save is refused with "virtual_key_changed"
+      Then nothing more is sent and the key keeps the other project's guardrails

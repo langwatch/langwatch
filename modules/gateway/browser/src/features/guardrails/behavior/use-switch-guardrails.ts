@@ -19,7 +19,8 @@ export function useSwitchGuardrails({
   organizationId: string;
   virtualKeyId: string;
   projectId: string;
-  onSaved: () => void;
+  /** Runs before the save counts as over. */
+  onSaved: () => Promise<void>;
 }): {
   save: (input: {
     seen: SeenAttachments;
@@ -30,7 +31,11 @@ export function useSwitchGuardrails({
 } {
   const toaster = useGatewayToaster();
   const showErrorToast = useShowErrorToast();
-  const changeAttachments = useChangeGuardrailAttachments({ organizationId, virtualKeyId });
+  const changeAttachments = useChangeGuardrailAttachments({
+    organizationId,
+    virtualKeyId,
+    projectId,
+  });
   const listQuery = api.gatewayGuardrails.list.useQuery({ projectId }, { enabled: !!projectId });
   const [isSaving, setIsSaving] = useState(false);
 
@@ -59,7 +64,7 @@ export function useSwitchGuardrails({
             }),
         });
         toaster.create({ title: "Guardrails updated", type: "success" });
-        onSaved();
+        await onSaved();
       } catch (error) {
         showErrorToast({ error, fallbackTitle: "Couldn't update the guardrails" });
       } finally {

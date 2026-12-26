@@ -18,6 +18,7 @@ import {
   providerCredentialKeysFromInput,
   virtualKeyConfigSchema,
   translateExternalIdConflict,
+  VirtualKeyChangedError,
   VirtualKeyRevokedError,
   VirtualKeyScopesRequiredError,
 } from "@langwatch/gateway-contract";
@@ -269,6 +270,10 @@ export class VirtualKeyProvisioningService {
 
   async update(input: UpdateVirtualKeyInput): Promise<VirtualKeyWithScopes> {
     const existing = await this.validation.ownedForMutation(input.id, input.organizationId);
+    // Revoking a key moves its revision too, so a stale revision is refused as changed first.
+    if (input.seenRevision !== undefined && existing.revision.toString() !== input.seenRevision) {
+      throw new VirtualKeyChangedError();
+    }
     if (existing.status === "REVOKED") {
       throw new VirtualKeyRevokedError("Cannot update a revoked virtual key");
     }

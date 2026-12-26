@@ -8,9 +8,11 @@ import { useChangeGuardrailAttachments } from "./use-change-guardrail-attachment
 export function useAttachGuardrail({
   organizationId,
   virtualKeyId,
+  projectId,
 }: {
   organizationId: string;
   virtualKeyId: string | undefined;
+  projectId: string;
 }): {
   attach: (guardrail: { id: string; direction: GatewayGuardrailDirection }) => Promise<void>;
 } {
@@ -18,6 +20,7 @@ export function useAttachGuardrail({
   const changeAttachments = useChangeGuardrailAttachments({
     organizationId,
     virtualKeyId: virtualKeyId ?? "",
+    projectId,
   });
 
   return {

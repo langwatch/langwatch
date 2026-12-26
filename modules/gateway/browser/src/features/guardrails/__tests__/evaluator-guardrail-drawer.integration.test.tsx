@@ -45,6 +45,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
     "virtualKeys.get": () => ({
       config: { guardrailAttachments: state.attachments },
       revision: "7",
+      scopes: [{ scopeType: "PROJECT", scopeId: "proj-1" }],
     }),
   };
   const writes: Record<string, unknown> = {
@@ -527,7 +528,7 @@ describe("the guardrail drawer on evaluators", () => {
           attachments={state.attachments as never}
           revision="7"
           canAttach
-          onSaved={vi.fn()}
+          onSaved={vi.fn(async () => {})}
         />,
         { host },
       );

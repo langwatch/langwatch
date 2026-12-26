@@ -161,6 +161,14 @@ export function withGuardrailAttached({
   return [...others, { direction: wire, guardrailIds: [...new Set([...ids, guardrailId])] }];
 }
 
+/** Guardrails are project-scoped: only a key reaching exactly one project has one to edit. */
+export function guardrailProjectIdOf(
+  scopes: readonly { scopeType: string; scopeId: string }[],
+): string | null {
+  const projects = scopes.filter(({ scopeType }) => scopeType === "PROJECT");
+  return projects.length === 1 ? projects[0]!.scopeId : null;
+}
+
 /** Every guardrail a key has attached, whenever it runs. */
 export function attachedGuardrailIds(attachments: readonly GuardrailAttachment[]): Set<string> {
   return new Set(attachments.flatMap(({ guardrailIds }) => guardrailIds));

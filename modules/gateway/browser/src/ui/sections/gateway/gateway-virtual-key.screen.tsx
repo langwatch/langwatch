@@ -42,6 +42,7 @@ import { useShowErrorToast } from "../../../behavior/gateway-feedback.ts";
 import { useGatewayRouter } from "../../../behavior/gateway-router.ts";
 import { useOrganizationTeamProject } from "../../../behavior/gateway-session.ts";
 import { useRollingWindow } from "../../../behavior/use-rolling-window.ts";
+import { guardrailProjectIdOf } from "../../../features/guardrails/model/guardrail-choices.ts";
 import { GuardrailAttachmentsSection } from "../../../features/guardrails/ui/sections/guardrail-attachments-section.tsx";
 import {
   firstEligibleDefaultModel,
@@ -79,14 +80,13 @@ function availableProjectsOf(
   );
 }
 
-/** Guardrails are project-scoped: only a key reaching exactly one project has one to edit. */
+/** The one project whose guardrails the key can run, with the slug its links need. */
 function guardrailProjectOf(input: {
   scopes: readonly { scopeType: string; scopeId: string }[];
   teams: readonly GatewayTeam[];
 }): { id: string; slug: string | null } | null {
-  const projectScopes = input.scopes.filter((s) => s.scopeType === "PROJECT");
-  if (projectScopes.length !== 1) return null;
-  const id = projectScopes[0]!.scopeId;
+  const id = guardrailProjectIdOf(input.scopes);
+  if (id === null) return null;
   for (const t of input.teams) {
     const p = t.projects.find((proj) => proj.id === id);
     if (p) return { id: p.id, slug: p.slug };
@@ -571,6 +571,7 @@ function VirtualKeyDetailPage() {
                   </Section>
 
                   <GuardrailAttachmentsSection
+                    key={vk.id}
                     organizationId={orgId}
                     vkId={vk.id}
                     projectId={guardrailProject?.id ?? null}
@@ -578,7 +579,7 @@ function VirtualKeyDetailPage() {
                     attachments={guardrailAttachments}
                     revision={vk.revision}
                     canAttach={canAttachGuardrails}
-                    onSaved={() => void detailQuery.refetch()}
+                    onSaved={() => detailQuery.refetch()}
                   />
 
                   <ConfigurationSection config={vk.config as VkConfig | null} />
