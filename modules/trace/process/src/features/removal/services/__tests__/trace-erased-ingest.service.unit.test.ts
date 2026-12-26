@@ -110,12 +110,23 @@ describe("TraceErasedIngestService", () => {
       const { removals, erasures } = gate();
       await removals.insertRows({ tenantId: "project-1", rows: [deletedRow("trace-old")] });
       const lookup = { tenantId: "project-1", traceIds: ["trace-gone"] };
+      const orThrow = { ...lookup, throwOnFailure: true };
       expect((await erasures.currentErasedTraceIds(lookup)).size).toBe(0);
+      expect((await erasures.currentErasedTraceIds(orThrow)).size).toBe(0);
       expect((await ask(erasures, ["trace-gone"])).size).toBe(0);
 
       await removals.insertRows({ tenantId: "project-1", rows: [deletedRow("trace-gone")] });
 
       expect([...(await erasures.currentErasedTraceIds(lookup))]).toEqual(["trace-gone"]);
+      expect([...(await erasures.currentErasedTraceIds(orThrow))]).toEqual(["trace-gone"]);
+    });
+
+    it("throws when asked to and the store cannot answer", async () => {
+      const { removals, erasures } = gate();
+      removals.failing = true;
+      const lookup = { tenantId: "project-1", traceIds: ["trace-a"], throwOnFailure: true };
+
+      await expect(erasures.currentErasedTraceIds(lookup)).rejects.toThrow(/./);
     });
 
     it("admits the data when the store cannot answer", async () => {

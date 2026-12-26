@@ -28,7 +28,7 @@ import { partOfReading, type ReadingScan, ScanProgress, TextPart } from "./textP
 
 /** What a slice of a longer text holds: the phone library is slow on a long list of numbers. */
 const SLICE_LENGTH = 4 * CUT_REACH;
-const CONTEXT_WINDOW = 50;
+export const CONTEXT_WINDOW = 50;
 
 export { ESSENTIAL_PII_ENTITIES } from "./piiEntities.ts";
 
@@ -413,7 +413,11 @@ function insideIdentifierToken(text: string, span: Span): boolean {
   return HAS_LETTER.test(text.slice(start, end));
 }
 
-function hasContextWord(text: string, span: Span, words: readonly string[]): boolean {
+function hasContextWord(
+  text: string,
+  span: Pick<Span, "start" | "end">,
+  words: readonly string[],
+): boolean {
   const before = text.slice(Math.max(0, span.start - CONTEXT_WINDOW), span.start);
   const after = text.slice(span.end, span.end + CONTEXT_WINDOW);
   const window = (before + " " + after).toLowerCase();

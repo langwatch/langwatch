@@ -187,6 +187,27 @@ export const FEATURE_FLAGS = [
       "Records an organization's PII redaction model calls at a price of zero, our own cost still kept (ADR-201). Off by default; enable per organization through an operator rule for organizations that use the model for free. It does not let an organization use the model: release_pii_redaction_model_enabled does that. The Data Privacy page shows Strict as included for these organizations, with no price.",
   },
   {
+    key: "release_pii_checks_need_payer",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Runs an organization's PII evaluators, PII guardrails and /v1/pii calls on the PII redaction model only when an admin accepted its price and its bill or credits can be charged (spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature). Without a payer an evaluation is skipped, a guardrail allows the traffic and /v1/pii answers 402 pii_checks_not_paid. Off by default, and then every check runs as before: free for an organization on release_pii_redaction_model_free, priced for any other. Enable per organization, or for everyone once the organizations that use these checks unpaid have been told. While it is on, LangWatch pays only for the traces of the organizations on the free list. LangWatch Cloud only; a self-hosted install never reads it.",
+  },
+  {
+    key: "release_pii_checks_unpaid",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Lets an organization run PII evaluators, PII guardrails and /v1/pii calls without a payer, for LangWatch's own organizations (spec: modules/data-privacy/specs/pii-checks-need-a-payer.feature). It wins over release_pii_checks_need_payer, and an organization on release_pii_redaction_model_free runs them at no price. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+  },
+  {
+    key: "release_pii_financing_cap_lifted",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Lets the Strict PII check of an organization LangWatch pays for (release_pii_redaction_model_free) run past the monthly cap of 30 USD of model cost, where it otherwise stops until the 1st, UTC (spec: modules/data-privacy/specs/pii-model-financing.feature). Read once a minute per organization, so a stopped check starts again within a minute. It stays on in later months, where operators still get the alert at 20 USD. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+  },
+  {
     key: "release_pii_redaction_model_split_enabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -272,7 +293,15 @@ export const FEATURE_FLAGS = [
     defaultValue: false,
     selfHostedDefaultValue: false,
     description:
-      "Routes every use of LangWatch Instant (preview) through the LangWatch Judge router for an organization, with the search route: Instant Eval runs, judged LangWatchQL queries, LLM judges shown as LangWatch Instant (preview), and the yes or no calls of /v1/decisions (predicate) and /v1/systemone (yes_no). Off by default everywhere; enable per organization with a targeting rule { organizationId }. Only calls whose questions are all yes or no, at most 20 of them, are routed; score, category and mixed calls, an own decision model, a guardrail, an install judging through Connect, and the search-bar sentence routing keep today's single hosted classifier call. A run is created with a cost ceiling, and its shown maximum, its free-budget hold and the most it can be charged are that ceiling at the markup; a run keeps the decision it was created with, so turning the flag off never changes a run in flight. A single routed call is admitted on the free plan only when its own worst case fits in the free dollar beside the holds already taken, and it holds that worst case until it settles to its real charge; otherwise it is answered by today's single call, until the free dollar is spent, and so is a run whose maximum does not fit. Charged at the summed cost of the calls plus the one markup. Before the first organization, change the listed Instant price (0.0546 USD per million input tokens) or mark it as an average, since a routed call costs about 2.6 times that. Turn it on only after the release is fully rolled out and the search slots are in the deployed route table, since a table with none keeps every call on the hosted classifier, and after the online evaluation editor's cost estimate for a yes or no judge on LangWatch Instant is priced at the routed rate, since it still shows the classifier rate, about 2.6 times too low. A person must also confirm every routed provider is on the sub-processor list. release_instant_evals_search_router still routes judged queries alone.",
+      "Routes every use of LangWatch Instant (preview) through the LangWatch Judge router for an organization, with the search route: Instant Eval runs, judged LangWatchQL queries, LLM judges shown as LangWatch Instant (preview), and the yes or no calls of /v1/decisions (predicate) and /v1/systemone (yes_no). Off by default everywhere; enable per organization with a targeting rule { organizationId }. Only calls whose questions are all yes or no, at most 20 of them, are routed; score, category and mixed calls and a guardrail need release_instant_evals_routed_every_call; an own decision model is never routed, and an install judging through Connect and the search-bar sentence routing keep the single hosted classifier call while the route table names one. A run is created with a cost ceiling, and its shown maximum, its free-budget hold and the most it can be charged are that ceiling at the markup; a run keeps the decision it was created with, so turning the flag off never changes a run in flight. A single routed call is admitted on the free plan only when its own worst case fits in the free dollar beside the holds already taken, and it holds that worst case until it settles to its real charge; otherwise it is answered by today's single call, until the free dollar is spent, and so is a run whose maximum does not fit. Charged at the summed cost of the calls plus the one markup. Before the first organization, change the listed Instant price (0.0546 USD per million input tokens) or mark it as an average, since a routed call costs about 2.6 times that. Turn it on only after the release is fully rolled out and the search slots are in the deployed route table, since a table with none keeps every call on the hosted classifier, and after the online evaluation editor's cost estimate for a yes or no judge on LangWatch Instant is priced at the routed rate, since it still shows the classifier rate, about 2.6 times too low. A person must also confirm every routed provider is on the sub-processor list. release_instant_evals_search_router still routes judged queries alone.",
+  },
+  {
+    key: "release_instant_evals_routed_every_call",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: false,
+    description:
+      "Routes every call of LangWatch Instant (preview) for an organization, whatever it asks: yes or no, score, category and mixed calls, calls over 20 questions, and guardrails (ADR-190 decision 18). Works alone; release_instant_evals_routed is not needed beside it. Off by default everywhere; enable per organization with a targeting rule { organizationId }. A guardrail asks one backend, the route table's guardrail backend or else its slot's primary, with that backend's fallbacks and never an escalation, inside its own 0.8 s or 5 s. An own decision model is never routed. A call is admitted on the free plan and charged as release_instant_evals_routed says. Turn it on only after score and category answers and guardrail latency are measured on the deployed route table. It changes nothing once the route table names no hosted classifier (jev) backend: from then on every call is routed whatever this flag says.",
   },
   {
     key: "release_langwatch_judge_preview",
