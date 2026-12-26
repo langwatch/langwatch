@@ -21,11 +21,12 @@ def _requirement(*, name: str) -> Requirement:
     return matches[0]
 
 
-# @scenario "The python-liquid range stops below the untested major 3"
-def test_python_liquid_range_stops_below_major_3():
+# @scenario "The Python SDK supports python-liquid 2 and 3"
+def test_python_liquid_range_supports_majors_2_and_3():
     specifier = _requirement(name="python-liquid").specifier
 
     assert specifier.contains("2.2.1")
     assert specifier.contains("2.3.7")
     assert not specifier.contains("2.2.0")
-    assert not specifier.contains("3.0.0")
+    assert specifier.contains("3.0.0")
+    assert not specifier.contains("4.0.0")

@@ -6,7 +6,6 @@ if TYPE_CHECKING:
     from openai.types.chat import ChatCompletionMessageParam
 
 from liquid import Environment, StrictUndefined, Undefined
-from liquid.exceptions import UndefinedError
 from .decorators.prompt_tracing import prompt_tracing
 from .types import PromptData, Message
 
@@ -89,15 +88,15 @@ class Prompt(PromptData):
             # Compile main prompt
             compiled_prompt = ""
             if self.prompt:
-                template = env.from_string(self.prompt)
-                compiled_prompt = template.render(**variables)
+                template = env.parse(self.prompt)
+                compiled_prompt = template.render(variables)
 
             # Compile messages
             compiled_messages: List[Message] = []
             if self.messages:
                 for message in self.messages:
-                    template = env.from_string(message.content)
-                    compiled_content = template.render(**variables)
+                    template = env.parse(message.content)
+                    compiled_content = template.render(variables)
                     compiled_message = Message(
                         role=message.role,
                         content=compiled_content,
@@ -112,11 +111,6 @@ class Prompt(PromptData):
                 variables=variables.copy(),
             )
 
-        except UndefinedError as error:
-            template_str = self.prompt or str(self.messages)
-            raise PromptCompilationError(
-                f"Failed to compile prompt template: {str(error)}", template_str, error
-            )
         except Exception as error:
             template_str = self.prompt or str(self.messages)
             raise PromptCompilationError(
