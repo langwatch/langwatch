@@ -262,11 +262,15 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
     then, so the other replicas finish it. Asked alone, a rebuild could still read the erased events
     from a replica that is behind. So the rebuild is told which traces and events were erased and folds
     none of them, whatever its read returns, and it reads with `apply_mutations_on_fly`, which also
-    leaves out what another chunk's delete in that replica's queue names. One gap is left when a
-    replica is asked alone: a new event of an aggregate that lost its fold row folds the history from
-    the log without either, so read from a replica that is still behind it brings erased events back.
-    That read is the ordinary one of every pipeline, so it does not apply unfinished deletes; naming
-    the cluster closes the gap, and a repeat with `everyTrace` (point 19) erases what came back.
+    leaves out what another chunk's delete in that replica's queue names.
+
+    Two gaps are left when a replica is asked alone. A rebuild for another request or chunk of the
+    same run knows only its own traces, so a read from a replica that has not heard of the first
+    delete folds those again. And a new event of an aggregate that lost its fold row folds the
+    history from the log without the list or the setting, so a read from a replica that is behind
+    brings erased events back. That second read is the ordinary one of every pipeline, so it does not
+    apply unfinished deletes. Naming the cluster closes both gaps, and a repeat with `everyTrace`
+    (point 19) erases what came back.
 
     A rebuild deletes an aggregate's old row and stores a new one under the same key, so the check for
     rows stored since would delete the new one. Its delete carries the id of the marked event instead

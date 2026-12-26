@@ -189,6 +189,8 @@ class FailingRuns extends MemoryExperimentRunRepository {
   }
 }
 
+const REDIS_REFUSED = "redis_refused_write";
+
 /** The run folds while they refuse writes, as an unreachable Redis does. */
 class FailingFolds extends MemoryExperimentRunFoldRepository {
   refuses = false;
@@ -198,7 +200,9 @@ class FailingFolds extends MemoryExperimentRunFoldRepository {
   }
 
   override async writeProgress(input: { state: ExperimentRunProgressState }) {
-    if (this.refuses) throw new Error("Redis refused the write");
+    if (this.refuses) {
+      throw Object.assign(new Error("Redis refused the write"), { code: REDIS_REFUSED });
+    }
     await super.writeProgress(input);
   }
 }
@@ -423,7 +427,9 @@ describe("ExperimentTraceErasureService", () => {
       const { service, left, erasureEvents } = await ran({ folds });
       folds.refuses = true;
 
-      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow("Redis refused the write");
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toMatchObject({
+        code: REDIS_REFUSED,
+      });
       const { events, looseOutputs } = await left();
       expect(events).toEqual(LEFT_AFTER_ERASURE.events);
       expect(looseOutputs).toEqual([]);
@@ -459,7 +465,9 @@ describe("ExperimentTraceErasureService", () => {
       const { service, runEvents, left, erasureEvents } = await ran({ folds });
       vi.spyOn(runEvents, "erase").mockResolvedValue(undefined);
       folds.refuses = true;
-      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow("Redis refused the write");
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toMatchObject({
+        code: REDIS_REFUSED,
+      });
       folds.refuses = false;
       vi.spyOn(runEvents, "read").mockResolvedValue([]);
 

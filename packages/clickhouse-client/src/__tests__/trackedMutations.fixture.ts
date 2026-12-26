@@ -56,6 +56,7 @@ export function newWorker({ waitMs = 200 }: { waitMs?: number } = {}): ClickHous
   });
 }
 
+/** The delete an owner sends for these traces of the test's tenant. */
 export const deleteOf = (traceIds: string[], table: string = TABLE): TrackedMutation => ({
   tenantId,
   table,
@@ -64,6 +65,7 @@ export const deleteOf = (traceIds: string[], table: string = TABLE): TrackedMuta
   params: { tenantId, traceIds },
 });
 
+/** Stores one row per trace for the test's tenant. */
 export async function store(traceIds: readonly string[], table: string = TABLE): Promise<void> {
   await probe.insert({
     table,
@@ -72,6 +74,7 @@ export async function store(traceIds: readonly string[], table: string = TABLE):
   });
 }
 
+/** The traces the test's tenant still has rows of, in order. */
 export async function storedTraces(table: string = TABLE): Promise<string[]> {
   const result = await probe.query({
     query: `SELECT TraceId FROM ${table} WHERE TenantId = {tenantId:String} ORDER BY TraceId`,
@@ -81,6 +84,7 @@ export async function storedTraces(table: string = TABLE): Promise<string[]> {
   return (await result.json<{ TraceId: string }>()).map((row) => row.TraceId);
 }
 
+/** How many deletes of the test's tenant the server lists, over both tables. */
 export async function sentDeletes(): Promise<number> {
   const result = await probe.query({
     query:
@@ -93,8 +97,10 @@ export async function sentDeletes(): Promise<number> {
   return row?.sent ?? 0;
 }
 
+/** Holds the table's deletes: the server lists them and applies none. */
 export const hold = (table: string = TABLE) =>
   probe.command({ query: `SYSTEM STOP MERGES ${table}` });
+/** Lets the table's held deletes run. */
 export const release = (table: string = TABLE) =>
   probe.command({ query: `SYSTEM START MERGES ${table}` });
 
