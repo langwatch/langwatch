@@ -224,6 +224,11 @@ Feature: What to evaluate in the online evaluation editor
     Then the estimate is asked for a Decision model with no kind named, which is priced as one yes or no question
 
   @integration
+  Scenario: The cost of PII detection never reads as a floor
+    Given PII detection, priced at the most a call can cost, on counts that are floors
+    Then the strip shows "at least" before the counts and not before the cost
+
+  @integration
   Scenario: The cost strip says when it cannot estimate
     When the estimate answers an issue, or fails
     Then the strip shows no figures and says why

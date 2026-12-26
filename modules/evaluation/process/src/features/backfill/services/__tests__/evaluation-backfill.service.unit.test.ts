@@ -274,6 +274,32 @@ describe("the preview of an evaluation that keeps its own conditions", () => {
     expect(queryAlone.toJudge).toEqual({ count: 100, precision: "exact" });
   });
 
+  /** @scenario "Only traces that meet the conditions count as judged again" */
+  it("compares the traces that meet them with the results of those same traces", async () => {
+    const judgedBefore = (isJudged: (index: number) => boolean) =>
+      backfillHarness({
+        monitor: traceMonitor(KEPT),
+        traces: storedTraces({ count: 100 }),
+        inputOf: everyNth(4),
+        judged: Array.from({ length: 100 }, (_, index) => index)
+          .filter(isJudged)
+          .map((index) => ({
+            traceId: `trace-${index}`,
+            atVersion: false,
+            atOtherVersion: true,
+          })),
+      }).preview(WEEK_AGO);
+
+    expect(await judgedBefore((index) => index % 4 !== 0)).toMatchObject({
+      toJudge: { count: 25 },
+      mostlyJudgedByAnotherVersion: false,
+    });
+    expect(await judgedBefore((index) => index % 4 === 0)).toMatchObject({
+      toJudge: { count: 25 },
+      mostlyJudgedByAnotherVersion: true,
+    });
+  });
+
   /** @scenario "The conditions are checked on a share of many matches and scaled" */
   it("checks an even share of many matches and scales it", async () => {
     const harness = backfillHarness({

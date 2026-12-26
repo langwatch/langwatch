@@ -9,7 +9,7 @@ import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
 import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
-type Figures = Extract<CostEstimate, { status: "estimated" }>["estimate"];
+type Estimated = Extract<CostEstimate, { status: "estimated" }>;
 
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
@@ -23,10 +23,13 @@ function perDay({ perDay, isAtLeast }: { perDay: number; isAtLeast: boolean }): 
   return `${isAtLeast ? "at least " : ""}${COUNT.format(perDay)} a day`;
 }
 
-function costPerDay({ costPerDayUsd: cost, costPerCallUsd, calls }: Figures): string {
+function costPerDay({ estimate, engine }: Pick<Estimated, "estimate" | "engine">): string {
+  const { costPerDayUsd: cost, costPerCallUsd, calls } = estimate;
   if (cost === null) return "Not priced";
-  // Calls counted as a floor cost at least this; calls that cost nothing cost exactly nothing.
-  if (calls.isAtLeast && costPerCallUsd !== 0) return `at least ${USD.format(cost)} a day`;
+  // Calls counted as a floor cost at least this, unless a call is free or, as for PII detection,
+  // priced at the most it can cost.
+  const isFloor = calls.isAtLeast && costPerCallUsd !== 0 && engine !== "pii";
+  if (isFloor) return `at least ${USD.format(cost)} a day`;
   if (cost > 0 && cost < 0.01) return "under $0.01 a day";
   return `${USD.format(cost)} a day`;
 }
@@ -172,9 +175,7 @@ export function CostStrip({
         <Cell
           label="Estimated cost"
           value={
-            figures && estimate.status === "estimated" && !estimate.withheld
-              ? costPerDay(figures)
-              : empty
+            estimate.status === "estimated" && !estimate.withheld ? costPerDay(estimate) : empty
           }
           isLoading={isLoading}
         />

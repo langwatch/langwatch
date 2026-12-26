@@ -1678,6 +1678,44 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     expect(estimate.matched).toEqual({ perDay: 100, isAtLeast: false });
   });
 
+  /** @scenario "An estimate scaled by the kept conditions is no floor" */
+  it("says no at least once a share is scaled, and says it when none was met", async () => {
+    const capped = { matched: 1_000_001, sampleRows };
+    const { service } = serviceOf({ analytics: analyticsOf(capped), inputs });
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    expect(estimate.matched).toEqual({ perDay: 1_000_000 / 7 / 2, isAtLeast: false });
+
+    const none = serviceOf({ analytics: analyticsOf(capped), inputs: {} });
+    const unseen = validOf(await none.service.estimate(inputOf({ preconditions }), BY));
+    expect(unseen.matched).toEqual({ perDay: 0, isAtLeast: true });
+  });
+
+  /** @scenario "A conversation's estimate checks the conditions on the conversations it counts" */
+  it("checks one trace of each conversation, and none without one", async () => {
+    const analytics = analyticsOf({ matched: 4, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    await service.estimate(inputOf({ level: "conversation", preconditions }), BY);
+
+    const checked = analytics.passes.find(({ pass }) => pass.kind === "keys");
+    expect(checked?.sql).toContain("!= '' GROUP BY");
+    expect(checked?.sql).toBe(analytics.counts()[1]);
+  });
+
+  /** @scenario "The estimate of a condition no trace meets is zero" */
+  it("counts nothing and reads no trace for a condition no trace meets", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+    const unmet: typeof preconditions = [
+      { field: "traces.error", rule: "is", value: "query_only" },
+    ];
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions: unmet }), BY));
+
+    expect(estimate.matched).toEqual({ perDay: 0, isAtLeast: false });
+    expect(analytics.passes.some(({ pass }) => pass.kind === "keys")).toBe(false);
+  });
+
   /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */
   it("counts every match at batch level", async () => {
     const analytics = analyticsOf({ matched: 1_400, sampleRows });

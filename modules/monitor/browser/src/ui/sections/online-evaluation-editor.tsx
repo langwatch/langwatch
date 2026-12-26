@@ -145,6 +145,10 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
   return judge.resultType === "score" ? "score" : "verdict";
 }
 
+function pricedAs(costPerCallUsd: number | null): TestEstimate {
+  return costPerCallUsd === null ? { isUnpriced: true } : { costPerCallUsd };
+}
+
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
 function testEstimateOf({
   estimate,
@@ -159,7 +163,7 @@ function testEstimateOf({
   const isPriced = estimate.engine === engine && !estimate.withheld;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(isPriced && costPerCallUsd !== null ? { costPerCallUsd } : {}),
+    ...(isPriced ? pricedAs(costPerCallUsd) : {}),
   };
 }
 
@@ -636,7 +640,7 @@ export function OnlineEvaluationEditor({
                 />
                 {hasKeptConditions(form.conditions) && (
                   <OnlyWhenConditions
-                    conditions={form.conditions.conditions}
+                    kept={form.conditions}
                     onChange={form.setConditions}
                     issue={issues.conditions}
                     apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}

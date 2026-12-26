@@ -584,6 +584,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And it says what running the listed ones is expected to cost when a judge call has a price
     And no read is made for either
 
+  @unit @integration
+  Scenario: Test it says its calls are billed when a judge call has no price
+    Given a judge whose model has no known price, and traces the query matches
+    Then the line above the list says each call is billed as a test
+    And it does not for a judge that costs nothing
+
   @integration
   Scenario: Listed traces that did not run are counted
     Given a run whose request failed, or a listed trace the query no longer matches

@@ -130,6 +130,14 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And an evaluation whose query decides alone counts all 100
 
   @unit
+  Scenario: Only traces that meet the conditions count as judged again
+    Given an evaluation that keeps a condition one in four of 100 matching traces meets
+    And the version before this one judged only the traces that do not meet it
+    When a member previews a backfill
+    Then it does not say they are judged again
+    And it does once that version judged the traces that meet it
+
+  @unit
   Scenario: The conditions are checked on a share of many matches and scaled
     Given 1,000 matching traces since the date, of which half meet the kept condition
     When a member previews a backfill
