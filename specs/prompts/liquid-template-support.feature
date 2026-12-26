@@ -11,6 +11,35 @@ Feature: Full Liquid template support
   # Aspirational pending cross-language test harness.
 
   # ============================================================================
+  # Reading a template: highlighting and variable detection
+  # ============================================================================
+
+  @unit
+  Scenario: What a raw or a comment block holds is text
+    Given a prompt with tags and variables inside {% raw %} or {% comment %}
+    When the prompt is read
+    Then only the two tags of the block are tags, and everything between them is plain text
+    And no variable in it is detected as an input or highlighted
+
+  @unit
+  Scenario: A raw or a comment block that nothing ends does not hide the rest
+    Given a prompt with {% raw %} and no {% endraw %}
+    When the prompt is read
+    Then the tags and variables after it are still read
+
+  @unit
+  Scenario: A tag written over several lines is one tag
+    Given a prompt with a line break inside an if tag
+    When the prompt is read
+    Then the whole tag is one tag and its variable is detected
+
+  @unit
+  Scenario: A long prompt that ends nothing is read in one pass
+    Given a prompt with thousands of {% raw %}, {% or {{ and nothing that ends them
+    When the prompt is read
+    Then it is read as quickly as any other prompt of its length
+
+  # ============================================================================
   # TypeScript SDK - compile() with Liquid constructs
   # ============================================================================
 

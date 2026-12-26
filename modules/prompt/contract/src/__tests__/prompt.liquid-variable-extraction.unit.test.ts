@@ -116,4 +116,24 @@ describe("extractLiquidVariables()", () => {
       expect(result.inputVariables).not.toContain("endif");
     });
   });
+
+  describe("when a raw or a comment block names variables", () => {
+    /** @scenario "What a raw or a comment block holds is text" */
+    it("detects only the variables outside it", () => {
+      const result = extractLiquidVariables(
+        "{% raw %}{{ shown }}{% endraw %}{% comment %}{% if note %}{% assign b = 1 %}{% endcomment %}{{ b }}",
+      );
+
+      expect(result).toEqual({ inputVariables: ["b"], loopVariables: [], assignedVariables: [] });
+    });
+  });
+
+  describe("when an if tag runs over several lines", () => {
+    /** @scenario "A tag written over several lines is one tag" */
+    it("detects the variable it names", () => {
+      expect(extractLiquidVariables("{% if\n  tone %}x{% endif %}").inputVariables).toEqual([
+        "tone",
+      ]);
+    });
+  });
 });
