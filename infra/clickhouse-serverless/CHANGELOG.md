@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.6.0...clickhouse-serverless-image@v0.7.0) (2026-12-26)
+
+
+### Features
+
+* **clickhouse-serverless:** keep SQL access entities and named collections in Keeper behind a flag ([#10702](https://github.com/langwatch/langwatch/issues/10702)) ([b3942a5](https://github.com/langwatch/langwatch/commit/b3942a5d6099e3a99932d1859dd916fac2a72546))
+
+
+### Bug Fixes
+
+* **security:** sprint fixes for 100 advisories (litellm, tar, mysql2, pydantic, go-jose) ([#10725](https://github.com/langwatch/langwatch/issues/10725)) ([c390bbf](https://github.com/langwatch/langwatch/commit/c390bbf2961d82f6077b97bd0ca3f16d84c2760b))
+
 ## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.5.1...clickhouse-serverless-image@v0.6.0) (2026-12-07)
 
 
