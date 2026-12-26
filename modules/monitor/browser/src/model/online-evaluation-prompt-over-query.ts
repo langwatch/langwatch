@@ -55,11 +55,19 @@ const MOVED_VARIABLES = Object.values(LEVEL_VARIABLES).flat();
 const wordsFor = (names: readonly string[]) => names.map((name) => `{{${name}}}`).join(" and ");
 
 const VARIABLE = /\{\{\s*([\w.]+)\s*\}\}/g;
+const CONDITION = /(\{%\s*if\s+)([\w.]+)(?=\s*%\})/g;
 const JOINED_VARIABLES = /\{\{\s*[\w.]+\s*\}\}(?:\s+and\s+\{\{\s*[\w.]+\s*\}\})*/g;
 
-/** The text with each name read as the ones it became; one joined to what it now repeats is one. */
+/**
+ * The text with each name read as the ones it became; one joined to what it now repeats is one. A
+ * condition asks one name, so it asks the first.
+ */
 function withNames(text: string, names: Readonly<Record<string, readonly string[]>>): string {
-  return text.replace(JOINED_VARIABLES, (group) => {
+  const conditioned = text.replace(CONDITION, (whole, opened: string, name: string) => {
+    const [became] = Object.hasOwn(names, name) ? (names[name] ?? []) : [];
+    return became === undefined ? whole : `${opened}${became}`;
+  });
+  return conditioned.replace(JOINED_VARIABLES, (group) => {
     let last = { words: "", isNew: false };
     let end = 0;
     return [...group.matchAll(VARIABLE)].reduce((reworded, { 0: whole, 1: name = "", index }) => {

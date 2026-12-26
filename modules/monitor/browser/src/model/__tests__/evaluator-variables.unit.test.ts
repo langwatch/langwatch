@@ -96,4 +96,35 @@ describe("given an evaluator edited on its own page", () => {
     const unread = { ...judge, code: "class Code:\n    pass\n" };
     expect(variablesReadBy({ judge: unread, base: saved })).toEqual(["output"]);
   });
+
+  /** @scenario "The editor says which condition is not closed" */
+  it("names the condition its prompt opens and never closes, in the message that holds it", () => {
+    const opened = "{{output}} {% if topic %}about {{topic}}";
+    const issue = {
+      field: "prompt",
+      message:
+        "The prompt opens {% if topic %} and never closes it. Add {% endif %} where it ends.",
+    };
+    const variables = ["output", "topic"];
+    const messages = [
+      { role: "system" as const, content: opened },
+      { role: "user" as const, content: "{% endif %}" },
+    ];
+
+    expect(evaluatorIssuesOf({ judge: { ...LLM, prompt: opened }, variables })).toEqual([issue]);
+    expect(
+      evaluatorIssuesOf({ judge: { ...LLM, promptMode: "messages", messages }, variables }),
+    ).toEqual([issue]);
+  });
+
+  /** @scenario "A variable a condition can do without is not missing" */
+  it("saves with a condition whose variable the query does not select", () => {
+    const prompt = "{{output}} {% if topic %}about {{topic}}{% else %}{{summary}}{% endif %}";
+    const judge = { ...LLM, prompt };
+
+    expect(evaluatorIssuesOf({ judge, variables: ["output", "summary"] })).toEqual([]);
+    expect(evaluatorIssuesOf({ judge, variables: ["output"] })).toMatchObject([
+      { field: "prompt", message: expect.stringContaining("{{summary}}") },
+    ]);
+  });
 });

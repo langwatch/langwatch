@@ -8,7 +8,11 @@ import type {
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
 } from "@langwatch/evaluation-contract";
-import { type DecisionQuestion, draftQuestionIdOf } from "@langwatch/evaluator-contract";
+import {
+  type DecisionQuestion,
+  draftQuestionIdOf,
+  settledPromptOf,
+} from "@langwatch/evaluator-contract";
 import {
   estimateInstantEvalRequestTokens,
   type InstantEvalQuestion,
@@ -24,6 +28,7 @@ import {
   JUDGE_MEDIA_MAX_FILES,
 } from "../../../rules/evaluation-judge-media.rules.ts";
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
+import { TRACE_SYSTEM_INSTRUCTIONS_VARIABLE } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import {
   INSTANT_EVAL_CONTENT_KEYS,
   INSTANT_EVAL_PROMPT_PLACEHOLDER,
@@ -64,6 +69,23 @@ export function estimateCallsOf({
 }): { perDay: number; isAtLeast: boolean } {
   if (engine.kind === "query") return { perDay: 0, isAtLeast: false };
   return { perDay: matched.perDay * (sample ?? 1), isAtLeast: matched.isAtLeast };
+}
+
+/**
+ * The engine as most calls ask it, its prompt's conditions settled on the variables they carry.
+ * A query that selects nothing leaves the judge its own fields, so every name counts as given.
+ */
+export function estimatedEngineOf({
+  engine,
+  given,
+}: {
+  engine: Engine;
+  given: readonly string[] | undefined;
+}): Engine {
+  if (engine.prompt === undefined || given === undefined) return engine;
+  const names = new Set([...given, TRACE_SYSTEM_INSTRUCTIONS_VARIABLE]);
+  const prompt = settledPromptOf({ prompt: engine.prompt, hasValue: (name) => names.has(name) });
+  return { ...engine, prompt };
 }
 
 /** What one call costs, how it was priced, and the input tokens it was priced at. */

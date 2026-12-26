@@ -18,6 +18,7 @@ import {
 import type { JudgeContentPart, JudgeMessage } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
+import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 import {
   type LlmJudgeContent,
   llmJudgeFittedContentOf,
@@ -28,6 +29,7 @@ import {
   type LlmJudgeVariable,
   llmJudgeVariablesNoteOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
+import { settledJudgePromptOf } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The legacy judge type of each result, whose catalogue defaults an unset setting reads. */
@@ -431,6 +433,37 @@ function systemOf({
 /** Every text the judge's template holds: its messages, or its prompt. */
 export function llmJudgeTemplateOf(settings: LlmJudgeSettings): string {
   return settings.messages?.map((message) => message.content).join("\n\n") ?? settings.prompt;
+}
+
+/**
+ * What one run asks once its prompt's conditions are settled: the judge's text with the sides this
+ * run takes, and the data without a content field that only a side left out names.
+ */
+export function settledJudgeRunOf({
+  settings,
+  data,
+  traceMedia,
+}: {
+  settings: LlmJudgeSettings;
+  data: Record<string, unknown>;
+  traceMedia?: JudgeTraceMedia | undefined;
+}): { settings: LlmJudgeSettings; data: Record<string, unknown> } {
+  const settle = (prompt: string) => settledJudgePromptOf({ prompt, data, traceMedia });
+  const messages = settings.messages
+    ?.map((message) => ({ ...message, content: settle(message.content) }))
+    .filter((message) => message.content.trim() !== "");
+  const settled: LlmJudgeSettings = {
+    ...settings,
+    prompt: settle(settings.prompt),
+    ...(messages ? { messages } : {}),
+  };
+  const kept = namedContentOf(llmJudgeTemplateOf(settled));
+  const leftOut: readonly string[] = [...namedContentOf(llmJudgeTemplateOf(settings))].filter(
+    (name) => !kept.has(name),
+  );
+  if (leftOut.length === 0) return { settings: settled, data };
+  const sent = Object.entries(data).filter(([name]) => !leftOut.includes(name));
+  return { settings: settled, data: Object.fromEntries(sent) };
 }
 
 /** The text of the turns after the system one. */

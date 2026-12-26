@@ -167,6 +167,20 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
     });
   });
 
+  /** @scenario "A variable a condition can do without is not missing" */
+  it("does not need the names a condition can do without", () => {
+    const optional = "{% if expected %}{{expected}}{% endif %}";
+
+    expect(judge({ settings: { prompt: `{{output}} ${optional}` } })).toMatchObject({
+      variables: ["output"],
+      needsAll: true,
+    });
+    expect(judge({ settings: { prompt: optional } })).toMatchObject({
+      variables: ["input", "output", "contexts", "expected"],
+      needsAll: false,
+    });
+  });
+
   /** @scenario "A judge's nested settings replace its older top-level ones" */
   it("reads the nested settings alone, and the top-level ones without any", () => {
     const older = { model: "openai/older", prompt: "{{older}}" };

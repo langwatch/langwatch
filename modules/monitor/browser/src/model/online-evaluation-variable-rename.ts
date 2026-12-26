@@ -29,11 +29,10 @@ function escaped(name: string): string {
   return name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** The prompt with every `{{ from }}`, filters included, reading `to` instead. */
+/** The prompt with `to` in every `{{ from }}`, filters included, and every `{% if from %}`. */
 export function promptWithRename({ prompt, rename }: { prompt: string; rename: VariableRename }) {
-  const reference = new RegExp(
-    `(\\{\\{-?\\s*)${escaped(rename.from)}(?=\\s*(?:\\||-?\\}\\}))`,
-    "g",
-  );
-  return prompt.replace(reference, `$1${rename.to}`);
+  const from = escaped(rename.from);
+  const reference = new RegExp(`(\\{\\{-?\\s*)${from}(?=\\s*(?:\\||-?\\}\\}))`, "g");
+  const condition = new RegExp(`(\\{%\\s*if\\s+)${from}(?=\\s*%\\})`, "g");
+  return prompt.replace(reference, `$1${rename.to}`).replace(condition, `$1${rename.to}`);
 }

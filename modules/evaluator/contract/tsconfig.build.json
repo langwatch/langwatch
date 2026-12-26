@@ -24,6 +24,9 @@
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
+      "path": "../../prompt/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {

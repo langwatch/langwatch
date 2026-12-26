@@ -6,7 +6,7 @@
 import {
   type EvaluatorEngine,
   PII_DETECTION_EVALUATOR,
-  promptVariablesOf,
+  requiredPromptVariablesOf,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
@@ -68,7 +68,8 @@ export function judgeVariablesCheckOf({
   // The LLM judge also gets the trace's own system instructions, whatever the query selects.
   if (engine.kind === "llm_judge") readable.add(TRACE_SYSTEM_INSTRUCTIONS_VARIABLE);
   const prompt = typeof settings?.prompt === "string" ? settings.prompt : "";
-  const missing = promptVariablesOf(prompt).filter((name) => !readable.has(name));
+  const isGiven = (name: string) => readable.has(name);
+  const missing = requiredPromptVariablesOf({ prompt, isGiven }).filter((name) => !isGiven(name));
   if (missing.length === 0) return READABLE;
   const names = missing.map((name) => `{{${name}}}`).join(", ");
   const it = missing.length === 1 ? "it" : "them";

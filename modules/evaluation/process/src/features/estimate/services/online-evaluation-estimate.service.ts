@@ -20,6 +20,7 @@ import type { EvaluationDraftPreconditionService } from "../../execution/service
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import {
   engineReadsContent,
+  estimatedEngineOf,
   estimateCallsOf,
   UNPRICED_CALL,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
@@ -53,6 +54,7 @@ import {
   sizingStatement,
   trafficStatement,
   turnsPerConversation,
+  usuallyFilledOf,
 } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
 import { OnlineEvaluationEstimateConditionsService } from "./online-evaluation-estimate-conditions.service.ts";
@@ -104,6 +106,8 @@ const sizedSchema = z.object({
   images: z.number().min(0),
   clips: z.number().min(0),
   sizedFrom: z.enum(["sample", "default"]),
+  /** The variables most sampled rows hold a value of; null when that was not measured. */
+  filled: z.array(z.string()).nullable(),
 });
 type Sized = z.infer<typeof sizedSchema>;
 const DEFAULT_SIZE: Sized = {
@@ -111,6 +115,7 @@ const DEFAULT_SIZE: Sized = {
   images: 0,
   clips: 0,
   sizedFrom: "default",
+  filled: null,
 };
 
 export class OnlineEvaluationEstimateService {
@@ -219,11 +224,13 @@ export class OnlineEvaluationEstimateService {
       isSized && run.level === "conversation"
         ? await this.#turnsPerConversation({ run, window, counted: counted.value })
         : 1;
+    const names = plan.variables.map((variable) => variable.name);
+    const given = names.length === 0 ? undefined : (sized?.filled ?? names);
     const price =
       turns === null
         ? UNPRICED_CALL
         : await this.#pricing.priceCall({
-            input,
+            input: { ...input, engine: estimatedEngineOf({ engine: input.engine, given }) },
             textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
             media: { images: (sized?.images ?? 0) * turns, clips: (sized?.clips ?? 0) * turns },
           });
@@ -371,7 +378,7 @@ export class OnlineEvaluationEstimateService {
       // A page pass hydrates no app function, so a variable that calls one is not measured.
       const sized = variables.some((variable) => variable.appFunction !== null)
         ? DEFAULT_SIZE
-        : await this.#measure({ run, variables: texts, window });
+        : await this.#measure({ run, variables, window });
       await this.#cache.save({ key, value: sized, ttlSeconds: ESTIMATE_SIZE_TTL_SECONDS });
       return sized;
     } catch (error) {
@@ -391,9 +398,10 @@ export class OnlineEvaluationEstimateService {
     window,
   }: {
     run: EstimateRun;
-    variables: readonly string[];
+    variables: MonitorMatchPlan["variables"];
     window: { start: Instant; end: Instant };
   }): Promise<Sized> {
+    const texts = variables.map((variable) => variable.text);
     const traceIds = await this.#reads.firstTraceIds({
       run,
       sql: sampleStatement({ conditions: run.conditions, view: run.view }),
@@ -403,14 +411,20 @@ export class OnlineEvaluationEstimateService {
     if (traceIds.length === 0) return DEFAULT_SIZE;
     const result = await this.#reads.pass({
       run,
-      sql: sizingStatement({ conditions: run.conditions, variables, view: run.view }),
+      sql: sizingStatement({ conditions: run.conditions, variables: texts, view: run.view }),
       window,
       pass: { kind: "page", traceIds },
     });
     const bytes = averageRowBytes(result.rows);
     const media = averageRowMedia(result.rows);
     const isEmpty = bytes === 0 && media.images === 0 && media.clips === 0;
-    return isEmpty ? DEFAULT_SIZE : { bytes, ...media, sizedFrom: "sample" };
+    if (isEmpty) return DEFAULT_SIZE;
+    // Over conversations the sample holds each turn's text, not the variables.
+    const filled =
+      run.view === "conversations"
+        ? null
+        : usuallyFilledOf({ rows: result.rows, names: variables.map(({ name }) => name) });
+    return { bytes, ...media, sizedFrom: "sample", filled };
   }
 }
 
