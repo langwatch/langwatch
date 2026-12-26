@@ -187,6 +187,7 @@ export class EvaluationJudgingService {
     });
     if (!judgement) return augmented;
     const answered = withDecisionAnswers({
+      engine: call.monitor?.engine,
       result: augmented,
       verdictQuestion: judge.settings.prompt,
       extraQuestions,

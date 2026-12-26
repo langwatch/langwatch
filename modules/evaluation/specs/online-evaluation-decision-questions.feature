@@ -140,4 +140,12 @@ Feature: A decision model judge asks several questions in one request, with a re
   Scenario: No request asks a score question on more than ten levels
     Given an engine with a score question
     When its range is not 2 to 10 whole levels
-    Then it is refused before a call writes the levels out, on a save, a test and an estimate
+    Then a save and an estimate request refuse it
+    And a run and a test ask it on ten levels, and write the answer on its own range
+
+  @unit
+  Scenario: A stored question scored 0 to 100 keeps running, and only a save refuses it
+    Given an evaluator already stored with a question scored 0 to 100
+    When it is run, tested, listed, opened in the editor, read over REST, priced or moved to its engine
+    Then none of them refuses it, and the question is read as it is stored
+    And a save that sends the question again is refused until its range is 2 to 10 levels

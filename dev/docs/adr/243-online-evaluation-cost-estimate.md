@@ -85,7 +85,8 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
      question in its own words and the reason, built by the rules a run builds them by. A caller
      that sends only a count has the prompt repeated for each question it does not name. An extra
      question is held to the limits of a saved one, 2 to 10 score levels among them, because every
-     level is written out to price it; a verdict on a wider scale is asked as ten levels. The
+     level is written out to price it; a verdict on a wider scale is asked as ten levels, and so
+     is a question already stored with a wider one, which reads its answer back on its own scale. The
      flags, the route table and the case with no hosted classifier (ADR-190 decision 18) are read
      there and nowhere else. The rule also routes guardrails; the online evaluation editor writes
      none, so the estimate never asks for one.

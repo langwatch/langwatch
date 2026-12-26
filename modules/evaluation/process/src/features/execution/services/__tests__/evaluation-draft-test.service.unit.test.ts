@@ -84,6 +84,20 @@ function inputOf(overrides: Partial<OnlineEvaluationTestInput["draft"]> = {}, li
   });
 }
 
+describe("given a stored judge that scores a question from 0 to 100", () => {
+  /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  it("takes it for a test as it is stored", () => {
+    const range = { min: 0, max: 100 };
+    const engine = {
+      kind: "decision" as const,
+      resultType: "pass_fail" as const,
+      questions: [{ id: "effort", kind: "score" as const, instructions: "How much?", range }],
+    };
+
+    expect(inputOf({ engine }).draft.engine).toEqual(engine);
+  });
+});
+
 /** The traces' summaries, as the kept conditions read them. */
 function summariesOf(traces: Record<string, Record<string, unknown>>) {
   return createApiFixture<TraceApi>({

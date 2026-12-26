@@ -60,10 +60,14 @@ type DecisionScoreRange = Readonly<{ min: number; max: number }>;
 function isAskedOnLevels({ min, max }: DecisionScoreRange): boolean {
   return max > min && max - min + 1 <= DECISION_SCORE_LEVELS_MAX;
 }
-/** Held here and not only at a save: a call writes out every level, so no input may name more. */
-const decisionScoreRangeSchema = z
-  .object({ min: z.number().int(), max: z.number().int() })
-  .refine(isAskedOnLevels, `A question scores on 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels.`);
+/**
+ * The range a score question is asked on: its own, or ten levels when it names more than the judge
+ * answers on. A save refuses such a range; one already stored still opens and runs.
+ */
+export function askedScoreRangeOf({ min, max }: DecisionScoreRange): { min: number; max: number } {
+  return isAskedOnLevels({ min, max }) ? { min, max } : { min: 1, max: DECISION_SCORE_LEVELS_MAX };
+}
+const decisionScoreRangeSchema = z.object({ min: z.number().int(), max: z.number().int() });
 const decisionQuestionIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9_]{0,39}$/, "A question id is lowercase letters, digits and underscores.");
@@ -151,7 +155,16 @@ const decisionDraftQuestionsSchemaDefinition = z
   .array(
     z.discriminatedUnion("kind", [
       booleanQuestionSchema.partial(draftId).strict(),
-      scoreQuestionSchema.partial(draftId).strict(),
+      z
+        .object({
+          ...scoreQuestionSchema.shape,
+          range: decisionScoreRangeSchema.refine(
+            isAskedOnLevels,
+            `A question scores on 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels.`,
+          ),
+        })
+        .partial(draftId)
+        .strict(),
       z
         .object({
           ...categoryQuestionSchema.shape,

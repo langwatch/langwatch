@@ -520,6 +520,26 @@ describe("given a Decision model draft the cost strip prices", () => {
     expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
   });
 
+  /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  it("opens a stored 0 to 100 question as it is and prices it on ten levels", () => {
+    const wide = { ...score, range: { min: 0, max: 100 } };
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt: "Is it polite?" },
+      },
+      engine: { kind: "decision", resultType: "pass_fail", questions: [wide] },
+    });
+    if (reading.kind !== "editable") throw new Error(reading.reason);
+    const engine = estimateEngineOf(reading.judge);
+
+    expect(reading.judge.questions).toEqual([wide]);
+    expect(engine?.extraQuestions).toEqual([{ ...score, range: { min: 1, max: 10 } }]);
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+  });
+
   /** @scenario "A draft at its saved limits is estimated" */
   it("takes a draft whose questions, categories and reasons fill their limits", () => {
     const at = (count: number, name: string) =>

@@ -3,6 +3,7 @@
  * specific: nothing here is part of the callable capability's own vocabulary.
  */
 import {
+  askedScoreRangeOf,
   codeEvaluatorConfigSchema,
   decisionDraftQuestionsSchema,
   decisionDraftReasonsSchema,
@@ -601,6 +602,12 @@ function categoriesOf(value: unknown): NonNullable<EstimateAsks["categories"]> {
   });
 }
 
+/** A stored score question past ten levels is asked on ten, so its price is asked for on ten. */
+function askedQuestionOf(question: DecisionQuestion): DecisionQuestion {
+  if (question.kind !== "score") return question;
+  return { ...question, range: askedScoreRangeOf(question.range) };
+}
+
 /**
  * What a decision model judge asks, as its estimate names it, so a call is priced from the same
  * questions it sends (ADR-243). The editor, a backfill and the defaults read build it here.
@@ -624,7 +631,7 @@ export function onlineEvaluationEstimateAsksOf({
     resultType,
     ...(resultType === "score" && Object.keys(range).length > 0 ? { range } : {}),
     ...(resultType === "category" ? { categories: categoriesOf(categories) } : {}),
-    ...(questions.length > 0 ? { extraQuestions: [...questions] } : {}),
+    ...(questions.length > 0 ? { extraQuestions: questions.map(askedQuestionOf) } : {}),
     ...(reasons ? { reasons: reasons.options } : {}),
   };
 }
