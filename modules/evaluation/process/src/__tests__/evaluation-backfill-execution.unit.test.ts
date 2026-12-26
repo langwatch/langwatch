@@ -220,8 +220,9 @@ describe("a backfilled trace at the judge", () => {
     expect(await intent.handle(backfilled())).toEqual([]);
     expect(await read()).toMatchObject({ judged: 0, failed: 0, spentUsd: 0.01 });
 
-    const [retry] = retries.retryEvaluation.mock.calls.map(([input]) => input);
-    await intent.handle(backfilled(retry?.data));
+    expect(retries.retryEvaluation).toHaveBeenCalledOnce();
+    const [retry] = retries.retryEvaluation.mock.calls[0]!;
+    await intent.handle(backfilled(retry.data));
     expect(await read()).toMatchObject({
       status: "stopped",
       stopReason: "amount",
