@@ -247,7 +247,20 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
     Scenario: An automation switched on again while its old connection is released keeps its claim
       Given an automation moved to another Slack connection and switched off
       When a member switches it on again just before the connection it moved to is released
-      Then that connection is not released
+      Then that connection is not released, also when the member picked another channel
+
+    @unit
+    Scenario: An automation switched on with another connection releases the one it was paused on
+      Given an automation moved to a second Slack connection just before it is paused
+      When a member switches it on with a third connection at the same moment
+      Then only the third connection stays claimed, so the second can be deleted
+
+    @unit
+    Scenario: Pausing an automation that still stores a Slack webhook leaves the claim its row needs
+      Given an automation saved before Slack connections, which stores a webhook and claims nothing
+      When it is paused, also while it is moved to a Slack connection
+      Then no connection stays claimed for it
+      And one switched on with that connection at the same moment keeps its claim
 
     @unit
     Scenario: A Slack connection that cannot be released is tried again on the next tick

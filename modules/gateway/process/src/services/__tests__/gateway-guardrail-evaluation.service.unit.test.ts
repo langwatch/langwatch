@@ -18,6 +18,7 @@ import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-con
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { guardrailEvaluatorsWith } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
 import { MemoryGatewayGuardrailRepository } from "../../repositories/memory/memory.gateway-guardrail.repository.ts";
 import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
 import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluation.service.ts";
@@ -63,6 +64,9 @@ function guardrailsOf({
     const id = `gr-${row.name}`;
     store.guardrails.set(id, {
       ...row,
+      evaluatorLabel: null,
+      variables: null,
+      usesMonitor: true,
       id,
       projectId: PROJECT_ID,
       description: null,
@@ -106,6 +110,7 @@ function serviceWith({
       })),
       direction,
     }),
+    guardrailEvaluators: guardrailEvaluatorsWith(),
     monitors: createApiFixture<MonitorApi>({
       listEnabledGuardrailMonitors: async () =>
         names.map((name) => ({
@@ -314,6 +319,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           }
           const service = GatewayGuardrailEvaluationService.create({
             repository,
+            guardrailEvaluators: guardrailEvaluatorsWith(),
             monitors: createApiFixture<MonitorApi>({
               listEnabledGuardrailMonitors: () => new Promise<never>(() => undefined),
             }),
@@ -686,6 +692,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           rows: [{ name: "code", evaluatorId: "evaluator_code", failureMode: "FAIL_CLOSED" }],
           direction: "POST",
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({
           listEnabledGuardrailMonitors: async () => [
             {
@@ -730,6 +737,7 @@ describe("GatewayGuardrailEvaluationService", () => {
         repository: guardrailsOf({
           rows: [{ name: "check", evaluatorId: "evaluator_check", failureMode: "FAIL_CLOSED" }],
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors: async () => [] }),
         evaluations: createApiFixture<EvaluationApi>({
           isPiiGuardrailSwitchedOff: async ({ evaluatorId }) =>
@@ -743,14 +751,18 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
 
     /** @scenario "a guardrail whose monitor cannot be read follows its failure mode" */
-    it.each<{ failureMode: GatewayGuardrailFailureMode; decision: string }>([
-      { failureMode: "FAIL_OPEN", decision: "allow" },
-      { failureMode: "FAIL_CLOSED", decision: "block" },
-    ])("answers $decision for $failureMode when the lookup fails", async (row) => {
+    it.each<{ failureMode: GatewayGuardrailFailureMode; expected: Record<string, unknown> }>([
+      {
+        failureMode: "FAIL_OPEN",
+        expected: { status: "evaluated", verdict: { decision: "allow" } },
+      },
+      { failureMode: "FAIL_CLOSED", expected: { status: "deadline_exceeded" } },
+    ])("answers $expected.status for $failureMode when the lookup fails", async (row) => {
       const service = GatewayGuardrailEvaluationService.create({
         repository: guardrailsOf({
           rows: [{ name: "lost", evaluatorId: "lost", failureMode: row.failureMode }],
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors: async () => [] }),
         evaluations: createApiFixture<EvaluationApi>({
           isPiiGuardrailSwitchedOff: async () => {
@@ -761,10 +773,7 @@ describe("GatewayGuardrailEvaluationService", () => {
 
       const answer = await service.check(checkOf({ names: ["lost"], direction: "request" }));
 
-      expect(answer).toMatchObject({
-        status: "evaluated",
-        verdict: { decision: row.decision },
-      });
+      expect(answer).toMatchObject(row.expected);
     });
 
     /** @scenario "a block wins over a guardrail whose monitor is still being read" */
@@ -776,6 +785,7 @@ describe("GatewayGuardrailEvaluationService", () => {
             { name: "judge", evaluatorId: "judge", failureMode: "FAIL_CLOSED" },
           ],
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({
           listEnabledGuardrailMonitors: async () => [
             { id: "mon-judge", evaluatorId: "judge", checkType: "judge", parameters: {} },
@@ -812,6 +822,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           rows: [{ name: "judge", evaluatorId: "evaluator_judge", failureMode: "FAIL_CLOSED" }],
           direction: "POST",
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({
           listEnabledGuardrailMonitors: async () => [
             {

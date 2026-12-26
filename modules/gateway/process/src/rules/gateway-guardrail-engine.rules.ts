@@ -1,0 +1,107 @@
+/**
+ * Whether an evaluator version may hold a request open: decision models, specialised models and
+ * code may, anything that waits on a language model or a query may not (ADR-285).
+ */
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  type Evaluator,
+  type EvaluatorEngine,
+  type EvaluatorField,
+  promptVariablesOf,
+  readEvaluatorEngine,
+  takesProjectModel,
+} from "@langwatch/evaluator-contract";
+import type { GatewayGuardrailField, GatewayGuardrailRefusal } from "@langwatch/gateway-contract";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
+
+/** The parts of a call a built-in evaluator can be given. */
+const CALL_FIELDS: ReadonlySet<string> = new Set(["input", "output"]);
+
+export type GuardrailEngineReading = {
+  engineKind: EvaluatorEngine["kind"] | null;
+  refusal: GatewayGuardrailRefusal | null;
+};
+
+type Refusal = Pick<GuardrailEngineReading, "refusal">;
+
+function specialisedRefusal(evaluatorType: string): Refusal {
+  const definition = Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+    ? AVAILABLE_EVALUATORS[evaluatorType]
+    : undefined;
+  if (!definition?.isGuardrail) return { refusal: "not_a_guardrail" };
+  const settings: Record<string, { default: unknown } | undefined> = definition.settings;
+  // A fixed model, such as moderation's own, is not a language model the project picks.
+  const model = settings.model;
+  const callsModel = !!model && takesProjectModel({ default: model.default });
+  return { refusal: callsModel ? "calls_language_model" : null };
+}
+
+function engineRefusal(engine: EvaluatorEngine): Refusal {
+  switch (engine.kind) {
+    case "decision":
+    case "code":
+      return { refusal: null };
+    case "specialised":
+      return specialisedRefusal(engine.evaluatorType);
+    case "query":
+      return { refusal: "deterministic" };
+    case "llm_judge":
+      return { refusal: "llm_judge" };
+    case "agent":
+      return { refusal: "agent" };
+  }
+}
+
+export function guardrailEngineOf(
+  evaluator: Pick<Evaluator, "type" | "config" | "engine" | "workflowId">,
+): GuardrailEngineReading {
+  const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: isDecisionModelId });
+  if (reading.kind !== "engine") return { engineKind: null, refusal: "unknown_engine" };
+  return { engineKind: reading.engine.kind, ...engineRefusal(reading.engine) };
+}
+
+type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"> & {
+  fields: readonly EvaluatorField[];
+};
+
+/** The names in a decision judge's prompt; none on another engine. */
+function promptNamesOf(evaluator: FieldsReading): string[] {
+  if (guardrailEngineOf(evaluator).engineKind !== "decision") return [];
+  const prompt = guardrailSettingsOf(evaluator).prompt;
+  return typeof prompt === "string" ? promptVariablesOf(prompt) : [];
+}
+
+/**
+ * The variables a call can fill: any a program declares, input and output on a built-in, and
+ * every name in a decision judge's prompt, which it then requires.
+ */
+export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailField[] {
+  const required = new Set(promptNamesOf(evaluator));
+  const declared = evaluator.fields
+    .filter(({ identifier }) => evaluator.type !== "evaluator" || CALL_FIELDS.has(identifier))
+    .map(({ identifier, optional }) => ({
+      name: identifier,
+      isOptional: optional === true && !required.has(identifier),
+    }));
+  const known = new Set(declared.map(({ name }) => name));
+  const others = [...required].filter((name) => !known.has(name));
+  return [...declared, ...others.map((name) => ({ name, isOptional: false }))];
+}
+
+/** The settings an evaluator's version runs with. */
+export function guardrailSettingsOf({
+  type,
+  config,
+}: Pick<Evaluator, "type" | "config">): Record<string, unknown> {
+  const { settings } = resolveEvaluatorEffectiveSettings({
+    config: guardrailConfigOf(config),
+    parameters: null,
+    evaluatorRecordType: type,
+  });
+  return settings ?? {};
+}
+
+export function guardrailConfigOf(config: Evaluator["config"]): Record<string, unknown> {
+  return config !== null && typeof config === "object" && !Array.isArray(config) ? config : {};
+}

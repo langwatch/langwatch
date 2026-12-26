@@ -91,7 +91,8 @@ export type GuardrailCheckInput = Readonly<{
   projectId: string;
   evaluatorType: string;
   settings: Record<string, unknown>;
-  data: Readonly<{ input: string; output: string }>;
+  /** The call's text, and by name each other variable a judge's prompt reads. */
+  data: Readonly<Record<string, string>> & Readonly<{ input: string; output: string }>;
   /** The monitor's mappings; a code or workflow evaluator reads its variables through them. */
   mappings?: unknown;
   /** The saved workflow a `workflow` evaluator runs; other check types name their own. */

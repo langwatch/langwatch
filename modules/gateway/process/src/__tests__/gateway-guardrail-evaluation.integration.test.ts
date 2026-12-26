@@ -10,16 +10,20 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
  * Real Postgres; only the evaluator call is injected. Guards the old always-allow stub regressing.
  * Spec: specs/ai-gateway/guardrail-check-endpoint.feature
  */
+import { fromDate, nowInstant, toDate } from "@langwatch/time";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createGatewayTestPrismaConnection } from "../app/__tests__/gateway-prisma.fixture.ts";
 import { PrismaGatewayGuardrailRepository } from "../repositories/prisma/prisma.gateway-guardrail.repository.ts";
+import { PrismaGatewayTransactionRepository } from "../repositories/prisma/prisma.gateway.repositories.ts";
+import { guardrailCallTextOf } from "../rules/gateway-guardrail-variables.rules.ts";
 import type { GuardrailCheckVerdict } from "../rules/gateway-guardrail-verdict.rules.ts";
 import {
   GatewayGuardrailEvaluationService,
   type GuardrailCheckAnswer,
 } from "../services/gateway-guardrail-evaluation.service.ts";
+import { guardrailEvaluatorsWith } from "./support/guardrail-evaluators.fixture.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 const connection = databaseUrl ? createGatewayTestPrismaConnection(databaseUrl) : null;
@@ -96,8 +100,11 @@ function evaluated(answer: GuardrailCheckAnswer): GuardrailCheckVerdict {
 
 const guardrails = PrismaGatewayGuardrailRepository.create(prisma);
 
+const guardrailEvaluators = guardrailEvaluatorsWith();
+
 const guardrailWire = GatewayGuardrailEvaluationService.create({
   repository: guardrails,
+  guardrailEvaluators,
   monitors,
   evaluations: {
     checkGuardrail: async () => {
@@ -110,6 +117,7 @@ const guardrailWire = GatewayGuardrailEvaluationService.create({
 const serviceReturning = (result: SingleEvaluationResult) =>
   GatewayGuardrailEvaluationService.create({
     repository: guardrails,
+    guardrailEvaluators,
     monitors,
     evaluations: {
       checkGuardrail: async () => ({ status: "evaluated", result }),
@@ -394,6 +402,7 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
       // two guardrails genuinely behave differently in a single check.
       const routed = GatewayGuardrailEvaluationService.create({
         repository: guardrails,
+        guardrailEvaluators,
         monitors,
         evaluations: {
           checkGuardrail: async ({ settings }) => ({
@@ -527,6 +536,101 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
     });
   });
 
+  describe("when two edits that read the same guardrail are saved at once", () => {
+    it("saves one and refuses the other", async () => {
+      const id = `gr-edited-${suffix}`;
+      await createGuardrail({
+        id,
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        direction: "PRE",
+        failureMode: "FAIL_CLOSED",
+      });
+      const read = await guardrails.findById({ id, projectId: PROJECT_ID });
+      const edit = (change: { name: string } | { direction: "POST" }) =>
+        guardrails.update({
+          id,
+          projectId: PROJECT_ID,
+          actorUserId: USER_ID,
+          readAt: fromDate(read!.updatedAt),
+          ...change,
+        });
+
+      const results = await Promise.allSettled([
+        edit({ name: "Renamed" }),
+        edit({ direction: "POST" }),
+      ]);
+
+      expect(results.map(({ status }) => status).toSorted()).toEqual(["fulfilled", "rejected"]);
+      expect(results.find(({ status }) => status === "rejected")).toMatchObject({
+        reason: { code: "gateway_guardrail_changed" },
+      });
+    });
+  });
+
+  describe("when a guardrail edited in the same millisecond is edited again", () => {
+    it("leaves a later version", async () => {
+      const id = `gr-same-ms-${suffix}`;
+      await createGuardrail({
+        id,
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        direction: "PRE",
+        failureMode: "FAIL_CLOSED",
+      });
+      const readAt = nowInstant().add({ milliseconds: 60_000 });
+      await prisma.gatewayGuardrail.update({
+        where: { id, projectId: PROJECT_ID },
+        data: { updatedAt: toDate(readAt) },
+      });
+
+      const edited = await guardrails.update({
+        id,
+        projectId: PROJECT_ID,
+        actorUserId: USER_ID,
+        readAt,
+        name: "Renamed",
+      });
+
+      expect(edited.updatedAt.getTime()).toBe(readAt.epochMilliseconds + 1);
+    });
+  });
+
+  describe("when the unit of work an edit and an archive belong to fails", () => {
+    it.each(["update", "archive"] as const)(
+      "leaves the guardrail as it was on %s",
+      async (write) => {
+        const id = `gr-undone-${write}-${suffix}`;
+        await createGuardrail({
+          id,
+          projectId: PROJECT_ID,
+          evaluatorId: EVALUATOR_ID,
+          direction: "PRE",
+          failureMode: "FAIL_CLOSED",
+        });
+        const read = await guardrails.findById({ id, projectId: PROJECT_ID });
+        const target = { id, projectId: PROJECT_ID, actorUserId: USER_ID };
+
+        await expect(
+          PrismaGatewayTransactionRepository.create({ database: prisma }).run(
+            async (transaction) => {
+              if (write === "archive") await guardrails.archive(target, transaction);
+              else {
+                await guardrails.update(
+                  { ...target, name: "Renamed", readAt: fromDate(read!.updatedAt) },
+                  transaction,
+                );
+              }
+              throw new Error("the change could not be announced");
+            },
+          ),
+        ).rejects.toThrow("could not be announced");
+
+        await expect(guardrails.findById({ id, projectId: PROJECT_ID })).resolves.toEqual(read);
+      },
+    );
+  });
+
   describe("when no guardrails are attached", () => {
     it("allows without touching the database", async () => {
       const verdict = evaluated(
@@ -551,7 +655,7 @@ describe("wire direction mapping", () => {
 
 describe("evaluation input", () => {
   it("scores the prompt on the request direction", () => {
-    const data = guardrailWire.evaluationDataFor({
+    const data = guardrailCallTextOf({
       direction: "request",
       content: { messages: [{ role: "user", content: "hi" }] },
     });
@@ -560,7 +664,7 @@ describe("evaluation input", () => {
   });
 
   it("scores the completion on the response direction", () => {
-    const data = guardrailWire.evaluationDataFor({
+    const data = guardrailCallTextOf({
       direction: "response",
       content: { output: "the answer" },
     });
@@ -569,7 +673,7 @@ describe("evaluation input", () => {
   });
 
   it("scores the chunk on the stream direction", () => {
-    const data = guardrailWire.evaluationDataFor({
+    const data = guardrailCallTextOf({
       direction: "stream_chunk",
       content: { chunk: "partial" },
     });

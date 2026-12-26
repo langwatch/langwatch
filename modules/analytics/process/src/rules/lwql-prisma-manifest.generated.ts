@@ -2483,6 +2483,9 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly description: "String?";
     readonly evaluatorId: "String";
+    readonly evaluatorLabel: "String?";
+    readonly variables: "Json?";
+    readonly usesMonitor: "Boolean";
     readonly direction: "GatewayGuardrailDirection";
     readonly failureMode: "GatewayGuardrailFailureMode";
     readonly archivedAt: "DateTime?";

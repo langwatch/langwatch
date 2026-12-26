@@ -132,8 +132,9 @@ Feature: Guardrails wrap every gateway dispatch
 
     @unit
     Scenario: the guardrail lookups stop at the direction's usual limit whatever evaluator they would have found
-      Given a check whose guardrail or monitor lookup does not answer
+      Given a check whose guardrail lookup does not answer
       Then a request-direction or response-direction check answers at 12 seconds that it has no verdict
+      And a lookup of the monitor or the evaluator that does not answer follows each guardrail's failure mode
 
     @unit
     Scenario: PII detection on a request or a response has 15 seconds
@@ -289,7 +290,17 @@ Feature: Guardrails wrap every gateway dispatch
     Scenario: a guardrail whose monitor cannot be read follows its failure mode
       Given a guardrail without an enabled monitor, and a read of its switched-off monitors that fails
       When the gateway checks a request
-      Then a fail-open guardrail allows the request and a fail-closed one blocks it
+      Then a fail-open guardrail allows the request
+      And a fail-closed one has no verdict, which the data plane receives as a retryable 503
+
+    @unit
+    Scenario: PII detection that is not paid for lets the call through whatever the failure mode
+      Given a guardrail that runs PII detection, on its evaluator or on a monitor
+      And PII detection is skipped because the plan does not include it or its price is not accepted
+      When the gateway checks a request
+      Then the request is allowed on a fail-closed guardrail as on a fail-open one
+      And the answer names the guardrail with why its text was not checked
+      And PII detection that could not run still follows the failure mode
 
     @unit
     Scenario: a block wins over a guardrail whose monitor is still being read

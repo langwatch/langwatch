@@ -621,7 +621,15 @@ describe("gateway app installation", () => {
       }));
       const { state, resources } = await installGateway({
         prisma: relationalWithGuardrails([
-          { id: "gr_1", name: "PII", evaluatorId: "eval_1", failureMode: "FAIL_CLOSED" },
+          {
+            id: "gr_1",
+            name: "PII",
+            evaluatorId: "eval_1",
+            evaluatorLabel: null,
+            variables: null,
+            usesMonitor: true,
+            failureMode: "FAIL_CLOSED",
+          },
         ]),
         peers: new Map<TokenIdentity, unknown>([
           [EvaluationApi, createApiFixture<EvaluationApi>({ checkGuardrail })],

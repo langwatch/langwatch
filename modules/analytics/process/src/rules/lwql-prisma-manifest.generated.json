@@ -25580,6 +25580,33 @@
           }
         },
         {
+          "name": "evaluatorLabel",
+          "columnName": "evaluatorLabel",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The deploy label the evaluator runs at; null runs its latest version (ADR-285)."
+        },
+        {
+          "name": "variables",
+          "columnName": "variables",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Which part of the call each evaluator variable reads: { name: \"input\" | \"output\" }."
+        },
+        {
+          "name": "usesMonitor",
+          "columnName": "usesMonitor",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285."
+        },
+        {
           "name": "direction",
           "columnName": "direction",
           "type": "GatewayGuardrailDirection",
