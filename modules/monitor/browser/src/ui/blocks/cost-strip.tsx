@@ -76,7 +76,11 @@ const PRICED_AS = {
   specialised: "topic clustering uses the project's topic models",
 } as const;
 
-const HOSTED_OFF = "Hosted models are off for this organization";
+/** Why a Decision model's call is skipped, said in place of the days counted. */
+const SKIPPED_NOTE: Partial<Record<string, string>> = {
+  hosted_off: "Hosted models are off for this organization",
+  own_unavailable: "This model can't run here",
+};
 
 /** One name for the hosted model, the one the model picker shows. */
 const HOSTED_NAME = "Instant (preview)";
@@ -87,7 +91,6 @@ function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimat
   if (estimate.pricing.detail === "own_model") {
     return "your own decision model is billed by its provider";
   }
-  if (estimate.pricing.detail === "hosted_off") return HOSTED_OFF;
   if (estimate.pricing.basis === "unpriced") {
     // No call size means the size could not be read, whatever the engine; else no rate is known.
     return estimate.pricing.tokensPerCall === null
@@ -113,14 +116,15 @@ const WITHHELD_NOTE = {
 
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
-    case "estimated":
+    case "estimated": {
       if (estimate.withheld) return WITHHELD_NOTE[estimate.withheld];
-      // No cost was worked out, so the days counted say nothing about it.
-      if (estimate.engine && estimate.estimate.pricing.detail === "hosted_off") return HOSTED_OFF;
+      const skipped = estimate.engine && SKIPPED_NOTE[estimate.estimate.pricing.detail ?? ""];
+      if (skipped) return skipped;
       return [
         `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
         ...(estimate.engine ? [pricedAs(estimate)] : []),
       ].join(", ");
+    }
     case "refused":
       return estimate.message;
     case "failed":

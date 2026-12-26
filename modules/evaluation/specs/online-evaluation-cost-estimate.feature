@@ -347,7 +347,8 @@ Feature: Cost strip for a draft online evaluation
       Given the draft names the organization's own decision model
       And its provider has no key, is switched off or is not there
       When the viewer asks for the estimate
-      Then the cost reads as unpriced, and nothing says a provider bills the call
+      Then the cost reads as unpriced and says that model can't run
+      And nothing says a provider bills the call
 
     @unit
     Scenario: The routed Instant flag changes no other engine's estimate
