@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-results.feature
  * @see modules/evaluation/specs/online-evaluation-deterministic.feature
+ * @see modules/evaluation/specs/online-evaluation-late-traces.feature
  * The list and Results tab over the memory twin of the `evaluation_runs` read.
  */
 import {
@@ -116,6 +117,7 @@ async function serviceOver({
   content = SEES_CONTENT,
   countLateTraces = async ({ since }) => since.map(() => 0),
   headlines = [],
+  batchWindows = [],
 }: {
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
@@ -127,14 +129,26 @@ async function serviceOver({
   /** What captured content the viewer may read. */
   content?: Protections;
   countLateTraces?: TraceApi["countLateTraces"];
+  /** The recorded batch windows, each a day long. */
+  batchWindows?: { monitorId: string; periodEndMs: number; byConversation: boolean }[];
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
+  for (const window of batchWindows) {
+    const periodStartMs = window.periodEndMs - DAY_MS;
+    await repositories.batchWindows.claim({
+      ...window,
+      projectId: PROJECT,
+      periodStartMs,
+      nowMs: NOW_MS,
+    });
+  }
   const repository: OnlineEvaluationResultsRepository = repositories.onlineResults;
   const findBuckets = vi.spyOn(repository, "findBuckets");
   const headlineRequests: TraceHeadlinesInput[] = [];
   const service = OnlineEvaluationResultsService.create({
     repository,
+    windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {
@@ -669,6 +683,68 @@ describe("OnlineEvaluationResultsService", () => {
         }),
       ).rejects.toBeInstanceOf(MonitorNotFoundError);
       expect(findBuckets).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The results count each window in the unit it was judged in" */
+    it("counts a window's traces, then a later window's conversations, each item once", async () => {
+      const [tracesEnd, conversationsEnd] = [NOW_MS - 2 * DAY_MS, NOW_MS - DAY_MS];
+      const judged = ({ end, ...overrides }: Partial<EvaluationRunData> & { end: number }) =>
+        run({
+          evaluatorId: "batch",
+          scheduledAt: end - 1,
+          batchPeriodEnd: end,
+          conversationId: "conv-1",
+          ...overrides,
+        });
+      const refused = { end: tracesEnd, traceId: "trace-3", conversationId: null };
+      const skipped = {
+        ...refused,
+        status: "skipped" as const,
+        details: "The daily cap is spent.",
+      };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "batch", level: "batch" })],
+        batchWindows: [
+          { monitorId: "batch", periodEndMs: tracesEnd, byConversation: false },
+          { monitorId: "batch", periodEndMs: conversationsEnd, byConversation: true },
+        ],
+        runs: [
+          judged({ end: tracesEnd, traceId: "trace-1", passed: true, costUsd: 0.01 }),
+          judged({ end: tracesEnd, traceId: "trace-2", passed: false, costUsd: 0.02 }),
+          judged({ ...skipped, updatedAt: NOW_MS - 2 }),
+          judged({ ...skipped, updatedAt: NOW_MS - 1 }),
+          judged({
+            end: conversationsEnd,
+            traceId: "trace-2",
+            passed: true,
+            costUsd: 0.08,
+            updatedAt: NOW_MS - 1,
+          }),
+          judged({
+            end: conversationsEnd,
+            traceId: "trace-1",
+            passed: false,
+            costUsd: 0.04,
+            updatedAt: NOW_MS - 2,
+          }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "batch",
+        start: NOW_MS - 3 * DAY_MS,
+        end: NOW_MS,
+      });
+
+      for (const totals of [evaluations[0]?.totals, results.totals]) {
+        expect(totals).toMatchObject({ runs: 3, passed: 2, passCount: 3, skipped: 1 });
+        expect(totals?.costUsd).toBeCloseTo(0.15);
+      }
+      expect(results.failureReasons).toEqual([
+        { status: "skipped", message: "The daily cap is spent.", count: 1 },
+      ]);
     });
 
     /** @scenario "The Results tab reads the most frequent error and skip reasons with their counts" */

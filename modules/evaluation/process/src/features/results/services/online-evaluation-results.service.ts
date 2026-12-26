@@ -23,11 +23,13 @@ import {
   type TraceApi,
 } from "@langwatch/trace-contract";
 
+import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type {
   FailureReason,
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
+import { batchConversationSpansOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   activeDays,
@@ -56,9 +58,15 @@ import {
 } from "../../../rules/online-evaluation-topics.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
+import {
+  type BatchItemsField,
+  OnlineEvaluationSkipReasonsService,
+} from "./online-evaluation-skip-reasons.service.ts";
 
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
+  /** Which batch windows count conversations, so an item judged again there counts once. */
+  windows: Pick<EvaluationBatchWindowRepository, "findUnits">;
   monitors: Pick<MonitorApi, "list" | "getById">;
   /** What the caller may see of cost and content, and the traces that arrived too late. */
   traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines" | "countLateTraces">;
@@ -68,12 +76,6 @@ type OnlineEvaluationResultsDeps = Readonly<{
   lateTracesTimeoutMs?: number;
 }>;
 
-type ListedMonitor = Awaited<ReturnType<MonitorApi["list"]>>[number];
-
-/** The list waits this long in all for skip reasons, then answers with those it has. */
-const SKIP_REASONS_TIMEOUT_MS = 1_500;
-const SKIP_REASON_READS_AT_ONCE = 4;
-
 const logger = createLogger("langwatch:evaluation:online-evaluation-results");
 
 export class OnlineEvaluationResultsService {
@@ -82,11 +84,16 @@ export class OnlineEvaluationResultsService {
   }
 
   private readonly lateTraces: OnlineEvaluationLateTracesService;
+  private readonly skipReasons: OnlineEvaluationSkipReasonsService;
 
   private constructor(private readonly deps: OnlineEvaluationResultsDeps) {
     this.lateTraces = OnlineEvaluationLateTracesService.create({
       traces: deps.traces,
       timeoutMs: deps.lateTracesTimeoutMs,
+    });
+    this.skipReasons = OnlineEvaluationSkipReasonsService.create({
+      repository: deps.repository,
+      timeoutMs: deps.skipReasonsTimeoutMs,
     });
   }
 
@@ -116,6 +123,12 @@ export class OnlineEvaluationResultsService {
     const nowMs = this.nowMs();
     const window = summaryWindow({ nowMs, timeZone });
     const monitors = await this.deps.monitors.list({ projectId });
+    const batchItems = await this.batchItemsOf({
+      projectId,
+      monitorIds: monitors.map(({ id }) => id),
+      startMs: window.start,
+      endMs: window.end,
+    });
     const buckets =
       monitors.length === 0
         ? []
@@ -130,6 +143,7 @@ export class OnlineEvaluationResultsService {
             conversationMonitorIds: monitors
               .filter((monitor) => countsLatestPerConversation(monitor))
               .map((monitor) => monitor.id),
+            ...batchItems,
           });
     const days = bucketStartsIn({
       startMs: window.start,
@@ -174,7 +188,7 @@ export class OnlineEvaluationResultsService {
       return totals && totals.runs + totals.errors === 0;
     });
     const [reasons, lateTraces] = await Promise.all([
-      this.topSkipReasonsOf({ projectId, window, monitors: skippedAll }),
+      this.skipReasons.findTop({ projectId, window, batchItems, monitors: skippedAll }),
       this.lateTraces.countByMonitor({
         projectId,
         monitors: judgedNothing,
@@ -190,69 +204,6 @@ export class OnlineEvaluationResultsService {
         ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
       })),
     };
-  }
-
-  /**
-   * Why each evaluation that judged nothing skipped its runs, by monitor id. A few reads at a
-   * time under one deadline, so a slow read costs its reason and never the list.
-   */
-  private async topSkipReasonsOf({
-    projectId,
-    window,
-    monitors,
-  }: {
-    projectId: string;
-    window: { start: number; end: number };
-    monitors: readonly ListedMonitor[];
-  }): Promise<ReadonlyMap<string, FailureReason>> {
-    const reasons = new Map<string, FailureReason>();
-    if (monitors.length === 0) return reasons;
-    const waiting = [...monitors];
-    let isOver = false;
-    const readWaiting = async (): Promise<void> => {
-      const monitor = isOver ? undefined : waiting.shift();
-      if (!monitor) return;
-      const reason = await this.topSkipReasonOf({ projectId, window, monitor });
-      if (reason !== null) reasons.set(monitor.id, reason);
-      await readWaiting();
-    };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<void>((resolve) => {
-      timer = setTimeout(() => {
-        isOver = true;
-        logger.warn({ projectId }, "the skip reasons were not all read in time");
-        resolve();
-      }, this.deps.skipReasonsTimeoutMs ?? SKIP_REASONS_TIMEOUT_MS);
-    });
-    const reads = Promise.all(Array.from({ length: SKIP_REASON_READS_AT_ONCE }, readWaiting));
-    await Promise.race([reads, deadline]);
-    clearTimeout(timer);
-    return reasons;
-  }
-
-  private async topSkipReasonOf({
-    projectId,
-    window,
-    monitor,
-  }: {
-    projectId: string;
-    window: { start: number; end: number };
-    monitor: ListedMonitor;
-  }): Promise<FailureReason | null> {
-    const reasons = await this.deps.repository
-      .findFailureReasons({
-        tenantId: projectId,
-        startMs: window.start,
-        endMs: window.end,
-        monitorId: monitor.id,
-        limit: 1,
-        byConversation: countsLatestPerConversation(monitor),
-      })
-      .catch((error: unknown) => {
-        logger.warn({ error, monitorId: monitor.id }, "could not read the skip reason");
-        return [];
-      });
-    return reasons.find((reason) => reason.status === "skipped") ?? null;
   }
 
   /**
@@ -288,7 +239,12 @@ export class OnlineEvaluationResultsService {
     const timeZone = resultTimeZone(input.timeZone);
     const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
-    const query = { tenantId: input.projectId, ...window };
+    const batchItems = await this.batchItemsOf({
+      projectId: input.projectId,
+      monitorIds: [monitor.id],
+      ...window,
+    });
+    const query = { tenantId: input.projectId, ...window, ...batchItems };
     const [buckets, spread, failureReasons, lateTraces] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
@@ -372,11 +328,17 @@ export class OnlineEvaluationResultsService {
       projectId: input.projectId,
       id: input.monitorId,
     });
+    const window = { startMs: input.start, endMs: input.end };
+    const batchItems = await this.batchItemsOf({
+      projectId: input.projectId,
+      monitorIds: [monitor.id],
+      ...window,
+    });
     const stored = await this.deps.repository.findLatestResults({
       tenantId: input.projectId,
       monitorId: monitor.id,
-      startMs: input.start,
-      endMs: input.end,
+      ...window,
+      ...batchItems,
       limit: input.limit,
       byConversation: countsLatestPerConversation(monitor),
     });
@@ -432,6 +394,31 @@ export class OnlineEvaluationResultsService {
       outcomeMonitorId: outcome?.monitorId ?? null,
     });
     return { monitorId: input.monitorId, ...topicsOf(counts), outcome, outcomes };
+  }
+
+  /**
+   * How the range counts batch items; empty when no batch window ended in it. A batch run is dated
+   * on its window's last millisecond, so a window that ends at the range's end is in it.
+   */
+  private async batchItemsOf({
+    projectId,
+    monitorIds,
+    startMs,
+    endMs,
+  }: {
+    projectId: string;
+    monitorIds: readonly string[];
+    startMs: number;
+    endMs: number;
+  }): Promise<BatchItemsField> {
+    const units = await this.deps.windows.findUnits({
+      projectId,
+      monitorIds,
+      afterMs: startMs,
+      untilMs: endMs,
+    });
+    if (units.length === 0) return {};
+    return { batchItems: { conversationSpans: batchConversationSpansOf(units) } };
   }
 
   private protectionsOf({

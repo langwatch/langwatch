@@ -25,6 +25,12 @@ export type BatchWindowRecord = BatchWindowKey &
     byConversation: boolean | null;
   }>;
 
+/** What one window counts, by its end: conversations, or traces when false or null. */
+export type BatchWindowUnit = Pick<
+  BatchWindowRecord,
+  "monitorId" | "periodEndMs" | "byConversation"
+>;
+
 /** The last trace an unfinished read of late traces reached, and when the read began. */
 export type BatchLateCursor = Readonly<{ afterTraceId: string; sinceMs: number }>;
 
@@ -120,6 +126,16 @@ export interface EvaluationBatchWindowRepository {
     monitorId: string;
     afterMs: number;
   }): Promise<number[]>;
+  /**
+   * What each window of the listed evaluations that ends after `afterMs` and by `untilMs` counts,
+   * each evaluation's oldest first.
+   */
+  findUnits(input: {
+    projectId: string;
+    monitorIds: readonly string[];
+    afterMs: number;
+    untilMs: number;
+  }): Promise<BatchWindowUnit[]>;
   /** The evaluation's windows, newest first. */
   findRecent(input: {
     projectId: string;
