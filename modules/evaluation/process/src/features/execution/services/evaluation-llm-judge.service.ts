@@ -419,10 +419,18 @@ export class EvaluationLlmJudgeService {
     signal,
   }: LlmJudgeAsk): Promise<LlmJudgeAsked> {
     const budget = llmJudgeTokenBudgetOf({ ...settings, mediaTokens: view.tokens });
-    const examples = llmJudgeExampleTurnsOf({ engine, budget });
+    const { skipOverMaxTokens, scoreFromList, maxTokens } = settings;
+    // An example's answer is a score, and a judge that lists its verdicts never gives one.
+    const examples = scoreFromList
+      ? { messages: [], tokens: 0 }
+      : llmJudgeExampleTurnsOf({ engine, budget });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
-      settings: { ...settings, maxTokens: budget - examples.tokens },
+      settings: {
+        ...settings,
+        // A limit that skips is on the content alone, so examples take nothing of it.
+        maxTokens: skipOverMaxTokens ? maxTokens : budget - examples.tokens,
+      },
       data: { ...data, ...view.values },
       stableVariables: promptCache?.stableVariables,
       contextOnly: promptCache?.contextOnly,

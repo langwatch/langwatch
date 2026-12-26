@@ -213,3 +213,15 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given a judge whose settings name a list formula, skips and the fields it reads
     When its settings are read for a run through the evaluate endpoint
     Then every one of them is still there
+
+  @unit
+  Scenario: Examples take nothing of a limit that skips
+    Given a judge that skips content over its limit and holds an example a person corrected
+    When a run's content is just under the limit
+    Then the model is asked, with the example ahead of the content
+
+  @unit
+  Scenario: A list judge is not shown answers it cannot give
+    Given a judge that answers with a list and holds an example corrected to a score
+    When a run is judged
+    Then the example is not sent, since its answer is a score and not a list
