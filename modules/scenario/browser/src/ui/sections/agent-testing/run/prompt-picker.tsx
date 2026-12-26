@@ -157,7 +157,7 @@ export function PromptPicker({
             {
               kind: "docs",
               label: "Read about prompts",
-              href: "https://docs.langwatch.ai/prompt-management/overview",
+              href: "https://langwatch.ai/docs/prompt-management/overview",
             },
           ]}
           testId="run-dialog-prompts-empty"

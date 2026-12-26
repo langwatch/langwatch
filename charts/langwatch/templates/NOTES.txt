@@ -96,7 +96,7 @@ dev's Personal Workspace at https://<your-host>/coding-agents .
     /v1, /a2a and /health on your gateway hostname to Service
     {{ .Release.Name }}-gateway port 80 (Gateway API HTTPRoute, a load
     balancer) and set gateway.publicUrl. Routes, timeouts and body size:
-      https://docs.langwatch.ai/self-hosting/deployment/routing
+      https://langwatch.ai/docs/self-hosting/deployment/routing
 {{- end }}
 {{- end }}
 {{- if (index .Values "langyagent").chartManaged }}
@@ -117,7 +117,7 @@ dev's Personal Workspace at https://<your-host>/coding-agents .
     egress to the internet{{ if (index .Values "langyagent").networkPolicy.allowExternalHttps }} (you have turned external HTTPS ON){{ end }}. The pod runs on the node's
     normal runtime, so a worker that escapes its container faces the node
     kernel. Hardening that last step is a sandboxed RuntimeClass:
-      https://docs.langwatch.ai/self-hosting/langy/setup#hardening-a-sandboxed-runtime
+      https://langwatch.ai/docs/self-hosting/langy/setup#hardening-a-sandboxed-runtime
 {{- /* Deliberately NO `lookup` here, and do not reintroduce one. Naming the
        cluster's own sandboxed classes would take a cluster-scoped list of
        RuntimeClass, and `lookup` reports an RBAC denial as a template error
@@ -158,11 +158,11 @@ dev's Personal Workspace at https://<your-host>/coding-agents .
 {{- end }}
 {{- end }}
   • Self-host docs:
-      https://docs.langwatch.ai/self-hosting/
+      https://langwatch.ai/docs/self-hosting/
   • Personal-keys onboarding walkthrough:
-      https://docs.langwatch.ai/ai-gateway/governance/admin-setup
+      https://langwatch.ai/docs/ai-gateway/governance/admin-setup
   • Troubleshooting:
-      https://docs.langwatch.ai/self-hosting/troubleshooting
+      https://langwatch.ai/docs/self-hosting/troubleshooting
 
 ──────────────────────────────────────────────────────────────────────
 {{- if not (and .Values.gateway .Values.gateway.chartManaged) }}

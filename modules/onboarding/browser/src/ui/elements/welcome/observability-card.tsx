@@ -17,7 +17,7 @@ const guides: Guide[] = [
   {
     icon: <FaPython size={16} color="var(--chakra-colors-illustration-python)" />,
     label: "Get started using our Python SDK",
-    href: "https://docs.langwatch.ai/integration/python/guide",
+    href: "https://langwatch.ai/docs/integration/python/guide",
     event: "integration_guide_click",
     language: "python",
     bg: "blue.subtle",
@@ -25,7 +25,7 @@ const guides: Guide[] = [
   {
     icon: <FaJs size={16} color="var(--chakra-colors-illustration-typescript)" />,
     label: "Follow the TypeScript guide",
-    href: "https://docs.langwatch.ai/integration/typescript/guide",
+    href: "https://langwatch.ai/docs/integration/typescript/guide",
     event: "integration_guide_click",
     language: "typescript",
     bg: "cyan.subtle",
@@ -41,7 +41,7 @@ const guides: Guide[] = [
   {
     icon: <MdHttp size={16} color="grey.500" />,
     label: "Integrate directly with the LangWatch API",
-    href: "https://docs.langwatch.ai/integration/rest-api",
+    href: "https://langwatch.ai/docs/integration/rest-api",
     event: "integration_guide_click",
     language: "rest",
     bg: "bg.nested",

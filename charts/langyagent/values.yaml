@@ -220,7 +220,7 @@ containerSecurityContext:
 #   runtimeClassName: "gvisor"          # or your Kata class on AKS
 #   acceptUnsandboxedRuntime: false
 # The full recipe, including the installer DaemonSet for EKS:
-#   https://docs.langwatch.ai/self-hosting/langy/setup#hardening-a-sandboxed-runtime
+#   https://langwatch.ai/docs/self-hosting/langy/setup#hardening-a-sandboxed-runtime
 #
 # Blanking the class while acceptUnsandboxedRuntime is false is refused at
 # render time (see deployment.yaml), so a cluster that HAS hardened cannot

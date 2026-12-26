@@ -691,7 +691,7 @@ app:
   # Leave empty to run the open source edition: unlimited people, projects,
   # teams and history, with no license needed. A license adds the enterprise
   # security surface (SSO, SCIM provisioning, audit logs) and support.
-  # See https://docs.langwatch.ai/self-hosting/licensing
+  # See https://langwatch.ai/docs/self-hosting/licensing
   #
   # app.license.key takes either form LangWatch issues, detected by shape:
   # an activation code (LW-XXXX-XXXX-XXXX-XXXX), redeemed once at startup over
@@ -721,7 +721,7 @@ app:
   # `disabled` is the escape hatch an audit asks for: set it and this install
   # calls LangWatch for nothing at all, hosted services and usage reporting
   # alike, whatever its license says.
-  # See https://docs.langwatch.ai/self-hosting/connect
+  # See https://langwatch.ai/docs/self-hosting/connect
   ## @extra app.connect Connected hosted services configuration.
   ## @param app.connect.disabled Switches hosted services and usage reporting off entirely.
   ## @param app.connect.gatewayEndpoint [string] Where hosted services are called. Empty uses the published endpoint.
@@ -2581,7 +2581,7 @@ gateway:
 ## nodes fails in ways that look like Langy being broken. Harden into it once,
 ## on purpose, per the guide:
 ##
-##   https://docs.langwatch.ai/self-hosting/langy/setup#hardening-a-sandboxed-runtime
+##   https://langwatch.ai/docs/self-hosting/langy/setup#hardening-a-sandboxed-runtime
 ##
 ##   langyagent:
 ##     runtimeClassName: "gvisor"          # or your Kata class on AKS

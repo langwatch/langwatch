@@ -332,7 +332,7 @@ describe("Datasets list screen", () => {
       expect(screen.getByText("No datasets yet")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: /read about datasets/i })).toHaveAttribute(
         "href",
-        "https://docs.langwatch.ai/datasets/overview",
+        "https://langwatch.ai/docs/datasets/overview",
       );
       await user.click(screen.getByTestId("upload-or-create-dataset"));
       // The CTA is a dropdown: "Create empty dataset" opens the create drawer.

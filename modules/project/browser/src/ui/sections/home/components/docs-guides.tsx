@@ -37,28 +37,28 @@ const GUIDES: Guide[] = [
     family: "orange",
     title: "Quickstart",
     blurb: "Set sail: send your first trace",
-    href: "https://docs.langwatch.ai/integration/overview",
+    href: "https://langwatch.ai/docs/integration/overview",
   },
   {
     icon: LuSquareCode,
     family: "blue",
     title: "SDK guides",
     blurb: "Chart the course: Python & TypeScript",
-    href: "https://docs.langwatch.ai/integration/python/guide",
+    href: "https://langwatch.ai/docs/integration/python/guide",
   },
   {
     icon: LuEye,
     family: "purple",
     title: "Evaluations",
     blurb: "Face the Cyclops: judge every answer",
-    href: "https://docs.langwatch.ai/evaluations/online-evaluation/overview",
+    href: "https://langwatch.ai/docs/evaluations/online-evaluation/overview",
   },
   {
     icon: LuBookOpen,
     family: "green",
     title: "Datasets",
     blurb: "Stock the ship: sets from real traffic",
-    href: "https://docs.langwatch.ai/datasets/overview",
+    href: "https://langwatch.ai/docs/datasets/overview",
   },
   {
     icon: LuCirclePlay,
@@ -72,7 +72,7 @@ const GUIDES: Guide[] = [
     family: "teal",
     title: "All docs",
     blurb: "The full epic, unabridged",
-    href: "https://docs.langwatch.ai",
+    href: "https://langwatch.ai/docs",
   },
 ];
 

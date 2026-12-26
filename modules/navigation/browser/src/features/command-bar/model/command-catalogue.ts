@@ -686,7 +686,7 @@ export const supportCommands: Command[] = [
     icon: BookOpen,
     category: "actions",
     keywords: ["docs", "help", "guide", "manual", "documentation"],
-    externalUrl: "https://docs.langwatch.ai",
+    externalUrl: "https://langwatch.ai/docs",
   },
   {
     id: "action-github",

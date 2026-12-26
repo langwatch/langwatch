@@ -5,7 +5,7 @@ import { AgentActionsMenu } from "../../../../behavior/lent-peers.tsx";
 import { useProjectHomeHost } from "../../../../model/project-home-host.ts";
 import { selfHostedEndpoint } from "../../../../model/self-hosted-endpoint.ts";
 
-const INTEGRATION_DOCS = "https://docs.langwatch.ai/integration/overview";
+const INTEGRATION_DOCS = "https://langwatch.ai/docs/integration/overview";
 
 const LANGY_WALKTHROUGH_PROMPT =
   "Walk me through sending my first trace to this project. Ask me what my agent is built with, then give me the exact steps.";

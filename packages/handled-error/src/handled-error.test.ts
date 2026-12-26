@@ -52,13 +52,13 @@ describe("HandledError.serialize", () => {
       fault: "platform",
       retryable: true,
       tips: ["Try a smaller time range", "Select fewer fields"],
-      docsUrl: "https://docs.langwatch.ai/traces",
+      docsUrl: "https://langwatch.ai/docs/traces",
     }).serialize();
 
     expect(serialized.fault).toBe("platform");
     expect(serialized.retryable).toBe(true);
     expect(serialized.tips).toEqual(["Try a smaller time range", "Select fewer fields"]);
-    expect(serialized.docsUrl).toBe("https://docs.langwatch.ai/traces");
+    expect(serialized.docsUrl).toBe("https://langwatch.ai/docs/traces");
   });
 
   it("serializes trusted errors through the package implementation", () => {
@@ -169,7 +169,7 @@ describe("handledErrorFromHerr", () => {
       fault: "customer",
       retryable: true,
       tips: ["Contact your admin to raise the limit"],
-      docs_url: "https://docs.langwatch.ai/gateway/budgets",
+      docs_url: "https://langwatch.ai/docs/gateway/budgets",
       reasons: [{ type: "unknown", message: "unknown" }],
     });
 
@@ -177,7 +177,7 @@ describe("handledErrorFromHerr", () => {
     expect(err.fault).toBe("customer");
     expect(err.retryable).toBe(true);
     expect(err.tips).toEqual(["Contact your admin to raise the limit"]);
-    expect(err.docsUrl).toBe("https://docs.langwatch.ai/gateway/budgets");
+    expect(err.docsUrl).toBe("https://langwatch.ai/docs/gateway/budgets");
     // Wire ids are preserved on the error itself, not buried in meta.
     expect(err.traceId).toBe("0af7651916cd43dd8448eb211c80319c");
     expect(err.spanId).toBe("b7ad6b7169203331");
@@ -190,12 +190,12 @@ describe("handledErrorFromHerr", () => {
       type: "rate_limited",
       message: "slow down",
       tips: ["Back off and retry"],
-      docs_url: "https://docs.langwatch.ai/gateway/rate-limits",
+      docs_url: "https://langwatch.ai/docs/gateway/rate-limits",
     });
 
     const serialized = err.serialize();
     expect(serialized.tips).toEqual(["Back off and retry"]);
-    expect(serialized.docsUrl).toBe("https://docs.langwatch.ai/gateway/rate-limits");
+    expect(serialized.docsUrl).toBe("https://langwatch.ai/docs/gateway/rate-limits");
   });
 });
 
@@ -206,7 +206,7 @@ describe("NotFoundError", () => {
       { resource: "Trace", id: "abc" },
       {
         tips: ["Check the trace id"],
-        docsUrl: "https://docs.langwatch.ai/traces",
+        docsUrl: "https://langwatch.ai/docs/traces",
       },
     );
 

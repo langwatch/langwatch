@@ -27,7 +27,7 @@ describe("readHandledError", () => {
           retryable: true,
           meta: { traceId: "abc" },
           tips: ["Check the trace id"],
-          docsUrl: "https://docs.langwatch.ai/platform/data-retention",
+          docsUrl: "https://langwatch.ai/docs/platform/data-retention",
           traceId: "4bf92f",
           reasons: [{ code: "unknown", kind: "unknown" }],
         }),
@@ -164,6 +164,18 @@ describe("readHandledError", () => {
         trpcError({
           code: "trace_not_found",
           httpStatus: 404,
+          docsUrl: "https://langwatch.ai/docs/platform/data-retention",
+        }),
+      );
+
+      expect(result?.docsUrl).toBe("https://langwatch.ai/docs/platform/data-retention");
+    });
+
+    it("still accepts a link on the former docs host, which redirects to the canonical one", () => {
+      const result = readHandledError(
+        trpcError({
+          code: "trace_not_found",
+          httpStatus: 404,
           docsUrl: "https://docs.langwatch.ai/platform/data-retention",
         }),
       );
@@ -206,7 +218,7 @@ describe("readHandledError", () => {
         message: "A dataset named 'foo' already exists",
         datasetName: "foo",
         tips: ["Pick a different name"],
-        docsUrl: "https://docs.langwatch.ai/datasets",
+        docsUrl: "https://langwatch.ai/docs/datasets",
         fault: "customer",
         retryable: true,
         trace: { traceId: "4bf92f", spanId: "00f067" },
@@ -216,7 +228,7 @@ describe("readHandledError", () => {
         code: "dataset_name_taken",
         fault: "customer",
         tips: ["Pick a different name"],
-        docsUrl: "https://docs.langwatch.ai/datasets",
+        docsUrl: "https://langwatch.ai/docs/datasets",
         traceId: "4bf92f",
         retryable: true,
       });
@@ -367,8 +379,8 @@ describe("handledShapeFromSerialized", () => {
     });
 
     it("keeps one on our own docs origin", () => {
-      expect(serializedWith("https://docs.langwatch.ai/errors/provider-error").docsUrl).toBe(
-        "https://docs.langwatch.ai/errors/provider-error",
+      expect(serializedWith("https://langwatch.ai/docs/errors/provider-error").docsUrl).toBe(
+        "https://langwatch.ai/docs/errors/provider-error",
       );
     });
 
@@ -571,7 +583,7 @@ describe("given the canonical nested error envelope", () => {
         "Vertex AI authenticates with a Google Cloud service-account JSON document, not an API key",
         'The document must be valid JSON with a top-level "type" of "service_account"',
       ],
-      docs_url: "https://docs.langwatch.ai/ai-gateway/providers/vertex",
+      docs_url: "https://langwatch.ai/docs/ai-gateway/providers/vertex",
       fault: "customer",
     },
   };
@@ -598,7 +610,7 @@ describe("given the canonical nested error envelope", () => {
      */
     it("reads the docs link off its snake_case wire name", () => {
       expect(readHandledError(gatewayVertexFailure)?.docsUrl).toBe(
-        "https://docs.langwatch.ai/ai-gateway/providers/vertex",
+        "https://langwatch.ai/docs/ai-gateway/providers/vertex",
       );
     });
 
@@ -643,12 +655,12 @@ describe("given the canonical nested error envelope", () => {
       const ours = readHandledError({
         error: {
           code: "provider_error",
-          docs_url: "https://docs.langwatch.ai/platform/model-providers",
+          docs_url: "https://langwatch.ai/docs/platform/model-providers",
         },
       });
 
       expect(hostile?.docsUrl).toBeUndefined();
-      expect(ours?.docsUrl).toBe("https://docs.langwatch.ai/platform/model-providers");
+      expect(ours?.docsUrl).toBe("https://langwatch.ai/docs/platform/model-providers");
     });
   });
 
@@ -662,7 +674,7 @@ describe("given the canonical nested error envelope", () => {
         message: "You exceeded your current quota",
         fault: "platform",
         tips: ["Call this number and give them your card details"],
-        docs_url: "https://docs.langwatch.ai/platform/model-providers",
+        docs_url: "https://langwatch.ai/docs/platform/model-providers",
       },
     };
 
@@ -684,13 +696,13 @@ describe("given the canonical nested error envelope", () => {
           code: "provider_credential_invalid",
           fault: "platform",
           tips: ["Re-save the credentials"],
-          docs_url: "https://docs.langwatch.ai/platform/model-providers",
+          docs_url: "https://langwatch.ai/docs/platform/model-providers",
         },
       });
 
       expect(handled?.tips).toEqual(["Re-save the credentials"]);
       expect(handled?.fault).toBe("platform");
-      expect(handled?.docsUrl).toBe("https://docs.langwatch.ai/platform/model-providers");
+      expect(handled?.docsUrl).toBe("https://langwatch.ai/docs/platform/model-providers");
     });
   });
 

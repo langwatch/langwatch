@@ -200,7 +200,7 @@ export function ScenarioInputMappingSection({
         <Text fontSize="xs" color="fg.muted">
           Configure how this agent connects to the scenario framework. When run as a scenario
           target, these mappings control which data flows in and out.{" "}
-          <Link href="https://docs.langwatch.ai/features/scenarios" target="_blank" color="blue.fg">
+          <Link href="https://langwatch.ai/docs/features/scenarios" target="_blank" color="blue.fg">
             Learn more
           </Link>
         </Text>

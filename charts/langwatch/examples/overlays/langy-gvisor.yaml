@@ -13,7 +13,7 @@
 #
 # Without the class, the pod is rejected at admission and never appears. The
 # full recipe, including the installer DaemonSet for EKS:
-#   https://docs.langwatch.ai/self-hosting/langy/setup#hardening-a-sandboxed-runtime
+#   https://langwatch.ai/docs/self-hosting/langy/setup#hardening-a-sandboxed-runtime
 #
 # Usage:
 #   helm install lw . \

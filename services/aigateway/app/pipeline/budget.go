@@ -105,7 +105,7 @@ func EndUserRequiredError(ctx context.Context) error {
 	return herr.New(ctx, domain.ErrEndUserRequired, herr.M{
 		"message":  "This key enforces a per-end-user budget, and the request carried no end-user id. Send the OpenAI `user` field or the X-LangWatch-End-User-Id header.",
 		"tips":     []string{"Set `user` in the request body (ai-sdk: the `user` option)", "Or send X-LangWatch-End-User-Id (X-Litellm-End-User-Id is accepted as an alias)"},
-		"docs_url": "https://docs.langwatch.ai/ai-gateway/budgets",
+		"docs_url": "https://langwatch.ai/docs/ai-gateway/budgets",
 		"fault":    "customer",
 	})
 }
@@ -122,7 +122,7 @@ func BudgetBreachError(ctx context.Context, budget domain.BudgetScope) error {
 	meta := herr.M{
 		"message":  budgetBreachMessage(budget),
 		"tips":     budgetBreachTips(budget),
-		"docs_url": "https://docs.langwatch.ai/ai-gateway/budgets",
+		"docs_url": "https://langwatch.ai/docs/ai-gateway/budgets",
 		"fault":    "customer",
 	}
 	if budget.ID != "" {

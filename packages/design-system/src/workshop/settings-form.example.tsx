@@ -65,7 +65,7 @@ export interface SettingsFormStart {
 
 const SAVED_VALUES: OrganizationValues = { name: "Support assistant team", primaryUse: "LLM_OPS" };
 const SLUG = "support-assistant-team";
-const DOCS = "https://docs.langwatch.ai/concepts";
+const DOCS = "https://langwatch.ai/docs/concepts";
 const DESCRIPTION = "How your organization is named, where members land, and what they can share.";
 
 const PRIMARY_USES: { label: string; value: PrimaryUse }[] = [

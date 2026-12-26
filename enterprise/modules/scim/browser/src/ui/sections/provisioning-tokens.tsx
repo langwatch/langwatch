@@ -38,7 +38,7 @@ const HELD_REASON = {
   choose: "Choose which connection this token provisions for.",
   none: "Finish setting up a single sign-on connection first.",
 } as const;
-const SCIM_DOCS_URL = "https://docs.langwatch.ai/platform/scim";
+const SCIM_DOCS_URL = "https://langwatch.ai/docs/platform/scim";
 
 export function ProvisioningTokens({
   organizationId,

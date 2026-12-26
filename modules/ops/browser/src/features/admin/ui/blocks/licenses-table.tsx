@@ -12,7 +12,7 @@ const COLUMN_COUNT = 9;
 const LICENSING_DOCS = {
   kind: "docs",
   label: "How self-hosted licenses work",
-  href: "https://docs.langwatch.ai/self-hosting/licensing",
+  href: "https://langwatch.ai/docs/self-hosting/licensing",
 } as const;
 
 /** What an empty list says: an empty registry, or nothing that matches what was asked. */

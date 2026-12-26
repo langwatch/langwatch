@@ -542,7 +542,7 @@ function JourneyFooter({
         {!isReturningWelcome && (
           <>
             <Link
-              href="https://docs.langwatch.ai/integration/overview"
+              href="https://langwatch.ai/docs/integration/overview"
               isExternal
               _hover={{ color: "fg" }}
             >

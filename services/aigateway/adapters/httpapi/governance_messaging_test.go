@@ -71,7 +71,7 @@ func TestRouter_GovBudgetBlock_CarriesAdminActionableMessage(t *testing.T) {
 		"the budget message must point the member at their admin")
 	assert.NotEmpty(t, er.Error.Tips,
 		"the 402 must carry remediation tips for agent consumers")
-	assert.Equal(t, "https://docs.langwatch.ai/ai-gateway/budgets", er.Error.DocsURL)
+	assert.Equal(t, "https://langwatch.ai/docs/ai-gateway/budgets", er.Error.DocsURL)
 	assert.Equal(t, "customer", er.Error.Fault)
 }
 

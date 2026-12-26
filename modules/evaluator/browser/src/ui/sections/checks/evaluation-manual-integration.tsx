@@ -509,7 +509,7 @@ function TypeScriptInstructions({ snippet }: { snippet: SnippetContext }) {
     <VStack align="start" width="full" gap={3}>
       <Text textStyle="body">
         First, set up your traces and spans capturing as explained in the{" "}
-        <Link href="https://docs.langwatch.ai/integration/typescript/guide" isExternal>
+        <Link href="https://langwatch.ai/docs/integration/typescript/guide" isExternal>
           documentation
         </Link>
         .

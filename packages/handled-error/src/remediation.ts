@@ -1,7 +1,7 @@
 /**
  * The docs site every remediation link points at.
  */
-const DOCS_BASE_URL = "https://docs.langwatch.ai";
+const DOCS_BASE_URL = "https://langwatch.ai/docs";
 
 function docsUrl(path: string): string {
   return `${DOCS_BASE_URL}${path}`;

@@ -104,14 +104,14 @@ describe("formatError", () => {
         httpStatus: 422,
         fault: "customer",
         tips: ["Narrow the time range"],
-        docsUrl: "https://docs.langwatch.ai/traces",
+        docsUrl: "https://langwatch.ai/docs/traces",
       });
 
       const { body } = formatError({ err });
 
       expect(body.fault).toBe("customer");
       expect(body.tips).toEqual(["Narrow the time range"]);
-      expect(body.docsUrl).toBe("https://docs.langwatch.ai/traces");
+      expect(body.docsUrl).toBe("https://langwatch.ai/docs/traces");
     });
 
     /** @scenario "A presumed platform fault goes on the wire as itself" */

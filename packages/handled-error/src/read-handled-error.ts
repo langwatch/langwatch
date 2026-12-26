@@ -324,13 +324,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+/** The former docs host. It 301-redirects to `langwatch.ai/docs`, and older deployments of
+ * the gateway still relay links built on it, so those stay clickable. */
+const LEGACY_DOCS_URL = "https://docs.langwatch.ai";
+
 /**
  * The origins a docs link may resolve to — computed per call, not pinned as
  * a module constant, because the local origin is attacker-reachable through
  * `docsUrl` and must not leak `localhost:3000` into a production allowlist.
  */
 function docsOrigins(): Set<string> {
-  return new Set([canonicalDocsBaseUrl(), docsBaseUrl()].map((base) => new URL(base).origin));
+  return new Set(
+    [canonicalDocsBaseUrl(), docsBaseUrl(), LEGACY_DOCS_URL].map((base) => new URL(base).origin),
+  );
 }
 
 /**

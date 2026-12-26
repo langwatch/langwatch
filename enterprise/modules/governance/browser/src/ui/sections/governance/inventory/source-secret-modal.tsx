@@ -132,7 +132,7 @@ function OtlpEndpointPanel({
         use <Code fontSize="xs">/api/otel/v1/traces</Code> with your project API key - different
         auth, same trace store. See{" "}
         <Link
-          href="https://docs.langwatch.ai/observability/trace-vs-activity-ingestion"
+          href="https://langwatch.ai/docs/observability/trace-vs-activity-ingestion"
           color="blue.fg"
         >
           Choosing the right OTel endpoint

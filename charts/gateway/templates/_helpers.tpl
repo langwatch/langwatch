@@ -98,7 +98,7 @@ Usage: {{ include "gateway.pdbPods" (dict "value" $v "replicas" $replicas) | int
 {{- with .Values.ingress }}
 {{- $rest := omit . "enabled" }}
 {{- if or .enabled $rest }}
-{{- fail "gateway ingress values (gateway.ingress.* in the langwatch chart) are no longer supported: the gateway chart renders no Ingress. In the langwatch chart set ingress.gateway.host (and ingress.gateway.tls.secretName) to publish the gateway on the app Ingress, with the same className and annotations. Installed on its own, route to this chart's Service yourself. Remove the gateway ingress block. See https://docs.langwatch.ai/self-hosting/deployment/routing" }}
+{{- fail "gateway ingress values (gateway.ingress.* in the langwatch chart) are no longer supported: the gateway chart renders no Ingress. In the langwatch chart set ingress.gateway.host (and ingress.gateway.tls.secretName) to publish the gateway on the app Ingress, with the same className and annotations. Installed on its own, route to this chart's Service yourself. Remove the gateway ingress block. See https://langwatch.ai/docs/self-hosting/deployment/routing" }}
 {{- end }}
 {{- end }}
 {{- end -}}

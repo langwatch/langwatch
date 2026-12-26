@@ -342,7 +342,7 @@ const SCIM_SCHEMAS_DOCUMENT = {
 
 const SERVICE_PROVIDER_CONFIG = {
   schemas: ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"],
-  documentationUri: "https://docs.langwatch.ai/scim",
+  documentationUri: "https://langwatch.ai/docs/scim",
   patch: { supported: true },
   bulk: { supported: false, maxOperations: 0, maxPayloadSize: 0 },
   filter: { supported: true, maxResults: MAX_PAGE_SIZE },

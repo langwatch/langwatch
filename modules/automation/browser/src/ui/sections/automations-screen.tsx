@@ -799,7 +799,7 @@ function ReportsSection({
             {
               kind: "docs",
               label: "Read about automations",
-              href: "https://docs.langwatch.ai/features/automations",
+              href: "https://langwatch.ai/docs/features/automations",
             },
           ]}
         />

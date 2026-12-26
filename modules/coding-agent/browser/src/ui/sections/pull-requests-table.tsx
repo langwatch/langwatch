@@ -66,7 +66,7 @@ const PULL_REQUESTS_NEXT: EmptyNext = [
   {
     kind: "docs",
     label: "How pull requests are linked",
-    href: "https://docs.langwatch.ai/coding-agents/pull-requests",
+    href: "https://langwatch.ai/docs/coding-agents/pull-requests",
   },
 ];
 

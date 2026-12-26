@@ -85,7 +85,7 @@ export interface LongDrawerStart {
   readOnly?: boolean;
 }
 
-const DOCS = "https://docs.langwatch.ai/concepts";
+const DOCS = "https://langwatch.ai/docs/concepts";
 const FORM_ID = "http-agent-form";
 
 const METHODS: { value: Method }[] = [

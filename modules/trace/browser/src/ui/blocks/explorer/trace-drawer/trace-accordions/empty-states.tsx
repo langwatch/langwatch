@@ -82,7 +82,7 @@ export function EmptyEventsState() {
       </VStack>
       <Button size="xs" variant="outline" asChild>
         <a
-          href="https://docs.langwatch.ai/integration/overview"
+          href="https://langwatch.ai/docs/integration/overview"
           target="_blank"
           rel="noopener noreferrer"
         >

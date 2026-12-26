@@ -286,7 +286,7 @@ function ConfirmAndJoin({
       title="You've been invited"
       finePrint={
         <Box asChild {...FRONT_DOOR_LINK_STYLE} color="fg.muted">
-          <Link href="https://docs.langwatch.ai/" target="_blank" rel="noreferrer">
+          <Link href="https://langwatch.ai/docs/" target="_blank" rel="noreferrer">
             Read the docs
           </Link>
         </Box>

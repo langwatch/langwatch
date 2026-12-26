@@ -89,7 +89,7 @@ Feature: Policy rules — regex policy on tools, MCP servers, URLs, and models
     And no deny list is set
     When a request carries messages containing "https://other.example/data"
     Then the response status is 403 url_not_allowed
-    When a request carries messages containing "https://docs.langwatch.ai/guide"
+    When a request carries messages containing "https://langwatch.ai/docs/guide"
     Then the request passes URL enforcement
 
   # ─────────────────────────────────────────────────────────────────────────

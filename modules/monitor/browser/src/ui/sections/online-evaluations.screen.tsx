@@ -43,7 +43,7 @@ import {
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
 
-const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
+const DOCS_URL = "https://langwatch.ai/docs/evaluations/online-evaluation/overview";
 
 /**
  * The page header's actions. A new evaluation opens the templates while the editor is on, its

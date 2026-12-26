@@ -194,7 +194,7 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
               <Text fontSize="sm" color="fg.muted">
                 Learn more about running guardrails in our{" "}
                 <Link
-                  href="https://docs.langwatch.ai/evaluations/guardrails/overview"
+                  href="https://langwatch.ai/docs/evaluations/guardrails/overview"
                   color="blue.fg"
                   display="inline-flex"
                   alignItems="center"

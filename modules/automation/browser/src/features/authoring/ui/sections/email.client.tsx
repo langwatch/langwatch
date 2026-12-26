@@ -210,7 +210,7 @@ function EmailConfigForm({ slice, onChange, ctx }: ConfigFormProps<EmailSlice, E
                 {
                   kind: "docs",
                   label: "Add members to a team",
-                  href: "https://docs.langwatch.ai/platform/members-and-teams",
+                  href: "https://langwatch.ai/docs/platform/members-and-teams",
                 },
               ]}
             />

@@ -652,7 +652,7 @@ function emptyStateLinks({
   const docs: EmptyNextStep = {
     kind: "docs",
     label: "How annotation queues work",
-    href: "https://docs.langwatch.ai/annotations/queues",
+    href: "https://langwatch.ai/docs/annotations/queues",
   };
   if (!pointsToAllItems || !projectSlug) return [docs];
   return [
