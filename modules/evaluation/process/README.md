@@ -199,7 +199,7 @@ listOnlineEvaluationLatestResults(input: OnlineEvaluationLatestResultsInput, by:
 A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261).
 
 ```typescript
-listOnlineEvaluationBatches(input: OnlineEvaluationBatchesInput): Promise<OnlineEvaluationBatches>;
+listOnlineEvaluationBatches(input: OnlineEvaluationBatchesInput, by: OnlineEvaluationReader): Promise<OnlineEvaluationBatches>;
 ```
 
 #### `getOnlineEvaluationBackfill`
@@ -519,47 +519,47 @@ Permission `evaluations:view`. Declared at `src/transport/online-evaluation-resu
 Answers at `/api/monitors/results/summary`, `/api/v1/monitors/results/summary`; also, undocumented, `/api/monitors/2026-08-07/results/summary`, `/api/v1/monitors/2026-08-07/results/summary`, `/api/monitors/latest/results/summary`, `/api/v1/monitors/latest/results/summary`.
 
 ```typescript
-// Query: onlineEvaluationRestSummariesQuerySchema, ../contract/src/online-evaluation-results-rest.ts:38
+// Query: onlineEvaluationRestSummariesQuerySchema, ../contract/src/online-evaluation-results-rest.ts:40
 interface Query {
   timeZone?: string;
 }
-type Response = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:197
+type Response = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:200
 ```
 
 #### `GET /:monitorId/results` · `getApiMonitorsByMonitorIdResults`
 
 Read an online evaluation's results
 
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:61`.
+Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:63`.
 
 Answers at `/api/monitors/:monitorId/results`, `/api/v1/monitors/:monitorId/results`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/results`, `/api/v1/monitors/2026-08-07/:monitorId/results`, `/api/monitors/latest/:monitorId/results`, `/api/v1/monitors/latest/:monitorId/results`.
 
 ```typescript
-// Params: onlineEvaluationRestParamsSchema, ../contract/src/online-evaluation-results-rest.ts:24
+// Params: onlineEvaluationRestParamsSchema, ../contract/src/online-evaluation-results-rest.ts:26
 interface Params {
   monitorId: string;
 }
-// Query: onlineEvaluationRestResultsQuerySchema, ../contract/src/online-evaluation-results-rest.ts:105
+// Query: onlineEvaluationRestResultsQuerySchema, ../contract/src/online-evaluation-results-rest.ts:103
 interface Query {
   days?: number;
   start?: number;
   end?: number;
   timeZone?: string;
 }
-type Response = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:284
+type Response = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:287
 ```
 
 #### `GET /:monitorId/results/latest` · `getApiMonitorsByMonitorIdResultsLatest`
 
 List an online evaluation's latest results
 
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:86`.
+Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:90`.
 
 Answers at `/api/monitors/:monitorId/results/latest`, `/api/v1/monitors/:monitorId/results/latest`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/results/latest`, `/api/v1/monitors/2026-08-07/:monitorId/results/latest`, `/api/monitors/latest/:monitorId/results/latest`, `/api/v1/monitors/latest/:monitorId/results/latest`.
 
 ```typescript
-type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:24
-// Query: onlineEvaluationRestLatestQuerySchema, ../contract/src/online-evaluation-results-rest.ts:127
+type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:26
+// Query: onlineEvaluationRestLatestQuerySchema, ../contract/src/online-evaluation-results-rest.ts:125
 interface Query {
   days?: number;
   start?: number;
@@ -567,44 +567,44 @@ interface Query {
   limit?: number;
   failed?: "true" | "false";
 }
-type Response = z.infer<typeof onlineEvaluationLatestResultsSchema>; // ../contract/src/evaluation.performance.ts:358
+type Response = z.infer<typeof onlineEvaluationLatestResultsSchema>; // ../contract/src/evaluation.performance.ts:361
 ```
 
 #### `GET /:monitorId/batches` · `getApiMonitorsByMonitorIdBatches`
 
 List a batch evaluation's batches
 
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:117`.
+Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:123`.
 
 Answers at `/api/monitors/:monitorId/batches`, `/api/v1/monitors/:monitorId/batches`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/batches`, `/api/v1/monitors/2026-08-07/:monitorId/batches`, `/api/monitors/latest/:monitorId/batches`, `/api/v1/monitors/latest/:monitorId/batches`.
 
 ```typescript
-type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:24
-// Query: onlineEvaluationRestBatchesQuerySchema, ../contract/src/online-evaluation-results-rest.ts:142
+type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:26
+// Query: onlineEvaluationRestBatchesQuerySchema, ../contract/src/online-evaluation-results-rest.ts:140
 interface Query {
   limit?: number;
 }
-type Response = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:419
+type Response = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:423
 ```
 
 #### `GET /:monitorId/topics` · `getApiMonitorsByMonitorIdTopics`
 
 Read a topic evaluation's topics
 
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:138`.
+Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:147`.
 
 Answers at `/api/monitors/:monitorId/topics`, `/api/v1/monitors/:monitorId/topics`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/topics`, `/api/v1/monitors/2026-08-07/:monitorId/topics`, `/api/monitors/latest/:monitorId/topics`, `/api/v1/monitors/latest/:monitorId/topics`.
 
 ```typescript
-type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:24
-// Query: onlineEvaluationRestTopicsQuerySchema, ../contract/src/online-evaluation-results-rest.ts:160
+type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:26
+// Query: onlineEvaluationRestTopicsQuerySchema, ../contract/src/online-evaluation-results-rest.ts:158
 interface Query {
   days?: number;
   start?: number;
   end?: number;
   outcomeMonitorId?: string;
 }
-type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:510
+type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:514
 ```
 
 ## tRPC transport
@@ -721,15 +721,15 @@ type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract
 type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:720
 
 // evaluations.listOnlineEvaluationSummaries
-// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:184
+// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:187
 interface Input {
   projectId: string;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:197
+type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:200
 
 // evaluations.getOnlineEvaluationResults
-// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:226
+// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:229
 interface Input {
   projectId: string;
   monitorId: string;
@@ -737,10 +737,10 @@ interface Input {
   end: number;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:284
+type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:287
 
 // evaluations.listOnlineEvaluationLatestResults
-// Input: onlineEvaluationLatestResultsInputSchema, ../contract/src/evaluation.performance.ts:317
+// Input: onlineEvaluationLatestResultsInputSchema, ../contract/src/evaluation.performance.ts:320
 interface Input {
   projectId: string;
   monitorId: string;
@@ -749,16 +749,16 @@ interface Input {
   limit?: number;
   failedOnly?: boolean;
 }
-type Output = z.infer<typeof onlineEvaluationLatestResultsSchema>; // ../contract/src/evaluation.performance.ts:358
+type Output = z.infer<typeof onlineEvaluationLatestResultsSchema>; // ../contract/src/evaluation.performance.ts:361
 
 // evaluations.listOnlineEvaluationBatches
-// Input: onlineEvaluationBatchesInputSchema, ../contract/src/evaluation.performance.ts:371
+// Input: onlineEvaluationBatchesInputSchema, ../contract/src/evaluation.performance.ts:374
 interface Input {
   projectId: string;
   monitorId: string;
   limit?: number;
 }
-type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:419
+type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:423
 
 // evaluations.getOnlineEvaluationBackfill
 // Input: onlineEvaluationBackfillStateInputSchema, ../contract/src/online-evaluation-backfill.ts:141
@@ -799,7 +799,7 @@ interface Input {
 type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:172
 
 // evaluations.listOnlineEvaluationTopics
-// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:452
+// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:456
 interface Input {
   projectId: string;
   monitorId: string;
@@ -807,7 +807,7 @@ interface Input {
   end: number;
   outcomeMonitorId?: string;
 }
-type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:510
+type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:514
 ```
 
 ## Sockets

@@ -30822,6 +30822,21 @@ func (e GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus) Valid(
 	}
 }
 
+// Defines values for GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden.
+const (
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHiddenTrue GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden enum.
+func (e GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden.
 const (
 	GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHiddenTrue GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden = true
@@ -42005,13 +42020,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
+	case Image:
 		return true
 	default:
 		return false
@@ -49811,22 +49826,22 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyTemplatesSlackTemplateType) 
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricAverageScore PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricJudged       PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "judged"
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricPassRate     PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
-	PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricStopped      PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
+	AverageScore PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "average_score"
+	Judged       PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "judged"
+	PassRate     PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "pass_rate"
+	Stopped      PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric = "stopped"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetric) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricAverageScore:
+	case AverageScore:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricJudged:
+	case Judged:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricPassRate:
+	case PassRate:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyValueAlert0BatchMetricStopped:
+	case Stopped:
 		return true
 	default:
 		return false
@@ -50150,13 +50165,13 @@ func (e PostApiWebhooksV1Endpoints201JSONResponseBodyData1Status) Valid() bool {
 
 // Defines values for DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived.
 const (
-	DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchivedTrue DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived = true
+	True DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived = true
 )
 
 // Valid indicates whether the value is a known member of the DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived enum.
 func (e DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived) Valid() bool {
 	switch e {
-	case DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchivedTrue:
+	case True:
 		return true
 	default:
 		return false
@@ -67576,16 +67591,19 @@ type GetApiMonitorsByMonitorIdBatchesParams struct {
 // GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus defines parameters for GetApiMonitorsByMonitorIdBatches.
 type GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus string
 
+// GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden defines parameters for GetApiMonitorsByMonitorIdBatches.
+type GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden bool
+
 // GetApiMonitorsByMonitorIdResultsParams defines parameters for GetApiMonitorsByMonitorIdResults.
 type GetApiMonitorsByMonitorIdResultsParams struct {
 	// Days The last days to read, 1 to 400. Default: 7. Leave out with start and end.
 	Days *int `form:"days,omitempty" json:"days,omitempty"`
 
 	// Start The window's start, inclusive, in epoch milliseconds. Needs end.
-	Start *int `form:"start,omitempty" json:"start,omitempty"`
+	Start *int64 `form:"start,omitempty" json:"start,omitempty"`
 
 	// End The window's end, exclusive, in epoch milliseconds. Needs start.
-	End *int `form:"end,omitempty" json:"end,omitempty"`
+	End *int64 `form:"end,omitempty" json:"end,omitempty"`
 
 	// TimeZone The IANA time zone days are cut in, e.g. Europe/Amsterdam. Default: UTC.
 	TimeZone *string `form:"timeZone,omitempty" json:"timeZone,omitempty"`
@@ -67612,10 +67630,10 @@ type GetApiMonitorsByMonitorIdResultsLatestParams struct {
 	Days *int `form:"days,omitempty" json:"days,omitempty"`
 
 	// Start The window's start, inclusive, in epoch milliseconds. Needs end.
-	Start *int `form:"start,omitempty" json:"start,omitempty"`
+	Start *int64 `form:"start,omitempty" json:"start,omitempty"`
 
 	// End The window's end, exclusive, in epoch milliseconds. Needs start.
-	End *int `form:"end,omitempty" json:"end,omitempty"`
+	End *int64 `form:"end,omitempty" json:"end,omitempty"`
 
 	// Limit How many results, newest first, 1 to 50.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -67639,12 +67657,12 @@ type GetApiMonitorsByMonitorIdTopicsParams struct {
 	Days *int `form:"days,omitempty" json:"days,omitempty"`
 
 	// Start The window's start, inclusive, in epoch milliseconds. Needs end.
-	Start *int `form:"start,omitempty" json:"start,omitempty"`
+	Start *int64 `form:"start,omitempty" json:"start,omitempty"`
 
 	// End The window's end, exclusive, in epoch milliseconds. Needs start.
-	End *int `form:"end,omitempty" json:"end,omitempty"`
+	End *int64 `form:"end,omitempty" json:"end,omitempty"`
 
-	// OutcomeMonitorId The evaluation whose pass counts as resolved. Default: the one that judged most of the same items.
+	// OutcomeMonitorId The evaluation whose pass counts as resolved. Default: the one that judged most of the same items, also when the one sent judged none of them; `outcome` names the one read.
 	OutcomeMonitorId *string `form:"outcomeMonitorId,omitempty" json:"outcomeMonitorId,omitempty"`
 }
 
@@ -185277,7 +185295,7 @@ func NewGetApiMonitorsByMonitorIdResultsRequest(server string, monitorId string,
 
 		if params.Start != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -185289,7 +185307,7 @@ func NewGetApiMonitorsByMonitorIdResultsRequest(server string, monitorId string,
 
 		if params.End != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -185374,7 +185392,7 @@ func NewGetApiMonitorsByMonitorIdResultsLatestRequest(server string, monitorId s
 
 		if params.Start != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -185386,7 +185404,7 @@ func NewGetApiMonitorsByMonitorIdResultsLatestRequest(server string, monitorId s
 
 		if params.End != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -185483,7 +185501,7 @@ func NewGetApiMonitorsByMonitorIdTopicsRequest(server string, monitorId string, 
 
 		if params.Start != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -185495,7 +185513,7 @@ func NewGetApiMonitorsByMonitorIdTopicsRequest(server string, monitorId string, 
 
 		if params.End != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -217592,7 +217610,7 @@ type GetApiMonitorsResultsSummaryResponse struct {
 		ContentHidden *GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 		CostHidden    *GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
 		Evaluations   []struct {
-			CappedUntil   *int     `json:"cappedUntil"`
+			CappedUntil   *int64   `json:"cappedUntil"`
 			CostPerDayUsd *float32 `json:"costPerDayUsd"`
 			Days          []struct {
 				CostUsd *float32 `json:"costUsd"`
@@ -217611,9 +217629,9 @@ type GetApiMonitorsResultsSummaryResponse struct {
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
 				Skipped    int      `json:"skipped"`
-				Start      int      `json:"start"`
+				Start      int64    `json:"start"`
 			} `json:"days"`
-			LastRunAt        *int                                                              `json:"lastRunAt,omitempty"`
+			LastRunAt        *int64                                                            `json:"lastRunAt,omitempty"`
 			LateTraces       *int                                                              `json:"lateTraces,omitempty"`
 			Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
 			MonitorId        string                                                            `json:"monitorId"`
@@ -217641,8 +217659,8 @@ type GetApiMonitorsResultsSummaryResponse struct {
 			} `json:"totals"`
 		} `json:"evaluations"`
 		Window struct {
-			End      int    `json:"end"`
-			Start    int    `json:"start"`
+			End      int64  `json:"end"`
+			Start    int64  `json:"start"`
 			TimeZone string `json:"timeZone"`
 		} `json:"window"`
 	}
@@ -218002,18 +218020,19 @@ type GetApiMonitorsByMonitorIdBatchesResponse struct {
 			Capped      int                                                              `json:"capped"`
 			Error       *string                                                          `json:"error"`
 			Failed      int                                                              `json:"failed"`
-			FinishedAt  *int                                                             `json:"finishedAt"`
+			FinishedAt  *int64                                                           `json:"finishedAt"`
 			Judged      int                                                              `json:"judged"`
 			Matched     int                                                              `json:"matched"`
-			PeriodEnd   int                                                              `json:"periodEnd"`
-			PeriodStart int                                                              `json:"periodStart"`
+			PeriodEnd   int64                                                            `json:"periodEnd"`
+			PeriodStart int64                                                            `json:"periodStart"`
 			ResultsGone *bool                                                            `json:"resultsGone,omitempty"`
 			Sent        int                                                              `json:"sent"`
 			Skipped     int                                                              `json:"skipped"`
-			StartedAt   int                                                              `json:"startedAt"`
+			StartedAt   int64                                                            `json:"startedAt"`
 			Status      GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus `json:"status"`
 		} `json:"batches"`
-		MonitorId string `json:"monitorId"`
+		ContentHidden *GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+		MonitorId     string                                                            `json:"monitorId"`
 	}
 	JSON404 *struct {
 		Error   string  `json:"error"`
@@ -218086,7 +218105,7 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 			Runs       int      `json:"runs"`
 			ScoreCount int      `json:"scoreCount"`
 			Skipped    int      `json:"skipped"`
-			Start      int      `json:"start"`
+			Start      int64    `json:"start"`
 		} `json:"series"`
 		Totals struct {
 			CostUsd *float32 `json:"costUsd"`
@@ -218107,8 +218126,8 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 			Skipped    int      `json:"skipped"`
 		} `json:"totals"`
 		Versions []struct {
-			FirstRunAt int `json:"firstRunAt"`
-			LastRunAt  int `json:"lastRunAt"`
+			FirstRunAt int64 `json:"firstRunAt"`
+			LastRunAt  int64 `json:"lastRunAt"`
 			Series     []struct {
 				CostUsd *float32 `json:"costUsd"`
 				Errors  int      `json:"errors"`
@@ -218126,7 +218145,7 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
 				Skipped    int      `json:"skipped"`
-				Start      int      `json:"start"`
+				Start      int64    `json:"start"`
 			} `json:"series"`
 			Totals struct {
 				CostUsd *float32 `json:"costUsd"`
@@ -218149,9 +218168,9 @@ type GetApiMonitorsByMonitorIdResultsResponse struct {
 			Version *int `json:"version"`
 		} `json:"versions"`
 		Window struct {
-			End         int                                                                  `json:"end"`
+			End         int64                                                                `json:"end"`
 			Granularity GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity `json:"granularity"`
-			Start       int                                                                  `json:"start"`
+			Start       int64                                                                `json:"start"`
 			TimeZone    string                                                               `json:"timeZone"`
 		} `json:"window"`
 	}
@@ -218196,7 +218215,7 @@ type GetApiMonitorsByMonitorIdResultsLatestResponse struct {
 			DurationMs     *float32                                                               `json:"durationMs"`
 			EvaluationId   string                                                                 `json:"evaluationId"`
 			Label          *string                                                                `json:"label"`
-			OccurredAt     int                                                                    `json:"occurredAt"`
+			OccurredAt     int64                                                                  `json:"occurredAt"`
 			Passed         *bool                                                                  `json:"passed"`
 			Score          *float32                                                               `json:"score"`
 			SkipCode       *string                                                                `json:"skipCode,omitempty"`
@@ -260167,7 +260186,7 @@ func ParseGetApiMonitorsResultsSummaryResponse(rsp *http.Response) (*GetApiMonit
 			ContentHidden *GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
 			CostHidden    *GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
 			Evaluations   []struct {
-				CappedUntil   *int     `json:"cappedUntil"`
+				CappedUntil   *int64   `json:"cappedUntil"`
 				CostPerDayUsd *float32 `json:"costPerDayUsd"`
 				Days          []struct {
 					CostUsd *float32 `json:"costUsd"`
@@ -260186,9 +260205,9 @@ func ParseGetApiMonitorsResultsSummaryResponse(rsp *http.Response) (*GetApiMonit
 					Runs       int      `json:"runs"`
 					ScoreCount int      `json:"scoreCount"`
 					Skipped    int      `json:"skipped"`
-					Start      int      `json:"start"`
+					Start      int64    `json:"start"`
 				} `json:"days"`
-				LastRunAt        *int                                                              `json:"lastRunAt,omitempty"`
+				LastRunAt        *int64                                                            `json:"lastRunAt,omitempty"`
 				LateTraces       *int                                                              `json:"lateTraces,omitempty"`
 				Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
 				MonitorId        string                                                            `json:"monitorId"`
@@ -260216,8 +260235,8 @@ func ParseGetApiMonitorsResultsSummaryResponse(rsp *http.Response) (*GetApiMonit
 				} `json:"totals"`
 			} `json:"evaluations"`
 			Window struct {
-				End      int    `json:"end"`
-				Start    int    `json:"start"`
+				End      int64  `json:"end"`
+				Start    int64  `json:"start"`
 				TimeZone string `json:"timeZone"`
 			} `json:"window"`
 		}
@@ -260573,18 +260592,19 @@ func ParseGetApiMonitorsByMonitorIdBatchesResponse(rsp *http.Response) (*GetApiM
 				Capped      int                                                              `json:"capped"`
 				Error       *string                                                          `json:"error"`
 				Failed      int                                                              `json:"failed"`
-				FinishedAt  *int                                                             `json:"finishedAt"`
+				FinishedAt  *int64                                                           `json:"finishedAt"`
 				Judged      int                                                              `json:"judged"`
 				Matched     int                                                              `json:"matched"`
-				PeriodEnd   int                                                              `json:"periodEnd"`
-				PeriodStart int                                                              `json:"periodStart"`
+				PeriodEnd   int64                                                            `json:"periodEnd"`
+				PeriodStart int64                                                            `json:"periodStart"`
 				ResultsGone *bool                                                            `json:"resultsGone,omitempty"`
 				Sent        int                                                              `json:"sent"`
 				Skipped     int                                                              `json:"skipped"`
-				StartedAt   int                                                              `json:"startedAt"`
+				StartedAt   int64                                                            `json:"startedAt"`
 				Status      GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus `json:"status"`
 			} `json:"batches"`
-			MonitorId string `json:"monitorId"`
+			ContentHidden *GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+			MonitorId     string                                                            `json:"monitorId"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
@@ -260659,7 +260679,7 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 				Runs       int      `json:"runs"`
 				ScoreCount int      `json:"scoreCount"`
 				Skipped    int      `json:"skipped"`
-				Start      int      `json:"start"`
+				Start      int64    `json:"start"`
 			} `json:"series"`
 			Totals struct {
 				CostUsd *float32 `json:"costUsd"`
@@ -260680,8 +260700,8 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 				Skipped    int      `json:"skipped"`
 			} `json:"totals"`
 			Versions []struct {
-				FirstRunAt int `json:"firstRunAt"`
-				LastRunAt  int `json:"lastRunAt"`
+				FirstRunAt int64 `json:"firstRunAt"`
+				LastRunAt  int64 `json:"lastRunAt"`
 				Series     []struct {
 					CostUsd *float32 `json:"costUsd"`
 					Errors  int      `json:"errors"`
@@ -260699,7 +260719,7 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 					Runs       int      `json:"runs"`
 					ScoreCount int      `json:"scoreCount"`
 					Skipped    int      `json:"skipped"`
-					Start      int      `json:"start"`
+					Start      int64    `json:"start"`
 				} `json:"series"`
 				Totals struct {
 					CostUsd *float32 `json:"costUsd"`
@@ -260722,9 +260742,9 @@ func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiM
 				Version *int `json:"version"`
 			} `json:"versions"`
 			Window struct {
-				End         int                                                                  `json:"end"`
+				End         int64                                                                `json:"end"`
 				Granularity GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity `json:"granularity"`
-				Start       int                                                                  `json:"start"`
+				Start       int64                                                                `json:"start"`
 				TimeZone    string                                                               `json:"timeZone"`
 			} `json:"window"`
 		}
@@ -260771,7 +260791,7 @@ func ParseGetApiMonitorsByMonitorIdResultsLatestResponse(rsp *http.Response) (*G
 				DurationMs     *float32                                                               `json:"durationMs"`
 				EvaluationId   string                                                                 `json:"evaluationId"`
 				Label          *string                                                                `json:"label"`
-				OccurredAt     int                                                                    `json:"occurredAt"`
+				OccurredAt     int64                                                                  `json:"occurredAt"`
 				Passed         *bool                                                                  `json:"passed"`
 				Score          *float32                                                               `json:"score"`
 				SkipCode       *string                                                                `json:"skipCode,omitempty"`

@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 
+from ..types import UNSET, Unset
+
 if TYPE_CHECKING:
     from ..models.get_api_monitors_by_monitor_id_batches_response_200_batches_item import (
         GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem,
@@ -20,10 +22,12 @@ class GetApiMonitorsByMonitorIdBatchesResponse200:
     Attributes:
         monitor_id (str):
         batches (list[GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem]):
+        content_hidden (bool | Unset):
     """
 
     monitor_id: str
     batches: list[GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem]
+    content_hidden: bool | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         monitor_id = self.monitor_id
@@ -33,6 +37,8 @@ class GetApiMonitorsByMonitorIdBatchesResponse200:
             batches_item = batches_item_data.to_dict()
             batches.append(batches_item)
 
+        content_hidden = self.content_hidden
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -41,6 +47,8 @@ class GetApiMonitorsByMonitorIdBatchesResponse200:
                 "batches": batches,
             }
         )
+        if content_hidden is not UNSET:
+            field_dict["contentHidden"] = content_hidden
 
         return field_dict
 
@@ -60,9 +68,12 @@ class GetApiMonitorsByMonitorIdBatchesResponse200:
 
             batches.append(batches_item)
 
+        content_hidden = d.pop("contentHidden", UNSET)
+
         get_api_monitors_by_monitor_id_batches_response_200 = cls(
             monitor_id=monitor_id,
             batches=batches,
+            content_hidden=content_hidden,
         )
 
         return get_api_monitors_by_monitor_id_batches_response_200
