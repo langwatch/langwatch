@@ -141,6 +141,8 @@ export type TestEstimate = Readonly<{
   matchedPerDay?: number | undefined;
   /** What one judge call costs; absent when it is not priced. */
   costPerCallUsd?: number | undefined;
+  /** The judge calls a model whose price is not known. */
+  isUnpriced?: boolean | undefined;
 }>;
 
 /** "Latest 5 of about 1,240", or that more matched where no count is at hand. */
@@ -199,13 +201,11 @@ export function testPlanLineOf(input: {
   estimate: TestEstimate;
 }): string {
   if (input.listed === 0) return "";
-  const cost = testCostWordsOf({
-    count: input.listed,
-    costPerCallUsd: input.estimate.costPerCallUsd,
-  });
-  const { listed, checkedMatches } = input;
+  const { listed, checkedMatches, estimate } = input;
+  const cost = testCostWordsOf({ count: listed, costPerCallUsd: estimate.costPerCallUsd });
+  const billed = estimate.isUnpriced ? "Each call is billed as a test" : "";
   const matched = testCheckedWordsOf({ listed, checkedMatches }) ?? matchedWordsOf(input);
-  return [matched, cost && `${cost} to run`].filter((words) => words !== "").join(" · ");
+  return [matched, cost && `${cost} to run`, billed].filter((words) => words !== "").join(" · ");
 }
 
 /** Said when the project no longer keeps the start of the picked range. */

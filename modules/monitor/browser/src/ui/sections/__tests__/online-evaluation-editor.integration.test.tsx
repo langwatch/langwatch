@@ -1822,6 +1822,36 @@ describe("given Test it", () => {
     await waitFor(() => expect(screen.getAllByTestId("test-verdict")).toHaveLength(50));
   });
 
+  /** @scenario "Test it says its calls are billed when a judge call has no price" */
+  it("says each call is billed as a test beside the listed traces", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+      cutToDays: null,
+    };
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: false },
+      matched: { perDay: 180, isAtLeast: false },
+      calls: { perDay: 180, isAtLeast: false },
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", tokensPerCall: 900, sizedFrom: "sample" },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("test-plan")).toHaveTextContent("Each call is billed as a test"),
+      { timeout: 3_000 },
+    );
+  });
+
   /** @scenario "Listed traces that did not run are counted" */
   it("counts a listed trace the run left out beside the verdicts", async () => {
     const listed = [...TEST_RESULT.traces, { traceId: "trace_gone", variables: { input: "Hi" } }];
@@ -3616,6 +3646,29 @@ describe("given PII detection", () => {
       expect(within(screen.getByTestId(`pii-kind-${kind}`)).getByRole("checkbox")).toBeChecked();
     }
     expect(screen.getByTestId("pii-threshold")).toHaveValue(0.5);
+  });
+
+  /** @scenario "The cost of PII detection never reads as a floor" */
+  it("shows the cost without at least when the calls are a floor", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: true },
+      matched: { perDay: 180, isAtLeast: true },
+      calls: { perDay: 180, isAtLeast: true },
+      costPerCallUsd: 0.01,
+      costPerDayUsd: 1.8,
+      pricing: { basis: "model_rate", tokensPerCall: 900, sizedFrom: "sample" },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("pii");
+
+    const strip = screen.getByTestId("cost-strip");
+    await waitFor(() => expect(strip).toHaveTextContent("$1.80 a day"), { timeout: 3_000 });
+    expect(strip).toHaveTextContent("at least 180 a day");
+    expect(strip).not.toHaveTextContent("at least $1.80");
   });
 
   /** @scenario "With redaction off the note offers to turn it on" */

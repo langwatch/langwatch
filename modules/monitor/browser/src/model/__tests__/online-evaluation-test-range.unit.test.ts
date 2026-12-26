@@ -63,6 +63,14 @@ describe("given the line under the menus", () => {
     expect(lineOf({ listed: 0, hasMore: false })).toBe("");
   });
 
+  /** @scenario "Test it says its calls are billed when a judge call has no price" */
+  it("says each call is billed only when its price is not known", () => {
+    expect(lineOf({ estimate: { isUnpriced: true } })).toBe(
+      "Latest 5 listed, more matched · Each call is billed as a test",
+    );
+    expect(lineOf({ hasMore: false, estimate: { costPerCallUsd: 0 } })).toBe("");
+  });
+
   /** @scenario "Test it says how many matches its conditions were checked on when it lists too few" */
   it("counts the checked matches in place of the estimate", () => {
     expect(lineOf({ listed: 3, checkedMatches: 200, estimate: {} })).toBe(

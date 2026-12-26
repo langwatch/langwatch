@@ -5,6 +5,7 @@
  */
 import {
   useLwqlStatementParse,
+  type LwqlStatementParse,
   type LwqlDescribeResult,
   type LwqlStatementAnswer,
   type StatementCheckLike,
@@ -298,6 +299,35 @@ function reprintedFor({
   };
 }
 
+/**
+ * The level whose variables the judge reads. A level change that keeps a query Simple cannot show
+ * keeps them too, until describe accepts another query, or one the level before had refused.
+ */
+function useVariablesLevel({
+  statement,
+  level,
+}: {
+  statement: Pick<
+    LwqlStatementParse<MonitorParse>,
+    "statement" | "check" | "isConfirmed" | "isEditableInWords"
+  >;
+  level: EditorLevel;
+}) {
+  const [variablesLevel, setVariablesLevel] = useState(level);
+  const [keptStatement, setKeptStatement] = useState<string | undefined>(undefined);
+  const isAcceptedHere = statement.isConfirmed && statement.statement !== keptStatement;
+  if (variablesLevel !== level && (statement.isEditableInWords || isAcceptedHere)) {
+    setVariablesLevel(level);
+  }
+  return {
+    variablesLevel,
+    setVariablesLevel,
+    keepVariables: () => {
+      if (statement.check.status !== "invalid") setKeptStatement(statement.statement);
+    },
+  };
+}
+
 export function useWhatToEvaluate({
   projectId,
   initialStatement,
@@ -343,8 +373,10 @@ export function useWhatToEvaluate({
     printsBack: ({ statement: text, parsed }) =>
       printsBack({ statement: sentOf(text), parts: parsed.parts, level, isBatch }),
   });
-  const [variablesLevel, setVariablesLevel] = useState(level);
-  if (statement.isEditableInWords && variablesLevel !== level) setVariablesLevel(level);
+  const { variablesLevel, setVariablesLevel, keepVariables } = useVariablesLevel({
+    statement,
+    level,
+  });
   const endConditionIssue = useEndConditionIssue({
     projectId,
     level: savedLevel,
@@ -358,6 +390,7 @@ export function useWhatToEvaluate({
     if (fromKey === toKey) return;
     // Words hold this statement in full or it stays as the member wrote it, never half of it.
     if (!statement.isEditableInWords && statement.statement.trim().length > 0) {
+      keepVariables();
       held.set(next);
       return;
     }

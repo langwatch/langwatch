@@ -51,8 +51,8 @@ export type BackfillPageCheck = Readonly<{
   matched: number;
   alreadyJudged: number;
   toJudge: readonly TraceCandidate[];
-  /** How many of `toJudge` have a good result from another version. */
-  judgedByAnotherVersion: number;
+  /** The traces of `toJudge` that have a good result from another version. */
+  judgedByAnotherVersion: readonly string[];
 }>;
 
 /** What a sent trace carries from its match. */
@@ -140,7 +140,7 @@ export class EvaluationBackfillPageService {
     );
     const matched = await this.matchedOf({ target, traces: sampled, range, reads });
     if (matched.length === 0) {
-      return { matched: 0, alreadyJudged: 0, toJudge: [], judgedByAnotherVersion: 0 };
+      return { matched: 0, alreadyJudged: 0, toJudge: [], judgedByAnotherVersion: [] };
     }
     const times = matched.map((trace) => trace.occurredAt);
     const results = await this.deps.results.findJudgedTraces({
@@ -158,7 +158,9 @@ export class EvaluationBackfillPageService {
       matched: matched.length,
       alreadyJudged: matched.length - toJudge.length,
       toJudge,
-      judgedByAnotherVersion: toJudge.filter((trace) => atOther.has(trace.traceId)).length,
+      judgedByAnotherVersion: toJudge
+        .map((trace) => trace.traceId)
+        .filter((traceId) => atOther.has(traceId)),
     };
   }
 

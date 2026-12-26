@@ -298,7 +298,7 @@ export class EvaluationDraftTraceReadService {
       projectId: read.caller.project.id,
       preconditions: conditions,
       protections: read.caller.protections,
-      traceIds: found.ids,
+      traceIds: found.ids.slice(0, want),
       ...(keep === undefined ? {} : { want: keep }),
       signal,
     });

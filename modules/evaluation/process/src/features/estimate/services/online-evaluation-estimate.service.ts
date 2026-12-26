@@ -16,7 +16,11 @@ import {
   type ModelCostRate,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
-import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
+import {
+  holdsQueryOnlyPrecondition,
+  type MonitorApi,
+  type MonitorMatchPlan,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
@@ -392,6 +396,7 @@ export class OnlineEvaluationEstimateService {
   }): Promise<z.infer<typeof metSchema>> {
     const isChecked = preconditions.length > 0 && run.judgedLevel !== "batch" && counted.count > 0;
     if (!isChecked) return { met: 0, checked: 0 };
+    if (holdsQueryOnlyPrecondition(preconditions)) return { met: 0, checked: counted.count };
     const key = estimateCacheKey([
       "met",
       run.projectId,
@@ -405,11 +410,8 @@ export class OnlineEvaluationEstimateService {
     if (cached.success) return cached.data;
     const traceIds = await this.#reads.firstTraceIds({
       run,
-      // A conversation answers by the trace it ends on, which its view's rows name.
-      sql:
-        run.view === "conversations"
-          ? matchStatement({ conditions: run.conditions, level: run.level, view: run.view })
-          : sampleStatement({ conditions: run.conditions, view: run.view }),
+      // The rows counted: a conversation answers by the one trace its row names.
+      sql: matchStatement({ conditions: run.conditions, level: run.level, view: run.view }),
       window: {
         start: Temporal.Instant.from(counted.start),
         end: Temporal.Instant.from(counted.end),
