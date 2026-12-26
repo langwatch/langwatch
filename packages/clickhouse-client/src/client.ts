@@ -73,7 +73,11 @@ import { extractQueryType, extractTableName } from "./statementShape.ts";
 import type { ClickHouseTenantPlacement, PrivateRouteVariable, TenantRoute } from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
 import type { QueryTracer, StatementPlace } from "./tracing.ts";
-import { type TrackedMutation, TrackedMutations } from "./trackedMutations.ts";
+import {
+  type RequestedMutation,
+  type TrackedMutation,
+  TrackedMutations,
+} from "./trackedMutations.ts";
 
 export interface ClickHouseQueryClientOptions {
   /**
@@ -132,6 +136,8 @@ export interface ClickHouseQueryClientOptions {
   moves?: OrganizationMoves | undefined;
   /** The cluster a target (`shared`, or an organisation) names its replicas by; none by default. */
   clusterOf?: ((target: string) => string | undefined) | undefined;
+  /** Told when a target of several replicas does not know the name {@link clusterOf} gives. */
+  onClusterUnknown?: ((input: { cluster: string; replicas: number }) => void) | undefined;
   /** How long one {@link ClickHouseQueryClient.mutate} waits before it reports one running. */
   mutationWaitMs?: number | undefined;
 }
@@ -308,6 +314,7 @@ export class ClickHouseQueryClient {
     insertCoalesceMaxRows,
     moves,
     clusterOf,
+    onClusterUnknown,
     mutationWaitMs,
   }: ClickHouseQueryClientOptions) {
     if (driver === undefined && readerDriver === undefined) {
@@ -338,6 +345,7 @@ export class ClickHouseQueryClient {
         query: (request) => this.query(request),
         sendOnce: (request) => this.commandOnce(request),
         clusterOf: async (tenantId) => clusterOf?.(await this.targetOf({ tenantId })),
+        clusterUnknown: onClusterUnknown,
       },
       waitMs: mutationWaitMs,
     });
@@ -797,6 +805,16 @@ export class ClickHouseQueryClient {
    */
   mutate(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
     return this.mutations.run(input);
+  }
+
+  /** {@link mutate}, sent once per request: a row it stores again afterwards stays. */
+  mutateOnce(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
+    return this.mutations.runOnce(input);
+  }
+
+  /** Sends nothing, and throws as {@link mutate} while what {@link mutateOnce} sent still runs. */
+  settleMutations(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
+    return this.mutations.settle(input);
   }
 
   /** {@link command} with no retry in place, for a statement that must not run twice. */

@@ -25,7 +25,11 @@ import {
 } from "./appliedToken.ts";
 import { mergeAppliedEventIds } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition } from "./foldProjection.types.ts";
-import { type ProjectionStoreContext, readWindowAround } from "./projectionStoreContext.ts";
+import {
+  type ErasedStateContext,
+  type ProjectionStoreContext,
+  readWindowAround,
+} from "./projectionStoreContext.ts";
 import { projectionConsumes } from "./sealedProjection.ts";
 
 const logger = createLogger("langwatch:event-sourcing:fold-executor");
@@ -1048,7 +1052,7 @@ export class FoldProjectionExecutor {
    */
   async refoldRemaining<State, E extends Event>(
     projection: FoldProjectionDefinition<State, E>,
-    context: ProjectionStoreContext,
+    context: ErasedStateContext,
   ): Promise<{ refolded: number }> {
     if (!projection.eventLoader) {
       throw new ConfigurationError(

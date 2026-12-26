@@ -32,6 +32,7 @@ import {
 } from "../../rules/experiment-run-stored-target.rules.ts";
 import { ExperimentRunRepository } from "../experiment-run.repository.ts";
 import type { ExperimentWorkflowVersionRepository } from "../experiment-workflow-version.repository.ts";
+import { ClickHouseExperimentRunStateRepository } from "./clickhouse.experiment-run-state.repository.ts";
 import {
   buildDedupedRunItemsWhere,
   computeOccurredAtRangeForRuns,
@@ -279,6 +280,23 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
       };
       await clickhouse.mutate({ mutations: [mutation] });
     }
+  }
+
+  async settleStateDeletes({
+    tenantId,
+    runKeys,
+    erasureId,
+  }: {
+    tenantId: string;
+    runKeys: readonly string[];
+    erasureId: string;
+  }): Promise<void> {
+    if (runKeys.length === 0) return;
+    await this.erasureClient().settleMutations({
+      mutations: runKeys.map((aggregateId) =>
+        ClickHouseExperimentRunStateRepository.deleteOf({ tenantId, aggregateId, erasureId }),
+      ),
+    });
   }
 
   async eraseTraces({

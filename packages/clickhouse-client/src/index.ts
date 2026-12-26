@@ -105,6 +105,7 @@ export {
 export {
   ClickHouseMutationFailedError,
   ClickHouseMutationRunningError,
+  type RequestedMutation,
   type TrackedMutation,
 } from "./trackedMutations.ts";
 export {

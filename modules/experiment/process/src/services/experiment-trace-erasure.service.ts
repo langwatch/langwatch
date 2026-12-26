@@ -31,7 +31,7 @@ const RUN_EVENT_TRACE_ID_PATH = ["traceId"] as const;
 
 type RunItemRows = Pick<
   ExperimentRunRepository,
-  "findCellsOfTraces" | "eraseVerdicts" | "eraseTraces"
+  "findCellsOfTraces" | "eraseVerdicts" | "eraseTraces" | "settleStateDeletes"
 >;
 type RunEvents = Required<
   Pick<OwnEventStore, "read" | "findAggregateIdsOfTraces" | "erase" | "rebuild">
@@ -92,7 +92,7 @@ export class ExperimentTraceErasureService {
     const { requestId, organizationId, projectId, traceIds, chunk } = marked;
     const commands = this.#senders();
     try {
-      await this.#erase(marked);
+      await this.#erase({ marked, erasureId: markedEventId });
     } catch (error) {
       if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
@@ -122,7 +122,13 @@ export class ExperimentTraceErasureService {
   }
 
   /** The events and rows naming a trace go after the verdicts, so a retry finds the cells again. */
-  async #erase(marked: TraceErasureTracesMarkedEventData): Promise<void> {
+  async #erase({
+    marked,
+    erasureId,
+  }: {
+    marked: TraceErasureTracesMarkedEventData;
+    erasureId: string;
+  }): Promise<void> {
     const { projectId: tenantId, traceIds } = marked;
     const events = this.#events();
     const rowCells = await this.rows.findCellsOfTraces({ tenantId, traceIds });
@@ -143,7 +149,7 @@ export class ExperimentTraceErasureService {
         traceIdPath: RUN_EVENT_TRACE_ID_PATH,
         traceIds,
       });
-      await events.rebuild({ tenantId, aggregateIds });
+      await this.#rebuildRuns({ events, tenantId, runKeys: aggregateIds, erasureId });
     }
     // Comments may quote the output; deleted before the rows, so a retry repeats it.
     await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
@@ -151,6 +157,31 @@ export class ExperimentTraceErasureService {
     // A rating that read its cell before the rows went may land after the first sweep: it is
     // taken back by the check after its write, or here, whichever sees it.
     await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
+  }
+
+  /**
+   * A run's old row can take longer to delete than a rebuild waits. That is no failure: the run's
+   * own job waits for it, and this one comes back once the delete is done.
+   */
+  async #rebuildRuns({
+    events,
+    tenantId,
+    runKeys,
+    erasureId,
+  }: {
+    events: RunEvents;
+    tenantId: string;
+    runKeys: readonly string[];
+    erasureId: string;
+  }): Promise<void> {
+    const deletes = { tenantId, runKeys, erasureId };
+    await this.rows.settleStateDeletes(deletes);
+    try {
+      await events.rebuild({ tenantId, aggregateIds: runKeys, erasureId });
+    } catch (error) {
+      await this.rows.settleStateDeletes(deletes);
+      throw error;
+    }
   }
 
   /** The runs of these traces, and those an earlier attempt found, recorded before any erase. */

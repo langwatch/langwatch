@@ -60,10 +60,42 @@ Feature: A long delete is sent once and waited for across retries
       Then a new delete is sent and the row is gone
 
     @integration
+    Scenario: A row stored while another worker's delete runs is deleted too
+      Given a delete that still runs, and a row it names stored since it was sent
+      When the same delete is asked for and the first one ends
+      Then one more delete is sent and the row is gone
+
+    @unit
+    Scenario: A check for rows left that takes too long counts as none for a day
+      Given a delete that finished within the last day, and a server too slow to look for rows left
+      When the same delete is asked for again
+      Then nothing is sent
+
+    @unit
+    Scenario: A check for rows left that takes too long after a day sends the delete again
+      Given a delete that finished more than a day ago, and a server too slow to look for rows left
+      When the same delete is asked for again
+      Then it is sent once more
+
+    @integration
     Scenario: Several deletes are sent together and all waited for
       Given deletes on two tables
       When they are asked for in one call
       Then the call ends once the rows of both tables are gone
+
+  Rule: A request that stores rows again deletes the old ones once
+
+    @integration
+    Scenario: A row stored again after its request's delete stays
+      Given a request sent a delete of a row, and stored the row again
+      When the request asks for the delete again, while it runs and after it finished
+      Then the server ran one delete and holds the new row only
+
+    @integration
+    Scenario: A request waits for the deletes it sent
+      Given a request sent a delete that still runs
+      When it asks whether its deletes are done
+      Then it is told the delete still runs, and once it finished that nothing is left to wait for
 
   Rule: A delete that cannot finish is a failure, with the server's reason
 
@@ -88,7 +120,32 @@ Feature: A long delete is sent once and waited for across retries
       Then the answer is that it still runs until both replicas report it done
 
     @unit
+    Scenario: A server its cluster lists twice is counted once
+      Given a cluster whose name lists each of its two servers twice
+      When the replicas that list a finished delete are counted
+      Then servers are counted and not rows, so one server alone never reads as two
+
+    @unit
     Scenario: A server of one replica is asked alone
       Given a deployment that names a cluster and a server with one replica
       When a delete is asked for
       Then only that server's own list of deletes is read
+
+    @unit
+    Scenario: A server that does not know the cluster's name is asked alone, with a warning
+      Given a server of two replicas that does not know the cluster name the deployment gives
+      When deletes are asked for
+      Then only the answering replica's list is read
+      And one warning names the cluster and the number of replicas
+
+    @unit
+    Scenario: A managed server is asked alone
+      Given a managed server, which refuses the app's user a query to other replicas
+      When the name its replicas go by is asked for
+      Then there is none, while a self-run server goes by the name the deployment gives
+
+    @integration
+    Scenario: The app's user of a managed server deletes and waits with the rights it has
+      Given the user the upgrade made for the app on a managed server
+      When it asks for a delete
+      Then the rows are gone and no right was missing

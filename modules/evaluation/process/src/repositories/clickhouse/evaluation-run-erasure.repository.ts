@@ -79,7 +79,8 @@ export class EvaluationRunClickHouseErasureRepository {
       `,
       params,
     });
-    // In one order, so a retry asks for the same chunks and finds their deletes.
+    // In one order, so a retry mostly asks for the same chunks and finds their deletes. Rows gone
+    // since can shift a chunk: its delete is sent again and finds no events left.
     const evaluationIds = [
       ...new Set([...knownIds, ...found.rows.map((row) => row.evaluationId)]),
     ].toSorted();

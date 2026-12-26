@@ -8,7 +8,11 @@ import { getLangWatchTracer } from "langwatch";
 import { DisabledPipeline } from "./disabledPipeline.ts";
 import { createEventCatalogue } from "./domain/definitions.ts";
 import type { Event, Projection } from "./domain/types.ts";
-import type { EventingParticipation, ReadHintMap } from "./pipeline/feature-eventing.ts";
+import type {
+  EventingParticipation,
+  OwnAggregatesRebuild,
+  ReadHintMap,
+} from "./pipeline/feature-eventing.ts";
 import { peerOwnerOf } from "./pipeline/peerOwner.ts";
 import {
   type SealedPipelineDefinition,
@@ -145,12 +149,15 @@ type CommandsToProcessors<Commands extends RegisteredCommand> = {
 };
 
 /**
+ * How long a refold's jobs may stand still before the wait for them fails: longer than a job waits
+ * between two looks at a delete that still runs (2.5 minutes at most).
+ */
+const REFOLD_STANDSTILL_TIMEOUT_MS = 180_000;
+
+/**
  * Central event sourcing infrastructure: event store, global queue, projection registry.
  * Supports lazy initialization, graceful degradation, and dependency injection.
  */
-/** How long a refold's jobs may stand still before the wait for them fails. */
-const REFOLD_STANDSTILL_TIMEOUT_MS = 60_000;
-
 export class EventSourcing {
   private readonly tracer = getLangWatchTracer("langwatch.event-sourcing.runtime");
   private readonly pipelines = new Map<string, RegisteredCommandSenders>();
@@ -199,10 +206,7 @@ export class EventSourcing {
   /** The process managers this producer registered and will not run. */
   private readonly _unrunProcessManagers = new Set<string>();
   /** Each registered pipeline's refold of its own aggregates' fold rows, by pipeline name. */
-  private readonly refolds = new Map<
-    string,
-    (input: { tenantId: string; aggregateIds: readonly string[] }) => Promise<void>
-  >();
+  private readonly refolds = new Map<string, (input: OwnAggregatesRebuild) => Promise<void>>();
 
   constructor(options: EventSourcingOptions = {}) {
     this._enabled = options.enabled ?? true;
@@ -706,13 +710,8 @@ export class EventSourcing {
    */
   async refoldAggregates({
     pipeline,
-    tenantId,
-    aggregateIds,
-  }: {
-    pipeline: string;
-    tenantId: string;
-    aggregateIds: readonly string[];
-  }): Promise<void> {
+    ...rebuild
+  }: OwnAggregatesRebuild & { pipeline: string }): Promise<void> {
     const refold = this.refolds.get(pipeline);
     if (!refold) {
       throw new ConfigurationError(
@@ -721,11 +720,11 @@ export class EventSourcing {
         { pipeline },
       );
     }
-    if (aggregateIds.length === 0) return;
+    if (rebuild.aggregateIds.length === 0) return;
     await this.runListedWork({
       name: `refold:${pipeline}:${randomUUID()}`,
       timeoutMs: REFOLD_STANDSTILL_TIMEOUT_MS,
-      work: () => refold({ tenantId, aggregateIds }),
+      work: () => refold(rebuild),
     });
   }
 

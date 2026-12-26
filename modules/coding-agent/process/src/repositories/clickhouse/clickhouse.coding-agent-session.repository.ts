@@ -4,6 +4,7 @@ import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
   type ClickHouseQueryClient,
+  type RequestedMutation,
   idIndexName,
   indexWindow,
   type TenantScopedReader,
@@ -473,6 +474,12 @@ function toRecord({
   };
 }
 
+interface SessionDeletion {
+  tenantId: string;
+  sessionId: string;
+  erasureId: string;
+}
+
 export class CodingAgentSessionClickHouseRepository implements SessionRepository {
   private readonly clickhouse: ClickHouseQueryClient;
   /** The same client behind the proof-checked reader a fenced read goes through (ADR-177). */
@@ -499,6 +506,18 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     this.defaultTraceRetentionDays = defaultTraceRetentionDays;
     this.metrics = metrics;
     this.clock = clock;
+  }
+
+  /** The deletes of one session's row and its id-index row, as one erasure sends them. */
+  static deletesOf({ tenantId, sessionId, erasureId }: SessionDeletion): RequestedMutation[] {
+    return [TABLE_NAME, `${TABLE_NAME}_id_index`].map((table) => ({
+      tenantId,
+      table,
+      change: "DELETE",
+      where: "TenantId = {tenantId:String} AND SessionId = {sessionId:String}",
+      params: { tenantId, sessionId },
+      requestId: erasureId,
+    }));
   }
 
   private reader(authorization: Authorization): TenantScopedReader {
@@ -796,21 +815,9 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return record ? toShownSession(record) : null;
   }
 
-  async deleteSession({
-    tenantId,
-    sessionId,
-  }: {
-    tenantId: string;
-    sessionId: string;
-  }): Promise<void> {
-    await this.clickhouse.mutate({
-      mutations: [TABLE_NAME, `${TABLE_NAME}_id_index`].map((table) => ({
-        tenantId,
-        table,
-        change: "DELETE",
-        where: "TenantId = {tenantId:String} AND SessionId = {sessionId:String}",
-        params: { tenantId, sessionId },
-      })),
+  async deleteSession(input: SessionDeletion): Promise<void> {
+    await this.clickhouse.mutateOnce({
+      mutations: CodingAgentSessionClickHouseRepository.deletesOf(input),
     });
   }
 

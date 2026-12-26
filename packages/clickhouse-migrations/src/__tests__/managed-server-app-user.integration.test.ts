@@ -6,7 +6,12 @@
 import { randomBytes } from "node:crypto";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { MOVE_NAME_PREFIX } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseQueryClient,
+  MOVE_NAME_PREFIX,
+  type QueryRequest,
+  TenantGuard,
+} from "@langwatch/clickhouse-client";
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
 import type * as Observability from "@langwatch/observability";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -234,6 +239,47 @@ describe("given the app's user the upgrade made on a managed server", () => {
       expect(await rowsOf({ client: app, query: parts })).toEqual([{ seen: 1 }]);
       const mutations = `SELECT count() > 0 AS seen FROM system.mutations WHERE database = '${database}'`;
       expect(await rowsOf({ client: app, query: mutations })).toEqual([{ seen: 1 }]);
+    });
+
+    /** @scenario "The app's user of a managed server deletes and waits with the rights it has" */
+    it("deletes rows and waits for it, asking the one replica that answers", async () => {
+      expect(await answerTo("INSERT INTO spans VALUES ('t', 'gone', 1), ('t', 'kept', 1)")).toBe(
+        "accepted",
+      );
+      const send = ({ sql, params, settings }: QueryRequest) => ({
+        query: sql,
+        query_params: params,
+        clickhouse_settings: settings,
+      });
+      const worker = new ClickHouseQueryClient({
+        tenantGuard: new TenantGuard(),
+        clusterOf: () => undefined,
+        mutationWaitMs: 30_000,
+        driver: {
+          execute: async <Row>(request: QueryRequest) => {
+            const result = await app.query({ ...send(request), format: "JSONEachRow" });
+            return { rows: await result.json<Row>() };
+          },
+          insert: async () => undefined,
+          command: async (request) => void (await app.command(send(request))),
+        },
+      });
+
+      await worker.mutate({
+        mutations: [
+          {
+            tenantId: "t",
+            table: "spans",
+            change: "DELETE",
+            where: "TenantId = {tenantId:String} AND Id IN {ids:Array(String)}",
+            params: { tenantId: "t", ids: ["gone"] },
+          },
+        ],
+      });
+
+      expect(await rowsOf({ client: app, query: "SELECT Id FROM spans" })).toEqual([
+        { Id: "kept" },
+      ]);
     });
 
     /** @scenario "The app's user of a managed server reads and writes rows and nothing more" */

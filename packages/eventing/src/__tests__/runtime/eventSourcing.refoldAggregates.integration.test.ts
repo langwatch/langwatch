@@ -188,6 +188,7 @@ describe("rebuilding a fold's aggregate after an erase (real Group Queue)", () =
         pipeline: "sessions",
         tenantId: tenant,
         aggregateIds: ["session-1"],
+        erasureId: "erasure-1",
       });
 
       expect(rows.rows.get("session-1")?.traceIds).toEqual(["trace-a", "trace-b"]);
@@ -223,6 +224,7 @@ describe("rebuilding a fold's aggregate after an erase (real Group Queue)", () =
         pipeline: "sessions",
         tenantId: tenant,
         aggregateIds: ["session-1"],
+        erasureId: "erasure-1",
       });
 
       expect(rows.rows.has("session-1")).toBe(false);

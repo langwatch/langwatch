@@ -13,6 +13,7 @@ import {
   incrementEventSourcingEventsStored,
   observeEventSourcingStoreDuration,
 } from "../metrics.ts";
+import type { OwnAggregatesRebuild } from "../pipeline/feature-eventing.ts";
 import type { DispatchableMessage } from "../process-manager/outbox/outboxDispatcherService.ts";
 import type {
   NewOutboxMessage,
@@ -628,10 +629,7 @@ export class EventSourcingService<
   }
 
   /** Refolds these aggregates on this pipeline's fold lanes after an erasure (ADR-217 §12). */
-  async refoldAggregates(input: {
-    tenantId: string;
-    aggregateIds: readonly string[];
-  }): Promise<void> {
+  async refoldAggregates(input: OwnAggregatesRebuild): Promise<void> {
     await this.router.refoldAggregates(input);
   }
 

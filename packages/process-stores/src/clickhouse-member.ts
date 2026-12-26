@@ -20,7 +20,6 @@ import {
   DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
   DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
-  MANAGED_SERVER_CLUSTER,
   MANAGED_SERVER_QUERY_SETTINGS,
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
@@ -141,9 +140,23 @@ export function vendorClickHouseClientOptions({
   };
 }
 
-/** The name a server's replicas are asked together by: its own on a managed server. */
-function clusterNameOf(server: { config: ClickHouseConfig; instance: string }): string | undefined {
-  return isManagedServer(server) ? MANAGED_SERVER_CLUSTER : server.config.cluster;
+/**
+ * The name a server's replicas are asked together by. None on a managed server: it refuses the
+ * app's user a query to other replicas, so the one that answers speaks for them.
+ */
+export function clusterNameOf(server: {
+  config: ClickHouseConfig;
+  instance: string;
+}): string | undefined {
+  return isManagedServer(server) ? undefined : server.config.cluster;
+}
+
+function warnClusterUnknown(server: { cluster: string; replicas: number }): void {
+  createLogger("langwatch:clickhouse:mutations").warn(
+    server,
+    "this ClickHouse server does not know the cluster CLICKHOUSE_CLUSTER names, so a delete is " +
+      "checked on one of its replicas only",
+  );
 }
 
 function isManagedServer({
@@ -883,6 +896,7 @@ export function buildClickHouse(options: {
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
     placementOf: (tenantId) => connection.placementOf(tenantId),
     clusterOf: (target) => clusterNameOf({ config, instance: target }),
+    onClusterUnknown: warnClusterUnknown,
   });
 
   return {

@@ -90,3 +90,9 @@ export interface ProjectionStoreContext {
    */
   isReplay?: boolean;
 }
+
+/** What a rebuild after an erasure hands a store (ADR-217 §12). */
+export interface ErasedStateContext extends ProjectionStoreContext {
+  /** The erasure, the same on every retry, so the state it replaces is deleted once. */
+  erasureId: string;
+}

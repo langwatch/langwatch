@@ -32,6 +32,9 @@ export class MemoryCodingAgentTraceSessionRepository extends CodingAgentTraceSes
     this.memory.sessionEvents.splice(0, this.memory.sessionEvents.length, ...kept);
   }
 
+  /** A session's row is gone as soon as it is deleted here. */
+  async settleSessionDeletes(): Promise<void> {}
+
   async sessionIdsOfTraces(input: {
     tenantId: string;
     traceIds: readonly string[];

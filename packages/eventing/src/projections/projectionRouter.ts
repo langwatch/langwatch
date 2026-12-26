@@ -28,6 +28,7 @@ import {
   observeEsSubscriberDuration,
   withMetrics,
 } from "../metrics.ts";
+import type { OwnAggregatesRebuild } from "../pipeline/feature-eventing.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationStrategy } from "../queues/index.ts";
 import {
@@ -56,7 +57,7 @@ import type { FoldProjectionDefinition, FoldStateRead } from "./foldProjection.t
 import { FoldProjectionExecutor } from "./foldProjectionExecutor.ts";
 import type { MapProjectionDefinition } from "./mapProjection.types.ts";
 import { MapProjectionExecutor } from "./mapProjectionExecutor.ts";
-import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type { ErasedStateContext, ProjectionStoreContext } from "./projectionStoreContext.ts";
 import type { ReplayMarkerChecker } from "./replayMarkerCheck.ts";
 import {
   type FoldProjectionView,
@@ -770,15 +771,14 @@ export class ProjectionRouter<
   async refoldAggregates({
     tenantId,
     aggregateIds,
-  }: {
-    tenantId: string;
-    aggregateIds: readonly string[];
-  }): Promise<void> {
+    erasureId,
+  }: OwnAggregatesRebuild): Promise<void> {
     if (aggregateIds.length === 0) return;
     const jobs = aggregateIds.map((aggregateId) => ({
       tenantId,
       aggregateType: this.aggregateType,
       aggregateId,
+      erasureId,
     }));
     for (const [projectionName, { definition: fold }] of this.foldProjections) {
       if (fold.key || fold.options?.disabled) continue;
@@ -809,10 +809,11 @@ export class ProjectionRouter<
       projectionName,
       tenantId: job.tenantId,
     });
-    const context: ProjectionStoreContext = {
+    const context: ErasedStateContext = {
       aggregateId: job.aggregateId,
       tenantId: createTenantId(job.tenantId),
       retentionPolicy,
+      erasureId: job.erasureId,
     };
     await this.getFoldProjection(projectionName).open(async (fold) => {
       const { refolded } = await this.foldExecutor.refoldRemaining(fold, context);

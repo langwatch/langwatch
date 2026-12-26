@@ -19,11 +19,7 @@ export type OwnEventLog = () => OwnEventLogReads | undefined;
 
 /** The runtime's refold of a pipeline's aggregates, read at call time; absent where none runs. */
 export type OwnAggregateRefold = () =>
-  | ((input: {
-      pipeline: string;
-      tenantId: string;
-      aggregateIds: readonly string[];
-    }) => Promise<void>)
+  | ((input: OwnAggregatesRebuild & { pipeline: string }) => Promise<void>)
   | undefined;
 
 type OwnEventLogReads = Pick<
@@ -154,7 +150,11 @@ export class PipelineEventStore implements OwnEventStore {
   };
 
   /** Refolds only its own aggregates; a process whose eventing does not refold refuses by name. */
-  readonly rebuild = async ({ tenantId, aggregateIds }: OwnAggregatesRebuild): Promise<void> => {
+  readonly rebuild = async ({
+    tenantId,
+    aggregateIds,
+    erasureId,
+  }: OwnAggregatesRebuild): Promise<void> => {
     this.#open("rebuild");
     if (aggregateIds.length === 0) return;
     const refold = this.refold();
@@ -164,7 +164,7 @@ export class PipelineEventStore implements OwnEventStore {
         details: "cannot rebuild its own aggregates: this process's eventing does not refold.",
       });
     }
-    await refold({ pipeline: this.pipeline, tenantId, aggregateIds });
+    await refold({ pipeline: this.pipeline, tenantId, aggregateIds, erasureId });
   };
 
   #open(operation: OwnEventOperation): {

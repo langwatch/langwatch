@@ -174,6 +174,27 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the run's progress is folded again without the erased trace's content
 
   @integration
+  Scenario: A run whose old row takes long to delete is deleted and rebuilt once
+    Given the erasure job rebuilds an experiment run and ClickHouse is slow to delete its old row
+    When the job asks again on its last attempt, while the delete runs and after it finished
+    Then each earlier attempt ends as a wait, which is no failure
+    And the server ran one delete of the run's row, and the row left holds the results left
+
+  @unit
+  Scenario: A session whose old row takes long to delete makes the erasure wait
+    Given the erasure job rebuilds a coding agent session whose old row is still being deleted
+    When the rebuild stops waiting, on the job's last attempt
+    Then the attempt ends as a wait, and no failure is recorded
+    And once the delete finished the next attempt erases the traces
+
+  @integration
+  Scenario: A session's row is deleted once per erasure and a rebuilt one stays
+    Given ClickHouse is slow to delete a coding agent session's row for an erasure
+    When the row is stored again and the same erasure asks for the delete once more
+    Then the erasure is told to wait while the delete runs
+    And the old row is gone and the new one stays
+
+  @integration
   Scenario: The erasure job erases the traces' annotations, pins, sent alerts and voice sessions
     Given an erasure request marked for deletion
     And the traces have annotations, queue items, a pin, a sent alert and a voice session
@@ -296,6 +317,13 @@ Feature: Archive traces and delete them forever (GDPR)
     When the failure is recorded
     Then the count of failed erasures goes up for evaluation
     And one error line names the request and evaluation, even though no email is sent
+
+  @unit
+  Scenario: A failure recorded on a request reaches its requester and our alerts
+    Given an erasure request filed by Ana
+    When an owner gives up on its traces, or marking them gives up
+    Then Ana is emailed and the failure is counted for the step that failed
+    And a failure is counted too when the requester has no address
 
   @integration
   Scenario: A failed request shows Failed with a Retry action

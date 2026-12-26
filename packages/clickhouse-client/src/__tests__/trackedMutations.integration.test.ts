@@ -250,6 +250,58 @@ describe("ClickHouseQueryClient.mutate", () => {
     });
   });
 
+  /** @scenario "A row stored while another worker's delete runs is deleted too" */
+  it("sends one more delete for a row stored while the first one ran", async () => {
+    await store(["during"]);
+    await hold();
+    const asked = () => newWorker().mutate({ mutations: [deleteOf(["during"])] });
+    try {
+      await expect(asked()).rejects.toBeInstanceOf(ClickHouseMutationRunningError);
+      await store(["during"]);
+      await expect(asked()).rejects.toBeInstanceOf(ClickHouseMutationRunningError);
+      expect(await sentDeletes()).toBe(1);
+      const waiting = newWorker({ waitMs: 30_000 }).mutate({ mutations: [deleteOf(["during"])] });
+      await release();
+      await waiting;
+    } finally {
+      await release();
+    }
+
+    expect(await storedTraces()).toEqual([]);
+    expect(await sentDeletes()).toBe(2);
+  });
+
+  describe("given a request that deletes a row and stores it again", () => {
+    const mutations = () => [{ ...deleteOf(["again"]), requestId: "request-1" }];
+
+    /**
+     * @scenario "A row stored again after its request's delete stays"
+     * @scenario "A request waits for the deletes it sent"
+     */
+    it("deletes the old row once, keeps the new one and waits for the delete", async () => {
+      await newWorker().settleMutations({ mutations: mutations() });
+      expect(await sentDeletes()).toBe(0);
+      await store(["again"]);
+      await hold();
+      try {
+        for (const ask of ["mutateOnce", "mutateOnce", "settleMutations"] as const) {
+          await expect(newWorker()[ask]({ mutations: mutations() })).rejects.toBeInstanceOf(
+            ClickHouseMutationRunningError,
+          );
+        }
+        await store(["again"]);
+      } finally {
+        await release();
+      }
+
+      await newWorker({ waitMs: 30_000 }).settleMutations({ mutations: mutations() });
+      await newWorker().mutateOnce({ mutations: mutations() });
+
+      expect(await storedTraces()).toEqual(["again"]);
+      expect(await sentDeletes()).toBe(1);
+    });
+  });
+
   /** @scenario Several deletes are sent together and all waited for */
   it("ends once the rows of every table asked for are gone", async () => {
     await store(["both"]);

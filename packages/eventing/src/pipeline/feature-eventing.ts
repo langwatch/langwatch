@@ -94,6 +94,8 @@ export interface OwnAggregatesOfTraces {
 export interface OwnAggregatesRebuild {
   readonly tenantId: string;
   readonly aggregateIds: readonly string[];
+  /** The erasure this rebuild is part of, the same on its retries: it deletes a row once. */
+  readonly erasureId: string;
 }
 
 /**

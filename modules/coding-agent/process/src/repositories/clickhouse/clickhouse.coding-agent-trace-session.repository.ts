@@ -5,6 +5,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type { CodingAgentTraceSessionRepository as TraceSessionRepository } from "../coding-agent-trace-session.repository.ts";
+import { CodingAgentSessionClickHouseRepository } from "./clickhouse.coding-agent-session.repository.ts";
 import {
   clickHouseMomentOf,
   parseClickHouseDateTimeMs,
@@ -77,6 +78,22 @@ export class CodingAgentTraceSessionClickHouseRepository implements TraceSession
         where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
         params: { tenantId, traceIds: [...traceIds] },
       })),
+    });
+  }
+
+  async settleSessionDeletes({
+    tenantId,
+    sessionIds,
+    erasureId,
+  }: {
+    tenantId: string;
+    sessionIds: readonly string[];
+    erasureId: string;
+  }): Promise<void> {
+    await this.clickhouse.settleMutations({
+      mutations: sessionIds.flatMap((sessionId) =>
+        CodingAgentSessionClickHouseRepository.deletesOf({ tenantId, sessionId, erasureId }),
+      ),
     });
   }
 

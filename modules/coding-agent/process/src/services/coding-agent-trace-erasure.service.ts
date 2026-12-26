@@ -23,7 +23,7 @@ const SESSION_EVENT_TRACE_ID_PATH = ["traceId"] as const;
 
 type TraceSessionRows = Pick<
   CodingAgentTraceSessionRepository,
-  "eraseTraces" | "sessionIdsOfTraces"
+  "eraseTraces" | "sessionIdsOfTraces" | "settleSessionDeletes"
 >;
 type SessionEvents = Required<
   Pick<OwnEventStore, "findAggregateIdsOfTraces" | "erase" | "rebuild">
@@ -75,7 +75,7 @@ export class CodingAgentTraceErasureService {
     const { requestId, organizationId, projectId, traceIds, chunk } = marked;
     const commands = this.#senders();
     try {
-      await this.#erase(marked);
+      await this.#erase({ marked, erasureId: markedEventId });
     } catch (error) {
       if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
@@ -104,7 +104,13 @@ export class CodingAgentTraceErasureService {
     });
   }
 
-  async #erase(marked: TraceErasureTracesMarkedEventData): Promise<void> {
+  async #erase({
+    marked,
+    erasureId,
+  }: {
+    marked: TraceErasureTracesMarkedEventData;
+    erasureId: string;
+  }): Promise<void> {
     const { projectId: tenantId, traceIds } = marked;
     const events = this.#events();
     const sessionIds = await this.#findSessions({ marked, events });
@@ -115,9 +121,34 @@ export class CodingAgentTraceErasureService {
         traceIdPath: SESSION_EVENT_TRACE_ID_PATH,
         traceIds,
       });
-      await events.rebuild({ tenantId, aggregateIds: sessionIds });
+      await this.#rebuildSessions({ events, tenantId, sessionIds, erasureId });
     }
     await this.rows.eraseTraces({ tenantId, traceIds });
+  }
+
+  /**
+   * A session's old row can take longer to delete than a rebuild waits. That is no failure: the
+   * session's own job waits for it, and this one comes back once the delete is done.
+   */
+  async #rebuildSessions({
+    events,
+    tenantId,
+    sessionIds,
+    erasureId,
+  }: {
+    events: SessionEvents;
+    tenantId: string;
+    sessionIds: readonly string[];
+    erasureId: string;
+  }): Promise<void> {
+    const deletes = { tenantId, sessionIds, erasureId };
+    await this.rows.settleSessionDeletes(deletes);
+    try {
+      await events.rebuild({ tenantId, aggregateIds: sessionIds, erasureId });
+    } catch (error) {
+      await this.rows.settleSessionDeletes(deletes);
+      throw error;
+    }
   }
 
   /** The traces' sessions, and those an earlier attempt found, recorded before any erase. */

@@ -4,6 +4,7 @@ import type {
 } from "@langwatch/coding-agent-contract";
 import type {
   FoldProjectionStore,
+  ErasedStateContext,
   ProjectionStoreContext,
   FoldStateRead,
 } from "@langwatch/eventing";
@@ -170,11 +171,12 @@ export class EventingCodingAgentSessionStoreService implements FoldProjectionSto
     };
   }
 
-  /** Deletes the session's row, for a rebuild after an erasure that left no events (ADR-217). */
-  async delete(aggregateId: string, context: ProjectionStoreContext): Promise<void> {
+  /** Deletes the session's row before a rebuild after an erasure (ADR-217). */
+  async delete(aggregateId: string, context: ErasedStateContext): Promise<void> {
     await this.persistence.deleteSession({
       tenantId: String(context.tenantId),
       sessionId: aggregateId,
+      erasureId: context.erasureId,
     });
   }
 

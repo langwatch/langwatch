@@ -72,7 +72,7 @@ async function foldedRun(
       eventIds,
     });
   return {
-    refold: () => executor.refoldRemaining(fold, context),
+    refold: () => executor.refoldRemaining(fold, { ...context, erasureId: "erasure-1" }),
     refoldAfterMiss: () =>
       executor.execute(
         {

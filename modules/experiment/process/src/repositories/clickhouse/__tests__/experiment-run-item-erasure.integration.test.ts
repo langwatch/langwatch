@@ -189,7 +189,10 @@ describe.skipIf(!clickHouseUrl)(
         }),
         defaultRetentionDays: () => 0,
         erasureClient: vendorQueryClient({ vendor: clickHouse, indexes: [] }),
-      }).deleteProjection("experiment:run", { tenantId: createTenantId(project) });
+      }).deleteProjection("experiment:run", {
+        tenantId: createTenantId(project),
+        erasureId: "erasure-1",
+      });
 
       expect(await runsOf({ tenantId: project })).toEqual(["other:run"]);
     });

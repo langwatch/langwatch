@@ -22,6 +22,7 @@ const DELETE: TrackedMutation = {
   params: { tenantId: "project-1", traceIds: ["trace-1"] },
 };
 const COMMAND = "(DELETE WHERE TraceId IN _CAST(['trace-1'], 'Array(String)'))";
+const DAY_SECONDS = 24 * 3_600;
 
 type Listed = { isDone: number; replicas: number; ageSeconds: number };
 
@@ -30,21 +31,35 @@ function serverOf({
   answers,
   cluster,
   replicas = 1,
+  named = 1,
+  isTooSlow = false,
 }: {
   answers: readonly (Listed | undefined)[];
   cluster?: string;
   replicas?: number;
+  /** How many servers it lists under the cluster's name. */
+  named?: number;
+  /** Whether it runs out of time looking for rows left. */
+  isTooSlow?: boolean;
 }) {
+  const unknown: { cluster: string; replicas: number }[] = [];
   const sent: string[] = [];
   const read: string[] = [];
   let asked = 0;
-  const query = async <Row>({ sql, table }: QueryRequest) => {
+  const query = async <Row>({ sql, table, params }: QueryRequest) => {
     read.push(sql);
-    if (table === "system.replicas") return { rows: [{ replicas, named: 1 }] as Row[] };
-    if (table !== "system.mutations") return { rows: [] };
+    if (table === "system.replicas") return { rows: [{ replicas, named }] as Row[] };
+    if (table !== "system.mutations") {
+      if (isTooSlow) throw Object.assign(new Error("Timeout exceeded"), { code: "159" });
+      return { rows: [] };
+    }
+    const mark = Array.isArray(params?.marks) ? String(params.marks[0]) : "";
     const listed = answers[Math.min(asked, answers.length - 1)];
     asked += 1;
-    const rows = listed === undefined ? [] : [{ command: COMMAND, failReason: "", ...listed }];
+    const rows =
+      listed === undefined
+        ? []
+        : [{ id: String(asked), mark, command: COMMAND, failReason: "", ...listed }];
     return { rows: rows as Row[] };
   };
   const mutations = TrackedMutations.create({
@@ -52,10 +67,11 @@ function serverOf({
       query,
       sendOnce: async ({ sql }) => void sent.push(sql),
       clusterOf: async () => cluster,
+      clusterUnknown: (server) => void unknown.push(server),
     },
     waitMs: 0,
   });
-  return { mutations, sent, read };
+  return { mutations, sent, read, unknown };
 }
 
 describe("TrackedMutations", () => {
@@ -98,6 +114,19 @@ describe("TrackedMutations", () => {
       await mutations.run({ mutations: [DELETE] });
       expect(read.some((sql) => sql.includes("clusterAllReplicas"))).toBe(true);
     });
+
+    /** @scenario A server its cluster lists twice is counted once */
+    it("counts the servers that answer, not the rows", async () => {
+      const { mutations, read } = serverOf({
+        answers: [{ isDone: 1, replicas: 2, ageSeconds: 5 }],
+        cluster: "main",
+        replicas: 2,
+      });
+
+      await mutations.run({ mutations: [DELETE] });
+
+      expect(read.join()).toContain("toUInt32(uniqExact(hostName(), tcpPort())) AS replicas");
+    });
   });
 
   /** @scenario A server of one replica is asked alone */
@@ -111,6 +140,51 @@ describe("TrackedMutations", () => {
     await mutations.run({ mutations: [DELETE] });
 
     expect(read.some((sql) => sql.includes("clusterAllReplicas"))).toBe(false);
+  });
+
+  /** @scenario "A server that does not know the cluster's name is asked alone, with a warning" */
+  it("warns once and reads one replica's list when the cluster's name is unknown", async () => {
+    const { mutations, read, unknown } = serverOf({
+      answers: [{ isDone: 1, replicas: 1, ageSeconds: 5 }],
+      cluster: "elsewhere",
+      replicas: 2,
+      named: 0,
+    });
+
+    await mutations.run({ mutations: [DELETE] });
+    await mutations.run({ mutations: [DELETE] });
+
+    expect(read.some((sql) => sql.includes("clusterAllReplicas"))).toBe(false);
+    expect(unknown).toEqual([{ cluster: "elsewhere", replicas: 2 }]);
+  });
+
+  describe("given a server too slow to look for rows left", () => {
+    /** @scenario A check for rows left that takes too long counts as none for a day */
+    it("sends nothing for a delete that finished within the last day", async () => {
+      const { mutations, sent } = serverOf({
+        answers: [{ isDone: 1, replicas: 1, ageSeconds: DAY_SECONDS - 1 }],
+        isTooSlow: true,
+      });
+
+      await mutations.run({ mutations: [DELETE] });
+
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario A check for rows left that takes too long after a day sends the delete again */
+    it("sends a delete that finished more than a day ago once more", async () => {
+      const { mutations, sent } = serverOf({
+        answers: [
+          { isDone: 1, replicas: 1, ageSeconds: DAY_SECONDS },
+          { isDone: 1, replicas: 1, ageSeconds: 0 },
+        ],
+        isTooSlow: true,
+      });
+
+      await mutations.run({ mutations: [DELETE] });
+
+      expect(sent).toHaveLength(1);
+    });
   });
 
   it("asks again later the longer a delete has run, within two and a half minutes", () => {
