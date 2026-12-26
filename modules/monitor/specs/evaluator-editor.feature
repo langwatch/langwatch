@@ -190,11 +190,6 @@ Feature: The evaluator editor
     Then the drawer still holds the row when it comes back
 
   @integration
-  Scenario: Test it says nothing about how often an online evaluation runs
-    Given the query reads more than one trace can answer
-    Then Test it does not say that traces are checked once a minute
-
-  @integration
   Scenario: Run waits for a judge that can run
     Given the prompt is empty
     Then Run is off and says what is missing
@@ -217,6 +212,14 @@ Feature: The evaluator editor
     Given an online evaluation uses the evaluator
     When the page opens
     Then Test it reads that evaluation's query, as its own editor shows it
+
+  @integration
+  Scenario: An online evaluation's conditions decide its rows too
+    Given an online evaluation judges only what its query matched and its Only when conditions let through
+    When the page opens
+    Then Test it lists the matches that meet the conditions
+    And with none, it says how many matches were checked
+    But conditions that do not apply yet leave no row out
 
   @integration
   Scenario: Saving a changed query changes the online evaluation

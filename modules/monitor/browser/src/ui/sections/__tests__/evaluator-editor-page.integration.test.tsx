@@ -40,7 +40,9 @@ const store = vi.hoisted(() => ({
   writesUntil: undefined as Promise<void> | undefined,
   /** Whether leaving the page would ask first. */
   asksToLeave: () => false,
-  previewed: [] as { query: string }[],
+  previewed: [] as { query: string; preconditions?: unknown }[],
+  /** The matches whose conditions were read when none of them met them. */
+  refusedMatches: undefined as number | undefined,
   previewFails: false,
   datasetFails: false,
   datasetCount: 2,
@@ -246,9 +248,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input: { query: string }, options: { enabled: boolean }) => {
                 if (!options.enabled) return read(undefined);
                 store.previewed.push(input);
-                return store.previewFails
-                  ? failedRead("traces")
-                  : read({ traces: PREVIEWED, hasMore: false, window: null, cutToDays: null });
+                if (store.previewFails) return failedRead("traces");
+                return read({
+                  traces: store.refusedMatches === undefined ? PREVIEWED : [],
+                  hasMore: false,
+                  window: null,
+                  cutToDays: null,
+                  checkedMatches: store.refusedMatches,
+                });
               },
             },
           } as never,
@@ -332,6 +339,7 @@ beforeEach(() => {
   store.held = undefined;
   store.writesUntil = undefined;
   store.previewed = [];
+  store.refusedMatches = undefined;
   store.previewFails = false;
   store.datasetFails = false;
   store.datasetCount = RECORDS.length;
@@ -762,15 +770,6 @@ describe("given a new evaluator", () => {
     expect(trace.queryByRole("button", { name: "Add to dataset" })).not.toBeInTheDocument();
   });
 
-  /** @scenario "Test it says nothing about how often an online evaluation runs" */
-  it("does not say how often traces are checked", async () => {
-    expect(describeStatement(FILTERED).mode).toBe("microbatch");
-    renderNew();
-    await writeStatement(FILTERED);
-    await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
-    expect(screen.queryByTestId("what-microbatch")).not.toBeInTheDocument();
-  });
-
   /** @scenario "Save says what is missing" */
   it("writes nothing and marks a missing name and prompt", async () => {
     renderNew();
@@ -898,6 +897,32 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await row("trace_1");
     expect(screen.getByTestId("judge-test-source")).toHaveTextContent("Support answers");
     expect(store.previewed.at(-1)?.query).toBe(STATEMENT);
+  });
+
+  describe("given an online evaluation with conditions under Only when", () => {
+    const CONDITIONS = [{ field: "input", rule: "contains", value: "order" }];
+    const open = async (overrides: Input) => {
+      store.monitors = [monitorOf({ preconditions: CONDITIONS, ...overrides })];
+      renderSaved();
+      await waitFor(() => expect(store.previewed).not.toEqual([]));
+    };
+
+    /** @scenario "An online evaluation's conditions decide its rows too" */
+    it("lists the matches that meet them, and says how many it checked when none do", async () => {
+      store.refusedMatches = 200;
+      await open({ preconditionsAfterQuery: true });
+      expect(store.previewed.at(-1)?.preconditions).toEqual(CONDITIONS);
+      expect(await screen.findByTestId("judge-test-empty")).toHaveTextContent(
+        "0 of the first 200 match.",
+      );
+    });
+
+    /** @scenario "An online evaluation's conditions decide its rows too" */
+    it("leaves no row out for conditions that do not apply yet", async () => {
+      await open({ preconditionsAfterQuery: false });
+      expect(store.previewed.at(-1)).not.toHaveProperty("preconditions");
+      expect(await row("trace_1")).toBeInTheDocument();
+    });
   });
 
   /** @scenario "Saving a changed query changes the online evaluation" */

@@ -302,6 +302,7 @@ function FilterChips({
 export function QueryVariablesRows({
   parts,
   isEditable,
+  isBeyondWords = false,
   onChange,
   upstreamNames = [],
   unreadNames = [],
@@ -312,6 +313,8 @@ export function QueryVariablesRows({
   unreadNames?: readonly string[] | undefined;
   parts: QueryParts;
   isEditable: boolean;
+  /** Whether the query says more than `parts` hold: its filters and variables are not drawn. */
+  isBeyondWords?: boolean;
   onChange: (parts: QueryParts) => void;
   /** The evaluations this query runs after, whose result the judge reads (ADR-254). */
   upstreamNames?: readonly string[];
@@ -364,57 +367,61 @@ export function QueryVariablesRows({
           />
         </Row>
       )}
-      <Row label="Only when">
-        <FilterChips
-          parts={parts}
-          disabled={disabled}
-          onChange={onChange}
-          level={level}
-          isBatch={levelSettings.isBatch}
-        />
-      </Row>
-      <Row label="Variables">
-        <VStack align="stretch" gap={2} data-testid="variables-list">
-          <VariableMappingRows
-            parts={parts}
-            disabled={disabled}
-            onChange={onChange}
-            level={level}
-            upstream={upstream}
-            sources={sources}
-            unreadNames={unreadNames}
-          />
-          <HStack justify="space-between" gap={2}>
-            <VariableMenu
+      {!isBeyondWords && (
+        <>
+          <Row label="Only when">
+            <FilterChips
+              parts={parts}
               disabled={disabled}
+              onChange={onChange}
               level={level}
-              onPick={(source) => onChange(withVariable({ parts, source }))}
-              onPickSpanOutput={(words) =>
-                onChange(
-                  withSpanOutputVariable({
-                    parts,
-                    words,
-                    reserved: upstream ? UPSTREAM_VARIABLE_NAMES : [],
-                  }),
-                )
-              }
-              sources={sources}
-              onPickMapping={(mapping) => {
-                const reserved = upstream ? UPSTREAM_VARIABLE_NAMES : [];
-                const next = withMappedVariable({ parts, mapping, level, reserved });
-                if (next === parts) return false;
-                onChange(next);
-                return true;
-              }}
-              trigger={addButton({
-                label: "Add variable",
-                disabled,
-                testId: "variables-add-variable",
-              })}
+              isBatch={levelSettings.isBatch}
             />
-          </HStack>
-        </VStack>
-      </Row>
+          </Row>
+          <Row label="Variables">
+            <VStack align="stretch" gap={2} data-testid="variables-list">
+              <VariableMappingRows
+                parts={parts}
+                disabled={disabled}
+                onChange={onChange}
+                level={level}
+                upstream={upstream}
+                sources={sources}
+                unreadNames={unreadNames}
+              />
+              <HStack justify="space-between" gap={2}>
+                <VariableMenu
+                  disabled={disabled}
+                  level={level}
+                  onPick={(source) => onChange(withVariable({ parts, source }))}
+                  onPickSpanOutput={(words) =>
+                    onChange(
+                      withSpanOutputVariable({
+                        parts,
+                        words,
+                        reserved: upstream ? UPSTREAM_VARIABLE_NAMES : [],
+                      }),
+                    )
+                  }
+                  sources={sources}
+                  onPickMapping={(mapping) => {
+                    const reserved = upstream ? UPSTREAM_VARIABLE_NAMES : [];
+                    const next = withMappedVariable({ parts, mapping, level, reserved });
+                    if (next === parts) return false;
+                    onChange(next);
+                    return true;
+                  }}
+                  trigger={addButton({
+                    label: "Add variable",
+                    disabled,
+                    testId: "variables-add-variable",
+                  })}
+                />
+              </HStack>
+            </VStack>
+          </Row>
+        </>
+      )}
     </Grid>
   );
 }

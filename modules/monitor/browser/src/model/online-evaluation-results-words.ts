@@ -429,6 +429,35 @@ export function resultOf({
   return scoreOrLabelOf({ metric, totals, level, skipReason, skipCode });
 }
 
+function passRateWordsOf({
+  totals,
+  passRate,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  passRate: number;
+}): { label: string; value: string; hint: string } {
+  const failed = totals.passCount - totals.passed;
+  return {
+    label: "Pass rate",
+    value: percent(passRate),
+    hint: `${count(failed)} of ${count(totals.passCount)} failed`,
+  };
+}
+
+/** The pass rate the chart draws, for a window whose headline counts its matches instead. */
+export function matchedPassRateOf({
+  results,
+  matches,
+}: {
+  results: Pick<OnlineEvaluationResults, "metric" | "totals">;
+  matches: MatchReading | undefined;
+}): { label: string; value: string; hint: string } | undefined {
+  const { metric, totals } = results;
+  if (metric !== "pass_rate" || totals.passRate === null) return undefined;
+  if (!matchReadingFor({ totals, matches })) return undefined;
+  return passRateWordsOf({ totals, passRate: totals.passRate });
+}
+
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
 export function headlineOf({
   metric,
@@ -450,12 +479,7 @@ export function headlineOf({
     };
   }
   if (metric === "pass_rate" && totals.passRate !== null) {
-    const failed = totals.passCount - totals.passed;
-    return {
-      label: "Pass rate",
-      value: percent(totals.passRate),
-      hint: `${count(failed)} of ${count(totals.passCount)} failed`,
-    };
+    return passRateWordsOf({ totals, passRate: totals.passRate });
   }
   if (metric === "score" && totals.meanScore !== null) {
     return {

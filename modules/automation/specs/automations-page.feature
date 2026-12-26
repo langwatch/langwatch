@@ -3,7 +3,7 @@ Feature: The Automations page lists every trigger as one statement
   shows one list of every trigger that watches something: a statement over traces, a follow-up
   action of an online evaluation, or a custom statement. Each row says its name, what it is about
   (a subject chip), when it fires in plain words, what it does, its status and when it last fired.
-  The list filters by subject and by action. One editor writes a trigger: Plain words and Query
+  The list filters by subject and by action. One editor writes a trigger: Simple and Query
   tabs over one LangWatchQL statement, the same component the online evaluation editor's What to
   evaluate renders, a When row for a statement that returns a value, an estimate of matches a
   day and Send a test. With the flag off, the page is the one it was before.
@@ -39,6 +39,13 @@ Feature: The Automations page lists every trigger as one statement
       Given a trigger with the statement "SELECT TraceId FROM traces WHERE TotalCost > 0.5 AND has(Models, 'gpt-5')" and a 15 minute digest
       When its condition is put in plain words
       Then it reads "every matching trace where TotalCost > 0.5 and has(Models, 'gpt-5'), grouped every 15 min"
+
+    @unit
+    Scenario: The live application condition reads in the evaluation editor's words
+      Given a trigger whose statement keeps the origins '' and 'application' and one more condition
+      When its condition is put in plain words
+      Then it reads "every matching trace from your live application, not tests or simulations, where TotalCost > 0.5"
+      And with no other condition it ends after "simulations"
 
     @unit
     Scenario: A statement the words cannot say reads as a custom condition
@@ -104,21 +111,21 @@ Feature: The Automations page lists every trigger as one statement
   Rule: One editor writes one statement
 
     @integration
-    Scenario: The editor shows Plain words and Query over one statement
+    Scenario: The editor shows Simple and Query over one statement
       When the member creates a trigger from the Automations tab
-      Then the editor shows the tabs Plain words and Query
-      And editing the Query tab changes what Plain words draws after the parse
+      Then the editor shows the tabs Simple and Query, open on Query
+      And editing the Query tab changes what Simple draws after the parse
 
     @integration
-    Scenario: A follow-up action opened in the editor names its evaluation in Plain words
+    Scenario: A follow-up action opened in the editor names its evaluation in Simple
       Given a webhook follow-up action of the evaluation "Bad output check" on every fail
       When the member opens it in the editor
-      Then Plain words reads "Watches the results of Bad output check, and fires on every fail."
+      Then Simple reads "Watches the results of Bad output check, and fires on every fail."
 
     @integration
     Scenario: A value statement adds a When row
       Given the statement returns a value
-      When Plain words renders
+      When Simple renders
       Then a When row offers the threshold, the window, the minimum results and the cooldown
 
     @integration

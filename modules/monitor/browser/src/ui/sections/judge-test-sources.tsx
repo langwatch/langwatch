@@ -57,12 +57,6 @@ export type RowsView = Readonly<{
 
 type StatementTabs = ComponentProps<typeof StatementEditorTabs>;
 
-const QUERY_TABS: StatementTabs["tabs"] = [
-  { value: "plain", label: "Simple" },
-  { value: "variables", label: "Variables" },
-  { value: "query", label: "Query" },
-];
-
 const queryFrame: NonNullable<StatementTabs["renderFrame"]> = ({ tabs, body }) => (
   <VStack align="stretch" gap={2}>
     {body}
@@ -135,9 +129,7 @@ function QueryCard({
           judge,
           variables: what.parts.variables.map(({ name }) => name),
         })}
-        tabs={QUERY_TABS}
         renderFrame={queryFrame}
-        isTestOnly
       />
       {isSharedChanged && (
         <Text textStyle="xs" color="orange.fg" marginTop={2} data-testid="shared-query-changed">

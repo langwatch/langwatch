@@ -1,6 +1,5 @@
 import { LangWatchQLRateLimitedError } from "@langwatch/analytics-contract";
 import {
-  ONLINE_EVALUATION_BACKFILL_MAX_JUDGED,
   type OnlineEvaluationBackfill,
   OnlineEvaluationBackfillAmountRequiredError,
   OnlineEvaluationBackfillChangedError,
@@ -19,8 +18,8 @@ import {
 import { type EvaluatorEngine, judgeEngineOnSettings } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
-import type { TraceApi, TraceCandidate } from "@langwatch/trace-contract";
+import { type MonitorApi, withoutQueryOnlyPrecondition } from "@langwatch/monitor-contract";
+import type { CheckPreconditions, TraceApi, TraceCandidate } from "@langwatch/trace-contract";
 
 import type {
   BackfillRecord,
@@ -42,7 +41,7 @@ import {
   backfillRevisionOf,
   backfillSampleStep,
   type BackfillTarget,
-  scaledBackfillCount,
+  backfillToJudgeOf,
   shareOfStored,
 } from "../../../rules/evaluation-backfill.rules.ts";
 import {
@@ -51,6 +50,10 @@ import {
 } from "../../../rules/evaluation-resolved-version.rules.ts";
 import type { OnlineEvaluationEstimateService } from "../../estimate/services/online-evaluation-estimate.service.ts";
 import { EvaluatorSettingsService } from "../../evaluators/services/evaluator-settings.service.ts";
+import {
+  DRAFT_PRECONDITION_SCAN,
+  type EvaluationDraftPreconditionService,
+} from "../../execution/services/evaluation-draft-precondition.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 import type {
@@ -84,6 +87,8 @@ type EvaluationBackfillDeps = Readonly<{
   estimates: Pick<OnlineEvaluationEstimateService, "estimate">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
   pages: Pick<EvaluationBackfillPageService, "openReads" | "check">;
+  /** Which matches the evaluation's kept conditions let through, as its runs decide it. */
+  preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
   now?: () => number;
 }>;
 
@@ -124,10 +129,14 @@ export class EvaluationBackfillService {
     const { projectId } = input;
     const storedTraces = await this.deps.traces.countTraceCandidates({ projectId, ...range });
     const { traces, checked } = await this.countedSample({ target, range, storedTraces });
-    const scaled = (found: number) =>
-      scaledBackfillCount({ found, sampled: traces.length, storedTraces });
-    const found = scaled(checked.toJudge.length);
-    const count = Math.min(found.count, ONLINE_EVALUATION_BACKFILL_MAX_JUDGED);
+    const found = checked.toJudge.length;
+    const meeting = await this.meetingConditions({ target, toJudge: checked.toJudge });
+    const { count, precision, isOverLimit } = backfillToJudgeOf({
+      found,
+      ...meeting,
+      sampled: traces.length,
+      storedTraces,
+    });
     const judge = await this.judgeOf(target);
     const pays = paysJudge(judge.engine);
     const costPerCallUsd = pays ? await this.costPerCall({ target, judge, by }) : 0;
@@ -136,18 +145,19 @@ export class EvaluationBackfillService {
       revision: backfillRevisionOf(target.monitor),
       unit: target.byConversation ? "conversation" : "trace",
       storedTraces,
-      toJudge: { count, precision: found.precision },
+      toJudge: { count, precision },
       alreadyJudged: shareOfStored({
         found: checked.alreadyJudged,
         sampled: traces.length,
         storedTraces,
       }),
       mostlyJudgedByAnotherVersion:
-        checked.judgedByAnotherVersion * 2 > checked.toJudge.length && checked.toJudge.length > 0,
+        meeting.met > 0 &&
+        checked.judgedByAnotherVersion * 2 * meeting.checked > meeting.met * found,
       paysJudge: pays,
       costPerCallUsd,
       estimatedCostUsd: costPerCallUsd === null ? null : costPerCallUsd * count,
-      isOverLimit: found.count > ONLINE_EVALUATION_BACKFILL_MAX_JUDGED,
+      isOverLimit,
     };
   }
 
@@ -278,6 +288,41 @@ export class EvaluationBackfillService {
         judgedByAnotherVersion: sum((page) => page.judgedByAnotherVersion),
       },
     };
+  }
+
+  /**
+   * How many of the matches meet the conditions their runs check after the query, on an even
+   * share of them when they are many. The check reads what a run reads, not what the member may.
+   */
+  private async meetingConditions({
+    target: { monitor },
+    toJudge,
+  }: {
+    target: BackfillTarget;
+    toJudge: readonly TraceCandidate[];
+  }): Promise<{ met: number; checked: number }> {
+    const found = toJudge.length;
+    // As a run reads them once its query matched: without the mark a query's own save adds.
+    const preconditions: unknown = withoutQueryOnlyPrecondition(monitor.preconditions);
+    if (monitor.preconditionsAfterQuery !== true || preconditions == null) {
+      return { met: found, checked: found };
+    }
+    // An older row can hold another shape, which no run reads as met.
+    if (!Array.isArray(preconditions)) return { met: 0, checked: found };
+    if (preconditions.length === 0) return { met: found, checked: found };
+    const step = Math.max(1, found / DRAFT_PRECONDITION_SCAN);
+    const traces = Array.from(
+      { length: Math.min(found, DRAFT_PRECONDITION_SCAN) },
+      (_, index) => toJudge[Math.floor(index * step)] ?? [],
+    ).flat();
+    const { ids, checked } = await this.deps.preconditions.pickInTime({
+      projectId: monitor.projectId,
+      preconditions: preconditions as CheckPreconditions,
+      protections: { canSeeCapturedInput: true, canSeeCapturedOutput: true },
+      traceIds: traces.map(({ traceId }) => traceId),
+      occurredAtMs: new Map(traces.map(({ traceId, occurredAt }) => [traceId, occurredAt])),
+    });
+    return { met: ids.length, checked };
   }
 
   private async judgeOf({ monitor }: BackfillTarget): Promise<Judge> {

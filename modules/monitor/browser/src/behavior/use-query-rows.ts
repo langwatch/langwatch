@@ -9,7 +9,13 @@ import { type JudgeTestRow, rowsOfTraces } from "../model/judge-test-rows.ts";
 import type { JudgeTestWork } from "../model/judge-test-work.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
+import {
+  checkedConditionsOf,
+  conditionsApplyOf,
+  keptConditionsOf,
+} from "../model/online-evaluation-preconditions.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
+import { testCheckedWordsOf } from "../model/online-evaluation-test-range.ts";
 import {
   expressionOfMapping,
   fieldExpressionOf,
@@ -57,16 +63,26 @@ function useNamedFields({
   });
 }
 
+/** The online evaluation's conditions a match must also meet, once they apply to its runs. */
+function conditionsOf({ origin, isBatch }: { origin: EditOrigin | undefined; isBatch: boolean }) {
+  if (conditionsApplyOf({ origin, isBatch }) !== "applied") return undefined;
+  return checkedConditionsOf({ kept: keptConditionsOf(origin), isBatch });
+}
+
 function emptyWordsOf({
   hasNoConversationIds,
   level,
+  checkedMatches,
 }: {
   hasNoConversationIds: boolean;
   level: string;
+  checkedMatches: number | undefined;
 }): string {
   if (hasNoConversationIds) {
     return "Your traces have no conversation id. Set gen_ai.conversation.id on your spans.";
   }
+  const checkedWords = testCheckedWordsOf({ listed: 0, checkedMatches });
+  if (checkedWords) return `${checkedWords}.`;
   const items = level === "conversation" ? "conversation" : "trace";
   return `No ${items} in this range matches the query.`;
 }
@@ -157,6 +173,7 @@ export function useQueryRows({
     statement: what.sentStatement,
     level,
     schedule: what.isBatch ? what.schedule : undefined,
+    preconditions: conditionsOf({ origin, isBatch: what.isBatch }),
     ...picks.reads,
     parses: canRead && isShown,
   });
@@ -185,7 +202,11 @@ export function useQueryRows({
       isError: preview.isError,
     }),
     retry: () => void preview.refetch(),
-    emptyWords: emptyWordsOf({ hasNoConversationIds, level: what.level }),
+    emptyWords: emptyWordsOf({
+      hasNoConversationIds,
+      level: what.level,
+      checkedMatches: preview.data?.checkedMatches,
+    }),
     mappingSources,
     fieldOf: (name: string) => readingOf({ what, name }),
     readAs: read,

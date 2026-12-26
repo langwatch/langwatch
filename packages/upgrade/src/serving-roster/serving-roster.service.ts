@@ -10,9 +10,17 @@ export interface ServingRoster {
   record(declaration: ServingRosterDeclaration): Promise<void>;
   refresh(): Promise<void>;
   stop(): Promise<void>;
+  /** Stops refreshing and leaves the entry live for `LEAVING_LIVE_FOR_MS` more. */
+  leaveSoon(): Promise<void>;
   live(): Promise<ServingRosterEntry[]>;
   oldWritersGoneFor(input: { stepId: string }): Promise<boolean>;
 }
+
+/**
+ * A process that exits with writes under way stays listed this long: it exits within seconds, but
+ * a statement it already sent can still finish in the store beside a step that must run alone.
+ */
+export const LEAVING_LIVE_FOR_MS = 2 * 60_000;
 
 /** The refresh must beat the stale bound, and the prune bound must exceed it. */
 function assertTimings({
@@ -110,6 +118,15 @@ export function createServingRoster({
     await write;
   };
 
+  /** Ends the refresh and answers what was declared; nothing writes the entry again after it. */
+  const endRefresh = async (): Promise<ServingRosterDeclaration | null> => {
+    const declared = current;
+    current = null;
+    clearTimer();
+    await inFlight;
+    return declared;
+  };
+
   const live = (): Promise<ServingRosterEntry[]> => ledger.findLiveRoster({ staleAfterMs });
 
   return {
@@ -126,12 +143,17 @@ export function createServingRoster({
     },
     refresh,
     async stop() {
-      const declared = current;
-      current = null;
-      clearTimer();
-      await inFlight;
+      const declared = await endRefresh();
       if (!declared) return;
       await ledger.removeRosterEntry({ processId: declared.processId }).catch(() => undefined);
+    },
+    async leaveSoon() {
+      const declared = await endRefresh();
+      if (!declared) return;
+      const { processId } = declared;
+      await ledger
+        .lapseRosterEntry({ processId, liveForMs: LEAVING_LIVE_FOR_MS, staleAfterMs })
+        .catch(() => undefined);
     },
     live,
     async oldWritersGoneFor({ stepId }) {

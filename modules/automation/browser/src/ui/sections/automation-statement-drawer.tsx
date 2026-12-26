@@ -1,5 +1,5 @@
 /**
- * The one-statement automation editor (release_online_evaluations_editor): Plain words and Query
+ * The one-statement automation editor (release_online_evaluations_editor): Simple and Query
  * over one LangWatchQL statement, a When row, the estimate, the destination, Send a test and Save.
  * Spec: modules/automation/specs/automations-page.feature
  */
@@ -58,7 +58,7 @@ import { StatementMatchPreview } from "./statement-match-preview.tsx";
 type Parsed = { plan: TriggerMatchPlan } | undefined;
 
 const TABS = [
-  { value: "words", label: "Plain words" },
+  { value: "words", label: "Simple" },
   { value: "query", label: "Query" },
 ] as const;
 
@@ -150,13 +150,7 @@ function StatementWords({
   statement: string;
   evaluationName: string | undefined;
 }) {
-  if (!plan) {
-    return (
-      <Text textStyle="sm" color="fg.muted">
-        Write a query on traces or evaluations in Query.
-      </Text>
-    );
-  }
+  if (!plan) return null;
   const subject = subjectWords({ plan, evaluationName });
   const condition = describeTriggerCondition({
     query: statement,
@@ -171,6 +165,11 @@ function StatementWords({
       Watches {subject}, and fires on {condition}.
     </Text>
   );
+}
+
+/** Without a query the Simple tab is empty, so a new automation opens where it is written. */
+function firstTabOf(trigger: StoredStatementTrigger | undefined): string {
+  return trigger?.query ? "words" : "query";
 }
 
 function StatementEditorBody({
@@ -199,6 +198,7 @@ function StatementEditorBody({
   const [cadence, setCadence] = useState<NotificationCadence>(
     (trigger?.notificationCadence as NotificationCadence | undefined) ?? DEFAULT_FOLLOW_UP_CADENCE,
   );
+  const [tab, setTab] = useState(firstTabOf(trigger));
   const [hasAttempted, setHasAttempted] = useState(false);
   const useDescribe = (query: string) => useDescribeStatement({ projectId, monitorId, query });
   const parse = useLwqlStatementParse<Parsed>({
@@ -294,6 +294,8 @@ function StatementEditorBody({
         </Field.Root>
         <StatementEditorTabs
           tabs={TABS}
+          tab={tab}
+          onTabChange={setTab}
           panes={{
             words: (
               <VStack align="stretch" gap={3}>
@@ -329,8 +331,7 @@ function StatementEditorBody({
             <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
             {shouldProposeValueShape({ plan, matchesPerDay }) && (
               <Text textStyle="xs" color="fg.muted" data-testid="statement-value-advice">
-                That is one message per match. A value alert fires once when a count or rate crosses
-                a line: select it AS value, with a count() AS n.
+                That is one message per match.
               </Text>
             )}
           </VStack>

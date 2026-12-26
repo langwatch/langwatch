@@ -62,6 +62,13 @@ describe("given the line under the menus", () => {
     expect(lineOf({ listed: 50, hasMore: false })).toBe("about $0.02 to run");
     expect(lineOf({ listed: 0, hasMore: false })).toBe("");
   });
+
+  /** @scenario "Test it says how many matches its conditions were checked on when it lists too few" */
+  it("counts the checked matches in place of the estimate", () => {
+    expect(lineOf({ listed: 3, checkedMatches: 200, estimate: {} })).toBe(
+      "3 of the first 200 match",
+    );
+  });
 });
 
 describe("given the examples of a run", () => {

@@ -1,4 +1,5 @@
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -133,6 +134,30 @@ describe("describeTriggerCondition", () => {
     expect(describeTriggerCondition(trigger)).toBe(
       "every matching trace where A = 1 and B = 2 and 2 more",
     );
+  });
+
+  /** @scenario "The live application condition reads in the evaluation editor's words" */
+  it("says the live application's traffic in words, apart from the other conditions", () => {
+    const wordsOf = (...texts: string[]) =>
+      describeTriggerCondition(
+        triggerOf({
+          query: `SELECT TraceId FROM traces WHERE ${texts.join(" AND ")}`,
+          matchPlan: planOf({
+            conditions: texts.map((text) => ({
+              kind: "comparison",
+              runsOn: "settled_trace",
+              filter: null,
+              text,
+              evaluationRow: null,
+              added: false,
+            })),
+          }),
+        }),
+      );
+    const live = applicationTrafficConditionOf("trace");
+    const words = "every matching trace from your live application, not tests or simulations";
+    expect(wordsOf(live, "TotalCost > 0.5")).toBe(`${words}, where TotalCost > 0.5`);
+    expect(wordsOf(live)).toBe(words);
   });
 
   /** @scenario "A statement the words cannot say reads as a custom condition" */

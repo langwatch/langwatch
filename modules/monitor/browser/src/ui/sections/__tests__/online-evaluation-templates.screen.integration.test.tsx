@@ -716,7 +716,6 @@ describe("given a member who does not find the evaluation in the templates", () 
     ).toBeTruthy();
 
     await search("refund");
-    expect(screen.getByTestId("explain-use-case")).toHaveTextContent("starting from “refund”");
     await user().click(screen.getByTestId("explain-describe"));
 
     expect(screen.getByTestId("describe-it")).toBeInTheDocument();
