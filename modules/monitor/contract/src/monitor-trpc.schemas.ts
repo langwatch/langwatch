@@ -131,7 +131,7 @@ const monitorApiPatchInputSchemaDefinition = z.object({
   id: z.string().min(1),
   projectId: z.string().min(1),
   /** The updatedAt the page read: a monitor written since refuses. */
-  revision: z.date(),
+  revision: z.iso.datetime({ offset: true }).pipe(z.coerce.date()),
   changes: z
     .object({
       level: monitorLevelInputSchema.optional(),

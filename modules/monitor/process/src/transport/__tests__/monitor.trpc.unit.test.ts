@@ -245,10 +245,11 @@ describe("the monitors tRPC namespace", () => {
   });
 
   describe("when only the query fields of a monitor are changed", () => {
-    const patchOf = (revision: Date) => ({
+    const patchOf = (readAt: Date) => ({
       id: "monitor-1",
       projectId: PROJECT_ID,
-      revision,
+      // As the browser sends it: a read's date is an ISO string on the wire.
+      revision: readAt.toISOString(),
       changes: { sample: 0.5 },
     });
 
