@@ -19,13 +19,17 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { REVIEW_NOTE_MAX, type ReviewResult } from "@langwatch/evaluation-contract";
 import type { EvaluationCorrectionFormProps } from "@langwatch/monitor-client";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   type CorrectionToSave,
   useEvaluationCorrection,
 } from "../../behavior/use-evaluation-correction.ts";
-import { firstCorrectionOf, otherLabelsOf } from "../../model/evaluation-correction.ts";
+import {
+  canSaveCorrection,
+  firstCorrectionOf,
+  otherLabelsOf,
+} from "../../model/evaluation-correction.ts";
 
 export function EvaluationCorrectionForm({
   projectId,
@@ -37,18 +41,30 @@ export function EvaluationCorrectionForm({
 }: EvaluationCorrectionFormProps) {
   const form = useEvaluationCorrection({ projectId, evaluationId, onCorrected, onSaved });
   const { data } = form.result;
-  if (form.result.error) {
+  // A failed refetch keeps the form and what was typed: the alert sits above them.
+  const failure = form.result.error ? (
+    <HandledErrorAlert
+      error={form.result.error}
+      fallbackTitle="Couldn't read this result"
+      onRetry={() => void form.result.refetch()}
+    />
+  ) : null;
+  if (!data) {
+    if (!failure) return <Skeleton height="96px" data-testid="correction-loading" />;
+    return <WithCancel onClose={onClose}>{failure}</WithCancel>;
+  }
+  if (data.kind === null) {
     return (
-      <HandledErrorAlert
-        error={form.result.error}
-        fallbackTitle="Couldn't read this result"
-        onRetry={() => void form.result.refetch()}
-      />
+      <WithCancel onClose={onClose}>
+        <Text textStyle="xs" color="fg.muted">
+          This result has no answer to correct.
+        </Text>
+      </WithCancel>
     );
   }
-  if (!data) return <Skeleton height="96px" data-testid="correction-loading" />;
   return (
     <VStack align="stretch" gap={3} data-testid="correction-form">
+      {failure}
       <CorrectionFields
         result={data}
         canTeach={canTeach}
@@ -59,12 +75,30 @@ export function EvaluationCorrectionForm({
       {form.correctError && (
         <HandledErrorAlert error={form.correctError} fallbackTitle="Couldn't save the correction" />
       )}
-      {form.exampleError && (
+      {form.addError && (
         <VStack align="stretch" gap={1}>
           <Text textStyle="xs">Your correction is saved, but the judge did not get it.</Text>
-          <HandledErrorAlert error={form.exampleError} fallbackTitle="Couldn't add the example" />
+          <HandledErrorAlert error={form.addError} fallbackTitle="Couldn't add the example" />
         </VStack>
       )}
+      {form.removeError && (
+        <VStack align="stretch" gap={1}>
+          <Text textStyle="xs">Your correction is saved, but the judge still has the example.</Text>
+          <HandledErrorAlert error={form.removeError} fallbackTitle="Couldn't remove the example" />
+        </VStack>
+      )}
+    </VStack>
+  );
+}
+
+/** What stands in for the form, with the way out the form has. */
+function WithCancel({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  return (
+    <VStack align="start" gap={2}>
+      {children}
+      <Button size="xs" variant="ghost" onClick={onClose}>
+        Cancel
+      </Button>
     </VStack>
   );
 }
@@ -84,15 +118,10 @@ function CorrectionFields({
 }) {
   const [correction, setCorrection] = useState(() => firstCorrectionOf(result));
   const [note, setNote] = useState(result.correction?.note ?? "");
-  const [wantsExample, setWantsExample] = useState(true);
+  const isExample = result.correction?.isExample ?? false;
+  const [wantsExample, setWantsExample] = useState(result.correction === null || isExample);
   const teach = wantsExample && canTeach && result.example.kind === "available";
-  if (result.kind === null) {
-    return (
-      <Text textStyle="xs" color="fg.muted">
-        This result has no answer to correct.
-      </Text>
-    );
-  }
+  const withoutIt = isExample && canTeach ? "remove" : "leave";
   return (
     <>
       <HStack gap={3} flexWrap="wrap">
@@ -119,9 +148,9 @@ function CorrectionFields({
           size="xs"
           colorPalette="orange"
           loading={isSaving}
-          disabled={correction === null}
+          disabled={!canSaveCorrection({ result, correction })}
           onClick={() => {
-            if (correction) onSave({ correction, note, teach });
+            if (correction) onSave({ correction, note, example: teach ? "add" : withoutIt });
           }}
         >
           Save correction
@@ -191,7 +220,9 @@ function AnswerField({ result, correction, onChange }: AnswerFieldProps) {
       />
     );
   }
-  if (result.kind === "score") return <ScoreField correction={correction} onChange={onChange} />;
+  if (result.kind === "score") {
+    return <ScoreField range={result.range} correction={correction} onChange={onChange} />;
+  }
   if (result.labels.length === 0) {
     return (
       <Input
@@ -224,22 +255,33 @@ function AnswerField({ result, correction, onChange }: AnswerFieldProps) {
   );
 }
 
-function ScoreField({ correction, onChange }: Omit<AnswerFieldProps, "result">) {
+function ScoreField({
+  range,
+  correction,
+  onChange,
+}: Omit<AnswerFieldProps, "result"> & Pick<ReviewResult, "range">) {
   const [text, setText] = useState(correction?.score === undefined ? "" : String(correction.score));
   return (
-    <Input
-      size="xs"
-      type="number"
-      step="any"
-      width="100px"
-      aria-label="Should be"
-      value={text}
-      onChange={(event) => {
-        setText(event.target.value);
-        const score = Number(event.target.value);
-        const isScore = event.target.value.trim() !== "" && Number.isFinite(score);
-        onChange(isScore ? { score } : null);
-      }}
-    />
+    <>
+      <Input
+        size="xs"
+        type="number"
+        step="any"
+        width="100px"
+        aria-label="Should be"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          const score = Number(event.target.value);
+          const isScore = event.target.value.trim() !== "" && Number.isFinite(score);
+          onChange(isScore ? { score } : null);
+        }}
+      />
+      {range && (
+        <Text textStyle="xs" color="fg.muted">
+          {range.min} to {range.max}
+        </Text>
+      )}
+    </>
   );
 }

@@ -6,6 +6,7 @@
 import {
   type Annotation,
   type AnnotationApi,
+  AnnotationNotFoundError,
   readAnnotationScoreOptions,
 } from "@langwatch/annotation-contract";
 import {
@@ -24,6 +25,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import {
   EvaluatorExamplesUnavailableError,
+  EvaluatorNotFoundError,
   JUDGE_EXAMPLES_MAX,
   type EvaluatorApi,
   type JudgeExamplesHeld,
@@ -34,13 +36,15 @@ import {
   MonitorNotFoundError,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
-import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 
 import {
   answerKindsOf,
   correctionOfResult,
   exampleRoomOf,
   exampleVariablesOf,
+  isExampleOf,
+  ownCorrectionsIn,
   type ReviewedJudge,
 } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
@@ -56,7 +60,7 @@ type EvaluationCorrectionDeps = Readonly<{
   monitors: Pick<MonitorApi, "getById">;
   evaluators: Pick<
     EvaluatorApi,
-    "addJudgeExample" | "removeJudgeExample" | "getById" | "atLabelOrLatest"
+    "addJudgeExample" | "updateJudgeExample" | "removeJudgeExample" | "getById" | "atLabelOrLatest"
   >;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   batches: Pick<EvaluationReviewBatchService, "recordCorrection">;
@@ -93,13 +97,20 @@ export class EvaluationCorrectionService {
     return {
       evaluationId: run.evaluationId,
       traceId: run.traceId,
+      monitorId: monitor?.id ?? null,
       answer: answerOf(run),
       kind: correctableKindOf({ run, judge }),
       labels: judge.kind === "judge" ? judge.labels : [],
-      reasoning: canReadCapturedContent(protections) ? run.details : null,
+      range: judge.kind === "judge" ? judge.range : null,
+      reasoning: canReadEvaluationContent(protections) ? run.details : null,
       example: exampleRoomOf({ judge: latestJudge, annotationId: own?.id }),
       correction: own?.correction
-        ? { annotationId: own.id, correction: own.correction, note: own.comment ?? "" }
+        ? {
+            annotationId: own.id,
+            correction: own.correction,
+            note: own.comment ?? "",
+            isExample: isExampleOf({ judge: latestJudge, annotationId: own.id }),
+          }
         : null,
     };
   }
@@ -114,7 +125,7 @@ export class EvaluationCorrectionService {
     const read = correctionOfResult({
       correction: input.correction,
       kind,
-      labels: judge.kind === "judge" ? judge.labels : [],
+      judge,
       answer: answerOf(run),
     });
     if (read.kind === "refused") {
@@ -191,6 +202,52 @@ export class EvaluationCorrectionService {
     return this.heldOf({ held, monitor });
   }
 
+  /**
+   * Brings the example made from a correction in line with it, once annotation recorded that the
+   * correction changed, was taken back or is gone. Without an example to change, nothing happens.
+   */
+  async followCorrection({
+    projectId,
+    evaluationId,
+    annotationId,
+  }: ReviewResultInput & { annotationId: string }): Promise<void> {
+    const run = await this.deps.runs.findRunByEvaluationId({ tenantId: projectId, evaluationId });
+    const monitor = run ? await this.monitorOf({ projectId, id: run.evaluatorId }) : undefined;
+    if (!monitor?.evaluator) return;
+    const [kept] = await this.correctionsAt({ projectId, id: annotationId });
+    const example = {
+      projectId,
+      evaluatorId: monitor.evaluator.id,
+      annotationId,
+      caller: { type: "system" as const },
+    };
+    try {
+      if (kept?.correction) {
+        const { correction: expected, comment } = kept;
+        await this.deps.evaluators.updateJudgeExample({
+          ...example,
+          expected,
+          note: comment ?? "",
+        });
+      } else await this.deps.evaluators.removeJudgeExample(example);
+    } catch (error) {
+      const holdsNone =
+        error instanceof EvaluatorExamplesUnavailableError ||
+        error instanceof EvaluatorNotFoundError;
+      if (!holdsNone) throw error;
+    }
+  }
+
+  /** The annotation as it is now; none once it is deleted. */
+  private async correctionsAt(input: { projectId: string; id: string }): Promise<Annotation[]> {
+    try {
+      return [await this.deps.annotations.getById(input)];
+    } catch (error) {
+      if (error instanceof AnnotationNotFoundError) return [];
+      throw error;
+    }
+  }
+
   private async judgedText({
     projectId,
     evaluationId,
@@ -200,7 +257,7 @@ export class EvaluationCorrectionService {
       projectId,
       userId: by.id,
     });
-    const inputs = canReadCapturedContent(protections)
+    const inputs = canReadEvaluationContent(protections)
       ? await this.deps.runs.resolveRunInputs({ tenantId: projectId, evaluationId })
       : {};
     const variables = exampleVariablesOf(inputs);
@@ -258,13 +315,8 @@ export class EvaluationCorrectionService {
       traceIds: [run.traceId],
       anchor: "all",
     });
-    return found.find(
-      (annotation) =>
-        annotation.anchorKind === "evaluation" &&
-        annotation.anchorId === run.evaluationId &&
-        annotation.userId === by.id &&
-        annotation.correction,
-    );
+    const { evaluationId } = run;
+    return ownCorrectionsIn({ annotations: found, evaluationId, userId: by.id })[0];
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {

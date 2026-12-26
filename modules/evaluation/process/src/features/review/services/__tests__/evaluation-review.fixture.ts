@@ -1,8 +1,13 @@
-import type { Annotation, AnnotationApi } from "@langwatch/annotation-contract";
+import {
+  type Annotation,
+  type AnnotationApi,
+  AnnotationNotFoundError,
+} from "@langwatch/annotation-contract";
 import type { EvaluationRunData, ReviewBatchItem } from "@langwatch/evaluation-contract";
 import {
   type Evaluator,
   type EvaluatorApi,
+  EvaluatorExamplesUnavailableError,
   EvaluatorVersionNotFoundError,
   type JudgeExample,
 } from "@langwatch/evaluator-contract";
@@ -72,7 +77,7 @@ function annotationStore() {
   const stored: Annotated[] = [];
   const byId = (id: string) => {
     const found = stored.find((annotation) => annotation.id === id);
-    if (!found) throw new Error(`no annotation ${id}`);
+    if (!found) throw new AnnotationNotFoundError(id);
     return found;
   };
   const api = createApiFixture<AnnotationApi>({
@@ -94,6 +99,10 @@ function annotationStore() {
       stored.push(created);
       return created as Annotation;
     },
+    delete: async ({ id }) => {
+      const [gone] = stored.splice(stored.indexOf(byId(id)), 1);
+      return gone as Annotation;
+    },
     updateReview: async ({ id, comment, correction }) =>
       Object.assign(byId(id), { comment, correction }) as Annotation,
   });
@@ -106,6 +115,10 @@ type Setup = {
   label?: string | null;
   editorOn?: boolean;
   readsContent?: boolean;
+  /** Whether the person may see tool calls, which a judged text can quote. */
+  readsTools?: boolean;
+  /** Whether the judge can hold examples at all. */
+  takesExamples?: boolean;
   sample?: ReviewBatchItem[];
   /** The version the online evaluation runs. */
   runningVersion?: number;
@@ -126,6 +139,8 @@ export function setUpReviews({
   label = null,
   editorOn = true,
   readsContent = true,
+  readsTools = true,
+  takesExamples = true,
   sample = itemsOf(40),
   runningVersion = 3,
   latest,
@@ -134,6 +149,8 @@ export function setUpReviews({
 }: Setup = {}) {
   const annotations = annotationStore();
   const held: JudgeExample[] = [];
+  /** What reached the judge from a changed or deleted correction. */
+  const followed: unknown[] = [];
   const sampled: OnlineEvaluationReviewSampleQuery[] = [];
   const monitor = buildMonitor({
     id: MONITOR_ID,
@@ -152,6 +169,18 @@ export function setUpReviews({
       held.push(example);
       return { examples: [...held], version: 4 };
     },
+    updateJudgeExample: async ({ annotationId, evaluatorId, expected, note, caller }) => {
+      if (!takesExamples) throw new EvaluatorExamplesUnavailableError(evaluatorId);
+      followed.push({ annotationId, expected, note, caller });
+      return { examples: [], version: 5 };
+    },
+    removeJudgeExample: async ({ annotationId, evaluatorId, caller }) => {
+      if (!takesExamples) throw new EvaluatorExamplesUnavailableError(evaluatorId);
+      followed.push({ annotationId, removed: true, caller });
+      const left = held.filter((example) => example.annotationId !== annotationId);
+      held.splice(0, held.length, ...left);
+      return { examples: left, version: 5 };
+    },
     atLabelOrLatest: async (input) =>
       input.label === null && latest
         ? ({ ...input.evaluator, ...latest } as Evaluator)
@@ -167,6 +196,12 @@ export function setUpReviews({
       canSeeCosts: true,
       canSeeCapturedInput: readsContent,
       canSeeCapturedOutput: readsContent,
+      contentCategories: {
+        input: { canSee: readsContent, restrictVisibleTo: null },
+        output: { canSee: readsContent, restrictVisibleTo: null },
+        system: { canSee: true, restrictVisibleTo: null },
+        tools: { canSee: readsTools, restrictVisibleTo: null },
+      },
     }),
   });
   const names = new Map([
@@ -190,6 +225,7 @@ export function setUpReviews({
         userIds.map((id) => ({ id, name: names.get(id) ?? null }))) as UserApi["getProfiles"],
     }),
     traces,
+    annotations: annotations.api,
     editorFlag,
     now: () => Temporal.Instant.from(NOW),
   });
@@ -206,5 +242,13 @@ export function setUpReviews({
     batches,
     editorFlag,
   });
-  return { batches, corrections, annotations: annotations.stored, held, sampled };
+  return {
+    batches,
+    corrections,
+    annotations: annotations.stored,
+    annotationApi: annotations.api,
+    held,
+    followed,
+    sampled,
+  };
 }

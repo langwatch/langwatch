@@ -15,7 +15,12 @@ export function useOnlineEvaluationReview({
   const evaluation = { projectId, monitorId };
   const settled = (fallbackTitle: string) => ({
     onError: (error: unknown) => host.failed({ error, fallbackTitle }),
-    onSettled: () => utils.evaluationReviews.getReviews.invalidate(evaluation),
+    // What a result reads as depends on the examples held and on who reviewed it.
+    onSettled: () =>
+      Promise.all([
+        utils.evaluationReviews.getReviews.invalidate(evaluation),
+        utils.evaluationReviews.getResult.invalidate(),
+      ]),
   });
   const reviews = monitorApi.evaluationReviews.getReviews.useQuery(evaluation);
   const start = monitorApi.evaluationReviews.startBatch.useMutation(

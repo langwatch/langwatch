@@ -141,7 +141,8 @@ export class PrismaEvaluationReviewBatchRepository
         AND "id" = ${id}
         AND "closedAt" IS NULL
         AND (${review.outcome} = 'corrected'
-          OR COALESCE("reviews" -> ${evaluationId}::text ->> 'outcome', '') <> 'corrected')
+          OR COALESCE("reviews" -> ${evaluationId}::text ->> 'outcome', '') <> 'corrected'
+          OR "reviews" -> ${evaluationId}::text ->> 'userId' = ${review.userId})
     `;
     if (written > 0) return "recorded";
     const [batch] = await this.findById({ projectId, id });

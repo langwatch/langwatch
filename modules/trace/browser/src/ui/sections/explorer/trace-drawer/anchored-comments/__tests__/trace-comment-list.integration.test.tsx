@@ -147,6 +147,24 @@ describe("given comments on a span, on an attribute and on the trace itself", ()
   });
 });
 
+describe("given a person corrected an evaluation result of the trace", () => {
+  /** @scenario "The trace's annotations list says what a correction asks for" */
+  it("reads what the result should have been, and nothing of a missing part", () => {
+    const correction = comment({
+      id: "annotation-on-result",
+      comment: "Past 30 days",
+      correction: { passed: false },
+      anchorKind: "evaluation",
+      anchorId: "eval_1",
+    });
+    renderList([correction]);
+
+    expect(screen.getByText(/Evaluation result/)).toBeInTheDocument();
+    expect(screen.getByText("Should be Fail. Past 30 days")).toBeInTheDocument();
+    expect(screen.queryByText(/no longer there/)).not.toBeInTheDocument();
+  });
+});
+
 describe("given a comment on a span a correction deleted", () => {
   /** @scenario "A comment on a span a correction deleted reads as being on a part that is no longer there" */
   it("still lists the comment", () => {

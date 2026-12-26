@@ -192,6 +192,23 @@ describe("given every annotation the All Annotations page holds", () => {
       );
     });
 
+    /** @scenario "The Annotations page says what a correction asks for" */
+    it("says what a correction asks for before its note", () => {
+      const { fields, rows } = allAnnotationsExport({
+        annotations: [
+          annotation({ id: "a1", comment: "Past 30 days", correction: { passed: false } }),
+          annotation({ id: "a2", correction: { label: "angry" } }),
+        ],
+        traces: [],
+      });
+
+      const commentColumn = fields.indexOf("Comment");
+      expect(rows.map((exported) => exported[commentColumn])).toEqual([
+        "Should be Fail. Past 30 days",
+        "Should be angry",
+      ]);
+    });
+
     it("carries the trace's input and output beside the comment", () => {
       const { fields, rows } = allAnnotationsExport({
         annotations: [annotation({ comment: "reads well" })],

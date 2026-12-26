@@ -318,7 +318,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       .slice(0, input.limit);
   }
 
-  /** In id order: the pick is arbitrary here, where the ClickHouse read hashes by the seed. */
+  /** In an order the seed decides, as the ClickHouse read does; the two hash differently. */
   async findReviewSample(input: OnlineEvaluationReviewSampleQuery): Promise<ReviewBatchItem[]> {
     if (input.endMs <= input.startMs || input.limit < 1) return [];
     const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
@@ -327,7 +327,6 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
       batchItems: input.batchItems,
     });
-    // The seed decides the order, as it does in ClickHouse; the two hashes differ.
     const orderOf = ({ evaluationId }: ReviewBatchItem): string =>
       createHash("sha256").update(`${input.seed}:${evaluationId}`).digest("hex");
     return [...counted]

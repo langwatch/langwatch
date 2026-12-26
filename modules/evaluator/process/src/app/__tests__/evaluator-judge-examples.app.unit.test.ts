@@ -103,6 +103,49 @@ describe("Feature: A judge learns from the results people corrected", () => {
       });
     });
 
+    describe("when the correction of an example it holds changes", () => {
+      const other = example({ annotationId: "annotation-2", note: "Curt" });
+      const versionsOf = async (app: App) =>
+        (await app.listVersions({ projectId, evaluatorId })).versions.length;
+      const follow = (app: App, change: Partial<Pick<JudgeExample, "annotationId" | "expected">>) =>
+        app.updateJudgeExample({
+          projectId,
+          evaluatorId,
+          annotationId: "annotation-1",
+          expected: { passed: true },
+          note: "It is kind after all",
+          caller: { type: "system" },
+          ...change,
+        });
+
+      /** @scenario An example follows its changed correction */
+      it("holds the new answer and note in its place, as one new version", async () => {
+        const app = await judgeHolding({ examples: [example(), other] });
+        const changed = example({ expected: { passed: true }, note: "It is kind after all" });
+
+        expect(await follow(app, {})).toEqual({ examples: [changed, other], version: 4 });
+        expect(await add(app, changed)).toEqual({ examples: [changed, other], version: 4 });
+        expect(await versionsOf(app)).toBe(4);
+      });
+
+      /** @scenario An example follows its changed correction */
+      it("gives the example up when it cannot give the new answer", async () => {
+        const app = await judgeHolding({ examples: [example(), other] });
+
+        const held = await follow(app, { expected: { label: "rude" } });
+
+        expect(held).toEqual({ examples: [other], version: 4 });
+      });
+
+      /** @scenario An example follows its changed correction */
+      it("writes nothing when it holds no example from that correction", async () => {
+        const app = await judgeHolding({ examples: [other] });
+
+        expect(await follow(app, {})).toEqual({ examples: [other], version: 2 });
+        expect(await versionsOf(app)).toBe(2);
+      });
+    });
+
     describe("when it already holds as many as it can", () => {
       /** @scenario A judge at its limit takes no more examples */
       it("refuses another, and still changes one it holds", async () => {
@@ -290,6 +333,30 @@ describe("Feature: A judge learns from the results people corrected", () => {
 
       await saveConfig(app, boolean());
       expect(await idsHeldBy(app)).toEqual([]);
+    });
+  });
+
+  describe("given a judge that scores and names no range", () => {
+    const scoring = (range: { min?: number; max?: number } = {}) => ({
+      evaluatorType: "langevals/llm_score",
+      settings: { model: "openai/gpt-6-luna", prompt: "Rate it", ...range },
+    });
+    const scored = (annotationId: string, score: number) =>
+      example({ annotationId, expected: { score } });
+
+    /** @scenario A score example outside the judge's range is dropped */
+    it("refuses a score outside 0 to 1, and drops one its new range leaves out", async () => {
+      const app = await judgeHolding({
+        config: scoring(),
+        examples: [scored("low", 0.2), scored("top", 1)],
+      });
+
+      await expect(add(app, scored("far", 50))).rejects.toMatchObject({
+        code: "evaluator_examples_unavailable",
+      });
+      await saveConfig(app, scoring({ min: 1, max: 10 }));
+
+      expect(await idsHeldBy(app)).toEqual(["top"]);
     });
   });
 

@@ -1,3 +1,4 @@
+import { describeAnnotationRemark } from "@langwatch/annotation-contract";
 import { useDrawer } from "@langwatch/browser-host/drawer";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { Popover } from "@langwatch/design-system/popover";
@@ -239,6 +240,7 @@ function AnnotationListRow({
 
 /** Who left the annotation, when, whether it corrects the turn, and what it says. */
 function AnnotationListRowSummary({ annotation }: { annotation: AnnotationItem }) {
+  const remark = describeAnnotationRemark(annotation);
   return (
     <HStack gap={2} align="start">
       <PersonAvatar
@@ -259,9 +261,9 @@ function AnnotationListRowSummary({ annotation }: { annotation: AnnotationItem }
             {readableDate(annotation.createdAt).toLocaleDateString()}
           </Text>
         </HStack>
-        {annotation.comment && (
+        {remark && (
           <Text textStyle="2xs" color="fg.muted" lineClamp={3}>
-            {annotation.comment}
+            {remark}
           </Text>
         )}
       </VStack>

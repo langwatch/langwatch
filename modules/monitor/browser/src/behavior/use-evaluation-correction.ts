@@ -1,14 +1,17 @@
 /** Reads one evaluation result as a person corrects it, and keeps the correction (ADR-283). */
 import type { AnnotationCorrection } from "@langwatch/annotation-contract";
 
-import { savedWordsOf } from "../model/evaluation-correction.ts";
+import { savedWordsOf, takenOffWordsOf } from "../model/evaluation-correction.ts";
 import { monitorApi } from "./monitor-api.ts";
 
 export type CorrectionToSave = {
   correction: AnnotationCorrection;
   note: string;
-  /** Whether the judge gets it as an example too. */
-  teach: boolean;
+  /**
+   * What happens to the judge's examples: it gets this one, loses the one it held, or is left as it
+   * is. An example it holds then still follows the correction.
+   */
+  example: "add" | "remove" | "leave";
 };
 
 export function useEvaluationCorrection({
@@ -24,34 +27,51 @@ export function useEvaluationCorrection({
 }) {
   const utils = monitorApi.useUtils();
   const result = monitorApi.evaluationReviews.getResult.useQuery({ projectId, evaluationId });
-  const addExample = monitorApi.evaluationReviews.addExample.useMutation({
-    onSuccess: (held) => {
-      void utils.evaluationReviews.getReviews.invalidate();
-      onSaved(savedWordsOf(held));
-    },
-  });
+  const addExample = monitorApi.evaluationReviews.addExample.useMutation();
+  const removeExample = monitorApi.evaluationReviews.removeExample.useMutation();
   const correct = monitorApi.evaluationReviews.correct.useMutation();
+  const monitorId = result.data?.monitorId ?? null;
+
+  const reread = () => {
+    void utils.evaluationReviews.getResult.invalidate();
+    void utils.evaluationReviews.getReviews.invalidate();
+  };
+  const changeExample = async (annotationId: string, example: CorrectionToSave["example"]) => {
+    if (example === "add") {
+      return savedWordsOf(await addExample.mutateAsync({ projectId, annotationId }));
+    }
+    if (example === "leave" || monitorId === null) return savedWordsOf(null);
+    return takenOffWordsOf(await removeExample.mutateAsync({ projectId, monitorId, annotationId }));
+  };
+  // Awaited, not left to a callback of `mutate`: those are dropped once the form is closed.
+  const save = async ({ correction, note, example }: CorrectionToSave) => {
+    addExample.reset();
+    removeExample.reset();
+    try {
+      const { annotationId } = await correct.mutateAsync({
+        projectId,
+        evaluationId,
+        correction,
+        note,
+      });
+      reread();
+      onCorrected();
+      const words = await changeExample(annotationId, example);
+      reread();
+      onSaved(words);
+    } catch {
+      // Each mutation keeps its own error, which the form shows.
+    }
+  };
   return {
     result,
-    save: ({ correction, note, teach }: CorrectionToSave) => {
-      addExample.reset();
-      correct.mutate(
-        { projectId, evaluationId, correction, note },
-        {
-          onSuccess: ({ annotationId }) => {
-            void utils.evaluationReviews.getResult.invalidate({ projectId, evaluationId });
-            void utils.evaluationReviews.getReviews.invalidate();
-            onCorrected();
-            if (teach) addExample.mutate({ projectId, annotationId });
-            else onSaved(savedWordsOf(null));
-          },
-        },
-      );
-    },
-    isSaving: correct.isPending || addExample.isPending,
+    save: (input: CorrectionToSave) => void save(input),
+    isSaving: correct.isPending || addExample.isPending || removeExample.isPending,
     /** The correction was not kept. */
     correctError: correct.error,
     /** The correction was kept, but the judge did not get it as an example. */
-    exampleError: addExample.error,
+    addError: addExample.error,
+    /** The correction was kept, but the judge still holds it as an example. */
+    removeError: removeExample.error,
   };
 }

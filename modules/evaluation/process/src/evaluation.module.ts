@@ -10,6 +10,7 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { EvaluationModule } from "./app/evaluation.app.ts";
 import { evaluationChannels } from "./channels/evaluation-channels.registry.ts";
 import { evaluationBatchEventing } from "./eventing/evaluation-batch.pipeline.ts";
+import { evaluationCorrectionEventing } from "./eventing/evaluation-correction.pipeline.ts";
 import { evaluationLifecycleEventing } from "./eventing/evaluation-lifecycle.pipeline.ts";
 import { evaluationMicrobatchEventing } from "./eventing/evaluation-microbatch.pipeline.ts";
 import { evaluationProcessingEventing } from "./eventing/evaluation-processing.pipeline.ts";
@@ -53,6 +54,7 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withEventing(evaluationMicrobatchEventing)
   .withEventing(evaluationBatchEventing)
   .withEventing(evaluationProviderSpendEventing)
+  .withEventing(evaluationCorrectionEventing)
   .withMigrations(({ repositories, dependencies }) => [
     defineMigrationStep({
       id: "evaluation:redact-stored-evaluator-errors",

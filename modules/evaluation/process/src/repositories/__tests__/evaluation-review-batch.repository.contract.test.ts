@@ -77,7 +77,7 @@ function contractCases({ repository, projectId }: Backend): void {
     expect(batch.items.map(({ traceId }) => traceId)).toEqual(["trace-one", "trace-two"]);
   });
 
-  it("lets a correction replace an agreement, never the other way round", async () => {
+  it("lets a correction replace an agreement, and only its own person take it back", async () => {
     const { ids } = await opened();
     const record = (review: StoredReview) =>
       repository().recordReview({ ...ids, evaluationId: "one", review });
@@ -87,6 +87,10 @@ function contractCases({ repository, projectId }: Backend): void {
     expect(await record(agreed)).toBe("corrected_already");
 
     expect(await reviewsOf(ids)).toEqual({ one: corrected });
+
+    const takenBack = { ...agreed, userId: corrected.userId };
+    expect(await record(takenBack)).toBe("recorded");
+    expect(await reviewsOf(ids)).toEqual({ one: takenBack });
   });
 
   it("records nothing on a closed batch and lists the closed ones newest first", async () => {

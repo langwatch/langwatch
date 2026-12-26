@@ -20,6 +20,7 @@ import {
   heldExamplesWordsOf,
   type JudgedText,
   judgedTextsOf,
+  canAgreeWith,
   nextToReviewOf,
   type ReviewItem,
   reviewWordsOf,
@@ -133,9 +134,11 @@ function OpenBatch({
             review={review}
             canTeach={canManage}
             onDisagree={() => setPicked(opened.evaluationId)}
-            onReviewed={() =>
-              setPicked(nextToReviewOf({ items: batch.items, after: opened.evaluationId }))
-            }
+            onReviewed={() => {
+              // A save that finishes late never moves a person off the row they opened since.
+              const next = nextToReviewOf({ items: batch.items, after: opened.evaluationId });
+              setPicked((now) => (now === null || now === opened.evaluationId ? next : now));
+            }}
           />
         )
       }
@@ -203,7 +206,7 @@ function OpenedResult({
         <HStack gap={2} flexWrap="wrap">
           {host.hasPermission("annotations:create") && (
             <>
-              {item.review === null && (
+              {canAgreeWith(item) && (
                 <Button
                   size="sm"
                   loading={review.isAgreeing}

@@ -23,6 +23,7 @@ import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
 const PROMPT = "Return false when the reply is rude";
 const LLM = "openai/gpt-6-luna";
+type JudgeType = "langevals/llm_boolean" | "langevals/llm_score" | "langevals/llm_category";
 type JudgeStructuredInput = Parameters<ModelProviderApi["judgeStructured"]>[0];
 
 function example(overrides: Partial<JudgeExample> = {}): JudgeExample {
@@ -61,7 +62,11 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       outputTokens: 1,
       reasoningTokens: 0,
     };
-    const object = input.schema.parse({ reasoning: "Fine", result: true });
+    const answers = [{ result: true }, { score: 1 }, { label: "polite" }];
+    const [object] = answers.flatMap((answer) => {
+      const read = input.schema.safeParse({ reasoning: "Fine", ...answer });
+      return read.success ? [read.data] : [];
+    });
     return { object, model: LLM, usage, costUsd: 0 };
   };
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
@@ -111,11 +116,15 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       media: judgeFiles(),
     }),
   });
-  const judgeWith = (engine: EvaluatorEngine, settings: Record<string, unknown> = {}) =>
+  const judgeWith = (
+    engine: EvaluatorEngine,
+    settings: Record<string, unknown> = {},
+    evaluatorType: JudgeType = "langevals/llm_boolean",
+  ) =>
     service.execute({
       projectId: "proj-1",
       traceId: "trace-1",
-      evaluatorType: "langevals/llm_boolean",
+      evaluatorType,
       settings: {
         model: engine.kind === "decision" ? INSTANT_EVAL_JUDGE_MODEL_ID : LLM,
         prompt: PROMPT,
@@ -167,6 +176,70 @@ describe("Feature: A judge reads the results people corrected", () => {
       await judgeWith(llmJudge([example()], ["true"]));
 
       expect(answersIn(asked[0])).toEqual([{ reasoning: "It mocks the customer", result: true }]);
+    });
+  });
+
+  describe("given judges that score or pick a label", () => {
+    const scored = example({ expected: { score: 1 } });
+    const labelled = example({ expected: { label: "rude" }, note: "" });
+    const categories = ["polite", "rude"].map((name) => ({ name, description: "" }));
+
+    /** @scenario A judge that scores or picks a label reads its examples as such */
+    it("answers an LLM judge's example with its score", async () => {
+      const { judgeWith, asked } = buildService();
+      const engine = { kind: "llm_judge", resultType: "score", examples: [scored] } as const;
+
+      await judgeWith({ ...engine, examples: [scored] }, {}, "langevals/llm_score");
+
+      expect(answersIn(asked[0])).toEqual([{ reasoning: "It mocks the customer", score: 1 }]);
+    });
+
+    /** @scenario A judge that scores or picks a label reads its examples as such */
+    it("answers an LLM judge's example with its label, and says who corrected it", async () => {
+      const { judgeWith, asked } = buildService();
+
+      await judgeWith(
+        { kind: "llm_judge", resultType: "category", examples: [labelled] },
+        { categories },
+        "langevals/llm_category",
+      );
+
+      expect(answersIn(asked[0])).toEqual([
+        { reasoning: "Corrected by a reviewer.", label: "rude" },
+      ]);
+    });
+
+    /** @scenario A judge that scores or picks a label reads its examples as such */
+    it("writes a decision model's example with its label", async () => {
+      const { judgeWith, decided } = buildService();
+
+      await judgeWith(
+        { kind: "decision", resultType: "category", examples: [labelled] },
+        { categories },
+        "langevals/llm_category",
+      );
+
+      expect(decided[0]?.questions[0]?.instructions).toContain(
+        "# Answer\nrude\n\n# Why\nCorrected by a reviewer.",
+      );
+    });
+
+    /** @scenario A decision model reads a score example on the scale it is asked on */
+    it.each([
+      { range: {}, score: 1, asked: 10 },
+      { range: { min: 0, max: 1 }, score: 0, asked: 1 },
+      { range: { min: 1, max: 5 }, score: 4, asked: 4 },
+    ])("asks score $score of $range as $asked", async ({ range, score, asked }) => {
+      const { judgeWith, decided } = buildService();
+      const engine: EvaluatorEngine = {
+        kind: "decision",
+        resultType: "score",
+        examples: [example({ expected: { score } })],
+      };
+
+      await judgeWith(engine, range, "langevals/llm_score");
+
+      expect(decided[0]?.questions[0]?.instructions).toContain(`# Answer\n${asked}\n`);
     });
   });
 

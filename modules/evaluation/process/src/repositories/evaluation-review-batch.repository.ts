@@ -27,7 +27,7 @@ export type ReviewBatchRecord = Readonly<{
 export type NewReviewBatch = Omit<ReviewBatchRecord, "id" | "reviews" | "closedAtMs">;
 
 /**
- * What became of a review: recorded, left out because a correction stays over an agreement, or
+ * What became of a review: recorded, left out because another person's correction stays, or
  * left out because the batch is closed or gone.
  */
 export type ReviewRecording = "recorded" | "corrected_already" | "closed";
@@ -48,8 +48,8 @@ export interface EvaluationReviewBatchRepository {
     limit: number;
   }): Promise<ReviewBatchRecord[]>;
   /**
-   * Records one review while the batch is open, keeping every other one. An agreement never
-   * replaces a correction.
+   * Records one review while the batch is open, keeping every other one. An agreement replaces a
+   * correction by the same person alone.
    */
   recordReview(input: {
     projectId: string;

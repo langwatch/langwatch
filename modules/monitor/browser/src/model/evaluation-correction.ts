@@ -10,6 +10,22 @@ export function otherLabelsOf({ labels, answer }: Pick<ReviewResult, "labels" | 
   return labels.filter((label) => label !== answer.label);
 }
 
+/** Whether the answer picked can be saved: one the judge can give, and did not already give. */
+export function canSaveCorrection({
+  result: { answer, range },
+  correction,
+}: {
+  result: Pick<ReviewResult, "answer" | "range">;
+  correction: AnnotationCorrection | null;
+}): boolean {
+  if (correction === null) return false;
+  const { passed, label, score } = correction;
+  if (passed !== undefined) return passed !== answer.passed;
+  if (label !== undefined) return label.trim() !== "" && label !== answer.label;
+  if (score === undefined || score === answer.score) return false;
+  return range === null || (score >= range.min && score <= range.max);
+}
+
 /** What the form opens on: the person's own correction, else the only other answer there is. */
 export function firstCorrectionOf(result: ReviewResult): AnnotationCorrection | null {
   if (result.correction) return result.correction.correction;
@@ -29,6 +45,13 @@ export function removedWordsOf(held: ReviewExamplesHeld): string | null {
   return held.heldOnLabel === null
     ? null
     : `The online evaluation stops reading it ${onceLabelMovesOf(held)}`;
+}
+
+/** What was kept once the judge gave up the example made from the correction. */
+export function takenOffWordsOf(held: ReviewExamplesHeld): string {
+  const saved = "Saved as an annotation. This judge no longer has it as an example.";
+  const left = removedWordsOf(held);
+  return left ? `${saved} ${left}` : saved;
 }
 
 /** What was kept, and whether the online evaluation already reads the new example. */

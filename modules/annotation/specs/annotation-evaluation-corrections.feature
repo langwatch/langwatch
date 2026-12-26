@@ -44,6 +44,18 @@ Feature: A person corrects an evaluation result with an annotation
     When its comment is edited without naming a correction
     Then the correction stays as it was
 
+  @integration
+  Scenario: The Annotations page says what a correction asks for
+    Given an annotation that corrects a result to fail, with or without a note
+    When a person reads the Annotations page or exports it
+    Then its comment reads "Should be Fail", then the note
+
+  @unit
+  Scenario: A deleted annotation is recorded with what it was on
+    Given an annotation that corrects a result
+    When it is deleted
+    Then the recorded fact names the result it was on
+
   @unit
   Scenario: The public annotation shape stays as documented
     Given an annotation that corrects a result

@@ -270,6 +270,18 @@ export function describeAnnotationCorrection({
   return label ?? String(score);
 }
 
+/** What an annotation says on one line: the answer it asks for, then its comment. */
+export function describeAnnotationRemark({
+  comment,
+  correction,
+}: {
+  comment: string | null;
+  correction?: AnnotationCorrection | null | undefined;
+}): string {
+  const shouldBe = correction ? `Should be ${describeAnnotationCorrection(correction)}` : "";
+  return [shouldBe, comment].filter(Boolean).join(". ");
+}
+
 /** Only a comment on an evaluation result corrects one. */
 export function refineAnnotationCorrection(
   value: {

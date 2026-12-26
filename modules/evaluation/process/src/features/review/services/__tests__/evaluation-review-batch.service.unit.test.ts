@@ -168,10 +168,14 @@ describe("Feature: People review what an online evaluation answered in batches",
         corrected: 2,
         people: ["Ann", "Ben"],
       });
-      expect(openBatch?.items[18]?.review).toEqual({ outcome: "corrected", by: "Ben" });
+      expect(openBatch?.items[18]?.review).toEqual({
+        outcome: "corrected",
+        by: "Ben",
+        isOwn: false,
+      });
     });
 
-    /** @scenario "An agreement never replaces a correction" */
+    /** @scenario "An agreement never replaces another person's correction" */
     it("keeps the correction when another person agrees", async () => {
       const { batches, agreeWith, correct } = setUpBatch();
       const { batchId } = await batches.startBatch(EVALUATION, ANN);
@@ -181,6 +185,21 @@ describe("Feature: People review what an online evaluation answered in batches",
 
       const { openBatch } = await batches.getReviews(EVALUATION, ANN);
       expect(openBatch).toMatchObject({ reviewed: 1, agreed: 0, corrected: 1 });
+    });
+
+    /** @scenario "A person takes their own correction back" */
+    it("counts the person's agreement in place of their correction, and deletes that", async () => {
+      const { batches, correct, annotations } = setUpBatch();
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      await correct(1);
+      await correct(2);
+
+      await batches.agree({ projectId: PROJECT_ID, batchId, evaluationId: "evaluation-1" }, BEN);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, BEN);
+      expect(openBatch).toMatchObject({ reviewed: 2, agreed: 1, corrected: 1 });
+      expect(openBatch?.items[0]?.review).toEqual({ outcome: "agreed", by: "Ben", isOwn: true });
+      expect(annotations.map(({ anchorId }) => anchorId)).toEqual(["evaluation-2"]);
     });
 
     /** @scenario "A batch finishes once enough of it is reviewed" */

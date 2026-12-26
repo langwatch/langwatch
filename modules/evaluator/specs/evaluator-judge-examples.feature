@@ -24,6 +24,15 @@ Feature: A judge learns from the results people corrected
     Then the judge still holds one example, with the changed answer
 
   @unit
+  Scenario: An example follows its changed correction
+    Given the judge holds an example from a correction
+    When the correction changes its answer and its note
+    Then a new version holds the example with them, its text and place unchanged
+    And adding the same example again writes no other version
+    And an answer the judge cannot give takes the example off
+    And a correction the judge holds no example from changes nothing
+
+  @unit
   Scenario: A judge at its limit takes no more examples
     Given the judge holds 8 examples
     When another correction is added
@@ -55,6 +64,14 @@ Feature: A judge learns from the results people corrected
     When a person renames one label
     Then the judge keeps the example of the other label alone
     And turning it into a pass/fail judge drops both
+
+  @unit
+  Scenario: A score example outside the judge's range is dropped
+    Given a judge that scores from 0 to 1, as one that names no range does
+    And it holds an example scored 0.2
+    When an example scored 50 is added
+    Then it is refused
+    And changing the range to 1 to 10 drops the example scored 0.2
 
   @unit
   Scenario: A copy into another project carries no examples

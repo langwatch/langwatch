@@ -173,21 +173,33 @@ const judgeExamplesSchemaDefinition = z.array(judgeExampleSchema).optional().cat
 export interface JudgeExamplesSchema extends Named<typeof judgeExamplesSchemaDefinition> {}
 export const judgeExamplesSchema: JudgeExamplesSchema = judgeExamplesSchemaDefinition;
 
+/** The lowest and highest score a judge gives. */
+export type JudgeScoreRange = { min: number; max: number };
+
+/** The range a score judge's settings name; an unset bound reads as the judge does, 0 or 1. */
+export function judgeScoreRangeOf(settings: unknown): JudgeScoreRange {
+  const { min, max } = recordOf(settings);
+  return { min: typeof min === "number" ? min : 0, max: typeof max === "number" ? max : 1 };
+}
+
 type JudgeAnswers = {
   resultType: "pass_fail" | "score" | "category";
-  /** The answers the judge can give; read for a category judge alone. */
-  answers: readonly string[];
+  /** The judge's settings: a category judge's labels, a score judge's range. */
+  settings: unknown;
 };
 
 /** Whether a judge of this result type can give the expected answer. */
 export function isJudgeAnswer({
-  expected,
+  expected: { passed, label, score },
   resultType,
-  answers,
+  settings,
 }: JudgeAnswers & { expected: JudgeExpectedAnswer }): boolean {
-  if (resultType === "pass_fail") return expected.passed !== undefined;
-  if (resultType === "score") return expected.score !== undefined;
-  return expected.label !== undefined && answers.includes(expected.label);
+  if (resultType === "pass_fail") return passed !== undefined;
+  if (resultType === "category") {
+    return label !== undefined && judgeCategoryNamesOf(settings).includes(label);
+  }
+  const { min, max } = judgeScoreRangeOf(settings);
+  return score !== undefined && score >= min && score <= max;
 }
 
 /** The examples whose answer the judge can still give, as `examples`; nothing when none is left. */

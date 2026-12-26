@@ -17,6 +17,11 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
+/** Whether two stored values say the same, key order aside. */
+export function saysTheSame({ a, b }: { a: unknown; b: unknown }): boolean {
+  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+
 /** Whether a row's config or engine moved on from what a caller read: an engine move is stale. */
 export function readDiffers({
   row,

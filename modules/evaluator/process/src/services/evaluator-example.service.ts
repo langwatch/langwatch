@@ -11,7 +11,6 @@ import {
   isJudgeAnswer,
   isJudgeEngine,
   JUDGE_EXAMPLES_MAX,
-  judgeAnswersOf,
   judgeExamplesOf,
   judgeSettingsOfConfig,
   readEvaluatorEngine,
@@ -25,8 +24,9 @@ import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import { keptExampleOf } from "../rules/evaluator-example.rules.ts";
-import { withFreshRead } from "../rules/evaluator-stale-read.rules.ts";
+import { saysTheSame } from "../rules/evaluator-version.rules.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
+import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
 
 type ExampleTarget = { projectId: string; evaluatorId: string; caller: EvaluatorCaller };
 type ExampleChange = {
@@ -36,6 +36,8 @@ type ExampleChange = {
 };
 
 export class EvaluatorExampleService {
+  private readonly freshly = EvaluatorFreshWriteService.create();
+
   private constructor(
     private readonly deps: Readonly<{
       repository: Pick<EvaluatorRepository, "findById" | "update" | "findVersion">;
@@ -58,17 +60,41 @@ export class EvaluatorExampleService {
       change: (judge, { id: evaluatorId, config }) => {
         const { resultType } = judge;
         const settings = judgeSettingsOfConfig({ resultType, config });
-        const answers = judgeAnswersOf({ resultType, settings });
-        if (!isJudgeAnswer({ expected: example.expected, resultType, answers })) {
+        if (!isJudgeAnswer({ expected: example.expected, resultType, settings })) {
           throw new EvaluatorExamplesUnavailableError(evaluatorId);
         }
-        const others = judgeExamplesOf(judge).filter(
-          ({ annotationId }) => annotationId !== example.annotationId,
-        );
+        const held = judgeExamplesOf(judge);
+        const kept = keptExampleOf(example);
+        // One it already holds as it is stays in its place, so no version is written for it.
+        if (held.some((it) => saysTheSame({ a: it, b: kept }))) return held;
+        const others = held.filter(({ annotationId }) => annotationId !== example.annotationId);
         if (others.length >= JUDGE_EXAMPLES_MAX) {
           throw new EvaluatorExamplesFullError({ evaluatorId, max: JUDGE_EXAMPLES_MAX });
         }
-        return [...others, keptExampleOf(example)];
+        return [...others, kept];
+      },
+    });
+  }
+
+  /** The held example with its correction's answer and note; gone when the judge can't give it. */
+  update({
+    annotationId,
+    expected,
+    note,
+    ...target
+  }: ExampleTarget &
+    Pick<JudgeExample, "annotationId" | "expected" | "note">): Promise<JudgeExamplesHeld> {
+    return this.change({
+      target,
+      commitMessage: "Updated 1 example from its changed correction",
+      change: (judge, { config }) => {
+        const { resultType } = judge;
+        const settings = judgeSettingsOfConfig({ resultType, config });
+        const canAnswer = isJudgeAnswer({ expected, resultType, settings });
+        return judgeExamplesOf(judge).flatMap((example) => {
+          if (example.annotationId !== annotationId) return [example];
+          return canAnswer ? [keptExampleOf({ ...example, expected, note })] : [];
+        });
       },
     });
   }
@@ -90,7 +116,7 @@ export class EvaluatorExampleService {
     if (!(await this.deps.engines.isRecording(projectId))) {
       throw new EvaluatorExamplesUnavailableError(evaluatorId);
     }
-    return withFreshRead(() => this.changeOnce(input));
+    return this.freshly.run(() => this.changeOnce(input));
   }
 
   private async changeOnce({
@@ -106,6 +132,9 @@ export class EvaluatorExampleService {
       throw new EvaluatorExamplesUnavailableError(evaluatorId);
     }
     const examples = change(judge.engine, read);
+    if (saysTheSame({ a: examples, b: judgeExamplesOf(judge.engine) })) {
+      return this.heldByLatest({ projectId, evaluatorId, examples });
+    }
     const { examples: _held, ...rest } = judge.engine;
     const { version } = await this.deps.repository.update({
       id: evaluatorId,

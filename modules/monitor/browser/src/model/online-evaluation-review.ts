@@ -55,6 +55,11 @@ export function batchFactsOf({
   return [...version, ...(names ? [`by ${names}`] : [])].join(", ");
 }
 
+/** Whether a person may agree: nobody reviewed it yet, or they take back their own correction. */
+export function canAgreeWith({ review }: ReviewItem): boolean {
+  return review === null || (review.outcome === "corrected" && review.isOwn);
+}
+
 export function reviewWordsOf({ review }: ReviewItem): string {
   if (!review) return "Not reviewed";
   const outcome = review.outcome === "agreed" ? "Agreed" : "Corrected";

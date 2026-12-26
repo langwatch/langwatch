@@ -65,8 +65,9 @@ export class MemoryEvaluationReviewBatchRepository implements EvaluationReviewBa
   }): Promise<ReviewRecording> {
     const row = this.rowsOf({ projectId }).find((candidate) => candidate.id === id);
     if (!row || row.closedAtMs !== null) return "closed";
-    const isCorrected = row.reviews[evaluationId]?.outcome === "corrected";
-    if (isCorrected && review.outcome === "agreed") return "corrected_already";
+    const held = row.reviews[evaluationId];
+    const isAnothers = held?.outcome === "corrected" && held.userId !== review.userId;
+    if (isAnothers && review.outcome === "agreed") return "corrected_already";
     this.#rows.set(id, { ...row, reviews: { ...row.reviews, [evaluationId]: review } });
     return "recorded";
   }

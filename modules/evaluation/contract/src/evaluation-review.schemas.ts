@@ -71,11 +71,15 @@ export type ReviewExampleRoom = z.infer<typeof reviewExampleRoomSchema>;
 const reviewResultSchemaDefinition = z.object({
   evaluationId: z.string(),
   traceId: z.string().nullable(),
+  /** The online evaluation that gave it; null for a result of anything else. */
+  monitorId: z.string().nullable(),
   answer: reviewedAnswerSchema,
   /** What a correction names; null when the result has no answer to correct. */
   kind: reviewAnswerKindSchema.nullable(),
   /** The labels a category judge can give; empty when any text can be the label. */
   labels: z.array(z.string()),
+  /** The scores its judge gives, lowest and highest; null when any number can be the score. */
+  range: z.object({ min: z.number(), max: z.number() }).nullable(),
   /** The judge's reasoning; null when there is none or the caller may not read content. */
   reasoning: z.string().nullable(),
   example: reviewExampleRoomSchema,
@@ -85,6 +89,8 @@ const reviewResultSchemaDefinition = z.object({
       annotationId: z.string(),
       correction: reviewCorrectionSchema,
       note: z.string(),
+      /** Whether the judge holds it as an example now. */
+      isExample: z.boolean(),
     })
     .nullable(),
 });
@@ -211,7 +217,14 @@ const reviewBatchSchemaDefinition = z.object({
   items: z.array(
     z.object({
       ...reviewBatchItemSchemaDefinition.shape,
-      review: z.object({ outcome: reviewOutcomeSchema, by: z.string().nullable() }).nullable(),
+      review: z
+        .object({
+          outcome: reviewOutcomeSchema,
+          by: z.string().nullable(),
+          /** Whether the caller gave it, who alone may take a correction back by agreeing. */
+          isOwn: z.boolean(),
+        })
+        .nullable(),
     }),
   ),
 });

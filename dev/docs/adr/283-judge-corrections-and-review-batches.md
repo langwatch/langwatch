@@ -29,20 +29,28 @@ page already reads each result. None of them connects a person's disagreement to
    `examples`, at most 8: the correction's id, the judged variables (about 1,000 tokens for one
    example), the expected answer and the note. Adding or removing one appends an evaluator version,
    so a result names the version, and so the examples, it was judged with. Examples whose answer
-   the judge can no longer give are dropped on save, like failing answers. A save, a push or a sync
-   that keeps them is refused when the judge changed since it was read, and runs again.
+   the judge can no longer give, a label it lost or a score outside its range, are dropped on save,
+   like failing answers. A save, a push or a sync that keeps them is refused when the judge changed
+   since it was read, and runs again. An example follows its correction: annotation records that
+   the correction changed or is gone, and evaluation updates or removes the example as one new
+   version by the system, whoever changed it.
 3. **The judge reads examples before the result.** The LLM judge gets each as a user turn and the
    answer it should have given; the decision model gets them as text after its instructions.
    Together they take at most a quarter of what the judge can read; the oldest are left out first.
 4. **The text is read as the person who corrects.** Adding an example reads the stored inputs with
-   that person's access. Text they may not read, or only a preview of, makes no example.
+   that person's access. Text they may not read, tool calls included, or only a preview of,
+   makes no example.
 5. **A review batch is one row.** `EvaluationReviewBatch` holds up to 40 sampled results of the
    version it runs over the last 30 days (ids and the answer given, never trace text) and who
-   reviewed each. An item a batch window judged twice is sampled at its latest result. `openMonitorId` is unique, so one batch is open per online evaluation. A
-   review is one atomic JSON merge; an agreement never replaces a correction. It finishes at 20
-   reviews, or all of them in a smaller batch. The number shown is the last finished batch's.
+   reviewed each. An item a batch window judged twice is sampled at its latest result.
+   `openMonitorId` is unique, so one batch is open per online evaluation. A review is one atomic
+   JSON merge; an agreement never replaces another person's correction. The person who corrected
+   may agree instead: the count follows, and their correction is deleted, its example with it. It
+   finishes at 20 reviews, or all of them in a smaller batch. The number shown is the last
+   finished batch's.
 6. **Permissions.** Correcting and agreeing need `annotations:create` and `evaluations:view`.
    Adding or removing an example and starting or finishing a batch need `evaluations:update`.
+   Changing or deleting a correction needs only the annotation permissions, and its example follows.
 
 ## Consequences
 

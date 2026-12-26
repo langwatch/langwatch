@@ -233,7 +233,7 @@ function engineReadOver({
   const kept = {
     ...derived,
     ...(failOn.length > 0 ? { failOn } : {}),
-    ...keptJudgeExamplesOf({ examples: stored.examples, resultType, answers }),
+    ...keptJudgeExamplesOf({ examples: stored.examples, resultType, settings }),
   };
   if (kept.kind !== "decision") return kept;
   return { ...kept, ...decisionAsksOf(stored) };

@@ -6,7 +6,11 @@
 import type { AnnotationScore } from "@langwatch/annotation-contract";
 import { describe, expect, it } from "vitest";
 
-import { buildReadableAnnotation, type TraceAnnotation } from "../trace-mapping.ts";
+import {
+  buildAnnotationRecord,
+  buildReadableAnnotation,
+  type TraceAnnotation,
+} from "../trace-mapping.ts";
 
 const TRACE_ID = "95bf974e4f330faa31ed1decdeb0a590";
 const SPAN_ID = "0af31b2c9d4e5f60";
@@ -361,6 +365,27 @@ describe("given an annotation with only a thumbs rating", () => {
           traceId: TRACE_ID,
         }),
       ).toBe("Ada: too terse");
+    });
+  });
+});
+
+describe("given an annotation that corrects an evaluation result", () => {
+  /** @scenario "An exported correction says what the result should have been" */
+  it("names the right answer in the readable line and in the whole annotation", () => {
+    const annotation = annotationWith({
+      user: { id: "user-ada", name: "Ada" },
+      comment: "past 30 days",
+      correction: { passed: false },
+      anchorKind: "evaluation",
+      anchorId: "eval_1",
+    });
+
+    expect(buildReadableAnnotation({ annotation, traceId: TRACE_ID })).toBe(
+      "Ada (on Evaluation result): past 30 days [should be: Fail]",
+    );
+    expect(buildAnnotationRecord({ annotation, traceId: TRACE_ID })).toMatchObject({
+      comment: "past 30 days",
+      should_be: "Fail",
     });
   });
 });

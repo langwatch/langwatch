@@ -35,10 +35,10 @@ import {
   builtInEvaluatorWithFields,
   codeEvaluatorWithFields,
 } from "../rules/evaluator-fields.rules.ts";
-import { withFreshRead } from "../rules/evaluator-stale-read.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
+import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
 import { EvaluatorRunService } from "./evaluator-run.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
@@ -76,6 +76,7 @@ function readOf({ config, engine }: Evaluator): Pick<Evaluator, "config" | "engi
 }
 
 export class EvaluatorService {
+  private readonly freshly = EvaluatorFreshWriteService.create();
   private readonly runs: EvaluatorRunService;
   private readonly execution: EvaluatorExecutionService;
   private readonly workflowVersions: EvaluatorWorkflowVersionService;
@@ -228,7 +229,7 @@ export class EvaluatorService {
   }
 
   update(input: EvaluatorUpdateInput): Promise<Evaluator> {
-    return withFreshRead(() => this.#updateOnce(input));
+    return this.freshly.run(() => this.#updateOnce(input));
   }
 
   async #updateOnce(input: EvaluatorUpdateInput): Promise<Evaluator> {
@@ -413,7 +414,7 @@ export class EvaluatorService {
 
   /** Writes the source's name, config and engine onto one copy, as a push or a sync does. */
   #writeFromSource(input: CopyWrite): Promise<void> {
-    return withFreshRead(() => this.#writeFromSourceOnce(input));
+    return this.freshly.run(() => this.#writeFromSourceOnce(input));
   }
 
   async #writeFromSourceOnce({ copy, source, commitMessage }: CopyWrite): Promise<void> {

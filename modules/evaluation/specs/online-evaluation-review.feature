@@ -16,6 +16,20 @@ Feature: People review what an online evaluation answered
     And the note is the reasoning of that answer
 
   @unit
+  Scenario: A judge that scores or picks a label reads its examples as such
+    Given a judge that scores, or one that picks a label, with an example of the right answer
+    When it judges a trace
+    Then the example answers that score or that label
+    And an example without a note says a reviewer corrected it
+
+  @unit
+  Scenario: A decision model reads a score example on the scale it is asked on
+    Given a decision model judge that scores from 0 to 1, asked from 1 to 10
+    And an example that should have scored 1
+    When it judges a trace
+    Then its question says the example's answer is 10
+
+  @unit
   Scenario: An example's answer follows which answer the judge fails on
     Given a pass/fail judge that fails on "true"
     And an example that should have failed
@@ -64,6 +78,12 @@ Feature: People review what an online evaluation answered
     Then it is refused, naming the answer
 
   @unit
+  Scenario: A score outside the judge's range is refused
+    Given a result of a judge that scores from 0 to 1
+    When a person corrects it to 50
+    Then it is refused, naming the range
+
+  @unit
   Scenario: A result with no answer cannot be corrected
     Given a result that failed to judge, was skipped, or belongs to no trace
     When a person corrects it
@@ -96,6 +116,34 @@ Feature: People review what an online evaluation answered
     When they add it as an example
     Then it is refused, saying the text cannot be read
     And the judge is unchanged
+
+  @unit
+  Scenario: A person who may not see tool calls reads no judged text
+    Given a person who may read inputs and outputs, but no tool calls
+    When they open a result, or the examples of its judge
+    Then they get no reasoning and no judged text
+    And their correction makes no example
+
+  @unit
+  Scenario: Only a correction of a result makes an example
+    Given a comment on a span, and a comment on a result that corrects nothing
+    When a person adds either as an example
+    Then it is refused
+
+  @unit
+  Scenario: A person takes an example off the judge
+    Given a judge holding the example of a correction
+    When a person removes it
+    Then the judge no longer holds it
+    And the answer says how many it holds and at which version
+
+  @unit
+  Scenario: An example follows the correction it was made from
+    Given a judge holding the example of a correction
+    When the correction is changed, on the result or among the trace's annotations
+    Then the judge's example has the new answer and note
+    And deleting the correction, or clearing what it corrects, takes the example off
+    And a comment on anything else changes no judge
 
   @unit
   Scenario: A result says whether its judge can learn from it
@@ -150,10 +198,17 @@ Feature: People review what an online evaluation answered
     Then the batch has 20 reviewed, 18 of them agreed
 
   @unit
-  Scenario: An agreement never replaces a correction
+  Scenario: An agreement never replaces another person's correction
     Given a batch result one person corrected
     When another person agrees with it
     Then the result still counts as corrected
+
+  @unit
+  Scenario: A person takes their own correction back
+    Given a batch result a person corrected
+    When the same person agrees with it
+    Then the result counts as agreed
+    And their correction is no longer on the trace
 
   @unit
   Scenario: A batch finishes once enough of it is reviewed

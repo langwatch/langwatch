@@ -26,6 +26,44 @@ Feature: Reviewing an online evaluation's results on its page
     And the batch says how many are left before it can finish
 
   @integration
+  Scenario: A person takes back their own correction
+    Given a batch result a person corrected, and one another person corrected
+    When they open each
+    Then they can agree with their own, and not with the other person's
+
+  @integration
+  Scenario: A batch with enough reviews can be finished
+    Given a batch of 25 results with 20 reviewed
+    When a person opens Review
+    Then it says they can finish now
+    And Finish batch finishes it
+
+  @integration
+  Scenario: A save that ends late leaves the open result alone
+    Given a person who opened another result while a review was saving
+    When the save ends
+    Then the result they opened stays open
+
+  @integration
+  Scenario: The judged text reads as a preview or says it is not here
+    Given a result whose text was kept as a preview, and one whose text was not kept
+    When a person opens each
+    Then the first shows its preview
+    And the second says to open the trace
+
+  @integration
+  Scenario: Reviews stay on screen when reading them again fails
+    Given a person reading Review
+    When reading the reviews again fails
+    Then the error shows above the reviews it had
+
+  @integration
+  Scenario: A judge that was full takes an example once one is removed
+    Given a result whose judge holds all the examples it can
+    When a person removes an example in Review
+    Then the result is read again, so the form offers the example
+
+  @integration
   Scenario: A correction whose example fails stays open on its result
     Given an open batch and a judge that cannot take the example
     When a person corrects a result and adds it as an example

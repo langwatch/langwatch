@@ -71,6 +71,10 @@ import { WorkflowApi } from "@langwatch/workflow-contract";
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
 import { languageDetectionEndpointOf } from "../channels/language-detection.channel.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
+import {
+  buildEvaluationCorrectionPipeline,
+  type EvaluationCorrectionPipeline,
+} from "../eventing/evaluation-correction.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
 import type { EvaluationMicrobatchPipeline } from "../eventing/evaluation-microbatch.pipeline.ts";
@@ -549,6 +553,7 @@ export class EvaluationModule implements EvaluationApiContract {
       evaluators: dependencies.evaluators,
       users: dependencies.users,
       traces: dependencies.traces,
+      annotations: dependencies.annotations,
       editorFlag,
     });
     this.#corrections = EvaluationCorrectionService.create({
@@ -1222,6 +1227,11 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#onlineResults.listSummaries(input, by);
+  /** evaluation_correction: a judge's example follows the correction it was made from (ADR-283). */
+  correctionPipeline(): EvaluationCorrectionPipeline {
+    return buildEvaluationCorrectionPipeline({ corrections: this.#corrections });
+  }
+
   /** The review door's two halves (ADR-283); no peer calls them, so neither is on the contract. */
   reviewBatches = (): EvaluationReviewBatchService => this.#reviewBatches;
   corrections = (): EvaluationCorrectionService => this.#corrections;

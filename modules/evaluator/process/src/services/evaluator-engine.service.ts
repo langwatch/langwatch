@@ -113,8 +113,8 @@ export class EvaluatorEngineService {
 
   /**
    * The engine a copy of `source` records, on a copy, a push or a sync (ADR-240): the source's own,
-   * failing answers, questions and reasons included. A project that records no engine keeps it
-   * Examples quote the source project's traces, so the copy keeps its own instead (ADR-283).
+   * failing answers, questions and reasons included. Examples quote the source project's
+   * traces, so the copy keeps its own instead (ADR-283).
    */
   async forCopy(input: {
     projectId: string;
@@ -157,8 +157,7 @@ export class EvaluatorEngineService {
     config: unknown;
   }): { examples?: JudgeExample[] } {
     const settings = judgeSettingsOfConfig({ resultType, config });
-    const answers = judgeAnswersOf({ resultType, settings });
-    return keptJudgeExamplesOf({ examples: judgeExamplesOf(from), resultType, answers });
+    return keptJudgeExamplesOf({ examples: judgeExamplesOf(from), resultType, settings });
   }
 
   /** A save that sets or clears what only the engine holds is refused while none is recorded. */

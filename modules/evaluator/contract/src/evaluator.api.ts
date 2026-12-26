@@ -230,6 +230,14 @@ export interface EvaluatorApi {
   addJudgeExample(
     input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller },
   ): Promise<JudgeExamplesHeld>;
+  /**
+   * Gives an example the judge holds the answer and the note its correction has now, as one new
+   * version; one the judge cannot give takes the example off, and one not held changes nothing.
+   */
+  updateJudgeExample(
+    input: EvaluatorLineageScope &
+      Pick<JudgeExample, "annotationId" | "expected" | "note"> & { caller: EvaluatorCaller },
+  ): Promise<JudgeExamplesHeld>;
   /** Takes the example made from this correction off the judge, as a new version. */
   removeJudgeExample(
     input: EvaluatorLineageScope & { annotationId: string; caller: EvaluatorCaller },

@@ -7,7 +7,7 @@
  */
 import type { EvaluationReviews, ReviewBatch, ReviewResult } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, useSyncExternalStore } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,12 @@ import OnlineEvaluationDetailsScreen from "../online-evaluation-details.screen.t
 const { held, calls } = vi.hoisted(() => ({
   held: {
     reviews: null as unknown,
+    /** The error of the last read of the reviews, which keeps what it had. */
+    reviewsError: null as unknown,
     result: null as unknown,
+    inputsOf: (evaluationId: string): unknown => ({ input: `Question of ${evaluationId}` }),
+    /** Saves held back until the test lets them end. */
+    late: null as (() => void)[] | null,
     listeners: new Set<() => void>(),
   },
   calls: {
@@ -28,6 +33,7 @@ const { held, calls } = vi.hoisted(() => ({
     startBatch: vi.fn(),
     agree: vi.fn(),
     finishBatch: vi.fn(),
+    readAgain: vi.fn(),
   },
 }));
 
@@ -81,7 +87,25 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         isPending: false,
         error,
         reset: () => setError(null),
+        mutateAsync: async (input: unknown) => {
+          try {
+            const result = call(input);
+            for (const listener of held.listeners) listener();
+            return result;
+          } catch (thrown) {
+            setError(thrown);
+            throw thrown;
+          }
+        },
         mutate: (input: unknown, own?: Options) => {
+          const settle = () => {
+            options?.onSuccess?.(undefined);
+            own?.onSuccess?.(undefined);
+          };
+          if (held.late) {
+            held.late.push(settle);
+            return;
+          }
           try {
             const result = call(input);
             for (const listener of held.listeners) listener();
@@ -97,6 +121,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     },
   });
   const invalidate = () => {};
+  const readAgain = { invalidate: calls.readAgain };
   const monitor = {
     id: "mon_judge",
     name: "Refund within policy",
@@ -110,7 +135,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<ReviewClient>(
       {
         useUtils: () => ({
-          evaluationReviews: { getReviews: { invalidate }, getResult: { invalidate } },
+          evaluationReviews: { getReviews: { invalidate }, getResult: readAgain },
           monitors: { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
         }),
         monitors: {
@@ -129,12 +154,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           stopOnlineEvaluationBackfill: mutation(() => undefined),
           listOnlineEvaluationLatestResults: { useQuery: () => answered(undefined) },
           getEvaluationInputs: {
-            useQuery: ({ evaluationId }) => answered({ input: `Question of ${evaluationId}` }),
+            useQuery: ({ evaluationId }) => answered(held.inputsOf(evaluationId)),
           },
         },
         evaluationReviews: {
           getReviews: {
-            useQuery: () => answered(useSyncExternalStore(subscribe, () => held.reviews)),
+            useQuery: () => ({
+              ...answered(useSyncExternalStore(subscribe, () => held.reviews)),
+              error: held.reviewsError,
+              isError: held.reviewsError !== null,
+            }),
           },
           getResult: {
             useQuery: ({ evaluationId }) =>
@@ -179,8 +208,11 @@ const reviews = (overrides: Partial<EvaluationReviews> = {}): EvaluationReviews 
 function openBatch({
   size,
   reviewed = {},
+  isOwn = false,
 }: {
   size: number;
+  /** Whether the reviews are those of the person looking. */
+  isOwn?: boolean;
   reviewed?: Record<string, "agreed" | "corrected">;
 }): ReviewBatch {
   const outcomes = Object.values(reviewed);
@@ -203,7 +235,7 @@ function openBatch({
         passed: true,
         score: null,
         label: null,
-        review: outcome ? { outcome, by: "Ann" } : null,
+        review: outcome ? { outcome, by: "Ann", isOwn } : null,
       };
     }),
   };
@@ -212,9 +244,11 @@ function openBatch({
 const RESULT: ReviewResult = {
   evaluationId: "eval_1",
   traceId: "trace_1",
+  monitorId: "mon_judge",
   answer: { passed: true, score: null, label: null },
   kind: "pass_fail",
   labels: [],
+  range: null,
   reasoning: "The refund is within 30 days.",
   example: { kind: "available", held: 0, max: 8 },
   correction: null,
@@ -230,7 +264,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   held.reviews = reviews();
+  held.reviewsError = null;
   held.result = RESULT;
+  held.inputsOf = (evaluationId) => ({ input: `Question of ${evaluationId}` });
+  held.late = null;
   for (const call of Object.values(calls)) call.mockReset();
 });
 
@@ -337,6 +374,82 @@ describe("given an open batch", () => {
     expect(opened).toHaveTextContent("Your correction is saved, but the judge did not get it.");
     expect(screen.getByTestId("review-progress")).toHaveTextContent("1 of 25 reviewed.");
     expect(page.successes).toEqual([]);
+  });
+
+  /** @scenario A person takes back their own correction */
+  it("offers Agree on the person's own correction, not on another person's", async () => {
+    const corrected = { size: 1, reviewed: { eval_1: "corrected" as const } };
+    held.reviews = reviews({ openBatch: openBatch({ ...corrected, isOwn: true }) });
+    const { unmount } = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    await userEvent.click(screen.getByTestId("review-item"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Agree" }));
+
+    expect(calls.agree).toHaveBeenCalledWith(expect.objectContaining({ evaluationId: "eval_1" }));
+    unmount();
+
+    held.reviews = reviews({ openBatch: openBatch(corrected) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    await userEvent.click(screen.getByTestId("review-item"));
+    expect(screen.getByRole("button", { name: "Disagree" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Agree" })).not.toBeInTheDocument();
+  });
+
+  /** @scenario A batch with enough reviews can be finished */
+  it("says it can finish at 20 of 25, and finishes it", async () => {
+    const reviewed = Object.fromEntries(
+      Array.from({ length: 20 }, (_, at) => [`eval_${at + 1}`, "agreed" as const]),
+    );
+    held.reviews = reviews({ openBatch: openBatch({ size: 25, reviewed }) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByTestId("review-progress")).toHaveTextContent(
+      "20 of 25 reviewed. You can finish now.",
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Finish batch" }));
+
+    expect(calls.finishBatch).toHaveBeenCalledWith({ projectId: "proj-1", batchId: "batch_1" });
+  });
+
+  /** @scenario A save that ends late leaves the open result alone */
+  it("keeps the result a person opened while the review before it was saving", async () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 5 }) });
+    const late: (() => void)[] = [];
+    held.late = late;
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    await userEvent.click(screen.getByRole("button", { name: "Agree" }));
+    await userEvent.click(screen.getAllByTestId("review-item")[3]!);
+    expect(screen.getByTestId("review-opened")).toHaveTextContent("Question of eval_4");
+
+    expect(late).toHaveLength(1);
+    act(() => late.forEach((settle) => settle()));
+
+    expect(screen.getByTestId("review-opened")).toHaveTextContent("Question of eval_4");
+  });
+
+  /** @scenario The judged text reads as a preview or says it is not here */
+  it("shows the preview of a large text, and says where to read one it did not keep", () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 1 }) });
+    held.inputsOf = () => ({ previewOnly: true, preview: "The start of it", truncated: true });
+    const { unmount } = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByTestId("review-opened")).toHaveTextContent("PreviewThe start of it");
+    unmount();
+
+    held.inputsOf = () => null;
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByTestId("review-opened")).toHaveTextContent(
+      "The text it judged is not here. Open the trace to read it.",
+    );
+  });
+
+  /** @scenario Reviews stay on screen when reading them again fails */
+  it("shows the error above the reviews it had", () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 25 }) });
+    held.reviewsError = new Error("The connection was lost.");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("review-error")).toBeInTheDocument();
+    expect(screen.getAllByTestId("review-item")).toHaveLength(25);
   });
 
   /** @scenario A result with a verdict and a label shows both */
@@ -460,6 +573,17 @@ describe("given a judge holding two examples", () => {
           "The online evaluation stops reading it once the production label points at version 5.",
       }),
     ]);
+  });
+
+  /** @scenario A judge that was full takes an example once one is removed */
+  it("reads the open result again once an example is removed", async () => {
+    held.reviews = reviews({ examples, openBatch: openBatch({ size: 3 }) });
+    calls.removeExample.mockReturnValue({ count: 1, max: 8, version: 5, heldOnLabel: null });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    await userEvent.click(screen.getAllByRole("button", { name: /^Remove example/ })[0]!);
+
+    expect(calls.readAgain).toHaveBeenCalled();
   });
 
   /** @scenario Someone who may only view reads reviews without changing them */

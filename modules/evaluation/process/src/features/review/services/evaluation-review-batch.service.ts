@@ -3,6 +3,7 @@
  * and the number that says how often the judge agrees with them (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import {
   OnlineEvaluationsEditorNotEnabledError,
   REVIEW_BATCH_DAYS,
@@ -16,6 +17,7 @@ import {
   type EvaluationReviewsInput,
   type ReviewBatch,
   type ReviewBatchInput,
+  type ReviewBatchItem,
   type ReviewBatchSummary,
   type ReviewCounts,
   type StartedReviewBatch,
@@ -27,7 +29,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant } from "@langwatch/time";
-import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
@@ -38,7 +40,7 @@ import type {
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
 import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
-import { reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
+import { ownCorrectionsIn, reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
 
@@ -58,6 +60,7 @@ type EvaluationReviewBatchDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "getById" | "atLabelOrLatest">;
   users: Pick<UserApi, "getProfiles">;
   traces: Pick<TraceApi, "resolveViewerProtections">;
+  annotations: Pick<AnnotationApi, "list" | "delete">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
@@ -88,7 +91,7 @@ export class EvaluationReviewBatchService {
     const { latestJudge: judge, latestVersion: examplesVersion, runningVersion } = standing;
     const names = await this.namesIn([...(open ? [open] : []), ...finished]);
     const examples = judge.kind === "judge" ? judgeExamplesOf(judge.engine) : [];
-    const readsContent = canReadCapturedContent(protections);
+    const readsContent = canReadEvaluationContent(protections);
     return {
       learns: judge.kind === "judge",
       examples: readsContent ? examples : examples.map((it) => ({ ...it, variables: {} })),
@@ -96,7 +99,7 @@ export class EvaluationReviewBatchService {
       runningVersion,
       heldOnLabel: runningVersion === examplesVersion ? null : (monitor.evaluatorLabel ?? null),
       maxExamples: JUDGE_EXAMPLES_MAX,
-      openBatch: open ? batchOf({ record: open, names }) : null,
+      openBatch: open ? batchOf({ record: open, names, by }) : null,
       finishedBatches: finished.map((record) => summaryOf({ record, names })),
     };
   }
@@ -143,13 +146,15 @@ export class EvaluationReviewBatchService {
     return startedOf(started);
   }
 
+  /** The person who corrected a result takes that back by agreeing; another's correction stays. */
   async agree(
     { projectId, batchId, evaluationId }: AgreeWithResultInput,
     by: By,
   ): Promise<ReviewCounts> {
     await this.assertEditorOn(projectId);
     const batch = await this.openBatch({ projectId, batchId });
-    if (!holds({ batch, evaluationId })) throw new ReviewBatchNotFoundError(batchId);
+    const item = batch.items.find((held) => held.evaluationId === evaluationId);
+    if (!item) throw new ReviewBatchNotFoundError(batchId);
     const recording = await this.deps.batches.recordReview({
       projectId,
       id: batchId,
@@ -157,6 +162,7 @@ export class EvaluationReviewBatchService {
       review: { outcome: "agreed", userId: by.id, annotationId: null, at: this.nowMs() },
     });
     if (recording === "closed") throw new ReviewBatchClosedError(batchId);
+    if (recording === "recorded") await this.dropCorrection({ projectId, item, by });
     return this.countsOf({ projectId, batchId });
   }
 
@@ -193,6 +199,26 @@ export class EvaluationReviewBatchService {
       evaluationId,
       review: { outcome: "corrected", userId: by.id, annotationId, at: this.nowMs() },
     });
+  }
+
+  /** The person agrees now, so their correction of the result goes, and its example with it. */
+  private async dropCorrection({
+    projectId,
+    item: { traceId, evaluationId },
+    by,
+  }: {
+    projectId: string;
+    item: ReviewBatchItem;
+    by: By;
+  }): Promise<void> {
+    const annotations = await this.deps.annotations.list({
+      projectId,
+      traceIds: [traceId],
+      anchor: "all",
+    });
+    for (const { id } of ownCorrectionsIn({ annotations, evaluationId, userId: by.id })) {
+      await this.deps.annotations.delete({ id, projectId });
+    }
   }
 
   private async openBatch({ projectId, batchId }: ReviewBatchInput): Promise<ReviewBatchRecord> {
@@ -262,13 +288,23 @@ function summaryOf({
   };
 }
 
-function batchOf({ record, names }: { record: ReviewBatchRecord; names: Names }): ReviewBatch {
+function batchOf({
+  record,
+  names,
+  by: { id: callerId },
+}: {
+  record: ReviewBatchRecord;
+  names: Names;
+  by: By;
+}): ReviewBatch {
   return {
     ...summaryOf({ record, names }),
     items: record.items.map((item) => {
       const review = record.reviews[item.evaluationId];
-      const by = review ? (names.get(review.userId) ?? null) : null;
-      return { ...item, review: review ? { outcome: review.outcome, by } : null };
+      if (!review) return { ...item, review: null };
+      const { outcome, userId } = review;
+      const by = names.get(userId) ?? null;
+      return { ...item, review: { outcome, by, isOwn: userId === callerId } };
     }),
   };
 }

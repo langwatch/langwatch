@@ -3,7 +3,7 @@
  * can learn from it, and how a batch counts (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
-import type { AnnotationCorrection } from "@langwatch/annotation-contract";
+import type { Annotation, AnnotationCorrection } from "@langwatch/annotation-contract";
 import {
   REVIEW_BATCH_REQUIRED,
   type ReviewAnswerKind,
@@ -16,16 +16,25 @@ import {
   JUDGE_EXAMPLES_MAX,
   judgeAnswersOf,
   judgeExamplesOf,
+  judgeScoreRangeOf,
   judgeSettingsOfConfig,
   readEvaluatorEngine,
   type Evaluator,
   type EvaluatorJudgeEngine,
+  type JudgeScoreRange,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 /** The judge an online evaluation runs, or that its evaluator is no judge. */
 export type ReviewedJudge =
-  | Readonly<{ kind: "judge"; engine: EvaluatorJudgeEngine; labels: string[] }>
+  | Readonly<{
+      kind: "judge";
+      engine: EvaluatorJudgeEngine;
+      /** The labels a category judge gives. */
+      labels: string[];
+      /** The scores a score judge gives. */
+      range: JudgeScoreRange | null;
+    }>
   | Readonly<{ kind: "no_judge" }>;
 
 const NO_JUDGE: ReviewedJudge = { kind: "no_judge" };
@@ -38,7 +47,8 @@ export function reviewedJudgeOf(evaluator: Evaluator | null | undefined): Review
   const { resultType } = read.engine;
   const settings = judgeSettingsOfConfig({ resultType, config });
   const labels = resultType === "category" ? judgeAnswersOf({ resultType, settings }) : [];
-  return { kind: "judge", engine: read.engine, labels };
+  const range = resultType === "score" ? judgeScoreRangeOf(settings) : null;
+  return { kind: "judge", engine: read.engine, labels, range };
 }
 
 /** The parts of the answer a correction can name, the judge's own result type first. */
@@ -64,20 +74,24 @@ export type CorrectionReading =
   | Readonly<{ kind: "kept"; correction: AnnotationCorrection }>
   | Readonly<{ kind: "refused"; message: string }>;
 
+const isInRange = ({ score, range }: { score: number; range: JudgeScoreRange }): boolean =>
+  score >= range.min && score <= range.max;
+
 const refusedCorrection = (message: string): CorrectionReading => ({ kind: "refused", message });
 
 /** The correction as kept, the one field the result's kind names, or why it corrects nothing. */
 export function correctionOfResult({
   correction,
   kind,
-  labels,
+  judge,
   answer,
 }: {
   correction: AnnotationCorrection;
   kind: ReviewAnswerKind;
-  labels: readonly string[];
+  judge: ReviewedJudge;
   answer: ReviewedAnswer;
 }): CorrectionReading {
+  const { labels, range } = judge.kind === "judge" ? judge : { labels: [], range: null };
   const field = ({ pass_fail: "passed", category: "label", score: "score" } as const)[kind];
   const corrected = correction[field];
   if (corrected === undefined)
@@ -88,7 +102,41 @@ export function correctionOfResult({
   if (kind === "category" && labels.length > 0 && !labels.includes(String(corrected))) {
     return refusedCorrection(`The judge cannot answer "${String(corrected)}".`);
   }
+  if (kind === "score" && range && !isInRange({ score: Number(corrected), range })) {
+    return refusedCorrection(`The judge scores from ${range.min} to ${range.max}.`);
+  }
   return { kind: "kept", correction: { [field]: corrected } };
+}
+
+/** Whether the judge holds the correction as an example. */
+export function isExampleOf({
+  judge,
+  annotationId,
+}: {
+  judge: ReviewedJudge;
+  annotationId: string | undefined;
+}): boolean {
+  if (judge.kind === "no_judge") return false;
+  return judgeExamplesOf(judge.engine).some((example) => example.annotationId === annotationId);
+}
+
+/** The person's own correction of a result, among its trace's annotations. */
+export function ownCorrectionsIn({
+  annotations,
+  evaluationId,
+  userId,
+}: {
+  annotations: readonly Annotation[];
+  evaluationId: string;
+  userId: string;
+}): Annotation[] {
+  return annotations.filter(
+    (annotation) =>
+      annotation.anchorKind === "evaluation" &&
+      annotation.anchorId === evaluationId &&
+      annotation.userId === userId &&
+      Boolean(annotation.correction),
+  );
 }
 
 /** Whether the judge has room for the correction's example; one it already holds is replaced. */
@@ -100,10 +148,9 @@ export function exampleRoomOf({
   annotationId: string | undefined;
 }): ReviewExampleRoom {
   if (judge.kind === "no_judge") return { kind: "unavailable" };
-  const examples = judgeExamplesOf(judge.engine);
-  const holdsIt = examples.some((example) => example.annotationId === annotationId);
-  const [held, max] = [examples.length, JUDGE_EXAMPLES_MAX];
-  return holdsIt || held < max ? { kind: "available", held, max } : { kind: "full", max };
+  const [held, max] = [judgeExamplesOf(judge.engine).length, JUDGE_EXAMPLES_MAX];
+  const hasRoom = held < max || isExampleOf({ judge, annotationId });
+  return hasRoom ? { kind: "available", held, max } : { kind: "full", max };
 }
 
 /** What was judged as an example keeps it: each variable with text, as text. */

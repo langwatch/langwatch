@@ -87,6 +87,35 @@ describe("Feature: People correct what an online evaluation answered", () => {
     });
   });
 
+  describe("given a result of a judge that scores and names no range", () => {
+    const scored = () =>
+      setUpReviews({
+        runs: [runOf({ passed: null, score: 0.4 })],
+        evaluator: judgeEvaluator({
+          engine: { kind: "llm_judge", resultType: "score" },
+          config: { evaluatorType: "langevals/llm_score", settings: { prompt: "Rate it" } },
+        }),
+      });
+
+    /** @scenario "A score outside the judge's range is refused" */
+    it("refuses a score outside 0 to 1, naming the range, and takes one inside it", async () => {
+      const { corrections, annotations } = scored();
+
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({
+        kind: "score",
+        range: { min: 0, max: 1 },
+      });
+      await expect(
+        corrections.correct({ ...SHOULD_FAIL, correction: { score: 50 } }, ANN),
+      ).rejects.toMatchObject({
+        code: "validation_error",
+        meta: { fieldErrors: { correction: ["The judge scores from 0 to 1."] } },
+      });
+      expect(annotations).toEqual([]);
+      await corrections.correct({ ...SHOULD_FAIL, correction: { score: 1 } }, ANN);
+    });
+  });
+
   describe("given a result of a category judge", () => {
     it("takes the judge's other labels alone", async () => {
       const { corrections } = setUpReviews({
@@ -190,6 +219,66 @@ describe("Feature: People correct what an online evaluation answered", () => {
       expect(await corrections.getResult(RESULT, ANN)).toMatchObject({ reasoning: null });
     });
 
+    /** @scenario "A person who may not see tool calls reads no judged text" */
+    it("gives no reasoning and makes no example where only tool calls are hidden", async () => {
+      const { corrections, held } = setUpReviews({ readsTools: false });
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({ reasoning: null });
+      await expect(
+        corrections.addExample({ projectId: PROJECT_ID, annotationId }, ANN),
+      ).rejects.toMatchObject({ code: "evaluation_example_text_unreadable" });
+      expect(held).toEqual([]);
+    });
+
+    /** @scenario "Only a correction of a result makes an example" */
+    it.each([
+      { what: "a comment on a span", anchorKind: "span" as const, correction: null },
+      { what: "a comment that corrects nothing", anchorKind: "evaluation" as const },
+    ])("refuses $what as an example", async ({ anchorKind }) => {
+      const { corrections, annotationApi, held } = setUpReviews();
+      const comment = await annotationApi.createReview({
+        projectId: PROJECT_ID,
+        traceId: "trace-1",
+        actorId: ANN.id,
+        comment: "Curt",
+        scoreOptions: {},
+        anchorKind,
+        anchorId: "evaluation-1",
+      });
+
+      await expect(
+        corrections.addExample({ projectId: PROJECT_ID, annotationId: comment.id }, ANN),
+      ).rejects.toMatchObject({ code: "evaluation_not_correctable" });
+      expect(held).toEqual([]);
+    });
+
+    /** @scenario "A person takes an example off the judge" */
+    it("removes the example and says how many the judge holds", async () => {
+      const { corrections, held } = setUpReviews();
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+      await corrections.addExample({ projectId: PROJECT_ID, annotationId }, ANN);
+
+      const left = await corrections.removeExample(
+        { projectId: PROJECT_ID, monitorId: MONITOR_ID, annotationId },
+        ANN,
+      );
+
+      expect(left).toEqual({ count: 0, max: 8, version: 5, heldOnLabel: null });
+      expect(held).toEqual([]);
+    });
+
+    it("refuses to remove an example of an online evaluation without a judge", async () => {
+      const { corrections } = setUpReviews({ evaluator: null });
+
+      await expect(
+        corrections.removeExample(
+          { projectId: PROJECT_ID, monitorId: MONITOR_ID, annotationId: "annotation-1" },
+          ANN,
+        ),
+      ).rejects.toMatchObject({ code: "evaluator_examples_unavailable" });
+    });
+
     /** @scenario "An online evaluation held on a label does not read the new example yet" */
     it("names the label that keeps the online evaluation on an older version", async () => {
       const { corrections } = setUpReviews({ label: "production", runningVersion: 3 });
@@ -201,6 +290,52 @@ describe("Feature: People correct what an online evaluation answered", () => {
         version: 4,
         heldOnLabel: "production",
       });
+    });
+  });
+
+  describe("given a correction the judge may hold an example of", () => {
+    const system = { type: "system" };
+    const corrected = async (setup: Parameters<typeof setUpReviews>[0] = {}) => {
+      const set = setUpReviews(setup);
+      const { annotationId } = await set.corrections.correct(SHOULD_FAIL, ANN);
+      return { ...set, annotationId, follows: { ...RESULT, annotationId } };
+    };
+
+    /** @scenario "An example follows the correction it was made from" */
+    it("gives the judge the correction's answer and note as they are now", async () => {
+      const { corrections, annotationId, follows, followed } = await corrected();
+      await corrections.correct({ ...SHOULD_FAIL, note: "It is rude" }, ANN);
+
+      await corrections.followCorrection(follows);
+
+      expect(followed).toEqual([
+        { annotationId, expected: { passed: false }, note: "It is rude", caller: system },
+      ]);
+    });
+
+    /** @scenario "An example follows the correction it was made from" */
+    it.each(["deleted", "cleared"])("takes the example off once it is %s", async (how) => {
+      const { corrections, annotations, annotationId, follows, followed } = await corrected();
+      const [kept] = annotations;
+      if (how === "deleted") annotations.splice(0);
+      else if (kept) kept.correction = null;
+
+      await corrections.followCorrection(follows);
+
+      expect(followed).toEqual([{ annotationId, removed: true, caller: system }]);
+    });
+
+    /** @scenario "An example follows the correction it was made from" */
+    it("changes nothing where the judge takes no examples or the result is gone", async () => {
+      const code = await corrected({ takesExamples: false });
+      await code.corrections.followCorrection(code.follows);
+      code.annotations.splice(0);
+      await code.corrections.followCorrection(code.follows);
+
+      const gone = await corrected();
+      await gone.corrections.followCorrection({ ...gone.follows, evaluationId: "elsewhere" });
+
+      expect([...code.followed, ...gone.followed]).toEqual([]);
     });
   });
 
@@ -262,25 +397,29 @@ describe("Feature: People correct what an online evaluation answered", () => {
       });
     });
 
-    it("lists the examples without their text for a person who may not read it", async () => {
-      const example = { annotationId: "a", variables: { output: "Secret" }, note: "" };
-      const { batches } = setUpReviews({
-        readsContent: false,
-        evaluator: judgeEvaluator({
-          engine: {
-            kind: "llm_judge",
-            resultType: "pass_fail",
-            examples: [{ ...example, expected: { passed: false } }],
-          },
-        }),
-      });
+    /** @scenario "A person who may not see tool calls reads no judged text" */
+    it.each([{ readsContent: false }, { readsTools: false }])(
+      "lists the examples without their text for a person who may not read it (%o)",
+      async (reads) => {
+        const example = { annotationId: "a", variables: { output: "Secret" }, note: "" };
+        const { batches } = setUpReviews({
+          ...reads,
+          evaluator: judgeEvaluator({
+            engine: {
+              kind: "llm_judge",
+              resultType: "pass_fail",
+              examples: [{ ...example, expected: { passed: false } }],
+            },
+          }),
+        });
 
-      const { examples } = await batches.getReviews(
-        { projectId: PROJECT_ID, monitorId: MONITOR_ID },
-        ANN,
-      );
-      expect(examples).toEqual([{ ...example, variables: {}, expected: { passed: false } }]);
-    });
+        const { examples } = await batches.getReviews(
+          { projectId: PROJECT_ID, monitorId: MONITOR_ID },
+          ANN,
+        );
+        expect(examples).toEqual([{ ...example, variables: {}, expected: { passed: false } }]);
+      },
+    );
   });
 
   describe("given results of a judge, a code evaluator and no online evaluation", () => {
