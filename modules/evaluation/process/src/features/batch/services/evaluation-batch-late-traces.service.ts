@@ -145,20 +145,50 @@ export class EvaluationBatchLateTracesService {
   }
 
   /**
-   * A refused read halts the run, so the window that is due waits for the next tick with the late
-   * traces. Any other failure leaves only the late traces.
+   * Judges the traces not sent yet, before the window that is due. A refused read halts the run, so
+   * that window waits for the next tick with them. Any other failure leaves only the late traces.
    */
   async judge(input: LateTracesInput): Promise<void> {
-    const { projectId, id: monitorId } = input.monitor;
-    if (batchRunsTopicClustering(input.monitor)) return;
+    await this.attempt({
+      input,
+      failure: "The late traces of a batch evaluation could not be judged",
+      work: () => this.judgeWindows(input),
+    });
+  }
+
+  /**
+   * Sends again the late traces a spent cap or budget refused, after the window that is due, so
+   * its own traces are queued for the day's cap before them.
+   */
+  async judgeRefused(input: LateTracesInput): Promise<void> {
+    await this.attempt({
+      input,
+      failure: "The late traces a spent limit refused could not be judged again",
+      work: async () => {
+        const read = await this.readWindows(input);
+        if (read.length === 0 || (await input.isSpent())) return;
+        await this.sendRefused({ input, read });
+      },
+    });
+  }
+
+  /** Logs a failure and goes on, unless the project's query limit halted the run. */
+  private async attempt({
+    input: { monitor },
+    failure,
+    work,
+  }: {
+    input: LateTracesInput;
+    failure: string;
+    work: () => Promise<void>;
+  }): Promise<void> {
+    if (batchRunsTopicClustering(monitor)) return;
     try {
-      await this.judgeWindows(input);
+      await work();
     } catch (error) {
       if (error instanceof BatchWindowHaltedError) throw error;
-      logger.error(
-        { projectId, monitorId, error },
-        "The late traces of a batch evaluation could not be judged",
-      );
+      const { projectId, id: monitorId } = monitor;
+      logger.error({ projectId, monitorId, error }, failure);
     }
   }
 
@@ -166,7 +196,6 @@ export class EvaluationBatchLateTracesService {
     const { projectId } = input.monitor;
     const read = await this.readWindows(input);
     if (read.length === 0 || (await input.isSpent())) return;
-    if ((await this.judgeRefused({ input, read })) === "spent") return;
     const open = read.filter((window) => this.isOpen({ window, input }));
     if (open.length === 0) return;
     const arrivals = await this.deps.traces.findLateArrivals({
@@ -262,27 +291,26 @@ export class EvaluationBatchLateTracesService {
   }
 
   /**
-   * Sends again the late traces a spent cap or budget refused after they were sent. Their window
-   * counts them already, and may be read up to its end, so its mark does not say they wait.
+   * The refused traces' window counts them already, and may be read up to its end, so its mark does
+   * not say they wait.
    */
-  private async judgeRefused({
+  private async sendRefused({
     input,
     read,
   }: {
     input: LateTracesInput;
     read: readonly BatchWindowRecord[];
-  }): Promise<"done" | "spent"> {
+  }): Promise<void> {
     const { byConversation, nowMs } = input;
     const size = byConversation ? BATCH_KEYS_PER_PASS.conversations : BATCH_KEYS_PER_PASS.traces;
     const { day: retryDay } = spendDayOf(nowMs);
     for (const { window, held, refused } of await this.refused.findWindows(read)) {
       for (let from = 0; from < refused.length; from += size) {
-        if (await input.isSpent()) return "spent";
+        if (await input.isSpent()) return;
         const traceIds = refused.slice(from, from + size);
         await this.judgePage({ input, window, traceIds, room: 0, held, retryDay });
       }
     }
-    return "done";
   }
 
   /**

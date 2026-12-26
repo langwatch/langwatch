@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-results.feature
  * @see modules/evaluation/specs/online-evaluation-deterministic.feature
+ * @see modules/evaluation/specs/online-evaluation-late-traces.feature
  * The list and Results tab read on the migrated `evaluation_runs`, through the routed member
  * and its tenant guard, counting the statements each read runs.
  */
@@ -32,6 +33,7 @@ import {
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { bucketStartOf, bucketStartsIn } from "../../../rules/online-evaluation-results.rules.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
 
@@ -60,9 +62,16 @@ const LATE_COLUMNS = new Set([
   "JudgeInputTokens",
   "JudgeCacheReadTokens",
   "ConversationId",
+  "BatchPeriodEnd",
 ]);
 /** A conversation-level evaluation: each conversation counts once, at its latest run. */
 const CONVERSED = `conversed-${suffix}`;
+/** A batch evaluation with a window over traces, then one over conversations. */
+const BATCHED = `batched-${suffix}`;
+/** A conversation judged twice at one time, the run written last under the lower id. */
+const TIED = `tied-${suffix}`;
+const TRACES_END = nowMs - 30 * HOUR_MS;
+const CONVERSATIONS_END = nowMs - 6 * HOUR_MS;
 
 /** A correction written days after the run it corrects. */
 const CORRECTED_LATER_MS = 3 * 24 * 60 * 60 * 1000;
@@ -86,6 +95,10 @@ type Seed = {
   updatedLaterMs?: number;
   isGuardrail?: boolean;
   conversationId?: string;
+  traceId?: string;
+  details?: string;
+  /** The end of the batch window it was judged in; the run is dated just before it. */
+  periodEndMs?: number;
 };
 
 function row(seed: Seed) {
@@ -97,7 +110,7 @@ function row(seed: Seed) {
     Version: "1",
     EvaluatorId: seed.evaluatorId,
     EvaluatorType: "langevals/test",
-    TraceId: `trace-${generate("test").toString()}`,
+    TraceId: seed.traceId ?? `trace-${generate("test").toString()}`,
     Status: seed.status ?? "processed",
     Score: seed.score ?? null,
     Passed: seed.passed ?? null,
@@ -112,6 +125,8 @@ function row(seed: Seed) {
     JudgeInputTokens: seed.judgeInputTokens ?? null,
     JudgeCacheReadTokens: seed.judgeCacheReadTokens ?? null,
     ConversationId: seed.conversationId ?? null,
+    Details: seed.details ?? null,
+    BatchPeriodEnd: seed.periodEndMs === undefined ? null : new Date(seed.periodEndMs),
   };
 }
 
@@ -165,7 +180,50 @@ const ZONED_CASES = [
 
 const ZONED_TIMES = [...new Set(ZONED_CASES.flatMap((zonedCase) => zonedCase.times))];
 
+/** A run of the batch evaluation, dated on its window's last millisecond. */
+const batched = (seed: Omit<Seed, "evaluatorId" | "hoursAgo"> & { periodEndMs: number }): Seed => ({
+  evaluatorId: BATCHED,
+  hoursAgo: 0,
+  atMs: seed.periodEndMs - 1,
+  ...seed,
+});
+
+/** Items sent again keep their latest run: by trace in the first window, then by conversation. */
+const BATCH_SEEDS: Seed[] = [
+  ...[
+    { traceId: "trace-judged", score: 0.9, passed: 1, costUsd: 0.02, updatedLaterMs: 2_000 },
+    { traceId: "trace-judged", score: 0.2, passed: 0, costUsd: 0.01, updatedLaterMs: 1_000 },
+    { traceId: "trace-refused", status: "skipped" as const, details: "Cap spent." },
+    {
+      traceId: "trace-refused",
+      status: "skipped" as const,
+      details: "Cap spent.",
+      updatedLaterMs: 1_000,
+    },
+    { traceId: "trace-first", conversationId: "conv-a", passed: 1 },
+    { traceId: "trace-second", conversationId: "conv-a", passed: 1 },
+  ].map((seed) => batched({ ...seed, periodEndMs: TRACES_END })),
+  ...[
+    { traceId: "trace-late", score: 0.7, passed: 1, costUsd: 0.08, updatedLaterMs: 1_000 },
+    { traceId: "trace-early", score: 0.1, passed: 0, costUsd: 0.04 },
+  ].map((seed) => batched({ ...seed, conversationId: "conv-b", periodEndMs: CONVERSATIONS_END })),
+  batched({ traceId: "trace-judged", passed: 1, periodEndMs: CONVERSATIONS_END }),
+];
+
+const TIED_SEEDS: Seed[] = [
+  { evaluationId: `a-${suffix}`, passed: 1, updatedLaterMs: 1_000 },
+  { evaluationId: `b-${suffix}`, passed: 0 },
+].map((seed) => ({
+  ...seed,
+  evaluatorId: TIED,
+  hoursAgo: 0,
+  atMs: nowMs - HOUR_MS,
+  conversationId: "conv-tied",
+}));
+
 const SEEDS: Seed[] = [
+  ...TIED_SEEDS,
+  ...BATCH_SEEDS,
   ...ZONED_TIMES.map((atMs) => ({ evaluatorId: ZONED, hoursAgo: 0, atMs, passed: 1 })),
   { evaluatorId: VERDICT, hoursAgo: 30, passed: 1, version: 7, costUsd: 0.01 },
   { evaluatorId: VERDICT, hoursAgo: 3, passed: 0, version: 8, costUsd: 0.02 },
@@ -265,7 +323,27 @@ function repositoryOver(client: ClickHouseQueryClient) {
   });
 }
 
-function serviceOver(client: ClickHouseQueryClient) {
+/** The recorded windows of the batch evaluation. */
+async function batchWindows() {
+  const windows = MemoryEvaluationBatchWindowRepository.create();
+  for (const periodEndMs of [TRACES_END, CONVERSATIONS_END]) {
+    await windows.claim({
+      projectId: tenantId,
+      monitorId: BATCHED,
+      periodStartMs: periodEndMs - DAY_MS,
+      periodEndMs,
+      nowMs,
+      byConversation: periodEndMs === CONVERSATIONS_END,
+    });
+  }
+  return windows;
+}
+
+/** The list leaves the batch evaluation out unless `windows` holds its recorded windows. */
+function serviceOver(
+  client: ClickHouseQueryClient,
+  { windows }: { windows?: MemoryEvaluationBatchWindowRepository } = {},
+) {
   const monitors = [
     ...[VERDICT, SCORED, LABELLED, SWITCHED].map((id) =>
       buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
@@ -277,9 +355,11 @@ function serviceOver(client: ClickHouseQueryClient) {
       level: "thread",
       query: "SELECT TraceId, ConversationId FROM conversations",
     }),
+    ...(windows ? [buildMonitor({ id: BATCHED, projectId: tenantId, level: "batch" })] : []),
   ];
   const service = OnlineEvaluationResultsService.create({
     repository: repositoryOver(client),
+    windows: windows ?? MemoryEvaluationBatchWindowRepository.create(),
     monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {
@@ -358,6 +438,93 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
       expect(results.totals.costUsd).toBeCloseTo(0.07);
       expect(summary?.totals).toMatchObject({ runs: 2, passed: 1 });
       expect(summary?.totals.costUsd).toBeCloseTo(0.07);
+    });
+  });
+
+  describe("when a conversation has two runs of the same time", () => {
+    /** @scenario "The results count only the latest result of each conversation" */
+    it("counts the one written last, with and without batch windows in the range", async () => {
+      const repository = repositoryOver(queryClient());
+      const query = {
+        tenantId,
+        monitorId: TIED,
+        startMs: window.start,
+        endMs: window.end,
+        limit: 5,
+        byConversation: true,
+      };
+
+      const alone = await repository.findLatestResults(query);
+      const batchItems = { conversationSpans: [] };
+      const besideBatches = await repository.findLatestResults({ ...query, batchItems });
+
+      expect(alone.map(({ evaluationId }) => evaluationId)).toEqual([`a-${suffix}`]);
+      expect(besideBatches).toEqual(alone);
+    });
+  });
+
+  describe("when a batch evaluation sent an item again in its window", () => {
+    /** @scenario "A batch item sent again counts once in the results" */
+    it("counts each item once per window at its latest run, and the cost of every run", async () => {
+      const service = serviceOver(queryClient(), { windows: await batchWindows() });
+
+      const input = { projectId: tenantId, monitorId: BATCHED, ...window };
+      const results = await service.getResults(input);
+      const { evaluations } = await service.listSummaries({ projectId: tenantId });
+      const summary = evaluations.find((evaluation) => evaluation.monitorId === BATCHED);
+
+      for (const totals of [results.totals, summary?.totals]) {
+        expect(totals).toMatchObject({ runs: 5, passed: 5, passCount: 5, skipped: 1 });
+        expect(totals?.costUsd).toBeCloseTo(0.15);
+      }
+    });
+
+    /** @scenario "A batch item sent again counts once in the results" */
+    it("reads the scores, the reasons and the latest results over the same runs", async () => {
+      const repository = repositoryOver(queryClient());
+      const query = {
+        tenantId,
+        monitorId: BATCHED,
+        startMs: window.start,
+        endMs: window.end,
+        batchItems: {
+          conversationSpans: [
+            { monitorId: BATCHED, firstEndMs: CONVERSATIONS_END, lastEndMs: CONVERSATIONS_END },
+          ],
+        },
+      };
+
+      expect(await repository.findScoreSpread({ ...query, bins: 2 })).toEqual({
+        min: 0.7,
+        max: 0.9,
+        counts: [1, 1],
+      });
+      expect(await repository.findFailureReasons({ ...query, limit: 5 })).toMatchObject([
+        { status: "skipped", message: "Cap spent.", count: 1 },
+      ]);
+      const latest = await repository.findLatestResults({ ...query, limit: 20 });
+      expect(latest.map(({ traceId }) => traceId).toSorted()).toEqual([
+        "trace-first",
+        "trace-judged",
+        "trace-judged",
+        "trace-late",
+        "trace-refused",
+        "trace-second",
+      ]);
+    });
+
+    /** @scenario "A batch item sent again counts once in the results" */
+    it("counts every run on a ClickHouse without the window column", async () => {
+      const client = queryClient({ hideLate: true });
+      const service = serviceOver(client, { windows: await batchWindows() });
+
+      const { totals } = await service.getResults({
+        projectId: tenantId,
+        monitorId: BATCHED,
+        ...window,
+      });
+
+      expect(totals).toMatchObject({ runs: 7, passed: 5, passCount: 7, skipped: 2 });
     });
   });
 

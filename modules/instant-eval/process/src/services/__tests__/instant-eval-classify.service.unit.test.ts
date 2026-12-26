@@ -112,6 +112,26 @@ describe("given a peer with text of its own to classify", () => {
     });
   });
 
+  describe("when a peer asks what a judgement is worth", () => {
+    /** @scenario "The customer price carries the platform markup" */
+    it("prices a routed judgement from its summed cost, and any other from its tokens", () => {
+      const classifications = InstantEvalClassifyService.create({ judge: new RecordingJudge() });
+
+      const routed = classifications.priceOf({ inputTokens: 1_000_000, costNanoUsd: 200_000_000 });
+      const failed = classifications.priceOf({ inputTokens: 0, costNanoUsd: 200_000_000 });
+      const unrouted = classifications.priceOf({ inputTokens: 1_000_000 });
+
+      expect(routed.costUsd).toBeCloseTo(0.2, 9);
+      expect(routed.priceUsd).toBeCloseTo(0.26, 9);
+      expect(failed).toEqual(routed);
+      expect(unrouted.costUsd).toBeCloseTo(INSTANT_EVAL_PRICING.usdPerMillionInputTokens, 9);
+      expect(unrouted.priceUsd).toBeCloseTo(
+        INSTANT_EVAL_PRICING.usdPerMillionInputTokens * INSTANT_EVAL_PRICING.markup,
+        9,
+      );
+    });
+  });
+
   describe("when a peer asks the judge's limits to trim a query to", () => {
     it("answers the limits the judge itself publishes", () => {
       const judge = new RecordingJudge();
