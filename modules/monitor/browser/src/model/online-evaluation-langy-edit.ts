@@ -5,7 +5,7 @@
  */
 import {
   conditionLabel,
-  conditionWords,
+  parseConditionWords,
   type EditorLevel,
   type QueryCondition,
   type QueryParts,
@@ -43,7 +43,7 @@ export function litPartsOf({ before, after }: { before: QueryParts; after: Query
 export function saysInWords({ parts, lit }: { parts: QueryParts; lit: LitParts }): boolean {
   return parts.conditions
     .filter(({ text }) => lit.conditions.has(text))
-    .every((condition) => conditionWords(condition) !== undefined);
+    .every((condition) => parseConditionWords(condition) !== undefined);
 }
 
 /** A line for comparing: a comma after it, or being the first condition, does not change it. */
@@ -105,7 +105,7 @@ export function removedWordsOf({
   nameOf: (id: string) => string | undefined;
 }): string {
   const conditions = removed.conditions.map((condition) =>
-    conditionWords(condition) ? conditionLabel(condition, nameOf) : condition.text,
+    parseConditionWords(condition) ? conditionLabel(condition, nameOf) : condition.text,
   );
   return `Removed: ${[...conditions, ...removed.lines].join(", ")}`;
 }

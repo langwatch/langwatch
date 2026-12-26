@@ -2,7 +2,11 @@
  * The estimate for a judge being written, and why no price shows where the project cannot run its
  * model. The online evaluation editor and the evaluator page read their prices from it (ADR-243).
  */
-import { estimateEngineOf, type JudgeDraft, judgeRunOf } from "../model/online-evaluation-judge.ts";
+import {
+  deriveEstimateEngine,
+  type JudgeDraft,
+  judgeRunOf,
+} from "../model/online-evaluation-judge.ts";
 import { pricePerThousand } from "../model/online-evaluation-price.ts";
 import { type DecisionModels, useDecisionModels } from "./use-decision-models.ts";
 import { useModelCallable } from "./use-model-callable.ts";
@@ -28,7 +32,7 @@ export function useJudgeEstimate({
     model: running.llmModel,
     enabled: running.engine === "llm_judge",
   });
-  const estimate = useOnlineEvaluationEstimate({ ...counted, engine: estimateEngineOf(judge) });
+  const estimate = useOnlineEvaluationEstimate({ ...counted, engine: deriveEstimateEngine(judge) });
   if (estimate.status !== "estimated") return estimate;
   // The server read the picked own model, which is missing from the list once its provider is off.
   if (estimate.estimate.pricing.detail === "own_unavailable") return estimate;

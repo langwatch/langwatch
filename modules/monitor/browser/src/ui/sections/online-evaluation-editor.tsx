@@ -43,7 +43,7 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
-import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluation-batch.ts";
+import { describeBatchLimit, describeBatchOverlap } from "../../model/online-evaluation-batch.ts";
 import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
@@ -454,7 +454,7 @@ function batchLimitNoteFor({
 }): string | undefined {
   const items = batchItemsOf(what);
   if (!items || estimate.status !== "estimated") return undefined;
-  return batchLimitNoteOf({
+  return describeBatchLimit({
     schedule: what.schedule,
     matchedPerDay: estimate.estimate.matched.perDay,
     items,
@@ -469,7 +469,7 @@ function saveMessageOf(form: OnlineEvaluationForm): string | undefined {
 
 function batchOverlapNoteFor(what: WhatToEvaluate): string | undefined {
   if (!what.isBatch) return undefined;
-  return batchOverlapNoteOf({ schedule: what.schedule, item: what.level });
+  return describeBatchOverlap({ schedule: what.schedule, item: what.level });
 }
 
 /** Whether Save would go through and needs a yes to the PII price first. */

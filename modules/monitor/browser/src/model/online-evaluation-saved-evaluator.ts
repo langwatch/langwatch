@@ -54,7 +54,7 @@ export function savedRunTypeOf(saved: SavedEvaluator): string {
 }
 
 /** What the evaluator reads and the query does not give it, or undefined when it has all of it. */
-export function missingFieldsIssueOf({
+export function describeMissingFields({
   saved,
   variables,
 }: {

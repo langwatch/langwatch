@@ -17,10 +17,10 @@ import {
 import {
   batchHintOf,
   batchItemOf,
-  batchLimitNoteOf,
+  describeBatchLimit,
   batchPeriodOf,
   batchScheduleOf,
-  batchSlotOf,
+  parseBatchSlot,
   batchBoundingOf,
   boundedForBatch,
   newBatchMinuteOf,
@@ -217,7 +217,7 @@ describe("a new batch's schedule", () => {
     const moved = { cron: "37 14 * * *", timezone: "UTC" };
     const hint = (cron: string) =>
       batchHintOf({ schedule: { cron, timezone: "UTC" }, viewerZone: "UTC" });
-    expect(batchSlotOf(moved.cron)).toMatchObject({ period: "daily", hour: 14, minute: 37 });
+    expect(parseBatchSlot(moved.cron)).toMatchObject({ period: "daily", hour: 14, minute: 37 });
     expect(hint(moved.cron)).toBe("Every day at 14:37, over the day before.");
     expect(hint("5 9 * * 2")).toBe("Every Tuesday at 09:05, over the week before.");
     expect(hint("37 * * * *")).toBe("Every hour at 37 minutes past, over the hour before.");
@@ -245,14 +245,19 @@ describe("a new batch's schedule", () => {
 
   /** @scenario "The day, the hour and the window of a batch can be changed" */
   it("reads a stored cron back as its slot, and any other cron as custom", () => {
-    expect(batchSlotOf("0 0 * * *")).toEqual({ period: "daily", minute: 0, hour: 0, weekday: 1 });
-    expect(batchSlotOf("0 23 * * 0")).toEqual({
+    expect(parseBatchSlot("0 0 * * *")).toEqual({
+      period: "daily",
+      minute: 0,
+      hour: 0,
+      weekday: 1,
+    });
+    expect(parseBatchSlot("0 23 * * 0")).toEqual({
       period: "weekly",
       minute: 0,
       hour: 23,
       weekday: 0,
     });
-    expect(batchSlotOf("0 9 * * 7")?.weekday).toBe(0);
+    expect(parseBatchSlot("0 9 * * 7")?.weekday).toBe(0);
     expect(batchPeriodOf("0 9 * * 1-5")).toBe("custom");
     for (const cron of ["60 9 * * *", "*/5 * * * *", "0,30 9 * * *", "05 9 * * *"]) {
       expect(batchPeriodOf(cron)).toBe("custom");
@@ -506,11 +511,11 @@ describe("editReadingOf at batch level", () => {
   });
 });
 
-describe("batchLimitNoteOf", () => {
+describe("describeBatchLimit", () => {
   /** @scenario "The editor says the batch limit when a window matches more than a batch judges" */
   it("says the limit when a window matches more than one batch judges", () => {
     const note = (cron: string) =>
-      batchLimitNoteOf({
+      describeBatchLimit({
         schedule: { cron, timezone: "UTC" },
         matchedPerDay: 14_300,
         items: "traces",

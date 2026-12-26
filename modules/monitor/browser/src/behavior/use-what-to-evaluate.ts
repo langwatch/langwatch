@@ -26,7 +26,7 @@ import {
   type BatchBounding,
   viewerTimeZone,
   withSlot,
-  viewItemOf,
+  detectViewItem,
   withWindowDays,
   type BatchSchedule,
   type BatchSlot,
@@ -198,7 +198,7 @@ function useMonitorDescribe({
   return {
     data: translateDescribeAnswer({
       answer: describe.data,
-      level: viewItemOf(query) ?? item,
+      level: detectViewItem(query) ?? item,
       shownAt: bounding.shownAt,
     }),
     isFetching: describe.isFetching,
@@ -363,7 +363,7 @@ export function useWhatToEvaluate({
   const statement = useLwqlStatementParse<MonitorParse>({
     initialStatement,
     initial: initialFor({ level, isBatch }),
-    undrawn: undrawnFor(viewItemOf(initialStatement ?? "") ?? level),
+    undrawn: undrawnFor(detectViewItem(initialStatement ?? "") ?? level),
     useDescribe,
     printsBack: ({ statement: text, parsed }) =>
       printsBack({ statement: sentOf(text), parts: parsed.parts, level, isBatch }),

@@ -17,7 +17,7 @@ import {
   removedWordsOf,
   saysInWords,
 } from "../online-evaluation-langy-edit.ts";
-import { conditionWords, isFieldInScope } from "../online-evaluation-query-words.ts";
+import { parseConditionWords, isFieldInScope } from "../online-evaluation-query-words.ts";
 
 const BEFORE = "SELECT TraceId,\n  CapturedInput AS input\nFROM traces\nWHERE TraceName = 'chat'";
 
@@ -148,7 +148,7 @@ describe("MONITOR_CONDITION_EXAMPLES", () => {
   it.each(examples)("says $text in words for a $item", ({ item, text }) => {
     // the kind only names a condition without words, so any one does here
     const { kind } = recogniseMonitorCondition({ kind: "column", name: text });
-    const words = conditionWords({ text, kind });
+    const words = parseConditionWords({ text, kind });
     expect(words).toBeDefined();
     expect(isFieldInScope({ key: words?.field ?? "", scope: item })).toBe(true);
   });

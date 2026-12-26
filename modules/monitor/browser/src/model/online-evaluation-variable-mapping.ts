@@ -14,7 +14,7 @@ import {
   freeVariableName,
   printSpanOutput,
   quoteLiteral,
-  readSpanOutput,
+  parseSpanOutput,
   variableSourcesFor,
   type EditorLevel,
   type QueryParts,
@@ -127,7 +127,7 @@ function pathOfExpression({
   if (level !== "trace") return undefined;
   const metadataKey = METADATA_EXPRESSION.exec(normalised)?.[1];
   if (metadataKey !== undefined) return ["metadata", metadataKey];
-  const span = readSpanOutput(trimmed);
+  const span = parseSpanOutput(trimmed);
   return span?.path === "$" ? ["spans", span.spanName, "output"] : undefined;
 }
 

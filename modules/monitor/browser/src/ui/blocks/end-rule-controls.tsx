@@ -21,7 +21,7 @@ import { useId } from "react";
 import type { EndRuleDraft, EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import {
   conditionLabel,
-  conditionWords,
+  parseConditionWords,
   type QueryCondition,
 } from "../../model/online-evaluation-query-words.ts";
 import { ConditionPopover } from "./condition-popover.tsx";
@@ -90,7 +90,7 @@ function AlsoEndsWhen({
             size="xs"
             variant="ghost"
             fontWeight="normal"
-            title={conditionWords(condition) ? undefined : condition.text}
+            title={parseConditionWords(condition) ? undefined : condition.text}
           >
             {label}
           </Button>

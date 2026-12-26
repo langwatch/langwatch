@@ -25,7 +25,7 @@ import {
   type JudgeDraft,
 } from "../online-evaluation-judge.ts";
 import {
-  conditionWords,
+  parseConditionWords,
   type ConditionWords,
   DEFAULT_CONVERSATION_QUERY_PARTS,
   defaultPartsFor,
@@ -69,7 +69,7 @@ describe("conversation conditions in words", () => {
   ])("prints %o as %s and reads it back", (words, text) => {
     const printed = printCondition(words);
     expect(printed.text).toBe(text);
-    expect(conditionWords(printed)).toEqual(words);
+    expect(parseConditionWords(printed)).toEqual(words);
   });
 });
 
@@ -128,7 +128,7 @@ describe("the live application condition of a new evaluation", () => {
       "Attributes['langwatch.origin'] in ('','application')",
       "Attributes['langwatch.origin']  IN( '', 'application' )",
     ]) {
-      expect(conditionWords(customOf(text))?.field, text).toBe("application_trace");
+      expect(parseConditionWords(customOf(text))?.field, text).toBe("application_trace");
     }
   });
 

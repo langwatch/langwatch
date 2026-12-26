@@ -44,7 +44,7 @@ import {
   type PiiJudge,
 } from "./online-evaluation-pii.ts";
 import {
-  missingFieldsIssueOf,
+  describeMissingFields,
   savedRunTypeOf,
   type SavedEvaluator,
 } from "./online-evaluation-saved-evaluator.ts";
@@ -227,7 +227,9 @@ const ALL_DEFAULT_PROMPTS: readonly string[] = [
 ];
 
 /** The default prompts of a level. */
-export function defaultPromptsOf(level: "trace" | "conversation") {
+export function defaultPromptsOf(
+  level: "trace" | "conversation",
+): Readonly<Record<EvaluatorJudgeResultType, string>> {
   return level === "conversation" ? CONVERSATION_DEFAULT_PROMPTS : DEFAULT_PROMPTS;
 }
 
@@ -404,7 +406,7 @@ export function unreadVariablesOf({
 }
 
 /** The level's default prompts the prompt is one of, or nothing for a prompt someone wrote. */
-export function defaultPromptsHolding(
+export function detectDefaultPrompts(
   prompt: string,
 ): Readonly<Record<EvaluatorJudgeResultType, string>> | undefined {
   if (!ALL_DEFAULT_PROMPTS.includes(prompt)) return undefined;
@@ -420,7 +422,7 @@ export function withResultType(
   resultType: EvaluatorJudgeResultType,
 ): JudgeDraft {
   if (resultType === judge.resultType) return judge;
-  const prompts = defaultPromptsHolding(judge.prompt);
+  const prompts = detectDefaultPrompts(judge.prompt);
   const prompt = prompts ? prompts[resultType] : judge.prompt;
   const marks = { ...judge.setAside?.failOn, [judge.resultType]: judge.failOn };
   const reasons = judge.resultType === "score" ? judge.setAside?.reasons : judge.reasons;
@@ -489,7 +491,7 @@ export function isStarterCode(code: string): boolean {
 }
 
 /** The variable a starter checks: the output, else the conversation, else the first one. */
-function starterVariableOf(variables: readonly string[]): string | undefined {
+function pickStarterVariable(variables: readonly string[]): string | undefined {
   return ["output", "conversation"].find((name) => variables.includes(name)) ?? variables[0];
 }
 
@@ -504,7 +506,7 @@ export function codeForVariables({
   code: string;
   variables: readonly string[];
 }): string {
-  const variable = starterVariableOf(variables);
+  const variable = pickStarterVariable(variables);
   if (!isStarterCode(code) || variable === undefined) return withCodeInputs(code, variables);
   return starterCodeOf({ inputs: variables, variable });
 }
@@ -582,7 +584,7 @@ function decisionIssuesOf(judge: JudgeDraft): JudgeIssue[] {
   const check = decisionAsksCheckOf({
     resultType: judge.resultType,
     questions: written,
-    reasons: reasonsOf(judge),
+    reasons: buildReasons(judge),
   });
   if (check.kind === "refused") issues.push({ field: "reasons", message: check.message });
   return issues;
@@ -641,7 +643,7 @@ export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
   ];
 }
 
-function reasonsOf(judge: JudgeDraft): DecisionReasons | undefined {
+function buildReasons(judge: JudgeDraft): DecisionReasons | undefined {
   const names = judge.reasons.map((name) => name.trim()).filter(Boolean);
   if (names.length === 0 || judge.resultType === "score") return undefined;
   return { options: names.map((name) => ({ name, description: "" })), askWhen: "fail" };
@@ -660,12 +662,12 @@ export type JudgeReading =
 
 const READ_ONLY = (reason: string): JudgeReading => ({ kind: "read_only", reason });
 
-function numberOr(value: unknown, fallback: number): number | undefined {
+function parseNumberOr(value: unknown, fallback: number): number | undefined {
   if (value === undefined || value === null) return fallback;
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function categoriesOf(value: unknown): JudgeCategory[] | undefined {
+function parseCategories(value: unknown): JudgeCategory[] | undefined {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return undefined;
   const categories: JudgeCategory[] = [];
@@ -688,18 +690,18 @@ type JudgeSettings = Readonly<{
 }>;
 
 /** A judge's saved settings in the form's shape; undefined when one of them is not. */
-function judgeSettingsOf(
+function parseJudgeSettings(
   settings: Record<string, unknown>,
   resultType: EvaluatorJudgeResultType,
 ): JudgeSettings | undefined {
   const model = settings.model ?? DEFAULT_LLM_JUDGE_MODEL;
   const prompt = settings.prompt ?? DEFAULT_PROMPTS[resultType];
-  const categories = categoriesOf(settings.categories);
+  const categories = parseCategories(settings.categories);
   // A score judge saved without a range runs on 0 to 1; any other judge has no range yet.
   const [lowest, highest] =
     resultType === "score" ? [0, 1] : [DEFAULT_JUDGE.scoreMin, DEFAULT_JUDGE.scoreMax];
-  const scoreMin = numberOr(settings.min, lowest);
-  const scoreMax = numberOr(settings.max, highest);
+  const scoreMin = parseNumberOr(settings.min, lowest);
+  const scoreMax = parseNumberOr(settings.max, highest);
   if (typeof model !== "string" || typeof prompt !== "string" || !categories) return undefined;
   if (scoreMin === undefined || scoreMax === undefined) return undefined;
   return { model, prompt, categories, scoreMin, scoreMax };
@@ -715,7 +717,7 @@ function codeReadingOf(config: Record<string, unknown>): JudgeReading {
 }
 
 /** A topic clustering, query or PII evaluator read into the form; undefined for any other type. */
-function specialisedReadingOf({
+function parseSpecialisedReading({
   legacyType,
   config,
 }: {
@@ -751,7 +753,7 @@ export function judgeOfEvaluator(evaluator: {
     return READ_ONLY("This evaluation runs a workflow evaluator. Edit it in its workflow.");
   }
   const legacyType = typeof config.evaluatorType === "string" ? config.evaluatorType : "";
-  const specialised = specialisedReadingOf({ legacyType, config });
+  const specialised = parseSpecialisedReading({ legacyType, config });
   if (specialised) return specialised;
   const resultType = RESULT_BY_LEGACY_TYPE[legacyType];
   if (!resultType) {
@@ -759,7 +761,7 @@ export function judgeOfEvaluator(evaluator: {
       `This evaluation runs ${legacyType || "an evaluator"}, which this editor does not edit yet.`,
     );
   }
-  const settings = judgeSettingsOf(recordOf(config.settings), resultType);
+  const settings = parseJudgeSettings(recordOf(config.settings), resultType);
   if (!settings) return READ_ONLY("The evaluator holds settings this editor cannot show.");
   const { model, prompt, categories, scoreMin, scoreMax } = settings;
   const reading = readEvaluatorEngine({
@@ -820,7 +822,7 @@ function savedIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
   const run = judgeRunOf(judge);
   const own = run.engine === "specialised" ? [] : judgeIssuesOf({ ...input, judge: run });
   const isPrompted = run.engine === "llm_judge" || run.engine === "decision";
-  const missing = isPrompted ? undefined : missingFieldsIssueOf({ saved: judge.saved, variables });
+  const missing = isPrompted ? undefined : describeMissingFields({ saved: judge.saved, variables });
   const messages = missing ? [missing] : own.map((issue) => issue.message);
   return messages.map((message) => ({ field: "saved" as const, message }));
 }
@@ -838,7 +840,7 @@ export type JudgeWrite = Readonly<{
 }>;
 
 /** The type a saved code evaluator declared for an input, kept when the code is edited. */
-function savedInputTypeOf({
+function pickSavedInputType({
   base,
   identifier,
 }: {
@@ -918,7 +920,7 @@ function codeWriteOf({
       variables: writtenInputsOf({ judge, variables, base }),
     }).map((identifier) => ({
       identifier,
-      type: savedInputTypeOf({ base, identifier }) ?? "str",
+      type: pickSavedInputType({ base, identifier }) ?? "str",
     })),
     outputs: codeEvaluatorOutputFields.map((field) => ({ ...field })),
   };
@@ -979,7 +981,7 @@ function piiEvaluatorWriteOf({
 /** A decision model judge's written questions and reasons, each only when it has one. */
 function writtenAsksOf(judge: JudgeDraft): DecisionAsksWrite {
   const questions = writtenQuestionsOf(judge);
-  const reasons = reasonsOf(judge);
+  const reasons = buildReasons(judge);
   return { ...(questions.length ? { questions } : {}), ...(reasons ? { reasons } : {}) };
 }
 
@@ -1118,7 +1120,7 @@ export type EstimatedEngine = Readonly<
  * What the cost strip prices: the picked engine with its model, its prompt and the questions a save
  * keeps. A saved evaluator this editor cannot read has no price here.
  */
-export function estimateEngineOf(draft: JudgeDraft): EstimatedEngine | undefined {
+export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undefined {
   const judge = judgeRunOf(draft);
   if (!judge.engine || judge.engine === "specialised") return undefined;
   if (judge.engine === "topics") return { kind: "specialised" };

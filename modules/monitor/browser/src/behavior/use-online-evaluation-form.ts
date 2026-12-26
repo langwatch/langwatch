@@ -63,7 +63,7 @@ import {
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import {
-  variableRenameOf,
+  detectVariableRename,
   type NamedExpression,
   type VariableRename,
 } from "../model/online-evaluation-variable-rename.ts";
@@ -278,7 +278,7 @@ function useJudgeOverQuery({
   what: Pick<WhatToEvaluate, "variablesLevel" | "isRead">;
 }): { judge: JudgeDraft; setJudge: (judge: JudgeDraft) => void } {
   const [seen, setSeen] = useState(given);
-  const rename = variableRenameOf({ before: seen, after: given });
+  const rename = detectVariableRename({ before: seen, after: given });
   if (JSON.stringify(seen) !== JSON.stringify(given)) setSeen(given);
   const variables = given.map((variable) => variable.name);
   const selection: QuerySelection = {

@@ -51,7 +51,7 @@ export type EndRuleIssues = Readonly<{
   alsoEndsWhen?: string | undefined;
 }>;
 
-function quietMinutesOf(draft: EndRuleDraft): number | undefined {
+function parseQuietMinutes(draft: EndRuleDraft): number | undefined {
   const text = draft.quietMinutes.trim();
   if (!/^\d+$/.test(text)) return undefined;
   const minutes = Number(text);
@@ -64,7 +64,7 @@ export function endRuleIssuesOf(draft: EndRuleDraft): EndRuleIssues {
   return {
     rule: neverEnds ? "Pick at least one way for a conversation to end." : undefined,
     quietMinutes:
-      draft.isQuietOn && quietMinutesOf(draft) === undefined
+      draft.isQuietOn && parseQuietMinutes(draft) === undefined
         ? "Write whole minutes, from 1 to 10,080 (one week)."
         : undefined,
   };
@@ -79,7 +79,7 @@ export function endRuleOf(draft: EndRuleDraft): MonitorEndRule {
   return {
     onEndedAttribute: draft.onEndedAttribute,
     alsoEndsWhen: draft.alsoEndsWhen?.trim() ? draft.alsoEndsWhen.trim() : null,
-    quietMinutes: draft.isQuietOn ? (quietMinutesOf(draft) ?? null) : null,
+    quietMinutes: draft.isQuietOn ? (parseQuietMinutes(draft) ?? null) : null,
   };
 }
 

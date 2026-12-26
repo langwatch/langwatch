@@ -15,7 +15,7 @@ import { useId, useState, type ReactElement } from "react";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   SPAN_OUTPUT_SOURCE,
-  spanOutputProblem,
+  describeSpanOutputProblem,
   type EditorLevel,
   type SpanOutputWords,
   variableSourcesFor,
@@ -64,7 +64,7 @@ function SpanOutputForm({
   const [words, setWords] = useState<SpanOutputWords>({ spanName: "", path: "$" });
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();
-  const problem = spanOutputProblem(words);
+  const problem = describeSpanOutputProblem(words);
   const shown = isTried ? problem : undefined;
   const isNameProblem = shown !== undefined && !words.spanName.trim();
 

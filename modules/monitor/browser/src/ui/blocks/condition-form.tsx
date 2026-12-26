@@ -23,8 +23,8 @@ import {
   EVALUATION_FIELD_KEY,
   conditionField,
   customConditionWords,
-  conditionWordsProblem,
-  conditionWordsProblemInput,
+  describeConditionProblem,
+  detectProblemInput,
   type ConditionFieldKey,
   type ConditionScope,
   type ConditionWords,
@@ -286,8 +286,8 @@ export function ConditionForm({
   if (condition && !isOffered && !allowsCustom) {
     return <ConditionSql condition={condition} onRemove={onRemove} />;
   }
-  const problem = conditionWordsProblem(draft);
-  const problemInput = isTried ? conditionWordsProblemInput(draft) : undefined;
+  const problem = describeConditionProblem(draft);
+  const problemInput = isTried ? detectProblemInput(draft) : undefined;
 
   return (
     <VStack

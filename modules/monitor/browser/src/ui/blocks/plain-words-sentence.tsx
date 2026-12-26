@@ -19,10 +19,10 @@ import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
   conditionLabel,
-  conditionWords,
+  parseConditionWords,
   isApplicationCondition,
   variableLabel,
-  variableSourceWords,
+  describeVariableSource,
   withCondition,
   withoutCondition,
   withoutVariable,
@@ -79,7 +79,7 @@ function VariableToken({
   isLit: boolean;
   label?: string;
 }) {
-  const sourceWords = variableSourceWords(variable, level);
+  const sourceWords = describeVariableSource(variable, level);
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <Popover.Trigger asChild disabled={disabled}>
@@ -206,7 +206,7 @@ function ConditionToken({
           type="button"
           data-lit={lit.conditions.has(condition.text) || undefined}
           data-testid={`plain-condition-${index}`}
-          title={conditionWords(condition) ? undefined : condition.text}
+          title={parseConditionWords(condition) ? undefined : condition.text}
         >
           {conditionLabel(condition, nameOf)}
         </SentenceToken>

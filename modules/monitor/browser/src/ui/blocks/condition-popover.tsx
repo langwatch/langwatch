@@ -6,7 +6,7 @@ import { Popover } from "@langwatch/design-system/popover";
 import { useState, type ReactElement } from "react";
 
 import {
-  conditionWords,
+  parseConditionWords,
   printCondition,
   type ConditionScope,
   type QueryCondition,
@@ -31,7 +31,7 @@ export function ConditionPopover({
   onRemove?: () => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const words = condition ? conditionWords(condition) : undefined;
+  const words = condition ? parseConditionWords(condition) : undefined;
 
   return (
     <Popover.Root

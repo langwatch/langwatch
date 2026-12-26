@@ -20,7 +20,7 @@ import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   conditionLabel,
-  conditionWords,
+  parseConditionWords,
   withCondition,
   withoutCondition,
   withSpanOutputVariable,
@@ -106,7 +106,7 @@ function FilterChip({
             size="xs"
             variant="ghost"
             fontWeight="normal"
-            title={conditionWords(condition) ? undefined : condition.text}
+            title={parseConditionWords(condition) ? undefined : condition.text}
           >
             {label}
           </Button>

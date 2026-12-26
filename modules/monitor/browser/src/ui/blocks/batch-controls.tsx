@@ -13,7 +13,7 @@ import {
   WINDOW_DAY_OPTIONS,
   batchHintOf,
   batchPeriodOf,
-  batchSlotOf,
+  parseBatchSlot,
   hourOptionsOf,
   isBatchPeriod,
   viewerTimeZone,
@@ -138,7 +138,7 @@ export function BatchSlotPickers({
   onSlotChange: (slot: Partial<BatchSlot>) => void;
   onWindowDaysChange: (windowDays: number) => void;
 }) {
-  const slot = batchSlotOf(schedule.cron);
+  const slot = parseBatchSlot(schedule.cron);
   if (!slot || slot.period === "hourly") return null;
   return (
     <HStack gap={1.5} flexWrap="wrap" data-testid="batch-slot">
@@ -183,7 +183,7 @@ export function BatchSlotPickers({
 /** The schedule in words, only where the pickers miss some of it: no slot, or another timezone. */
 export function BatchHint({ schedule }: { schedule: BatchSchedule }) {
   const viewerZone = viewerTimeZone();
-  const slot = batchSlotOf(schedule.cron);
+  const slot = parseBatchSlot(schedule.cron);
   if (slot && slot.period !== "hourly" && schedule.timezone === viewerZone) return null;
   return (
     <Text textStyle="xs" color="fg.subtle" data-testid="batch-hint">
@@ -208,7 +208,7 @@ export function BatchControls({
   onWindowDaysChange: (windowDays: number) => void;
   onItemChange: (item: EditorLevel) => void;
 }) {
-  const slot = batchSlotOf(schedule.cron);
+  const slot = parseBatchSlot(schedule.cron);
   const hasSlot = slot !== undefined && slot.period !== "hourly";
   return (
     <VStack align="stretch" gap={2.5} data-testid="batch-controls">
