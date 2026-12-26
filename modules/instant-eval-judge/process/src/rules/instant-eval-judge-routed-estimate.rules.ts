@@ -130,22 +130,30 @@ function sendsOfPlan({
   const legs = isGateOff
     ? []
     : [
-        askedBackendOf({ backend: primary, skip: pairWith ?? (gate && escalateTo), plan, table }),
-        askedBackendOf({ backend: pairWith, skip: primary, plan, table }),
-      ].filter((backend) => backend !== undefined);
+        ...askedBackendsOf({
+          backend: primary,
+          skip: pairWith ?? (gate && escalateTo),
+          plan,
+          table,
+        }),
+        ...askedBackendsOf({ backend: pairWith, skip: primary, plan, table }),
+      ];
   if (legs.length > 0) {
     return [...gateSends, ...legs.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds }))];
   }
   // With no first leg to ask, the escalation answers, and its answer is compared with nothing.
-  const last =
-    askedBackendOf({ backend: escalateTo, plan, table }) ??
-    (gate ? askedBackendOf({ backend: primary, plan, table }) : undefined);
-  if (last === undefined) return gateSends;
-  return [...gateSends, ...sendsOf({ ...ask, backend: last, comparedIds: new Set() })];
+  const last = [
+    ...askedBackendsOf({ backend: escalateTo, plan, table }),
+    ...(gate ? askedBackendsOf({ backend: primary, plan, table }) : []),
+  ].slice(0, 1);
+  return [
+    ...gateSends,
+    ...last.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds: new Set() })),
+  ];
 }
 
-/** The backend a leg asks: its own when switched on, else its first fallback but `skip`. */
-function askedBackendOf({
+/** The backend a leg asks, or none: its own if switched on, else its first fallback but `skip`. */
+function askedBackendsOf({
   backend,
   skip,
   plan,
@@ -155,11 +163,11 @@ function askedBackendOf({
   skip?: string | undefined;
   plan: Plan;
   table: InstantEvalJudgeRouteTable;
-}): string | undefined {
-  if (backend === undefined) return undefined;
-  return [backend, ...(plan.fallbacks[backend] ?? [])].find(
-    (name) => name !== skip && table.backends[name]?.enabled === true,
-  );
+}): string[] {
+  if (backend === undefined) return [];
+  return [backend, ...(plan.fallbacks[backend] ?? [])]
+    .filter((name) => name !== skip && table.backends[name]?.enabled === true)
+    .slice(0, 1);
 }
 
 /** The gate rates each question in a send of its own. */

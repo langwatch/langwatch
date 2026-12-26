@@ -482,7 +482,7 @@ function shownIssuesOf({
   return { judge: isPicked ? form.issues.judge : [] };
 }
 
-/** Whether the model picked for an LLM judge has no price: its call is sized, but no rate is known. */
+/** Whether the model picked for an LLM judge has no price: its call is sized, but has no rate. */
 function isUnpricedJudge({
   estimate,
   judge,

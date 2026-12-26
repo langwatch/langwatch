@@ -104,7 +104,7 @@ export class OnlineEvaluationEstimatePricingService {
       return estimate.outcome === "estimated" ? estimate : { ...estimate, priceUsd: null };
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read what the estimated call would be charged; pricing the single call",
       );
       return undefined;
@@ -141,7 +141,7 @@ export class OnlineEvaluationEstimatePricingService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the estimated call is routed; estimating it with no route",
       );
       return {};
