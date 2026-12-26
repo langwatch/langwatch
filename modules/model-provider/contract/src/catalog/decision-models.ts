@@ -414,6 +414,7 @@ export const GATEWAY_ONLY_DECISION_MODELS: readonly Readonly<{
   {
     provider: "azure",
     names: ["Microsoft-Decision-1.1", "microsoft-decision-1.1", "decision-1.1"],
+    /** Azure's highest Data Zone price; a Global deployment costs 0.042. */
     gatewayPrice: { usdPerMillionInputTokens: 0.05, usdPerMillionOutputTokens: 0 },
   },
 ];

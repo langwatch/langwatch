@@ -83,7 +83,7 @@ curl https://gateway.langwatch.ai/v1/systemone \
 
 The gateway sends it to `https://<resource>.services.ai.azure.com/providers/microsoft/v1/systemone`, the host that serves these models, also when the row's endpoint is the resource's `openai.azure.com` address. For an API Management or proxy endpoint, enter the base URL only: the gateway adds `/providers/microsoft/v1/systemone` to its path. These models answer on this route only: on `/v1/decisions` Azure answers `404`.
 
-Microsoft-Decision-1.1 costs 0.05 USD per 1M input tokens, and output is free. LangWatch prices a deployment named `decision-1.1` or `Microsoft-Decision-1.1` from its catalogue. A call to a deployment with any other name counts as zero cost in gateway budgets, so use one of these two names.
+Gateway budgets count Microsoft-Decision-1.1 at 0.05 USD per 1M input tokens, with output free. That is Azure's highest Data Zone price. A Global deployment costs 0.042 USD, and budgets still count 0.05 USD. LangWatch finds the price by the deployment name: names that start with `decision-1.1` or `Microsoft-Decision-1.1`, such as `decision-1.1-prod`, are priced. A call to a deployment whose name matches no price counts as zero cost in gateway budgets.
 
 ## Endpoints
 
