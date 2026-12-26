@@ -27,7 +27,6 @@
 * **security:** fix CVE-2026-150312, CVE-2026-145808 (pypdf, transformers) ([#11189](https://github.com/langwatch/langwatch/issues/11189)) ([b6051bc](https://github.com/langwatch/langwatch/commit/b6051bc3e77895658fb4f08a3f744ecbed91693c))
 * **security:** fix CVE-2026-154431, GHSA-2RR7-3R8J-J22F and 18 more (hono, nodemailer, websockets, glob) ([#10889](https://github.com/langwatch/langwatch/issues/10889)) ([719fbaa](https://github.com/langwatch/langwatch/commit/719fbaaac5ce96f700ce09d2188a0b4c940c5a05))
 * **security:** fix GHSA-QRWW-3XMV-QHGM, GHSA-P437-QQCJ-92CC (@opentelemetry/resources, langgraph-checkpoint) ([#11034](https://github.com/langwatch/langwatch/issues/11034)) ([085306d](https://github.com/langwatch/langwatch/commit/085306dfe022d6b4614a9392b89031b9dad0394f))
-* **security:** fix hono, nodemailer, websockets and glob advisories ([719fbaa](https://github.com/langwatch/langwatch/commit/719fbaaac5ce96f700ce09d2188a0b4c940c5a05))
 * **security:** raise litellm floor to 1.112.2 (GHSA-MR5R-2FFJ-28WP) ([#10418](https://github.com/langwatch/langwatch/issues/10418)) ([0ced6a0](https://github.com/langwatch/langwatch/commit/0ced6a0bc4a46d8253ff0c8d94718f49cca9a874))
 * **security:** sprint fixes for 100 advisories (litellm, tar, mysql2, pydantic, go-jose) ([#10725](https://github.com/langwatch/langwatch/issues/10725)) ([c390bbf](https://github.com/langwatch/langwatch/commit/c390bbf2961d82f6077b97bd0ca3f16d84c2760b))
 
