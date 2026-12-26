@@ -116,10 +116,8 @@ export class LangWatchQLRunScopeService {
           hasSharedWindows: shared.length > 0,
         })
       : selection.named;
-    await bounds.assertQueryWithinBounds({
-      projectId: project.id,
-      ...(rateBudget === undefined ? {} : { budget: rateBudget }),
-    });
+    const budget = rateBudget === undefined ? {} : { budget: rateBudget };
+    await bounds.assertQueryWithinBounds({ projectId: project.id, ...budget });
 
     if (shared.length > 0) {
       const aggregate = await aggregateScope.getMemberScope({ shared });
@@ -141,7 +139,7 @@ export class LangWatchQLRunScopeService {
       ...(authorization ? { authorization } : {}),
     });
     for (const member of scope.projects) {
-      await bounds.assertQueryWithinBounds({ projectId: member.id });
+      await bounds.assertQueryWithinBounds({ projectId: member.id, ...budget });
     }
 
     return { kind: "named", ...scope };

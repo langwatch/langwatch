@@ -230,6 +230,7 @@ describe("AuthzGrantSnapshotService.collectWithOwnerCeiling", () => {
       expect(answer).toEqual({
         grants: { marker: "key-1@org-a", bindings: [] },
         ownerGrants: { marker: "user-1@org-a", bindings: [] },
+        keyOrigin: { userId: "user-1" },
       });
       expect(collected.map(({ principalId }) => principalId)).toEqual(["key-1", "user-1"]);
     });

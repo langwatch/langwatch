@@ -215,24 +215,21 @@ Feature: Ingestion attribution invariant — credential is authoritative; payloa
     # follow-up worker is mechanical adoption when needed.
 
   # ---------------------------------------------------------------------------
-  # NO admin catch-all read backdoor (SOC2 / ISO27001 invariant)
+  # Personal projects are private, and an admin's look is recorded (ADR-272)
   # ---------------------------------------------------------------------------
 
   @bdd @ingestion @admin @audit
-  Scenario: Admins read user-scoped traces ONLY via audit-logged drill-in (no bypass)
+  Scenario: An admin reads a member's personal traces only where ADR-272 lets them, and each look is recorded
     Given an admin wants to inspect a user's personal-workspace traces
-    Then the ONLY supported read path is via the bird's-eye drill-in
-        on `/governance` → user row → scoped Traces view (per
-        admin-trace-access.feature)
-    And every drill-in writes an OCSF audit-log row keyed on
-        `actor=adminUserId, action='governance.viewWorkspaceAs',
-        target=userId-or-teamId`
-    And there is NO bypass surface that returns user traces without
-        firing the audit-log row (no `governance.bypassAudit` flag,
-        no service-token escape hatch, no SQL-direct access without
-        the existing admin-read-of-user-traces audit hook)
-    And SOC2 / ISO27001 review evidence: every admin read of
-        user-scoped data is captured in the audit log
+    When overseer access is off for the organization
+    Then the admin is refused, by every route and with every key
+        (personal-project-privacy.feature, PP01 and PP02)
+    When overseer access is on for the organization
+    Then the admin reads them, and each look writes a
+        `personal_project.view` audit row (PP18)
+    And a look by the right that cannot be recorded is refused (PP19)
+    And opening the project in the app also writes the browser's
+        `governance.viewWorkspaceAs` row (admin-trace-access.feature)
 
   # ---------------------------------------------------------------------------
   # Cross-org isolation — receiver-side credential check

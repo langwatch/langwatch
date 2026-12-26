@@ -173,3 +173,31 @@ Feature: Platform MCP tools for evaluators and model providers
     When I send a PUT request to /api/model-providers/organization/bedrock without an id
     Then I receive a 409 with code "model_provider_ambiguous" listing both ids
     And nothing is written
+
+  @integration
+  Scenario: An API key adds a second row of a provider the organization already holds
+    Given an API key that holds organization:manage at its organization
+    And the organization already holds one organization-level azure row
+    When I send a POST request to /api/model-providers/organization/azure with a name and customKeys
+    Then I receive a 201 with the new row's id and name
+    And the response masks the API keys
+    And the row that was there before keeps its name, credentials and update time
+
+  @integration
+  Scenario: An API key adds a row for one team or project of its organization
+    Given an API key that holds organization:manage at its organization
+    When I send a POST request to /api/model-providers/organization/openai with a project in scopes
+    Then the new row belongs to that project and not to the whole organization
+
+  @integration
+  Scenario: A create that names an existing row or a default model is refused
+    When I send a POST request to /api/model-providers/organization/mistral with an id or a defaultModel
+    Then the request is refused as invalid
+    And nothing is written
+
+  @integration
+  Scenario: An API key cannot add a row at a scope it may not write
+    Given an API key that may not write one of the scopes it names
+    When I send a POST request to /api/model-providers/organization/openai with that scope
+    Then I receive a 403 with code "model_provider_scope_forbidden"
+    And nothing is written

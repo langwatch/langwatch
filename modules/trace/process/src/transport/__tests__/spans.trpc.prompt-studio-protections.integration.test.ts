@@ -84,6 +84,7 @@ async function callerWith(protections: Protections) {
             derivePromptStudioSpan({
               rows: redactPromptStudioRows([promptStudioRowFromStoredSpan(llmSpan)], viewer),
               spanId,
+              protections: viewer,
             }) ?? null
           );
         },
@@ -129,22 +130,19 @@ const refusalOf = (promise: Promise<unknown>) =>
 describe("Feature: the playground reads a span through the viewer's protections", () => {
   describe.each(Object.entries(LINKS))("given %s", (_label, link) => {
     describe("when the viewer may not read captured input", () => {
-      /** @scenario "A viewer who may not read captured input is refused the span" */
-      it("refuses the span without reading it", async () => {
-        const { caller, reads } = await callerWith({ ...FULL, canSeeCapturedInput: false });
-
-        const refusal = await refusalOf(caller.getForPromptStudio(link));
-
-        expect(refusal).toMatchObject({
-          cause: { code: "span_content_withheld", meta: { reason: "content_hidden" } },
-        });
-        expect(reads).toEqual([]);
+      /** @scenario "A viewer who may not read captured input gets the span without its content" */
+      it("opens the span with no messages or prompt variables", async () => {
+        const { caller } = await callerWith({ ...FULL, canSeeCapturedInput: false });
+        const span = await caller.getForPromptStudio(link);
+        expect(span.messages).toEqual([]);
+        expect(span.promptVariables).toBeNull();
+        expect(JSON.stringify(span)).not.toContain("secret");
       });
     });
 
     describe("when a privacy rule hides system instructions from the viewer", () => {
-      /** @scenario "A viewer a privacy rule hides any content category from is refused the span" */
-      it("refuses the span", async () => {
+      /** @scenario "A viewer a privacy rule hides system instructions from does not get the system prompt" */
+      it("opens the span without the system prompt", async () => {
         const visible = { canSee: true, restrictVisibleTo: null };
         const { caller } = await callerWith({
           ...FULL,
@@ -155,10 +153,8 @@ describe("Feature: the playground reads a span through the viewer's protections"
             tools: visible,
           },
         });
-
-        const refusal = await refusalOf(caller.getForPromptStudio(link));
-
-        expect(refusal).toMatchObject({ cause: { code: "span_content_withheld" } });
+        const span = await caller.getForPromptStudio(link);
+        expect(JSON.stringify(span)).not.toContain("secret system prompt");
       });
     });
 

@@ -92,6 +92,11 @@ export abstract class ProjectHomeHost {
   /** Sends the reader somewhere else; `replace` swaps the current history entry instead. */
   abstract navigate(to: string, options?: { replace?: boolean }): void;
 
+  /** `release_dashboards` for this reader; undefined until it answers. */
+  isDashboardsEnabled(): boolean | undefined {
+    return void 0;
+  }
+
   /** The address's `return_to`, unchecked: where a project switch asked to land after home. */
   returnTo(): string | undefined {
     return void 0;

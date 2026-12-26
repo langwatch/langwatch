@@ -4,22 +4,21 @@ Feature: The playground reads a span through the viewer's protections
   So that the playground never shows content the drawer would hide (#8549)
 
   Both reads behind spans.getForPromptStudio follow one rule: a link naming
-  the trace and a link naming only the span. The playground opens the captured
-  conversation as an editable prompt, so content the viewer may not read is
-  refused rather than opened half-redacted.
+  the trace and a link naming only the span. Content the viewer may not read is
+  redacted as the drawer redacts it, and a span outside the plan's visibility
+  window is refused.
 
   @integration
-  Scenario: A viewer who may not read captured input is refused the span
+  Scenario: A viewer who may not read captured input gets the span without its content
     Given a viewer the project's privacy settings hide captured input from
     When they open an LLM span in the playground
-    Then the span is refused as withheld content
-    And no span content is read
+    Then the span opens with no messages or prompt variables
 
   @integration
-  Scenario: A viewer a privacy rule hides any content category from is refused the span
+  Scenario: A viewer a privacy rule hides system instructions from does not get the system prompt
     Given a privacy rule that hides system instructions from the viewer
     When they open an LLM span in the playground
-    Then the span is refused as withheld content
+    Then the span opens without the system prompt
 
   @integration
   Scenario: A span older than the plan's visibility window is refused

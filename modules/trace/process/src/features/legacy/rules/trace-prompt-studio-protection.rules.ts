@@ -1,35 +1,21 @@
 import type { Protections, PromptStudioSpanResult } from "@langwatch/trace-contract";
 
 import {
-  categoryVisibility,
   createAttributeRedactor,
+  hiddenCategoryAudience,
+  redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import type { PromptStudioSpanRow } from "./trace-legacy-prompt-studio-span.rules.ts";
 
 /**
- * Why a span's content is not handed to the prompt playground (#8549):
- * the viewer may not read one of its content categories, or the span started
- * before the plan's visibility window.
+ * Why a span is not handed to the prompt playground (#8549): it started before
+ * the plan's visibility window. Hidden content categories are redacted by
+ * `derivePromptStudioSpan`, as the drawer shows them.
  */
-export type PromptStudioWithholding = "content_hidden" | "outside_visibility_window";
+export type PromptStudioWithholding = "outside_visibility_window";
 
 /** Whether the viewer may open a derived span, or why it is withheld. */
 export type PromptStudioSpanAccess = "open" | PromptStudioWithholding;
-
-/**
- * Whether the viewer may not read some category of a prompt's content. The
- * playground opens the whole captured conversation as an editable prompt, so a
- * viewer the drawer would show placeholders gets no prompt, not a half-redacted one.
- */
-export function promptStudioContentHidden(protections: Protections): boolean {
-  const categories = categoryVisibility(protections);
-  return !(
-    categories.input.canSee &&
-    categories.output.canSee &&
-    categories.system.canSee &&
-    categories.tools.canSee
-  );
-}
 
 /**
  * The rows with every attribute the viewer's attribute policies hide replaced
@@ -60,10 +46,36 @@ export function promptStudioSpanAccess({
   span: PromptStudioSpanResult;
   protections: Protections;
 }): PromptStudioSpanAccess {
-  if (promptStudioContentHidden(protections)) return "content_hidden";
   const cutoffMs = protections.visibilityCutoffMs;
   if (cutoffMs === null || cutoffMs === undefined) return "open";
   const startedAt = Number(span.timestamps?.started_at);
   if (!Number.isFinite(startedAt) || startedAt < cutoffMs) return "outside_visibility_window";
   return "open";
+}
+
+/**
+ * The span with a system prompt the viewer may not read replaced by the drawer's
+ * placeholder, in the system messages and in the prompt config (#8549).
+ */
+export function hideSystemPrompt({
+  span,
+  protections,
+}: {
+  span: PromptStudioSpanResult;
+  protections: Protections;
+}): PromptStudioSpanResult {
+  const system = hiddenCategoryAudience({ protections, category: "system" });
+  if (!system.hidden) return span;
+  const placeholder = redactedPlaceholder(system.visibleTo);
+  const { systemPrompt } = span.llmConfig;
+  return {
+    ...span,
+    messages: span.messages.map((message) =>
+      message.role === "system" ? { ...message, content: placeholder } : message,
+    ),
+    llmConfig: {
+      ...span.llmConfig,
+      ...(systemPrompt ? { systemPrompt: placeholder as typeof systemPrompt } : {}),
+    },
+  };
 }

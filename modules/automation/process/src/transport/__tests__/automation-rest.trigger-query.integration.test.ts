@@ -13,6 +13,7 @@ import {
   triggerRow,
   type RigQuery,
 } from "./automation-rest-redaction.fixture.ts";
+import { TEST_CREDENTIAL } from "./automation-rest.harness.ts";
 
 const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });
 const literal = (value: LangWatchQLLiteral): LangWatchQLExpression => ({ kind: "literal", value });
@@ -136,6 +137,42 @@ const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
 
 const ON: RigQuery = { flagOn: true, describe: describeStatement, monitorIds: ["monitor_1"] };
 
+type Rig = ReturnType<typeof createPublicApiRig>;
+
+/** Analytics hides cost from the key that asks, whatever the query. */
+const COST_HIDDEN: RigQuery = {
+  ...ON,
+  describe: async (input) =>
+    input.sql.includes("TotalCost")
+      ? { valid: false, issues: [{ code: "GATED_COLUMN", message: "column TotalCost is hidden" }] }
+      : describeStatement(input),
+};
+
+const costTrigger = (overrides: Partial<Parameters<typeof triggerRow>[0]>) =>
+  triggerRow({
+    id: "trigger_cost",
+    action: TriggerAction.SEND_EMAIL,
+    actionParams: { members: ["a@example.com"] },
+    filters: {},
+    query: COST_OVER,
+    active: false,
+    pausedReason: "runaway_volume",
+    ...overrides,
+  });
+
+/** What the platform wrote for an old filter, which any key could already switch on. */
+const ADOPTED_FILTER = {
+  filterQuery: "cost:>0.5",
+  queryMigration: {
+    version: 1,
+    status: "adopted",
+    reason: null,
+    field: null,
+    checkedAt: 1,
+    source: "",
+  },
+} as const;
+
 const email = {
   name: "Costly traces",
   action: "SEND_EMAIL",
@@ -167,6 +204,96 @@ describe("Feature: an automation written as one LangWatchQL statement over the A
           traceFilter: "cost:>0.5",
           needsClickHouse: false,
         });
+      });
+    });
+
+    describe("when the API key may not see cost", () => {
+      /** @scenario "A query that reads cost is refused to an API key that may not see cost" */
+      it("judges the query by that key, on a create and on an update", async () => {
+        const askedFor: unknown[] = [];
+        const rig = createPublicApiRig({
+          query: {
+            ...ON,
+            describe: async (input) => {
+              if (!input.sql.includes("TotalCost")) return describeStatement(input);
+              askedFor.push(input.saver);
+              return {
+                valid: false,
+                issues: [{ code: "GATED_COLUMN", message: "column TotalCost is hidden" }],
+              };
+            },
+          },
+        });
+
+        const created = await rig.api.post("/api/triggers", { ...email, query: COST_OVER });
+        const allowed = await rig.api.post("/api/triggers", { ...email, query: TEXT_SEARCH });
+        const { id } = (await allowed.json()) as { id: string };
+        const updated = await rig.api.patch(`/api/triggers/${id}`, { query: COST_OVER });
+
+        expect(await created.json()).toMatchObject({ code: "trigger_query_invalid" });
+        expect(await updated.json()).toMatchObject({ code: "trigger_query_invalid" });
+        expect(rig.rows.get(id)?.query).toBe(TEXT_SEARCH);
+        expect(askedFor).toEqual([
+          { credential: TEST_CREDENTIAL },
+          { credential: TEST_CREDENTIAL },
+        ]);
+      });
+
+      /** @scenario "Switching on a query that reads cost is refused to whoever may not see cost" */
+      it.each([
+        ["an update", (rig: Rig) => rig.api.patch("/api/triggers/trigger_cost", { active: true })],
+        ["the enable route", (rig: Rig) => rig.api.post("/api/triggers/trigger_cost/enable", {})],
+      ])("refuses to switch the stored query on through %s", async (_route, switchOn) => {
+        const rig = createPublicApiRig({ query: COST_HIDDEN, rows: [costTrigger({})] });
+
+        const response = await switchOn(rig);
+
+        expect(await response.json()).toMatchObject({ code: "trigger_query_invalid" });
+        expect(rig.rows.get("trigger_cost")).toMatchObject({
+          active: false,
+          pausedReason: "runaway_volume",
+        });
+      });
+
+      /** @scenario "A query that changes while its automation is switched on is not switched on unchecked" */
+      it.each([
+        ["an update", (rig: Rig) => rig.api.patch("/api/triggers/trigger_cost", { active: true })],
+        ["the enable route", (rig: Rig) => rig.api.post("/api/triggers/trigger_cost/enable", {})],
+      ])("refuses %s over a query saved since the check", async (_route, switchOn) => {
+        const rig = createPublicApiRig({
+          rows: [costTrigger({})],
+          query: {
+            ...ON,
+            describe: async (input) => {
+              rig.rows.set("trigger_cost", costTrigger({ query: COST_OVER_ONE }));
+              return describeStatement(input);
+            },
+          },
+        });
+
+        const response = await switchOn(rig);
+
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ code: "trigger_query_changed" });
+        expect(rig.rows.get("trigger_cost")).toMatchObject({ active: false, query: COST_OVER_ONE });
+      });
+
+      /** @scenario "Switching on a query that reads cost is refused to whoever may not see cost" */
+      it("lets the key edit an automation that is on, and switch on a migrated filter", async () => {
+        const rig = createPublicApiRig({
+          query: COST_HIDDEN,
+          rows: [costTrigger({ active: true }), costTrigger({ id: "migrated", ...ADOPTED_FILTER })],
+        });
+
+        const renamed = await rig.api.patch("/api/triggers/trigger_cost", {
+          name: "Costly",
+          active: true,
+        });
+        const migrated = await rig.api.patch("/api/triggers/migrated", { active: true });
+
+        expect(renamed.status).toBe(200);
+        expect(migrated.status).toBe(200);
+        expect(rig.rows.get("migrated")).toMatchObject({ active: true, query: COST_OVER });
       });
     });
 

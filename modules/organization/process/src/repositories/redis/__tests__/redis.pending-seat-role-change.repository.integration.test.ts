@@ -122,10 +122,10 @@ describe.skipIf(!redisUrl)("the pending seat role changes over Redis", () => {
       const ref = { organizationId: ORG, id: `${namespace}-change-renew` };
       const claimKey = `organization:seat-role-change:{${ORG}}:${ref.id}:claim`;
       expect(await pending.claim({ ...ref, token: "holder" })).toBe(true);
-      await redis.expire(claimKey, 5);
+      await redis.expire(claimKey, 60);
 
       expect(await pending.renew({ ...ref, token: "other" })).toBe(false);
-      expect(await redis.ttl(claimKey)).toBeLessThanOrEqual(5);
+      expect(await redis.ttl(claimKey)).toBeLessThanOrEqual(60);
       expect(await pending.renew({ ...ref, token: "holder" })).toBe(true);
       expect(await redis.ttl(claimKey)).toBeGreaterThan(100);
     });

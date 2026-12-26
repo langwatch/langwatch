@@ -58,6 +58,8 @@ const canonicalLogRecordSchemaDefinition = z.object({
   canonicalSizeBytes: z.number().int().nonnegative(),
   occurredAt: z.number().int().nonnegative(),
   acceptedAt: z.number().int().nonnegative(),
+  /** How many records of its event on its trace came before it in its request; absent for none. */
+  repeatInRequest: z.number().int().positive().optional(),
 });
 export interface CanonicalLogRecordSchema extends Named<
   typeof canonicalLogRecordSchemaDefinition

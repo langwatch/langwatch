@@ -66,13 +66,19 @@ func Execute(plan *Plan, ex Execution) int {
 	if runner == nil {
 		runner = NewRunner(plan, ex.Out)
 	}
-	runner.Start = plan.starter(ex)
+	proof, err := newProof(plan, ex.Env)
+	if err != nil {
+		fmt.Fprintf(ex.ErrOut, "::error::could not make a folder for the test reports: %v\n", err)
+		return 1
+	}
+	defer proof.close()
+	runner.Start = plan.starter(ex, proof)
 	isHeavy := func(job *Job) bool { return plan.WeightOf(job.Unit) >= HeavySeconds }
 	hunt := plan.hunt(ex.Env)
 	jobs := JobsFor(HeaviestFirst(assigned, plan.WeightOf), plan.Excluded)
 	statuses := RunJobs(jobs, Limits{Concurrency: plan.Concurrency, IsHeavy: isHeavy}, func(job *Job) int {
 		if _, ok := hunt(job); ok {
-			return runner.Run(job)
+			return proof.judge(job, runner.Run(job), runner.Log)
 		}
 		runner.Log(fmt.Sprintf("not a vitest script, not run in the flaky-test hunt: %s %s", job.Pkg().Name, job.Script))
 		return 0
@@ -104,14 +110,15 @@ func (p *Plan) hunt(env Env) func(*Job) ([]string, bool) {
 
 // starter runs a job's command. The hunt skips Nx, whose cache would replay a result instead of
 // rerunning under the seed. A heavy unit suite gets every core (WorkerEnvFor).
-func (p *Plan) starter(ex Execution) Starter {
+func (p *Plan) starter(ex Execution, proof *proof) Starter {
 	hunt := p.hunt(ex.Env)
 	return func(job *Job, out io.Writer) (func() int, error) {
 		args := CommandFor(job)
 		if extra, _ := hunt(job); len(extra) > 0 {
 			args = append(append([]string{"--filter", job.Pkg().Name, "run", job.Script}, PartArgs(job.Unit.Part)...), extra...)
 		}
-		return ex.Spawn(args, WorkerEnvFor(job, p.WeightOf(job.Unit) >= HeavySeconds, ex.Cores), out)
+		args = append(args, proof.args(job)...)
+		return ex.Spawn(args, WorkerEnvFor(job, p.WeightOf(job.Unit) >= HeavySeconds, ex.Cores), proof.watch(job, out, ex.Out))
 	}
 }
 

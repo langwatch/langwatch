@@ -1,5 +1,5 @@
 import {
-  findPreconditionProblems,
+  findPreconditionRunProblems,
   matchesPreconditions,
   PRECONDITION_RULES,
   preconditionsReadEvents,
@@ -44,7 +44,7 @@ export class EvaluationPreconditionService {
    * can apply; none when every element can. A held run is never a silent skip.
    */
   findHeldReasons(preconditions: unknown): string[] {
-    const [first, ...rest] = findPreconditionProblems(preconditions);
+    const [first, ...rest] = findPreconditionRunProblems(preconditions);
     if (first === undefined) return [];
     const more = rest.length > 0 ? ` The list has ${rest.length} more problem(s).` : "";
     return [`${first.message}${more} Edit the online evaluation's preconditions to run it again.`];

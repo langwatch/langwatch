@@ -228,7 +228,6 @@ const registry = {
   },
   span_content_withheld: {
     tips: [
-      "A privacy rule hides part of this span's content (input, output, system instructions or tool calls) from you; ask a project admin for access",
       "On a plan with a visibility window, spans older than the window can't be opened in the playground; upgrade the plan or open a newer span",
     ],
     docsPath: "/platform/data-privacy",
@@ -478,6 +477,12 @@ const registry = {
       "Narrow the time range or add filters so the query costs less to run",
     ],
   },
+  clickhouse_system_identity_absent: {
+    tips: [
+      "Give this process the ClickHouse system credential, or send the statement from the worker (ADR-272)",
+      "An insert needs CLICKHOUSE_URL or the insert-only CLICKHOUSE_WRITER_URL on this process (ADR-272 Decided 12)",
+    ],
+  },
 
   // ---- api keys ----
   api_key_not_found: {
@@ -500,7 +505,9 @@ const registry = {
     docsPath: "/api-reference/api-keys/create-api-key",
   },
   api_key_permission_denied: {
-    tips: ["Re-create the API key with the required scope, or ask an admin to raise your role"],
+    tips: [
+      "Check that the key has this permission. A person's key also reaches only the projects its owner can open, so re-creating it does not widen that",
+    ],
     docsPath: "/api-reference/api-keys/create-api-key",
   },
   impersonation_cannot_mint_credential: {
@@ -510,9 +517,9 @@ const registry = {
   },
   legacy_project_key_ingestion_only: {
     tips: [
-      "A legacy project key is limited to ingestion and the scopes enabled for its project; create an API key with the permissions this call needs and send it instead",
+      "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
     ],
-    docsPath: "/api-reference/api-keys/create-api-key",
+    docsPath: "/platform/api-keys",
   },
   api_key_permission_not_delegable: {
     tips: [
@@ -631,7 +638,7 @@ const registry = {
   },
   custom_role_in_use: {
     tips: [
-      "Remove or reassign the role's assignments and bindings first; meta carries how many are holding it",
+      "Remove or reassign the role's assignments and bindings first; meta.userCount and meta.bindingCount say how many there are",
     ],
     docsPath: "/platform/rbac",
   },
@@ -1037,6 +1044,13 @@ const registry = {
       "If it persists, check the LangWatch status page or contact support",
     ],
   },
+  engine_not_realtime: {
+    tips: [
+      "Use an LLM judge, a decision, code or a specialised evaluator as the guardrail; Deterministic and batch evaluations read stored traces",
+      "Keep this evaluation as an online evaluation, where it reads the traces you already send",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
   evaluation_response_timeout: {
     tips: [
       "Send the header `Accept: text/event-stream`: the answer then stays open with a keepalive every 25 seconds until the judge finishes",
@@ -1122,6 +1136,10 @@ const registry = {
   },
   evaluator_template_not_found: {
     tips: ["List the templates with GET /api/evaluators/templates and send one of their ids"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_templates_not_enabled: {
+    tips: ["Proposals come with the online evaluation editor; ask LangWatch to turn it on"],
     docsPath: "/evaluations/evaluators/list",
   },
   monitor_template_needs_span: {
@@ -1235,10 +1253,40 @@ const registry = {
     ],
   },
 
+  pii_checks_not_paid: {
+    tips: [
+      "An organization admin accepts the price in Settings, then Data privacy (/settings/data-privacy)",
+      "If the page says we cannot charge for it on this plan yet, write to support@langwatch.ai",
+      "Nothing was charged",
+    ],
+  },
+
+  models_playground_not_enabled: {
+    tips: [
+      "The Playground runs on LangWatch cloud once LangWatch models and prepaid credits are on for the organisation",
+      "Nothing was charged; the LangWatch models API reaches the same models from code",
+    ],
+    docsPath: "/ai-gateway/langwatch-models",
+  },
+
   pii_credits_required: {
     tips: [
       "An organization admin or billing member adds credits in Settings, then Plan & billing",
       "Nothing was charged; send the same call again once credits are added",
+    ],
+  },
+
+  pii_financing_acceptance_required: {
+    tips: [
+      "An organization admin makes the change in Settings, then Data privacy, and accepts the monthly price there",
+      "The PII settings were not changed and still apply",
+    ],
+  },
+
+  pii_financing_not_chargeable: {
+    tips: [
+      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
+      "The PII settings were not changed and still apply",
     ],
   },
 
@@ -1731,8 +1779,16 @@ const registry = {
   staff_function_not_found: {
     tips: ["Check the id against the organization's projects"],
   },
+  staff_observability_busy: {
+    tips: [
+      "Wait for a read of yours that still runs, or a few seconds, then call the function again",
+    ],
+  },
   staff_observability_not_configured: {
-    tips: ["Set PROMETHEUS_QUERY_ENDPOINT on the api"],
+    tips: [
+      "For counters, set PROMETHEUS_QUERY_ENDPOINT on the api",
+      "For logs, deploy the log reader and set LOG_READER_ENDPOINT and LOG_READER_TOKEN_FILE",
+    ],
   },
   staff_observability_store_unavailable: {
     tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
@@ -1827,8 +1883,8 @@ const registry = {
   },
   account_under_review: {
     tips: [
-      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
       "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
     ],
   },
   banned_email_domain_invalid: {
@@ -1978,6 +2034,9 @@ const registry = {
       "not_a_value_query means drop valueAlert or select a value AS value",
       "batch_without_evaluation means send monitorId naming the online evaluation, with no graph",
     ],
+  },
+  trigger_query_changed: {
+    tips: ["Read the automation again, check its query, then switch it on"],
   },
   trigger_query_conflict: {
     tips: ["Drop the field named in meta.conflictsWith, or drop query and keep the old condition"],

@@ -63,8 +63,9 @@ export function ModelsQuickstart({ availability }: { availability: ModelsApiAvai
       )}
       {availability.state === "not-on-cloud" && (
         <Text fontSize="sm" color="fg.muted">
-          The models API is available on LangWatch cloud. A self-hosted install needs to be
-          connected to LangWatch: an admin can switch Connect on in Settings, Connect.{" "}
+          The models API is available on LangWatch cloud. A self-hosted install reaches it through
+          LangWatch Connect, which an Enterprise licence enables. Settings, Connect reports on its
+          state.{" "}
           <Link
             href={LANGWATCH_MODELS_DOCS_URL}
             isExternal

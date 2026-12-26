@@ -12,6 +12,7 @@ import {
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import {
   hasHistoryFloor,
+  hasTimeColumn,
   isUnboundedWindow,
   type LangWatchQLTimeWindowReach,
   type TimeWindowRead,
@@ -95,7 +96,8 @@ export function readReports({
   gatedColumns: readonly string[];
 }): LangWatchQLReadReport[] {
   return reads.map(({ viewName, view, timeColumn, window, wideColumns }) => {
-    const isVisible = isVisibleColumn({ column: timeColumn, gatedColumns });
+    const isVisible =
+      timeColumn !== undefined && isVisibleColumn({ column: timeColumn, gatedColumns });
     return {
       view: bareViewName(viewName),
       ...(isVisible ? { timeColumn } : {}),
@@ -106,10 +108,23 @@ export function readReports({
   });
 }
 
+/** What makes a read shorter when no condition does, with no full stop: a hint or a tip ends it. */
+export function noEffectAdvice({
+  view,
+  wideColumns,
+}: Pick<LangWatchQLReadReport, "view" | "wideColumns">): string {
+  const step =
+    wideColumns.length === 0
+      ? "choose only the columns you need"
+      : `read fewer columns, and leave out ${wideColumns.join(", ")} if you can`;
+  return `A time range or a filter on ${view} does not make this read shorter: ${step}`;
+}
+
 /** The hints for one read, by how far its window reached: one, or none when no cause is known. */
 export function readHints(read: LangWatchQLReadReport): string[] {
   const { view, timeColumn, isMonth, window, wideColumns } = read;
   const column = timeColumn ?? "its time column";
+  if (window === "no-effect") return [`${noEffectAdvice({ view, wideColumns })}.`];
   if (window === "none") {
     return [
       `${view} was read with no lower bound on ${column}, so it read the project's whole ` +
@@ -139,13 +154,30 @@ export function readHints(read: LangWatchQLReadReport): string[] {
   ];
 }
 
-/** Every read's hints, likeliest first: unbounded reads, then a bounded read's wide columns. */
-export function hintsByLikelihood(reports: readonly LangWatchQLReadReport[]): string[] {
+/** Every read's hints, likeliest first: unbounded reads, then the others in statement order. */
+function hintsByLikelihood(reports: readonly LangWatchQLReadReport[]): string[] {
   return [
     ...reports.filter(({ window }) => window === "none"),
     ...reports.filter(({ window }) => window === "not-usable"),
     ...reports.filter((report) => !isUnboundedWindow(report)),
   ].flatMap(readHints);
+}
+
+/**
+ * What a limit refusal advises. A time range cannot help when PostgreSQL stopped the run or holds
+ * every read, so the hint is for a PostgreSQL read; else it is for a ClickHouse one, never both.
+ */
+export function limitAdvice({
+  reads,
+  isPostgresStop,
+}: {
+  reads: readonly LangWatchQLReadReport[];
+  isPostgresStop: boolean;
+}): { readonly ignoresTimeRange: boolean; readonly hint?: string } {
+  const isUnhelped = ({ window }: LangWatchQLReadReport) => window === "no-effect";
+  const ignoresTimeRange = isPostgresStop || (reads.length > 0 && reads.every(isUnhelped));
+  const [hint] = hintsByLikelihood(reads.filter((read) => isUnhelped(read) === ignoresTimeRange));
+  return { ignoresTimeRange, ...(hint ? { hint } : {}) };
 }
 
 /** What a refusal says of one read: that it has no usable bound, or one written past its floor. */
@@ -194,6 +226,7 @@ export function timeRangeRequiredViolations({
   gatedColumns: readonly string[];
 }): LangWatchQLViolation[] {
   return reads
+    .filter(hasTimeColumn)
     .filter(
       (read) =>
         hasHistoryFloor(read.view) && (isUnboundedWindow(read) || read.window === "after-dedup"),

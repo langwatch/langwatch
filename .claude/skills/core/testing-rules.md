@@ -26,6 +26,10 @@ cache key is the whole environment), so an unchanged package replays from
 cache in milliseconds; only a package whose files or dependency closure changed
 reruns. `test:integration` is never cached.
 
+`pnpm --filter <package> test [paths]` prints the earlier pass instead of running when
+nothing it reads has changed since (ADR-150). That is a valid green.
+`LANGWATCH_TEST_REUSE=0` runs the tests anyway, for example to chase a flaky one.
+
 `test:integration` exists only in packages that declare a datastore. The root
 `test:integration` and `test:component` scripts are stubs that exit 1 and say so.
 Never set `CI=1` locally - it forces testcontainers and disables the native mode.
