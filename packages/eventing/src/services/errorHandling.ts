@@ -662,6 +662,7 @@ export function classifyClickHouseError(error: unknown): ErrorCategory {
   if (HandledError.isHandled(error) && TRANSIENT_HANDLED_CODES.has(error.code)) {
     return ErrorCategory.RECOVERABLE;
   }
+  if (isHeldWrite(error)) return ErrorCategory.RECOVERABLE;
 
   // The resilient client's query translation wraps the raw driver error in a
   // HandledError's `reasons` — classify the wrapped causes, not the handled
@@ -676,6 +677,20 @@ export function classifyClickHouseError(error: unknown): ErrorCategory {
     }
   }
   return ErrorCategory.CRITICAL;
+}
+
+/** By name, so an error of another copy of the client or one restored from text still counts. */
+function isHeldWrite(error: unknown): boolean {
+  return error instanceof Error && error.name === "ClickHouseWritesHeldError";
+}
+
+/**
+ * The refusal of a write whose organization is moving to another ClickHouse server, through causes
+ * and handled reasons. Nothing was stored, so the work waits and runs again as it is.
+ * Spec: specs/private-dataplane/clickhouse-live-switch.feature
+ */
+export function heldWriteIn(error: unknown): Error | undefined {
+  return causeGraphOf({ error, depth: 0 }).find((node): node is Error => isHeldWrite(node));
 }
 
 /** ClickHouse's TOO_MANY_SIMULTANEOUS_QUERIES, by code or by the message an HTTP answer carries. */

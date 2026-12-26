@@ -182,7 +182,7 @@ export class PaymentRecoveryService {
           {
             organizationId: open.organizationId,
             subscriptionId: open.subscriptionId,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Payment recovery sweep could not handle a case; the next sweep retries it",
         );
@@ -230,7 +230,7 @@ export class PaymentRecoveryService {
       .getInvoice({ invoiceId: open.invoiceId })
       .catch((error: unknown) => {
         logger.warn(
-          { organizationId, error: error instanceof Error ? error.message : String(error) },
+          { organizationId, error },
           "Could not read the recovery case's invoice; answering without its amount",
         );
         return undefined;
@@ -256,7 +256,7 @@ export class PaymentRecoveryService {
       if (invoice.hostedUrl) return { url: invoice.hostedUrl, isFallback: false };
     } catch (error) {
       logger.error(
-        { organizationId, error: error instanceof Error ? error.message : String(error) },
+        { organizationId, error },
         "Could not read the open invoice's payment page; sending the billing page instead",
       );
     }

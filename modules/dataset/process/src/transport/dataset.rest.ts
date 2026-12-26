@@ -58,6 +58,7 @@ import {
   type DatasetColumns,
   type DatasetRecordPage,
 } from "@langwatch/dataset-contract";
+import { markForeignText } from "@langwatch/observability";
 import { resolveRequestBound } from "@langwatch/plans";
 
 import { datasetAuthorOf } from "../rules/dataset-version-author.rules.ts";
@@ -65,14 +66,14 @@ import { datasetAuthorOf } from "../rules/dataset-version-author.rules.ts";
 /**
  * The two column refusals an append raises, given their HTTP grain here rather
  * than in the family's `onError`: both answer with the application's own
- * sentence in `error`, which the shared domain table cannot express.
+ * sentence in `error`. It names the customer's columns, so no log line keeps it.
  */
 function rethrowColumnRefusal(error: unknown): never {
   if (error instanceof Error && error.name === "InvalidColumnError") {
-    throw new BadRequestError(error.message);
+    throw markForeignText(new BadRequestError(error.message));
   }
   if (error instanceof Error && error.name === "MalformedColumnTypesError") {
-    throw new InternalServerError(error.message);
+    throw markForeignText(new InternalServerError(error.message));
   }
 
   throw error;

@@ -25,7 +25,7 @@ export class EvaluationMicrobatchFlagService {
       return await this.isOnStrictly(projectId);
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project runs the online evaluation micro-batch; reading off",
       );
       return false;

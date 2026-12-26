@@ -32,10 +32,7 @@ export function runBillingFixedNotice(deps: BillingFixedNoticeDeps): () => Promi
         before: startedAt - NOTICE_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Billing-fixed notice outbox retention failed",
-      );
+      logger.warn({ error }, "Billing-fixed notice outbox retention failed");
     }
   };
 }
