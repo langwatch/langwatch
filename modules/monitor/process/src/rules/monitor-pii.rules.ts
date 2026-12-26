@@ -28,19 +28,6 @@ export function switchOffRevisionOf(read: Instant): Instant {
   return isLater ? now : read.add({ milliseconds: 1 });
 }
 
-/** The evaluator type an evaluator's config names, else the fallback. */
-export function evaluatorTypeOr({
-  config,
-  fallback,
-}: {
-  config: unknown;
-  fallback: string;
-}): string {
-  if (config === null || typeof config !== "object" || Array.isArray(config)) return fallback;
-  const type = (config as Record<string, unknown>)["evaluatorType"];
-  return typeof type === "string" && type.length > 0 ? type : fallback;
-}
-
 /** As a run resolves it: a code or workflow evaluator never is, whatever the check type says. */
 export function runsPiiDetection({
   checkType,
