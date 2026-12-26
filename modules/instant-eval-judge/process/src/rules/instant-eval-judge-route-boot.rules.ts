@@ -21,7 +21,10 @@ import {
   type InstantEvalPricing,
 } from "@langwatch/instant-eval-judge-contract";
 
-import { instantEvalJudgeScenarioDecisionBackendsOf } from "./instant-eval-judge-route.rules.ts";
+import {
+  instantEvalJudgeGuardrailBackendsOf,
+  instantEvalJudgeScenarioDecisionBackendsOf,
+} from "./instant-eval-judge-route.rules.ts";
 
 type RouteBackend = InstantEvalJudgeRouteTable["backends"][string];
 
@@ -103,11 +106,12 @@ export function instantEvalJudgeRouteTableWithout({
   };
 }
 
-/** Every backend a route can call; the turn decision's is called outside every slot. */
+/** Every backend a route can call; the turn decision's and a guardrail's sit outside every slot. */
 export function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<string> {
   return new Set([
     ...reachableBackendsOf(table),
     ...instantEvalJudgeScenarioDecisionBackendsOf(table),
+    ...instantEvalJudgeGuardrailBackendsOf(table),
   ]);
 }
 

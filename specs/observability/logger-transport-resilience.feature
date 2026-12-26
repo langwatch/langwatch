@@ -19,3 +19,9 @@ Feature: A failing log export transport degrades quietly
     Given LOG_CONSOLE_LEVEL is warn and no OTel log export is configured
     When the process logs at debug, info and warn
     Then only the warn line reaches the console
+
+  Scenario: A process that answers on stdout writes its console lines itself
+    Given a process whose parent reads its answer on stdout, beside its log lines
+    When the process logs
+    Then no worker writes its console lines, which are JSON whatever the configured format
+    And a configured OTel log export still runs on its worker

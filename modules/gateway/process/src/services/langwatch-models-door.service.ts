@@ -51,7 +51,10 @@ import {
   routeHeaderOf,
   verdictWireOf,
 } from "../rules/langwatch-models-systemone-wire.rules.ts";
-import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
+import {
+  LangwatchModelsInstantRoutingService,
+  type LangwatchModelsRoutedFlagRead,
+} from "./langwatch-models-instant-routing.service.ts";
 import type {
   LangwatchModelsPayerService,
   ModelCallPayment,
@@ -70,13 +73,12 @@ const LANGWATCH_MODELS_OPERATIONS = [
 export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[number];
 
 type LangwatchModelsDoorCollaborators = Readonly<{
-  /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
+  /** `routedSearchCall` is asked only for Instant with a routed flag on (ADR-190 decision 14). */
   judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall" | "complete">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
   /** Who pays for a System One or Decisions call (ADR-252); PII keeps its own Strict payer. */
   payer: Pick<LangwatchModelsPayerService, "paymentOf">;
-  /** The routed Instant flag for the project within its organization. */
-  isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
+  isInstantRouted: LangwatchModelsRoutedFlagRead;
   /** release_langwatch_models_api: a virtual key never reaches a model its organisation lacks. */
   isModelsApiReleased: (input: { organizationId: string }) => Promise<boolean>;
   /** A licence's managed key: its contract pays when entitled, else refused (ADR-271). */
@@ -291,12 +293,10 @@ export class LangwatchModelsDoorService {
           signal: deadline.signal,
           ...spendKeyOf(envelope.virtual_key_id),
           ...(checked.model.job === "instant"
-            ? {
-                isInstantRouted: await this.instantRouting.isFlagOn({
-                  organizationId: envelope.organization_id,
-                  projectId: envelope.project_id,
-                }),
-              }
+            ? await this.instantRouting.flagsOf({
+                organizationId: envelope.organization_id,
+                projectId: envelope.project_id,
+              })
             : {}),
         });
       } catch (error) {
