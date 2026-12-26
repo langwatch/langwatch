@@ -73,6 +73,12 @@ Feature: Langy UI actions fall back to the backend and the page catches up
     Then the projection carries the count of 5000 and the first three rows
 
   @unit
+  Scenario: get-state counts and samples the dataset version a run would read
+    Given the saved workbench pins version 2 of a dataset that has changed since
+    When the backend serves the read
+    Then the projection carries the count and the first rows of version 2
+
+  @unit
   Scenario: get-state says when a saved dataset's rows could not be read
     Given the saved workbench points at a dataset that can no longer be read
     When the backend serves the read

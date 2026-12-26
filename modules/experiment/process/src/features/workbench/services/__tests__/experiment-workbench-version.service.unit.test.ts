@@ -1,7 +1,11 @@
-import { type DatasetApi, DatasetPageTooLargeError } from "@langwatch/dataset-contract";
+import {
+  type DatasetApi,
+  DatasetPageTooLargeError,
+  type DatasetVersion,
+} from "@langwatch/dataset-contract";
 import type { WorkbenchStateView } from "@langwatch/experiment-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ExperimentService } from "../../../../services/experiment.service.ts";
 import { ExperimentWorkbenchVersionService } from "../experiment-workbench-version.service.ts";
@@ -65,6 +69,26 @@ describe("ExperimentWorkbenchVersionService.restoreBySlug", () => {
     ).rejects.toMatchObject({ code: "experiment_version_not_found" });
   });
 });
+
+const VERSION: DatasetVersion = {
+  id: "version_2",
+  projectId: "project_1",
+  datasetId: "saved_1",
+  version: 2,
+  name: null,
+  trigger: "manual",
+  contentHash: "hash",
+  columnTypes: [],
+  rowCount: 12,
+  sizeBytes: 100,
+  chunkCount: 1,
+  restoredFromVersion: null,
+  authorId: null,
+  authorKind: null,
+  pinned: true,
+  runCount: 0,
+  createdAt: new Date("2026-09-24T10:00:00.000Z"),
+};
 
 const savedState: NonNullable<WorkbenchStateView["state"]> = {
   name: "My experiment",
@@ -210,6 +234,57 @@ describe("ExperimentWorkbenchVersionService.projectSavedBySlug", () => {
           },
         ],
       });
+    });
+
+    /** @scenario "get-state counts and samples the dataset version a run would read" */
+    it("reads the version the board pins, not the current content", async () => {
+      const asked: unknown[] = [];
+      const [pinnedDataset] = onSavedDataset.state!.datasets;
+      const read = await ExperimentWorkbenchVersionService.create({
+        experiments: createApiFixture<ExperimentService>({
+          getWorkbenchState: async () => ({
+            ...onSavedDataset,
+            state: { ...savedState, datasets: [{ ...pinnedDataset!, datasetVersion: 2 }] },
+          }),
+        }),
+        workbenchTargetNames: async () => ({}),
+        datasets: createApiFixture<DatasetApi>({
+          getVersionPage: async (input) => {
+            asked.push(input);
+            return {
+              version: VERSION,
+              rows: [{ id: "record_0", entry: { input: "email as pinned" } }],
+              pagination: { page: 1, limit: 3, total: 12 },
+            };
+          },
+        }),
+      }).projectSavedBySlug({
+        projectId: "project_1",
+        slug: "my-experiment",
+        includeDatasetRows: true,
+      });
+
+      expect(asked).toStrictEqual([
+        { projectId: "project_1", datasetId: "saved_1", version: 2, page: 1, limit: 3 },
+      ]);
+      expect(read).toMatchObject({
+        datasets: [{ rowCount: 12, sampleRows: [{ input: "email as pinned" }] }],
+      });
+    });
+
+    it("answers without the rows when the dataset is too slow", async () => {
+      vi.useFakeTimers();
+      try {
+        const reading = readWith(() => new Promise(() => undefined));
+        await vi.advanceTimersByTimeAsync(3_000);
+
+        expect(await reading).toMatchObject({
+          name: "My experiment",
+          datasets: [{ rowsUnavailable: true }],
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("samples fewer rows when three do not fit one page", async () => {

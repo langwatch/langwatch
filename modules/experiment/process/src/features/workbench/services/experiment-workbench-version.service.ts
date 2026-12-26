@@ -22,6 +22,15 @@ import type { ExperimentService } from "../../../services/experiment.service.ts"
 
 const logger = createLogger("langwatch:experiments-v3");
 
+type BoardDatasets = Pick<DatasetApi, "listRecords" | "getVersionPage">;
+type FirstRows = Readonly<{
+  rows: readonly { id: string; entry: Record<string, unknown> }[];
+  total: number;
+}>;
+
+/** The board answers without a dataset's rows rather than wait longer than this for them. */
+const DATASET_ROWS_DEADLINE_MS = 3_000;
+
 type SavedStateDataset = NonNullable<WorkbenchStateView["state"]>["datasets"][number];
 
 type WorkbenchTargetNames = (input: {
@@ -34,19 +43,19 @@ export class ExperimentWorkbenchVersionService {
   static create(options: {
     experiments: ExperimentService;
     workbenchTargetNames: WorkbenchTargetNames;
-    datasets: Pick<DatasetApi, "listRecords">;
+    datasets: BoardDatasets;
   }): ExperimentWorkbenchVersionService {
     return new ExperimentWorkbenchVersionService(options);
   }
 
   readonly #experiments: ExperimentService;
   readonly #workbenchTargetNames: WorkbenchTargetNames;
-  readonly #datasets: Pick<DatasetApi, "listRecords">;
+  readonly #datasets: BoardDatasets;
 
   private constructor(options: {
     experiments: ExperimentService;
     workbenchTargetNames: WorkbenchTargetNames;
-    datasets: Pick<DatasetApi, "listRecords">;
+    datasets: BoardDatasets;
   }) {
     this.#experiments = options.experiments;
     this.#workbenchTargetNames = options.workbenchTargetNames;
@@ -94,42 +103,65 @@ export class ExperimentWorkbenchVersionService {
     if (dataset.type !== "saved") return dataset;
     // Rows a client stored in the snapshot are stale, so they never stand in for the owner's.
     const { savedRecords: _rows, savedRecordsCut: _cut, ...reference } = dataset;
-    const { datasetId } = reference;
+    const { datasetId, datasetVersion } = reference;
     if (!includeDatasetRows || !datasetId) return reference;
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the dataset did not answer in time")),
+        DATASET_ROWS_DEADLINE_MS,
+      );
+    });
     try {
-      const { data, pagination } = await this.#firstRows({
-        projectId,
-        datasetId,
-        limit: SAMPLE_ROWS,
-      });
+      const { rows, total } = await Promise.race([
+        this.#firstRows({ projectId, datasetId, datasetVersion, limit: SAMPLE_ROWS }),
+        deadline,
+      ]);
       return {
         ...reference,
-        savedRecords: data.map(({ id, entry }) => ({ ...entry, id })),
-        savedRecordsCut: { loadedRows: data.length, totalRows: pagination.total },
+        savedRecords: rows.map(({ id, entry }) => ({ ...entry, id })),
+        savedRecordsCut: { loadedRows: rows.length, totalRows: total },
       };
     } catch (error) {
       // A deleted or still-preparing dataset must not hide the rest of the board.
       logger.warn({ projectId, datasetId, error }, "Saved dataset rows unavailable for the board");
       return reference;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  async #firstRows({
-    projectId,
-    datasetId,
-    limit,
-  }: {
+  /** The rows a run of this board would read: the pinned version's, or the current content's. */
+  async #firstRows(input: {
     projectId: string;
     datasetId: string;
+    datasetVersion?: number | null;
     limit: number;
-  }): Promise<Awaited<ReturnType<DatasetApi["listRecords"]>>> {
+  }): Promise<FirstRows> {
+    const { projectId, datasetId, datasetVersion, limit } = input;
     try {
-      return await this.#datasets.listRecords({ projectId, slugOrId: datasetId, page: 1, limit });
+      if (datasetVersion) {
+        const pinned = await this.#datasets.getVersionPage({
+          projectId,
+          datasetId,
+          version: datasetVersion,
+          page: 1,
+          limit,
+        });
+        return { rows: pinned.rows, total: pinned.pagination.total };
+      }
+      const current = await this.#datasets.listRecords({
+        projectId,
+        slugOrId: datasetId,
+        page: 1,
+        limit,
+      });
+      return { rows: current.data, total: current.pagination.total };
     } catch (error) {
       if (!(error instanceof DatasetPageTooLargeError)) throw error;
       const smaller = Number(error.meta.suggestedLimit);
       if (!(smaller >= 1 && smaller < limit)) throw error;
-      return this.#firstRows({ projectId, datasetId, limit: smaller });
+      return this.#firstRows({ ...input, limit: smaller });
     }
   }
 
