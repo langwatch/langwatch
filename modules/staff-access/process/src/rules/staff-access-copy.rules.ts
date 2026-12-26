@@ -11,7 +11,7 @@ import {
   type Evaluator,
 } from "@langwatch/evaluator-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
-import type { VersionedPrompt } from "@langwatch/prompt-contract";
+import { hoistSystemMessage, type VersionedPrompt } from "@langwatch/prompt-contract";
 import type {
   StaffAccessCopyItem,
   StaffAccessCopyKind,
@@ -235,9 +235,10 @@ function techniqueWithoutDatasetLink(technique: Technique): Technique {
 
 /** The configuration one prompt version carries; ids, authors, tags and lineage stay behind. */
 export function promptFields(version: VersionedPrompt): PromptVersionFields {
+  const { prompt, messages } = hoistSystemMessage(version);
   return {
-    prompt: version.prompt,
-    messages: version.messages,
+    prompt: prompt ?? version.prompt,
+    messages: messages ?? [],
     inputs: version.inputs,
     outputs: version.outputs,
     model: version.model,

@@ -15,7 +15,11 @@ import {
 } from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
-import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
+import {
+  type PromptApi,
+  SystemPromptConflictError,
+  type VersionedPrompt,
+} from "@langwatch/prompt-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { modelPeers } from "./staff-access-model-peers.ts";
@@ -189,6 +193,10 @@ export function copyCatalog() {
     text,
     index,
     commitMessage,
+    messages,
+    inputs = [{ identifier: "input", type: "str" }],
+    outputs = [{ identifier: "output", type: "str" }],
+    model = "openai/gpt-5-mini",
   }: {
     id: string;
     projectId: string;
@@ -197,6 +205,10 @@ export function copyCatalog() {
     text: string;
     index: number;
     commitMessage?: string | null;
+    messages?: VersionedPrompt["messages"];
+    inputs?: VersionedPrompt["inputs"];
+    outputs?: VersionedPrompt["outputs"];
+    model?: string;
   }): VersionedPrompt {
     return {
       id,
@@ -206,14 +218,14 @@ export function copyCatalog() {
       version: index + 1,
       versionId: fresh("version"),
       versionCreatedAt: AT,
-      model: "openai/gpt-5-mini",
+      model,
       prompt: text,
       projectId,
       organizationId,
-      messages: [{ role: "system", content: text }],
+      messages: messages ?? [{ role: "system", content: text }],
       authorId: null,
-      inputs: [{ identifier: "input", type: "str" }],
-      outputs: [{ identifier: "output", type: "str" }],
+      inputs,
+      outputs,
       commitMessage: commitMessage ?? `v${index + 1}`,
       updatedAt: AT,
       createdAt: AT,
@@ -363,6 +375,32 @@ export function copyCatalog() {
     },
   });
 
+  function storedVersionFields(fields: {
+    prompt?: string;
+    messages?: VersionedPrompt["messages"];
+    inputs?: VersionedPrompt["inputs"];
+    outputs?: VersionedPrompt["outputs"];
+    model?: string;
+  }) {
+    if (fields.prompt && fields.messages?.some((message) => message.role === "system")) {
+      throw new SystemPromptConflictError();
+    }
+    const systemMessage = fields.messages?.find((message) => message.role === "system");
+    const prompt = fields.prompt ?? systemMessage?.content ?? "";
+    const nonSystemMessages = (fields.messages ?? []).filter(
+      (message) => message.role !== "system",
+    );
+    return {
+      text: prompt,
+      messages: prompt
+        ? [{ role: "system" as const, content: prompt }, ...nonSystemMessages]
+        : nonSystemMessages,
+      inputs: fields.inputs,
+      outputs: fields.outputs,
+      model: fields.model,
+    };
+  }
+
   const prompts = createApiFixture<PromptApi>({
     countByModel: modelPeers.prompts,
     getAllPrompts: async ({ projectId }) => latest(projectId),
@@ -375,7 +413,7 @@ export function copyCatalog() {
         projectId: input.projectId,
         organizationId: input.organizationId ?? "",
         handle: input.handle,
-        text: input.prompt ?? "",
+        ...storedVersionFields(input),
         index: 0,
         commitMessage: input.commitMessage ?? null,
       });
@@ -392,7 +430,14 @@ export function copyCatalog() {
         projectId: last.projectId,
         organizationId: last.organizationId,
         handle: last.handle ?? "",
-        text: input.data.prompt ?? "",
+        ...storedVersionFields({
+          prompt: input.data.prompt ?? last.prompt,
+          messages:
+            input.data.messages ?? last.messages.filter((message) => message.role !== "system"),
+          inputs: input.data.inputs ?? last.inputs,
+          outputs: input.data.outputs ?? last.outputs,
+          model: input.data.model ?? last.model,
+        }),
         index: versions.length,
         commitMessage: input.data.commitMessage,
       });
