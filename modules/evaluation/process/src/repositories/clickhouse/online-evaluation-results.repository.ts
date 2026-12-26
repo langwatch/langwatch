@@ -164,7 +164,7 @@ const BATCH_RANK = `,
 /**
  * The online runs, each marked whether its result counts: of a conversation-level evaluation only
  * the latest run of each conversation does (ADR-260), and of a batch item only its latest run in
- * its window (ADR-261), so runs of one window rank by when they were written in both.
+ * its window (ADR-261); runs of one time rank by when they were written in both.
  */
 const countedRunsSql = ({ late, extras = "none", countsBatches }: CountedRuns): string => `
   SELECT
@@ -177,7 +177,7 @@ const countedRunsSql = ({ late, extras = "none", countsBatches }: CountedRuns): 
       *,
       row_number() OVER (
         PARTITION BY EvaluatorId, ConversationId
-        ORDER BY ScheduledAt DESC, ${countsBatches ? "JudgedAt DESC, " : ""}EvaluationId DESC
+        ORDER BY ScheduledAt DESC, JudgedAt DESC, EvaluationId DESC
       ) AS ConversationRank${countsBatches ? BATCH_RANK : ""}
     FROM (${latestRunsSql({ late, extras: [...RUN_EXTRAS[extras], ...(countsBatches ? BATCH_EXTRAS : [])] })})
     WHERE ${ONLINE_ORIGINS}

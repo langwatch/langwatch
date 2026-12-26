@@ -37,6 +37,7 @@ import {
   FAILURE_REASONS_SHOWN,
   failureReasonTextOf,
   granularityFor,
+  groupBuckets,
   metricOf,
   pointsOver,
   RESULTS_LABELS_SHOWN,
@@ -48,6 +49,7 @@ import {
   promptCacheShareFieldOf,
   sumCounts,
   totalsOf,
+  versionsOf,
   withoutCostResults,
   withoutCostSummaries,
 } from "../../../rules/online-evaluation-results.rules.ts";
@@ -123,35 +125,23 @@ export class OnlineEvaluationResultsService {
     const nowMs = this.nowMs();
     const window = summaryWindow({ nowMs, timeZone });
     const monitors = await this.deps.monitors.list({ projectId });
-    const batchItems = await this.batchItemsOf({
+    const range = { startMs: window.start, endMs: window.end };
+    const monitorIds = monitors.map(({ id }) => id);
+    const batchItems = await this.batchItemsOf({ projectId, monitorIds, ...range });
+    const buckets = await this.dailyBucketsOf({
       projectId,
-      monitorIds: monitors.map(({ id }) => id),
-      startMs: window.start,
-      endMs: window.end,
+      monitors,
+      timeZone,
+      ...range,
+      batchItems,
     });
-    const buckets =
-      monitors.length === 0
-        ? []
-        : await this.deps.repository.findBuckets({
-            tenantId: projectId,
-            monitorIds: monitors.map((monitor) => monitor.id),
-            startMs: window.start,
-            endMs: window.end,
-            granularity: "day",
-            timeZone,
-            byVersion: false,
-            conversationMonitorIds: monitors
-              .filter((monitor) => countsLatestPerConversation(monitor))
-              .map((monitor) => monitor.id),
-            ...batchItems,
-          });
     const days = bucketStartsIn({
       startMs: window.start,
       endMs: window.end,
       granularity: "day",
       timeZone,
     });
-    const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
+    const byMonitor = groupBuckets({ buckets, keyOf: (bucket) => bucket.monitorId });
 
     const evaluations = monitors.map((monitor) => {
       const monitorBuckets = byMonitor.get(monitor.id) ?? [];
@@ -204,6 +194,32 @@ export class OnlineEvaluationResultsService {
         ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
       })),
     };
+  }
+
+  /** Every listed monitor's runs per day, from one read. */
+  private async dailyBucketsOf({
+    projectId,
+    monitors,
+    batchItems,
+    ...range
+  }: {
+    projectId: string;
+    monitors: Awaited<ReturnType<MonitorApi["list"]>>;
+    batchItems: BatchItemsField;
+    startMs: number;
+    endMs: number;
+    timeZone: string;
+  }): Promise<OnlineEvaluationResultBucket[]> {
+    if (monitors.length === 0) return [];
+    return this.deps.repository.findBuckets({
+      tenantId: projectId,
+      ...range,
+      ...batchItems,
+      monitorIds: monitors.map(({ id }) => id),
+      granularity: "day",
+      byVersion: false,
+      conversationMonitorIds: monitors.filter(countsLatestPerConversation).map(({ id }) => id),
+    });
   }
 
   /**
@@ -282,32 +298,13 @@ export class OnlineEvaluationResultsService {
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
-    const versions = [...groupBy({ buckets, keyOf: (bucket) => bucket.version }).entries()]
-      .map(([version, versionBuckets]) => {
-        const counts = sumCounts(versionBuckets);
-        return {
-          version,
-          firstRunAt: counts.firstRunAt,
-          lastRunAt: counts.lastRunAt,
-          totals: totalsOf({ counts, labelsShown: RESULTS_LABELS_SHOWN }),
-          series: pointsOver({
-            starts: starts.filter((start) =>
-              versionBuckets.some((bucket) => bucket.start === start),
-            ),
-            buckets: versionBuckets,
-            labelsShown: RESULTS_LABELS_SHOWN,
-          }),
-        };
-      })
-      .toSorted((left, right) => left.firstRunAt - right.firstRunAt);
-
     return {
       monitorId: monitor.id,
       window: { start: input.start, end: input.end, timeZone, granularity },
       metric: metricOf(totals),
       totals,
       series: pointsOver({ starts, buckets, labelsShown: RESULTS_LABELS_SHOWN }),
-      versions,
+      versions: versionsOf({ buckets, starts }),
       scoreHistogram: scoreHistogramOf(spread),
       ...(failureReasons ? { failureReasons } : {}),
       ...lateTracesFieldOf(lateTraces.get(monitor.id)),
@@ -462,19 +459,4 @@ function withoutSkipReasons(summaries: OnlineEvaluationSummaries): OnlineEvaluat
     ...summaries,
     evaluations: summaries.evaluations.map((summary) => ({ ...summary, ...topSkipFieldsOf() })),
   };
-}
-
-function groupBy<Key>({
-  buckets,
-  keyOf,
-}: {
-  buckets: readonly OnlineEvaluationResultBucket[];
-  keyOf: (bucket: OnlineEvaluationResultBucket) => Key;
-}): Map<Key, OnlineEvaluationResultBucket[]> {
-  const groups = new Map<Key, OnlineEvaluationResultBucket[]>();
-  for (const bucket of buckets) {
-    const key = keyOf(bucket);
-    groups.set(key, [...(groups.get(key) ?? []), bucket]);
-  }
-  return groups;
 }

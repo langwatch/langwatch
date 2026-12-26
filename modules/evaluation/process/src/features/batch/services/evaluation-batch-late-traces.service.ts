@@ -158,7 +158,7 @@ export class EvaluationBatchLateTracesService {
 
   /**
    * Sends again the late traces a spent cap or budget refused, after the window that is due, so
-   * they take only what its own traces left of the day's cap.
+   * its own traces are queued for the day's cap before them.
    */
   async judgeRefused(input: LateTracesInput): Promise<void> {
     await this.attempt({

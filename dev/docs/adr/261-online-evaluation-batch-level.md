@@ -118,8 +118,10 @@ level, customer copy says traces or conversations, never "runs".
     one whose send fails is sent by the next run and one sent twice counts once. A late item the
     judge then skipped on a spent cap or budget has a result, so once a run has sent its due windows
     it looks up the ones whose latest result is such a skip and sends them again, under a job id of
-    that day, for as long as their window ended in the last 70 days. Sent last, they take only what
-    the due windows left of the day's cap, and a failed lookup holds up nothing else. What the window's own run sent is not sent again. Only the late traces are read again, never the whole window, so a
+    that day, for as long as their window ended in the last 70 days. Sent last, they
+    queue for the day's cap behind the due windows' items, and a failed lookup holds up nothing else.
+    The order is that of sending: jobs run side by side, so near a spent cap a few may be judged first.
+    A run that stops before them leaves them to the next due window. What the window's own run sent is not sent again. Only the late traces are read again, never the whole window, so a
     capped window's unread items stay unread. A conversation is judged again only when its latest
     trace is the late one; its new result replaces the one it had in the window's counts. A window
     stores whether it counts conversations or traces (`byConversation`), so its counts and its late

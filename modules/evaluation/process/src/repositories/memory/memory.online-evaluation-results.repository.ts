@@ -401,7 +401,6 @@ function countedRuns({
   batchItems?: OnlineEvaluationBatchItems;
 }): ReadonlySet<EvaluationRunData> {
   const byConversation = new Set(conversationMonitorIds);
-  const compare = batchItems ? compareDatedThenWritten : compareLatest;
   const latest = new Map<string, EvaluationRunData>();
   const counted = new Set<EvaluationRunData>();
   for (const run of runs) {
@@ -411,7 +410,7 @@ function countedRuns({
     }
     const key = `${run.evaluatorId}\u0000${run.conversationId}`;
     const known = latest.get(key);
-    if (!known || compare(run, known) > 0) latest.set(key, run);
+    if (!known || compareDatedThenWritten(run, known) > 0) latest.set(key, run);
   }
   for (const run of latest.values()) counted.add(run);
   if (batchItems) {

@@ -68,6 +68,8 @@ const LATE_COLUMNS = new Set([
 const CONVERSED = `conversed-${suffix}`;
 /** A batch evaluation with a window over traces, then one over conversations. */
 const BATCHED = `batched-${suffix}`;
+/** A conversation judged twice at one time, the run written last under the lower id. */
+const TIED = `tied-${suffix}`;
 const TRACES_END = nowMs - 30 * HOUR_MS;
 const CONVERSATIONS_END = nowMs - 6 * HOUR_MS;
 
@@ -208,7 +210,19 @@ const BATCH_SEEDS: Seed[] = [
   batched({ traceId: "trace-judged", passed: 1, periodEndMs: CONVERSATIONS_END }),
 ];
 
+const TIED_SEEDS: Seed[] = [
+  { evaluationId: `a-${suffix}`, passed: 1, updatedLaterMs: 1_000 },
+  { evaluationId: `b-${suffix}`, passed: 0 },
+].map((seed) => ({
+  ...seed,
+  evaluatorId: TIED,
+  hoursAgo: 0,
+  atMs: nowMs - HOUR_MS,
+  conversationId: "conv-tied",
+}));
+
 const SEEDS: Seed[] = [
+  ...TIED_SEEDS,
   ...BATCH_SEEDS,
   ...ZONED_TIMES.map((atMs) => ({ evaluatorId: ZONED, hoursAgo: 0, atMs, passed: 1 })),
   { evaluatorId: VERDICT, hoursAgo: 30, passed: 1, version: 7, costUsd: 0.01 },
@@ -424,6 +438,28 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
       expect(results.totals.costUsd).toBeCloseTo(0.07);
       expect(summary?.totals).toMatchObject({ runs: 2, passed: 1 });
       expect(summary?.totals.costUsd).toBeCloseTo(0.07);
+    });
+  });
+
+  describe("when a conversation has two runs of the same time", () => {
+    /** @scenario "The results count only the latest result of each conversation" */
+    it("counts the one written last, with and without batch windows in the range", async () => {
+      const repository = repositoryOver(queryClient());
+      const query = {
+        tenantId,
+        monitorId: TIED,
+        startMs: window.start,
+        endMs: window.end,
+        limit: 5,
+        byConversation: true,
+      };
+
+      const alone = await repository.findLatestResults(query);
+      const batchItems = { conversationSpans: [] };
+      const besideBatches = await repository.findLatestResults({ ...query, batchItems });
+
+      expect(alone.map(({ evaluationId }) => evaluationId)).toEqual([`a-${suffix}`]);
+      expect(besideBatches).toEqual(alone);
     });
   });
 
