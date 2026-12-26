@@ -83,6 +83,8 @@ When the statement matches more rows than the limit, the run judges the first pa
 | `tokens`            | Input tokens billed so far                                                          |
 | `priceUsd`          | What the run has been charged so far; the rows judged are added when it ends        |
 
+In rare failures a late charge is billed without being added to `priceUsd`; your usage counts it.
+
 `GET /api/v1/instant-evals` lists the project's runs newest first, paged with `before` as an ISO 8601 cursor.
 
 ## Reading The Judgements

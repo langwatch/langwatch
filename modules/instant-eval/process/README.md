@@ -396,7 +396,7 @@ interface Input {
 type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
 
 // instantEval.freeAllowance
-// Input: inline, ../contract/src/instant-eval.trpc.ts:58
+// Input: inline, ../contract/src/instant-eval.trpc.ts:59
 interface Input {
   organizationId: string;
 }

@@ -6919,7 +6919,7 @@ How it differs from an OpenAI model:
 - **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. The message says so when a model that did not answer in time may still be charged on top.
-- **A `503 hosted_service_unavailable`:** when the message says the call was not charged, it can be retried. When it says the models "did not answer in time", the call may still be charged once they finish. That can take a few minutes, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own.
+- **A `503 hosted_service_unavailable`:** when the message says the call was not charged, it can be retried. When it says the models "did not answer in time", the call may already have been charged, or may be once they finish. That can take a few minutes, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own.
 - **Spend:** the call is charged on the key's project, as a LangWatch models call. A model that answers after LangWatch stopped waiting for it may be charged as [a separate entry](/ai-gateway/langwatch-models#prices-and-credits). A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
 
 ---
@@ -7353,7 +7353,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `circuit_open` | 503 | Repeated upstream failures opened the credential's circuit breaker, so the gateway declined to dial the provider. | Retry after the cooldown. Answered 4xx responses never open the breaker. |
 | `codex_session_expired` | 401 | The codex provider's OpenAI sign-in is dead. | Sign in with OpenAI again on the model provider. |
 | `request_abandoned` | 499 | The caller disconnected, or its deadline expired before the provider answered. | Send the request again if you still need the answer. |
-| `hosted_service_unavailable` | 503 | LangWatch could not answer a hosted call. On LangWatch models a call LangWatch could not answer is not charged; one that "did not answer in time" may still be charged once the model finishes, which can be a few minutes later. | Read `message`. A retry is charged on its own, and an empty Usage right after the call does not rule a charge out. |
+| `hosted_service_unavailable` | 503 | LangWatch could not answer a hosted call. On LangWatch models a call LangWatch could not answer is not charged; one that "did not answer in time" may already have been charged, or may be once the model finishes, which can be a few minutes later. | Read `message`. A retry is charged on its own, and an empty Usage right after the call does not rule a charge out. |
 | `auth_upstream_unavailable` | 503 | The gateway could not reach the LangWatch control plane to resolve the key. | Retry. |
 | `realtime_registry_unavailable` | 503 | The control plane could not record a realtime voice session, so the gateway did not mint a session. | Retry. |
 | `voice_broker_unavailable` | 503 | The gateway instance is at its limit of supervised voice calls, or is shutting down. No call was created. | Retry after the `Retry-After` header. |
@@ -8555,7 +8555,7 @@ Each call is charged once, by the characters of its text, at the price on [Model
 
 Replay with Idempotency-Key is not supported yet.
 
-A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may still be charged a few minutes later. An empty Usage right after the call does not rule a charge out, and a retry is charged on its own.
+A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway did not get the answer, so the call may have been charged. Check your usage before you retry it, because a retry is charged separately.
 
 ## Errors
 
@@ -9208,7 +9208,7 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 | Response                                                   | Charged                                                                                  |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge, and the message says when more may follow. |
-| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. A model may still finish and be charged a few minutes later, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own. |
+| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. It may already have been charged, or a model may finish and be charged a few minutes later, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own. |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
 | `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, the questions leave no room for any text, or the text is too large for the model even after being cut.                                   |
 
@@ -25905,6 +25905,8 @@ When the statement matches more rows than the limit, the run judges the first pa
 | `skipped`           | Rows the judge declined, for instance because the text was too large                |
 | `tokens`            | Input tokens billed so far                                                          |
 | `priceUsd`          | What the run has been charged so far; the rows judged are added when it ends        |
+
+In rare failures a late charge is billed without being added to `priceUsd`; your usage counts it.
 
 `GET /api/v1/instant-evals` lists the project's runs newest first, paged with `before` as an ISO 8601 cursor.
 

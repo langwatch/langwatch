@@ -150,13 +150,15 @@ describe("given a model that did not answer in time and may still be charged", (
       },
     ],
   ] satisfies DoorCase[])(
-    "answers 503 that the call may still be charged for %s",
+    "answers 503 that the call may already have been charged, or may be soon, for %s",
     async (_name, call) => {
       const answered = await answerOf(call);
 
       expect(answered?.status).toBe(503);
       expect(errorOf(answered).code).toBe("hosted_service_unavailable");
-      expect(errorOf(answered).message).toContain("may still be charged");
+      expect(errorOf(answered).message).toContain(
+        "may already have been charged, or may be in the next few minutes",
+      );
       expect(errorOf(answered).message).not.toContain("nothing was charged");
     },
   );

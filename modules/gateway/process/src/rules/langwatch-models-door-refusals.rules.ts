@@ -51,7 +51,7 @@ export const NOT_ANSWERED_IN_TIME: PublicRefusal = {
   status: 503,
   code: "hosted_service_unavailable",
   message:
-    "LangWatch models did not answer in time; the call may still be charged in the next few minutes, and a retry is charged on its own",
+    "LangWatch models did not answer in time; the call may already have been charged, or may be in the next few minutes, and a retry is charged separately",
 };
 
 /** The judge's refusals in LangWatch models' words: no backend or product name leaves the door. */
