@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS,
   EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
@@ -13,6 +14,7 @@ import {
   type MonitorMoveReport,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { fromDate } from "@langwatch/time";
@@ -29,7 +31,10 @@ type MonitorMoveDeps = Readonly<{
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
+  privacy: Pick<DataPrivacyApi, "isPiiCheckLeftOn">;
 }>;
+
+const logger = createLogger("langwatch:monitor:move");
 
 type ProjectHold = MonitorMoveReport["held"][number]["reason"];
 
@@ -41,26 +46,26 @@ type ProjectPass = Readonly<{
   reportOnly: boolean;
 }>;
 
+/** What the move does to PII detection that is on; `null` where it has nothing to decide. */
+type PiiMove = "pii_switched_off" | "pii_left_on" | "unreadable" | null;
+
 /** The query's report with what else the move does to the monitor. */
 function reportOf(input: {
   report: MonitorMoveItem["query"];
   marks: boolean;
-  switchesOff: boolean;
+  pii: Exclude<PiiMove, "unreadable">;
 }): MonitorMoveItem["query"] {
-  const { report, marks, switchesOff } = input;
+  const { report, marks, pii } = input;
   return {
     ...report,
-    notes: [
-      ...(marks ? (["query_only_marked"] as const) : report.notes),
-      ...(switchesOff ? (["pii_switched_off"] as const) : []),
-    ],
+    notes: [...(marks ? (["query_only_marked"] as const) : report.notes), ...(pii ? [pii] : [])],
   };
 }
 
 /**
- * Moves an organization's online evaluations onto LangWatch engines and onto the every-trace or
- * every-conversation query, the preconditions applied after it. Switches off paid PII detection,
- * and touches no other enabled state, mapping, sample or parameter; a second pass is a no-op.
+ * Moves an organization's online evaluations onto LangWatch engines and the every-trace or
+ * every-conversation query. Switches off PII detection unless its terms leave it on, and touches
+ * no other enabled state, mapping, sample or parameter; a second pass is a no-op.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorMoveService {
@@ -100,7 +105,10 @@ export class MonitorMoveService {
       dryRun: false,
       ...(input.signal ? { signal: input.signal } : {}),
     });
-    const raced = report.items.some((item) => item.query.reason === "changed_during_move");
+    const raced = report.items.some(
+      ({ query }) =>
+        query.reason === "changed_during_move" || query.reason === "pii_terms_unreadable",
+    );
     const unreadable =
       report.held.some((hold) => hold.reason === "editor_flag_unreadable") ||
       report.items.some(
@@ -162,10 +170,16 @@ export class MonitorMoveService {
     const moves = !pass.dryRun && (checkTypeAfter !== monitor.checkType || writesQuery);
     // The mark only holds back the old path, so a project held for its editor flag gets it too.
     const marks = query.outcome === "already_has_query" && needsQueryOnlyMark(monitor);
-    const switchesOff =
-      pass.hold === null &&
-      moveSwitchesOff({ ...monitor, evaluator: version ?? monitor.evaluator });
-    const report = reportOf({ report: query.report, marks, switchesOff });
+    const pii = await this.piiMoveOf({ pass, monitor, version });
+    if (pii === "unreadable") {
+      return {
+        ...base,
+        checkTypeAfter: monitor.checkType,
+        query: { ...query.report, outcome: "held", reason: "pii_terms_unreadable" },
+      };
+    }
+    const switchesOff = pii === "pii_switched_off";
+    const report = reportOf({ report: query.report, marks, pii });
     const writes = moves || ((marks || switchesOff) && !pass.reportOnly);
     if (!writes) return { ...base, checkTypeAfter, query: report };
     const written = await this.deps.repository.recordMove({
@@ -189,6 +203,28 @@ export class MonitorMoveService {
         notes: query.report.notes,
       },
     };
+  }
+
+  /**
+   * PII detection stays on where its price is accepted or staff keep it free. Terms that cannot be
+   * read decide nothing: the monitor waits for the next pass instead of being switched off.
+   */
+  private async piiMoveOf(input: {
+    pass: ProjectPass;
+    monitor: MonitorWithEvaluator;
+    version: Evaluator | undefined;
+  }): Promise<PiiMove> {
+    const { pass, monitor, version } = input;
+    const { projectId } = pass;
+    if (pass.hold !== null) return null;
+    if (!moveSwitchesOff({ ...monitor, evaluator: version ?? monitor.evaluator })) return null;
+    try {
+      const isLeftOn = await this.deps.privacy.isPiiCheckLeftOn({ projectId });
+      return isLeftOn ? "pii_left_on" : "pii_switched_off";
+    } catch (error) {
+      logger.warn({ error, projectId }, "PII check terms could not be read, so the move waits");
+      return "unreadable";
+    }
   }
 
   /** The evaluator version the monitor runs (its label, else the latest); none without a row. */
