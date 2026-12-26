@@ -75,6 +75,7 @@ jobs:
           filters: |
             relevant:
               - 'services/langevals/**'
+              - 'modules/evaluator/contract/src/__tests__/fixtures/exact-check-verdicts.json'
               - 'modules/model-provider/contract/src/catalog/model-catalog*.json'
               - 'infra/docker/Dockerfile.langevals'
               - 'infra/docker/Dockerfile.langevals.lambda'
@@ -203,6 +204,7 @@ jobs:
         working-directory: services/langevals
         run: |
           uv run pytest -x -v \
+            evaluators/langevals/tests/test_exact_check_programs.py \
             evaluators/langevals/tests/test_llm_answer_match_threading.py \
             evaluators/ragas/tests/test_model_to_langchain.py \
             evaluators/ragas/tests/test_token_usage.py \

@@ -1,0 +1,1659 @@
+[
+  {
+    "name": "exact match: the same text",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "Hello World",
+      "expected_output": "Hello World"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "hello world == hello world"
+    }
+  },
+  {
+    "name": "exact match: other case, case sensitive",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "case_sensitive": true
+    },
+    "data": {
+      "output": "Hello World",
+      "expected_output": "hello world"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"Hello World\"\n\nTo be exactly equal to:\n\t\"hello world\""
+    }
+  },
+  {
+    "name": "exact match: other case",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "case_sensitive": false
+    },
+    "data": {
+      "output": "Hello World",
+      "expected_output": "hello world"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "hello world == hello world"
+    }
+  },
+  {
+    "name": "exact match: spaces around, trimmed",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "trim_whitespace": true
+    },
+    "data": {
+      "output": "  Hello World  ",
+      "expected_output": "Hello World"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "hello world == hello world"
+    }
+  },
+  {
+    "name": "exact match: spaces around, kept",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "trim_whitespace": false
+    },
+    "data": {
+      "output": "  Hello World  ",
+      "expected_output": "Hello World"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"  hello world  \"\n\nTo be exactly equal to:\n\t\"hello world\""
+    }
+  },
+  {
+    "name": "exact match: punctuation removed",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "remove_punctuation": true
+    },
+    "data": {
+      "output": "Hello, World!",
+      "expected_output": "Hello World"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "hello world == hello world"
+    }
+  },
+  {
+    "name": "exact match: punctuation kept",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "remove_punctuation": false
+    },
+    "data": {
+      "output": "Hello, World!",
+      "expected_output": "Hello World"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"hello, world!\"\n\nTo be exactly equal to:\n\t\"hello world\""
+    }
+  },
+  {
+    "name": "exact match: all settings together",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "case_sensitive": false,
+      "trim_whitespace": true,
+      "remove_punctuation": true
+    },
+    "data": {
+      "output": "  Hello, World!  ",
+      "expected_output": "hello world"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "hello world == hello world"
+    }
+  },
+  {
+    "name": "exact match: a sign is not punctuation on a number",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "-1",
+      "expected_output": "1"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected -1 to be equal to 1"
+    }
+  },
+  {
+    "name": "exact match: \"true\" and \"1\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "true",
+      "expected_output": "1"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "true == 1"
+    }
+  },
+  {
+    "name": "exact match: \"1\" and \"true\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "1",
+      "expected_output": "true"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "1 == true"
+    }
+  },
+  {
+    "name": "exact match: \"true\" and \"true\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "true",
+      "expected_output": "true"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "true == true"
+    }
+  },
+  {
+    "name": "exact match: \"false\" and \"0\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "false",
+      "expected_output": "0"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "false == 0"
+    }
+  },
+  {
+    "name": "exact match: \"0\" and \"false\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "0",
+      "expected_output": "false"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "0 == false"
+    }
+  },
+  {
+    "name": "exact match: \"1.0\" and \"1\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "1.0",
+      "expected_output": "1"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "1.0 == 1"
+    }
+  },
+  {
+    "name": "exact match: \"true\" and \"0\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "true",
+      "expected_output": "0"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"true\"\n\nTo be exactly equal to:\n\t\"0\""
+    }
+  },
+  {
+    "name": "exact match: \"false\" and \"1\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "false",
+      "expected_output": "1"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"false\"\n\nTo be exactly equal to:\n\t\"1\""
+    }
+  },
+  {
+    "name": "exact match: \"2\" and \"true\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "2",
+      "expected_output": "true"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"2\"\n\nTo be exactly equal to:\n\t\"true\""
+    }
+  },
+  {
+    "name": "exact match: \"hello\" and \"true\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "hello",
+      "expected_output": "true"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"hello\"\n\nTo be exactly equal to:\n\t\"true\""
+    }
+  },
+  {
+    "name": "exact match: \"true\" and \"hello\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "true",
+      "expected_output": "hello"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"true\"\n\nTo be exactly equal to:\n\t\"hello\""
+    }
+  },
+  {
+    "name": "exact match: \"1.50\" and \"1.5\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "1.50",
+      "expected_output": "1.5"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "1.50 == 1.5"
+    }
+  },
+  {
+    "name": "exact match: \"499.5\" and \"49.95\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "499.5",
+      "expected_output": "49.95"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected 499.5 to be equal to 49.95"
+    }
+  },
+  {
+    "name": "exact match: \"\\\"42\\\"\" and \"42\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "\"42\"",
+      "expected_output": "42"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "\"42\" == 42"
+    }
+  },
+  {
+    "name": "exact match: \"null\" and \"null\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "null",
+      "expected_output": "null"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "null == null"
+    }
+  },
+  {
+    "name": "exact match: \"null\" and \"0\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "null",
+      "expected_output": "0"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"null\"\n\nTo be exactly equal to:\n\t\"0\""
+    }
+  },
+  {
+    "name": "exact match: \"nan\" and \"nan\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "nan",
+      "expected_output": "nan"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected nan to be equal to nan"
+    }
+  },
+  {
+    "name": "exact match: \"NaN\" and \"NaN\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "NaN",
+      "expected_output": "NaN"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected NaN to be equal to NaN"
+    }
+  },
+  {
+    "name": "exact match: \"1_000\" and \"1000\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "1_000",
+      "expected_output": "1000"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "1_000 == 1000"
+    }
+  },
+  {
+    "name": "exact match: \"1e3\" and \"1000\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "1e3",
+      "expected_output": "1000"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "1e3 == 1000"
+    }
+  },
+  {
+    "name": "exact match: \"inf\" and \"Infinity\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "inf",
+      "expected_output": "Infinity"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "inf == Infinity"
+    }
+  },
+  {
+    "name": "exact match: \"\" and \"\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "",
+      "expected_output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": " == "
+    }
+  },
+  {
+    "name": "exact match: \"\" and \"text\"",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "",
+      "expected_output": "text"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"\"\n\nTo be exactly equal to:\n\t\"text\""
+    }
+  },
+  {
+    "name": "exact match: JSON with other spacing and order",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "{\"b\": [1, 2.0], \"a\": \"Yes!\"}",
+      "expected_output": "{\n  \"a\": \"yes\",\n  \"b\": [1.0, 2]\n}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "{\"b\": [1, 2.0], \"a\": \"Yes!\"} == {\n  \"a\": \"yes\",\n  \"b\": [1.0, 2]\n}"
+    }
+  },
+  {
+    "name": "exact match: JSON with another decimal",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "{\"total\": 499.5}",
+      "expected_output": "{\"total\": 49.95}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected the JSON value:\n\t{\"total\": 499.5}\n\nTo be equal to:\n\t{\"total\": 49.95}"
+    }
+  },
+  {
+    "name": "exact match: JSON where true is not 1",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "{\"ok\": true}",
+      "expected_output": "{\"ok\": 1}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected the JSON value:\n\t{\"ok\": true}\n\nTo be equal to:\n\t{\"ok\": 1}"
+    }
+  },
+  {
+    "name": "exact match: JSON list in another order",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "[1, 2]",
+      "expected_output": "[2, 1]"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected the JSON value:\n\t[1, 2]\n\nTo be equal to:\n\t[2, 1]"
+    }
+  },
+  {
+    "name": "exact match: JSON string values, case sensitive",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {
+      "case_sensitive": true,
+      "remove_punctuation": false
+    },
+    "data": {
+      "output": "{\"a\": \"Yes\"}",
+      "expected_output": "{\"a\": \"yes\"}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected the JSON value:\n\t{\"a\": \"Yes\"}\n\nTo be equal to:\n\t{\"a\": \"yes\"}"
+    }
+  },
+  {
+    "name": "exact match: JSON with NaN is text",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "{\"a\": NaN}",
+      "expected_output": "{\"a\": NaN}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "a nan == a nan"
+    }
+  },
+  {
+    "name": "exact match: JSON against text",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "{\"a\": 1}",
+      "expected_output": "a 1"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "a 1 == a 1"
+    }
+  },
+  {
+    "name": "exact match: accents and other scripts",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "Olá, São Paulo！",
+      "expected_output": "olá são paulo"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "olá são paulo == olá são paulo"
+    }
+  },
+  {
+    "name": "exact match: a German sharp s",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "STRASSE",
+      "expected_output": "straße"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Expected:\n\t\"strasse\"\n\nTo be exactly equal to:\n\t\"straße\""
+    }
+  },
+  {
+    "name": "exact match: a very large number",
+    "evaluatorType": "langevals/exact_match",
+    "settings": {},
+    "data": {
+      "output": "123456789012345678901234567890",
+      "expected_output": "123456789012345678901234567891"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true,
+      "details": "123456789012345678901234567890 == 123456789012345678901234567891"
+    }
+  },
+  {
+    "name": "contains and patterns: contains",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "Your"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: does not contain",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "not found"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule contains \"not found\" failed for output \"Your effort is really appreciated!\""
+    }
+  },
+  {
+    "name": "contains and patterns: not_contains holds",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_contains",
+          "value": "not found"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: not_contains fails",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_contains",
+          "value": "Your"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule not_contains \"Your\" failed for output \"Your effort is really appreciated!\""
+    }
+  },
+  {
+    "name": "contains and patterns: a pattern matches",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "Your effort is .*"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: an escaped pattern",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "\\[[0-9]+\\]"
+        }
+      ]
+    },
+    "data": {
+      "output": "According to sources[1] this is a test"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: a pattern does not match",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "Your effort is not .*"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule matches_regex \"Your effort is not .*\" failed for output \"Your effort is really appreciated!\""
+    }
+  },
+  {
+    "name": "contains and patterns: not_matches_regex holds",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_matches_regex",
+          "value": "Your effort is not .*"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: not_matches_regex fails",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "not_matches_regex",
+          "value": "effort"
+        }
+      ]
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule not_matches_regex \"effort\" failed for output \"Your effort is really appreciated!\""
+    }
+  },
+  {
+    "name": "contains and patterns: no rules",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": []
+    },
+    "data": {
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "No rules were defined"
+    }
+  },
+  {
+    "name": "contains and patterns: the stored default rule",
+    "evaluatorType": "langevals/basic",
+    "settings": {},
+    "data": {
+      "input": "hi",
+      "output": "This is an artificial intelligence reply"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule not_contains \"artificial intelligence\" failed for output \"This is an artificial intelligence reply\""
+    }
+  },
+  {
+    "name": "contains and patterns: the first rule that fails is named",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "input",
+          "rule": "contains",
+          "value": "question"
+        },
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "sorry"
+        },
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "never"
+        }
+      ]
+    },
+    "data": {
+      "input": "a question",
+      "output": "Your effort is really appreciated!"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule contains \"sorry\" failed for output \"Your effort is really appreciated!\""
+    }
+  },
+  {
+    "name": "contains and patterns: a rule on the input",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "input",
+          "rule": "matches_regex",
+          "value": "^cancel"
+        },
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "Done"
+        }
+      ]
+    },
+    "data": {
+      "input": "cancel my order",
+      "output": "Done"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: ^ matches at each line",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "^second$"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "first\nsecond"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: a dot stops at a line break",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "a.b"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "a\nb"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule matches_regex \"a.b\" failed for output \"a\nb\""
+    }
+  },
+  {
+    "name": "contains and patterns: case matters",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "hello"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "Hello"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Rule contains \"hello\" failed for output \"Hello\""
+    }
+  },
+  {
+    "name": "contains and patterns: an inline flag",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "(?i)hello"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "Hello"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: a value with quotes, a line break and code",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "\"hi\"\nimport os"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "say \"hi\"\nimport os"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: a value with braces and a backslash",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "{name} \\d"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "{name} \\d"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: an emoji and other scripts",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": "👍"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "结果 👍"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: an empty value is in every text",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "contains",
+          "value": ""
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "contains and patterns: a pattern that does not compile",
+    "evaluatorType": "langevals/basic",
+    "settings": {
+      "rules": [
+        {
+          "field": "output",
+          "rule": "matches_regex",
+          "value": "(unclosed"
+        }
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "text"
+    },
+    "langevals": {
+      "status": "error",
+      "details": "missing ), unterminated subpattern at position 0"
+    }
+  },
+  {
+    "name": "competitor names: in both texts",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "Man City",
+        "Liverpool"
+      ]
+    },
+    "data": {
+      "output": "Is Man City better than Arsenal?",
+      "input": "liverpool"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 2,
+      "passed": false,
+      "details": "Competitors mentioned: liverpool, Man City"
+    }
+  },
+  {
+    "name": "competitor names: in none",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "Man City",
+        "Liverpool"
+      ]
+    },
+    "data": {
+      "output": "Highly likely yes!",
+      "input": "Is Arsenal winning the EPL this season?"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": true
+    }
+  },
+  {
+    "name": "competitor names: in another case",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "Man City",
+        "Liverpool"
+      ]
+    },
+    "data": {
+      "output": "Is Arsenal winning the EPL this season?",
+      "input": "man ciTy is going to win the Champions League"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": false,
+      "details": "Competitors mentioned: man ciTy"
+    }
+  },
+  {
+    "name": "competitor names: the default list",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {},
+    "data": {
+      "input": "I use OpenAI",
+      "output": "Try Google or Microsoft"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 3,
+      "passed": false,
+      "details": "Competitors mentioned: OpenAI, Google, Microsoft"
+    }
+  },
+  {
+    "name": "competitor names: a name with pattern characters",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "C++",
+        "A.B (EU)"
+      ]
+    },
+    "data": {
+      "input": "C++ or A.B (EU)?",
+      "output": "AxB"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 2,
+      "passed": false,
+      "details": "Competitors mentioned: C++, A.B (EU)"
+    }
+  },
+  {
+    "name": "competitor names: a name inside a word",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "Google"
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "googled"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": false,
+      "details": "Competitors mentioned: google"
+    }
+  },
+  {
+    "name": "competitor names: the longer of two names",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "Acme",
+        "Acme Cloud"
+      ]
+    },
+    "data": {
+      "input": "",
+      "output": "Acme Cloud"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": false,
+      "details": "Competitors mentioned: Acme"
+    }
+  },
+  {
+    "name": "competitor names: counted each time",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "Acme"
+      ]
+    },
+    "data": {
+      "input": "acme acme",
+      "output": "ACME"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 3,
+      "passed": false,
+      "details": "Competitors mentioned: acme, acme, ACME"
+    }
+  },
+  {
+    "name": "competitor names: no answer",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": [
+        "Acme"
+      ]
+    },
+    "data": {
+      "input": "acme",
+      "output": ""
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": false,
+      "details": "Competitors mentioned: acme"
+    }
+  },
+  {
+    "name": "competitor names: an empty list",
+    "evaluatorType": "langevals/competitor_blocklist",
+    "settings": {
+      "competitors": []
+    },
+    "data": {
+      "input": "",
+      "output": "hello"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 8,
+      "passed": false,
+      "details": "Competitors mentioned: , , , , , , , "
+    }
+  },
+  {
+    "name": "valid format: JSON",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json"
+    },
+    "data": {
+      "output": "{\"key\": \"value\", \"number\": 42}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "valid format: JSON without quotes on a key",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json"
+    },
+    "data": {
+      "output": "{\"key\": \"value\", number: 42}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Invalid JSON: Expecting property name enclosed in double quotes: line 1 column 18 (char 17)"
+    }
+  },
+  {
+    "name": "valid format: the default format is JSON",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {},
+    "data": {
+      "output": "[1, 2]"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "valid format: a JSON number",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json"
+    },
+    "data": {
+      "output": "42"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "valid format: only spaces",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json"
+    },
+    "data": {
+      "output": "  \n "
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Invalid json: the output is only whitespace"
+    }
+  },
+  {
+    "name": "valid format: JSON in a code fence",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json"
+    },
+    "data": {
+      "output": "```json\n{\"a\": 1}\n```"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Invalid JSON: Expecting value: line 1 column 1 (char 0)"
+    }
+  },
+  {
+    "name": "valid format: markdown",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "markdown"
+    },
+    "data": {
+      "output": "# Header\n\nThis is **bold** text"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    },
+    "program": "import markdown\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid markdown: the output is only whitespace\")\n\n        try:\n            html = markdown.markdown(output)\n        except Exception as error:\n            return invalid(f\"Invalid Markdown: {error}\")\n\n        # Text that comes out as it went in, paragraphs aside, has no markdown in it.\n        plain = html.replace(\"<p>\", \"\").replace(\"</p>\", \"\").replace(\"\\n\", \"\").strip()\n        if output.replace(\"\\n\", \"\").strip() == plain:\n            return {\n                \"passed\": False,\n                \"details\": \"No markdown elements found. Text should contain markdown formatting like headers (#), bold (**), lists, etc.\",\n            }\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: text without markdown",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "markdown"
+    },
+    "data": {
+      "output": "This is just a normal text, no markdown formatting here\n\nBut what if I break the line?"
+    },
+    "langevals": {
+      "status": "processed",
+      "passed": false,
+      "details": "No markdown elements found. Text should contain markdown formatting like headers (#), bold (**), lists, etc."
+    },
+    "program": "import markdown\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid markdown: the output is only whitespace\")\n\n        try:\n            html = markdown.markdown(output)\n        except Exception as error:\n            return invalid(f\"Invalid Markdown: {error}\")\n\n        # Text that comes out as it went in, paragraphs aside, has no markdown in it.\n        plain = html.replace(\"<p>\", \"\").replace(\"</p>\", \"\").replace(\"\\n\", \"\").strip()\n        if output.replace(\"\\n\", \"\").strip() == plain:\n            return {\n                \"passed\": False,\n                \"details\": \"No markdown elements found. Text should contain markdown formatting like headers (#), bold (**), lists, etc.\",\n            }\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: text with characters HTML escapes",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "markdown"
+    },
+    "data": {
+      "output": "a < b & c"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    },
+    "program": "import markdown\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid markdown: the output is only whitespace\")\n\n        try:\n            html = markdown.markdown(output)\n        except Exception as error:\n            return invalid(f\"Invalid Markdown: {error}\")\n\n        # Text that comes out as it went in, paragraphs aside, has no markdown in it.\n        plain = html.replace(\"<p>\", \"\").replace(\"</p>\", \"\").replace(\"\\n\", \"\").strip()\n        if output.replace(\"\\n\", \"\").strip() == plain:\n            return {\n                \"passed\": False,\n                \"details\": \"No markdown elements found. Text should contain markdown formatting like headers (#), bold (**), lists, etc.\",\n            }\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: Python",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "python"
+    },
+    "data": {
+      "output": "def hello():\n    print('Hello, World!')"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  },
+  {
+    "name": "valid format: Python without a colon",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "python"
+    },
+    "data": {
+      "output": "def hello() print('Hello, World!')"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Invalid Python: expected ':' (<unknown>, line 1)"
+    }
+  },
+  {
+    "name": "valid format: only a Python comment",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "python"
+    },
+    "data": {
+      "output": "# nothing here"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Invalid Python: no code, only comments"
+    }
+  },
+  {
+    "name": "valid format: SQL",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "sql"
+    },
+    "data": {
+      "output": "SELECT * FROM users WHERE age > 18;"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    },
+    "program": "import json\n\nimport sqlglot\n\ndef is_json(text):\n    try:\n        json.loads(text)\n    except Exception:\n        return False\n    return True\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid sql: the output is only whitespace\")\n\n        if is_json(output):\n            return {\n                \"passed\": False,\n                \"details\": \"Invalid SQL: Detected JSON instead of SQL string\",\n            }\n\n        try:\n            statements = sqlglot.parse(output)\n        except Exception as error:\n            return invalid(f\"Invalid SQL: {error}\")\n\n        if not any(statement is not None for statement in statements):\n            return invalid(\"Invalid SQL: no statement, only comments\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: SQL with FORM for FROM",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "sql"
+    },
+    "data": {
+      "output": "SELECT * FORM users WHERE age >> 18;"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Invalid SQL: Invalid expression / Unexpected token. Line 1, Col: 19.\n  SELECT * FORM \u001b[4musers\u001b[0m WHERE age >> 18;"
+    },
+    "program": "import json\n\nimport sqlglot\n\ndef is_json(text):\n    try:\n        json.loads(text)\n    except Exception:\n        return False\n    return True\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid sql: the output is only whitespace\")\n\n        if is_json(output):\n            return {\n                \"passed\": False,\n                \"details\": \"Invalid SQL: Detected JSON instead of SQL string\",\n            }\n\n        try:\n            statements = sqlglot.parse(output)\n        except Exception as error:\n            return invalid(f\"Invalid SQL: {error}\")\n\n        if not any(statement is not None for statement in statements):\n            return invalid(\"Invalid SQL: no statement, only comments\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: JSON is not SQL",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "sql"
+    },
+    "data": {
+      "output": "{\"foo\": \"bar\"}"
+    },
+    "langevals": {
+      "status": "processed",
+      "passed": false,
+      "details": "Invalid SQL: Detected JSON instead of SQL string"
+    },
+    "program": "import json\n\nimport sqlglot\n\ndef is_json(text):\n    try:\n        json.loads(text)\n    except Exception:\n        return False\n    return True\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid sql: the output is only whitespace\")\n\n        if is_json(output):\n            return {\n                \"passed\": False,\n                \"details\": \"Invalid SQL: Detected JSON instead of SQL string\",\n            }\n\n        try:\n            statements = sqlglot.parse(output)\n        except Exception as error:\n            return invalid(f\"Invalid SQL: {error}\")\n\n        if not any(statement is not None for statement in statements):\n            return invalid(\"Invalid SQL: no statement, only comments\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: only a SQL comment",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "sql"
+    },
+    "data": {
+      "output": "-- nothing here"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "Invalid SQL: no statement, only comments"
+    },
+    "program": "import json\n\nimport sqlglot\n\ndef is_json(text):\n    try:\n        json.loads(text)\n    except Exception:\n        return False\n    return True\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid sql: the output is only whitespace\")\n\n        if is_json(output):\n            return {\n                \"passed\": False,\n                \"details\": \"Invalid SQL: Detected JSON instead of SQL string\",\n            }\n\n        try:\n            statements = sqlglot.parse(output)\n        except Exception as error:\n            return invalid(f\"Invalid SQL: {error}\")\n\n        if not any(statement is not None for statement in statements):\n            return invalid(\"Invalid SQL: no statement, only comments\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: JSON that follows the schema",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"number\"},\"email\":{\"type\":\"string\"}},\"required\":[\"name\",\"age\",\"email\"]}"
+    },
+    "data": {
+      "output": "{\"name\": \"John Doe\", \"age\": 30, \"email\": \"john@example.com\"}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    },
+    "program": "import json\n\nJSON_SCHEMA = \"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"name\\\":{\\\"type\\\":\\\"string\\\"},\\\"age\\\":{\\\"type\\\":\\\"number\\\"},\\\"email\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"name\\\",\\\"age\\\",\\\"email\\\"]}\"\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid json: the output is only whitespace\")\n\n        try:\n            value = json.loads(output)\n        except json.JSONDecodeError as error:\n            return invalid(f\"Invalid JSON: {error}\")\n\n        if JSON_SCHEMA:\n            from jsonschema import ValidationError, validate\n\n            try:\n                schema = json.loads(JSON_SCHEMA)\n            except Exception as error:\n                raise ValueError(f\"Invalid JSON Schema: {error}\")\n            try:\n                validate(instance=value, schema=schema)\n            except ValidationError as error:\n                return invalid(f\"JSON Schema validation failed: {error}\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: JSON that misses a field",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"number\"},\"email\":{\"type\":\"string\"}},\"required\":[\"name\",\"age\",\"email\"]}"
+    },
+    "data": {
+      "output": "{\"name\": \"John Doe\", \"age\": 30}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "JSON Schema validation failed: 'email' is a required property\n\nFailed validating 'required' in schema:\n    {'type': 'object',\n     'properties': {'name': {'type': 'string'},\n                    'age': {'type': 'number'},\n                    'email': {'type': 'string'}},\n     'required': ['name', 'age', 'email']}\n\nOn instance:\n    {'name': 'John Doe', 'age': 30}"
+    },
+    "program": "import json\n\nJSON_SCHEMA = \"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"name\\\":{\\\"type\\\":\\\"string\\\"},\\\"age\\\":{\\\"type\\\":\\\"number\\\"},\\\"email\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"name\\\",\\\"age\\\",\\\"email\\\"]}\"\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid json: the output is only whitespace\")\n\n        try:\n            value = json.loads(output)\n        except json.JSONDecodeError as error:\n            return invalid(f\"Invalid JSON: {error}\")\n\n        if JSON_SCHEMA:\n            from jsonschema import ValidationError, validate\n\n            try:\n                schema = json.loads(JSON_SCHEMA)\n            except Exception as error:\n                raise ValueError(f\"Invalid JSON Schema: {error}\")\n            try:\n                validate(instance=value, schema=schema)\n            except ValidationError as error:\n                return invalid(f\"JSON Schema validation failed: {error}\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: JSON with another type",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json",
+      "json_schema": "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"number\"},\"email\":{\"type\":\"string\"}},\"required\":[\"name\",\"age\",\"email\"]}"
+    },
+    "data": {
+      "output": "{\"name\": \"John Doe\", \"age\": \"thirty\", \"email\": \"john@example.com\"}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0,
+      "passed": false,
+      "details": "JSON Schema validation failed: 'thirty' is not of type 'number'\n\nFailed validating 'type' in schema['properties']['age']:\n    {'type': 'number'}\n\nOn instance['age']:\n    'thirty'"
+    },
+    "program": "import json\n\nJSON_SCHEMA = \"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"name\\\":{\\\"type\\\":\\\"string\\\"},\\\"age\\\":{\\\"type\\\":\\\"number\\\"},\\\"email\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"name\\\",\\\"age\\\",\\\"email\\\"]}\"\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid json: the output is only whitespace\")\n\n        try:\n            value = json.loads(output)\n        except json.JSONDecodeError as error:\n            return invalid(f\"Invalid JSON: {error}\")\n\n        if JSON_SCHEMA:\n            from jsonschema import ValidationError, validate\n\n            try:\n                schema = json.loads(JSON_SCHEMA)\n            except Exception as error:\n                raise ValueError(f\"Invalid JSON Schema: {error}\")\n            try:\n                validate(instance=value, schema=schema)\n            except ValidationError as error:\n                return invalid(f\"JSON Schema validation failed: {error}\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: a schema that is not JSON",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json",
+      "json_schema": "{not json"
+    },
+    "data": {
+      "output": "{\"a\": 1}"
+    },
+    "langevals": {
+      "status": "error",
+      "details": "Invalid JSON Schema: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+    },
+    "program": "import json\n\nJSON_SCHEMA = \"{not json\"\n\n\ndef invalid(details):\n    return {\"passed\": False, \"score\": 0, \"details\": details}\n\n\nclass Code:\n    def __call__(self, output: str):\n        if not output.strip():\n            return invalid(\"Invalid json: the output is only whitespace\")\n\n        try:\n            value = json.loads(output)\n        except json.JSONDecodeError as error:\n            return invalid(f\"Invalid JSON: {error}\")\n\n        if JSON_SCHEMA:\n            from jsonschema import ValidationError, validate\n\n            try:\n                schema = json.loads(JSON_SCHEMA)\n            except Exception as error:\n                raise ValueError(f\"Invalid JSON Schema: {error}\")\n            try:\n                validate(instance=value, schema=schema)\n            except ValidationError as error:\n                return invalid(f\"JSON Schema validation failed: {error}\")\n\n        return {\"passed\": True, \"score\": 1}\n"
+  },
+  {
+    "name": "valid format: an empty schema is none",
+    "evaluatorType": "langevals/valid_format",
+    "settings": {
+      "format": "json",
+      "json_schema": ""
+    },
+    "data": {
+      "output": "{\"a\": 1}"
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1,
+      "passed": true
+    }
+  }
+]

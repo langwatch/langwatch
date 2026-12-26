@@ -226,6 +226,29 @@ describe("EvaluatorCodeService execute when the engine cannot start", () => {
   });
 });
 
+describe("EvaluatorCodeService execute when the run is too large", () => {
+  /** @scenario "A code evaluator's run over the size limit says how large it is" */
+  it.each([
+    [
+      { upstreamStatus: 413, bytes: 16 * 1024 * 1024 + 1, limitBytes: 16 * 1024 * 1024 },
+      "The code and its inputs are 16.1 MB, over the limit of 16 MB. Send shorter inputs.",
+    ],
+    [{ upstreamStatus: 413 }, "The code and its inputs are too large to run. Send shorter inputs."],
+  ])("answers an error result for %j that says so", async (meta, details) => {
+    const service = buildService({
+      execute: () => Promise.reject(new WorkflowExecutionFailedError({ meta })),
+    });
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      data: { output: "boom" },
+    });
+
+    expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR", details });
+  });
+});
+
 describe("EvaluatorCodeService execute when the run key's grants have not landed", () => {
   const enrichAsked: { waitForPendingGrant?: boolean }[] = [];
   function refusingRunKey(refusal: Error): EvaluatorCodeService {
