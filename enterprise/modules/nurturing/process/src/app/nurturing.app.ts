@@ -169,6 +169,7 @@ export class NurturingModule implements NurturingApi {
               projectUsage: repositories.projectUsage,
               plans: repositories.plans,
               milestones: repositories.milestones,
+              logger: createLogger("langwatch:nurturing:sign-up-current-traits"),
               syncUsage: ({ projectId, customerIo, claims }) =>
                 usageSync(customerIo, claims).usageChanged({ projectId }),
             }),

@@ -129,6 +129,27 @@ describe("canonical log preparation", () => {
     },
   );
 
+  /** @scenario "A repeated event says how many came before it in its request" */
+  it("counts the records of one event on one trace, and leaves every other record alone", async () => {
+    const result = { traceId: "a".repeat(32), eventName: "gen_ai.evaluation.result" };
+
+    const { accepted } = await prepare([
+      result,
+      { traceId: "b".repeat(32), eventName: "gen_ai.evaluation.result" },
+      { traceId: "a".repeat(32), body: { stringValue: "no event" } },
+      result,
+      { traceId: "a".repeat(32), body: { stringValue: "no event" } },
+    ]);
+
+    expect(accepted.map(({ record }) => record.repeatInRequest)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      1,
+      undefined,
+    ]);
+  });
+
   /** @scenario "A protobuf log export is canonicalised like its JSON twin" */
   it("accepts a protobuf-decoded export, whose messages are class instances", async () => {
     const wire = request([

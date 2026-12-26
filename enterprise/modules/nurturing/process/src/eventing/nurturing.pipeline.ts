@@ -56,6 +56,7 @@ import {
   evaluationRanEventDataSchema,
   evaluationReportedEventDataSchema,
   evaluationRunDataSchema,
+  isUnreactedEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -286,7 +287,11 @@ export type NurturingPipeline = StaticPipelineDefinition<
  * delivered without a hop; a recorded signal command is sent out by the worker's subscriber.
  */
 export function buildNurturingPipeline(deps: {
-  deliver: (input: { key: string; signal: NurturingSignal }) => Promise<void>;
+  deliver: (input: {
+    key: string;
+    signal: NurturingSignal;
+    deliveryAttempt?: number;
+  }) => Promise<void>;
   /** The organization's member user ids, each told an organization-wide fact. */
   organizationMembers: (organizationId: string) => Promise<string[]>;
   /** The organization nurturing's own copy places the project in; null when it knows none. */
@@ -349,8 +354,8 @@ export function buildNurturingPipeline(deps: {
     deliver: (signal: NurturingSignal) => Promise<void>;
   }) => Promise<void>;
 }): NurturingPipeline {
-  const deliverSignal = (signal: NurturingSignal) =>
-    deps.deliver({ key: nurturingSignalKey(signal), signal });
+  const deliverSignal = (signal: NurturingSignal, deliveryAttempt?: number) =>
+    deps.deliver({ key: nurturingSignalKey(signal), signal, deliveryAttempt });
   /** Each signal once, in order: a batch can raise the same day's signal many times over. */
   const deliverEach = async (signals: readonly NurturingSignal[]) => {
     const byKey = new Map(signals.map((signal) => [nurturingSignalKey(signal), signal]));
@@ -429,9 +434,9 @@ export function buildNurturingPipeline(deps: {
           data: reportedEvaluationSchema,
           handleBatch: (items) =>
             deps.evaluationsCompleted({
-              // A result written for history is no use of the product.
+              // A backfill or audit result is no use of the product.
               evaluations: items
-                .filter(({ data }) => data.origin !== "backfill")
+                .filter(({ data }) => !isUnreactedEvaluationOrigin(data.origin))
                 .map(({ data, context }) =>
                   settledEvaluationOfReported({
                     data,
@@ -558,7 +563,8 @@ export function buildNurturingPipeline(deps: {
         eventType: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
         data: signUpScreeningAcceptedEventDataSchema,
         options: { groupKeyFn: (event) => event.id },
-        handle: (data) => deliverSignal(signUpAcceptedSignal({ data })),
+        handle: (data, { deliveryAttempt }) =>
+          deliverSignal(signUpAcceptedSignal({ data }), deliveryAttempt),
       })
       .withPeerSubscriber("authSignedUp", {
         eventType: SIGNED_UP_EVENT_TYPE,

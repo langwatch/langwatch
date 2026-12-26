@@ -3,6 +3,7 @@
  * the fields each level offers, a level change, the end rule, and the starter prompt and code.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
+import { MONITOR_MOVED_CONVERSATION_QUERY } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
@@ -241,9 +242,11 @@ describe("editReadingOf", () => {
     }) as SavedMonitor;
 
   /** @scenario "A conversation-level evaluation with a query is edited in the editor" */
-  it("accepts a conversation-level one with a query, not one without", () => {
+  it("accepts a conversation-level one with a query and one without", () => {
     expect(editReadingOf(saved({})).kind).toBe("editable");
-    expect(editReadingOf(saved({ query: null })).kind).toBe("not_here");
+    const withoutQuery = editReadingOf(saved({ query: null }));
+    if (withoutQuery.kind !== "editable") throw new Error(withoutQuery.reason);
+    expect(withoutQuery.edit.origin.monitor.query).toBe(MONITOR_MOVED_CONVERSATION_QUERY);
   });
 });
 

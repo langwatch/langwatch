@@ -4602,6 +4602,24 @@ from .get_data_privacy_effective_policy_response_200_custom_attributes_item_disp
 )
 from .get_data_privacy_effective_policy_response_200_pii import GetDataPrivacyEffectivePolicyResponse200Pii
 from .get_data_privacy_effective_policy_response_200_pii_level import GetDataPrivacyEffectivePolicyResponse200PiiLevel
+from .get_data_privacy_effective_policy_response_200_pii_read_around import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAround,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_mode import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundMode,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_0 import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_0_named import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0Named,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_1 import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_2 import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType2,
+)
 from .get_data_privacy_effective_policy_response_200_pii_skip_categories_item import (
     GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem,
 )
@@ -4921,6 +4939,24 @@ from .list_data_privacy_rules_response_200_rules_item_config_pii import (
 )
 from .list_data_privacy_rules_response_200_rules_item_config_pii_level import (
     ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_mode import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundMode,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_0 import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_0_named import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0Named,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_1 import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_2 import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2,
 )
 from .list_data_privacy_rules_response_200_rules_item_config_pii_skip_categories_item import (
     ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem,
@@ -11911,6 +11947,20 @@ from .put_data_privacy_rule_body_config_custom_attributes_item_disposition impor
 )
 from .put_data_privacy_rule_body_config_pii import PutDataPrivacyRuleBodyConfigPii
 from .put_data_privacy_rule_body_config_pii_level import PutDataPrivacyRuleBodyConfigPiiLevel
+from .put_data_privacy_rule_body_config_pii_read_around import PutDataPrivacyRuleBodyConfigPiiReadAround
+from .put_data_privacy_rule_body_config_pii_read_around_mode import PutDataPrivacyRuleBodyConfigPiiReadAroundMode
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_0 import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0,
+)
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_0_named import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0Named,
+)
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_1 import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1,
+)
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_2 import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2,
+)
 from .put_data_privacy_rule_body_config_pii_skip_categories_item import (
     PutDataPrivacyRuleBodyConfigPiiSkipCategoriesItem,
 )
@@ -11967,6 +12017,22 @@ from .put_data_privacy_rule_response_200_config_custom_attributes_item_dispositi
 )
 from .put_data_privacy_rule_response_200_config_pii import PutDataPrivacyRuleResponse200ConfigPii
 from .put_data_privacy_rule_response_200_config_pii_level import PutDataPrivacyRuleResponse200ConfigPiiLevel
+from .put_data_privacy_rule_response_200_config_pii_read_around import PutDataPrivacyRuleResponse200ConfigPiiReadAround
+from .put_data_privacy_rule_response_200_config_pii_read_around_mode import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundMode,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_0 import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_0_named import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0Named,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_1 import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_2 import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2,
+)
 from .put_data_privacy_rule_response_200_config_pii_skip_categories_item import (
     PutDataPrivacyRuleResponse200ConfigPiiSkipCategoriesItem,
 )
@@ -15363,6 +15429,12 @@ __all__ = (
     "GetDataPrivacyEffectivePolicyResponse200CustomAttributesItemDisposition",
     "GetDataPrivacyEffectivePolicyResponse200Pii",
     "GetDataPrivacyEffectivePolicyResponse200PiiLevel",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAround",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundMode",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0Named",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType2",
     "GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem",
     "GetDataPrivacyEffectivePolicyResponse200Secrets",
     "GetGrantResponse200",
@@ -15595,6 +15667,12 @@ __all__ = (
     "ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItemDisposition",
     "ListDataPrivacyRulesResponse200RulesItemConfigPii",
     "ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundMode",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0Named",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2",
     "ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem",
     "ListDataPrivacyRulesResponse200RulesItemConfigSecrets",
     "ListDataPrivacyRulesResponse200RulesItemScopeType",
@@ -18884,6 +18962,12 @@ __all__ = (
     "PutDataPrivacyRuleBodyConfigCustomAttributesItemDisposition",
     "PutDataPrivacyRuleBodyConfigPii",
     "PutDataPrivacyRuleBodyConfigPiiLevel",
+    "PutDataPrivacyRuleBodyConfigPiiReadAround",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundMode",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0Named",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2",
     "PutDataPrivacyRuleBodyConfigPiiSkipCategoriesItem",
     "PutDataPrivacyRuleBodyConfigSecrets",
     "PutDataPrivacyRuleBodyScope",
@@ -18908,6 +18992,12 @@ __all__ = (
     "PutDataPrivacyRuleResponse200ConfigCustomAttributesItemDisposition",
     "PutDataPrivacyRuleResponse200ConfigPii",
     "PutDataPrivacyRuleResponse200ConfigPiiLevel",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAround",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundMode",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0Named",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2",
     "PutDataPrivacyRuleResponse200ConfigPiiSkipCategoriesItem",
     "PutDataPrivacyRuleResponse200ConfigSecrets",
     "PutDataPrivacyRuleResponse200ScopeType",

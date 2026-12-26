@@ -205,7 +205,8 @@ every refusal: trigger create and update to a webhook are refused, email and Sla
 The platform's own traces answer most "why is this slow" and "where did this request go"
 questions, and reading them took a cloud key and a tunnel. Tempo takes no credentials inside the
 cluster, so every guard is ours. Operators' agents know TraceQL, so a fixed set of filters would
-lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose.
+lose most of what Tempo can answer. Logs are out: Loki refuses the application's pods on purpose. (The amendment of
+2026-12-24 answers counts of listed messages without changing that.)
 
 ### Decision
 
@@ -448,3 +449,82 @@ statement or a row.
 - A code is answered only when the stored text holds it. The TypeScript ClickHouse client and the
   Postgres driver keep theirs out of the error's message, so a step that fails through them answers
   its wording and no code.
+
+## Amendment 2026-12-24: log counts
+
+**Status:** Accepted
+
+### Context
+
+Some questions only the logs answer: when the workers kept stored events for re-drive, how often,
+and for which project. Counters do not name a project and answer nothing about the time before
+they were added. The amendment of 2026-12-01 left logs out, because a log line can hold customer
+text and the log store stays closed to the application.
+
+### Decision
+
+- **The application still cannot query the log store.** It asks a small log reader, a separate
+  service, which answers one question: how many records of one listed message there are per bucket
+  and field. The reader holds the texts and builds the query. The application sends ids and times,
+  so no caller and no code in the application can write a log query.
+- **`platform.logs` and `org.logs` take a message from a closed list** of 25
+  (`modules/staff-access/contract/src/staff-access-log-messages.ts`): hand-offs between the event
+  log and its projections, queue groups that stop, upgrade steps, evaluations and gateway
+  fallbacks. The reader and the contract each hold the list, and a message is answered once both do.
+  A test finds every text word for word in the file that logs it.
+- **An answer is counts per group and bucket.** A group is named by at most three listed fields:
+  project, service, level, and names from our own code such as a projection, a queue or a reason.
+  A value that is not an id or a code reads `other`. Both sides check this. No line, error text,
+  address or customer content is ever in an answer.
+- **`org.logs` sends the approved organization's id and project ids** and leaves out any group of
+  another project from the answer. It takes only messages whose records name a project.
+- **An answer has no next page.** Counts can grow between two reads, and a page would then skip a
+  group. It says `truncated`, and the caller asks again with a higher limit, up to 500 groups. The
+  reader answers every group or refuses the read, so the totals are complete either way.
+- **A range is at most 7 days of the last 90**, in buckets of 5 minutes, an hour or a day. A
+  session has one log read at a time and a process two. The approval, the lease, the trail row and
+  the refusals are those of the trace functions.
+- **The two sides may be of different versions.** Without `LOG_READER_ENDPOINT` and
+  `LOG_READER_TOKEN_FILE` the functions refuse `staff_observability_not_configured`. A reader
+  without the route refuses as `unsupported`, and one that does not know a message as `refused`.
+
+Two alternatives were rejected. Opening the log store to the application gives whoever controls
+the application every line. Counters alone name no project and hold no past.
+
+### Consequences
+
+- A new message is an entry here and one in the log reader, reviewed in both.
+- Records written before this change lack the project on some messages (hand-offs that failed to
+  reach a queue, hand-off lanes, dead-lettered jobs and blocked groups), so they count under `unset`
+  in `platform.logs` and are missing from `org.logs`.
+- A deployment without a log reader, such as a self-hosted one, loses nothing else.
+
+## Amendment 2026-12-24: missed hand-offs and projection rebuilds in metric_rate
+
+**Status:** Accepted
+
+### Context
+
+One history read ran about a million times a day on the shared ClickHouse. Finding out which
+projection asked for it took traces, which are sampled and kept 72 hours: the counter of refused
+hand-offs named no lane, no counter covered rebuilds, and neither was on the allowlist.
+
+### Decision
+
+- **Three counters join the allowlist.** `es_handoff_total` by `pipeline_name`, `lane_name`,
+  `reason` and `outcome`; `es_projection_rebuild_total` by `projection_name` and `reason`;
+  `es_fold_refold_on_miss_total` by `projection_name` and `outcome`. None carries a tenant.
+- **A counter may have several labels**, in the one query shape and joined by `/` as a
+  histogram's are.
+- **A label may hold code names.** Projections, process managers and commands are named in camel
+  case, which the plain-word rule reads as `other`. A label the allowlist lists under
+  `codeNames` also answers letters and digits only, up to 60, with an optional `pm:` prefix;
+  after `pm:`, also lower-case words joined by `_`.
+
+### Consequences
+
+- `es_handoff_total` counts missed events and `es_projection_rebuild_total` counts rebuilds
+  started: one covers a backlog of missed events, so the second is usually far lower. A rebuild may
+  read its history in many pages, or again when it is incomplete, so it is no count of queries.
+- Hand-offs counted before this change carry no lane or reason, so those parts read `unset`.
+- The counters say which projection and why, not which project: that stays with `platform.traces`.

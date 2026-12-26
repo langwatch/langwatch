@@ -522,6 +522,32 @@ describe("NurturingService", () => {
       expect(holdErrors).toHaveLength(1);
     });
 
+    /** @scenario "Single hold reads after a failed read of several go a few at a time" */
+    it("reads the rest a few at a time, and stops once a whole group fails", async () => {
+      let reads = 0;
+      let inFlight = 0;
+      let mostInFlight = 0;
+      const failing = {
+        findHeldSignUps: async ({ userIds }: { userIds: readonly string[] }) => {
+          reads += 1;
+          inFlight += 1;
+          mostInFlight = Math.max(mostInFlight, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          inFlight -= 1;
+          if (userIds.length === 1 && userIds[0] === "user-0") return [];
+          throw new Error("database unavailable");
+        },
+      };
+      const { service } = createService({ holds: failing });
+      const hundred = Array.from({ length: 100 }, (_, index) => `user-${index}`);
+
+      const open = await service.openUserIds({ userIds: hundred, path: "test" });
+
+      expect(mostInFlight).toBeLessThanOrEqual(3);
+      expect(reads).toBe(1 + 3 + 3);
+      expect(open).toEqual(["user-0"]);
+    });
+
     /** @scenario "A failed hold read sends nothing and the delivery is retried" */
     it("still rejects a call that retries, and sends nobody", async () => {
       const { service, fetchFn } = createService({ holds });

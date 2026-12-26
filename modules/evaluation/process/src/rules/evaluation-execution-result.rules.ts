@@ -8,6 +8,7 @@ import { HandledError } from "@langwatch/handled-error";
 
 import { resultReasonFieldOf } from "./evaluation-failure-cause.rules.ts";
 import { judgeTokensFieldOf } from "./evaluation-judge-tokens.rules.ts";
+import { judgedOnFieldOf } from "./evaluation-judged-on.rules.ts";
 
 /**
  * One evaluator answer as the caller reads it: an error carries its detail as `error` and its
@@ -42,6 +43,7 @@ export function executionResultOf({
     errorDetails: traceback,
     cost: billed.kind === "billed" ? billed.cost : undefined,
     ...judgeTokensFieldOf(result),
+    ...judgedOnFieldOf(result),
     evaluationThreadId,
     inputs,
   };

@@ -2985,9 +2985,11 @@ const presentations = {
   account_under_review: {
     // A new account waits on a short review before it may spend, mint keys or send outside.
     // Reading and setting up still work; nothing the person does speeds it up.
-    title: "Your account is being reviewed",
-    describe: () =>
-      "Your account is being reviewed; this unlocks shortly. Everything else keeps working in the meantime.",
+    title: "This isn't unlocked yet",
+    describe: (error) =>
+      error.meta.deployment === "self_hosted"
+        ? "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator."
+        : "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
   },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",
@@ -3802,13 +3804,17 @@ const presentations = {
     describe: () =>
       "The project or record the function asked for is not in the approved organization.",
   },
+  staff_observability_busy: {
+    title: "This store is busy",
+    describe: () => "It is at its limit of reads at once: one in a session, a few in all.",
+  },
   staff_observability_not_configured: {
     title: "This store is not configured",
     describe: () => "This deployment names no address for the store.",
   },
   staff_observability_store_unavailable: {
     title: "The store did not answer",
-    describe: () => "Prometheus failed, refused the read or took too long.",
+    describe: () => "The store failed, refused the read or took too long.",
   },
   staff_trace_busy: {
     title: "Another trace query is running",
@@ -5312,10 +5318,22 @@ const presentations = {
     describe: () =>
       "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
   },
+  data_privacy_read_around_staff_only: {
+    title: "LangWatch sets these patterns",
+    describe: () =>
+      "The patterns deep detection reads around are set by LangWatch. Contact support@langwatch.ai to add or change them. You can keep them as they are, or take them off the rule. Nothing was changed.",
+  },
   model_call_incomplete: {
     title: "The model could not finish this call",
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_checks_not_paid: {
+    title: "PII checks are a paid feature",
+    describe: (error) =>
+      error.meta.reason === "not_chargeable"
+        ? "PII checks cannot be charged on this organization's plan yet. Contact support@langwatch.ai to turn them on. Nothing was charged."
+        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.",
   },
   models_playground_not_enabled: {
     title: "The Playground isn't on for this organisation yet",
@@ -5326,6 +5344,16 @@ const presentations = {
     title: "PII calls need prepaid credits",
     describe: () =>
       "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
+  pii_financing_acceptance_required: {
+    title: "An admin must accept paying for PII redaction",
+    describe: () =>
+      "LangWatch has been paying for this organization's PII redaction. Changing its PII settings moves it to the paid price, which an organization admin accepts in Settings, then Data privacy. The PII settings were not changed.",
+  },
+  pii_financing_not_chargeable: {
+    title: "We cannot charge for this on your plan yet",
+    describe: () =>
+      "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
@@ -6319,6 +6347,13 @@ const presentations = {
       }
       return "Leave valueAlert out, or select a value AS value in the query.";
     },
+  },
+
+  trigger_query_changed: {
+    title: "The query just changed",
+    describe: () =>
+      "Someone saved another query while this automation was being switched on. Check the query " +
+      "and try again.",
   },
 
   trigger_query_conflict: {

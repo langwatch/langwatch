@@ -104,6 +104,7 @@ export async function createDataPrivacyTestApp({
   organizationKeys = [],
   placements,
   projectScopes,
+  repositories = {},
 }: {
   directory?: MemoryDataPrivacyDirectoryRepository;
   /**
@@ -125,6 +126,8 @@ export async function createDataPrivacyTestApp({
   placements?: DataPrivacyProjectScope[];
   /** A placement store the case keeps, to place a project after a write; wins over `placements`. */
   projectScopes?: MemoryDataPrivacyProjectScopeRepository;
+  /** Stores a case seeds or reads itself, over the memory ones. */
+  repositories?: Partial<Parameters<typeof DataPrivacyModule.create>[0]["repositories"]>;
 }): Promise<DataPrivacyModule> {
   const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });
   const config: DataPrivacyServerConfig = {
@@ -146,6 +149,7 @@ export async function createDataPrivacyTestApp({
         (placements
           ? MemoryDataPrivacyProjectScopeRepository.create({ projects: placements })
           : createDataPrivacyTestScopes()),
+      ...repositories,
     },
     channels: channels
       ? { ...(await channels(config)), apiKeys }

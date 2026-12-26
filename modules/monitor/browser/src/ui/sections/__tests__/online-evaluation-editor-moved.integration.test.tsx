@@ -11,39 +11,22 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
 import {
   CASES,
   CODE_CASE,
   JUDGE,
   judgeOf,
   KEPT,
-  LISTED,
-  planOf,
   PROMPT,
   saved,
   TRACE_ID,
-  verdict,
-  WINDOW,
 } from "./online-evaluation-editor-moved.fixture.ts";
 
 const NOTHING = "Nothing reaches the judge yet. Add a variable in What to evaluate.";
-
-const BACKTESTED = {
-  rows: [],
-  rowCount: 0,
-  agreement: { matched: 0, compared: 0 },
-  totalCostUsd: 0,
-  hasLateCosts: false,
-};
-
-const store = vi.hoisted(() => ({
-  writes: [] as { procedure: string; input: Record<string, unknown> }[],
-  saved: undefined as unknown,
-}));
 
 vi.mock("@langwatch/dataset-client", () => ({
   datasetClient: createApiFixture(
@@ -73,135 +56,13 @@ vi.mock("@langwatch/dataset-client", () => ({
   ),
 }));
 
-vi.mock("../../../behavior/monitor-api.ts", () => {
-  const invalidate = { invalidate: () => Promise.resolve() };
-  const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
-    useMutation: () => ({
-      isPending: false,
-      mutateAsync: async (input: Record<string, unknown>) => {
-        store.writes.push({ procedure, input });
-        return answer(input);
-      },
-    }),
-  });
-  const answered = (data: unknown) => ({
-    data,
-    isLoading: false,
-    isFetching: false,
-    isError: false,
-    error: null,
-    refetch: () => Promise.resolve(),
-  });
-  return {
-    monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
-      {
-        useUtils: (() => ({
-          monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: { listVersions: invalidate, getCreationAllowance: invalidate },
-          evaluations: {
-            previewOnlineEvaluationTest: {
-              fetch: () => Promise.resolve({ traces: [LISTED], hasMore: false, cutToDays: null }),
-            },
-          },
-        })) as never,
-        monitors: createApiFixture(
-          {
-            getAllForProject: { useQuery: () => answered([]) },
-            describeQuery: {
-              useQuery: (input: { level: string; query: string }, options: { enabled: boolean }) =>
-                answered(
-                  options.enabled
-                    ? { valid: true, matchPlan: planOf(input), deterministicIssues: [] }
-                    : undefined,
-                ),
-            },
-            getById: { useQuery: () => answered(store.saved) },
-            create: mutation("monitors.create", () => ({ id: "monitor_new" })),
-            update: mutation("monitors.update", (input) => ({ id: input.id })),
-          } as never,
-          "monitorApi.monitors",
-        ),
-        evaluators: createApiFixture(
-          {
-            create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
-            update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
-            assignLabel: mutation("evaluators.assignLabel", () => ({})),
-            getCreationAllowance: { useQuery: () => answered(undefined) },
-            listVersions: {
-              useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
-            },
-          } as never,
-          "monitorApi.evaluators",
-        ),
-        evaluations: createApiFixture(
-          {
-            availableEvaluators: { useQuery: () => answered({ "presidio/pii_detection": {} }) },
-            listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
-            estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
-            testOnlineEvaluation: mutation("test", () => ({
-              window: WINDOW,
-              traces: [verdict()],
-              hasMore: false,
-              totalCostUsd: 0,
-              hasLateCosts: false,
-            })),
-            getOnlineEvaluationBacktestRun: {
-              useQuery: () => ({ data: { run: null }, dataUpdatedAt: 0, refetch: vi.fn() }),
-            },
-            startOnlineEvaluationBacktestRun: {
-              useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
-            },
-            stopOnlineEvaluationBacktestRun: {
-              useMutation: () => ({ mutate: vi.fn(), error: null, isPending: false }),
-            },
-            backtestOnlineEvaluation: mutation("backtest", () => BACKTESTED),
-            backtestOnlineEvaluationOnTraces: mutation("backtestOnTraces", () => ({
-              ...BACKTESTED,
-              window: WINDOW,
-              hasMore: false,
-            })),
-            previewOnlineEvaluationTest: {
-              useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
-                if (String(input.query).includes("media_refs")) return answered(undefined);
-                if (options.enabled) store.writes.push({ procedure: "preview", input });
-                return answered(
-                  options.enabled
-                    ? { window: WINDOW, traces: [LISTED], hasMore: false }
-                    : undefined,
-                );
-              },
-            },
-          } as never,
-          "monitorApi.evaluations",
-        ),
-        dataPrivacy: createApiFixture(
-          {
-            getPiiRedactionLevel: { useQuery: () => answered({ level: "ESSENTIAL" }) },
-            turnOnPiiRedaction: mutation("dataPrivacy.turnOn", () => ({})),
-          } as never,
-          "monitorApi.dataPrivacy",
-        ),
-        modelProvider: {
-          listDecisionModelsForProject: { useQuery: () => answered([]) },
-          getResolvedDefault: { useQuery: () => answered(null) },
-          listAllForProjectForFrontend: {
-            useQuery: () => answered([{ provider: "openai", enabled: true }]),
-          },
-        } as never,
-        instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
-        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
-      },
-      "monitorApi",
-    ),
-  };
-});
+vi.mock("../../../behavior/monitor-api.ts", async () =>
+  (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
+);
 
 const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]);
 
-beforeEach(() => {
-  store.writes = [];
-  store.saved = undefined;
-});
+beforeEach(resetStore);
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 
@@ -228,10 +89,6 @@ async function writeQuery(query: string) {
   await user().click(screen.getByText("Query", { selector: "span" }));
   fireEvent.change(screen.getByTestId("query-statement"), { target: { value: query } });
   await pause();
-}
-
-function wrote(procedure: string) {
-  return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
 }
 
 async function save() {
@@ -288,27 +145,26 @@ describe.each(CASES)("given $kind moved at $level level with $stored mappings", 
   });
 });
 
-describe.each(CASES.filter((one) => !one.checkType.startsWith("custom/")))(
-  "given $kind the editor can write, moved at $level level with $stored mappings",
-  (moved) => {
-    const level = moved.level === "thread" ? "conversation" : "trace";
+describe.each(CASES)("given $kind, moved at $level level with $stored mappings", (moved) => {
+  const level = moved.level === "thread" ? "conversation" : "trace";
 
-    /** @scenario "Test it lists and judges what a moved evaluation reads" */
-    it("judges the evaluation's own mappings", async () => {
-      await open(saved(moved));
-      await user().click(screen.getByTestId("run-test"));
-      await waitFor(() => expect(wrote("test")).toHaveLength(1));
-      expect(wrote("test")[0]).toMatchObject({
-        draft: { level, evaluatorType: moved.checkType, mappings: moved.mappings },
-      });
-      expect(await screen.findByTestId("test-verdict")).toHaveTextContent("pass");
-      await user().click(screen.getByTestId(`test-row-${TRACE_ID}`));
-      expect(screen.getByTestId(`test-detail-${TRACE_ID}`)).toHaveTextContent(
-        "How much is the stay?",
-      );
+  /** @scenario "Test it lists and judges what a moved evaluation reads" */
+  it("judges the evaluation's own mappings", async () => {
+    await open(saved(moved));
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("test")).toHaveLength(1));
+    const isWorkflow = moved.evaluator.type === "workflow";
+    const evaluatorType = isWorkflow ? "custom/workflow_1" : moved.checkType;
+    expect(wrote("test")[0]).toMatchObject({
+      draft: { level, evaluatorType, mappings: moved.mappings },
     });
-  },
-);
+    expect(await screen.findByTestId("test-verdict")).toHaveTextContent("pass");
+    await user().click(screen.getByTestId(`test-row-${TRACE_ID}`));
+    expect(screen.getByTestId(`test-detail-${TRACE_ID}`)).toHaveTextContent(
+      "How much is the stay?",
+    );
+  });
+});
 
 describe("given Backtest on a moved evaluation", () => {
   const judge = {
@@ -364,17 +220,6 @@ describe("given Backtest on a moved evaluation", () => {
   });
 });
 
-describe("given a moved workflow evaluator", () => {
-  /** @scenario "Test it lists and judges what a moved evaluation reads" */
-  it("lists what it reads and says the editor cannot judge with it", async () => {
-    await open(saved(CASES.find((one) => one.checkType.startsWith("custom/"))!));
-
-    expect(screen.getByTestId("test-blocked")).toHaveTextContent(
-      "Test it runs on judges this editor can read.",
-    );
-  });
-});
-
 describe("given a moved evaluation whose query a member edits", () => {
   /** @scenario "A variable added to a moved evaluation replaces its mappings" */
   it("names the query's variable alone and tests it without the mappings", async () => {
@@ -407,9 +252,10 @@ describe("given an evaluation that reads nothing", () => {
   async function expectBlocked() {
     expect(screen.queryByTestId("own-inputs")).toBeNull();
     expect(screen.getByTestId("how-to-judge")).toHaveTextContent(NOTHING);
-    expect(wrote("preview").at(-1)).not.toHaveProperty("mapped");
     expect(screen.getByTestId("run-test")).toBeDisabled();
+    const listings = wrote("preview").length;
     await save();
+    expect(wrote("preview")).toHaveLength(listings);
     expect(wrote("monitors.create")).toEqual([]);
     expect(wrote("monitors.update")).toEqual([]);
     expect(wrote("evaluators.create")).toEqual([]);

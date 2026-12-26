@@ -22,8 +22,10 @@ export async function handleGraphTriggerActivity(
 ): Promise<void> {
   const projectId = context.tenantId;
 
-  // Old-event guard — replay floods, resyncs, late-arriving spans.
-  if (event.occurredAt < nowInstant().epochMilliseconds - 60 * 60 * 1000) return;
+  // Old-event guard: replay floods, resyncs, late-arriving spans. A batch result is dated at the
+  // end of its period, so an evaluation's event is judged on when it was written.
+  const writtenAt = event.createdAt ?? event.occurredAt;
+  if (writtenAt < nowInstant().epochMilliseconds - 60 * 60 * 1000) return;
 
   const triggers = await automation.getActiveGraphTriggersForProject(projectId);
   if (triggers.length === 0) return;

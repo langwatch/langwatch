@@ -29,14 +29,22 @@ import type {
   EvaluationProjectScope,
   OnlineEvaluationBacktestInput,
   OnlineEvaluationBacktestResult,
+  OnlineEvaluationBacktestRunFindInput,
+  OnlineEvaluationBacktestRunFound,
+  OnlineEvaluationBacktestRunRows,
+  OnlineEvaluationBacktestRunRowsInput,
+  OnlineEvaluationBacktestRunStarted,
+  OnlineEvaluationBacktestRunStartInput,
+  OnlineEvaluationBacktestRunStopInput,
+  OnlineEvaluationBacktestRunStopRequested,
+  OnlineEvaluationEstimate,
+  OnlineEvaluationEstimateInput,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
   OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestResult,
   OnlineEvaluationTraceBacktestInput,
   OnlineEvaluationTraceBacktestResult,
-  OnlineEvaluationEstimate,
-  OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
   WarmupEvaluatorsInput,
 } from "./evaluation-trpc.schemas.ts";
@@ -82,7 +90,6 @@ import type {
 } from "./evaluation.responses.ts";
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
-import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
 import type {
   OnlineEvaluationBackfill,
   OnlineEvaluationBackfillPreview,
@@ -92,16 +99,6 @@ import type {
   OnlineEvaluationBackfillStateInput,
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
-import type {
-  OnlineEvaluationBacktestRunFindInput,
-  OnlineEvaluationBacktestRunFound,
-  OnlineEvaluationBacktestRunRows,
-  OnlineEvaluationBacktestRunRowsInput,
-  OnlineEvaluationBacktestRunStarted,
-  OnlineEvaluationBacktestRunStartInput,
-  OnlineEvaluationBacktestRunStopInput,
-  OnlineEvaluationBacktestRunStopRequested,
-} from "./online-evaluation-backtest-run.schemas.ts";
 
 /** Who asks for an estimate: a member, or the credential of a REST request. */
 export type OnlineEvaluationEstimateReader =
@@ -290,8 +287,6 @@ export interface EvaluationApi {
   }): boolean;
   /** One topic-clustering call to langevals, staging an oversized body; aborts with the signal. */
   requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
-  /** One Presidio batch through langevals: main's `/presidio/pii_detection/evaluate` call. */
-  detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 }
 
 export const EvaluationApi = moduleApi<EvaluationApi>()("evaluation");

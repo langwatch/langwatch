@@ -229,8 +229,10 @@ function harness({
       readInputs: async ({ traceId, mappings }) => {
         mappedReads.push({ traceId, mappings });
         const data = { type: "default" as const, data: { input: `mapped ${traceId}` } };
-        return { kind: "built", data, droppedCategories: [], systemInstructions: "" };
+        const lost = { droppedCategories: [], systemInstructions: "", traceMedia: {} };
+        return { kind: "built", data, ...lost };
       },
+      readTraceMedia: async () => ({}),
     },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
