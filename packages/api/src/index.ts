@@ -54,10 +54,10 @@ export {
 export type { RateLimiter, ResponseCache, UpgradeHandler } from "./ports.ts";
 export { jsonTextField } from "./json-text-field.ts";
 export { ConnectUpgradeRouter } from "./ports.ts";
+export type { ProtocolConnection } from "./protocol-connection.ts";
 export {
   WebSocketHost,
   WebSocketProtocol,
-  type ProtocolConnection,
   type WebSocketCaller,
   type WebSocketDoor,
   type WebSocketSessionCaller,

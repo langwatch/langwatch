@@ -1,8 +1,8 @@
 # @langwatch/api
 
-LangWatch's API framework. `package.json` exports eleven entry points: five
+LangWatch's API framework. `package.json` exports thirteen entry points: five
 that features and a module's browser import, five that a process composes
-from, and `./dates`, one schema helper. What a feature declares, `defineTrpcContract`, lives in the light core,
+from, two type entries for contracts, and `./dates`, one schema helper. What a feature declares, `defineTrpcContract`, lives in the light core,
 `@langwatch/module`, so a contract depends on no framework (ARCHITECTURE.md §2).
 
 | Import                  | What it is                                                                                                                                                                                                                                                                                                                                                    |
@@ -13,16 +13,18 @@ from, and `./dates`, one schema helper. What a feature declares, `defineTrpcCont
 | `@langwatch/api/trpc`   | The typed tRPC root and the policy spine every procedure runs through: tracing, request logging, handled-error translation, scope lineage, declared authorization and audit, all over injected ports.                                                                                                                                                         |
 | `@langwatch/api/web`    | The browser's half: `createModuleApi` derives a feature's typed tRPC hooks from its own contract, and `trpcQueryKey` / `trpcQueryFilter` / `useInvalidateProcedure` reach a procedure no contract the package names declares yet. React and `@trpc/react-query` live here and nowhere else in the package. It is the ONLY entry a browser package may import. |
 
-The five a process composes from, and `./dates`:
+The five a process composes from, two for contracts, and `./dates`:
 
-| Import                             | What it is                                                                                          |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `@langwatch/api/hosting`           | One muxer for the process: the API door (`bindApiDoor`), `/api` and the browser app behind `/`      |
-| `@langwatch/api/hosting/selection` | `TransportSelection`: which surfaces (REST, the browser bundle) a process serves, and their headers |
-| `@langwatch/api/hosting/mux`       | The HTTP muxer's listener and its types (`HttpHandler`, `HttpMiddleware`, `HttpTarget`)             |
-| `@langwatch/api/policy`            | The base response policies a process composes from (browser origin, client address, …)              |
-| `@langwatch/api/composition`       | `createTrpcHandlerBinding`: how a process binds a declared procedure                                |
-| `@langwatch/api/dates`             | `flexibleDateSchema`, an epoch-or-ISO date schema (analytics' and trace's contracts import it)      |
+| Import                               | What it is                                                                                          |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `@langwatch/api/hosting`             | One muxer for the process: the API door (`bindApiDoor`), `/api` and the browser app behind `/`      |
+| `@langwatch/api/hosting/selection`   | `TransportSelection`: which surfaces (REST, the browser bundle) a process serves, and their headers |
+| `@langwatch/api/hosting/mux`         | The HTTP muxer's listener and its types (`HttpHandler`, `HttpMiddleware`, `HttpTarget`)             |
+| `@langwatch/api/hosting/door`        | The API door on its own, for a contract that names its types (`RestIdentity`)                       |
+| `@langwatch/api/protocol-connection` | `ProtocolConnection`: one live socket as a protocol handler sees it                                 |
+| `@langwatch/api/policy`              | The base response policies a process composes from (browser origin, client address, …)              |
+| `@langwatch/api/composition`         | `createTrpcHandlerBinding`: how a process binds a declared procedure                                |
+| `@langwatch/api/dates`               | `flexibleDateSchema`, an epoch-or-ISO date schema (analytics' and trace's contracts import it)      |
 
 None re-exports another. A consumer that wants the error vocabulary imports
 `@langwatch/api`; one that wants the REST builder imports `@langwatch/api/rest`;
@@ -333,9 +335,10 @@ src/
   rest/              # "./rest"       defineRestRouter, the REST runtime, addressing, credentials and doors, OpenAPI
   trpc/              # "./trpc"       defineTrpcRouter's root, the one execution path, audit, SSE
   web/               # "./web"        createModuleApi and the browser's tRPC cache-key helpers
-  hosting/           # "./hosting", "./hosting/selection", "./hosting/mux": one muxer, /api and the browser app
+  hosting/           # "./hosting", "./hosting/selection", "./hosting/mux", "./hosting/door": one muxer, /api and the browser app
   policy/            # "./policy"     the base response policies a process composes from
   composition.ts     # "./composition" createTrpcHandlerBinding: how a process binds a declared procedure
+  protocol-connection.ts # "./protocol-connection" one live socket as a protocol handler sees it
   dates.ts           # "./dates"      an epoch-or-ISO date schema
 ```
 
