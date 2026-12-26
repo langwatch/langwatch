@@ -43,6 +43,7 @@ const EVERYTHING_VISIBLE = {
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
+  contentCategories: { tools: { canSee: true } },
 };
 
 const ANNOYED_QUERY =

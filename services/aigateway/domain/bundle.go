@@ -318,6 +318,23 @@ func (c BundleConfig) ReadSpelling(spelling string) ResolvedModel {
 	return ResolvedModel{ModelID: spelling, Source: ModelSourceImplicit}
 }
 
+// ReadName reads the model a request names: the target of the key's alias
+// when the name is one, else the spelling itself. The resolver and the routes
+// that pick a lane before it read names this way, so an alias and its target
+// are never told apart.
+func (c BundleConfig) ReadName(name string) ResolvedModel {
+	alias, ok := c.ModelAliases[name]
+	if !ok {
+		return c.ReadSpelling(name)
+	}
+	resolved := ResolvedModel{ModelID: alias.Model, ProviderID: alias.ProviderID}
+	if alias.ProviderID == "" {
+		resolved = c.ReadSpelling(alias.Model)
+	}
+	resolved.Source = ModelSourceAlias
+	return resolved
+}
+
 // RoutingHandles lists the handles of the key's dispatchable credentials,
 // sorted so an error message reads the same twice. Handles of excluded rows
 // are deliberately absent: a refusal must not offer a row the key cannot use.

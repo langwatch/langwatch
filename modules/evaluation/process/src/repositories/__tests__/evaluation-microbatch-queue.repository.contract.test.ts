@@ -7,9 +7,11 @@
  */
 import { generate } from "@langwatch/ksuid";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  MICROBATCH_QUEUE_TTL_MS,
   queuedTraceOf,
   type MicrobatchQueuedTrace,
 } from "../../rules/evaluation-microbatch.rules.ts";
@@ -148,6 +150,21 @@ function contractCases(backend: Backend): void {
   });
 
   /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("keeps a statement's first refusal until it is cleared, apart from any other", async () => {
+    const repository = backend.repository();
+    const refused = { ...key(), revision: 7, statement: "query" as const };
+
+    expect(await repository.keepFirstRefusal({ ...refused, at: 100 })).toBe(100);
+    expect(await repository.keepFirstRefusal({ ...refused, at: 200 })).toBe(100);
+    expect(await repository.keepFirstRefusal({ ...refused, statement: "end", at: 200 })).toBe(200);
+    expect(await repository.keepFirstRefusal({ ...refused, revision: 8, at: 300 })).toBe(300);
+
+    await repository.clearRefusal(refused);
+    expect(await repository.keepFirstRefusal({ ...refused, at: 400 })).toBe(400);
+    expect(await repository.keepFirstRefusal({ ...refused, statement: "end", at: 500 })).toBe(200);
+  });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
   it("clears a monitor's traces and the monitor, then unlists the empty project", async () => {
     const repository = backend.repository();
     await enqueue("t1", 1);
@@ -172,6 +189,53 @@ describe("given the memory micro-batch queue", () => {
   });
 
   contractCases({ repository: () => repository, projectId: () => "project-1" });
+
+  /** @scenario "The memory and Redis micro-batch queues answer alike" */
+  it("forgets a first refusal after a day, as Redis expires its key", async () => {
+    const refused = { projectId: "project-1", monitorId: "monitor-1", revision: 7 };
+    const statement = "query" as const;
+    const expiresAt = 100 + MICROBATCH_QUEUE_TTL_MS;
+
+    await repository.keepFirstRefusal({ ...refused, statement, at: 100 });
+    expect(await repository.keepFirstRefusal({ ...refused, statement, at: expiresAt - 1 })).toBe(
+      100,
+    );
+    expect(await repository.keepFirstRefusal({ ...refused, statement, at: expiresAt })).toBe(
+      expiresAt,
+    );
+  });
+});
+
+describe("given a Redis whose project listing fails after the slot is written", () => {
+  /** @scenario "A project listing that fails is reported, not answered as queued" */
+  it("throws rather than answer queued, so the caller's retry lists the project", async () => {
+    type Pipeline = ReturnType<RedisConnection["pipeline"]>;
+    const chain: Pipeline = createApiFixture<Pipeline>({
+      zadd: () => chain,
+      pexpire: () => chain,
+      exec: async () => [
+        [new Error("ZADD refused"), null],
+        [null, 1],
+      ],
+    });
+    const repository = RedisEvaluationMicrobatchQueueRepository.create({
+      redis: createApiFixture<RedisConnection>({
+        eval: async () => "queued",
+        pipeline: () => chain,
+      }),
+    });
+
+    await expect(
+      repository.enqueue({
+        projectId: "project-1",
+        monitorId: "monitor-1",
+        slot: "t1",
+        entry: entryOf({ projectId: "project-1", traceId: "t1" }),
+        now: 1,
+        maxQueued: 10,
+      }),
+    ).rejects.toThrow("ZADD refused");
+  });
 });
 
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;

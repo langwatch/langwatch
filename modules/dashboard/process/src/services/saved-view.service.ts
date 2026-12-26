@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   SAVED_VIEW_KSUID_RESOURCE,
   SavedViewNotFoundError,
@@ -23,16 +24,25 @@ const SEED_VIEWS = [
   { name: "Gateway", filters: { "traces.origin": ["gateway"] } },
 ];
 
+type SavedViewAuthz = Pick<AuthzApi, "authorizeContentPermission">;
+
+type SavedViewServiceOptions = Readonly<{
+  repository: SavedViewRepository;
+  authz: SavedViewAuthz;
+}>;
+
 /** The saved-view lifecycle: seeding, ordering and the personal-ownership rule. */
 export class SavedViewService {
   #repository: SavedViewRepository;
+  #authz: SavedViewAuthz;
 
-  private constructor(repository: SavedViewRepository) {
-    this.#repository = repository;
+  private constructor(options: SavedViewServiceOptions) {
+    this.#repository = options.repository;
+    this.#authz = options.authz;
   }
 
-  static create(options: { repository: SavedViewRepository }): SavedViewService {
-    return new SavedViewService(options.repository);
+  static create(options: SavedViewServiceOptions): SavedViewService {
+    return new SavedViewService(options);
   }
 
   /**
@@ -74,9 +84,11 @@ export class SavedViewService {
    */
   async createView({
     projectId,
+    actorId,
     input,
   }: {
     projectId: string;
+    actorId: string;
     input: {
       /** Optional client-provided id, so a client-generated lens id survives the save. */
       id?: string;
@@ -88,6 +100,8 @@ export class SavedViewService {
       kind?: string;
     };
   }): Promise<SavedViewRecord> {
+    if (input.userId === undefined) await this.#authorizeShared({ projectId, userId: actorId });
+
     // `order` is scoped to the kind so the two storage shapes maintain
     // independent ordering.
     const lastView = await this.#repository.findLast({ projectId, kind: input.kind });
@@ -116,7 +130,7 @@ export class SavedViewService {
     viewId: string;
     userId: string;
   }): Promise<SavedViewRecord> {
-    await this.#reachable({ projectId, viewId, userId });
+    await this.#changeable({ projectId, viewId, userId });
 
     return this.#repository.delete({ id: viewId, projectId });
   }
@@ -133,7 +147,7 @@ export class SavedViewService {
     name: string;
     userId: string;
   }): Promise<SavedViewRecord> {
-    await this.#reachable({ projectId, viewId, userId });
+    await this.#changeable({ projectId, viewId, userId });
 
     return this.#repository.update({ id: viewId, projectId, data: { name } });
   }
@@ -162,6 +176,9 @@ export class SavedViewService {
     const missingIds = viewIds.filter((id) => !reachableIds.has(id));
 
     if (missingIds.length > 0) throw new SavedViewReorderUnknownIdsError(missingIds);
+    if (existingViews.some((view) => view.userId === null)) {
+      await this.#authorizeShared({ projectId, userId });
+    }
 
     await this.#repository.updateOrder({ projectId, viewIds });
 
@@ -169,17 +186,21 @@ export class SavedViewService {
   }
 
   /** A view this member may change, or the absence they are answered with. */
-  async #reachable(input: {
-    projectId: string;
-    viewId: string;
-    userId: string;
-  }): Promise<SavedViewRecord> {
+  async #changeable(input: { projectId: string; viewId: string; userId: string }): Promise<void> {
     const view = await this.#repository.findById({ id: input.viewId, projectId: input.projectId });
 
     if (!view) throw new SavedViewNotFoundError();
     if (view.userId !== null && view.userId !== input.userId) throw new SavedViewNotFoundError();
+    if (view.userId === null) await this.#authorizeShared(input);
+  }
 
-    return view;
+  /** The route asks a view permission; a view the project shares is changed, not looked at. */
+  async #authorizeShared(input: Readonly<{ projectId: string; userId: string }>): Promise<void> {
+    await this.#authz.authorizeContentPermission({
+      principal: { type: "user", id: input.userId },
+      projectId: input.projectId,
+      permission: "traces:view",
+    });
   }
 
   /**

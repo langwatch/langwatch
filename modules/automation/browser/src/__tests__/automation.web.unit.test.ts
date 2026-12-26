@@ -5,8 +5,8 @@ import { hostServiceFakes } from "@langwatch/browser/testing";
 import { describe, expect, it } from "vitest";
 
 import { automationWeb } from "../automation.web.ts";
-import { RegisteredAutomationDrawer } from "../features/authoring/ui/sections/automation-drawer.tsx";
 import { RegisteredViewAutomationDrawer } from "../features/authoring/ui/sections/view-automation-drawer.tsx";
+import { RegisteredAutomationEditorDrawer } from "../ui/sections/automation-statement-drawer.tsx";
 
 function browserDocument() {
   const mount = document.createElement("div");
@@ -38,7 +38,7 @@ describe("given a browser that installs automation", () => {
     it("answers with the automation drawer", async () => {
       const loaded = await installedDrawerLoaders([automationWeb]).automation?.();
 
-      expect(loaded).toEqual({ default: RegisteredAutomationDrawer });
+      expect(loaded).toEqual({ default: RegisteredAutomationEditorDrawer });
     });
   });
 
@@ -47,7 +47,7 @@ describe("given a browser that installs automation", () => {
     it("answers with the automation authoring drawer", async () => {
       const loaded = await installedDrawerLoaders([automationWeb]).editAutomationFilter?.();
 
-      expect(loaded).toEqual({ default: RegisteredAutomationDrawer });
+      expect(loaded).toEqual({ default: RegisteredAutomationEditorDrawer });
     });
   });
 

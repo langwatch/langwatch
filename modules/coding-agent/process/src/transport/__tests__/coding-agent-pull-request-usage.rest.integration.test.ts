@@ -120,6 +120,7 @@ async function mount({
             organizationRole: null,
           };
         },
+        recordPersonalProjectLooks: async () => undefined,
       }),
       organizations: createApiFixture<OrganizationApi>({}),
       users: createApiFixture<UserApi>({}),

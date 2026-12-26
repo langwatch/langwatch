@@ -48,6 +48,8 @@ export type OnboardingScope = {
   readonly organizations: readonly OnboardingOrganization[] | undefined;
   readonly project: OnboardingProject | undefined;
   readonly isLoading: boolean;
+  /** True while `organizations` is a restored copy the server has not answered for yet. */
+  readonly isOrganizationListUnconfirmed?: boolean;
 };
 
 /** Who is reading, or `null` while nobody is. */

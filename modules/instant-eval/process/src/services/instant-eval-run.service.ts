@@ -161,6 +161,8 @@ export class InstantEvalRunService {
       // confirmed at a maximum never does: an unrouted run has no ceiling to hold it to.
       if (!routed || !(error instanceof InstantEvalFreeBudgetExhaustedError)) throw error;
       if (confirmedMaxPriceUsd !== undefined) refuseUnheldMaximum();
+      // No hosted classifier could answer it unrouted, so the budget's own refusal stands.
+      if (routed.isOnlyRouted) throw error;
       routed = undefined;
       await this.#reserve({ projectId, caller, accepted, rowLimit, runId, routed });
     }
@@ -211,6 +213,7 @@ export class InstantEvalRunService {
     // A free run whose ceiling does not fit is created unrouted, so its price is the unrouted one.
     if (
       estimate.isPriceMaximum &&
+      !estimate.isOnlyRouted &&
       standing.remainingUsd !== null &&
       estimate.priceUsd > standing.remainingUsd
     ) {

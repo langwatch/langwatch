@@ -1,6 +1,6 @@
 /**
- * The privacy ops functions (ADR-202): each project's PII model scope, and the write that sets it
- * on one Strict rule, both through data-privacy's `*Api` (§3) for the approved organization only.
+ * The privacy ops functions (ADR-202), all through data-privacy's `*Api` (§3): the PII model
+ * scope and its write, what its patterns would cost, and the mark that keeps the model free.
  * Spec: modules/staff-access/specs/staff-access-functions-privacy.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -21,7 +21,10 @@ import {
 
 type PrivacyFunctionDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  dataPrivacy: Pick<DataPrivacyApi, "getPiiModelScope" | "setPiiModelScope">;
+  dataPrivacy: Pick<
+    DataPrivacyApi,
+    "findPiiReadAroundEstimates" | "getPiiModelScope" | "setPiiModelScope" | "setPiiModelKeptFree"
+  >;
 }>;
 
 /** Data privacy refuses a project of another organization as not found, read or write. */
@@ -32,6 +35,9 @@ export class StaffAccessPrivacyFunctionService {
     this.reads = {
       "privacy.pii_model_scope": (call) => this.piiModelScope(call),
       "privacy.set_pii_model_scope": (call) => this.setPiiModelScope(call),
+      "privacy.pii_read_around_estimates": (call) => this.piiReadAroundEstimates(call),
+      "privacy.set_pii_model_kept_free": ({ input, organizationId }) =>
+        this.deps.dataPrivacy.setPiiModelKeptFree({ organizationId, keptFree: input.keptFree }),
     };
   }
 
@@ -78,6 +84,26 @@ export class StaffAccessPrivacyFunctionService {
     return { ...page, items: page.items.flatMap((projectId) => scopes.get(projectId) ?? []) };
   }
 
+  private async piiReadAroundEstimates({
+    input,
+    organizationId,
+  }: {
+    input: StaffAccessFunctionInput<"privacy.pii_read_around_estimates">;
+    organizationId: string;
+  }): Promise<StaffAccessFunctionOutput<"privacy.pii_read_around_estimates">> {
+    const { projectId, days } = input;
+    return pageOf({
+      rows: await this.deps.dataPrivacy.findPiiReadAroundEstimates({
+        organizationId,
+        projectId,
+        days,
+      }),
+      keyOf: ({ day }) => day,
+      name: "privacy.pii_read_around_estimates",
+      ...pageInputOf(input),
+    });
+  }
+
   private setPiiModelScope({
     input,
     organizationId,
@@ -92,6 +118,7 @@ export class StaffAccessPrivacyFunctionService {
       personalOnly: input.personalOnly ?? false,
       fields: input.fields,
       skipCategories: input.skipCategories,
+      readAround: input.readAround,
     });
   }
 }

@@ -28,6 +28,7 @@ import { traceActiveDaysToSend } from "../rules/nurturing-trace-active-day.rules
 import { traceCountsOf } from "../rules/nurturing-trace-day.rules.ts";
 import type { NurturingCopiedProjectsService } from "./nurturing-copied-projects.service.ts";
 import { NurturingTraceActiveDayService } from "./nurturing-trace-active-day.service.ts";
+import { NurturingHoldUnreadError } from "./nurturing.service.ts";
 
 /** Members read and identified per request, so a large organization never opens a burst. */
 const MEMBER_BATCH_SIZE = 100;
@@ -55,6 +56,8 @@ type OrganizationUsageDependencies = Readonly<{
   erasedUsers: Pick<NurturingErasedUserRepository, "findErased">;
   /** Lets each member's trace_active_day of a day out once, across retries and redeliveries. */
   claims: Pick<NurturingClaimRepository, "claim" | "release">;
+  /** Keeps a held member's trace_active_day unclaimed; absent sends to everyone. */
+  openUserIds?: (input: { userIds: readonly string[] }) => Promise<string[]>;
   /** Rejects when Customer.io did not take the call, so the subscriber's job retries. */
   sendBatch: (calls: CioBatchCall[]) => Promise<void>;
   clock: Readonly<{ nowMs: () => number }>;
@@ -78,6 +81,9 @@ type MirroredCounts = { identifyCalls: number };
 
 /** Why a sync sent nothing, as counted and logged. */
 type SkipReason = "no_admin" | "not_placed" | "outside_counting_window";
+
+/** What a sync did: `incomplete` when the organization's creation copy or admin is missing. */
+export type UsageSyncOutcome = "done" | "incomplete";
 
 /** Set once a failure is counted with its own outcome, so the attempt does not count it again. */
 type AttemptState = { counted: boolean };
@@ -105,10 +111,10 @@ export class NurturingOrganizationUsageService {
   }
 
   /** The project's usage changed: its organization's traits go to Customer.io. */
-  async usageChanged({ projectId }: Readonly<{ projectId: string }>): Promise<void> {
-    await this.attempt(async (state) => {
+  async usageChanged({ projectId }: Readonly<{ projectId: string }>): Promise<UsageSyncOutcome> {
+    return this.attempt(async (state) => {
       const organization = await this.copiedOrganizationOf({ projectId });
-      if (organization) await this.syncOrganization(organization, state);
+      return organization ? this.syncOrganization(organization, state) : "incomplete";
     });
   }
 
@@ -130,10 +136,10 @@ export class NurturingOrganizationUsageService {
   }
 
   /** Counts every attempt once: a throw nothing counted yet is an `error`, and still rethrown. */
-  private async attempt(run: (state: AttemptState) => Promise<void>): Promise<void> {
+  private async attempt<Result>(run: (state: AttemptState) => Promise<Result>): Promise<Result> {
     const state: AttemptState = { counted: false };
     try {
-      await run(state);
+      return await run(state);
     } catch (error) {
       if (!state.counted) this.dependencies.syncs.inc({ outcome: "error" });
       throw error;
@@ -168,7 +174,7 @@ export class NurturingOrganizationUsageService {
   private async syncOrganization(
     { organizationId, organizationCreatedAt }: CopiedOrganization,
     state: AttemptState,
-  ): Promise<void> {
+  ): Promise<UsageSyncOutcome> {
     const { projectUsage, traceDays, evaluationDays, placements, milestones, sendBatch, clock } =
       this.dependencies;
     const now = clock.nowMs();
@@ -186,7 +192,7 @@ export class NurturingOrganizationUsageService {
     const adminUserId = organization?.adminUserId;
     if (!adminUserId) {
       this.skipped("no_admin");
-      return;
+      return "incomplete";
     }
     const [usage, evaluated, folded] = await Promise.all([
       projectUsage.findForProjects({ projectIds }),
@@ -217,8 +223,7 @@ export class NurturingOrganizationUsageService {
       throw error;
     }
     const mirrored: MirroredCounts = { identifyCalls: 0 };
-    // Outside the swallowing mirror: a failed read rejects, so the retry sends the events it
-    // would skip.
+    // Outside the swallowing mirror: a failed read rejects, so the retry skips no event.
     const userIds = await this.membersToMirrorOnto({ organizationId });
     const mirrorFailed = await this.tryMirrorOntoMembers({
       organizationId,
@@ -247,6 +252,7 @@ export class NurturingOrganizationUsageService {
       },
       "nurturing organization usage synced",
     );
+    return "done";
   }
 
   /**
@@ -254,7 +260,8 @@ export class NurturingOrganizationUsageService {
    * traits go once as null, on the organization and its members, so a rolling trait cannot say
    * "active" for ever. Later syncs leave them out, and its trace and evaluation rows are dropped.
    * A refused call, an identify's too, throws, so the sweep retries; a retry sends the same nulls
-   * again.
+   * again. An organization whose hold cannot be read is skipped, the rest are still sent, and the
+   * sweep then throws, so it is retried.
    */
   async traceWindowsEnded({
     after,
@@ -268,6 +275,8 @@ export class NurturingOrganizationUsageService {
     const traits = endedTraceWindowTraits();
     let synced = 0;
     let skippedNoAdmin = 0;
+    let skippedHoldUnread = 0;
+    let holdUnread: NurturingHoldUnreadError | undefined;
     // Shared across organizations, so identifyCalls totals the sweep even if it fails midway.
     const mirrored: MirroredCounts = { identifyCalls: 0 };
     try {
@@ -283,9 +292,19 @@ export class NurturingOrganizationUsageService {
           skippedNoAdmin += 1;
           continue;
         }
-        await sendBatch([{ type: "group", userId: adminUserId, groupId: organizationId, traits }]);
-        const userIds = await this.membersToMirrorOnto({ organizationId });
-        await this.mirrorOntoMembers({ userIds, traits, counts: mirrored });
+        try {
+          await sendBatch([
+            { type: "group", userId: adminUserId, groupId: organizationId, traits },
+          ]);
+          const userIds = await this.membersToMirrorOnto({ organizationId });
+          await this.mirrorOntoMembers({ userIds, traits, counts: mirrored });
+        } catch (error) {
+          // The gate logged the failed read; one organization's blip must not stop the shared lane.
+          if (!(error instanceof NurturingHoldUnreadError)) throw error;
+          skippedHoldUnread += 1;
+          holdUnread = error;
+          continue;
+        }
         synced += 1;
       }
     } finally {
@@ -294,12 +313,14 @@ export class NurturingOrganizationUsageService {
           ended: ended.length,
           synced,
           skippedNoAdmin,
+          skippedHoldUnread,
           groupCalls: synced,
           identifyCalls: mirrored.identifyCalls,
         },
         "nurturing trace windows ended",
       );
     }
+    if (holdUnread) throw holdUnread;
   }
 
   /**
@@ -360,8 +381,8 @@ export class NurturingOrganizationUsageService {
   }
 
   /**
-   * Mirrors the traits onto the members, swallowing a failure: the group call stands, and the next
-   * sync mirrors again, as the other sinks' failures. `counts` is an out-parameter, so a batch that
+   * Mirrors the traits onto the members, swallowing a refusal: the group call stands, and the next
+   * sync mirrors again. An unread hold rejects, so the job retries. `counts` is an out-parameter, so a batch that
    * fails midway still reports the identifies already sent. Answers whether the mirror failed.
    */
   private async tryMirrorOntoMembers({
@@ -379,6 +400,7 @@ export class NurturingOrganizationUsageService {
       await this.mirrorOntoMembers({ userIds, traits, counts });
       return false;
     } catch (error) {
+      if (error instanceof NurturingHoldUnreadError) throw error;
       this.dependencies.logger.warn(
         { error, organizationId },
         "an organization's usage could not be mirrored onto its members",

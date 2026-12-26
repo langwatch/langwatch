@@ -46,7 +46,7 @@ func (a *App) coreDispatch(ctx context.Context, call *pipeline.Call) (*domain.Re
 				err = upstreamErrorFromResponse(resp)
 				resp = nil
 			}
-			return resp, stampUpstreamProvider(err, cred)
+			return resp, stampUpstream(err, call.Request, cred)
 		}, classifyProviderError)
 	call.Meta.Update(func(m *pipeline.Meta) { m.FallbackCount = countFallbacks(el) })
 	a.recordDispatch(ctx, call, creds, el)
@@ -71,7 +71,7 @@ func (a *App) coreDispatchStream(ctx context.Context, call *pipeline.Call) (doma
 		func(ctx context.Context, slotID string) (domain.StreamIterator, error) {
 			cred := findCredential(creds, slotID)
 			iter, err := a.providers.DispatchStream(ctx, call.Request, cred)
-			return iter, stampUpstreamProvider(err, cred)
+			return iter, stampUpstream(err, call.Request, cred)
 		}, classifyProviderError)
 	call.Meta.Update(func(m *pipeline.Meta) { m.FallbackCount = countFallbacks(el) })
 	provider, model := a.recordDispatch(ctx, call, creds, el)
@@ -96,13 +96,19 @@ func upstreamErrorFromResponse(resp *domain.Response) error {
 	}
 }
 
-// stampUpstreamProvider names the credential's provider on an upstream error
-// so the surviving error of a multi-provider chain says which account it
+// stampUpstream names the model and the credential's provider on an upstream
+// error, so the surviving error of a multi-provider chain says which account it
 // came from. A no-op for gateway-taxonomy errors and already-stamped ones.
-func stampUpstreamProvider(err error, cred domain.Credential) error {
+func stampUpstream(err error, req *domain.Request, cred domain.Credential) error {
 	var ue *domain.UpstreamError
-	if errors.As(err, &ue) && ue.Provider == "" {
+	if !errors.As(err, &ue) {
+		return err
+	}
+	if ue.Provider == "" {
 		ue.Provider = string(cred.ProviderID)
+	}
+	if ue.Model == "" {
+		ue.Model = resolvedModelID(req)
 	}
 	return err
 }

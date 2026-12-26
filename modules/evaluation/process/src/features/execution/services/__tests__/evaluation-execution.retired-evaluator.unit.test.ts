@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import {
   EvaluationExecutionService,
   type EvaluationExecutionDeps,
@@ -65,6 +66,7 @@ function run() {
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
   };
 
   return EvaluationExecutionService.create(deps).executeForData({

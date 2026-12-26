@@ -1,12 +1,12 @@
 /**
- * The `currency.*` procedure, declared once: which of the two currencies a
- * reader's prices are shown in, and the country that was decided from. The
- * name is the browser's cache key, so it is the wire name the pages call.
+ * The `currency.*` procedures, declared once: which of the two currencies a reader's prices are
+ * shown in, with the country that was decided from, and the one an organization is billed in.
+ * The names are the browser's cache keys, so they are the wire names the pages call.
  */
 import { defineTrpcContract, type Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { detectedCurrencySchema } from "./pricing.ts";
+import { currencySchema, detectedCurrencySchema } from "./pricing.ts";
 
 /**
  * Anything, and nothing is read from it. Narrowing this would start refusing a
@@ -23,6 +23,11 @@ export const currencyTrpc = defineTrpcContract("currency")
   .query("detectCurrency")
   .withInput(detectCurrencyInputSchema)
   .withOutput(detectedCurrencySchema)
+
+  // What the subscription is charged in, whatever its plan is called; null when nothing fixes one.
+  .query("billedCurrency")
+  .withInput(z.object({ organizationId: z.string() }))
+  .withOutput(z.object({ currency: currencySchema.nullable() }))
   .build();
 
 const currencyRequestHeadersSchemaDefinition = z

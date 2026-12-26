@@ -23,21 +23,23 @@ export function wireFoldEventLoaders<Stored extends Event>({
   fold: Pick<
     FoldProjectionDefinition<unknown>,
     "eventLoader" | "eventLoaderUpTo" | "eventLoaderUpToPaged" | "eventLogProbe"
-  >;
+  > & { options?: { lastCopyWins?: boolean } };
   log: AggregateEventLog<Stored>;
 }): void {
+  const everyCopy = fold.options?.lastCopyWins === true;
   fold.eventLoader ??= async (ctx) => {
     const events = await eventStore.getEvents({
       aggregateId: ctx.aggregateId,
       context: { tenantId: createTenantId(ctx.tenantId) },
       aggregateType,
       anchorOccurredAtMs: ctx.occurredAtMs,
+      everyCopy,
     });
     return [...events].toSorted((a, b) => (a.occurredAt ?? 0) - (b.occurredAt ?? 0));
   };
   // History up to AND including the delivered event in log order, so a store-miss re-fold
   // never pre-applies an event persisted but still queued (per-aggregate FIFO delivers it next).
-  fold.eventLoaderUpTo ??= loadUpTo({ aggregateType, eventStore });
+  fold.eventLoaderUpTo ??= loadUpTo({ aggregateType, eventStore, everyCopy });
   // One page in event_log's key order; no occurredAt re-sort, as the streaming path
   // serves order-insensitive folds only.
   const getEventsUpToPaged = eventStore.getEventsUpToPaged?.bind(eventStore);
@@ -80,7 +82,8 @@ export function wireMapEventLoader<Stored extends Event>({
 function loadUpTo<Stored extends Event>({
   aggregateType,
   eventStore,
-}: AggregateEventLog<Stored>): (ctx: {
+  everyCopy = false,
+}: AggregateEventLog<Stored> & { everyCopy?: boolean }): (ctx: {
   tenantId: string;
   aggregateId: string;
   upToEvent: Event;
@@ -91,6 +94,7 @@ function loadUpTo<Stored extends Event>({
       context: { tenantId: createTenantId(ctx.tenantId) },
       aggregateType,
       upToEvent: ctx.upToEvent as Stored,
+      everyCopy,
     });
     return [...events].toSorted((a, b) => (a.occurredAt ?? 0) - (b.occurredAt ?? 0));
   };

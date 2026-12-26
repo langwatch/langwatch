@@ -17,9 +17,22 @@ export const reportDispatchIntentSchema = z.object({
 });
 type ReportDispatchIntent = z.infer<typeof reportDispatchIntentSchema>;
 
+/** How a dispatch that did not fail ended; `held` sent nothing (ADR-272). */
+export type ReportDispatchOutcome = "sent" | "held";
+
+/** The previous release refuses an outcome it does not know, so a held run is stored as cleared. */
+const SETTLED_AS = {
+  sent: "sent",
+  held: "cleared",
+} as const satisfies Record<ReportDispatchOutcome, ReportRunOutcome>;
+
 /** Renders and sends one report slot; the outbox retries it, so it must tolerate a repeat. */
 export interface ReportDispatcher {
-  dispatch(input: { projectId: string; triggerId: string; slot: number }): Promise<void>;
+  dispatch(input: {
+    projectId: string;
+    triggerId: string;
+    slot: number;
+  }): Promise<ReportDispatchOutcome>;
 }
 
 /** Tells the report's schedule that a run's dispatch has ended; late-bound to the pipeline. */
@@ -72,8 +85,9 @@ export function runReportDispatch({
   return async (payload, context) => {
     const { requestId, triggerId } = payload;
     const { projectId } = context;
+    let outcome: ReportDispatchOutcome;
     try {
-      await dispatcher.dispatch({ projectId, triggerId, slot: payload.slot });
+      outcome = await dispatcher.dispatch({ projectId, triggerId, slot: payload.slot });
     } catch (error) {
       if (requestId && isFinalAttempt({ error, attempt: context.attempt })) {
         await settle({ runs, projectId, triggerId, requestId, outcome: "failed" });
@@ -81,7 +95,7 @@ export function runReportDispatch({
       throw error;
     }
     if (requestId) {
-      await settle({ runs, projectId, triggerId, requestId, outcome: "sent" });
+      await settle({ runs, projectId, triggerId, requestId, outcome: SETTLED_AS[outcome] });
     }
   };
 }

@@ -130,6 +130,20 @@ describe("given an evaluator this install left out", () => {
       });
       expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
     });
+
+    /** @scenario "A default install runs language detection without a download" */
+    it("does not mark language detection where an NLP service answers it", async () => {
+      const catalogue = await createEvaluationTestApp({
+        members: {
+          environment: new TestEvaluationInstallEnvironment({
+            LANGWATCH_ENABLE_LINGUA: "false",
+            LANGWATCH_NLP_SERVICE: "http://localhost:5561",
+          }),
+        },
+      }).listEvaluators({ projectId: PROJECT_ID });
+
+      expect(catalogue["lingua/language_detection"]?.unavailable).toBeUndefined();
+    });
   });
 });
 
@@ -226,6 +240,32 @@ describe("given one trace is re-evaluated", () => {
         label: "ok",
         details: "looks fine",
       });
+    });
+
+    /** @scenario "A trace re-evaluated on demand stores its failure's cause" */
+    it.each([
+      [
+        {
+          status: "error" as const,
+          error_type: "CODE_EVALUATOR_ERROR",
+          details: "order 401 has no items",
+          traceback: [],
+        },
+        "evaluator_error",
+      ],
+      [
+        { status: "skipped" as const, details: "No contexts", reason: "evaluator_missing_field" },
+        "evaluator_missing_field",
+      ],
+    ])("reports the cause of %o", async (outcome, reason) => {
+      const report = new TestEvaluationReport();
+      const app = createEvaluationTestApp({
+        members: { rescore: new TestEvaluationRescore(outcome), report },
+      });
+
+      await app.runTraceEvaluation(runInput, { id: USER_ID });
+
+      expect(report.reported).toEqual([expect.objectContaining({ reason })]);
     });
 
     it("attributes the run to the caller", async () => {

@@ -3,6 +3,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 /**
  * @vitest-environment node
  * The feature boots as a whole: the installer, its repositories and the one app
@@ -20,6 +21,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -55,6 +57,7 @@ function process(
       "feature-flag": createApiFixture<FeatureFlagApi>(),
       evaluator: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
       monitor: createApiFixture<MonitorApi>(),
+      "stored-object": createApiFixture<StoredObjectApi>(),
       dataset: createApiFixture<DatasetApi>(),
       "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>(),
       analytics: createApiFixture<AnalyticsApi>(),
@@ -62,6 +65,7 @@ function process(
       organization: createApiFixture<OrganizationApi>(),
       notification: createApiFixture<NotificationService>(),
       "data-privacy": createApiFixture<DataPrivacyApi>(),
+      entitlement: createApiFixture<EntitlementApi>(),
       "data-retention": createApiFixture<DataRetentionApi>({
         getPlatformDefaultRetentionDays: () => 30,
         getResolvedForProject: async () => RETAINED,

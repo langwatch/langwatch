@@ -44,8 +44,11 @@ const TEMPLATE: BoardTemplate = {
   ],
 };
 
-/** Boards and widgets from memory; `refuseWidgets` answers every widget create with a refusal. */
-function inMemoryServer({ refuseWidgets = false }: { refuseWidgets?: boolean } = {}) {
+/** Boards and widgets from memory; each flag answers every such create with a refusal. */
+function inMemoryServer({
+  refuseBoards = false,
+  refuseWidgets = false,
+}: { refuseBoards?: boolean; refuseWidgets?: boolean } = {}) {
   const state = {
     calls: [] as UiProcedureCall[],
     boards: [] as { id: string }[],
@@ -55,7 +58,11 @@ function inMemoryServer({ refuseWidgets = false }: { refuseWidgets?: boolean } =
     state.calls.push(call);
     const input = (call.input ?? {}) as Record<string, unknown>;
     switch (call.path) {
-      case "boards.create": {
+      case "boards.createAtScope": {
+        if (refuseBoards) {
+          const meta = { permission: "analytics:update" };
+          return Promise.reject(new UiProcedureRefusal("permission_denied", 403, meta));
+        }
         const board = { id: `board-${state.boards.length + 1}`, ...input };
         state.boards.push(board);
         return Promise.resolve(board);
@@ -130,8 +137,8 @@ describe("starting a board from a template", () => {
       await user.click(screen.getByRole("button", { name: "Start from template" }));
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-1"]));
-      expect(inputsTo(server, "boards.create")).toEqual([
-        { projectId: "proj-1", name: "Small deck" },
+      expect(inputsTo(server, "boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: "Small deck", scope: "PROJECT" },
       ]);
       expect(inputsTo(server, "boards.update")).toEqual([
         { projectId: "proj-1", dashboardId: "board-1", description: "Two widgets side by side." },
@@ -171,10 +178,25 @@ describe("starting a board from a template", () => {
       await user.click(screen.getByRole("button", { name: "Start from template" }));
 
       await waitFor(() =>
-        expect(inputsTo(server, "boards.create")).toEqual([
-          { projectId: "proj-1", name: "Small deck 3" },
+        expect(inputsTo(server, "boards.createAtScope")).toEqual([
+          { projectId: "proj-1", name: "Small deck 3", scope: "PROJECT" },
         ]),
       );
+    });
+  });
+
+  describe("given a member who may create dashboards but not edit them", () => {
+    /** @scenario "A dashboard that comes with widgets is refused before anything is written" */
+    it("reports the refusal and writes nothing after it", async () => {
+      const user = userEvent.setup();
+      const server = inMemoryServer({ refuseBoards: true });
+      const host = startFromTemplate({ server });
+
+      await user.click(screen.getByRole("button", { name: "Start from template" }));
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(server.state.calls.map(({ path }) => path)).toEqual(["boards.createAtScope"]);
+      expect(host.navigations).toEqual([]);
     });
   });
 
