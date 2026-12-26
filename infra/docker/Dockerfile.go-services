@@ -89,6 +89,10 @@ RUN set -eux; \
     find /pylibs -type d -name "tests" -prune -exec rm -rf {} +; \
     find /pylibs/babel/locale-data -type f ! -name 'en*.dat' ! -name 'root.dat' -delete 2>/dev/null || true; \
     du -sh /pylibs
+# The runtime writes no bytecode, so without this each format check compiles these libraries again.
+RUN python -m compileall -q --invalidation-mode unchecked-hash \
+      /pylibs/sqlglot /pylibs/markdown /pylibs/jsonschema /pylibs/jsonschema_specifications \
+      /pylibs/referencing /pylibs/attr /pylibs/attrs
 
 # ─── Runtime every target shares ───────────────────────────────────────────────
 # distroless/python3 (Python 3.11) provides a stdlib python3 for the code-block

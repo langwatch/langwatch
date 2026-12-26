@@ -10,6 +10,7 @@ import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
 import { bodyText, bodyType } from "../rules/canonical-log-correlation.rules.ts";
+import { withReportedAgainMarked } from "../rules/canonical-log-evaluation-result.rules.ts";
 import {
   canonicalPayloadParts,
   logRedactionRecordKey,
@@ -66,25 +67,6 @@ type PreparationContext = Readonly<{
 
 type PreparedCanonicalLogRecord = LogPreparation["accepted"][number];
 
-/**
- * The records of one request share one accepted time, so a record that repeats an event on its
- * trace says how many came before it: whoever hears them one by one can still tell their order.
- */
-function withRepeatsCounted(accepted: PreparedCanonicalLogRecord[]): PreparedCanonicalLogRecord[] {
-  const seen = new Map<string, number>();
-
-  return accepted.map((prepared) => {
-    const { eventName, wireTraceId } = prepared.record;
-    if (eventName === "" || wireTraceId === "") return prepared;
-    const key = `${wireTraceId}:${eventName}`;
-    const before = seen.get(key) ?? 0;
-    seen.set(key, before + 1);
-    if (before === 0) return prepared;
-
-    return { ...prepared, record: { ...prepared.record, repeatInRequest: before } };
-  });
-}
-
 export class CanonicalLogService {
   private constructor(private readonly redaction: LogRedaction) {}
 
@@ -119,7 +101,7 @@ export class CanonicalLogService {
       }
     }
     return {
-      accepted: withRepeatsCounted(tally.accepted),
+      accepted: withReportedAgainMarked(tally.accepted),
       rejectedLogRecords: tally.rejectedLogRecords,
       errors: tally.errors,
     };

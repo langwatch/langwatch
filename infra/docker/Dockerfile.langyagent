@@ -165,12 +165,12 @@ WORKDIR /src
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter "langwatch..." --filter "@langwatch/langyworker..."
 
 # Back to the SDK for the generator + compile steps below, which resolve their
-# inputs (../../modules, ../../packages, ../../specs, ../../services/langevals,
-# ../../feature-map.json) relative to it.
+# inputs (../../modules, ../../packages, ../../specs, ../../feature-map.json)
+# relative to it.
 WORKDIR /src/sdks/typescript
 
 # The CLI imports types GENERATED from first-party source: copy-types.sh copies
-# the Zod-first contract modules out of packages/ + services/langevals/ and
+# the Zod-first contract modules out of modules/ and packages/ and
 # derives default-prompt-model.generated.ts from the model catalogue, and the
 # OpenAPI client is generated from the API's OpenAPI document. Those sources live
 # OUTSIDE sdks/typescript/ and the install ran with --ignore-scripts, so the

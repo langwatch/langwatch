@@ -68,6 +68,26 @@ describe("given an LLM judge online evaluation that maps contexts", () => {
   });
 });
 
+describe("given an online SQL Query Equivalence evaluation that maps expected contexts", () => {
+  /** @scenario "A trace with no table schemas is skipped by SQL Query Equivalence" */
+  it("skips a trace that has none", async () => {
+    await expect(
+      dataFor({
+        evaluatorType: "ragas/sql_query_equivalence",
+        mapping: {
+          output: { source: "output" },
+          expected_output: { source: "input" },
+          expected_contexts: { source: "metadata", key: "schemas" },
+        },
+      }),
+    ).rejects.toMatchObject({
+      code: "evaluator_missing_field",
+      message: "This trace has no expected contexts, so the evaluator skipped it",
+      meta: { field: "expected_contexts", onTrace: true },
+    });
+  });
+});
+
 describe("given a trace whose output is the JSON text of an empty list", () => {
   it("sends the text to the evaluator, since a format check reads it as a value", async () => {
     const data = await EvaluationDataService.create(

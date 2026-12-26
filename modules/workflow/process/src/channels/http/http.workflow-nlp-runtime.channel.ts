@@ -3,6 +3,7 @@
  */
 import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
+import { WorkflowEngineNotConfiguredError } from "@langwatch/workflow-contract";
 
 import {
   type WorkflowNlpRuntime,
@@ -247,6 +248,6 @@ export class UnconfiguredWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime
   private constructor(private readonly reason: string) {}
 
   dispatch(_input: WorkflowNlpDispatchInput): Promise<WorkflowNlpDispatchResponse> {
-    return Promise.reject(new Error(this.reason));
+    return Promise.reject(new WorkflowEngineNotConfiguredError(this.reason));
   }
 }

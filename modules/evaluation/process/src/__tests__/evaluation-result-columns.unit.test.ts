@@ -412,6 +412,29 @@ describe("Feature: An online evaluation run records its result columns", () => {
       );
     });
 
+    /** @scenario An audit sent under a stored result's id replaces nothing in the event log */
+    it("gives an audit's report a key and a job of its own", async () => {
+      const reportOf = async (origin: "online" | "audit") => {
+        const validated = Report.schema.validate({ ...payload, origin });
+        if (!validated.success) throw new Error("the report command was refused");
+        const [event] = await new Report().handle({
+          tenantId: createTenantId("project-1"),
+          aggregateId: "eval-evaluate",
+          type: EVALUATION_COMMAND_TYPES.REPORT,
+          data: validated.data,
+        });
+        return {
+          key: evaluationReportedEventSchema.parse(event).idempotencyKey,
+          job: Report.makeJobId?.(validated.data),
+        };
+      };
+      const [online, audit] = [await reportOf("online"), await reportOf("audit")];
+
+      expect(online.key).toBe("project-1:eval-evaluate:reported");
+      expect(audit.key).toBe("project-1:eval-evaluate:audit:reported");
+      expect(audit.job).not.toBe(online.job);
+    });
+
     /** @scenario A report with an origin this release does not know is refused */
     it("refuses an origin it does not know instead of dropping it", () => {
       expect(Report.schema.validate({ ...payload, origin: "replay" }).success).toBe(false);

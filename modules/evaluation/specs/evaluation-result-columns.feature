@@ -1,6 +1,6 @@
 Feature: An online evaluation run records its result columns
 
-  Each run records, beside its verdict, why it ran (Origin: online, backfill, audit or evaluate,
+  Each run records, beside its verdict, why it ran (Origin: online, backfill or evaluate,
   a plain call to the evaluate route that is never an online run), the kind
   of evaluator that judged it (Engine: llm_judge, decision, agent, code, query or specialised),
   what the judge read (JudgedOn: text, audio or image), the reason code on a fail (Reason), the
@@ -109,6 +109,12 @@ Feature: An online evaluation run records its result columns
     Given the LangWatchQL evaluations view
     Then it exposes Origin, Engine, JudgedOn, Reason, ConversationId and CostUsd
     And Reason needs output content access and CostUsd needs cost:view, as on every other view
+
+  @unit
+  Scenario: The Origin column is described by the origins a stored run has
+    Given the LangWatchQL evaluations view
+    Then its Origin column is described as online, backfill or evaluate
+    And not as audit, because no audit result is stored as a run
 
   @unit
   Scenario: A report that names the evaluate origin carries it to its run
