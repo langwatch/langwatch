@@ -79,6 +79,12 @@ Feature: Langy UI actions fall back to the backend and the page catches up
     Then the rest of the workbench is still answered
     And the dataset is marked as having its rows unavailable
 
+  @unit
+  Scenario: get-state leaves dataset rows out for a key that may not read datasets
+    Given a key that may view experiments but not datasets
+    When the backend serves the read
+    Then the workbench is answered without any dataset row or row count
+
   @integration
   Scenario: A run started with no browser covers what the workbench holds
     Given no page answered a workbench.run dispatch

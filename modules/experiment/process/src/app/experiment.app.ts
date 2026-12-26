@@ -1096,6 +1096,7 @@ export class ExperimentModule implements ExperimentApi {
     projectId: string;
     slug: string;
     includeResults?: boolean;
+    includeDatasetRows?: boolean;
   }): Promise<SavedWorkbenchRead> {
     return this.#workbenchVersions.projectSavedBySlug(input);
   }

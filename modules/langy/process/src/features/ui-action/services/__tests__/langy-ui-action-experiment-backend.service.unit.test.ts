@@ -32,10 +32,16 @@ describe("LangyUiActionExperimentBackendService.project", () => {
       projectId: "project_1",
       target: "my-experiment",
       payload: { includeResults: false },
+      canReadDatasets: true,
     });
 
     expect(asked).toStrictEqual([
-      { projectId: "project_1", slug: "my-experiment", includeResults: false },
+      {
+        projectId: "project_1",
+        slug: "my-experiment",
+        includeResults: false,
+        includeDatasetRows: true,
+      },
     ]);
     expect(read.version).toBe(7);
     expect(read.projection).toMatchObject({ name: "My experiment", datasets: [] });
@@ -49,7 +55,12 @@ describe("LangyUiActionExperimentBackendService.project", () => {
       projects: createApiFixture<Pick<ProjectApi, "findIdentity">>(),
     });
 
-    const read = await backend.project({ projectId: "project_1", target: "fresh", payload: {} });
+    const read = await backend.project({
+      projectId: "project_1",
+      target: "fresh",
+      payload: {},
+      canReadDatasets: false,
+    });
 
     expect(read).toStrictEqual({ version: 0, projection: { source: "saved", state: null } });
   });

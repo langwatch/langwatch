@@ -58,8 +58,9 @@ export class ExperimentWorkbenchVersionService {
     projectId: string;
     slug: string;
     includeResults?: boolean;
+    includeDatasetRows?: boolean;
   }): Promise<SavedWorkbenchRead> {
-    const { projectId, slug, includeResults } = input;
+    const { projectId, slug, includeResults, includeDatasetRows = false } = input;
     const view = await this.#experiments.getWorkbenchState({ projectId, slug });
     if (!view.state) return readSavedWorkbench({ view });
     // A saved target may predate its declared fields; the resolver reads only its references.
@@ -71,7 +72,9 @@ export class ExperimentWorkbenchVersionService {
     const [targetNames, datasets] = await Promise.all([
       this.#workbenchTargetNames({ projectId, targets }),
       Promise.all(
-        view.state.datasets.map((dataset) => this.#withSampleRows({ projectId, dataset })),
+        view.state.datasets.map((dataset) =>
+          this.#withSampleRows({ projectId, dataset, includeDatasetRows }),
+        ),
       ),
     ]);
     const state = { ...view.state, datasets };
@@ -82,12 +85,17 @@ export class ExperimentWorkbenchVersionService {
   async #withSampleRows({
     projectId,
     dataset,
+    includeDatasetRows,
   }: {
     projectId: string;
     dataset: SavedStateDataset;
+    includeDatasetRows: boolean;
   }): Promise<SavedStateDataset> {
-    const { datasetId } = dataset;
-    if (dataset.type !== "saved" || !datasetId) return dataset;
+    if (dataset.type !== "saved") return dataset;
+    // Rows a client stored in the snapshot are stale, so they never stand in for the owner's.
+    const { savedRecords: _rows, savedRecordsCut: _cut, ...reference } = dataset;
+    const { datasetId } = reference;
+    if (!includeDatasetRows || !datasetId) return reference;
     try {
       const { data, pagination } = await this.#firstRows({
         projectId,
@@ -95,14 +103,14 @@ export class ExperimentWorkbenchVersionService {
         limit: SAMPLE_ROWS,
       });
       return {
-        ...dataset,
+        ...reference,
         savedRecords: data.map(({ id, entry }) => ({ ...entry, id })),
         savedRecordsCut: { loadedRows: data.length, totalRows: pagination.total },
       };
     } catch (error) {
       // A deleted or still-preparing dataset must not hide the rest of the board.
       logger.warn({ projectId, datasetId, error }, "Saved dataset rows unavailable for the board");
-      return dataset;
+      return reference;
     }
   }
 

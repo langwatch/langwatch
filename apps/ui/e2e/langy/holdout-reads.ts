@@ -12,6 +12,8 @@ const READS_SETUP = /experiment\W+get-state\b/;
 const READS_RESULTS = /experiment\W+results\b/;
 const VERSION_ONLY = /--fields\W+version\b/;
 const JQ_FILTER = /--jq[\s=]+(["'])(.*?)\1/;
+/** The table ignores `--jq` and prints the rows. */
+const TABLE_OUTPUT = /(?:--format|--output|\s-[fo])[\s=]*["']?table\b/;
 const LIST = String.raw`\.(?:dataset|evaluations)`;
 const NAME = "(?:datasetRow|index|passed|status|targetId|traceId)";
 const FIELDS = String.raw`(?:\.${NAME}|\{ ?${NAME}(?: ?, ?${NAME})* ?\})`;
@@ -34,6 +36,7 @@ const EXCLUDED = /--exclude-index\W+(\d+(?:\s*,\s*\d+)*)/;
 const INCLUDED = /--index\W+(\d+(?:\s*,\s*\d+)*)/;
 
 function printsNoRow(command: string): boolean {
+  if (TABLE_OUTPUT.test(command)) return false;
   const filter = JQ_FILTER.exec(command)?.[2]?.replaceAll(/\s+/g, " ").trim();
   return filter !== undefined && PRINTS_NO_ROW.some((shape) => shape.test(filter));
 }

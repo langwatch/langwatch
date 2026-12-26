@@ -158,7 +158,15 @@ describe("ExperimentWorkbenchVersionService.projectSavedBySlug", () => {
       state: {
         ...savedState,
         datasets: [
-          { id: "dataset_1", name: "Emails", type: "saved", datasetId: "saved_1", columns },
+          {
+            id: "dataset_1",
+            name: "Emails",
+            type: "saved",
+            datasetId: "saved_1",
+            columns,
+            savedRecords: [{ id: "stale", input: "stale email" }],
+            savedRecordsCut: { loadedRows: 1, totalRows: 1 },
+          },
         ],
       },
     };
@@ -170,14 +178,14 @@ describe("ExperimentWorkbenchVersionService.projectSavedBySlug", () => {
       createdAt: new Date("2026-09-24T10:00:00.000Z"),
       updatedAt: new Date("2026-09-24T10:00:00.000Z"),
     });
-    const readWith = (listRecords: DatasetApi["listRecords"]) =>
+    const readWith = (listRecords: DatasetApi["listRecords"], includeDatasetRows = true) =>
       ExperimentWorkbenchVersionService.create({
         experiments: createApiFixture<ExperimentService>({
           getWorkbenchState: async () => onSavedDataset,
         }),
         workbenchTargetNames: async () => ({}),
         datasets: createApiFixture<DatasetApi>({ listRecords }),
-      }).projectSavedBySlug({ projectId: "project_1", slug: "my-experiment" });
+      }).projectSavedBySlug({ projectId: "project_1", slug: "my-experiment", includeDatasetRows });
     const pageOf = ({ limit, total }: { limit: number; total: number }) => ({
       data: Array.from({ length: limit }, (_, row) => recordOf(row)),
       pagination: { page: 1, limit, total, totalPages: Math.ceil(total / limit) },
@@ -225,7 +233,20 @@ describe("ExperimentWorkbenchVersionService.projectSavedBySlug", () => {
 
       expect(read).toMatchObject({
         name: "My experiment",
-        datasets: [{ rowCount: 0, rowsUnavailable: true }],
+        datasets: [{ rowCount: 0, rowsUnavailable: true, sampleRows: [] }],
+      });
+    });
+
+    it("reads no row for a caller that may not read datasets", async () => {
+      const asked: unknown[] = [];
+      const read = await readWith(async (input) => {
+        asked.push(input);
+        return pageOf({ limit: 3, total: 40 });
+      }, false);
+
+      expect(asked).toStrictEqual([]);
+      expect(read).toMatchObject({
+        datasets: [{ rowCount: 0, rowsUnavailable: true, sampleRows: [] }],
       });
     });
   });

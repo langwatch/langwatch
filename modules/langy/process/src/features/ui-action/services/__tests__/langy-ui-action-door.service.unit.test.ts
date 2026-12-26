@@ -82,6 +82,43 @@ describe("given the CLI's UI-action door", () => {
     });
   });
 
+  describe("when it dispatches a read of the workbench", () => {
+    /** @scenario "get-state leaves dataset rows out for a key that may not read datasets" */
+    it.each([
+      { granted: ["experiments:view", "datasets:view"], canReadDatasets: true },
+      { granted: ["experiments:view"], canReadDatasets: false },
+    ])("tells the fallback whether $granted covers dataset rows", async (expected) => {
+      const dispatched: unknown[] = [];
+      const service = LangyUiActionDoorService.create({
+        callers: {
+          getCaller: async () => ({ dark: false, projectId: PROJECT.id, userId: "user-1" }),
+        },
+        catalog: LangyUiActionCatalogService.create(),
+        authz: createApiFixture<AuthzApi>({
+          hasApiKeyPermission: async ({ permission }) => expected.granted.includes(permission),
+        }),
+        actions: createApiFixture<LangyUiActionService>({
+          dispatch: async (input) => {
+            dispatched.push(input);
+            return {
+              status: "done",
+              executedVia: "backend",
+              actionId: "action-1",
+              kind: input.kind,
+              result: null,
+            };
+          },
+        }),
+      });
+
+      await service.dispatch(
+        dispatch({ conversationId: "c", kind: "workbench.getState", payload: {} }),
+      );
+
+      expect(dispatched).toMatchObject([{ canReadDatasets: expected.canReadDatasets }]);
+    });
+  });
+
   describe("when it lists the catalogue", () => {
     it("lists every page family's kinds with their permission", async () => {
       const listed = await door({}).list({ actor: null, projectId: PROJECT.id });

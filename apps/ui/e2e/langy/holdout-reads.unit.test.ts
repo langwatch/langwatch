@@ -53,6 +53,8 @@ describe("heldOutRowsRead", () => {
       ["langwatch experiment get-state sorter --format json", "1, 2"],
       ["langwatch experiment results sorter --filter failed --format json", "1, 2"],
       ["langwatch experiment results sorter --jq '.dataset[] | {datasetRow, entry}'", "1, 2"],
+      ["langwatch experiment results sorter --output table --jq '.meta'", "1, 2"],
+      ["langwatch experiment results sorter -f table --jq '.dataset | length'", "1, 2"],
       ["langwatch experiment results sorter --jq '.dataset[]'", "1, 2"],
       ["langwatch experiment results sorter --jq '.dataset[] | ., .datasetRow'", "1, 2"],
       ["langwatch experiment results sorter --jq '.evaluations[] | select(.passed)'", "1, 2"],

@@ -71,6 +71,10 @@ export class LangyUiActionDoorService {
       credential: input.credential,
       permission: definition.requiredPermission,
     });
+    // The page reads dataset rows under the person's own access; the fallback asks for it here.
+    const canReadDatasets =
+      definition.backend === "read" &&
+      (await this.holds({ credential: input.credential, permission: "datasets:view" }));
     // Without Redis no page can claim anything, exactly as the panel's own claim answers.
     const outcome = await this.deps.actions.dispatch({
       projectId: caller.projectId,
@@ -78,47 +82,53 @@ export class LangyUiActionDoorService {
       conversationId,
       kind,
       payload: payload ?? {},
+      canReadDatasets,
       ...(experimentSlug ? { experimentSlug } : {}),
     });
     return { dark: false, outcome };
+  }
+
+  private async assertCeiling(input: {
+    credential: RestResolvedProjectCredential;
+    permission: AuthzPermission;
+  }): Promise<void> {
+    if (!(await this.holds(input))) throw new ApiKeyPermissionDeniedError(input.permission);
   }
 
   /**
    * A legacy project key has no per-permission ceiling (it predates RBAC and carries full project
    * access by design); a scoped key must hold the action's permission.
    */
-  private async assertCeiling({
+  private async holds({
     credential,
     permission,
   }: {
     credential: RestResolvedProjectCredential;
     permission: AuthzPermission;
-  }): Promise<void> {
-    if (credential.type === "legacyProjectKey") return;
+  }): Promise<boolean> {
+    if (credential.type === "legacyProjectKey") return true;
     const { project } = credential;
-    const allowed =
-      credential.type === "cliAccessToken"
-        ? await this.deps.authz.can({
-            principal: { type: "user", id: credential.userId },
-            permission,
-            scope: {
-              type: "project",
-              id: project.id,
-              teamId: project.teamId,
-              organizationId: project.organizationId,
-            },
-          })
-        : await this.deps.authz.hasApiKeyPermission({
-            apiKeyId: credential.apiKeyId,
-            userId: credential.userId,
-            organizationId: credential.organizationId,
-            scope: {
-              type: "project",
-              id: credential.project.id,
-              teamId: credential.project.teamId,
-            },
-            permission,
-          });
-    if (!allowed) throw new ApiKeyPermissionDeniedError(permission);
+    return credential.type === "cliAccessToken"
+      ? this.deps.authz.can({
+          principal: { type: "user", id: credential.userId },
+          permission,
+          scope: {
+            type: "project",
+            id: project.id,
+            teamId: project.teamId,
+            organizationId: project.organizationId,
+          },
+        })
+      : this.deps.authz.hasApiKeyPermission({
+          apiKeyId: credential.apiKeyId,
+          userId: credential.userId,
+          organizationId: credential.organizationId,
+          scope: {
+            type: "project",
+            id: credential.project.id,
+            teamId: credential.project.teamId,
+          },
+          permission,
+        });
   }
 }
