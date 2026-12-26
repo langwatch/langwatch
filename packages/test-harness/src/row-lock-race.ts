@@ -43,6 +43,82 @@ async function updatesWaitingOnALock({
   return Number(rows[0]?.waiting ?? 0);
 }
 
+/** Pauses a contender at a test-chosen point and waits for both contenders to reach it. */
+export type RacePause = () => Promise<void>;
+
+/** Runs two contenders that stop after their own read and resume together before their writes. */
+export async function raceOnOneRowAfterRead<T>({
+  prisma,
+  table,
+  first,
+  second,
+}: {
+  prisma: PrismaClient;
+  table: string;
+  first: (tx: Prisma.TransactionClient, pause: RacePause) => Promise<T>;
+  second: (tx: Prisma.TransactionClient, pause: RacePause) => Promise<T>;
+}): Promise<{ first: T; second: T }> {
+  const reached = { first: false, second: false };
+  let releaseReads = (): void => void 0;
+  const readsComplete = new Promise<void>((resolve) => {
+    releaseReads = resolve;
+  });
+  const pause =
+    (contender: "first" | "second"): RacePause =>
+    async () => {
+      reached[contender] = true;
+      if (reached.first && reached.second) releaseReads();
+      await readsComplete;
+    };
+
+  let releaseWrite: () => void = () => void 0;
+  const held = new Promise<void>((resolve) => {
+    releaseWrite = resolve;
+  });
+
+  let firstAnswer: { value: T } | undefined;
+  let failure: { error: unknown } | undefined;
+  const firstRuns = prisma.$transaction(
+    async (tx) => {
+      firstAnswer = { value: await first(tx, pause("first")) };
+      await held;
+    },
+    { timeout: TRANSACTION_TIMEOUT_MS },
+  );
+  firstRuns.catch((error: unknown) => {
+    failure = { error };
+  });
+
+  const secondRuns = prisma.$transaction(async (tx) => second(tx, pause("second")), {
+    timeout: TRANSACTION_TIMEOUT_MS,
+  });
+  secondRuns.catch((error: unknown) => {
+    failure = { error };
+  });
+
+  const stillRunning = (): void => {
+    if (failure) throw failure.error;
+  };
+
+  try {
+    await waitUntil(() => {
+      stillRunning();
+      return reached.first && reached.second;
+    }, "both contenders to reach their read");
+    await waitUntil(async () => {
+      stillRunning();
+      return (await updatesWaitingOnALock({ prisma, table })) >= 1;
+    }, `an UPDATE of ${table} to park on the row lock`);
+  } finally {
+    releaseReads();
+    releaseWrite();
+  }
+
+  await firstRuns;
+  if (!firstAnswer) throw new Error("the race ended before the first write ran");
+  return { first: firstAnswer.value, second: await secondRuns };
+}
+
 /**
  * Runs `first`, waits until `parked` UPDATEs (one by default) from `second` wait on the row
  * lock, then commits `first`. A `second` that sends several writes at once names how many.
