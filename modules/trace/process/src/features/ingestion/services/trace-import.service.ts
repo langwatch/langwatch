@@ -14,10 +14,12 @@ import {
   isStorableSpanTimeMs,
   REST_COLLECTOR_INSTRUMENTATION_SCOPE,
   TraceImportDisabledError,
+  type TraceServerConfig,
   TRACK_EVENT_SPAN_NAME,
 } from "@langwatch/trace-contract";
 import {
   startedBeforeMonthOf,
+  TRACE_IMPORT_MAX_PARTS,
   TRACE_IMPORT_MAX_PAST_DAYS,
   TRACE_IMPORT_MAX_TRACES,
   type TraceImportResult,
@@ -40,13 +42,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const FAILED = "storing the trace failed, send it again";
 const NOT_TAKEN =
   "the project does not take this trace: it was erased on request, or is filtered out";
+/** Evaluations recorded at the same time: a request may hold thousands. */
+const EVALUATIONS_AT_ONCE = 50;
 const PLAN_LIMIT_CODE = "ERR_PLAN_LIMIT";
 
 type TraceImportDependencies = Readonly<{
-  enabled: boolean;
-  /** LangWatch Cloud: the door stays closed whatever the setting says. */
-  isSaas: boolean;
-  maxBodyBytes: number;
+  /** The module's own settings: on LangWatch Cloud the door stays closed whatever they say. */
+  config: Pick<TraceServerConfig, "traceImportEnabled" | "isSaas" | "otlpTracesMaxBodyBytes">;
   ingestSpans: (inputs: readonly NormalizedSpanInput[]) => Promise<SpanIngestionResult[]>;
   recordEvaluation: (evaluation: CollectorEvaluationReceivedEventData) => Promise<void>;
   /** Throws the plan limit when the month is full; answers when the trace may be counted. */
@@ -88,7 +90,7 @@ export class TraceImportService {
       max_past_days: TRACE_IMPORT_MAX_PAST_DAYS,
       retention_days: traces,
       max_traces: TRACE_IMPORT_MAX_TRACES,
-      max_body_bytes: this.deps.maxBodyBytes,
+      max_body_bytes: this.deps.config.otlpTracesMaxBodyBytes,
     };
   }
 
@@ -123,7 +125,8 @@ export class TraceImportService {
   }
 
   private assertEnabled(): void {
-    if (!this.deps.enabled || this.deps.isSaas) throw new TraceImportDisabledError();
+    const { traceImportEnabled, isSaas } = this.deps.config;
+    if (!traceImportEnabled || isSaas) throw new TraceImportDisabledError();
   }
 
   /** Only traces of the current month ask the plan: earlier ones are not counted (ADR-289). */
@@ -177,9 +180,13 @@ export class TraceImportService {
     const evaluations = ready
       .filter(({ trace }) => !failed.has(trace.trace_id) && !notTaken.has(trace.trace_id))
       .flatMap((admitted) => admitted.evaluations);
-    const recorded = await Promise.allSettled(
-      evaluations.map((evaluation) => this.deps.recordEvaluation(evaluation)),
-    );
+    const recorded: PromiseSettledResult<void>[] = [];
+    for (let from = 0; from < evaluations.length; from += EVALUATIONS_AT_ONCE) {
+      const group = evaluations.slice(from, from + EVALUATIONS_AT_ONCE);
+      recorded.push(
+        ...(await Promise.allSettled(group.map((each) => this.deps.recordEvaluation(each)))),
+      );
+    }
     for (const [index, { traceId }] of evaluations.entries()) {
       const outcome = recorded[index];
       if (outcome?.status !== "rejected") continue;
@@ -233,6 +240,12 @@ function admit({
   const parsed = traceImportTraceSchema.safeParse(raw);
   if (!parsed.success) return rejected(fromZodError(parsed.error).message);
   const trace = parsed.data;
+  const parts = trace.spans.length + trace.evaluations.length + trace.events.length;
+  if (parts > TRACE_IMPORT_MAX_PARTS) {
+    return rejected(
+      `the trace has ${parts} spans, evaluations and events, at most ${TRACE_IMPORT_MAX_PARTS} are imported`,
+    );
+  }
   const verdict = traceIdVerdictOf({ traceId: trace.trace_id, format: "free_form" });
   if (verdict !== "names_a_trace") {
     return rejected(traceIdRefusalMessage({ refusal: verdict, subject: "trace_id" }));

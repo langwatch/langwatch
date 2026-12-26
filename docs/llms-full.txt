@@ -89409,6 +89409,8 @@ helm upgrade langwatch langwatch/langwatch \
 
 The `esimport` command reads the traces in Elasticsearch or OpenSearch and sends them to your LangWatch install through its API. It only reads from Elasticsearch, and you can stop it and go on later.
 
+<Note>The import comes with the versions after 3.37.0. Upgrade LangWatch to one of them first.</Note>
+
 **What comes along:** every trace with its spans, inputs and outputs, costs and token counts, metadata, labels, thread, user and customer ids, evaluation results, and user events such as a thumbs up. All of them keep their own ids and times.
 
 **What does not:** simulations, experiments, DSPy steps and topics stay behind. Users, projects, datasets, prompts, monitors, dashboards and annotations are in PostgreSQL, so they are already there after the upgrade.
@@ -89419,7 +89421,7 @@ No online evaluation, alert or automation runs on an imported trace.
 
 LangWatch deletes a trace once the project's [data retention](/platform/data-retention) is over, 49 days by default. An imported trace is as old as it was in Elasticsearch, so raise the retention first.
 
-Go to **Settings > Data Retention** and set the retention of traces for the project to more than the age of your oldest trace, up to five years. This needs a license: without one the retention is 49 days, and older traces cannot be imported.
+Go to **Settings > Data Retention** and set the retention of traces for the project to at least seven days more than the age of your oldest trace. An import reaches back five years. The seven days leave time for the import itself. This needs a license: without one the retention is 49 days, and older traces cannot be imported.
 
 `esimport` does not start when the retention is too short. It tells you how many weeks you need.
 
@@ -89506,7 +89508,7 @@ CGO_ENABLED=0 go build -o esimport ./cmd/esimport
 export ELASTICSEARCH_NODE_URL="http://localhost:9200"
 export ELASTICSEARCH_API_KEY="..."   # only if yours needs one; a read-only key is enough
 export LANGWATCH_ENDPOINT="http://localhost:5560"
-export LANGWATCH_API_KEY="..."       # an API key of the project to import into
+export LANGWATCH_API_KEY="..."       # an API key of the project, that may read and write traces
 
 # Read and convert 1000 traces, send nothing
 ./esimport -dry-run -limit 1000
@@ -89525,7 +89527,7 @@ A user and password for Elasticsearch go in its URL: `https://user:password@host
 
 The import runs one project at a time, that of the API key. Repeat it with the key of each project.
 
-After every page it writes `esimport-<project>.json`. Stop it with `Ctrl+C` and run the same command again: it goes on where it stopped. Traces that could not be imported are listed with the reason in `esimport-<project>.json.rejected.jsonl`.
+It keeps its place in `esimport-<project>.json`. Stop it with `Ctrl+C` and run the same command again: it goes on where it stopped. A trace that is sent a second time does not add spans, tokens or cost. Traces that could not be imported are listed with the reason in `esimport-<project>.json.rejected.jsonl`.
 
 | Flag             | What it does                                                                     | Default             |
 | ---------------- | -------------------------------------------------------------------------------- | ------------------- |
@@ -89548,7 +89550,7 @@ The app logs how many traces it left out of the count, with the project id, on t
 
 ### Check the result
 
-At the end `esimport` counts the traces LangWatch shows and compares them month by month:
+At the end `esimport` reads the trace ids in Elasticsearch once more, looks for each of them in LangWatch, and prints the result by month:
 
 ```text
 month    imported  in LangWatch  missing  not imported
@@ -89556,10 +89558,18 @@ month    imported  in LangWatch  missing  not imported
 2024-02  131020    131020        0        0
 ```
 
-The command ends with exit code 0 when nothing is missing. When the workers are still behind, count again later:
+The command ends with exit code 0 when every imported trace is there. The ids of missing traces are in `esimport-<project>.json.missing.txt`.
+
+When the workers are still behind, look again later. This needs Elasticsearch and the checkpoint file:
 
 ```bash
 ./esimport -check
+```
+
+A trace that is still missing after the workers are done can be sent again with a new checkpoint. The command then sends only the traces LangWatch does not have in full:
+
+```bash
+./esimport -checkpoint second.json -skip-existing
 ```
 
 ### After the import
@@ -89575,7 +89585,13 @@ If you raised the cold storage TTL, set `CLICKHOUSE_COLD_STORAGE_DEFAULT_TTL_DAY
 
 ## Step 4: Remove Elasticsearch
 
-Once the counts match:
+Do this when all of these are true for every project:
+
+- `./esimport -check` ends with exit code 0, so no trace is missing.
+- You have read `esimport-<project>.json.rejected.jsonl`, and can do without the traces in it. They are only in Elasticsearch.
+- The summary has no line `traces outside the range or without a start time`, or you can do without those traces too.
+
+Keep a snapshot of the index when you are not sure. Then:
 
 1. **Remove Elasticsearch environment variables** from your configuration:
    - `ELASTICSEARCH_NODE_URL`
@@ -89615,7 +89631,9 @@ All other environment variables remain the same. See [Environment Variables](/se
 
 ### The import stops at a document
 
-When Elasticsearch cannot load a page, `esimport` tries again with half the page, down to one document. A document it still cannot load is left out and listed in the rejected file.
+When Elasticsearch cannot load a page, `esimport` tries again with half the page, down to one document. A document it still cannot load is left out and listed in the rejected file. The pages grow again after that.
+
+An answer that lacks a part of the index counts as a failure and is asked again, so a broken shard stops the import and does not leave traces out.
 
 ### The import is slow
 

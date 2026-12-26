@@ -1257,9 +1257,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     const collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
     app.#collectorEvaluations = collectorEvaluations;
     app.#imports = TraceImportService.create({
-      enabled: setup.config.traceImportEnabled,
-      isSaas: setup.config.isSaas,
-      maxBodyBytes: setup.config.otlpTracesMaxBodyBytes,
+      config: setup.config,
       ingestSpans: (spans) => app.ingestImportedSpans(spans),
       recordEvaluation: (evaluation) => collectorEvaluations.record(evaluation),
       assertWithinAllowance: ({ projectId }) => app.assertImportAllowance({ projectId }),

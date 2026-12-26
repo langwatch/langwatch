@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"flag"
 	"net/http"
 	"os"
 	"strings"
@@ -75,6 +76,10 @@ func TestRunRefusesBeforeSending(t *testing.T) {
 		"the project id is another": {
 			func(_ *fakeElastic, _ *fakeLangWatch, options *Options) { options.ElasticProject = "" },
 			"-es-project",
+		},
+		"the key may not read traces": {
+			func(_ *fakeElastic, target *fakeLangWatch, _ *Options) { target.writeOnly = true },
+			"LANGWATCH_API_KEY may not read traces",
 		},
 		"the key is wrong": {
 			func(_ *fakeElastic, _ *fakeLangWatch, options *Options) { options.LangWatchKey = "other" },
@@ -272,6 +277,13 @@ func TestParseOptions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "http://es:9200", options.ElasticURL)
 	assert.Equal(t, time.Date(2023, 2, 1, 23, 59, 59, 999_000_000, time.UTC), options.To)
+
+	var help bytes.Buffer
+	with.Stderr, with.Getenv = &help, func(string) string { return "https://elastic:secret-word@es:9200" }
+	_, err = ParseOptions([]string{"-h"}, with)
+	require.ErrorIs(t, err, flag.ErrHelp)
+	assert.Contains(t, help.String(), "ELASTICSEARCH_NODE_URL")
+	assert.NotContains(t, help.String(), "secret-word")
 
 	for want, args := range map[string][]string{
 		"is not a day":        {"-from", "31-01-2023"},

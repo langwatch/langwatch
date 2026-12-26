@@ -86,6 +86,9 @@ func (i *importer) preflight(ctx context.Context) error {
 	if i.checkpoint.Done {
 		return nil
 	}
+	if err := i.sender.mayRead(ctx, i.now()); err != nil {
+		return err
+	}
 	from := i.checkpoint.startsAt()
 	count, oldest, err := i.source.overview(ctx, from, i.checkpoint.To)
 	if err != nil {

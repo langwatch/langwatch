@@ -14,6 +14,12 @@ Feature: Old traces of a self-hosted install come in through an import door
     And nothing is stored
 
   @unit
+  Scenario: The import setting is read from the environment
+    Given an install with no import setting, or with LANGWATCH_TRACE_IMPORT_ENABLED set to true
+    When the trace module reads its configuration
+    Then the import is off in the first and on in the second
+
+  @unit
   Scenario: The import door stays closed on LangWatch Cloud
     Given a Cloud deployment with LANGWATCH_TRACE_IMPORT_ENABLED set to true
     When an importer sends traces
@@ -82,6 +88,13 @@ Feature: Old traces of a self-hosted install come in through an import door
     Then it is rejected with the reason
     And none of its spans is recorded
 
+  @unit
+  Scenario: A trace with very many parts does not flood the queue
+    Given a trace with 120 evaluations and one with more than 10,000 spans, evaluations and events
+    When they are imported
+    Then the evaluations of the first are recorded in groups of 50
+    And the second is rejected, naming the limit
+
   # The plan's month
 
   @unit
@@ -144,6 +157,7 @@ Feature: Old traces of a self-hosted install come in through an import door
     And a span of the import door carries it, also when its content was spooled or a rule drops
       every langwatch attribute
 
+  # A project's first trace is still noted when it is an imported one: its pages open with it.
   @unit
   Scenario: Nothing reacts to an imported trace as news
     Given an imported span of a trace that started a minute ago and failed

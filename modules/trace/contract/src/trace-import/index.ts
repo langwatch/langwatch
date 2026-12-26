@@ -25,6 +25,12 @@ export const TRACE_IMPORT_MAX_PAST_DAYS = 1827;
 /** The most traces one import request may carry. */
 export const TRACE_IMPORT_MAX_TRACES = 200;
 
+/**
+ * The most spans, evaluations and user events of one trace together: as many nested objects as
+ * an Elasticsearch index takes in one document by default.
+ */
+export const TRACE_IMPORT_MAX_PARTS = 10_000;
+
 /** Appended by record_span once the sender's reserved attributes are gone. */
 export function importedSpanAttribute(): OtlpKeyValue {
   return { key: IMPORTED_SPAN_ATTRIBUTE, value: { boolValue: true } };

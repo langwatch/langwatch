@@ -70,6 +70,16 @@ func doorError(err error) error {
 	return fmt.Errorf("langwatch: %w", err)
 }
 
+// mayRead refuses a key that cannot look for the traces it sent: the check at the end needs it.
+func (l langwatch) mayRead(ctx context.Context, now time.Time) error {
+	_, err := l.count(ctx, []string{"esimport"}, period{now.Add(-time.Hour), now})
+	var answer *answerError
+	if errors.As(err, &answer) && (answer.status == http.StatusUnauthorized || answer.status == http.StatusForbidden) {
+		return fmt.Errorf("LANGWATCH_API_KEY may not read traces of the project, which the check at the end needs: %w", err)
+	}
+	return err
+}
+
 func (l langwatch) send(ctx context.Context, body []byte) ([]result, error) {
 	answer, err := l.retrying(ctx, question{method: http.MethodPost, path: importPath, body: body})
 	if err != nil {

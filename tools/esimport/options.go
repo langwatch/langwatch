@@ -1,6 +1,7 @@
 package esimport
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -51,11 +52,12 @@ func ParseOptions(args []string, with Surroundings) (Options, error) {
 	var from, to string
 	flags := flag.NewFlagSet("esimport", flag.ContinueOnError)
 	flags.SetOutput(with.Stderr)
-	flags.StringVar(&out.ElasticURL, "es-url", getenv("ELASTICSEARCH_NODE_URL"), "Elasticsearch or OpenSearch URL, user:password in it if it needs one (default: ELASTICSEARCH_NODE_URL)")
+	// A default is printed by -h, and the URL may hold a password.
+	flags.StringVar(&out.ElasticURL, "es-url", "", "Elasticsearch or OpenSearch URL, user:password in it if it needs one (default: ELASTICSEARCH_NODE_URL)")
 	flags.BoolVar(&out.ElasticInsecure, "es-insecure", false, "accept an Elasticsearch certificate signed by an unknown authority")
 	flags.StringVar(&out.Index, "index", "search-traces-*", "index, alias or pattern that holds the traces")
 	flags.StringVar(&out.ElasticProject, "es-project", "", "project id in Elasticsearch (default: the project of the LangWatch key)")
-	flags.StringVar(&out.LangWatchURL, "langwatch-url", getenv("LANGWATCH_ENDPOINT"), "URL of the LangWatch install to import into (default: LANGWATCH_ENDPOINT)")
+	flags.StringVar(&out.LangWatchURL, "langwatch-url", "", "URL of the LangWatch install to import into (default: LANGWATCH_ENDPOINT)")
 	flags.StringVar(&from, "from", "", "first day to import, as 2023-01-31 (default: the oldest trace)")
 	flags.StringVar(&to, "to", "", "last day to import, as 2025-01-31 (default: now)")
 	flags.IntVar(&out.Batch, "batch", 50, "traces in one request, at most 200")
@@ -70,6 +72,8 @@ func ParseOptions(args []string, with Surroundings) (Options, error) {
 	if err := flags.Parse(args); err != nil {
 		return out, err
 	}
+	out.ElasticURL = cmp.Or(out.ElasticURL, getenv("ELASTICSEARCH_NODE_URL"))
+	out.LangWatchURL = cmp.Or(out.LangWatchURL, getenv("LANGWATCH_ENDPOINT"))
 	out.ElasticKey, out.LangWatchKey = getenv("ELASTICSEARCH_API_KEY"), getenv("LANGWATCH_API_KEY")
 	if flags.NArg() > 0 {
 		return out, fmt.Errorf("unexpected argument %q", flags.Arg(0))

@@ -192,7 +192,9 @@ type fakeLangWatch struct {
 	sync.Mutex
 	settings settings
 	disabled bool
-	traces   map[string]object
+	// writeOnly is a key that may not read traces.
+	writeOnly bool
+	traces    map[string]object
 	// elsewhere is what another project holds that the key may read.
 	elsewhere map[string]object
 	requests  int
@@ -214,6 +216,8 @@ func (f *fakeLangWatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(f.settings)
 	case r.URL.Path == importPath:
 		f.take(w, r)
+	case f.writeOnly:
+		http.Error(w, "traces:view is missing", http.StatusForbidden)
 	case r.URL.Path == "/api/traces/search":
 		f.search(w, r)
 	default:

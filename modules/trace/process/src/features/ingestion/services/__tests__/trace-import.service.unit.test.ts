@@ -55,19 +55,22 @@ function door({
 } = {}) {
   const spans: NormalizedSpanInput[] = [];
   const evaluations: CollectorEvaluationReceivedEventData[] = [];
+  const recording = { now: 0, most: 0 };
   const logger = { info: vi.fn(), error: vi.fn() };
   const assertWithinAllowance = vi.fn(async () => {
     if (planFailure) throw planFailure;
   });
   const service = TraceImportService.create({
-    enabled,
-    isSaas,
-    maxBodyBytes: 1024,
+    config: { traceImportEnabled: enabled, isSaas, otlpTracesMaxBodyBytes: 1024 },
     ingestSpans: async (inputs) => {
       spans.push(...inputs);
       return inputs.map(ingest);
     },
     recordEvaluation: async (evaluation) => {
+      recording.now += 1;
+      recording.most = Math.max(recording.most, recording.now);
+      await Promise.resolve();
+      recording.now -= 1;
       evaluations.push(evaluation);
     },
     assertWithinAllowance,
@@ -83,7 +86,7 @@ function door({
   });
   const send = (...traces: Record<string, unknown>[]) =>
     service.importTraces({ projectId: "project-1", traces });
-  return { service, send, spans, evaluations, logger, assertWithinAllowance };
+  return { service, send, spans, evaluations, recording, logger, assertWithinAllowance };
 }
 
 const attributesOf = (list: { key: string; value: unknown }[] | undefined) =>
@@ -335,6 +338,33 @@ describe("given an install with the import switched on", () => {
 
       expect(result).toMatchObject({ status: "rejected" });
       expect(result?.error).toContain("an evaluation");
+      expect(spans).toEqual([]);
+    });
+  });
+
+  describe("when a trace has very many parts", () => {
+    const evaluationsOf = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ evaluation_id: `e-${index}`, name: "Tone" }));
+
+    /** @scenario "A trace with very many parts does not flood the queue" */
+    it("records its evaluations in groups", async () => {
+      const { send, evaluations, recording } = door();
+
+      const [result] = await send(traceOf({ evaluations: evaluationsOf(120) }));
+
+      expect(result).toMatchObject({ status: "imported" });
+      expect(evaluations).toHaveLength(120);
+      expect(recording.most).toBe(50);
+    });
+
+    /** @scenario "A trace with very many parts does not flood the queue" */
+    it("rejects one past the limit, naming it", async () => {
+      const { send, spans } = door();
+
+      const [result] = await send(traceOf({ evaluations: evaluationsOf(10_000) }));
+
+      expect(result).toMatchObject({ status: "rejected" });
+      expect(result?.error).toContain("at most 10000");
       expect(spans).toEqual([]);
     });
   });
