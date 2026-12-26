@@ -147,7 +147,7 @@ catalog:
   nanoid: ^6.0.0
   next-themes: ^0.4.6
   node-pty: ^1.0.0
-  nodemailer: ^10.6.7
+  nodemailer: ^10.6.8
   nprogress: ^0.2.0
   numeral: ^2.0.6
   openapi-types: ^12.1.3
@@ -371,7 +371,7 @@ overrides:
   nx>minimatch: 10.2.5
   mysql2@<3.26.5: '>=3.26.5 <4'
   next@>=13.0.0 <15.5.15: '>=15.5.15'
-  nodemailer@<10.6.7: '>=10.6.7 <11'
+  nodemailer@<10.6.8: '>=10.6.8 <11'
   picomatch: '>=4.0.4'
   pino: ^10.3.1
   pino-pretty: ^13.1.3
@@ -393,8 +393,9 @@ overrides:
   shell-quote@<1.11.0: '>=1.11.0 <2'
   smol-toml@<1.9.0: '>=1.9.0 <2'
   source-map-js@>=1.0.0 <1.2.2: '>=1.2.2 <2'
-  systeminformation@<5.33.26: '>=5.33.26 <6'
+  systeminformation@<5.33.36: '>=5.33.36 <6'
   tar-fs@>=2.0.0 <2.1.6: '>=2.1.6 <3'
+  tar-fs@>=3.0.0 <3.1.4: '>=3.1.4 <4'
   terser@>=5.0.0 <5.51.3: '>=5.51.3 <6'
   thread-stream: ^4.0.0
   tmp: '>=0.2.6'
