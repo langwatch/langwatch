@@ -164,6 +164,13 @@ Feature: Monitor service boundary
     Then the link starts with that base URL, the project slug and the monitor path
 
   @unit
+  Scenario: An evaluation moved to another evaluator says since when it runs it
+    Given an online evaluation that runs one evaluator
+    When a member moves it to another evaluator
+    Then it holds the time of the move
+    And renaming it, or saving it with the same evaluator, keeps that time
+
+  @unit
   Scenario: A system-created evaluation a member repurposes is billed
     Given an online evaluation the system created, whose results are not billed
     When a member changes its check, evaluator, query, filters, level or schedule

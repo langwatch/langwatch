@@ -1,5 +1,6 @@
-# Starts review-check.yml on each submitted or dismissed review. It only echoes,
-# so a comment review never turns a check red. Spec: specs/ci/review-gate.feature
+# Starts review-check.yml's verdict on each approval, request for changes or dismissal.
+# A comment review changes no verdict, so its job is skipped and takes no machine.
+# Spec: specs/ci/review-gate.feature
 name: review gate
 
 on:
@@ -10,6 +11,7 @@ permissions: {}
 
 jobs:
   review-event:
+    if: github.event.review.state != 'commented'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

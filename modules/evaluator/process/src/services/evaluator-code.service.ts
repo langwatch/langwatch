@@ -1,6 +1,7 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
+  CODE_EVALUATOR_ERROR_TYPE,
   codeEvaluatorConfigSchema,
   codeEvaluatorOutputFields,
   EvaluatorNotFoundError,
@@ -10,6 +11,7 @@ import {
   type CodeEvaluatorExecutionInput,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
   type WorkflowApi,
@@ -21,12 +23,14 @@ import {
   type StudioWorkflow,
   type StudioClientEvent,
   type WorkflowRunAnswer,
+  WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import {
   codeEngineFailureOf,
   codeEngineResultOf,
+  codeRunFailureOf,
   codeVariablesMissingResultOf,
   missingCodeVariablesOf,
 } from "../rules/evaluator-code-engine.rules.ts";
@@ -68,14 +72,40 @@ function isRetriedByCaller({
   return AuthzGrantNotConfirmedError.is(error) && error.retryable;
 }
 
-/** A run that threw, as the error result its caller records. */
-function thrownRunResultOf(error: unknown): SingleEvaluationResult {
-  return {
+/**
+ * Why a run threw. The code's own errors come back as answers, so what throws is a missing
+ * evaluator or ours; a caller that stopped waiting and a refusal of the project's name no cause.
+ */
+function deriveThrownCause({
+  input,
+  error,
+}: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): string | undefined {
+  if (error instanceof EvaluatorNotFoundError) return "evaluator_not_found";
+  if (error instanceof EvaluatorVersionNotFoundError) return "evaluator_not_found";
+  if (error instanceof WorkflowExecutionTimedOutError) return "evaluator_timeout";
+  if (input.signal?.aborted) return undefined;
+  if (HandledError.isHandled(error) && error.fault === "customer") return undefined;
+  return "evaluator_internal_error";
+}
+
+/** A run that threw, as the error result recorded, with its cause. */
+function thrownRunResultOf(run: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): SingleEvaluationResult {
+  const { error } = run;
+  const reason = deriveThrownCause(run);
+  const failed: SingleEvaluationResult & { reason?: string } = {
     status: "error",
     details: error instanceof Error ? error.message : String(error),
-    error_type: "CODE_EVALUATOR_ERROR",
+    error_type: CODE_EVALUATOR_ERROR_TYPE,
     traceback: [error instanceof Error ? (error.stack ?? "") : ""],
+    ...(reason ? { reason } : {}),
   };
+  return failed;
 }
 
 export class EvaluatorCodeService {
@@ -122,12 +152,7 @@ export class EvaluatorCodeService {
         return codeEngineResultOf(answer.result ?? {});
       }
       if (answer.status !== "success") {
-        return {
-          status: "error",
-          details: answer.error?.message ?? "Code evaluator execution failed",
-          error_type: "CODE_EVALUATOR_ERROR",
-          traceback: answer.error?.traceback ? [answer.error.traceback] : [],
-        };
+        return codeRunFailureOf(answer.error);
       }
 
       return {
@@ -137,7 +162,7 @@ export class EvaluatorCodeService {
     } catch (error) {
       if (isRetriedByCaller({ input, error })) throw error;
       this.logFailure({ input, error });
-      return thrownRunResultOf(error);
+      return thrownRunResultOf({ input, error });
     }
   }
 

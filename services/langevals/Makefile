@@ -17,11 +17,10 @@ lock:
 install:
 	uv sync --all-extras --all-groups
 
-# Generate workspace config, evaluator dependencies, and TypeScript types
+# Generate workspace config and evaluator dependencies
 setup:
 	uv run python scripts/generate_evaluator_dependencies.py
 	uv run python scripts/generate_workspace.py
-	uv run python scripts/generate_evaluators_ts.py
 
 # Preload evaluators
 preload:

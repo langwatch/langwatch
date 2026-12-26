@@ -168,7 +168,7 @@ export const InsetScale: Story = {
   ),
 };
 
-const TONES = ["teal", "blue", "yellow", "red", "purple", "green", "neutral"] as const;
+const TONES = ["teal", "blue", "yellow", "red", "purple", "green", "orange", "neutral"] as const;
 
 /**
  * A nested card with a tone is a tinted well: a muted border, a subtle fill and a heading in the
