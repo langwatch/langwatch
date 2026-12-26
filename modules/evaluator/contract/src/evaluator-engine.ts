@@ -233,12 +233,94 @@ export interface QueryEvaluatorSettingsSchema extends Named<
 export const queryEvaluatorSettingsSchema: QueryEvaluatorSettingsSchema =
   queryEvaluatorSettingsSchemaDefinition;
 
+/** The most examples one judge carries (ADR-283); one more needs an old one removed first. */
+export const JUDGE_EXAMPLES_MAX = 8;
+/** The characters one example keeps of what was judged, shared between its variables. */
+export const JUDGE_EXAMPLE_TEXT_MAX = 4_000;
+/** The characters one example keeps of the person's note. */
+export const JUDGE_EXAMPLE_NOTE_MAX = 1_000;
+
+/** The answer a judge should have given: a verdict, a label or a score, by its result type. */
+const judgeExpectedAnswerSchemaDefinition = z.object({
+  passed: z.boolean().optional(),
+  label: z.string().min(1).optional(),
+  score: z.number().optional(),
+});
+export interface JudgeExpectedAnswerSchema extends Named<
+  typeof judgeExpectedAnswerSchemaDefinition
+> {}
+export const judgeExpectedAnswerSchema: JudgeExpectedAnswerSchema =
+  judgeExpectedAnswerSchemaDefinition;
+export type JudgeExpectedAnswer = z.infer<typeof judgeExpectedAnswerSchema>;
+
+const judgeExampleSchemaDefinition = z.object({
+  /** The correction the example was made from; a judge holds each one once. */
+  annotationId: z.string().min(1),
+  /** The evaluator's variables as they were judged, cut to the length an example keeps. */
+  variables: z.record(z.string(), z.string()),
+  expected: judgeExpectedAnswerSchema,
+  /** Why, in the words of the person who corrected it; empty when they gave none. */
+  note: z.string(),
+});
+export interface JudgeExampleSchema extends Named<typeof judgeExampleSchemaDefinition> {}
+export const judgeExampleSchema: JudgeExampleSchema = judgeExampleSchemaDefinition;
+export type JudgeExample = z.infer<typeof judgeExampleSchema>;
+
+/** The examples a judge holds after a change, and the version that holds them. */
+export type JudgeExamplesHeld = { examples: JudgeExample[]; version: number | null };
+
+/** A judge's stored examples; ones this release cannot read are left out, never the engine. */
+const judgeExamplesSchemaDefinition = z.array(judgeExampleSchema).optional().catch(undefined);
+export interface JudgeExamplesSchema extends Named<typeof judgeExamplesSchemaDefinition> {}
+export const judgeExamplesSchema: JudgeExamplesSchema = judgeExamplesSchemaDefinition;
+
+/** The lowest and highest score a judge gives. */
+export type JudgeScoreRange = { min: number; max: number };
+
+/** The range a score judge's settings name; an unset bound reads as the judge does, 0 or 1. */
+export function judgeScoreRangeOf(settings: unknown): JudgeScoreRange {
+  const { min, max } = recordOf(settings);
+  return { min: typeof min === "number" ? min : 0, max: typeof max === "number" ? max : 1 };
+}
+
+type JudgeAnswers = {
+  resultType: "pass_fail" | "score" | "category";
+  /** The judge's settings: a category judge's labels, a score judge's range. */
+  settings: unknown;
+};
+
+/** Whether a judge of this result type can give the expected answer. */
+export function isJudgeAnswer({
+  expected: { passed, label, score },
+  resultType,
+  settings,
+}: JudgeAnswers & { expected: JudgeExpectedAnswer }): boolean {
+  if (resultType === "pass_fail") return passed !== undefined;
+  if (resultType === "category") {
+    return label !== undefined && judgeCategoryNamesOf(settings).includes(label);
+  }
+  const { min, max } = judgeScoreRangeOf(settings);
+  return score !== undefined && score >= min && score <= max;
+}
+
+/** The examples whose answer the judge can still give, as `examples`; nothing when none is left. */
+export function keptJudgeExamplesOf({
+  examples = [],
+  ...judge
+}: JudgeAnswers & { examples: readonly JudgeExample[] | undefined }): {
+  examples?: JudgeExample[];
+} {
+  const kept = examples.filter(({ expected }) => isJudgeAnswer({ expected, ...judge }));
+  return kept.length > 0 ? { examples: kept } : {};
+}
+
 /** Unknown keys are dropped, not refused, so an older reader parses what a newer writer adds. */
 const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("llm_judge"),
     resultType: evaluatorJudgeResultTypeSchema,
     failOn: judgeFailOnSchema.optional(),
+    examples: judgeExamplesSchema,
   }),
   z.object({
     kind: z.literal("decision"),
@@ -246,6 +328,7 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
     failOn: judgeFailOnSchema.optional(),
     questions: decisionQuestionsSchema.optional(),
     reasons: decisionReasonsSchema.optional(),
+    examples: judgeExamplesSchema,
   }),
   z.object({ kind: z.literal("agent"), resultType: evaluatorJudgeResultTypeSchema }),
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
@@ -290,6 +373,11 @@ export type EvaluatorJudgeEngine = Extract<EvaluatorEngine, { kind: "llm_judge" 
 
 export function isJudgeEngine(engine: EvaluatorEngine): engine is EvaluatorJudgeEngine {
   return engine.kind === "llm_judge" || engine.kind === "decision";
+}
+
+/** The corrected results a judge learns from; none for any engine but a judge. */
+export function judgeExamplesOf(engine: EvaluatorEngine | null | undefined): JudgeExample[] {
+  return engine && isJudgeEngine(engine) ? (engine.examples ?? []) : [];
 }
 
 /** The pass/fail judge's two answers, as `failOn` names them. */

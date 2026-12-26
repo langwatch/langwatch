@@ -9,6 +9,7 @@ import {
   isJudgeEngine,
   judgeAnswersOf,
   keptFailOnOf,
+  keptJudgeExamplesOf,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
@@ -144,8 +145,8 @@ export function judgeEngineOnSettings({
 }
 
 /**
- * A judge engine moved to the other judge kind, keeping its result type and failing answers; only
- * the decision kind keeps its extra questions and reason codes (ADR-240).
+ * A judge engine moved to the other judge kind, keeping its result type, failing answers and
+ * examples; only the decision kind keeps its extra questions and reason codes (ADR-240).
  */
 function judgeEngineAs({
   engine,
@@ -154,9 +155,13 @@ function judgeEngineAs({
   engine: EvaluatorJudgeEngine;
   kind: EvaluatorJudgeEngine["kind"];
 }): EvaluatorJudgeEngine {
-  const failOn = engine.failOn === undefined ? {} : { failOn: engine.failOn };
-  if (kind === "llm_judge") return { kind, resultType: engine.resultType, ...failOn };
-  return { kind, resultType: engine.resultType, ...failOn, ...decisionAsksOf(engine) };
+  const kept = {
+    resultType: engine.resultType,
+    ...(engine.failOn === undefined ? {} : { failOn: engine.failOn }),
+    ...(engine.examples === undefined ? {} : { examples: engine.examples }),
+  };
+  if (kind === "llm_judge") return { kind, ...kept };
+  return { kind, ...kept, ...decisionAsksOf(engine) };
 }
 
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
@@ -207,8 +212,8 @@ function sameEngine(a: EvaluatorEngine, b: EvaluatorEngine): boolean {
 
 /**
  * The engine read when a stored one differs from the derived one: a stored judge whose result
- * the legacy fields still name keeps the failing answers it can still give, which no legacy field
- * holds (ADR-238), under the kind they derive; anything else stored is stale.
+ * the legacy fields still name keeps the failing answers (ADR-238) and examples (ADR-283) it can
+ * still give, which no legacy field holds, under the kind they derive; the rest is stale.
  */
 function engineReadOver({
   stored,
@@ -225,7 +230,11 @@ function engineReadOver({
   const settings = judgeSettingsOfConfig({ resultType, config });
   const answers = judgeAnswersOf({ resultType, settings });
   const failOn = keptFailOnOf({ failOn: stored.failOn ?? [], answers });
-  const kept = failOn.length > 0 ? { kind: derived.kind, resultType, failOn } : derived;
+  const kept = {
+    ...derived,
+    ...(failOn.length > 0 ? { failOn } : {}),
+    ...keptJudgeExamplesOf({ examples: stored.examples, resultType, settings }),
+  };
   if (kept.kind !== "decision") return kept;
   return { ...kept, ...decisionAsksOf(stored) };
 }
