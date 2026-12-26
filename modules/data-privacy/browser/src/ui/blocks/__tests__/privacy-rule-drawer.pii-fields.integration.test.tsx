@@ -178,6 +178,68 @@ describe("PrivacyRuleDrawer deep detection fields", () => {
     });
   });
 
+  describe("when the rule holds patterns staff set", () => {
+    const readAround = {
+      mode: "redact" as const,
+      patterns: [
+        { named: "sign_off" as const },
+        {
+          label: "File header",
+          pattern: "File:",
+          unit: "characters" as const,
+          before: 0,
+          after: 60,
+        },
+        { pattern: "Desk:", unit: "characters" as const, before: 0, after: 60 },
+      ],
+    };
+    const rule: DataPrivacyRule = {
+      ...strictRuleWith(["user_name"]),
+      config: { pii: { level: "strict", fields: ["user_name"], readAround } },
+    };
+
+    /** @scenario "Saving another setting in the drawer keeps the patterns" */
+    it("shows them read-only and saves them with the edited fields", async () => {
+      const onSave = renderDrawer(vi.fn(), rule);
+      const user = userEvent.setup();
+      const shown = screen.getByTestId("pii-read-around");
+
+      expect(shown.textContent).toMatch(/Sign-offs.*File header.*Desk:/);
+      expect(shown.querySelector("input, button, textarea")).toBeNull();
+      await user.click(screen.getByRole("checkbox", { name: "System instructions" }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(onSave).toHaveBeenCalledWith([{ scopeType: "PROJECT", scopeId: "proj-1" }], {
+        pii: { level: "strict", fields: ["user_name"], skipCategories: ["system"], readAround },
+      });
+    });
+
+    it("says the patterns are looked for in all text when no field is listed", () => {
+      renderDrawer(vi.fn(), { ...rule, config: { pii: { level: "strict", readAround } } });
+
+      expect(screen.getByTestId("pii-fields-note").textContent).toBe(
+        "With no fields, deep detection looks for the patterns below in all text.",
+      );
+    });
+
+    it("says counting leaves what deep detection reads as it is", () => {
+      const counting = { ...readAround, mode: "count" as const };
+      const pii = { level: "strict" as const, fields: ["user_name"], readAround: counting };
+      renderDrawer(vi.fn(), { ...rule, config: { pii } });
+
+      expect(screen.getByTestId("pii-read-around").textContent).toContain(
+        "What deep detection reads stays the same.",
+      );
+    });
+
+    /** @scenario "A rule without patterns shows none in the drawer" */
+    it("shows nothing for a rule without patterns", () => {
+      renderDrawer(vi.fn(), strictRuleWith([]));
+
+      expect(screen.queryByTestId("pii-read-around")).toBeNull();
+    });
+  });
+
   describe("when the level is Essential", () => {
     it("offers no deep detection fields", async () => {
       renderDrawer();

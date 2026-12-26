@@ -95,6 +95,12 @@ export interface DataPrivacyOrganizationScopeTargetInputSchema extends Named<
 export const dataPrivacyOrganizationScopeTargetInputSchema: DataPrivacyOrganizationScopeTargetInputSchema =
   dataPrivacyOrganizationScopeTargetInputSchemaDefinition;
 
+/**
+ * An organization admin accepts paying for the PII model LangWatch financed until now, which a
+ * PII change on such an organization needs (pii-model-financing.feature). Ignored otherwise.
+ */
+const acceptsPaidPii = { acceptPaidPii: z.boolean().optional() };
+
 export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
   /**
    * The privacy settings snapshot for one project: the effective policy,
@@ -113,7 +119,11 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
   .mutation("setForScope")
   .withInput(
     z
-      .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema })
+      .object({
+        ...dataPrivacyScopeTargetInputSchema.shape,
+        ...acceptsPaidPii,
+        config: dataPrivacyConfigSchema,
+      })
       .strict()
       .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL),
   )
@@ -121,7 +131,12 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
 
   /** Remove the rule at one target; the next tier up then applies. */
   .mutation("removeForScope")
-  .withInput(dataPrivacyScopeTargetInputSchema)
+  .withInput(
+    z
+      .object({ ...dataPrivacyScopeTargetInputSchema.shape, ...acceptsPaidPii })
+      .strict()
+      .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL),
+  )
 
   /**
    * An organization admin accepts the PII Redaction Model's price for the organization, which
@@ -138,6 +153,7 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
     z
       .object({
         ...dataPrivacyOrganizationScopeTargetInputSchema.shape,
+        ...acceptsPaidPii,
         config: dataPrivacyConfigSchema,
       })
       .strict()
@@ -147,7 +163,12 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
 
   /** Removes the rule at one target of this organization; the next tier up then applies. */
   .mutation("removeForOrganizationScope")
-  .withInput(dataPrivacyOrganizationScopeTargetInputSchema)
+  .withInput(
+    z
+      .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, ...acceptsPaidPii })
+      .strict()
+      .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL),
+  )
 
   .mutation("acceptPiiRedactionModel")
   .withInput(dataPrivacyOrganizationInputSchema)

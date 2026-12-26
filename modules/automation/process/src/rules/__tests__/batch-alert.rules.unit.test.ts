@@ -2,13 +2,12 @@
  * @see modules/automation/specs/trigger-batch-alerts.feature
  * The pure half of a batch alert: each metric's value, the window order, and the message words.
  */
-import type { BatchAlertMetric } from "@langwatch/automation-contract";
+import { batchAlertShownValues, type BatchAlertMetric } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
 import {
   batchAlertGroupKey,
   batchAlertPeriodLabel,
-  batchAlertShownValues,
   isEarlierBatchWindow,
   readBatchAlertValue,
 } from "../batch-alert.rules.ts";

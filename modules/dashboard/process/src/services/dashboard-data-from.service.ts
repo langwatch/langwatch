@@ -10,7 +10,7 @@ import {
   type DashboardProject,
   type DashboardViewer,
 } from "@langwatch/dashboard-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { isAggregateProjectKind, type ProjectApi } from "@langwatch/project-contract";
 
 import type { BoardRepository } from "../repositories/board.repository.ts";
 import type { DashboardAccessService } from "./dashboard-access.service.ts";
@@ -64,10 +64,10 @@ export class DashboardDataFromService {
     return new DashboardDataFromService(options);
   }
 
-  /** The projects the member reads, never a personal one, and the products they may open. */
+  /** The projects the member may pick, and the products they may open. */
   async findSources({ organizationId, viewer }: Reading): Promise<DashboardDataFromSources> {
     const [projects, gateway, governance] = await Promise.all([
-      this.#readableProjects({ organizationId, viewer }),
+      this.#pickableProjects({ organizationId, viewer }),
       this.#mayOpen({ organizationId, viewer, product: "gateway" }),
       this.#mayOpen({ organizationId, viewer, product: "governance" }),
     ]);
@@ -89,11 +89,28 @@ export class DashboardDataFromService {
     const dataFrom = dashboardDataFromSchema.parse(input.dataFrom);
     const { viewer } = input;
     await this.#access.getWritable({ projectId, dashboardId, viewer });
-    const organizationId = await this.#projects.getOrganizationId(projectId);
-    if (!(await this.#mayPick({ dataFrom, organizationId, viewer }))) {
-      throw new DashboardDataFromRefusedError(dataFrom.kind);
-    }
+    await this.assertMayPick({ projectId, dataFrom, viewer });
     return this.#repository.updateBoard({ projectId, dashboardId, data: { dataFrom } });
+  }
+
+  /**
+   * Refuses a source the member may not pick for a board of this project: the one rule for a board
+   * being made and one already stored. With no member to ask it of, every source is refused.
+   */
+  async assertMayPick({
+    projectId,
+    dataFrom,
+    viewer,
+  }: {
+    projectId: string;
+    dataFrom: DashboardDataFrom;
+    viewer: DashboardViewer | undefined;
+  }): Promise<void> {
+    if (!viewer) throw new DashboardDataFromRefusedError(dataFrom.kind);
+    const organizationId = await this.#projects.getOrganizationId(projectId);
+    if (await this.#mayPick({ dataFrom, organizationId, viewer })) return;
+    const isAggregate = await this.#isReadableAggregate({ dataFrom, viewer });
+    throw new DashboardDataFromRefusedError(isAggregate ? "aggregate" : dataFrom.kind);
   }
 
   /**
@@ -111,8 +128,8 @@ export class DashboardDataFromService {
       case "coding-agents":
         return dataFrom.userId === viewer.userId;
       case "project": {
-        const readable = await this.#readableProjects({ organizationId, viewer });
-        return readable.some(({ id }) => id === dataFrom.projectId);
+        const pickable = await this.#pickableProjects({ organizationId, viewer });
+        return pickable.some(({ id }) => id === dataFrom.projectId);
       }
       case "gateway":
       case "governance":
@@ -120,13 +137,32 @@ export class DashboardDataFromService {
     }
   }
 
-  /** The organization's live projects the member reads, by name; personal projects are not. */
-  async #readableProjects({ organizationId, viewer }: Reading): Promise<DashboardProject[]> {
+  /** Whether a refused source is an aggregate the member reads, so the refusal may say so. */
+  async #isReadableAggregate({
+    dataFrom,
+    viewer,
+  }: {
+    dataFrom: DashboardDataFrom;
+    viewer: DashboardViewer;
+  }): Promise<boolean> {
+    if (dataFrom.kind !== "project") return false;
+    const { projectId } = dataFrom;
+    const aggregates = await this.#access.findAggregateNames({ projectIds: [projectId], viewer });
+    return aggregates.has(projectId);
+  }
+
+  /**
+   * The organization's live projects the member reads, by name. Personal projects are left out,
+   * and aggregates, which hold no data of their own, so a board on one would show nothing.
+   */
+  async #pickableProjects({ organizationId, viewer }: Reading): Promise<DashboardProject[]> {
     const liveIds = await this.#projects.findLiveNonGovernanceIdsByOrganization({
       organizationId,
     });
     const named = await this.#projects.listNamesByIds({ projectIds: liveIds });
-    const shared = named.filter(({ isPersonal }) => !isPersonal).map(({ id }) => id);
+    const shared = named
+      .filter(({ isPersonal, kind }) => !isPersonal && !isAggregateProjectKind(kind))
+      .map(({ id }) => id);
     const readable = await this.#access.findProjects({
       organizationId,
       projectIds: shared,

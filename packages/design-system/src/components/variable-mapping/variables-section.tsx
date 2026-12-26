@@ -72,12 +72,20 @@ export type VariablesSectionProps = {
   lockedVariables?: Set<string>;
   /** Custom info tooltips for specific variables (identifier -> tooltip text) */
   variableInfo?: Record<string, string>;
+  /** A short warning shown beside a variable's name (identifier -> words) */
+  variableNotes?: Record<string, string>;
   /** Set of variable identifiers whose mapping input is disabled (shows info instead) */
   disabledMappings?: Set<string>;
   /** Disable mapping input */
   isMappingDisabled?: boolean;
   /** Draws a source's icon; the consumer owns the icon set. */
   renderSourceIcon?: RenderSourceIcon;
+  /** Whether each row shows its type picker (false where a variable has no type to pick) */
+  showTypes?: boolean;
+  /** Each name reads as a variable badge at rest, the way a prompt shows its variables */
+  nameBadges?: boolean;
+  /** The title is drawn by the surrounding form, as a row label */
+  hideTitle?: boolean;
 };
 
 // ============================================================================
@@ -102,9 +110,13 @@ export const VariablesSection = ({
   optionalHighlighting = false,
   lockedVariables = new Set(),
   variableInfo = {},
+  variableNotes = {},
   disabledMappings = new Set(),
   isMappingDisabled = false,
   renderSourceIcon,
+  showTypes = true,
+  nameBadges = false,
+  hideTitle = false,
 }: VariablesSectionProps) => {
   // Default showAddButton to canAddRemove if not specified
   const shouldShowAddButton = showAddButton ?? canAddRemove;
@@ -174,6 +186,7 @@ export const VariablesSection = ({
   return (
     <FieldEditor
       label={title}
+      hideHeading={hideTitle}
       empty={variables.length === 0}
       emptyMessage="No variables defined"
       addAction={
@@ -228,6 +241,7 @@ export const VariablesSection = ({
         optionalHighlighting={optionalHighlighting}
         lockedVariables={lockedVariables}
         variableInfo={variableInfo}
+        variableNotes={variableNotes}
         disabledMappings={disabledMappings}
         isMappingDisabled={isMappingDisabled}
         onMappingChange={onMappingChange}
@@ -237,6 +251,8 @@ export const VariablesSection = ({
         onUpdate={handleUpdateVariable}
         onRemove={handleRemoveVariable}
         renderSourceIcon={renderSourceIcon}
+        showTypes={showTypes}
+        nameBadges={nameBadges}
       />
     </FieldEditor>
   );
@@ -256,11 +272,15 @@ type VariableListProps = Required<
     | "optionalHighlighting"
     | "lockedVariables"
     | "variableInfo"
+    | "variableNotes"
     | "disabledMappings"
     | "isMappingDisabled"
   >
 > &
-  Pick<VariablesSectionProps, "onMappingChange" | "onValueChange" | "renderSourceIcon"> & {
+  Pick<
+    VariablesSectionProps,
+    "onMappingChange" | "onValueChange" | "renderSourceIcon" | "showTypes" | "nameBadges"
+  > & {
     editingId: string | null;
     setEditingId: (identifier: string | null) => void;
     onUpdate: (identifier: string, updates: Partial<Variable>) => boolean;
@@ -279,6 +299,7 @@ function VariableList({
   optionalHighlighting,
   lockedVariables,
   variableInfo,
+  variableNotes,
   disabledMappings,
   isMappingDisabled,
   onMappingChange,
@@ -288,6 +309,8 @@ function VariableList({
   onUpdate,
   onRemove,
   renderSourceIcon,
+  showTypes,
+  nameBadges,
 }: VariableListProps) {
   return (
     <>
@@ -323,8 +346,11 @@ function VariableList({
               onValueChange ? (value) => onValueChange(variable.identifier, value) : undefined
             }
             infoTooltip={infoTooltip}
+            note={variableNotes[variable.identifier]}
             isMappingDisabled={isMappingDisabled_internal}
             renderSourceIcon={renderSourceIcon}
+            showTypes={showTypes}
+            nameBadges={nameBadges}
           />
         );
       })}
@@ -369,10 +395,14 @@ type VariableRowProps = {
   onDefaultValueChange?: (value: string) => void;
   /** Custom tooltip text to show next to the variable */
   infoTooltip?: string;
+  /** Short warning shown beside the variable's name */
+  note?: string;
   /** Whether the mapping input is disabled (shows info instead) */
   isMappingDisabled?: boolean;
   /** Draws a source's icon; the consumer owns the icon set. */
   renderSourceIcon?: RenderSourceIcon;
+  showTypes?: boolean;
+  nameBadges?: boolean;
 };
 
 const VariableRow = ({
@@ -393,8 +423,11 @@ const VariableRow = ({
   defaultValue,
   onDefaultValueChange,
   infoTooltip,
+  note,
   isMappingDisabled = false,
   renderSourceIcon,
+  showTypes = true,
+  nameBadges = false,
 }: VariableRowProps) => {
   const [editValue, setEditValue] = useState(variable.identifier);
   const [hasError, setHasError] = useState(false);
@@ -453,13 +486,15 @@ const VariableRow = ({
   return (
     <FieldEditorRow
       typeControl={
-        <FieldTypeSelect
-          value={variable.type}
-          options={INPUT_TYPE_OPTIONS}
-          onChange={(type) => onUpdate({ type: type as FieldType })}
-          readOnly={readOnly}
-          testId={`variable-type-select-${variable.identifier}`}
-        />
+        showTypes && (
+          <FieldTypeSelect
+            value={variable.type}
+            options={INPUT_TYPE_OPTIONS}
+            onChange={(type) => onUpdate({ type: type as FieldType })}
+            readOnly={readOnly}
+            testId={`variable-type-select-${variable.identifier}`}
+          />
+        )
       }
       nameControl={
         <FieldEditorName
@@ -475,25 +510,39 @@ const VariableRow = ({
           onCancel={handleCancel}
           displayTestId={`variable-name-${variable.identifier}`}
           inputTestId={`variable-name-input-${variable.identifier}`}
+          badge={nameBadges}
         />
       }
       info={
-        infoTooltip ? (
-          <Tooltip content={infoTooltip} positioning={{ placement: "top" }}>
-            <chakra.button
-              type="button"
-              tabIndex={0}
-              aria-label={infoTooltip}
-              color="fg.subtle"
-              cursor="help"
+        <>
+          {infoTooltip && (
+            <Tooltip content={infoTooltip} positioning={{ placement: "top" }}>
+              <chakra.button
+                type="button"
+                tabIndex={0}
+                aria-label={infoTooltip}
+                color="fg.subtle"
+                cursor="help"
+                flexShrink={0}
+                display="inline-flex"
+                data-testid={`variable-info-${variable.identifier}`}
+              >
+                <Info size={14} />
+              </chakra.button>
+            </Tooltip>
+          )}
+          {note && (
+            <Text
+              textStyle="xs"
+              color="fg.warning"
+              whiteSpace="nowrap"
               flexShrink={0}
-              display="inline-flex"
-              data-testid={`variable-info-${variable.identifier}`}
+              data-testid={`variable-note-${variable.identifier}`}
             >
-              <Info size={14} />
-            </chakra.button>
-          </Tooltip>
-        ) : undefined
+              {note}
+            </Text>
+          )}
+        </>
       }
       separator={
         <Text color="fg.subtle" fontFamily="mono" textStyle="bodySm">

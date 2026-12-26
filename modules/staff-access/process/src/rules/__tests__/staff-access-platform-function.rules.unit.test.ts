@@ -36,7 +36,8 @@ describe("the platform ops function rules", () => {
   /** @scenario "An upgrade error with no code reads as other" */
   it("keeps a leading code, names a target failure and reads free text as other", () => {
     expect(upgradeErrorCodeOf("ACME's spans could not be read")).toBe("other");
-    expect(upgradeErrorCodeOf("clickhouse_timeout: SELECT took 30s")).toBe("clickhouse_timeout");
+    expect(upgradeErrorCodeOf("jane_doe: not found")).toBe("other");
+    expect(upgradeErrorCodeOf("query_timeout: SELECT took 30s")).toBe("query_timeout");
     expect(upgradeErrorCodeOf("failed on 2 of 3 targets")).toBe("targets_failed");
     expect(upgradeErrorCodeOf("release 3.24.0 declares no such step")).toBe("step_not_declared");
   });

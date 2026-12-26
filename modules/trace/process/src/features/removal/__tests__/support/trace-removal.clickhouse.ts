@@ -120,6 +120,45 @@ export class TraceRemovalStorage {
     });
   }
 
+  /** Index rows with no event behind them, as an erase leaves when only its second delete fails. */
+  async seedIndexedEvents({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  }): Promise<void> {
+    const at = Date.now();
+    await this.insert(
+      "event_log_id_index",
+      aggregateIds.map((aggregateId) => ({
+        TenantId: tenantId,
+        AggregateType: aggregateType,
+        AggregateId: aggregateId,
+        FromAt: at,
+        ToAt: at,
+        _retention_days: 65_535,
+      })),
+    );
+  }
+
+  countIndexedEvents({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  }): Promise<number> {
+    return this.count({
+      sql: `SELECT count() AS n FROM event_log_id_index WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} AND AggregateId IN {aggregateIds:Array(String)}`,
+      params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
+    });
+  }
+
   /** Of these traces, the ones a read with the removed-trace anti-join still answers. */
   async readable({
     projectId,

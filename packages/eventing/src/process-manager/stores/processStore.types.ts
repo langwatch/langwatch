@@ -205,6 +205,12 @@ export interface ProcessStore {
   findMessagesByRef(params: { ref: ProcessRef }): Promise<OutboxMessageRecord[]>;
 
   /**
+   * One trivial statement against the database the outbox lives in, timed by the pressure gate
+   * (ADR-279). A store that cannot say, the memory one, leaves it out and gets no gate.
+   */
+  probe?(): Promise<void>;
+
+  /**
    * How many of one process's messages of one intent type are pending, and the soonest any
    * becomes due: the hot append path's in-flight read, without fetching every row the ref
    * ever minted. A caller at its in-flight cap sleeps until a slot can free, not polls.

@@ -165,6 +165,7 @@ export class AnnotationModule implements AnnotationApi {
       recordFailed: (fact) => this.#facts.traceRowsEraseFailed(fact),
     });
     this.#lifecycle = buildAnnotationLifecyclePipeline({
+      erasedTraces: dependencies.traces,
       eraseMarkedTraces: (delivery) => traceErasure.eraseMarkedTraces(delivery),
     });
 

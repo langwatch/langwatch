@@ -9,6 +9,8 @@ const CONTENT_OR_SECRET =
   /content|message|prompt|text|body|payload|transcript|input|output|answer|question|comment|description|note|secret|token|password|hash|salt|credential|signature|cookie|email|phone|address|url|ipaddress/i;
 /** What a function declared to answer a sign-up's identity may name (ADR-219). */
 const SIGNUP_IDENTITY = new Set(["email", "name"]);
+/** The one field a function declared to answer cleaned errors may name (ADR-202, 2026-12-23). */
+const CLEANED_ERROR = "error.message";
 /** Fields an org function input could use to reach past the approved organization. */
 const ORGANIZATION_REACH = /^(organization|org|tenant|team|user|email)/i;
 
@@ -69,9 +71,11 @@ describe("the ops function registry", () => {
   it.each(entries)("%s answers no content or secret field", (name, fn) => {
     const fields = fieldsOf(jsonOf(fn.output));
     const identity = "signupIdentity" in fn && fn.signupIdentity;
+    const cleaned = "cleanedErrors" in fn && fn.cleanedErrors;
     const offending = fields.filter(
       (field) =>
         !(identity && SIGNUP_IDENTITY.has(field.name)) &&
+        !(cleaned && field.path.slice(-2).join(".") === CLEANED_ERROR) &&
         (CONTENT_OR_SECRET.test(field.name) || (fn.scope !== "lookup" && field.name === "name")),
     );
 
@@ -119,6 +123,13 @@ describe("the ops function registry", () => {
     expect(identity.every(([, fn]) => fn.scope === "platform" && "lease" in fn && fn.lease)).toBe(
       true,
     );
+  });
+
+  /** @scenario "Only the upgrade steps read answers an error's cleaned wording" */
+  it("marks only the upgrade steps read as answering cleaned errors", () => {
+    const cleaned = entries.filter(([, fn]) => "cleanedErrors" in fn && fn.cleanedErrors);
+
+    expect(cleaned.map(([name]) => name)).toEqual(["upgrade.steps"]);
   });
 
   it("marks only lookups as personal", () => {

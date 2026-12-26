@@ -1,6 +1,7 @@
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, HStack, Text } from "@langwatch/design-system/primitives";
 import { PropertySectionTitle } from "@langwatch/design-system/property-section-title";
+import { Tooltip } from "@langwatch/design-system/tooltip";
 import { LuChevronDown } from "react-icons/lu";
 
 /**
@@ -42,27 +43,57 @@ export const getDefaultEditingMode = (
 };
 
 /**
- * Title with dropdown menu for switching between Prompt and Messages modes.
+ * Title with dropdown menu for switching between Prompt and Messages modes. The corner variant is
+ * a small muted switch, for forms where most people write one prompt.
  */
 export function EditingModeTitle({
   mode,
   onChange,
+  variant = "title",
+  disabledReason,
 }: {
   mode: PromptEditingMode;
   onChange: (mode: PromptEditingMode) => void;
+  variant?: "title" | "corner";
+  /** Why the switch is off; it is then disabled and says so on hover. */
+  disabledReason?: string | undefined;
 }) {
+  const label = mode === "prompt" ? "Prompt" : "Messages";
+  const trigger =
+    variant === "corner" ? (
+      <HStack
+        as="button"
+        gap={0.5}
+        cursor={disabledReason ? "not-allowed" : "pointer"}
+        color="fg.subtle"
+        _hover={disabledReason ? {} : { color: "fg.muted" }}
+        aria-label={`Editing mode: ${label}`}
+        aria-disabled={disabledReason ? true : undefined}
+        data-testid="editing-mode-switch"
+      >
+        <Text textStyle="2xs">{label}</Text>
+        <LuChevronDown size={10} />
+      </HStack>
+    ) : (
+      <HStack as="button" gap={1} cursor="pointer" _hover={{ opacity: 0.8 }}>
+        <PropertySectionTitle padding={0} paddingY={1}>
+          {label}
+        </PropertySectionTitle>
+        <Box color="fg.muted" data-testid="editing-mode-chevron">
+          <LuChevronDown size={14} />
+        </Box>
+      </HStack>
+    );
+  if (disabledReason) {
+    return (
+      <Tooltip content={disabledReason} showArrow>
+        {trigger}
+      </Tooltip>
+    );
+  }
   return (
     <Menu.Root>
-      <Menu.Trigger asChild>
-        <HStack as="button" gap={1} cursor="pointer" _hover={{ opacity: 0.8 }}>
-          <PropertySectionTitle padding={0} paddingY={1}>
-            {mode === "prompt" ? "Prompt" : "Messages"}
-          </PropertySectionTitle>
-          <Box color="fg.muted" data-testid="editing-mode-chevron">
-            <LuChevronDown size={14} />
-          </Box>
-        </HStack>
-      </Menu.Trigger>
+      <Menu.Trigger asChild>{trigger}</Menu.Trigger>
       <Menu.Content portalled={false} backgroundColor="bg.panel">
         <Menu.Item
           value="prompt"

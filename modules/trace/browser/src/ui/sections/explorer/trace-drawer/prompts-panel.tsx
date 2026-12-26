@@ -29,6 +29,7 @@ import { usePromptByHandle } from "../../../../features/trace-drawer/behavior/us
 import { BRAIDED_ACTION_DISABLED_REASON } from "../../../../model/braids/braided-span.ts";
 import { parseTracePromptIds, promptReferenceKey } from "../../../../model/prompt-attributes.ts";
 import { aggregatePromptUsage, type PromptUsage } from "../../../../model/prompt-usages.ts";
+import { RedactedInline } from "../../redacted-field.tsx";
 import { UnavailableActionButton } from "./io-toolbar-buttons.tsx";
 
 interface PromptsPanelProps {
@@ -82,6 +83,18 @@ export function PromptsPanel({
           Spans on this trace did not reference a managed prompt.
         </Text>
       </VStack>
+    );
+  }
+
+  // Hidden prompt references parse to no card: say so, or the section reads as broken.
+  const restrictedTools = spansFull?.find(
+    (span) => span.contentPrivacy?.tools.state === "restricted",
+  )?.contentPrivacy?.tools;
+  if (usages.length === 0 && restrictedTools) {
+    return (
+      <Box paddingY={2}>
+        <RedactedInline visibleTo={restrictedTools.visibleTo} />
+      </Box>
     );
   }
 

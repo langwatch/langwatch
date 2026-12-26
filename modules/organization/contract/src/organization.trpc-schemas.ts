@@ -263,8 +263,16 @@ export type OrganizationSeatCheckoutRedirect = z.infer<
   typeof organizationSeatCheckoutRedirectSchema
 >;
 
+/** No generated code holds a control character or lone surrogate; Postgres refuses a zero byte. */
+const inviteCodeSchemaDefinition = z
+  .string()
+  .min(1)
+  .regex(/^[^\p{Cc}\p{Cs}]*$/u, "Invitation code holds invalid characters");
+export interface InviteCodeSchema extends Named<typeof inviteCodeSchemaDefinition> {}
+export const inviteCodeSchema: InviteCodeSchema = inviteCodeSchemaDefinition;
+
 const organizationApiAcceptInviteInputSchemaDefinition = z.object({
-  inviteCode: z.string(),
+  inviteCode: inviteCodeSchema,
   /** The Turnstile token, where the deployment set both keys (ADR-211 v5). */
   captchaToken: z.string().max(2048).optional(),
 });
