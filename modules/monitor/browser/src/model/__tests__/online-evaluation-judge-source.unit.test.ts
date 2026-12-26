@@ -284,7 +284,7 @@ function randomOf(seed: number) {
 const VARIABLES = /\{\{[^{}]+\}\}(?: and \{\{[^{}]+\}\})*/g;
 const wordsAround = (prompt: string) => prompt.replace(VARIABLES, "{}");
 const variablesIn = (prompt: string) => prompt.match(VARIABLES) ?? [];
-const namesIn = (prompt: string) => prompt.match(/[^{}]+(?=\}\})/g) ?? [];
+const namesIn = (prompt: string): readonly string[] => prompt.match(/[^{}]+(?=\}\})/g) ?? [];
 const isSelected = (name: string, { variables = [] }: Selection) => variables.includes(name);
 
 /** The joined variables of a prompt that lost one the query selects, or changed without a loss. */
