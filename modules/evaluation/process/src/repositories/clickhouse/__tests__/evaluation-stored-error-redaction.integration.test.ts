@@ -20,6 +20,7 @@ import {
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
 import { EvaluationStoredErrorRedactionService } from "../../../services/evaluation-stored-error-redaction.service.ts";
+import { EvaluationRedactStoredErrorsTask } from "../../../tasks/evaluation-redact-stored-errors.task.ts";
 import { ClickHouseEvaluationStoredErrorRepository } from "../clickhouse.evaluation-stored-error.repository.ts";
 import { EvaluationRunClickHouseErasureRepository } from "../evaluation-run-erasure.repository.ts";
 import { EvaluationRunClickHouseReadRepository } from "../evaluation-run-read.repository.ts";
@@ -527,6 +528,46 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     ]);
     expect(report.rowsRewritten).toBe(1);
     expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+  });
+
+  /** @scenario "The stored-error task rewrites a run kept before its retention was raised" */
+  it("rewrites the kept run with the operator's task once its retention is raised", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    await redact(queries);
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    await client.command({
+      query:
+        "ALTER TABLE evaluation_runs UPDATE _retention_days = 400 WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+    const task = EvaluationRedactStoredErrorsTask.create({
+      redaction: EvaluationStoredErrorRedactionService.create({
+        storedErrors: ClickHouseEvaluationStoredErrorRepository.create({ client: queries }),
+        traces: { findErasedTraceIds: async () => [] },
+      }),
+      projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+    });
+    const errorAfter = async (...args: string[]) => {
+      await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+      const rows = await client.query({
+        query: `
+          SELECT Error AS error FROM evaluation_runs FINAL
+          WHERE TenantId = {tenantId:String} AND EvaluationId = 'a_expired'
+        `,
+        query_params: { tenantId: RETENTION_TENANT },
+        format: "JSONEachRow",
+      });
+      return rows.json();
+    };
+
+    expect(await errorAfter()).toEqual([{ error: LEAKED }]);
+    expect(await errorAfter("--apply")).toEqual([
+      { error: "Error code: 401 - Incorrect API key provided: [redacted]" },
+    ]);
+    expect(await errorAfter("--apply")).toEqual([
+      { error: "Error code: 401 - Incorrect API key provided: [redacted]" },
+    ]);
   });
 
   /** @scenario "A run the stored-error cleanup kept still opens and lists" */

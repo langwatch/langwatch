@@ -40,8 +40,13 @@ import {
   piiWriteOf,
   type PiiJudge,
 } from "./online-evaluation-pii.ts";
+import {
+  missingFieldsIssueOf,
+  savedRunTypeOf,
+  type SavedEvaluator,
+} from "./online-evaluation-saved-evaluator.ts";
 
-/** The engines the editor can write today; the rest are shown and not offered yet. */
+/** The engines the picker offers; Specialised model runs an evaluator the project already has. */
 export const WRITABLE_ENGINES = [
   "llm_judge",
   "decision",
@@ -49,6 +54,7 @@ export const WRITABLE_ENGINES = [
   "query",
   "pii",
   "topics",
+  "specialised",
 ] as const;
 export type JudgeEngineKind = (typeof WRITABLE_ENGINES)[number];
 
@@ -64,22 +70,33 @@ export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
   }
   if (judge.engine === "topics") return { kind: "reads", words: "topic clustering reads" };
   if (judge.engine === "pii") return { kind: "reads", words: "PII detection reads" };
+  if (judge.engine === "specialised") {
+    return judge.saved ? savedSentenceOf(judge) : { kind: "reads", words: "the evaluator reads" };
+  }
   return { kind: "reads", words: judge.engine === "code" ? "the code reads" : "the judge reads" };
+}
+
+/** A saved deterministic evaluator reads its column; any other is said to read as it is. */
+function savedSentenceOf(judge: JudgeDraft): SentenceReading {
+  const run = judgeRunOf(judge);
+  return run.engine === "query"
+    ? sentenceReadingOf(run)
+    : { kind: "reads", words: "the evaluator reads" };
 }
 
 /**
  * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
  * in the one-minute micro-batch (ADR-247), Topic clustering groups a whole window (ADR-262), so
- * each is offered only where that runs. Specialised model opens the drawer for those evaluators.
+ * each is offered only where that runs. Specialised model picks one of the project's evaluators.
  */
 export const ENGINE_CHOICES = [
-  { kind: "llm_judge", label: "LLM judge", opensDrawer: false, needs: null },
-  { kind: "decision", label: "Decision model", opensDrawer: false, needs: null },
-  { kind: "code", label: "Code", opensDrawer: false, needs: null },
-  { kind: "query", label: "Deterministic", opensDrawer: false, needs: "microbatch" },
-  { kind: "pii", label: "PII detection", opensDrawer: false, needs: null },
-  { kind: "topics", label: "Topic clustering", opensDrawer: false, needs: "batch" },
-  { kind: "specialised", label: "Specialised model", opensDrawer: true, needs: null },
+  { kind: "llm_judge", label: "LLM judge", needs: null },
+  { kind: "decision", label: "Decision model", needs: null },
+  { kind: "code", label: "Code", needs: null },
+  { kind: "query", label: "Deterministic", needs: "microbatch" },
+  { kind: "pii", label: "PII detection", needs: null },
+  { kind: "topics", label: "Topic clustering", needs: "batch" },
+  { kind: "specialised", label: "Specialised model", needs: null },
 ] as const;
 
 /** Whether an engine can be picked where the editor stands. */
@@ -162,6 +179,8 @@ export type JudgeDraft = Readonly<{
   query: QueryJudge;
   /** The kinds of personal data PII detection looks for, and the confidence it needs. */
   pii: PiiJudge;
+  /** The project's own evaluator Specialised model runs; null until one is picked. */
+  saved: SavedEvaluator | null;
   /** The words as they stood at the level left, given back when that level is picked again. */
   wordsBefore?: Readonly<{
     level: "trace" | "conversation";
@@ -329,6 +348,7 @@ export const DEFAULT_JUDGE: JudgeDraft = {
   code: DEFAULT_CODE,
   query: DEFAULT_QUERY_JUDGE,
   pii: DEFAULT_PII_JUDGE,
+  saved: null,
 };
 
 const LEGACY_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
@@ -454,8 +474,9 @@ export function unreadVariablesOf({
   judge: JudgeDraft;
   variables: readonly string[];
 }): string[] {
-  if (judge.engine !== "llm_judge" && judge.engine !== "decision") return [];
-  const read = promptVariablesOf(judgePromptText(judge));
+  const run = judgeRunOf(judge);
+  if (run.engine !== "llm_judge" && run.engine !== "decision") return [];
+  const read = promptVariablesOf(judgePromptText(run));
   return variables.filter((name) => !read.includes(name));
 }
 
@@ -577,7 +598,8 @@ export type JudgeIssue = Readonly<{
     | "reasons"
     | "code"
     | "column"
-    | "pii";
+    | "pii"
+    | "saved";
   message: string;
 }>;
 
@@ -643,15 +665,7 @@ function decisionIssuesOf(judge: JudgeDraft): JudgeIssue[] {
   return issues;
 }
 
-/** What stops the judge from saving; an empty list saves. Uses the evaluator contract's checks. */
-export function judgeIssuesOf({
-  judge,
-  variables,
-  deterministicIssues = [],
-  expressions,
-  piiUnavailableReason,
-  isBatch = true,
-}: {
+type JudgeIssuesInput = Readonly<{
   judge: JudgeDraft;
   /** Whether the evaluation runs at batch level, the only one Topic clustering runs at. */
   isBatch?: boolean;
@@ -662,8 +676,14 @@ export function judgeIssuesOf({
   expressions?: Readonly<Record<string, string>>;
   /** Why the PII model cannot run for this project, when it cannot. */
   piiUnavailableReason?: string | undefined;
-}): JudgeIssue[] {
+}>;
+
+/** What stops the judge from saving; an empty list saves. Uses the evaluator contract's checks. */
+export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
+  const { judge, variables, deterministicIssues = [], expressions } = input;
+  const { piiUnavailableReason, isBatch = true } = input;
   if (!judge.engine) return [{ field: "engine", message: "Pick how to judge." }];
+  if (judge.engine === "specialised") return savedIssuesOf(input);
   if (judge.engine === "pii") {
     return piiJudgeIssuesOf({
       pii: judge.pii,
@@ -858,6 +878,30 @@ function hasDescribedReasons(engine: EvaluatorEngine | null): boolean {
   return (decisionAsksOf(engine).reasons?.options ?? []).some((option) => option.description);
 }
 
+/**
+ * The judge a draft runs: a saved evaluator this editor can read is that evaluator's own judge,
+ * so its price, prompt and verdicts show as they would on its own; any other draft is itself.
+ */
+export function judgeRunOf(judge: JudgeDraft): JudgeDraft {
+  if (judge.engine !== "specialised" || !judge.saved) return judge;
+  const reading = judgeOfEvaluator(judge.saved);
+  return reading.kind === "editable" ? reading.judge : judge;
+}
+
+/** What stops a saved evaluator from judging: none picked, or something it reads is missing. */
+function savedIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
+  const { judge, variables } = input;
+  if (!judge.saved) return [{ field: "saved", message: "Pick an evaluator." }];
+  // The evaluator an evaluation already runs reads as it was saved, so nothing holds its save.
+  if (!judge.saved.fields) return [];
+  const run = judgeRunOf(judge);
+  const own = run.engine === "specialised" ? [] : judgeIssuesOf({ ...input, judge: run });
+  const isPrompted = run.engine === "llm_judge" || run.engine === "decision";
+  const missing = isPrompted ? undefined : missingFieldsIssueOf({ saved: judge.saved, variables });
+  const messages = missing ? [missing] : own.map((issue) => issue.message);
+  return messages.map((message) => ({ field: "saved" as const, message }));
+}
+
 /** The evaluator fields a draft saves as: type, config, failing answers and decision asks. */
 export type JudgeWrite = Readonly<{
   type: "evaluator" | "code";
@@ -897,15 +941,39 @@ function inSavedInputOrder({
   base: JudgeBase | undefined;
   variables: readonly string[];
 }): string[] {
-  const saved =
-    base?.type === "code" && Array.isArray(base.config.inputs)
-      ? base.config.inputs.map((input) => recordOf(input).identifier)
-      : [];
+  const saved = codeInputsOf(base);
   const rank = (name: string) => {
     const at = saved.indexOf(name);
     return at === -1 ? saved.length : at;
   };
   return variables.toSorted((left, right) => rank(left) - rank(right));
+}
+
+/** The inputs a saved code evaluator declares; empty for any other evaluator. */
+export function codeInputsOf(base: JudgeBase | undefined): string[] {
+  if (base?.type !== "code" || !Array.isArray(base.config.inputs)) return [];
+  return base.config.inputs.flatMap((input: unknown) => {
+    const { identifier } = recordOf(input);
+    return typeof identifier === "string" ? [identifier] : [];
+  });
+}
+
+/**
+ * The inputs a save writes. Code nobody changed keeps the ones it declares while the query gives
+ * them all: others may run the same evaluator, and would fail over an input they do not send.
+ */
+function writtenInputsOf({
+  judge,
+  variables,
+  base,
+}: {
+  judge: JudgeDraft;
+  variables: readonly string[];
+  base: JudgeBase | undefined;
+}): readonly string[] {
+  const declared = codeInputsOf(base);
+  const isUnchanged = declared.length > 0 && judge.code === base?.config.code;
+  return isUnchanged && declared.every((name) => variables.includes(name)) ? declared : variables;
 }
 
 function codeWriteOf({
@@ -922,7 +990,10 @@ function codeWriteOf({
   const config = {
     ...(base?.type === "code" ? base.config : {}),
     code: judge.code,
-    inputs: inSavedInputOrder({ base, variables }).map((identifier) => ({
+    inputs: inSavedInputOrder({
+      base,
+      variables: writtenInputsOf({ judge, variables, base }),
+    }).map((identifier) => ({
       identifier,
       type: savedInputTypeOf({ base, identifier }) ?? "str",
     })),
@@ -1001,6 +1072,7 @@ export function judgeWriteOf({
   base?: JudgeBase | undefined;
   evaluatorId?: string | undefined;
 }): JudgeWrite {
+  if (judge.engine === "specialised") return savedWriteOf(judge.saved);
   if (judge.engine === "code") return codeWriteOf({ judge, variables, base, evaluatorId });
   const baseConfig = base?.type === "evaluator" ? base.config : {};
   if (judge.engine === "topics") return topicsWriteOf(baseConfig);
@@ -1067,6 +1139,23 @@ function queryEvaluatorWriteOf({
   };
 }
 
+/** A saved evaluator as a test runs it; nothing of it is ever written back. */
+function savedWriteOf(saved: SavedEvaluator | null): JudgeWrite {
+  const config = recordOf(saved?.config);
+  const reading = saved && readEvaluatorEngine({ ...saved, isDecisionModel: isDecisionModelId });
+  const evaluatorType = saved ? savedRunTypeOf(saved) : "";
+  return {
+    type: saved?.type === "code" ? "code" : "evaluator",
+    config,
+    failOn: null,
+    decisionAsks: null,
+    evaluatorType,
+    settings: recordOf(config.settings),
+    engine:
+      reading?.kind === "engine" ? reading.engine : { kind: "specialised" as const, evaluatorType },
+  };
+}
+
 /** Topic clustering picks no model: it uses the project's topic clustering models (ADR-262). */
 function topicsWriteOf(baseConfig: Record<string, unknown>): JudgeWrite {
   const evaluatorType = TOPIC_CLUSTERING_EVALUATOR_TYPE;
@@ -1105,17 +1194,21 @@ function writtenQuestionsOf(judge: JudgeDraft): DecisionQuestion[] {
   return judge.questions.filter((question) => question.instructions.trim().length > 0);
 }
 
-/** What the cost strip prices: the picked engine with its model, prompt and question count. */
-export function estimateEngineOf(judge: JudgeDraft):
+/**
+ * What the cost strip prices: the picked engine with its model, prompt and question count. A
+ * saved evaluator this editor cannot read has no price here.
+ */
+export function estimateEngineOf(draft: JudgeDraft):
   | Readonly<{
-      kind: Exclude<JudgeEngineKind, "topics"> | "specialised";
+      kind: Exclude<JudgeEngineKind, "topics">;
       model?: string;
       prompt?: string;
       questions?: number;
       questionKinds?: ("boolean" | "score" | "category")[];
     }>
   | undefined {
-  if (!judge.engine) return undefined;
+  const judge = judgeRunOf(draft);
+  if (!judge.engine || judge.engine === "specialised") return undefined;
   if (judge.engine === "topics") return { kind: "specialised" };
   if (judge.engine === "code" || judge.engine === "query" || judge.engine === "pii") {
     return { kind: judge.engine };

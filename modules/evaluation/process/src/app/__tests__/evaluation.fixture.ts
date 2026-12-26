@@ -40,7 +40,6 @@ import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-pro
 import type { StoredInputsResolution } from "../../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluatorEnvironmentService } from "../../features/evaluators/services/evaluator-environment.service.ts";
 import { LangevalsClusteringService } from "../../features/evaluators/services/langevals-clustering.service.ts";
-import { LangevalsPiiDetectionService } from "../../features/evaluators/services/langevals-pii-detection.service.ts";
 import type { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import type { EvaluationRepositories } from "../../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
@@ -275,11 +274,6 @@ export function createEvaluationTestApp(
         langevals: MemoryLangevalsChannel.create(),
         staging: repositories.langevalsStaging,
       }),
-    piiDetection: LangevalsPiiDetectionService.create({
-      endpoint: undefined,
-      langevals: MemoryLangevalsChannel.create(),
-      staging: repositories.langevalsStaging,
-    }),
     executionIntent: {
       execute: () => Promise.reject(new Error("this test composed no evaluation execution intent")),
     },

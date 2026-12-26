@@ -32,6 +32,7 @@ export class EvaluationStoredErrorRedactionService {
     signal: AbortSignal;
     resumeFrom: unknown;
     save: (report: StoredErrorRedactionReport) => Promise<void>;
+    onlyTenantId?: string;
   }): Promise<StoredErrorRedactionReport> {
     return redactStoredErrorTexts({
       rows: this.storedErrors,

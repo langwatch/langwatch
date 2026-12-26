@@ -36,6 +36,13 @@ export abstract class TraceRemovalRepository {
     markedBy?: number;
   }): Promise<Set<string>>;
 
+  /** One page of a project's erased traces, in id order, each with its latest request. */
+  abstract findErasedPage(params: {
+    tenantId: string;
+    afterTraceId: string;
+    limit: number;
+  }): Promise<{ traceId: string; requestId: string }[]>;
+
   /** Each known trace's own start, epoch ms; an unknown trace is absent. */
   abstract findOccurredAt(params: {
     tenantId: string;

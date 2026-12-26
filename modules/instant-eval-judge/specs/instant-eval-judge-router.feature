@@ -33,6 +33,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a new route table or price list changes the estimate with no code change
 
   @unit
+  Scenario: The expected answer length changes the estimate and never the charge
+    Given a price list that names the output tokens an answer is expected to write, and one that does not
+    When both are read
+    Then both are accepted
+    And a call is charged and held the same under both, from the tokens it reports
+    And only the estimate differs
+
+  @unit
   Scenario: A call with no route is estimated on the route it would be given
     Given a route table that names no hosted classifier
     When a call with no route is estimated

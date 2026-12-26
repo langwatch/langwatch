@@ -253,9 +253,9 @@ leaf charts and depends on them. Without helm the targets fail with an install
 hint. `helm package`, `push` and the release workflows stay as they are.
 
 **Generators are cached targets.** `generate:langy-skills`,
-`generate:feature-map`, `generate:setup-skill-bodies`, `generate:evaluators`
-(the langevals copy) and the SDK's `generate` (openapi types, feature map,
-evaluators) each declare exact inputs and outputs in `nx.json`.
+`generate:feature-map`, `generate:setup-skill-bodies` and the SDK's
+`generate` (openapi types, feature map, evaluators) each declare exact inputs and
+outputs in `nx.json`.
 `start:prepare:files` is `ensure:ai-gateway-secrets` and `generate:modules`
 (never cached: secrets, and a Go run that is already fast) followed by one
 `nx run-many` over them and `prisma:generate`.

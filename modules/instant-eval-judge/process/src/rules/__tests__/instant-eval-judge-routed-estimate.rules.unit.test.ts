@@ -10,6 +10,7 @@ import {
   GUARDRAIL_ROUTE,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
+  instantEvalJudgeRoutePricingSchema,
   type InstantEvalQuestion,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
@@ -26,6 +27,10 @@ import {
   instantEvalJudgeGateInputOf,
   instantEvalJudgeGateQuestionOf,
 } from "../instant-eval-judge-gate.rules.ts";
+import {
+  instantEvalJudgeCallCostOf,
+  instantEvalJudgeSendWorstCaseNanoUsd,
+} from "../instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeRoutedEstimateOf } from "../instant-eval-judge-routed-estimate.rules.ts";
 import { instantEvalLlmJudgePromptOf } from "../instant-eval-llm-judge-wire.rules.ts";
 
@@ -153,6 +158,38 @@ describe("the routed judge call's expected price", () => {
     expect(priceOf(estimateOf({ mode: "accurate", pricing }))).toBeCloseTo(
       (Math.round((inputTokens * 1 + 60 * 5) * 1_000) * MARKUP) / 1e9,
       12,
+    );
+  });
+
+  /** @scenario "The expected answer length changes the estimate and never the charge" */
+  it("reads prices with and without the expected answer length, and charges both the same", () => {
+    const llm = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 };
+    const parse = (backend: object) =>
+      instantEvalJudgeRoutePricingSchema.parse({ version: "test", backends: { "llm-b": backend } });
+    const without = parse(llm);
+    const named = parse({ ...llm, expectedOutputTokens: 60 });
+    const chargeOf = (pricing: InstantEvalJudgeRoutePricing) => ({
+      charged: instantEvalJudgeCallCostOf({
+        backend: "llm-b",
+        inputTokens: 1_000,
+        outputTokens: 400,
+        pricing,
+      }),
+      held: instantEvalJudgeSendWorstCaseNanoUsd({
+        backend: "llm-b",
+        table: syntheticRouteTable(),
+        pricing,
+        job: "llm_judge",
+        text: TEXT,
+        questions: [Q],
+      }),
+    });
+
+    expect(without.backends["llm-b"]).not.toHaveProperty("expectedOutputTokens");
+    expect(chargeOf(named)).toEqual(chargeOf(without));
+    expect(chargeOf(named).charged).toEqual({ outcome: "priced", costNanoUsd: 3_000_000 });
+    expect(priceOf(estimateOf({ mode: "accurate", pricing: named }))).toBeLessThan(
+      priceOf(estimateOf({ mode: "accurate", pricing: without })),
     );
   });
 

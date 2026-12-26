@@ -27,6 +27,7 @@ import {
   startMigratedClickHouse,
 } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import { ExperimentStoredErrorRedactionService } from "../../../services/experiment-stored-error-redaction.service.ts";
+import { ExperimentRedactStoredErrorsTask } from "../../../tasks/experiment-redact-stored-errors.task.ts";
 import { MemoryExperimentWorkflowVersionRepository } from "../../memory/memory.experiment.repositories.ts";
 import { ClickHouseExperimentRunRepository } from "../clickhouse.experiment-run.repository.ts";
 import { ClickHouseExperimentStoredErrorRepository } from "../clickhouse.experiment-stored-error.repository.ts";
@@ -612,6 +613,42 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     } finally {
       await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
     }
+  });
+
+  /** @scenario "The stored-error task rewrites a result kept before its retention was raised" */
+  it("rewrites the kept result with the operator's task once its retention is raised", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    await redact({ from: queries });
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    await client.command({
+      query:
+        "ALTER TABLE experiment_run_items UPDATE _retention_days = 400 WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+    const task = ExperimentRedactStoredErrorsTask.create({
+      redaction: ExperimentStoredErrorRedactionService.create({
+        storedErrors: ClickHouseExperimentStoredErrorRepository.create({ client: queries }),
+        traces: { findErasedTraceIds: async () => [] },
+      }),
+      projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+    });
+    const errorAfter = async (...args: string[]) => {
+      await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+      const rows = await client.query({
+        query: `
+          SELECT TargetError AS error FROM experiment_run_items FINAL
+          WHERE TenantId = {tenantId:String} AND ProjectionId = 'a_expired'
+        `,
+        query_params: { tenantId: RETENTION_TENANT },
+        format: "JSONEachRow",
+      });
+      return rows.json();
+    };
+
+    expect(await errorAfter()).toEqual([{ error: LEAKED }]);
+    expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
+    expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
   });
 
   /** @scenario "A run with an expired result the stored-error cleanup kept still opens and lists" */

@@ -81,11 +81,11 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    question count, or, for a call the judge would route, at what the judge expects to charge (below). Code and
    query engines cost nothing. Agent and specialised evaluators read as unpriced.
    - **One route rule.** A decision draft is put to the rule the judge routes by
-     (`EvaluationJudgeRouteChoiceService`), with one question of each kind the draft asks. The
+     (`EvaluationJudgeRouteService`), with one question of each kind the draft asks. The
      flags, the route table and the case with no hosted classifier (ADR-190 decision 18) are read
      there and nowhere else. The rule also routes guardrails; the online evaluation editor writes
      none, so the estimate never asks for one.
-   - **A routed call is priced from the deployed table and prices** (Sergio, 2026-12-16: the
+   - **A routed call is priced from the deployed table and prices** (2026-12-16: the
      estimate shows values consistent with the charge). The estimate asks
      `InstantEvalJudgeApi.routedJudgeEstimate` for every route. It plans the call on the route
      table, takes the legs sent first (a gate, the primary and its pair) and prices them at the

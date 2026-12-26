@@ -187,6 +187,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#classifier = classifier;
     this.#isRouterAnswering =
       isTableConfigured && this.#isCloud && isSearchReachingAnLlm({ table: routeTable });
+    // With no hosted classifier here, a call that carries no route takes the search route.
     const defaultRoute =
       classifier === undefined && this.#isRouterAnswering ? SEARCH_ROUTE : undefined;
     this.#defaultRoute = defaultRoute;

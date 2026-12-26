@@ -366,7 +366,9 @@ function buildTransport(configuration: ResolvedLoggerConfiguration): Destination
     level: configuration.consoleLevel,
     isOtelExportEnabled: configuration.otelExportEnabled,
   });
-  const consoleStream = transportOrStdout({ target: consoleTarget, fallback: process.stdout });
+  const consoleStream = configuration.isStdoutShared
+    ? process.stdout
+    : transportOrStdout({ target: consoleTarget, fallback: process.stdout });
   // One worker per target, filtered here: pino's in-worker filter compares each
   // threshold with the record's `level`, a string under our label formatter, so it
   // never filters (one target, WEB-9106) or drops every line (two).
@@ -558,6 +560,7 @@ function loggerConfigurationValues(
     configuration.level,
     configuration.otelExportEnabled,
     configuration.consoleLevel,
+    configuration.isStdoutShared,
     configuration.otelLevel,
     configuration.serviceName,
     configuration.serviceVersion,
