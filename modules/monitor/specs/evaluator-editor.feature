@@ -31,6 +31,8 @@ Feature: The evaluator editor
     Then a prompt gives one variable per {{name}} in it, each once
     And messages give the variables of every message
     And code gives the parameters of its __call__, without self
+    And code with several classes gives those of the first, which is the one that runs
+    And code that takes **kwargs keeps its saved inputs beside the parameters it names
     And PII detection gives input and output
     And a prompt that names no variable gives input and output, as the judge is sent both
 
@@ -57,7 +59,7 @@ Feature: The evaluator editor
   Scenario: A dataset column is matched to each variable by name
     Given a dataset with the columns question, input and expected_output
     Then input reads the input column and output reads nothing until a column is picked
-    And the expected answer reads expected_output
+    And the expected answer reads expected_output, unless a variable already reads it
     And a column picked by hand is kept while the dataset has it
 
   @integration
@@ -65,6 +67,12 @@ Feature: The evaluator editor
     When the member picks a dataset under Examples from
     Then each dataset row is a row, with its columns matched to the variables
     And picking another column for a variable changes that variable's cells
+
+  @integration
+  Scenario: A dataset with more rows than are shown says how many it has
+    Given a dataset of 5,000 rows of which the first are shown
+    Then the number shown and 5,000 are said beside the row count
+    And a dataset shown in full says nothing
 
   @integration
   Scenario: A cell is edited and the row judged as edited
@@ -83,6 +91,12 @@ Feature: The evaluator editor
     When the member presses Run
     Then every row is judged with the changed prompt
     And the line over the table counts the answers, with what the run cost and took
+
+  @unit
+  Scenario: A trace's row is judged with the trace's files
+    Given a row read from a trace
+    Then the row is sent with its trace, also after a cell was edited
+    And a row of a conversation, a dataset or typed by hand names no trace
 
   @integration
   Scenario: Code runs before it is saved
@@ -115,10 +129,21 @@ Feature: The evaluator editor
     And the row can be run alone, and the next and previous rows opened
 
   @integration
+  Scenario: A row is not run alone while the others run
+    Given a run that judged the opened row and is still judging another
+    Then Run this row is off until that run ends
+
+  @integration
   Scenario: A row is added to a dataset
     When the member opens a row and picks Add to dataset
     Then the drawer that adds to a dataset opens with the row's values, named as the variables
     And an expected answer goes along as expected_output, and a trace's id as trace_id
+
+  @unit
+  Scenario: The expected answer is stored when a variable has its name
+    Given the judge reads {{expected_output}}
+    When the member adds a row with an expected answer to a dataset
+    Then the expected answer goes along as expected_answer
 
   @integration
   Scenario: A row that cannot be added to a dataset
@@ -191,6 +216,7 @@ Feature: The evaluator editor
     Given a new evaluator with typed rows that were judged
     When the member saves it
     Then the evaluator's page opens on Typed rows, with the rows and their answers
+    And the answers of code still stand, as saving it changes nothing the judge reads
     And a query of the member's own over their traces is kept as well
 
   @integration
@@ -236,6 +262,25 @@ Feature: The evaluator editor
     Given the version is written and moving the label fails
     When the member saves again
     Then the label is moved and no second version is written
+
+  @integration
+  Scenario: A label left to move follows a save that only renames
+    Given the version was written and moving the label failed
+    When the member renames the evaluator and saves
+    Then the label is moved to the version that save wrote
+
+  @integration
+  Scenario: The save dialog waits for the versions
+    Given the evaluator's versions are still being read
+    When the member presses Save changes on a changed judge
+    Then the dialog opens once they are read, with the version it will write
+
+  @integration
+  Scenario: The save dialog says when the versions cannot be read
+    Given the evaluator's versions cannot be read
+    When the member presses Save changes on a changed judge
+    Then the dialog says so and names no evaluation that gets the version
+    And the evaluator can still be saved
 
   @integration
   Scenario: The evaluator's uses are listed

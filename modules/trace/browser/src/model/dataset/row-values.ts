@@ -5,8 +5,8 @@
 import type { DatasetColumns, DatasetRecordEntry } from "@langwatch/dataset-contract";
 import type { DatasetRowValues } from "@langwatch/trace-client";
 
-/** The name the expected answer of a tested row goes by. */
-const EXPECTED = "expected_output";
+/** The names the expected answer of a tested row goes by; it comes after the row's variables. */
+const EXPECTED_NAMES: readonly string[] = ["expected_output", "expected_answer"];
 
 /** The value each column is filled with, by its name; "" leaves the column empty. */
 export type ColumnValues = Readonly<Record<string, string>>;
@@ -33,7 +33,7 @@ function valueNamedFor({
   const named = names.find((name) => name.toLowerCase() === wanted);
   if (named !== undefined) return named;
   const isExpected = wanted.startsWith("expected") || wanted === "label";
-  return isExpected && names.includes(EXPECTED) ? EXPECTED : undefined;
+  return isExpected ? names.findLast((name) => EXPECTED_NAMES.includes(name)) : undefined;
 }
 
 export function columnValuesOf({

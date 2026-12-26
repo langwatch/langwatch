@@ -23,6 +23,7 @@ import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluatio
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
   type AssignedLabel,
+  type EvaluatorUse,
   evaluatorUsesOf,
   sharedQueriesOf,
 } from "../../model/evaluator-uses.ts";
@@ -111,10 +112,13 @@ function VersionBadges({
 function SaveButton({
   form,
   isEdit,
+  isWaiting,
   onSave,
 }: {
   form: EvaluatorForm;
   isEdit: boolean;
+  /** Whether it was pressed and the versions the save dialog names are still being read. */
+  isWaiting: boolean;
   onSave: () => void;
 }) {
   return (
@@ -123,12 +127,52 @@ function SaveButton({
       variant="solid"
       colorPalette="orange"
       onClick={onSave}
-      loading={form.isSaving}
+      loading={form.isSaving || (isWaiting && form.isJudgeChanged)}
       disabled={form.isChecking || (isEdit && !form.hasChanges)}
       data-testid="save-evaluator"
     >
       {isEdit ? "Save changes" : "Save"}
     </PageLayout.HeaderButton>
+  );
+}
+
+/** The save dialog of a changed judge, once the versions it names were read or could not be. */
+function SaveVersion({
+  form,
+  versions,
+  uses,
+  isAsked,
+  onClose,
+}: {
+  form: EvaluatorForm;
+  versions: ReturnType<typeof useEvaluatorVersions>;
+  uses: readonly EvaluatorUse[];
+  isAsked: boolean;
+  onClose: () => void;
+}) {
+  const host = useMonitorHost();
+  if (!isAsked || !form.isJudgeChanged || !versions.isRead) return null;
+  return (
+    <SaveEvaluatorDialog
+      open
+      onClose={onClose}
+      nextVersion={versions.latest === null ? null : versions.latest + 1}
+      isVersionsUnread={versions.isFailed}
+      uses={uses}
+      labels={versions.labels}
+      pendingLabels={form.pendingLabels}
+      variables={form.variables}
+      editedQueries={Object.fromEntries(
+        form.changedQueries.map(({ origin, variables }) => [origin.monitor.id, variables]),
+      )}
+      canMoveLabels={host.hasPermission("evaluators:deploy")}
+      isSaving={form.isSaving}
+      onSave={(input) => {
+        void form.save(input).then((ok) => {
+          if (ok) onClose();
+        });
+      }}
+    />
   );
 }
 
@@ -273,7 +317,12 @@ export function EvaluatorEditor({
               evaluatorId={saved?.id}
               onHistory={() => setIsHistoryOpen(true)}
             />
-            <SaveButton form={form} isEdit={saved !== undefined} onSave={onSave} />
+            <SaveButton
+              form={form}
+              isEdit={saved !== undefined}
+              isWaiting={isVersionOpen && !versions.isRead}
+              onSave={onSave}
+            />
           </HStack>
         </PageLayout.Header>
 
@@ -346,29 +395,13 @@ export function EvaluatorEditor({
 
         {saved && (
           <>
-            {isVersionOpen && form.isJudgeChanged && (
-              <SaveEvaluatorDialog
-                open
-                onClose={() => setIsVersionOpen(false)}
-                nextVersion={versions.latest === null ? null : versions.latest + 1}
-                uses={uses}
-                labels={versions.labels}
-                variables={form.variables}
-                editedQueries={Object.fromEntries(
-                  form.changedQueries.map(({ origin, variables }) => [
-                    origin.monitor.id,
-                    variables,
-                  ]),
-                )}
-                canMoveLabels={host.hasPermission("evaluators:deploy")}
-                isSaving={form.isSaving}
-                onSave={(input) => {
-                  void form.save(input).then((ok) => {
-                    if (ok) setIsVersionOpen(false);
-                  });
-                }}
-              />
-            )}
+            <SaveVersion
+              form={form}
+              versions={versions}
+              uses={uses}
+              isAsked={isVersionOpen}
+              onClose={() => setIsVersionOpen(false)}
+            />
             <VersionHistoryDialog
               open={isHistoryOpen}
               onClose={() => setIsHistoryOpen(false)}

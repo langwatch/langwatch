@@ -269,7 +269,11 @@ export function JudgeTestPanel({
             total={answered.length}
             variables={variables}
             reading={reading}
-            runBlocked={blockedReason !== undefined || isEmptyRow({ row: opened.row, variables })}
+            runBlocked={
+              test.isRunning ||
+              blockedReason !== undefined ||
+              isEmptyRow({ row: opened.row, variables })
+            }
             onStep={(by) => setOpenRowId(answered[openAt + by]?.row.id)}
             onClose={() => setOpenRowId(undefined)}
             onRun={() => run([opened.row])}

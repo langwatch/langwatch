@@ -241,6 +241,23 @@ async function updateEvaluator({
 
 type LabelMoves = Readonly<{ version: number; labels: readonly string[] }>;
 
+/**
+ * What a save moves to the version it wrote: the labels picked in the save dialog, which ticks the
+ * ones left to move, or those left to move when there was no dialog.
+ */
+function labelMovesOf({
+  version,
+  picked,
+  pending,
+}: {
+  version: number | null;
+  picked: readonly string[] | undefined;
+  pending: LabelMoves | undefined;
+}): LabelMoves | undefined {
+  if (version === null) return pending;
+  return { version, labels: picked ?? pending?.labels ?? [] };
+}
+
 /** Moves each label to the version; what is left to move when one fails. */
 async function moveLabels({
   calls: { api, projectId, onFailed },
@@ -352,7 +369,11 @@ function useSaveEvaluator({
       ? null
       : await updateEvaluator({ calls, id, name, write: judged, message });
     if (version === "failed") return false;
-    const moves = version === null ? written.pending : { version, labels: input.labels };
+    const moves = labelMovesOf({
+      version,
+      picked: isJudgeChanged ? input.labels : undefined,
+      pending: written.pending,
+    });
     setWritten((current) => ({ ...current, name, write, pending: moves }));
     const pending = moves && (await moveLabels({ calls, evaluatorId: id, moves }));
     setWritten((current) => ({ ...current, pending }));
@@ -481,7 +502,7 @@ export function useEvaluatorForm({
     isJudgeChanged,
     changedQueries,
     /** Labels an earlier save still has to move. */
-    hasPendingLabels: written.pending !== undefined,
+    pendingLabels: written.pending?.labels ?? [],
     /** Whether Save would write anything. */
     hasChanges:
       isJudgeChanged ||

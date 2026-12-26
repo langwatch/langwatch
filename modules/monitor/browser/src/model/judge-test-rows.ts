@@ -82,18 +82,25 @@ export function rowsOfRecords({
   });
 }
 
-/** The column holding the expected answer: the one picked, else one named for it, else "". */
+/**
+ * The column holding the expected answer: the one picked, else one named for it that no variable
+ * reads, else "". The judge would otherwise be compared with a text it was given.
+ */
 export function expectedColumnOf({
   columns,
   picked,
+  used,
 }: {
   columns: readonly string[];
   /** "" compares nothing; absent, nothing was picked. */
   picked: string | undefined;
+  /** The columns the variables read. */
+  used: readonly string[];
 }): string {
   if (picked === "" || (picked !== undefined && columns.includes(picked))) return picked;
-  const named = columns.find((column) => /^expected/i.test(column));
-  return named ?? columns.find((column) => column.toLowerCase() === "label") ?? "";
+  const free = columns.filter((column) => !used.includes(column));
+  const named = free.find((column) => /^expected/i.test(column));
+  return named ?? free.find((column) => column.toLowerCase() === "label") ?? "";
 }
 
 /** A value as a closed cell shows it: a transcript as its turns, on their own lines. */
@@ -162,7 +169,10 @@ export function isEmptyRow({
   return variables.every((variable) => cellTextOf(valueOf({ row, variable })).trim() === "");
 }
 
-/** The row as a run sends it: the variables the judge reads that have a value. */
+/**
+ * The row as a run sends it: the variables the judge reads that have a value, and the trace it was
+ * read from, whose files the judge also gets. A conversation's row names none, as it holds many.
+ */
 export function sentRowOf({
   row,
   variables,
@@ -178,7 +188,17 @@ export function sentRowOf({
     id: row.id,
     variables: Object.fromEntries(sent) as Record<string, unknown>,
     expected: row.expected.trim() === "" ? null : row.expected.trim(),
+    ...(row.traceId === undefined || row.conversationId !== undefined
+      ? {}
+      : { traceId: row.traceId }),
   };
+}
+
+/** The name the expected answer is stored under: the first of these that no variable has. */
+function expectedNameOf(values: Readonly<Record<string, string>>): string {
+  const numbered = Object.keys(values).map((_, index) => `expected_answer_${index + 2}`);
+  const names = ["expected_output", "expected_answer", ...numbered];
+  return names.find((name) => !Object.hasOwn(values, name)) ?? "expected_output";
 }
 
 /** The row as a dataset takes it: each value under its variable's name, as text. */
@@ -196,11 +216,13 @@ export function datasetValuesOf({
     ),
   };
   const expected = row.expected.trim();
-  const isTaken = Object.hasOwn(values, "expected_output");
-  return expected === "" || isTaken ? values : { ...values, expected_output: expected };
+  return expected === "" ? values : { ...values, [expectedNameOf(values)]: expected };
 }
 
-/** What an answer answers: the row as sent and the judge that read it. */
+/**
+ * What an answer answers: the row as sent and the judge that read it. Code is told apart by what it
+ * says, as its evaluator has an id only once it is saved.
+ */
 export function answerKeyOf({
   sent,
   draft,
@@ -208,7 +230,8 @@ export function answerKeyOf({
   sent: EvaluatorTestInput["rows"][number];
   draft: EvaluatorTestInput["draft"];
 }): string {
-  return JSON.stringify([sent, draft]);
+  const isCode = draft.evaluatorType.startsWith("code/");
+  return JSON.stringify([sent, isCode ? { ...draft, evaluatorType: "code" } : draft]);
 }
 
 export type AnswerView = Readonly<{

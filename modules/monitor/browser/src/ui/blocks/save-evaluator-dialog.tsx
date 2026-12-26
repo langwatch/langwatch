@@ -22,8 +22,10 @@ export function SaveEvaluatorDialog({
   open,
   onClose,
   nextVersion,
+  isVersionsUnread,
   uses,
   labels,
+  pendingLabels,
   variables,
   editedQueries,
   canMoveLabels,
@@ -32,10 +34,14 @@ export function SaveEvaluatorDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  /** Null while the versions are still being read. */
+  /** Null when the evaluator has no version, or they could not be read. */
   nextVersion: number | null;
+  /** The versions could not be read, so who gets the new one and what can move is not known. */
+  isVersionsUnread: boolean;
   uses: readonly EvaluatorUse[];
   labels: readonly AssignedLabel[];
+  /** The labels an earlier save could not move, ticked from the start. */
+  pendingLabels: readonly string[];
   /** What the changed evaluator reads. */
   variables: readonly string[];
   /** The variables of each query this save changes too, by online evaluation. */
@@ -46,7 +52,7 @@ export function SaveEvaluatorDialog({
   onSave: (input: SaveEvaluatorInput) => void;
 }) {
   const [message, setMessage] = useState("");
-  const [moved, setMoved] = useState<readonly string[]>([]);
+  const [moved, setMoved] = useState<readonly string[]>(pendingLabels);
   const next = nextVersion === null ? "the new version" : `v${nextVersion}`;
   const after = usesAfterSaveOf({
     uses,
@@ -85,7 +91,12 @@ export function SaveEvaluatorDialog({
             data-testid="version-message"
           />
         </Field.Root>
-        {after.length > 0 && (
+        {isVersionsUnread && (
+          <Text textStyle="sm" color="fg.error" role="alert" data-testid="versions-unread">
+            Couldn't read the evaluator's versions.
+          </Text>
+        )}
+        {!isVersionsUnread && after.length > 0 && (
           <VStack align="stretch" gap={0} borderWidth="1px" borderRadius="md">
             {after.map((use) => (
               <VStack

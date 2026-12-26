@@ -42,6 +42,33 @@ describe("given an evaluator edited on its own page", () => {
   });
 
   /** @scenario "The variables are the ones the judge reads" */
+  it("reads the first class of code with several, as the runner does", () => {
+    const helper = "\nclass Tone:\n    def __call__(self, text: str):\n        return text\n";
+    const judge: JudgeDraft = {
+      ...DEFAULT_JUDGE,
+      engine: "code",
+      code: codeOf("output: str = None") + helper,
+    };
+    expect(variablesReadBy({ judge })).toEqual(["output"]);
+  });
+
+  /** @scenario "The variables are the ones the judge reads" */
+  it("keeps the saved inputs beside the named ones of code that takes **kwargs", () => {
+    const base = {
+      type: "code",
+      config: { inputs: ["output", "policy"].map((identifier) => ({ identifier, type: "str" })) },
+    };
+    const read = (parameters: string) =>
+      variablesReadBy({
+        judge: { ...DEFAULT_JUDGE, engine: "code", code: codeOf(parameters) },
+        base,
+      });
+    expect(read("output: str = None, **kwargs")).toEqual(["output", "policy"]);
+    expect(read("**kwargs")).toEqual(["output", "policy"]);
+    expect(read("output: str = None")).toEqual(["output"]);
+  });
+
+  /** @scenario "The variables are the ones the judge reads" */
   it("reads the input and the output for PII detection and a prompt that names nothing", () => {
     expect(variablesReadBy({ judge: { ...DEFAULT_JUDGE, engine: "pii" } })).toEqual([
       "input",

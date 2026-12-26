@@ -46,6 +46,17 @@ describe("filling a dataset's columns from rows of values", () => {
     ]);
   });
 
+  /** @scenario "A value fills the column named like it" */
+  it("reads the expected answer under expected_answer when a variable has the other name", () => {
+    const columns = columnsNamed("expected_output", "expected", "label");
+    const names = ["output", "expected_output", "expected_answer"];
+    expect(columnValuesOf({ columns, names, picks: {} })).toEqual({
+      expected_output: "expected_output",
+      expected: "expected_answer",
+      label: "expected_answer",
+    });
+  });
+
   it("keeps a pick over the name, an emptied column included", () => {
     const columns = columnsNamed("input", "output");
     const picks = { input: "output", output: "" };

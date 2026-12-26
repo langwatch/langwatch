@@ -1,6 +1,9 @@
 import { monitorApi } from "./monitor-api.ts";
 
-/** An evaluator's latest version and the labels that point at one; empty for a new evaluator. */
+/**
+ * An evaluator's latest version and the labels that point at one; empty for a new evaluator.
+ * `isRead` once the read answered, `isFailed` when it could not be read.
+ */
 export function useEvaluatorVersions({
   projectId,
   evaluatorId,
@@ -20,5 +23,6 @@ export function useEvaluatorVersions({
   const labels = (query.data?.labels ?? []).flatMap((row) =>
     row.version === null ? [] : [{ label: row.label, version: row.version }],
   );
-  return { latest, labels, isLoaded: !!query.data };
+  const isFailed = query.isError && !query.data;
+  return { latest, labels, isFailed, isRead: isFailed || !!query.data };
 }

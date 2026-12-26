@@ -31,7 +31,11 @@ export function useDatasetRows({
     columns: dataset.columns,
     picked: picks.columns,
   });
-  const expectedColumn = expectedColumnOf({ columns: dataset.columns, picked: picks.expected });
+  const expectedColumn = expectedColumnOf({
+    columns: dataset.columns,
+    picked: picks.expected,
+    used: Object.values(columns),
+  });
   const rows: readonly JudgeTestRow[] = rowsOfRecords({
     records: page.data?.datasetRecords ?? [],
     columns,

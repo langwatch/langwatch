@@ -5,7 +5,7 @@
  */
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 
-import { codeParametersOf } from "./online-evaluation-code-names.ts";
+import { codeParametersOf, takesAnyVariable } from "./online-evaluation-code-names.ts";
 import {
   codeInputsOf,
   judgeIssuesOf,
@@ -29,7 +29,8 @@ const DEFAULT_VARIABLES = ["input", "output"];
 
 /**
  * The variables a judge reads, in the order it names them. A prompt that names none is still sent
- * the input and the output; code whose entry cannot be followed keeps the inputs it was saved with.
+ * the input and the output. Code whose entry cannot be followed, or takes `**kwargs`, keeps the
+ * inputs it was saved with.
  */
 export function variablesReadBy({
   judge,
@@ -40,7 +41,8 @@ export function variablesReadBy({
 }): string[] {
   if (judge.engine === "code") {
     const parameters = codeParametersOf(judge.code);
-    return parameters.length > 0 ? parameters : codeInputsOf(base);
+    const isOpen = parameters.length === 0 || takesAnyVariable(judge.code);
+    return isOpen ? [...new Set([...parameters, ...codeInputsOf(base)])] : parameters;
   }
   if (judge.engine !== "llm_judge" && judge.engine !== "decision") return DEFAULT_VARIABLES;
   const named = [...new Set(promptVariablesOf(judgePromptText(judge)))];

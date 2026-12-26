@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   agreementWordsOf,
   answerKeyOf,
+  datasetValuesOf,
   expectedColumnOf,
   type JudgeTestAnswer,
   type JudgeTestResultRow,
@@ -48,7 +49,21 @@ describe("given a dataset picked for Test it", () => {
     const columns = columnsForDataset({ variables: VARIABLES, columns: COLUMNS, picked: {} });
     expect(columns.input).toBe("input");
     expect(columns.output || undefined).toBeUndefined();
-    expect(expectedColumnOf({ columns: COLUMNS, picked: undefined })).toBe("expected_output");
+    expect(expectedColumnOf({ columns: COLUMNS, picked: undefined, used: ["input"] })).toBe(
+      "expected_output",
+    );
+  });
+
+  /** @scenario "A dataset column is matched to each variable by name" */
+  it("compares with no column a variable reads, unless it was picked by hand", () => {
+    const used = ["input", "expected_output"];
+    expect(expectedColumnOf({ columns: COLUMNS, picked: undefined, used })).toBe("");
+    expect(expectedColumnOf({ columns: [...COLUMNS, "label"], picked: undefined, used })).toBe(
+      "label",
+    );
+    expect(expectedColumnOf({ columns: COLUMNS, picked: "expected_output", used })).toBe(
+      "expected_output",
+    );
   });
 
   /** @scenario "A dataset column is matched to each variable by name" */
@@ -60,8 +75,9 @@ describe("given a dataset picked for Test it", () => {
     expect(
       columnsForDataset({ variables: VARIABLES, columns: ["input"], picked }).output || undefined,
     ).toBeUndefined();
-    expect(expectedColumnOf({ columns: COLUMNS, picked: "" })).toBe("");
-    expect(expectedColumnOf({ columns: COLUMNS, picked: "gone" })).toBe("expected_output");
+    const used = ["input"];
+    expect(expectedColumnOf({ columns: COLUMNS, picked: "", used })).toBe("");
+    expect(expectedColumnOf({ columns: COLUMNS, picked: "gone", used })).toBe("expected_output");
   });
 
   it("reads each row's variables and expected answer from the matched columns", () => {
@@ -71,6 +87,50 @@ describe("given a dataset picked for Test it", () => {
       expectedColumn: "expected_output",
     });
     expect(rows).toEqual([{ id: "record_1", values: { input: "Hi" }, expected: "true" }]);
+  });
+});
+
+describe("given a row read from a trace", () => {
+  const TRACED: JudgeTestRow = {
+    id: "trace_1",
+    traceId: "trace_1",
+    values: { input: "Hi", output: "Hello" },
+    expected: "",
+  };
+  const sent = (row: JudgeTestRow) => sentRowOf({ row, variables: VARIABLES });
+
+  /** @scenario "A trace's row is judged with the trace's files" */
+  it("names its trace, edited or not, and a conversation's row or a typed one names none", () => {
+    const edits = withRowEdit({ edits: {}, rowId: "trace_1", variable: "output", text: "Bye" });
+    const [edited] = withRowEdits({ rows: [TRACED], edits });
+    expect(sent(TRACED).traceId).toBe("trace_1");
+    expect(sent(edited!)).toMatchObject({ traceId: "trace_1", variables: { output: "Bye" } });
+    expect(sent({ ...TRACED, conversationId: "conversation_1" })).not.toHaveProperty("traceId");
+    expect(sent({ id: "typed-0", values: { input: "Hi" }, expected: "" })).not.toHaveProperty(
+      "traceId",
+    );
+  });
+});
+
+describe("given a row added to a dataset", () => {
+  const added = (values: Record<string, string>) =>
+    datasetValuesOf({
+      row: { id: "typed-0", values, expected: "pass" },
+      variables: Object.keys(values),
+    });
+
+  /** @scenario "The expected answer is stored when a variable has its name" */
+  it("stores the expected answer under the first name no variable has", () => {
+    expect(added({ output: "Hi" })).toEqual({ output: "Hi", expected_output: "pass" });
+    expect(added({ expected_output: "Hello" })).toEqual({
+      expected_output: "Hello",
+      expected_answer: "pass",
+    });
+    expect(added({ expected_output: "Hello", expected_answer: "Hey" })).toEqual({
+      expected_output: "Hello",
+      expected_answer: "Hey",
+      expected_answer_2: "pass",
+    });
   });
 });
 
@@ -120,6 +180,24 @@ describe("given a row the judge answered", () => {
     expect(keyOf(ROW, { ...DRAFT, settings: { prompt: "Is {{output}} rude?" } })).not.toBe(
       keyOf(ROW),
     );
+  });
+
+  /** @scenario "What was tested stays after the first save" */
+  it("still stands once the code it was judged with is saved, until the code changes", () => {
+    const codeDraft = (evaluatorType: string, code: string) => ({
+      evaluatorType,
+      settings: {},
+      engine: { kind: "code" as const, source: "inline" as const },
+      code: { code, inputs: [], outputs: [] },
+    });
+    const sent = sentRowOf({ row: ROW, variables: VARIABLES });
+    const unsaved = answerKeyOf({ sent, draft: codeDraft("code/", "class Code: ...") });
+    expect(answerKeyOf({ sent, draft: codeDraft("code/evaluator_1", "class Code: ...") })).toBe(
+      unsaved,
+    );
+    expect(
+      answerKeyOf({ sent, draft: codeDraft("code/evaluator_1", "class Code: pass") }),
+    ).not.toBe(unsaved);
   });
 
   /** @scenario "An answer goes stale when its row or the judge changes" */

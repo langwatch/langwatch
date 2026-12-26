@@ -4,7 +4,7 @@ The browser half of [trace](../README.md). What a browser installs when it insta
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/trace.web.ts:25` (`defineBrowserModule("trace")`), exported as `traceWeb` at `./declaration`.
+Declared in `src/trace.web.ts:26` (`defineBrowserModule("trace")`), exported as `traceWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 

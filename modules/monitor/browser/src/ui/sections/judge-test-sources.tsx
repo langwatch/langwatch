@@ -24,6 +24,7 @@ import {
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
 import { printSpanOutput, variableSourcesFor } from "../../model/online-evaluation-query-words.ts";
+import { formatCount } from "../../model/online-evaluation-results-words.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import type { TestCount } from "../../model/online-evaluation-test-range.ts";
 import { ColumnMenu } from "../blocks/column-menu.tsx";
@@ -222,6 +223,16 @@ export function QuerySource({
   );
 }
 
+/** "10 of 5,000 rows", when the dataset has more than are shown. */
+function RowsOfDataset({ shown, total }: { shown: number; total: number | undefined }) {
+  if (total === undefined || total <= shown) return null;
+  return (
+    <Text textStyle="xs" color="fg.muted" whiteSpace="nowrap" data-testid="judge-test-row-total">
+      {formatCount(shown)} of {formatCount(total)} rows
+    </Text>
+  );
+}
+
 /** A dataset's first rows, each variable read from a column of it. */
 export function DatasetSource({
   projectId,
@@ -247,7 +258,12 @@ export function DatasetSource({
     rows: read.rows,
     emptyWords: "This dataset has no rows.",
     hasExpected: true,
-    controls: <TestCountSelect count={count} onChange={setCount} noun="rows" />,
+    controls: (
+      <HStack gap={2}>
+        <RowsOfDataset shown={read.rows.length} total={read.total} />
+        <TestCountSelect count={count} onChange={setCount} noun="rows" />
+      </HStack>
+    ),
     columnSource: (name) => (
       <ColumnMenu
         value={read.columns[name] ?? ""}

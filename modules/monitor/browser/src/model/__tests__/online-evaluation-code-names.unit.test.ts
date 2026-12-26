@@ -97,6 +97,13 @@ describe("a query variable renamed in a code judge", () => {
     expect(renamed([line])).toBe(codeOf({ variable: "output", lines: [line] }));
   });
 
+  /** @scenario "A rename reaches only the variable's own references" */
+  it("renames in the first class alone when the code has several", () => {
+    const helper = "\n\nclass Tone:\n    def __call__(self, output):\n        return output";
+    const code = (variable: string) => codeOf({ variable, lines: [`return ${variable}`] }) + helper;
+    expect(codeWithRename({ code: code("output"), rename: RENAME })).toBe(code("answer"));
+  });
+
   /** @scenario "A rename to a name the code already uses leaves the code as it is" */
   it("leaves the code alone when another parameter has the new name", () => {
     const code = codeOf({ variable: "output", lines: ["return {}"] });

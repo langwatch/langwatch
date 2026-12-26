@@ -8,6 +8,7 @@ Feature: Adding rows another screen holds to a dataset
     Given rows holding input, output and expected_output
     Then the columns input and Output are filled with the values named like them
     And expected_answer and label are filled with expected_output
+    And with expected_answer, when expected_output is one of the row's variables
     And a column with no value named like it stays empty
 
   @integration

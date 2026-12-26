@@ -17,7 +17,12 @@ import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { EvaluatorEditorPage } from "../evaluator-editor-page.tsx";
 
 type Input = Record<string, unknown>;
-type SentRow = { id: string; variables: Record<string, unknown>; expected: string | null };
+type SentRow = {
+  id: string;
+  variables: Record<string, unknown>;
+  expected: string | null;
+  traceId?: string;
+};
 type TestInput = {
   draft: { evaluatorType: string; settings: { prompt?: string }; code?: { code: string } };
   rows: SentRow[];
@@ -29,13 +34,17 @@ const store = vi.hoisted(() => ({
   failNext: [] as string[],
   tested: [] as unknown[],
   testFails: false,
+  /** A row whose test answers only once `until` does. */
+  held: undefined as { rowId: string; until: Promise<void> } | undefined,
   previewed: [] as { query: string }[],
   previewFails: false,
   datasetFails: false,
+  datasetCount: 2,
   retried: [] as string[],
   evaluator: undefined as unknown,
   evaluatorFails: false,
   monitors: [] as unknown[],
+  versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
 }));
@@ -91,7 +100,7 @@ vi.mock("@langwatch/dataset-client", () => ({
         useQuery: () =>
           store.datasetFails
             ? failedRead("dataset")
-            : read({ datasetRecords: RECORDS, count: RECORDS.length }),
+            : read({ datasetRecords: RECORDS, count: store.datasetCount }),
       },
     },
   },
@@ -136,7 +145,8 @@ function answerRow({ id, variables, expected }: SentRow, prompt: string) {
   };
 }
 
-function answerTest(input: TestInput) {
+async function answerTest(input: TestInput) {
+  if (input.rows.some(({ id }) => id === store.held?.rowId)) await store.held?.until;
   store.tested.push(input);
   if (store.testFails) throw new Error("refused");
   return {
@@ -198,10 +208,19 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: () =>
                 store.evaluatorFails ? failedRead("evaluator") : read(store.evaluator),
             },
-            listVersions: { useQuery: () => read(store.versions) },
+            listVersions: {
+              useQuery: () =>
+                store.versionsRead === "failed"
+                  ? failedRead("versions")
+                  : read(store.versionsRead === "ready" ? store.versions : undefined),
+            },
             listTemplates: { useQuery: () => read(store.templates) },
             create: mutation("evaluators.create", () => ({ id: "evaluator_new" })),
-            update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 4 })),
+            update: mutation("evaluators.update", () => ({
+              id: "evaluator_1",
+              version:
+                3 + store.writes.filter((one) => one.procedure === "evaluators.update").length,
+            })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
           } as never,
           "monitorApi.evaluators",
@@ -302,13 +321,16 @@ beforeEach(() => {
   store.failNext = [];
   store.tested = [];
   store.testFails = false;
+  store.held = undefined;
   store.previewed = [];
   store.previewFails = false;
   store.datasetFails = false;
+  store.datasetCount = RECORDS.length;
   store.retried = [];
   store.evaluator = SAVED;
   store.evaluatorFails = false;
   store.monitors = [];
+  store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
 });
@@ -462,6 +484,20 @@ describe("given a new evaluator", () => {
     );
   });
 
+  /** @scenario "A dataset with more rows than are shown says how many it has" */
+  it("says how many of the dataset's rows are shown, when it has more", async () => {
+    store.datasetCount = 5000;
+    const first = renderNew();
+    await pickSource("Support QA");
+    expect(await screen.findByTestId("judge-test-row-total")).toHaveTextContent("2 of 5,000 rows");
+    first.unmount();
+    store.datasetCount = 2;
+    renderNew();
+    await pickSource("Support QA");
+    await screen.findByTestId("judge-test-cell-record_1-input");
+    expect(screen.queryByTestId("judge-test-row-total")).not.toBeInTheDocument();
+  });
+
   /** @scenario "A cell is edited and the row judged as edited" */
   it("judges a row on the text its cell was changed to", async () => {
     renderNew();
@@ -595,6 +631,31 @@ describe("given a new evaluator", () => {
     await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
   });
 
+  /** @scenario "What was tested stays after the first save" */
+  it("keeps the answers of code as current once it is saved", async () => {
+    const { unmount, host } = renderNew();
+    await user().click(await screen.findByTestId("engine-code"));
+    const code =
+      'class Code:\n    def __call__(self, output: str = None):\n        return {"passed": True}\n';
+    fireEvent.change(await screen.findByTestId("judge-code"), { target: { value: code } });
+    await judgeTypedRows();
+    await setName("Ships today");
+    await save();
+    await waitFor(() => expect(host.navigations).toHaveLength(1));
+    unmount();
+    store.evaluator = {
+      ...SAVED,
+      id: "evaluator_new",
+      type: "code",
+      config: written("evaluators.create")[0]?.config,
+      engine: { kind: "code", source: "inline" },
+    };
+    renderPage({ evaluatorId: "evaluator_new" });
+    const answer = await answerIn("typed-0");
+    expect(answer).toHaveTextContent("pass");
+    expect(answer).not.toHaveAttribute("data-stale");
+  });
+
   /** @scenario "An evaluator opened later starts with a clean test" */
   it("starts clean when the saved evaluator is opened again", async () => {
     const created = renderNew();
@@ -706,6 +767,7 @@ describe("given a saved evaluator no online evaluation uses", () => {
     expect(await answerIn("trace_2")).toHaveTextContent("fail");
     for (const input of store.tested as TestInput[]) {
       expect(input.draft.settings.prompt).toBe(`${PROMPT} Say why.`);
+      expect(input.rows.map(({ traceId }) => traceId)).toEqual(input.rows.map(({ id }) => id));
     }
     const summary = screen.getByTestId("judge-test-summary");
     expect(summary).toHaveTextContent("Pass 1");
@@ -747,6 +809,25 @@ describe("given a saved evaluator no online evaluation uses", () => {
     expect(screen.getByTestId("judge-test-row-details")).toHaveTextContent("Cancel my plan");
     await user().click(screen.getByRole("button", { name: "Previous row" }));
     expect(screen.getByTestId("judge-test-row-details")).toHaveTextContent("Where is my order?");
+  });
+
+  /** @scenario "A row is not run alone while the others run" */
+  it("keeps Run this row off until the whole run ends", async () => {
+    let finish: () => void = () => undefined;
+    const until = new Promise<void>((resolve) => {
+      finish = () => resolve();
+    });
+    store.held = { rowId: "trace_2", until };
+    renderSaved();
+    await row("trace_1");
+    await run();
+    await answerIn("trace_1");
+    const details = await openRow("trace_1");
+    expect(details.getByRole("button", { name: "Run this row" })).toBeDisabled();
+    finish();
+    await waitFor(() =>
+      expect(details.getByRole("button", { name: "Run this row" })).toBeEnabled(),
+    );
   });
 });
 
@@ -851,6 +932,53 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await save();
     await waitFor(() => expect(written("evaluators.assignLabel")).toHaveLength(2));
     expect(written("evaluators.update")).toHaveLength(1);
+  });
+
+  /** @scenario "A label left to move follows a save that only renames" */
+  it("moves the label to the version the rename writes", async () => {
+    store.failNext = ["evaluators.assignLabel"];
+    const { host } = renderSaved();
+    await setPrompt(`${PROMPT} Say why.`);
+    await save();
+    await user().click(await screen.findByTestId("move-label-production"));
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByTestId("save-evaluator-dialog")).not.toBeInTheDocument(),
+    );
+    await setName("Answers the customer");
+    await save();
+    await waitFor(() => expect(written("evaluators.assignLabel")).toHaveLength(2));
+    expect(written("evaluators.assignLabel")[1]).toMatchObject({ label: "production", version: 5 });
+    expect(written("evaluators.update")[1]).toMatchObject({ name: "Answers the customer" });
+  });
+
+  /** @scenario "The save dialog waits for the versions" */
+  it("opens the dialog once the versions are read", async () => {
+    store.versionsRead = "loading";
+    renderSaved();
+    await setPrompt(`${PROMPT} Say why.`);
+    await save();
+    expect(screen.getByTestId("save-evaluator")).toBeDisabled();
+    expect(screen.queryByTestId("save-evaluator-dialog")).not.toBeInTheDocument();
+    store.versionsRead = "ready";
+    await setPrompt(`${PROMPT} Say why, briefly.`);
+    expect(await screen.findByTestId("save-evaluator-dialog")).toHaveTextContent("Save as v4");
+  });
+
+  /** @scenario "The save dialog says when the versions cannot be read" */
+  it("claims nothing about who gets the version, and still saves", async () => {
+    store.versionsRead = "failed";
+    renderSaved();
+    await setPrompt(`${PROMPT} Say why.`);
+    await save();
+    const dialog = await screen.findByTestId("save-evaluator-dialog");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "Couldn't read the evaluator's versions.",
+    );
+    expect(within(dialog).queryByTestId("save-use-guardrail_1")).not.toBeInTheDocument();
+    await user().click(within(dialog).getByTestId("save-version"));
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
   });
 
   /** @scenario "The evaluator's uses are listed" */

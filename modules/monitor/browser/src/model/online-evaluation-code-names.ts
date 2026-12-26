@@ -185,15 +185,14 @@ function lineOf({ code, at }: { code: string; at: number }) {
   return { start, indent, isFirst };
 }
 
-/** The code's one `__call__`; undefined when it has none, or several. */
+/** The `__call__` of the first class that has one, which is the one the runner calls. */
 function entryOf(code: string): Entry | undefined {
   const tokens = tokensOf(code).filter((token) => token.kind !== "comment");
-  const found = tokens.flatMap((token, index) =>
-    token.text === "__call__" && tokens[index - 1]?.text === "def" ? [index] : [],
+  const index = tokens.findIndex(
+    (token, at) => token.text === "__call__" && tokens[at - 1]?.text === "def",
   );
-  const [index] = found;
-  const opening = index === undefined ? undefined : tokens[index + 1];
-  if (index === undefined || found.length > 1 || opening?.text !== "(") return undefined;
+  const opening = tokens[index + 1];
+  if (index === -1 || opening?.text !== "(") return undefined;
   const signature = parametersFrom({ tokens, openIndex: index + 1 });
   if (signature === undefined) return undefined;
   const { indent } = lineOf({ code, at: tokens[index]?.at ?? 0 });
@@ -333,6 +332,11 @@ export function codeParametersOf(code: string): string[] {
   return parameters
     .filter(({ name, isKeywordRest }) => name !== "self" && !isKeywordRest)
     .map(({ name }) => name);
+}
+
+/** Whether the code's `__call__` takes any variable by name, through `**kwargs`. */
+export function takesAnyVariable(code: string): boolean {
+  return entryOf(code)?.parameters.some(({ isKeywordRest }) => isKeywordRest) === true;
 }
 
 const PYTHON_RESERVED: ReadonlySet<string> = new Set(
