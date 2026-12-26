@@ -116,14 +116,18 @@ level, customer copy says traces or conversations, never "runs".
     window's matched and sent grow by it; its status, times and settled fact stay. The window names
     the late items its counts hold (`lateItems`, a trace or a conversation), before they are sent, so
     one whose send fails is sent by the next run and one sent twice counts once. A late item the
-    judge then skipped on a spent cap or budget has a result, so each run first looks up the ones
-    whose latest result is such a skip and sends them again, under a job id of that day, for as long
-    as their window ended in the last 70 days. What the window's own run sent is not sent again. Only the late traces are read again, never the whole window, so a
+    judge then skipped on a spent cap or budget has a result, so once a run has sent its due windows
+    it looks up the ones whose latest result is such a skip and sends them again, under a job id of
+    that day, for as long as their window ended in the last 70 days. Sent last, they
+    queue for the day's cap behind the due windows' items, and a failed lookup holds up nothing else.
+    The order is that of sending: jobs run side by side, so near a spent cap a few may be judged first.
+    A run that stops before them leaves them to the next due window. What the window's own run sent is not sent again. Only the late traces are read again, never the whole window, so a
     capped window's unread items stay unread. A conversation is judged again only when its latest
     trace is the late one; its new result replaces the one it had in the window's counts. A window
     stores whether it counts conversations or traces (`byConversation`), so its counts and its late
     items keep that unit when the evaluation later reads the other; one an older release recorded
-    counts traces. The daily cap, the budgets and a window's 10,000 items hold. A failed or running
+    counts traces. The list and the Results tab count an item once per window too, at its latest run
+    and in the window's unit, and add up the cost of every run. The daily cap, the budgets and a window's 10,000 items hold. A failed or running
     window takes none, and topic clustering takes none, as it groups a whole window at once. A
     weekly evaluation therefore judges a late trace with the next week's window.
 12. **The result's date.** A batch item's reported event occurs on its window's last millisecond, so

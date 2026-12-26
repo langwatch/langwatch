@@ -6,6 +6,7 @@ import {
   type BatchWindowClaim,
   type BatchWindowKey,
   type BatchWindowRecord,
+  type BatchWindowUnit,
   type EvaluationBatchWindowRepository,
 } from "../evaluation-batch-window.repository.ts";
 
@@ -248,6 +249,31 @@ export class MemoryEvaluationBatchWindowRepository implements EvaluationBatchWin
       .filter(([id, row]) => row.periodEndMs > afterMs && this.#lateItems.has(id))
       .map(([, row]) => row.periodEndMs)
       .toSorted((left, right) => left - right);
+  }
+
+  async findUnits({
+    projectId,
+    monitorIds,
+    afterMs,
+    untilMs,
+  }: {
+    projectId: string;
+    monitorIds: readonly string[];
+    afterMs: number;
+    untilMs: number;
+  }): Promise<BatchWindowUnit[]> {
+    return [...this.#rows.values()]
+      .filter((row) => row.projectId === projectId && monitorIds.includes(row.monitorId))
+      .filter((row) => row.periodEndMs > afterMs && row.periodEndMs <= untilMs)
+      .toSorted(
+        (left, right) =>
+          left.monitorId.localeCompare(right.monitorId) || left.periodEndMs - right.periodEndMs,
+      )
+      .map(({ monitorId, periodEndMs, byConversation }) => ({
+        monitorId,
+        periodEndMs,
+        byConversation,
+      }));
   }
 
   async findRecent({

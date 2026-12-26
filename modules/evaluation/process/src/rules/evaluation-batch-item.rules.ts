@@ -25,6 +25,58 @@ export function batchCountsConversations(window: { byConversation: boolean | nul
   return window.byConversation === true;
 }
 
+/** Windows of one evaluation in a row that count conversations: the first one's end, the last's. */
+export type BatchConversationSpan = Readonly<{
+  monitorId: string;
+  firstEndMs: number;
+  lastEndMs: number;
+}>;
+
+/**
+ * The windows that count conversations as spans, from windows given by evaluation, oldest first. A
+ * span ends only where a query was edited, so a year of hourly windows stays one short parameter.
+ */
+export function batchConversationSpansOf(
+  windows: readonly Readonly<{
+    monitorId: string;
+    periodEndMs: number;
+    byConversation: boolean | null;
+  }>[],
+): BatchConversationSpan[] {
+  const spans: BatchConversationSpan[] = [];
+  let open: BatchConversationSpan | undefined;
+  for (const window of windows) {
+    const { monitorId, periodEndMs } = window;
+    if (!batchCountsConversations(window)) {
+      open = undefined;
+      continue;
+    }
+    if (open?.monitorId === monitorId) spans.pop();
+    const firstEndMs = open?.monitorId === monitorId ? open.firstEndMs : periodEndMs;
+    open = { monitorId, firstEndMs, lastEndMs: periodEndMs };
+    spans.push(open);
+  }
+  return spans;
+}
+
+/** Whether the evaluation's window that ends then lies in one of the spans. */
+export function isInBatchConversationSpan({
+  spans,
+  monitorId,
+  periodEndMs,
+}: {
+  spans: readonly BatchConversationSpan[];
+  monitorId: string;
+  periodEndMs: number;
+}): boolean {
+  return spans.some(
+    (span) =>
+      span.monitorId === monitorId &&
+      periodEndMs >= span.firstEndMs &&
+      periodEndMs <= span.lastEndMs,
+  );
+}
+
 /**
  * What a run or a row counts as in its window, as the ClickHouse counts name it: a conversation
  * where the window counts them, else the trace. The kind is kept apart, as their ids may be equal.
