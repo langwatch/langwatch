@@ -77,6 +77,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     And with the plan but the price of PII checks not accepted in Data privacy, it is switched on and its checks are skipped until an admin accepts
 
   @unit
+  Scenario: Asking what a write would switch on refuses PII detection without the plan
+    Given an organization without the plan PII detection needs
+    When someone asks what creating or switching on PII detection would start, before confirming it
+    Then the answer is the refusal the write itself would give, and nothing is written
+
+  @unit
   Scenario: Publishing PII detection from an experiment needs the plan when that switches it on
     Given an organization without the paid plan or the licence
     When a member publishes an experiment's PII detection as an online evaluation

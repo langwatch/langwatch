@@ -116,6 +116,20 @@ describe("given an organization without the plan PII detection needs", () => {
     expect(await app.list({ projectId: PROJECT_ID })).toEqual([]);
   });
 
+  /** @scenario "Asking what a write would switch on refuses PII detection without the plan" */
+  it("refuses the previews of a create, a toggle and an update", async () => {
+    const { app, isOn } = appWithPlan(NOT_PAID);
+    const { id } = await app.create(creation({ enabled: false }));
+    const target = { id, projectId: PROJECT_ID };
+
+    await expect(app.previewCreate(creation())).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(app.previewEnable(target)).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(
+      app.previewEnable({ ...target, changes: { enabled: true } }),
+    ).rejects.toMatchObject(PLAN_REQUIRED);
+    expect(await isOn(id)).toBe(false);
+  });
+
   /** @scenario "PII detection cannot be switched on without the plan" */
   it("refuses to turn an evaluation that is on into it", async () => {
     const { app } = appWithPlan(NOT_PAID);

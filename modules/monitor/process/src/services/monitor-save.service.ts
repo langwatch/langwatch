@@ -108,9 +108,10 @@ export class MonitorSaveService {
 
   /** Refuses what {@link patch} refuses, and writes nothing. */
   async assertPatchable(input: MonitorPatchInput): Promise<void> {
-    const planned = await this.planned(await this.patchSave(input));
+    const save = await this.patchSave(input);
+    const planned = await this.planned(save);
     const { matchPlan: _matchPlan, cappedUntil: _cappedUntil, ...columns } = planned.columns;
-    await this.options.monitors.assertUpdatable({ ...planned.input, ...columns });
+    await this.options.monitors.assertUpdatable({ ...planned.input, ...columns, ...save.kept });
   }
 
   private async patchSave(input: MonitorPatchInput): Promise<MonitorSave> {
