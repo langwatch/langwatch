@@ -1179,5 +1179,43 @@ describe("InstantEvalJudgeRouterService", () => {
         costNanoUsd: 100_000 + 1_800_000 + 640_000,
       });
     });
+
+    it("passes questions left out by a decision fallback to the next fallback when primary failed", async () => {
+      const Q2 = yesNo("q2", "did the user say thanks");
+      const Q3 = yesNo("q3", "did the user ask a question");
+      const { classify, hostedDecisions } = harness({
+        table: syntheticRouteTable({
+          backends: {
+            "llm-b": {
+              kind: "openai_responses",
+              model: "llm-model-b",
+              fallbacks: ["decision-b", "llm-a"],
+            },
+          },
+        }),
+        decisions: () => {
+          const req = hostedDecisions.requests.at(-1);
+          if (req?.model === "decision-model-b") {
+            return {
+              verdicts: [{ questionId: "q", probability: 0.9 }],
+              inputTokens: 100,
+              isTextTruncated: false,
+            };
+          }
+          throw new Error("primary down");
+        },
+        llm: (_signal, request) =>
+          request?.wire === "openai_responses"
+            ? {
+                outcome: "skipped",
+                reason: "classifier_failed",
+                inputTokens: 0,
+                outputTokens: 0,
+              }
+            : llmSays(true),
+      });
+      const judgement = await classify(SHORT, [Q, Q2, Q3]);
+      expect(judgement.verdicts.map((v) => v.questionId).sort()).toEqual(["q", "q2", "q3"]);
+    });
   });
 });

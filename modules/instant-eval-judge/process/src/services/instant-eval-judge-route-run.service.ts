@@ -209,6 +209,7 @@ export class InstantEvalJudgeRouteRunService {
         questions,
         skip: [primary],
         isFirstTry: this.tries.state === "none",
+        isEscalation: true,
       });
       if (second.outcome === "failed") return this.nothingAnswered(second);
       return this.result({ questions, legs: [second], escalated: second.answers.size });
@@ -277,12 +278,12 @@ export class InstantEvalJudgeRouteRunService {
       return this.result({ questions, legs: [first] });
     }
     // The escalation's fallbacks never ask the primary again, nor a backend what it answered.
-    const hasAnsweredAll = (name: string) => unsure.every(({ id }) => answeredBy.get(id) === name);
     const second = await this.ask({
       backend: escalateTo,
       questions: unsure,
-      skip: [primary, ...new Set([...answeredBy.values()].filter(hasAnsweredAll))],
+      skip: [primary],
       answeredBy,
+      isEscalation: true,
       isAnswerKept: true,
     });
     const escalated = second.outcome === "answered" ? second.answers.size : 0;
@@ -316,6 +317,7 @@ export class InstantEvalJudgeRouteRunService {
     questions,
     compared,
     answeredBy,
+    isEscalation,
     ...ask
   }: InstantEvalJudgeAsk & {
     questions: readonly InstantEvalQuestion[];
@@ -323,6 +325,8 @@ export class InstantEvalJudgeRouteRunService {
     compared?: InstantEvalJudgeCompared;
     /** An escalation's: the backend that already answered a question, not asked it again. */
     answeredBy?: ReadonlyMap<string, string>;
+    /** True when asking an escalation leg whose left-out questions go to the next fallback. */
+    isEscalation?: boolean;
   }): Promise<Leg> {
     const { backend } = ask;
     let last: Leg = { outcome: "failed", reason: "classifier_provider_unavailable" };
@@ -347,7 +351,7 @@ export class InstantEvalJudgeRouteRunService {
       }
       if (candidate !== backend) this.flags.push(`fallback:${backend}->${candidate}`);
       answered = instantEvalJudgeLegsJoined({ first: answered, next: leg });
-      const isRestLeft = answeredBy !== undefined || this.isLlm(candidate);
+      const isRestLeft = isEscalation === true || answeredBy !== undefined || this.isLlm(candidate);
       pending = pending.filter(
         (question) => !leg.answers.has(question.id) && (isRestLeft || !asked.includes(question)),
       );

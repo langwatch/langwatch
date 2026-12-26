@@ -37,6 +37,7 @@ type InstantEvalJudgeGatedLegsInput = Readonly<{
     skip: readonly string[];
     isFirstTry?: boolean;
     next?: string;
+    isEscalation?: boolean;
   }) => Promise<Leg>;
   /** False once a guardrail has asked its one retry; always true for any other run. */
   isRetryLeft: () => boolean;
@@ -168,7 +169,12 @@ export class InstantEvalJudgeGatedLegsService {
       own.outcome === "failed" ? questions : questions.filter((q) => !own.answers.has(q.id));
     if (left.length === 0 || !this.input.isRetryLeft()) return { own };
     this.input.flag(failedFlag);
-    const asked = await this.input.ask({ backend: other, questions: left, skip: [backend] });
+    const asked = await this.input.ask({
+      backend: other,
+      questions: left,
+      skip: [backend],
+      ...(other === this.input.escalateTo ? { isEscalation: true } : {}),
+    });
     return { own, other: asked };
   }
 }
