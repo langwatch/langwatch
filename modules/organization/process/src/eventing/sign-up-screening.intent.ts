@@ -27,10 +27,7 @@ export function runSignUpAttemptSweep(deps: SignUpAttemptSweepDeps): () => Promi
         before: startedAt - SWEEP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Sign-up attempt sweep outbox retention failed",
-      );
+      logger.warn({ error }, "Sign-up attempt sweep outbox retention failed");
     }
   };
 }

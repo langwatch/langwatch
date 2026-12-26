@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -313,4 +314,67 @@ func TestBusyRefusalLeavesTheGatewaySpanAlone(t *testing.T) {
 		assert.NotEqual(t, attrDecision, string(kv.Key), "the refusal belongs on the hop, not the gateway's own span")
 	}
 	assert.NotEqual(t, codes.Error, ended[0].Status().Code)
+}
+
+// recordingEvaluator keeps the requests that reached a reply check.
+type recordingEvaluator struct {
+	fakeEvaluator
+	requests *[]string
+}
+
+func (e recordingEvaluator) EvaluatePost(_ context.Context, _ *domain.Bundle, req *domain.Request, _ *domain.Response) (domain.GuardrailVerdict, error) {
+	*e.requests = append(*e.requests, string(req.Body))
+	return domain.GuardrailVerdict{Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "gr-1: no verdict in time"}, nil
+}
+
+// @scenario "a reply check that reads the request receives the message sent"
+func TestReplyScanCarriesTheRequest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		readsRequest bool
+		stream       bool
+	}{
+		"reply":                      {readsRequest: true},
+		"streamed reply":             {readsRequest: true, stream: true},
+		"reply that reads it not":    {},
+		"streamed that reads it not": {stream: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.bundle.Config.Guardrails.Post = []domain.GuardrailEntry{{ID: "g1"}}
+			f.bundle.Config.Guardrails.ResponseReadsRequest = tc.readsRequest
+			var requests []string
+			f.scanner = GuardrailScanner{Evaluator: recordingEvaluator{requests: &requests}}
+			if tc.stream {
+				f.reply = func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = io.WriteString(w, "data: {\"result\":{\"task\":{\"id\":\"t1\"}}}\n\n")
+				}
+			}
+
+			f.do(http.MethodPost, "/a2a/billing", sendMessage("SendMessage", "what is my balance"))
+
+			require.Len(t, requests, 1)
+			assert.Contains(t, requests[0], `"messages":[`)
+			assert.Equal(t, tc.readsRequest, strings.Contains(requests[0], "what is my balance"))
+		})
+	}
+}
+
+// @scenario "a guardrail that failed open on an A2A hop is recorded"
+func TestScanRecordsAGuardrailThatFailedOpen(t *testing.T) {
+	f := newFixture(t)
+	f.bundle.Config.Guardrails.Post = []domain.GuardrailEntry{{ID: "g1"}}
+	var requests []string
+	f.scanner = GuardrailScanner{Evaluator: recordingEvaluator{requests: &requests}}
+
+	rec := f.do(http.MethodPost, "/a2a/billing", sendMessage("SendMessage", "hi"))
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	require.Len(t, f.spans.Ended(), 1)
+	span := f.spans.Ended()[0]
+	assert.Contains(t, span.Attributes(), attribute.Bool("langwatch.a2a.scan.failed_open", true))
+	events := span.Events()
+	require.Len(t, events, 1)
+	assert.Equal(t, "a2a_scan_fail_open", events[0].Name)
+	assert.Contains(t, events[0].Attributes, attribute.String("langwatch.guardrail.cause", "gr-1: no verdict in time"))
 }

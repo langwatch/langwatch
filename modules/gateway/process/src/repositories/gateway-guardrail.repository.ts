@@ -4,8 +4,12 @@ import type {
   CreateGatewayGuardrailInput,
   GatewayGuardrailResource,
   GatewayGuardrailBundleEntry,
+  GatewayGuardrailVariables,
   UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
+import type { Instant } from "@langwatch/time";
+
+import type { GatewayPersistenceTransaction } from "./gateway-transaction.repository.ts";
 
 export abstract class GatewayGuardrailRepository {
   abstract findAll(projectId: string): Promise<GatewayGuardrailResource[]>;
@@ -14,9 +18,16 @@ export abstract class GatewayGuardrailRepository {
     id: string;
     projectId: string;
   }): Promise<GatewayGuardrailResource | null>;
-  abstract create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
-  abstract update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
-  abstract archive(input: ArchiveGatewayGuardrailInput): Promise<void>;
+  abstract create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource>;
+  /** @throws GatewayGuardrailChangedError when the live row is not the one read at `readAt`. */
+  abstract update(
+    input: GatewayGuardrailUpdateRow,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource>;
+  abstract archive(
+    input: ArchiveGatewayGuardrailInput,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<void>;
   /**
    * The live guardrails a data-plane check may run: named by the caller,
    * pointing the stated way, and scoped to the project as well as the id so
@@ -29,10 +40,23 @@ export abstract class GatewayGuardrailRepository {
   }): Promise<GatewayGuardrailCheckRow[]>;
 }
 
+/** A new row, with who names its evaluator already decided. */
+export type GatewayGuardrailCreateRow = Omit<
+  CreateGatewayGuardrailInput,
+  "evaluatorLabel" | "variables"
+> &
+  Pick<GatewayGuardrailResource, "evaluatorLabel" | "variables" | "usesMonitor">;
+
+/** An edit, with the `updatedAt` of the row it was checked against. */
+export type GatewayGuardrailUpdateRow = UpdateGatewayGuardrailInput & { readAt: Instant };
+
 /** What running one guardrail needs off its row. */
 export type GatewayGuardrailCheckRow = {
   id: string;
   name: string;
   evaluatorId: string;
+  evaluatorLabel: string | null;
+  variables: GatewayGuardrailVariables | null;
+  usesMonitor: boolean;
   failureMode: string;
 };

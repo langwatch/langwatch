@@ -59,10 +59,7 @@ export function runSsoDomainReproofSweep(deps: SsoDomainReproofSweepDeps): () =>
         before: startedAt - SWEEP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "SSO domain reproof outbox retention failed",
-      );
+      logger.warn({ error }, "SSO domain reproof outbox retention failed");
     }
   };
 }

@@ -312,12 +312,11 @@ export class EventSourcedQueueProcessorMemory<
         }
       } catch (error) {
         // If spanAttributes throws, log error and continue with base attributes only
-        const errorMessage = error instanceof Error ? error.message : String(error);
         this.logger.error(
           {
             queueName: this.queueName,
             jobId: job.jobId,
-            error: errorMessage,
+            error,
           },
           "Failed to extract span attributes from payload",
         );
@@ -342,17 +341,15 @@ export class EventSourcedQueueProcessorMemory<
       );
       job.resolve();
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
       this.logger.error(
         {
           queueName: this.queueName,
           jobId: job.jobId,
-          error: errorMessage,
+          error,
         },
         "Event-sourced queue job failed",
       );
-      job.reject(error instanceof Error ? error : new Error(errorMessage));
+      job.reject(error instanceof Error ? error : new Error(String(error)));
     }
   }
 

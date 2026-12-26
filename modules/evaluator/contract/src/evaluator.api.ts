@@ -241,6 +241,8 @@ export interface EvaluatorApi {
    * monitor's pin). `version` names the version it reads; null when the evaluator has none.
    */
   atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
+  /** The evaluator as given, at the version it holds, with the variables that version reads. */
+  describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields>;
   /** Replicates the evaluator, and the workflow backing it, into another project. */
   copy(input: {
     evaluatorId: string;

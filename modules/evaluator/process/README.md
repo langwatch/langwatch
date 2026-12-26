@@ -308,6 +308,14 @@ The evaluator at a label, or the latest when no label is given or it points nowh
 atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
 ```
 
+#### `describeFields`
+
+The evaluator as given, at the version it holds, with the variables that version reads.
+
+```typescript
+describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields>;
+```
+
 #### `copy`
 
 Replicates the evaluator, and the workflow backing it, into another project.

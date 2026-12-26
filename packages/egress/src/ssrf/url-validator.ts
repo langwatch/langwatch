@@ -375,14 +375,14 @@ function handleDnsFailure(
       {
         url,
         hostname,
-        error: dnsError instanceof Error ? dnsError.message : String(dnsError),
+        error: dnsError,
       },
       "DNS resolution failed; not blocking because the policy allows local addresses",
     );
     return buildUnresolvedResult(ctx, "dns-failed");
   }
   logger.warn(
-    { url, hostname, error: dnsError instanceof Error ? dnsError.message : String(dnsError) },
+    { url, hostname, error: dnsError },
     "The resolver failed to answer during the SSRF check; failing retryably",
   );
   throw new EgressResolutionUnavailableError(hostname);

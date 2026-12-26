@@ -94,7 +94,7 @@ export class MonitorQueryService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project has the online evaluation query fields; reading off",
       );
       return false;
