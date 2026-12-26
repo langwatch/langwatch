@@ -7,7 +7,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-older-evaluations.feature
  */
 import { MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -304,6 +304,43 @@ describe("given Specialised model on a new evaluation", () => {
 });
 
 describe("given a saved evaluation with a judge of its own", () => {
+  /** @scenario "Dropping a label asks the price when the latest version is PII detection" */
+  it("shows the price when it goes from a label at an LLM judge to a latest version at PII", async () => {
+    const versionOf = (version: number, config: unknown) => ({
+      id: `version_${version}`,
+      version,
+      type: "evaluator",
+      config,
+      engine: null,
+      workflowId: null,
+      commitMessage: null,
+      author: null,
+      authorKind: "user",
+      createdAt: new Date("2026-12-12T10:00:00Z"),
+      labels: [],
+    });
+    store.versions["evaluator_saved"] = {
+      versions: [versionOf(2, PERSONAL_DATA.config), versionOf(1, JUDGE.evaluator.config)],
+      labels: [{ label: "production", version: 1 }],
+      availableLabels: ["production"],
+    };
+    await openSaved(saved(JUDGE, { enabled: true, evaluatorLabel: "production" }));
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(within(await screen.findByTestId("pin-version")).getByRole("combobox"));
+    await user().click(await screen.findByRole("option", { name: /latest/ }));
+    await save();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(wrote("monitors.update")).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({
+      evaluatorLabel: null,
+      confirmsPiiPrice: true,
+    });
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
   /** @scenario "An existing evaluation is moved to another evaluator" */
   it("points at the evaluator picked, on its latest version, and leaves its own alone", async () => {
     await openSaved(saved(JUDGE, { evaluatorLabel: "production", parameters: { model: "x" } }));

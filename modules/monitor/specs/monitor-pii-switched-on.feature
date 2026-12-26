@@ -162,7 +162,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   @integration
   Scenario: An organization on the free list that accepted the price is shown it
     Given an organization LangWatch pays PII detection for on LangWatch Cloud
-    When an admin has accepted the price in Data privacy, or that cannot be read yet
+    When Data privacy says an admin accepted the price or LangWatch never paid, or has not answered yet
     Then switching PII detection on shows its price first
 
   @integration
@@ -224,6 +224,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an evaluator whose deploy label points at another version than its latest
     When a save picks that label, drops it, or writes PII detection as a new version
     Then the price is asked when that switches PII detection on, whatever the latest version is
+
+  @integration
+  Scenario: Dropping a label asks the price when the latest version is PII detection
+    Given an evaluation that is on and follows a label at an LLM judge, and whose latest version is PII detection
+    When the member picks the latest version in the editor and saves
+    Then the price is asked before anything is written, and the save carries the yes
 
   @integration
   Scenario: The editor asks the price by the version the picked label points at

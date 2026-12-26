@@ -157,7 +157,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
 
 /**
  * Whether PII detection is charged for: on Cloud, unless the organization is on the free list and
- * no admin has accepted the price since. Until that is known it is, so no charge goes unasked.
+ * Data privacy says LangWatch still pays. Any other answer, or none yet, asks the price.
  */
 function usePiiPriced(projectId: string | undefined): boolean {
   const flags = useUiFlags();
@@ -169,7 +169,8 @@ function usePiiPriced(projectId: string | undefined): boolean {
     { enabled: isOnFreeList && !!projectId, staleTime: FREE_LIST_STALE_MS },
   );
   if (!isOnFreeList) return isSaaS;
-  return !snapshot.data || snapshot.data.piiModelFinancing?.kind === "ended";
+  const financing = snapshot.data?.piiModelFinancing?.kind;
+  return financing !== "financed" && financing !== "kept_free";
 }
 
 /**

@@ -13,7 +13,7 @@ import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import {
   asksPiiPriceOnSave,
-  labelRunsPiiOf,
+  versionRunsPiiOf,
   type EditOrigin,
   type SavedMonitor,
 } from "../model/online-evaluation-edit.ts";
@@ -661,25 +661,32 @@ export function useOnlineEvaluationForm({
   };
 }
 
-/** Whether the evaluator's version at a label detects PII; undefined without one, or until read. */
-function useLabelRunsPii({
+/** Whether the version an evaluation runs detects PII; undefined without one, or until read. */
+function useVersionRunsPii({
   projectId,
   evaluatorId,
   label,
+  replacesLatest,
 }: {
   projectId: string;
   evaluatorId: string | undefined;
   label: string | undefined;
+  replacesLatest: boolean;
 }): boolean | undefined {
   const { data } = monitorApi.evaluators.listVersions.useQuery(
     { projectId, evaluatorId: evaluatorId ?? "" },
-    { enabled: !!evaluatorId && label !== undefined },
+    { enabled: !!evaluatorId },
   );
-  return labelRunsPiiOf({ label, versions: data?.versions ?? [], labels: data?.labels ?? [] });
+  return versionRunsPiiOf({
+    label,
+    replacesLatest,
+    versions: data?.versions ?? [],
+    labels: data?.labels ?? [],
+  });
 }
 
 /**
- * Whether this save switches PII detection on, by the version its label points at, and whether
+ * Whether this save switches PII detection on, by the version it runs once saved, and whether
  * that has a price here to say yes to.
  */
 function usePiiPriceOnSave({
@@ -697,18 +704,25 @@ function usePiiPriceOnSave({
 }): { asksPiiPrice: boolean; needsPriceAnswer: boolean } {
   const isPriced = useMonitorHost().isPiiPriced();
   const evaluatorId = targetEvaluatorOf({ judge, origin });
-  const labelRunsPii = useLabelRunsPii({ projectId, evaluatorId, label });
-  const savedLabelRunsPii = useLabelRunsPii({
+  const writesVersion = isJudgeChanged && judge.engine !== "specialised";
+  const versionRunsPii = useVersionRunsPii({
+    projectId,
+    evaluatorId,
+    label,
+    replacesLatest: writesVersion,
+  });
+  const savedVersionRunsPii = useVersionRunsPii({
     projectId,
     evaluatorId: origin?.evaluatorId,
     label: labelOf(origin),
+    replacesLatest: false,
   });
   const asksPiiPrice = asksPiiPriceOnSave({
     judge,
     origin,
-    labelRunsPii,
-    savedLabelRunsPii,
-    writesVersion: isJudgeChanged && judge.engine !== "specialised",
+    versionRunsPii,
+    savedVersionRunsPii,
+    writesVersion,
   });
   return { asksPiiPrice, needsPriceAnswer: isPriced && asksPiiPrice };
 }

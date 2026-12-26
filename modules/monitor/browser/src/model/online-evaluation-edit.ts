@@ -78,47 +78,58 @@ export type EditOrigin = Readonly<{
   notes: readonly string[];
 }>;
 
-/** Whether the version a label points at detects PII; undefined for a label that points nowhere. */
-export function labelRunsPiiOf({
+/**
+ * Whether the version an evaluation runs detects PII: the one its label points at, else the latest
+ * unless the save replaces that. Undefined when neither is known.
+ */
+export function versionRunsPiiOf({
   label,
+  replacesLatest,
   versions,
   labels,
 }: {
   label: string | undefined;
+  replacesLatest: boolean;
   versions: readonly Readonly<Parameters<typeof judgeOfEvaluator>[0] & { version: number }>[];
   labels: readonly Readonly<{ label: string; version: number }>[];
 }): boolean | undefined {
   const at = label === undefined ? undefined : labels.find((row) => row.label === label);
-  const version = at && versions.find((row) => row.version === at.version);
+  const labelled = at && versions.find((row) => row.version === at.version);
+  const latest = replacesLatest ? undefined : newestOf(versions);
+  const version = labelled ?? latest;
   if (!version) return undefined;
   const reading = judgeOfEvaluator(version);
   return reading.kind === "editable" && reading.judge.engine === "pii";
 }
 
+function newestOf<Row extends { version: number }>(versions: readonly Row[]): Row | undefined {
+  return versions.toSorted((a, b) => b.version - a.version)[0];
+}
+
 /**
  * Whether saving asks for the PII price: only a save that switches PII detection on does, which a
- * new one, one turned into it and one that paused itself do, also with a picked evaluator. A deploy
- * label runs the version it points at, and a judge written as a new version can become that one.
+ * new one, one turned into it and one that paused itself do, also with a picked evaluator. The
+ * version it runs decides, and a judge written as a new version can become that one.
  */
 export function asksPiiPriceOnSave({
   judge,
   origin,
-  labelRunsPii,
-  savedLabelRunsPii,
+  versionRunsPii,
+  savedVersionRunsPii,
   writesVersion = false,
 }: {
   judge: JudgeDraft;
   origin: EditOrigin | undefined;
-  labelRunsPii?: boolean | undefined;
-  savedLabelRunsPii?: boolean | undefined;
+  versionRunsPii?: boolean | undefined;
+  savedVersionRunsPii?: boolean | undefined;
   writesVersion?: boolean | undefined;
 }): boolean {
   const isPii = judgeRunOf(judge).engine === "pii";
-  if (!(labelRunsPii ?? isPii) && !(writesVersion && isPii)) return false;
+  if (!(versionRunsPii ?? isPii) && !(writesVersion && isPii)) return false;
   if (!origin) return true;
   const { enabled, autoPausedAt } = origin.monitor;
   if (!enabled) return Boolean(autoPausedAt);
-  return !(savedLabelRunsPii ?? judgeRunOf(origin.judge).engine === "pii");
+  return !(savedVersionRunsPii ?? judgeRunOf(origin.judge).engine === "pii");
 }
 
 /** What an edit needs beyond its origin: why its evaluator is not edited here, if it is not. */

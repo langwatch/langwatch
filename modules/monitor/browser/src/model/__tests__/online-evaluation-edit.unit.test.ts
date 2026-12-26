@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   asksPiiPriceOnSave,
-  labelRunsPiiOf,
+  versionRunsPiiOf,
   type EditOrigin,
   type SavedMonitor,
 } from "../online-evaluation-edit.ts";
@@ -98,18 +98,19 @@ describe("asksPiiPriceOnSave", () => {
 
   /** @scenario "The price is asked by the version the deploy label points at" */
   it.each([
-    { save: "a label at PII, latest an LLM judge", judge: LLM, labelRunsPii: true, asks: true },
-    { save: "a label at an LLM judge, latest PII", judge: PII, labelRunsPii: false, asks: false },
+    { save: "a label at PII, latest an LLM judge", judge: LLM, versionRunsPii: true, asks: true },
+    { save: "no label now, latest PII", judge: LLM, versionRunsPii: true, asks: true },
+    { save: "a label at an LLM judge, latest PII", judge: PII, versionRunsPii: false, asks: false },
     {
-      save: "a label pointing nowhere, latest PII",
+      save: "a version not read yet, judge PII",
       judge: PII,
-      labelRunsPii: undefined,
+      versionRunsPii: undefined,
       asks: true,
     },
     {
       save: "PII written as a new version",
       judge: PII,
-      labelRunsPii: false,
+      versionRunsPii: false,
       writesVersion: true,
       asks: true,
     },
@@ -120,15 +121,15 @@ describe("asksPiiPriceOnSave", () => {
 
   /** @scenario "The price is asked by the version the deploy label points at" */
   it.each([
-    { was: "at an LLM judge", savedLabelRunsPii: false, asks: true },
-    { was: "at PII detection", savedLabelRunsPii: true, asks: false },
-  ])("answers $asks for a dropped label that was $was", ({ savedLabelRunsPii, asks }) => {
+    { was: "at an LLM judge", savedVersionRunsPii: false, asks: true },
+    { was: "at PII detection", savedVersionRunsPii: true, asks: false },
+  ])("answers $asks for a dropped label that was $was", ({ savedVersionRunsPii, asks }) => {
     const origin = originOf({ judge: PII, enabled: true });
-    expect(asksPiiPriceOnSave({ judge: PII, origin, savedLabelRunsPii })).toBe(asks);
+    expect(asksPiiPriceOnSave({ judge: PII, origin, savedVersionRunsPii })).toBe(asks);
   });
 });
 
-describe("labelRunsPiiOf", () => {
+describe("versionRunsPiiOf", () => {
   const versionOf = ({ version, evaluatorType }: { version: number; evaluatorType: string }) => ({
     id: `version_${version}`,
     type: "evaluator",
@@ -148,9 +149,22 @@ describe("labelRunsPiiOf", () => {
   it.each([
     { label: "production", runsPii: true },
     { label: "staging", runsPii: false },
-    { label: "canary", runsPii: undefined },
-    { label: undefined, runsPii: undefined },
+    { label: "canary", runsPii: false },
+    { label: undefined, runsPii: false },
   ])("answers $runsPii for the label $label", ({ label, runsPii }) => {
-    expect(labelRunsPiiOf({ label, versions, labels })).toBe(runsPii);
+    expect(versionRunsPiiOf({ label, replacesLatest: false, versions, labels })).toBe(runsPii);
+  });
+
+  /** @scenario "The price is asked by the version the deploy label points at" */
+  it("reads the newest version without a label, unless the save replaces it or none is read", () => {
+    const oldestFirst = [
+      versionOf({ version: 1, evaluatorType: "langevals/llm_boolean" }),
+      versionOf({ version: 2, evaluatorType: "presidio/pii_detection" }),
+    ];
+    const read = { label: undefined, labels, versions: oldestFirst };
+
+    expect(versionRunsPiiOf({ ...read, replacesLatest: false })).toBe(true);
+    expect(versionRunsPiiOf({ ...read, replacesLatest: true })).toBeUndefined();
+    expect(versionRunsPiiOf({ ...read, versions: [], replacesLatest: false })).toBeUndefined();
   });
 });

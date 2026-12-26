@@ -88,6 +88,7 @@ describe("whether PII detection has a price", () => {
   /** @scenario "An organization on the free list that accepted the price is shown it" */
   it.each([
     { who: "an admin accepted the price", financing: { kind: "ended" } },
+    { who: "Data privacy says LangWatch never paid", financing: { kind: "none" } },
     { who: "Data privacy has not answered", financing: undefined },
   ])("is true on the free list once $who", ({ financing }) => {
     Object.assign(billing, { isSaaS: true, isFree: true, financing });
