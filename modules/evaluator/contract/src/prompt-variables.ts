@@ -41,10 +41,12 @@ type OpenBlock = {
   counts: PromptTagTotal;
 };
 
-const TAG = /\{%[\s\S]*?%\}/g;
-const CONDITION = /^\{%\s*if\s+([A-Za-z_][\w.]*)\s*%\}$/;
-const ELSE = /^\{%\s*else\s*%\}$/;
-const END_IF = /^\{%\s*endif\s*%\}$/;
+/** One tag, or a whole `raw` or `comment` block, whose contents are text. */
+const TAG = /\{%-?\s*(raw|comment)\s*-?%\}[\s\S]*?\{%-?\s*end\1\s*-?%\}|\{%[\s\S]*?%\}/g;
+// A judge's prompt reads a condition only when each of its tags is on one line.
+const CONDITION = /^\{%[^\S\r\n]*if[^\S\r\n]+([A-Za-z_][\w.]*)[^\S\r\n]*%\}$/;
+const ELSE = /^\{%[^\S\r\n]*else[^\S\r\n]*%\}$/;
+const END_IF = /^\{%[^\S\r\n]*endif[^\S\r\n]*%\}$/;
 const KEYWORD = /^\{%-?\s*(\w+)/;
 const BLOCKS: ReadonlySet<string> = new Set([
   "if",
@@ -58,6 +60,7 @@ const BLOCKS: ReadonlySet<string> = new Set([
 ]);
 /** Words Liquid keeps for itself, so a condition on one names no variable. */
 const RESERVED: ReadonlySet<string> = new Set(["true", "false", "nil", "null", "empty", "blank"]);
+
 /** No tag of any form. */
 export function noPromptTags(): PromptTagTotal {
   return { closedConditions: 0, unclosedConditions: 0, otherTags: 0 };
@@ -138,7 +141,10 @@ function readTag({ open, tag }: { open: OpenBlocks; tag: string }): void {
 /** The tags of one text. A block of another form counts once, with whatever it encloses. */
 export function promptTagCountsOf(text: string): EvaluatorPromptTagCounts {
   const open: OpenBlocks = [blockOpenedBy({ tag: "", keyword: "" })];
-  for (const [tag] of text.matchAll(TAG)) readTag({ open, tag });
+  for (const [tag, textBlock] of text.matchAll(TAG)) {
+    if (textBlock === undefined) readTag({ open, tag });
+    else innermost(open).counts.otherTags += 1;
+  }
   while (open.length > 1) leaveUnclosed(open);
   return open[0].counts;
 }

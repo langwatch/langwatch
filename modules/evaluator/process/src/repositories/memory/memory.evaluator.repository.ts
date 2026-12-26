@@ -125,10 +125,14 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   }
 
   async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
-    const rows = [...this.#rows.values()].flatMap((row) => [
+    const saved = [...this.#rows.values()].map((row) => ({
+      ...row,
+      isArchived: Boolean(row.archivedAt),
+    }));
+    const rows = saved.flatMap((row) => [
       { ...row, label: null },
       ...this.#labels
-        .filter((label) => label.evaluatorId === row.id && !row.archivedAt)
+        .filter((label) => label.evaluatorId === row.id && !row.isArchived)
         .flatMap(({ label, versionId }) =>
           this.#versions
             .filter((version) => version.id === versionId)

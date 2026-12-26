@@ -32,6 +32,7 @@ import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules
 import {
   countEvaluatorsByModel,
   findEvaluatorModelUses,
+  type EvaluatorVersionRow,
 } from "../../rules/evaluator-model-count.rules.ts";
 import {
   type EvaluatorPromptVersionRow,
@@ -350,11 +351,13 @@ export class PrismaEvaluatorRepository
 
   async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
     if (models.length === 0) return [];
-    const rows = await this.database.$queryRaw<(EvaluatorModelRow & { label: string | null })[]>`
+    const rows = await this.database.$queryRaw<EvaluatorVersionRow[]>`
       WITH saved AS (
-        SELECT "id", "projectId", NULL::text AS "label", "type", "config" FROM "Evaluator"
+        SELECT "id", "projectId", "archivedAt" IS NOT NULL AS "isArchived",
+          NULL::text AS "label", "type", "config"
+        FROM "Evaluator"
         UNION ALL
-        SELECT e."id", e."projectId", l."label", v."type", v."config"
+        SELECT e."id", e."projectId", FALSE AS "isArchived", l."label", v."type", v."config"
         FROM "EvaluatorVersionLabel" l
         JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
         JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL

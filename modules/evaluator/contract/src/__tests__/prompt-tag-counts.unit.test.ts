@@ -16,6 +16,11 @@ describe("the tags of a judge's prompt", () => {
     ["a condition", "{% if input %}Asked {{input}}{% endif %}", counts({ closed: 1 })],
     ["a condition with an else", "{% if a.b %}x{% else %}y{% endif %}", counts({ closed: 1 })],
     ["tight and wide spacing", "{%if a%}x{%  endif  %}", counts({ closed: 1 })],
+    [
+      "a raw block inside a condition",
+      "{% if a %}{% raw %}{% endif %}{% endraw %}{% endif %}",
+      counts({ closed: 1, other: 1 }),
+    ],
     ["nested conditions", "{% if a %}{% if b %}x{% endif %}{% endif %}", counts({ closed: 2 })],
   ])("reads %s", (_, prompt, expected) => {
     expect(promptTagCountsOf(prompt)).toEqual(expected);
@@ -44,10 +49,13 @@ describe("the tags of a judge's prompt", () => {
     ["a filter", "{% if a | size %}y{% endif %}"],
     ["trimmed opener", "{%- if a %}y{% endif %}"],
     ["trimmed closer", "{% if a %}y{%- endif %}"],
+    ["an opener over two lines", "{% if\n a %}y{% endif %}"],
+    ["a closer over two lines", "{% if a %}y{%\nendif %}"],
     ["an elsif", "{% if a %}x{% elsif b %}y{% endif %}"],
     ["a second else", "{% if a %}x{% else %}y{% else %}z{% endif %}"],
     ["a reserved word", "{% if true %}y{% endif %}"],
     ["a loop around a condition", "{% for x in y %}{% if a %}x{% endif %}{% endfor %}"],
+    ["a comment with tags in it", "{% comment %}{% if a %}{%- endcomment -%}"],
     ["an unless", "{% unless a %}x{% endunless %}"],
     ["a tag that is no block", '{% assign a = "x" %}'],
     ["an endif alone", "x{% endif %}"],

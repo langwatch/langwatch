@@ -189,6 +189,8 @@ export class StaffAccessModelShutdownProjectsService {
     });
     const guardrailMonitors = await this.guardrailMonitorsOf({ models, guardrails });
     const modelsAt = modelsAtLabelOf(uses);
+    // The gateway refuses a guardrail attached to an archived evaluator; a monitor still runs it.
+    const attachedModelsAt = modelsAtLabelOf(uses.filter(({ isArchived }) => !isArchived));
     const modelsOf = (monitor: MonitorModelRun) =>
       monitor.isOnOwnSettings ? monitor.ownModels : modelsAt(monitor);
     return [
@@ -208,7 +210,7 @@ export class StaffAccessModelShutdownProjectsService {
           (candidate) => candidate.projectId === projectId && candidate.evaluatorId === evaluatorId,
         );
         const byMonitor = monitor ? modelsOf(monitor) : [];
-        const named = usesMonitor ? byMonitor : modelsAt(guardrail);
+        const named = usesMonitor ? byMonitor : attachedModelsAt(guardrail);
         return named.map((model) => ({
           projectId,
           model,

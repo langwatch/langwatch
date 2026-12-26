@@ -122,6 +122,8 @@ export type EvaluatorModelUse = Readonly<{
   model: string;
   projectId: string;
   evaluatorId: string;
+  /** Monitors still run an archived evaluator; a guardrail attached to it directly does not. */
+  isArchived: boolean;
   isLatest: boolean;
   /** Labels whose version is on the model. */
   labels: readonly string[];
