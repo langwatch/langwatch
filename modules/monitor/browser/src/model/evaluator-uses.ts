@@ -3,7 +3,12 @@
  * use it, the version each one runs, and the queries among them Test it can read. Pure.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
-import { editReadingOf, type EditOrigin, type SavedMonitor } from "./online-evaluation-edit.ts";
+import {
+  editReadingOf,
+  type EditOrigin,
+  type SavedMonitor,
+  versionRunsPiiOf,
+} from "./online-evaluation-edit.ts";
 import { partsFromPlan } from "./online-evaluation-query-words.ts";
 
 /** One online evaluation or guardrail that runs the evaluator. */
@@ -109,5 +114,39 @@ export function usesAfterSaveOf({
       isQueryChanged: edited[use.id] !== undefined,
       missing: selected ? variables.filter((name) => !selected.includes(name)) : [],
     };
+  });
+}
+
+/**
+ * The evaluations and guardrails that are on and start PII detection once this save gives them its
+ * new version: the ones that do not run it today. A label at another version keeps its own.
+ */
+export function startsPiiIn({
+  monitors,
+  evaluatorId,
+  isPii,
+  wasPii,
+  movedLabels,
+  versions,
+  labels,
+}: {
+  monitors: readonly SavedMonitor[];
+  evaluatorId: string;
+  /** Whether the judge being saved detects PII. */
+  isPii: boolean;
+  /** Whether the saved one does, for versions that could not be read. */
+  wasPii: boolean;
+  movedLabels: readonly string[];
+  versions: Parameters<typeof versionRunsPiiOf>[0]["versions"];
+  labels: readonly AssignedLabel[];
+}): string[] {
+  if (!isPii) return [];
+  return monitors.flatMap((monitor) => {
+    if (monitor.evaluatorId !== evaluatorId || !monitor.enabled) return [];
+    const label = monitor.evaluatorLabel ?? undefined;
+    const isPinned = labels.some((assigned) => assigned.label === label);
+    if (isPinned && !(label !== undefined && movedLabels.includes(label))) return [];
+    const runs = versionRunsPiiOf({ label, replacesLatest: false, versions, labels });
+    return (runs ?? wasPii) ? [] : [monitor.id];
   });
 }

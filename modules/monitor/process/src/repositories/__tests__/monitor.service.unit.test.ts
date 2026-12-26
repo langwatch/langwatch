@@ -57,6 +57,7 @@ function harness(
       evaluators,
       featureFlags: new FakeRecoverySwitch(),
       users: noPeople,
+      privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
       generateId: () => options.id ?? "monitor_test",
     }),
   };
@@ -142,6 +143,7 @@ describe("MonitorService", () => {
         }),
         featureFlags: recoverySwitch,
         users: noPeople,
+        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
         generateId: () => "monitor_test",
       });
 

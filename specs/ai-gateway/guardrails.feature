@@ -298,6 +298,35 @@ Feature: Guardrails wrap every gateway dispatch
       Then it runs the monitor created first, by creation time and then id, on every request
 
     @unit
+    Scenario: the gateway allows a request whose PII detection is switched off
+      Given a fail-closed guardrail whose PII evaluator has only switched-off guardrail monitors
+      When the gateway checks a request
+      Then the request is allowed and no evaluator runs
+      And a guardrail on another evaluator without an enabled monitor still follows its failure mode
+
+    @unit
+    Scenario: a guardrail whose monitor cannot be read follows its failure mode
+      Given a guardrail without an enabled monitor, and a read of its switched-off monitors that fails
+      When the gateway checks a request
+      Then a fail-open guardrail allows the request
+      And a fail-closed one has no verdict, which the data plane receives as a retryable 503
+
+    @unit
+    Scenario: PII detection that is not paid for lets the call through whatever the failure mode
+      Given a guardrail that runs PII detection, on its evaluator or on a monitor
+      And PII detection is skipped because the plan does not include it or its price is not accepted
+      When the gateway checks a request
+      Then the request is allowed on a fail-closed guardrail as on a fail-open one
+      And the answer names the guardrail with why its text was not checked
+      And PII detection that could not run still follows the failure mode
+
+    @unit
+    Scenario: a block wins over a guardrail whose monitor is still being read
+      Given a guardrail that blocks beside one whose switched-off monitors are still being read
+      When the gateway checks a request
+      Then the answer is the block, with its reason
+
+    @unit
     Scenario: the gateway hands the monitor's mappings to the guardrail check
       Given a guardrail whose monitor maps "question" from the trace input
       When the gateway checks a request

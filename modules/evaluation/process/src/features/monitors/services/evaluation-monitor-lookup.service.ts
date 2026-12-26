@@ -1,21 +1,36 @@
 import {
   resolveEvaluatorEffectiveSettings,
   resolveEvaluatorEngine,
+  type EvaluationGuardrailsLookup,
   type EvaluationMonitorSummary,
   type EvaluationSlugLookup,
 } from "@langwatch/evaluation-contract";
-import { readVerdictEngine, type EvaluatorVerdictReading } from "@langwatch/evaluator-contract";
+import {
+  PII_DETECTION_EVALUATOR,
+  readVerdictEngine,
+  type EvaluatorVerdictReading,
+} from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
 type Deps = {
-  monitors: Pick<MonitorApi, "findBySlug">;
+  monitors: Pick<MonitorApi, "findBySlug" | "findGuardrailsByEvaluator">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** By the evaluator version the monitor runs, which its stored check type may lag behind. */
+function runsPii({ checkType, evaluator }: MonitorWithEvaluator): boolean {
+  const type = resolveEvaluatorEngine({
+    config: evaluator?.config,
+    checkType,
+    evaluator: evaluator ?? null,
+  });
+  return type === PII_DETECTION_EVALUATOR;
 }
 
 /** The monitor an evaluate call names by slug, read from its owner, as an online run reads it. */
@@ -46,6 +61,13 @@ export class EvaluationMonitorLookupService {
       evaluatorVersion: monitor.evaluator?.version ?? null,
       verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     };
+  }
+
+  /** PII only: it is paid, so the upgrade switched it off, and off it must let text through. */
+  async isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean> {
+    const guardrails = await this.deps.monitors.findGuardrailsByEvaluator(input);
+    if (guardrails.length === 0) return false;
+    return guardrails.every((guardrail) => !guardrail.enabled && runsPii(guardrail));
   }
 
   /** A monitor with an evaluator runs its resolved version's engine and settings, as runs do. */

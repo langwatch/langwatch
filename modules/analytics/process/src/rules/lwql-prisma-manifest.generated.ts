@@ -820,6 +820,8 @@ export interface LwqlPrismaRows {
     readonly systemCreated: "Boolean";
     readonly batchStartsAt: "DateTime?";
     readonly evaluatorSince: "DateTime?";
+    readonly piiEnabledAt: "DateTime?";
+    readonly piiPriceConfirmedAt: "DateTime?";
     readonly preconditionsAfterQuery: "Boolean";
   };
   readonly OnlineEvaluationBatchWindow: {

@@ -131,7 +131,7 @@ const PII_CHECKS_MAXIMUM_MAIL =
   "mailto:support@langwatch.ai?subject=Raise%20the%20PII%20checks%20maximum";
 
 const CLOUD_PLAN_REQUIRED: EvaluatorUnavailability = {
-  reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+  reason: "PII detection needs a paid plan.",
   howToEnable: "Upgrade your plan to use it.",
   upgrade: true,
 };
@@ -173,8 +173,7 @@ export function piiEvaluatorAvailabilityOf(
   if (access.kind === "plan_required") {
     const unavailable = access.selfHosted
       ? {
-          reason:
-            "PII detection runs on the LangWatch PII model, which needs an Enterprise licence.",
+          reason: "PII detection needs an Enterprise licence.",
           howToEnable: "Add an Enterprise licence to this server to use it.",
           upgrade: true,
         }

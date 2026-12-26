@@ -39,7 +39,7 @@ Anything else data-privacy needs belongs to another module and is reached throug
 
 ## Who depends on data-privacy
 
-[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
+[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [monitor](../monitor/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
 
 <!-- readme:generated:end -->
 

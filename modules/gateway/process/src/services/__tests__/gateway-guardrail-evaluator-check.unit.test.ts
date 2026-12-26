@@ -97,6 +97,7 @@ function checkerOf({
         : {},
     ),
     evaluations: createApiFixture<EvaluationApi>({
+      isPiiGuardrailSwitchedOff: async () => false,
       checkGuardrail: async (input) => {
         ran.push(input);
         if (hangs) {
@@ -289,6 +290,46 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
       await expect(check()).resolves.toMatchObject({ verdict });
     },
   );
+
+  /** @scenario "PII detection that is not paid for lets the call through whatever the failure mode" */
+  it.each([
+    ["FAIL_CLOSED", false],
+    ["FAIL_CLOSED", true],
+    ["FAIL_OPEN", false],
+    ["FAIL_OPEN", true],
+  ] as const)(
+    "allows the call with the reason when PII detection is not paid for, %s, on a monitor: %s",
+    async (failureMode, usesMonitor) => {
+      const reason = "PII detection needs a paid plan.";
+      const { check, ran } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail: { failureMode, usesMonitor },
+        outcome: { status: "evaluated", result: { status: "skipped", details: reason } },
+      });
+
+      await expect(check()).resolves.toEqual({
+        status: "evaluated",
+        verdict: {
+          decision: "allow",
+          reason,
+          modified_content: null,
+          policies_triggered: [],
+          failed_open: [{ id: "gr-1", reason }],
+        },
+      });
+      expect(ran).toMatchObject([{ evaluatorType: "presidio/pii_detection" }]);
+    },
+  );
+
+  /** @scenario "PII detection that is not paid for lets the call through whatever the failure mode" */
+  it("still blocks on a fail-closed guardrail when PII detection could not run", async () => {
+    const { check } = checkerOf({ evaluator: PII, outcome: COULD_NOT_RUN });
+
+    await expect(check()).resolves.toMatchObject({
+      verdict: { decision: "block", policies_triggered: ["gr-1"], failed_open: [] },
+    });
+  });
 
   /** @scenario "An evaluator that answers only a label has not judged the call" */
   it.each([
