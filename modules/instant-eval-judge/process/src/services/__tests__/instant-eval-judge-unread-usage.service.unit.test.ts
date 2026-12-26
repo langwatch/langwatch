@@ -161,15 +161,15 @@ describe("given a Decisions send that runs out of its time", () => {
       1,
     ],
     [
-      "a cut answer",
+      "a lost or cut answer, which its channel already logged",
       {
         ...decided(0),
         verdicts: [],
         inputTokens: 0,
-        skippedReason: "classifier_failed",
+        skippedReason: "classifier_provider_unavailable",
         isUsageUnread: true,
       },
-      1,
+      0,
     ],
     [
       "a refusal, which charges nothing",

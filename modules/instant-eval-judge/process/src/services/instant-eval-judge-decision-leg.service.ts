@@ -199,8 +199,9 @@ export class InstantEvalJudgeDecisionLegService {
         onLateUsage({ backend, inputTokens, outputTokens });
         return;
       }
-      // A refusal charges nothing; an outage may have come after the provider ran the call.
-      if (skippedReason !== "classifier_provider_unavailable" && !answer.isUsageUnread) return;
+      // The channel logged an unread answer itself. A refusal charges nothing; an outage may have
+      // come after the provider ran the call.
+      if (answer.isUsageUnread || skippedReason !== "classifier_provider_unavailable") return;
     } catch (failure) {
       error = failure;
     }

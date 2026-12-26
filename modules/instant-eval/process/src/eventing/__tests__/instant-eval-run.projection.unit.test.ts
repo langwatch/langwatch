@@ -393,6 +393,19 @@ describe("given a run with spend billed beside it", () => {
   });
 
   /** @scenario "What is billed beside a run is added to the run's price" */
+  it.each([
+    ["before the late page", ["beside", "late"]],
+    ["after the late page", ["late", "beside"]],
+  ])("counts a late page's cost once when it lands %s, both before the finish", (_when, order) => {
+    const late = page({ page: 3, rows: 4, costNanoUsd: 5000 });
+    const bill = latePageBilled({ costUsd: 0.000005, priceUsd: 0.0000065 });
+    const early = order.map((which) => (which === "late" ? late : besideBilled()));
+    const state = fold([requested(), planned(10), judged, ...early, finishedRun, bill]);
+
+    expect(state).toMatchObject({ costUsd: 0.000019, priceUsd: 0.0000247 });
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
   it("adds up with a second one and with a late page's bill", () => {
     const late = page({ page: 3, rows: 4, costNanoUsd: 5000 });
     const bill = latePageBilled({ costUsd: 0.000005, priceUsd: 0.0000065 });

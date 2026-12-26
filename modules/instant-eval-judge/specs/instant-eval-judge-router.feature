@@ -743,7 +743,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When the provider's answer lands while the send is still open
     Then its tokens are reported to the caller that gave up on it, once
     And a stop by the caller in the middle of the answer is the caller's stop, not a failed answer
-    And one that never lands, or lands as an outage or a cut answer, is logged at error as unbilled
+    And one that never lands, or lands as an outage or a cut answer, is logged at error as unbilled, once
     And one that lands as a refusal is neither billed nor logged
 
   @unit

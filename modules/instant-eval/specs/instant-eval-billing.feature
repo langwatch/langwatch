@@ -105,6 +105,14 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And the check of a budget before the next page does not count it twice
 
     @unit
+    Scenario: A charge added after a run ended reaches the page that is open on it
+      Given a page open on a run that ended with nothing charged, whose counters have held still
+      When a charge beside that run is billed
+      Then the page is told to read the run again
+      And it shows the new price, although no other counter moved
+      And the run still settles once a read answers the same counters and price
+
+    @unit
     Scenario: A charge beside a run is tried again before it is given up as lost
       Given a charge beside a run or a judged query whose spend row cannot be written
       When it is tried again

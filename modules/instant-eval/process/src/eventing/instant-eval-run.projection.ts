@@ -11,7 +11,11 @@ import {
   INSTANT_EVAL_PROJECTION_VERSIONS,
   type InstantEvalProcessingEvent,
 } from "@langwatch/instant-eval-contract";
-import { NANO_USD_PER_USD, toNanoUsdPrecision } from "@langwatch/instant-eval-judge-contract";
+import {
+  INSTANT_EVAL_PRICING,
+  NANO_USD_PER_USD,
+  toNanoUsdPrecision,
+} from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalStoredStatus } from "../rules/instant-eval-run-status.rules.ts";
 
@@ -74,20 +78,16 @@ function routedCostUsdOf(data: { costNanoUsd?: number }): number {
 }
 
 /**
- * What was billed on rows of its own before the finish landed: late pages past their hold, and
- * spend beside the run. The finish did not count it, so it adds it rather than overwrite it. Before
- * a finish only such a bill sets a price, and the running cost is the counted pages' plus those.
+ * What was billed on rows of its own before the finish landed, which the finish did not count.
+ * Only such a bill sets a price before a finish, so its cost is that price without the markup: the
+ * running cost also holds a late page that is still to be billed.
  */
-function billedBeforeFinish(
-  state: InstantEvalRunProjectionState,
-  finish: { costNanoUsd?: number },
-): { costUsd: number; priceUsd: number } {
-  if (state.finishedAtMs !== null || state.priceUsd === 0) return { costUsd: 0, priceUsd: 0 };
-
-  return {
-    costUsd: Math.max(0, toNanoUsdPrecision(state.costUsd - routedCostUsdOf(finish))),
-    priceUsd: state.priceUsd,
-  };
+function billedBeforeFinish(state: InstantEvalRunProjectionState): {
+  costUsd: number;
+  priceUsd: number;
+} {
+  if (state.finishedAtMs !== null) return { costUsd: 0, priceUsd: 0 };
+  return { costUsd: state.priceUsd / INSTANT_EVAL_PRICING.markup, priceUsd: state.priceUsd };
 }
 
 const OUTCOME_STATUS: Readonly<Record<string, InstantEvalStoredStatus>> = {
@@ -139,7 +139,7 @@ export function applyInstantEvalRunEvent(
       return state;
 
     case INSTANT_EVAL_EVENT_TYPES.FINISHED: {
-      const billedBefore = billedBeforeFinish(state, event.data);
+      const billedBefore = billedBeforeFinish(state);
 
       return {
         ...state,

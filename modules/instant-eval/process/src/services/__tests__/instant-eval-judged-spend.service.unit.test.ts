@@ -13,7 +13,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { InstantEvalJudgeChannel } from "../../channels/instant-eval-judging.channel.ts";
 import { DeterministicInstantEvalJudgeChannel } from "../../channels/memory/memory.instant-eval-judging.channel.ts";
@@ -22,6 +22,18 @@ import { InstantEvalFinishService } from "../instant-eval-finish.service.ts";
 import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
 import { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
 import { InstantEvalQueryJudgingService } from "../instant-eval-query-judging.service.ts";
+
+const logger = vi.hoisted(() => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}));
+
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createLogger: () => logger,
+}));
 
 const PROJECT_ID = "project-unknown-to-the-judge";
 const ORGANIZATION_ID = "organization-resolved-here";
@@ -315,6 +327,8 @@ describe("given a charge beside a run", () => {
   const spent = { inputTokens: 40, outputTokens: 2, costNanoUsd: 1_000_000 };
   const beside = { projectId: PROJECT_ID, runId: RUN_ID, spent };
 
+  beforeEach(() => logger.error.mockClear());
+
   /** @scenario "What is billed beside a run is added to the run's price" */
   it("adds what its spend row bills to the run, under the same id", async () => {
     const { spend, recorded, added } = judging();
@@ -349,6 +363,7 @@ describe("given a charge beside a run", () => {
     expect(new Set(tried).size).toBe(1);
     expect(recorded).toHaveLength(1);
     expect(added).toHaveLength(1);
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   /** @scenario "A charge beside a run is tried again before it is given up as lost" */
@@ -359,6 +374,12 @@ describe("given a charge beside a run", () => {
 
     expect(tried).toHaveLength(3);
     expect(added).toEqual([]);
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectId: PROJECT_ID, runId: RUN_ID, ...spent }),
+      "Instant Eval spend beside its run or query could not be recorded",
+    );
+    const [lost] = logger.error.mock.calls[0] ?? [];
+    expect(tried[0]).toBe(`instanteval_${RUN_ID}_beside_${lost?.besideId}`);
   });
 
   /** @scenario "A charge beside a run is tried again before it is given up as lost" */
@@ -370,5 +391,9 @@ describe("given a charge beside a run", () => {
     expect(recorded).toHaveLength(1);
     expect(added).toHaveLength(3);
     expect(new Set(added.map(({ besideId }) => besideId)).size).toBe(1);
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ runId: RUN_ID, besideId: added[0]?.besideId, ...spent }),
+      "Instant Eval spend beside its run was billed but not added to the run's price",
+    );
   });
 });
