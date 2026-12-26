@@ -42,6 +42,7 @@ import {
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
+import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
 import { EvaluatorRunService } from "./evaluator-run.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
@@ -67,7 +68,19 @@ export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
   engineFrom?: Evaluator;
 };
 
+type CopyWrite = {
+  copy: Pick<Evaluator, "id" | "projectId">;
+  source: Evaluator;
+  commitMessage: string;
+};
+
+/** What a write that keeps part of the stored engine was made from, for the store to check. */
+function readOf({ config, engine }: Evaluator): Pick<Evaluator, "config" | "engine"> {
+  return { config, engine: engine ?? null };
+}
+
 export class EvaluatorService {
+  private readonly freshly = EvaluatorFreshWriteService.create();
   private readonly runs: EvaluatorRunService;
   private readonly execution: EvaluatorExecutionService;
   private readonly workflowVersions: EvaluatorWorkflowVersionService;
@@ -231,7 +244,11 @@ export class EvaluatorService {
     return this.create({ ...input, config });
   }
 
-  async update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+  update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+    return this.freshly.run(() => this.#updateOnce(input));
+  }
+
+  async #updateOnce(input: EvaluatorUpdateInput): Promise<Evaluator> {
     const existing = await this.getById({
       id: input.id,
       projectId: input.projectId,
@@ -278,6 +295,7 @@ export class EvaluatorService {
       author: evaluatorWriteAuthorOf(input.caller),
       ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
       ...engine,
+      ...(engine?.engine === undefined ? {} : { onRead: readOf(existing) }),
     });
   }
 
@@ -411,27 +429,24 @@ export class EvaluatorService {
   }
 
   /** Writes the source's name, config and engine onto one copy, as a push or a sync does. */
-  async #writeFromSource({
-    copy,
-    source,
-    commitMessage,
-  }: {
-    copy: Pick<Evaluator, "id" | "projectId">;
-    source: Evaluator;
-    commitMessage: string;
-  }): Promise<void> {
+  #writeFromSource(input: CopyWrite): Promise<void> {
+    return this.freshly.run(() => this.#writeFromSourceOnce(input));
+  }
+
+  async #writeFromSourceOnce({ copy, source, commitMessage }: CopyWrite): Promise<void> {
     const config = evaluatorConfigSchema.safeParse(source.config);
-    const engine = await this.options.engines?.forCopy({
-      projectId: copy.projectId,
-      source,
-    });
+    const { id, projectId } = copy;
+    const read = await this.options.repository.findById({ id, projectId });
+    const stored = read?.engine;
+    const engine = await this.options.engines?.forCopy({ projectId, source, stored });
     await this.options.repository.updateNameAndConfig({
-      id: copy.id,
-      projectId: copy.projectId,
+      id,
+      projectId,
       name: source.name,
       config: config.success ? config.data : {},
       commitMessage,
       ...engine,
+      ...(read && engine ? { onRead: readOf(read) } : {}),
     });
   }
 

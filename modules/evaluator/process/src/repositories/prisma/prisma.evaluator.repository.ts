@@ -41,18 +41,19 @@ import {
 } from "../../rules/evaluator-prompt-conditions.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
-import type {
-  AppendEngineMoveInput,
-  EngineMoveLeftLabel,
-  EngineMoveWrite,
-  EvaluatorIdsInput,
-  EvaluatorLabelRecord,
-  EvaluatorRepository,
-  EvaluatorVersionLookup,
-  EvaluatorVersionRecord,
-  PersistEvaluatorInput,
-  UpdatePersistedEvaluatorInput,
-  WorkflowPinPage,
+import {
+  EvaluatorReadStaleError,
+  type AppendEngineMoveInput,
+  type EngineMoveLeftLabel,
+  type EngineMoveWrite,
+  type EvaluatorIdsInput,
+  type EvaluatorLabelRecord,
+  type EvaluatorRepository,
+  type EvaluatorVersionLookup,
+  type EvaluatorVersionRecord,
+  type PersistEvaluatorInput,
+  type UpdatePersistedEvaluatorInput,
+  type WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /** The copy lineage names the project a replica sits in, all the way up. */
@@ -514,6 +515,7 @@ export class PrismaEvaluatorRepository
       author: input.author,
       commitMessage: input.commitMessage,
       onWorkflowId: input.onWorkflowId,
+      onRead: input.onRead,
       data,
     });
 
@@ -536,12 +538,14 @@ export class PrismaEvaluatorRepository
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void> {
     await this.#writeWithVersion({
       projectId: input.projectId,
       id: input.id,
       author: void 0,
       commitMessage: input.commitMessage,
+      onRead: input.onRead,
       data: {
         name: input.name,
         config: jsonInput(input.config),
@@ -932,6 +936,7 @@ export class PrismaEvaluatorRepository
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
     onWorkflowId?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
@@ -955,6 +960,7 @@ export class PrismaEvaluatorRepository
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
     onWorkflowId?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     const { transaction } = input;
@@ -970,6 +976,9 @@ export class PrismaEvaluatorRepository
     });
     if (!before) throw new EvaluatorNotFoundError(input.id);
     assertOnWorkflow({ row: before, workflowId: input.onWorkflowId });
+    if (input.onRead && readDiffers({ row: mapRow(before), read: input.onRead })) {
+      throw new EvaluatorReadStaleError(input.id);
+    }
     const updated = await transaction.evaluator.update({
       where: { id: input.id, projectId: input.projectId },
       data: {

@@ -59,6 +59,7 @@ export const prismaTableCatalogue = {
   "OrganizationInvite": "OrganizationInvite",
   "Monitor": "Monitor",
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
+  "EvaluationReviewBatch": "EvaluationReviewBatch",
   "OnlineEvaluationBackfill": "OnlineEvaluationBackfill",
   "Cost": "Cost",
   "Topic": "Topic",
@@ -1222,6 +1223,8 @@ export const prismaModelFieldCatalogue = {
     "systemCreated",
     "batchStartsAt",
     "evaluatorSince",
+    "piiEnabledAt",
+    "piiPriceConfirmedAt",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
@@ -1242,6 +1245,18 @@ export const prismaModelFieldCatalogue = {
     "lateAfterTraceId",
     "lateSinceAt",
     "byConversation"
+  ],
+  "EvaluationReviewBatch": [
+    "id",
+    "projectId",
+    "monitorId",
+    "evaluatorVersion",
+    "items",
+    "reviews",
+    "createdById",
+    "createdAt",
+    "closedAt",
+    "openMonitorId"
   ],
   "OnlineEvaluationBackfill": [
     "id",
@@ -1809,7 +1824,8 @@ export const prismaModelFieldCatalogue = {
     "expectedOutput",
     "anchorKind",
     "anchorId",
-    "anchorPath"
+    "anchorPath",
+    "correction"
   ],
   "ModelProvider": [
     "id",
@@ -4489,6 +4505,7 @@ export const prismaRelationCatalogue = {
     "evaluator": "Evaluator"
   },
   "OnlineEvaluationBatchWindow": {},
+  "EvaluationReviewBatch": {},
   "OnlineEvaluationBackfill": {},
   "Cost": {
     "project": "Project"

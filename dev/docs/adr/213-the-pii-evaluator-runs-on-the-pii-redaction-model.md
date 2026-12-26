@@ -44,9 +44,11 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    billed for a failed check. The evaluate API's guardrail mode has no policy of its own and
    answers `passed: true` for an evaluator that errors; for PII detection it answers
    `passed: false` (v4). A guardrail that is not paid for is skipped with `passed: true` there and at
-   the gateway (v5): a price that was never accepted must not stop the caller's traffic. A PII monitor the
-   project disabled still answers `skipped` with `passed: true`: that is the project's choice, not a
-   failure. A self-hosted install with no model used to pass every PII guardrail.
+   the gateway (v5): a price that was never accepted must not stop the caller's traffic. A guardrail call to a
+   PII monitor that is switched off answers `skipped` with `passed: true`: that is a choice, not a
+   failure. A guardrail call that names the evaluator (`evaluators/<slug>`) answers the same when it
+   has guardrails and all of them are off, and the gateway allows the request. Only guardrail calls
+   are skipped: a plain evaluate call runs the evaluator and is billed, whatever its monitors say. A self-hosted install with no model used to pass every PII guardrail.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
    with no call at any length. Trace processing refuses nothing: it redacts a

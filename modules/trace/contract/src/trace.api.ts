@@ -177,6 +177,7 @@ import type {
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
 import type {
+  FailedTraceErasureApi,
   SpanTreeNode,
   SpanTreePage,
   TraceErasureRepeatApi,
@@ -244,7 +245,12 @@ export type TraceDrawerReadInput = {
 };
 
 export interface TraceApi
-  extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi, TraceErasureRepeatApi {
+  extends
+    TraceOtlpIngestApi,
+    TraceRemovalApi,
+    TraceRemovalReadsApi,
+    TraceErasureRepeatApi,
+    FailedTraceErasureApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;

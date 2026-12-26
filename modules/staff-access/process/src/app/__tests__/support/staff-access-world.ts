@@ -59,11 +59,7 @@ import type {
 } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
-import type {
-  TraceApi,
-  TraceErasureRepeatAnswer,
-  TraceErasureRepeatInput,
-} from "@langwatch/trace-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -75,6 +71,7 @@ import type { StaffAccessRequestSenders } from "../../../services/staff-access-r
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
+import { erasureAnswers, erasurePeer } from "./staff-access-erasure-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
 import {
   modelPeers,
@@ -242,11 +239,7 @@ export function staffAccessWorld({
       discoveries: [] as Parameters<OpsApi["discoverAggregates"]>[0][],
       starts: [] as (Parameters<OpsApi["startReplay"]>[0] & { auditRowsBefore: number })[],
     },
-    /** What trace answers about each organization's finished erasures, and every ask it got. */
-    erasures: {
-      left: new Map<string, TraceErasureRepeatAnswer>(),
-      asks: [] as (TraceErasureRepeatInput & { auditRowsBefore: number })[],
-    },
+    erasures: erasureAnswers(),
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease, platform: state.platform });
@@ -595,17 +588,7 @@ export function staffAccessWorld({
       }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
-        repeatErasures: async (input) => {
-          state.erasures.asks.push({ ...input, auditRowsBefore: state.audit.length });
-          return (
-            state.erasures.left.get(input.organizationId) ?? {
-              checkedTraces: 0,
-              projects: [],
-              requests: [],
-              nextCursor: null,
-            }
-          );
-        },
+        ...erasurePeer({ erasures: state.erasures, audit: state.audit }),
         countIngestionByProject: modelRunPeers.ingestion(state.modelRuns),
         findTracePresence: async ({ projectId, traceId }) =>
           traceId === "trace_stored"

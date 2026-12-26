@@ -13,6 +13,7 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
+  MonitorsOfEvaluatorInput,
   MonitorModelCount,
   MonitorModelRunQuery,
   MonitorUsageCount,
@@ -21,6 +22,7 @@ import type {
 import type { Instant } from "@langwatch/time";
 
 import type { MonitorModelRunRow } from "../rules/monitor-model-count.rules.ts";
+import type { PiiSwitch } from "../rules/monitor-pii.rules.ts";
 import type { MonitorPromptRow } from "../rules/monitor-prompt-conditions.rules.ts";
 
 /** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
@@ -29,6 +31,9 @@ export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
 /** The rows a monitor is stored in, as the feature reads and writes them. */
 export interface MonitorRepository {
   findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]>;
+  /** The guardrails that run one evaluator, on or off, read at one moment. */
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
   /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
   findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
@@ -45,8 +50,8 @@ export interface MonitorRepository {
   }): Promise<MonitorStoredQuerySetting[]>;
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
-  /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */
-  setEnabled(input: MonitorToggleInput): Promise<void>;
+  /** Switches it on or off, or neither; switching it on clears a pause it recorded itself. */
+  setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void>;
   /**
    * Disables a monitor still enabled at `revision` (its `updatedAt`), recording when and why it
    * paused itself; false when it is already off or was changed since.
@@ -89,6 +94,8 @@ export interface MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    /** True switches the monitor off at a new revision, as the move does with PII detection. */
+    switchOff?: true;
   }): Promise<boolean>;
   /** Ends that mark, keeping `updatedAt`; false when the monitor changed or carries another. */
   clearCapped(input: {
@@ -105,6 +112,9 @@ export interface MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       /** True when the write names the preconditions: a query match then answers to them. */
       preconditionsAfterQuery?: true;
+      /** When this write switches paid PII detection on. */
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
@@ -123,6 +133,9 @@ export interface MonitorRepository {
       preconditionsAfterQuery?: true;
       /** True when a write does not name the check type; the stored one stays, whatever it is. */
       keepsCheckType?: true;
+      /** When this write switches paid PII detection on. */
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       /** The row as the caller read it; one a write changed since refuses. */
       read?: MonitorRead;
     },
@@ -140,6 +153,9 @@ export interface MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      /** When this write switches paid PII detection on. */
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       /** The published row as the caller read it; one gone or changed since refuses. */
       read?: MonitorRead;
     },

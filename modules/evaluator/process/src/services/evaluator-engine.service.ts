@@ -4,13 +4,16 @@ import {
   deriveEvaluatorEngine,
   isJudgeEngine,
   judgeAnswersOf,
+  judgeExamplesOf,
   judgeFailOnCheckOf,
   judgeSettingsOfConfig,
   keptFailOnOf,
+  keptJudgeExamplesOf,
   readEvaluatorEngine,
   type DecisionAsks,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
+  type JudgeExample,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
@@ -40,16 +43,17 @@ function hasAsks(asks: DecisionAsks | null | undefined): asks is DecisionAsks {
   return !!asks && ((asks.questions?.length ?? 0) > 0 || asks.reasons !== undefined);
 }
 
-/** Whether an engine holds what no legacy field does: failing answers, questions or reasons. */
+/** Whether an engine holds what no legacy field does: failing answers, asks or examples. */
 function holdsEngineOnlyFields(engine: EvaluatorEngine): boolean {
   if (!isJudgeEngine(engine)) return false;
-  return (engine.failOn?.length ?? 0) > 0 || hasAsks(decisionAsksOf(engine));
+  const held = (engine.failOn?.length ?? 0) + (engine.examples?.length ?? 0);
+  return held > 0 || hasAsks(decisionAsksOf(engine));
 }
 
 /**
  * The engine a save records while the project has release_online_evaluations_editor on. An
  * unknown legacy type clears it; a flag off or unreadable records none and readers derive it. A
- * judge keeps its failing answers across saves that do not name them (ADR-234, ADR-238).
+ * judge keeps its failing answers and its examples across saves (ADR-234, ADR-238, ADR-283).
  */
 export class EvaluatorEngineService {
   readonly #deps: Dependencies;
@@ -94,7 +98,11 @@ export class EvaluatorEngineService {
       input.failOn === undefined
         ? this.#keptFailOn({ stored: input.stored, judge: derived.engine, config: input.config })
         : failOn;
-    const judge = kept ? { ...derived.engine, failOn: [...kept] } : derived.engine;
+    const judge = {
+      ...derived.engine,
+      ...(kept ? { failOn: [...kept] } : {}),
+      ...this.#keptExamples({ from: input.stored, judge: derived.engine, config: input.config }),
+    };
     if (judge.kind !== "decision") return { engine: judge };
     const keptAsks =
       input.decisionAsks === undefined
@@ -105,18 +113,51 @@ export class EvaluatorEngineService {
 
   /**
    * The engine a copy of `source` records, on a copy, a push or a sync (ADR-240): the source's own,
-   * failing answers, questions and reasons included. A project that records no engine keeps it
-   * too, so nothing is lost, and none when the source's engine holds nothing the config does not.
+   * failing answers, questions and reasons included. Examples quote the source project's
+   * traces, so the copy keeps its own instead (ADR-283).
    */
   async forCopy(input: {
     projectId: string;
     source: { type: string; config: unknown; engine?: EvaluatorEngine | null };
+    /** The engine the copy holds before a push or a sync. */
+    stored?: EvaluatorEngine | null | undefined;
   }): Promise<{ engine: EvaluatorEngine | null }> {
-    const { type, config, engine } = input.source;
-    const read = readEvaluatorEngine({ type, config, engine, isDecisionModel: isDecisionModelId });
+    const { type, config, engine: held } = input.source;
+    const isDecisionModel = isDecisionModelId;
+    const read = readEvaluatorEngine({ type, config, engine: held, isDecisionModel });
     if (read.kind !== "engine") return { engine: null };
-    if (holdsEngineOnlyFields(read.engine)) return { engine: read.engine };
-    return { engine: (await this.#isRecording(input.projectId)) ? read.engine : null };
+    const engine = isJudgeEngine(read.engine)
+      ? this.#withOwnExamples({ judge: read.engine, stored: input.stored, config })
+      : read.engine;
+    if (holdsEngineOnlyFields(engine)) return { engine };
+    return { engine: (await this.#isRecording(input.projectId)) ? engine : null };
+  }
+
+  #withOwnExamples({
+    judge,
+    stored,
+    config,
+  }: {
+    judge: EvaluatorJudgeEngine;
+    stored: EvaluatorEngine | null | undefined;
+    config: unknown;
+  }): EvaluatorJudgeEngine {
+    const { examples: _source, ...own } = judge;
+    return { ...own, ...this.#keptExamples({ from: stored, judge, config }) };
+  }
+
+  /** The examples `from` holds that the judge can still answer. */
+  #keptExamples({
+    from,
+    judge: { resultType },
+    config,
+  }: {
+    from: EvaluatorEngine | null | undefined;
+    judge: EvaluatorJudgeEngine;
+    config: unknown;
+  }): { examples?: JudgeExample[] } {
+    const settings = judgeSettingsOfConfig({ resultType, config });
+    return keptJudgeExamplesOf({ examples: judgeExamplesOf(from), resultType, settings });
   }
 
   /** A save that sets or clears what only the engine holds is refused while none is recorded. */

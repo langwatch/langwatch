@@ -13,6 +13,7 @@ import { useState } from "react";
 import { LuArrowRight } from "react-icons/lu";
 
 import { truncateId } from "../../../../../model/display-formatters.ts";
+import { EvalReview } from "./eval-review.tsx";
 import { type EvalEntry, isNoVerdict, STATUS } from "./utils.ts";
 
 /** A history row's score, as the stack prints it: "true"/"false", 2dp, or an em dash. */
@@ -55,11 +56,10 @@ export function EvalHistoryStack({
       {expanded && (
         <VStack align="stretch" gap={1} paddingTop={1.5}>
           {entries.map((e, i) => (
-            <EvalHistoryRow
-              key={e.evaluationId ?? `${e.evaluatorId ?? e.name}:${e.timestamp ?? i}`}
-              entry={e}
-              onSelectSpan={onSelectSpan}
-            />
+            <Box key={e.evaluationId ?? `${e.evaluatorId ?? e.name}:${e.timestamp ?? i}`}>
+              <EvalHistoryRow entry={e} onSelectSpan={onSelectSpan} />
+              <EvalReview eval_={e} />
+            </Box>
           ))}
         </VStack>
       )}
