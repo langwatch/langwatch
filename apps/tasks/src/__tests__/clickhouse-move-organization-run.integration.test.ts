@@ -56,9 +56,11 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
   /** Without LangWatchQL unless a test brings its own. */
   const move = ({
     signal,
+    isBack = false,
     openLwql = async () => undefined,
   }: {
     signal: AbortSignal;
+    isBack?: boolean;
     openLwql?: () => Promise<StagedLwql | undefined>;
   }) =>
     clickhouseMoveOrganization({
@@ -76,6 +78,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
         "--label",
         LABEL,
         "--dry-run=false",
+        ...(isBack ? ["--to=shared"] : []),
         "--min-free-disk-percent=1",
         "--max-server-memory-percent=0",
       ],
@@ -143,6 +146,57 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
     expect(await tracesOn(shared)).toHaveLength(1);
     expect(await tracesOn(staged)).toEqual([]);
     expect(await ledger.read()).toMatchObject({ copiedSince: null, recordedLabel: null });
+  }, 240_000);
+
+  /** Cuts the evaluations of a server by another date than its migrations do. */
+  const cutOtherwise = async (client: ClickHouseClient) => {
+    const found = await client.query({
+      query: `SELECT create_table_query AS statement FROM system.tables
+        WHERE database = currentDatabase() AND name = 'evaluation_runs'`,
+      format: "JSONEachRow",
+    });
+    const [live] = await found.json<{ statement: string }>();
+    const columns = live?.statement.slice(live.statement.indexOf("(")) ?? "";
+    const definition = columns.replace(/PARTITION BY \w+\(\w+\)/, "PARTITION BY toYear(UpdatedAt)");
+    await client.command({ query: `CREATE TABLE changed ${definition}` });
+    await client.command({ query: "EXCHANGE TABLES evaluation_runs AND changed" });
+    await client.command({ query: "DROP TABLE changed SYNC" });
+  };
+
+  const partitionsOf = async (client: ClickHouseClient): Promise<unknown> => {
+    const found = await client.query({
+      query: `SELECT partition_key AS key FROM system.tables
+        WHERE database = currentDatabase() AND name = 'evaluation_runs'`,
+      format: "JSONEachRow",
+    });
+    return found.json();
+  };
+
+  /** @scenario "An empty table of the new server gets the shape of the old server's" */
+  it("makes the staged server's tables like the shared server's before LangWatchQL", async () => {
+    await cutOtherwise(shared);
+    const atProvision: unknown[] = [];
+    const lwql: StagedLwql = {
+      provision: async () => void atProvision.push(await partitionsOf(staged)),
+      fillProjectKeys: async () => 0,
+    };
+
+    await move({ signal: new AbortController().signal, openLwql: async () => lwql });
+
+    expect(atProvision).toEqual([[{ key: "toYear(UpdatedAt)" }]]);
+    expect(await tracesOn(staged)).toHaveLength(1);
+  }, 240_000);
+
+  /** @scenario "A move back never changes the tables of the shared server" */
+  it("refuses to go back to a server that cuts a table otherwise", async () => {
+    await move({ signal: new AbortController().signal });
+    await cutOtherwise(shared);
+
+    const back = move({ signal: new AbortController().signal, isBack: true });
+
+    await expect(back).rejects.toMatchObject({ code: "move_tables_differ" });
+    expect(await partitionsOf(shared)).toEqual([{ key: "toYear(UpdatedAt)" }]);
+    expect(await ledger.read()).toMatchObject({ recordedLabel: LABEL, phase: "open" });
   }, 240_000);
 
   /** @scenario "A project made just before the switch has its LangWatchQL key soon after it" */

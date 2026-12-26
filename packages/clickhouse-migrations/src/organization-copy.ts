@@ -37,6 +37,7 @@ import {
 import { assertDeletable, assertFits, bytesOf } from "./organization-copy.fit.ts";
 import {
   type AddedRows,
+  andAmong,
   anyOf,
   hashOf,
   lackingFrom,
@@ -46,6 +47,7 @@ import {
   rowNameOf,
   withinOf,
 } from "./organization-copy.lacking.ts";
+import { type LaterRows, laterRowsOf } from "./organization-copy.later.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import {
   countFinal,
@@ -148,6 +150,7 @@ export class ClickHouseOrganizationCopy {
       targetReplicas: number | undefined;
       only: readonly string[] | undefined;
       written: ReadonlyMap<string, readonly string[]>;
+      later: ReadonlyMap<string, LaterRows>;
       replaced: ReplacedRows;
       tablesAtOnce: number;
       keysAtOnce: number;
@@ -209,6 +212,8 @@ export class ClickHouseOrganizationCopy {
     only?: readonly string[] | undefined;
     /** The partitions written since the window began, by table: a table named reads no other. */
     written?: ReadonlyMap<string, readonly string[]>;
+    /** What the source took after a moment, by table: a table named copies no other row. */
+    later?: ReadonlyMap<string, LaterRows>;
     /** What a delta to a target that takes no writes copies again, whatever its time. */
     replaced?: ReplacedRows;
     /** Tables counted and copied beside each other; one unless given. */
@@ -256,6 +261,7 @@ export class ClickHouseOrganizationCopy {
       targetReplicas: options.targetReplicas,
       only: options.only,
       written: options.written ?? new Map(),
+      later: options.later ?? new Map(),
       replaced: options.replaced ?? new Map(),
       tablesAtOnce: options.tablesAtOnce ?? 1,
       keysAtOnce: options.keysAtOnce ?? KEYS_AT_ONCE,
@@ -930,11 +936,14 @@ export class ClickHouseOrganizationCopy {
     const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
     const { tenantColumn } = plan;
     const read = this.besideTheAppOf({ transport, partitions: lacking.partitions });
+    const { among } = lacking;
     const where = withinOf(tenantColumn);
     const [late, live] = await Promise.all([
-      countStored({ ...read, from: transport.source, where }),
-      countStored({ ...read, from: transport.liveRead, where }),
+      countStored({ ...read, from: transport.source, where: andAmong({ where, among }) }),
+      // Of a few late rows, only the live ones with their keys are read.
+      among === null ? countStored({ ...read, from: transport.liveRead, where }) : 0,
     ]);
+    if (late === 0) return { table, added: 0, left: 0 };
     const parts = keyPartsOf({
       parts: this.partsFor(Math.max(late, live)),
       hash: hashOf(lacking.key),
@@ -1178,6 +1187,16 @@ export class ClickHouseOrganizationCopy {
     return this.count({ plan, side: "target" });
   }
 
+  /** The later rows of a table that takes them beside its own: any other one is read as a whole. */
+  private laterOf({
+    plan,
+  }: {
+    plan: Extract<TableCopyPlan, { action: "copy" | "refill" }>;
+  }): LaterRows | undefined {
+    if (plan.action !== "copy" || !plan.repeatable || plan.replace) return undefined;
+    return plan.partitions.length > 0 ? undefined : this.options.later.get(plan.table);
+  }
+
   private filterOf({
     plan,
     timeColumn,
@@ -1189,6 +1208,10 @@ export class ClickHouseOrganizationCopy {
     const params: Record<string, unknown> = { tenants: [...this.options.tenantIds] };
     const { since, until } = this.options.window;
     const partitions = plan.action === "copy" ? plan.partitions : [];
+    const later = this.laterOf({ plan });
+    if (later !== undefined) {
+      return { where: [...clauses, laterRowsOf({ later, timeColumn })].join(" AND "), params };
+    }
     if (timeColumn !== null && since !== undefined) {
       const isLater = `${quoted({ identifier: timeColumn })} >= parseDateTime64BestEffort({since:String}, 3, 'UTC')`;
       clauses.push(partitions.length === 0 ? isLater : `(${isLater} OR ${IN_PARTITIONS})`);

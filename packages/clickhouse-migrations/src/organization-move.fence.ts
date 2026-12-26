@@ -39,6 +39,8 @@ export interface MoveFence {
   open(input: { number: number; timeoutMs: number }): Promise<MoveWay>;
   /** Refuses writes that go around the move, once every process follows it. */
   closeDirect(input: { timeoutMs: number }): Promise<void>;
+  /** Throws where a write through the way was answered before its rows are stored. */
+  assertStores(input: { way: MoveWay }): Promise<void>;
   /** Lets writes run that name no move, on a server the organization is served from. */
   openDirect(input: { timeoutMs: number }): Promise<void>;
   /** Closes the way; returns once every replica said so and a write through it was refused. */
@@ -61,8 +63,8 @@ export class AliasFence implements MoveFence {
     return new AliasFence(server, label);
   }
 
-  assertReady(): Promise<void> {
-    return this.server.assertAnswersAfterStoring();
+  async assertReady(): Promise<void> {
+    // Nothing to do: the writes of others on this server go around the way a move closes.
   }
 
   async open({ number, timeoutMs }: { number: number; timeoutMs: number }): Promise<MoveWay> {
@@ -73,6 +75,11 @@ export class AliasFence implements MoveFence {
 
   async closeDirect(): Promise<void> {
     // Nothing to do: see `refusesDirectWrites`.
+  }
+
+  async assertStores({ way }: { way: MoveWay }): Promise<void> {
+    if (way.writeDatabase === null) throw new Error("The move has no database to read about");
+    await this.server.assertAnswersAfterStoring({ database: way.writeDatabase });
   }
 
   async openDirect(): Promise<void> {

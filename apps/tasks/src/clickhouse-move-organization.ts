@@ -7,8 +7,10 @@ import process from "node:process";
 import type { ClickHouseClient } from "@clickhouse/client";
 import {
   AliasFence,
+  alignShapes,
   fenceLabelOf,
   assertDistinctCopyServers,
+  assertSameShapes,
   ClickHouseOrganizationCopy,
   describeEstimate,
   findManagedCopyTarget,
@@ -24,6 +26,7 @@ import {
   resolveOrganizationMoveEndpoints,
   RoleFence,
   ServerMemoryGate,
+  shapeDifferences,
 } from "@langwatch/clickhouse-migrations";
 import {
   OrganizationMoveLedger,
@@ -215,7 +218,7 @@ async function move({
   const { organizationId, label, direction, goneAfterMs, action } = parsed;
   const lwql =
     action === "run" && direction === "out"
-      ? await makeStagedReady({ endpoints, input, organizationId, openLwql })
+      ? await makeStagedReady({ servers: { endpoints, open }, input, organizationId, openLwql })
       : undefined;
   const [staged, shared] = [await open.staged(), await open.shared()];
   const [source, target] = direction === "out" ? [shared, staged] : [staged, shared];
@@ -225,6 +228,9 @@ async function move({
     sourceDatabase: source.server.database,
     targetDatabase: target.server.database,
   });
+  const servers = { source: source.server, target: target.server };
+  if (action === "plan" && direction === "out") await sayWhatIsMadeAgain(servers);
+  else await assertSameShapes(servers);
   const memory = ServerMemoryGate.create({
     servers: [source.server, target.server],
     maxPercent: parsed.maxServerMemoryPercent,
@@ -270,12 +276,15 @@ async function move({
  * app's own user of a managed server, and LangWatchQL, which it returns where that is turned on.
  */
 async function makeStagedReady({
-  endpoints: { staged, isStagedManaged },
+  servers: {
+    endpoints: { staged, isStagedManaged },
+    open,
+  },
   input,
   organizationId,
   openLwql,
 }: {
-  endpoints: OrganizationMoveEndpoints;
+  servers: Pick<Servers, "endpoints" | "open">;
   input: MoveOrganizationInput;
   organizationId: string;
   openLwql: typeof openStagedLwql;
@@ -288,6 +297,9 @@ async function makeStagedReady({
     source: { ...input.environment },
     serverKind: isStagedManaged ? "managed" : "self-run",
   });
+  const { server: source } = await open.shared();
+  const { server: target } = await open.staged();
+  await alignShapes({ source, target, say });
   if (lwql === undefined) {
     say("LangWatchQL is not provisioned on the staged server: SKIP_LWQL_PROVISION is set");
     return undefined;
@@ -296,6 +308,12 @@ async function makeStagedReady({
   await lwql.provision();
   say(`LangWatchQL is ready there; ${await lwql.fillProjectKeys()} project keys written`);
   return lwql;
+}
+
+/** A run makes tables of the new server like the old server's, which a dry run only says. */
+async function sayWhatIsMadeAgain(servers: Parameters<typeof shapeDifferences>[0]): Promise<void> {
+  const tables = (await shapeDifferences(servers)).map(({ table }) => table);
+  if (tables.length > 0) say(`A run first makes again, as they are empty: ${tables.join(", ")}`);
 }
 
 /** The app writes the keys that are missing here some minutes later. */
@@ -426,7 +444,7 @@ function copyOf({
   memory: ServerMemoryGate;
   parsed: MoveOrganizationArguments;
 }): ClickHouseOrganizationCopy {
-  const { kind, tenantIds, window, only, written, replaced, limit, signal } = request;
+  const { kind, tenantIds, window, only, written, later, replaced, limit, signal } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({
@@ -451,6 +469,7 @@ function copyOf({
     ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
     ...(only === undefined ? {} : { only }),
     ...(written === undefined ? {} : { written }),
+    ...(later === undefined ? {} : { later }),
     ...(replaced === undefined ? {} : { replaced }),
     ...(limit === undefined ? {} : { limit }),
   });

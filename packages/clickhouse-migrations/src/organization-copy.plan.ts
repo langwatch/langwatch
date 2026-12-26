@@ -197,7 +197,7 @@ function tenantColumnOf({ table }: { table: CopyCatalogueTable }): string | unde
  */
 const SCALAR_TIME_TYPE = /^DateTime(?:64)?(?:\(|$)/;
 
-function writeTimeColumnOf({ table }: { table: CopyCatalogueTable }): string | null {
+export function writeTimeColumnOf({ table }: { table: CopyCatalogueTable }): string | null {
   const timed = new Set(
     table.columns
       .filter((column) => SCALAR_TIME_TYPE.test(column.type))

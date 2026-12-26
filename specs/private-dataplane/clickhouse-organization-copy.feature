@@ -208,6 +208,14 @@ Feature: Moving an organization's ClickHouse data to its own server
     And no statement took more than its limit
 
   @integration
+  Scenario: Rows that came back are deleted again, however many there are
+    Given rows that the server in use deleted and the move added again
+    And more of them than one statement holds the keys of
+    When the move deletes them again
+    Then every one of them is gone from the server in use
+    And its other rows and the rows of the old server stay
+
+  @integration
   Scenario: Adding what a table gained takes the same memory for a table of any size
     Given a table that counts a row twice where it arrives twice
     And a base of it with more rows than one statement can hold within its limit

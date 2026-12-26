@@ -374,6 +374,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
             version: "UpdatedAt",
             deleted: [],
             expiresAt: null,
+            among: null,
           },
         ],
       });

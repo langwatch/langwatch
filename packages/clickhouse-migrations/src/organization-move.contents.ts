@@ -8,11 +8,13 @@ import { nowEpochMs } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
 import { copyCatalogueOf } from "./organization-copy.catalogue.ts";
+import { inLaterPartsOf, type LaterInserts, writtenSince } from "./organization-copy.later.ts";
 import { IN_ONE_PARTITION, partitionsWith } from "./organization-copy.parts.ts";
 import {
   countsWithFinal,
   planOrganizationCopy,
   type CopyCatalogueTable,
+  writeTimeColumnOf,
 } from "./organization-copy.plan.ts";
 import { rowsOf } from "./organization-copy.replicas.ts";
 import { quoted } from "./organization-copy.sql.ts";
@@ -31,6 +33,10 @@ export interface ComparedTable {
   readonly sortingKey: readonly string[];
   /** The column whose highest value is the row that counts, where the engine names one. */
   readonly version: string | null;
+  /** The column that says when a row was written, by its own name. */
+  readonly timeColumn: string | null;
+  /** Whether rows of the last minutes can be copied again beside what is there. */
+  readonly isRepeatable: boolean;
   /** When a row expires, or null: a server removes an expired row whenever it next merges. */
   readonly expiresAt: string | null;
 }
@@ -133,6 +139,8 @@ export function comparedTablesOf({
         columns,
         sortingKey: sortingKey.map((identifier) => quoted({ identifier })),
         version: version === undefined ? null : quoted({ identifier: version }),
+        timeColumn: writeTimeColumnOf({ table }),
+        isRepeatable: plan.repeatable,
         expiresAt: expiresAtOf(table),
       },
     ];
@@ -151,6 +159,28 @@ interface PartitionContent {
   readonly partition: string;
   readonly rows: number;
   readonly hash: string;
+}
+
+/** What a full comparison reads of a partition: the rows written before a moment as well. */
+interface FullContent extends PartitionContent {
+  readonly olderRows: number;
+  readonly olderHash: string;
+}
+
+/** Whether the rows written lately can be told from the others, and the newest of each key. */
+export function isToldByTime({
+  version,
+  timeColumn,
+}: Pick<ComparedTable, "version" | "timeColumn">): boolean {
+  return version !== null && timeColumn !== null;
+}
+
+/** The rows written since a moment, and the inserts of each server that can hold them. */
+export interface RecentRows {
+  readonly since: string;
+  readonly inserts: Readonly<
+    Record<"source" | "target", ReadonlyMap<string, readonly LaterInserts[]>>
+  >;
 }
 
 export class OrganizationMoveContents {
@@ -190,17 +220,24 @@ export class OrganizationMoveContents {
 
   /**
    * Every partition that differs. `partitions` limits it to the ones written lately, by table; a
-   * table it does not name is not read. `withLimits` keeps to the read limits.
+   * table it does not name is not read. `withLimits` keeps to the read limits. `onlyLately` names
+   * those where every row written before `since` is the same on all replicas of both servers.
    */
   async differences({
     tenantIds,
     partitions,
     withLimits,
+    since,
   }: {
     tenantIds: readonly string[];
     partitions?: ReadonlyMap<string, readonly string[]>;
     withLimits: boolean;
-  }): Promise<{ differences: ContentDifference[]; source: SourceContents }> {
+    since?: string;
+  }): Promise<{
+    differences: ContentDifference[];
+    onlyLately: readonly Pick<ContentDifference, "table" | "partition">[];
+    source: SourceContents;
+  }> {
     const settings = withLimits ? this.options.settings : {};
     if (partitions === undefined) this.expiryBoundMs = nowEpochMs() + EXPIRY_MARGIN_MS;
     const found = await eachAtOnce({
@@ -211,25 +248,133 @@ export class OrganizationMoveContents {
       atOnce: this.options.tablesAtOnce,
       run: async ({ table, partition }) => {
         const [source, target] = await Promise.all([
-          this.contentOf({ side: "source", tenantIds, table, partition, settings }),
-          this.contentOf({ side: "target", tenantIds, table, partition, settings }),
+          this.contentOf({ side: "source", tenantIds, table, partition, settings, since }),
+          this.contentOf({ side: "target", tenantIds, table, partition, settings, since }),
         ]);
-        const { replicas: sourceReplicas } = this.options.source;
-        const { replicas: targetReplicas } = this.options.target;
-        const differences = differencesOf({
-          table: table.table,
-          source,
-          sourceReplicas,
-          target,
-          targetReplicas,
-        });
-        return { differences, source: entriesOf({ table: table.table, contents: source }) };
+        const differences = this.differencesIn({ table, source, target });
+        const isOlderSame = () =>
+          this.differencesIn({
+            table,
+            source: source.flatMap(olderOf),
+            target: target.flatMap(olderOf),
+          }).length === 0;
+        const isLate =
+          since !== undefined && isToldByTime(table) && differences.length > 0 && isOlderSame();
+        return {
+          differences,
+          onlyLately: isLate ? [{ table: table.table, partition }] : [],
+          source: entriesOf({ table: table.table, contents: source }),
+        };
       },
     });
     return {
       differences: found.flatMap(({ differences }) => differences),
+      onlyLately: found.flatMap(({ onlyLately }) => onlyLately),
       source: new Map(found.flatMap(({ source }) => source)),
     };
+  }
+
+  private differencesIn({
+    table: { table },
+    source,
+    target,
+  }: {
+    table: ComparedTable;
+    source: readonly PartitionContent[];
+    target: readonly PartitionContent[];
+  }): ContentDifference[] {
+    const { replicas: sourceReplicas } = this.options.source;
+    const { replicas: targetReplicas } = this.options.target;
+    return differencesOf({ table, source, sourceReplicas, target, targetReplicas });
+  }
+
+  /**
+   * Of these partitions, those where the rows written since a moment differ. It reads the parts
+   * with later inserts alone, and needs no FINAL: the newest of the late rows of a key is the same
+   * however far a server merged them.
+   */
+  async recentDifferences({
+    tenantIds,
+    partitions,
+    recent,
+  }: {
+    tenantIds: readonly string[];
+    partitions: ReadonlyMap<string, readonly string[]>;
+    recent: RecentRows;
+  }): Promise<ContentDifference[]> {
+    const found = await eachAtOnce({
+      items: partitionsOf({ tables: this.tables, partitions }),
+      atOnce: this.options.tablesAtOnce,
+      run: async ({ table, partition }) => {
+        const [source, target] = await Promise.all([
+          this.recentContentOf({ side: "source", tenantIds, table, partition, recent }),
+          this.recentContentOf({ side: "target", tenantIds, table, partition, recent }),
+        ]);
+        return this.differencesIn({ table, source, target });
+      },
+    });
+    return found.flat();
+  }
+
+  /** Reads of the source what a comparison reads of it, for the time that takes. */
+  async readSource({
+    tenantIds,
+    recent,
+    full,
+    rows,
+  }: {
+    tenantIds: readonly string[];
+    recent: ReadonlyMap<string, readonly string[]>;
+    full: ReadonlyMap<string, readonly string[]>;
+    rows: RecentRows;
+  }): Promise<void> {
+    const of = { side: "source", tenantIds } as const;
+    const reads = [
+      ...partitionsOf({ tables: this.tables, partitions: recent }).map(
+        (each) => () => this.recentContentOf({ ...of, ...each, recent: rows }),
+      ),
+      ...partitionsOf({ tables: this.tables, partitions: full }).map(
+        (each) => () => this.contentOf({ ...of, ...each, settings: {} }),
+      ),
+    ];
+    const { tablesAtOnce } = this.options;
+    await eachAtOnce({ items: reads, atOnce: tablesAtOnce, run: async (read) => read() });
+  }
+
+  private recentContentOf({
+    side,
+    tenantIds,
+    table,
+    partition,
+    recent: { since, inserts },
+  }: {
+    side: "source" | "target";
+    tenantIds: readonly string[];
+    table: ComparedTable;
+    partition: string;
+    recent: RecentRows;
+  }): Promise<PartitionContent[]> {
+    const { table: name, version, timeColumn, sortingKey } = table;
+    if (version === null || timeColumn === null) {
+      throw new Error(`Nothing tells which rows of ${name} are recent`);
+    }
+    const server = this.options[side];
+    const own = (inserts[side].get(name) ?? []).filter((each) => each.partition === partition);
+    const clauses = [
+      ...clausesOf(table),
+      inLaterPartsOf({ inserts: own }),
+      writtenSince({ timeColumn, since }),
+    ];
+    return rowsOf<PartitionContent>({
+      client: server.client,
+      query: `SELECT replica, {partition:String} AS partition, toUInt32(count()) AS rows,
+          toString(sum(newest)) AS hash
+        FROM (SELECT ${REPLICA} AS replica, argMax(${hashOf(table)}, ${version}) AS newest
+          FROM ${server.everywhere(server.named(name))} WHERE ${clauses.join(" AND ")}
+          GROUP BY replica, ${sortingKey.join(", ")})
+        GROUP BY replica`,
+      params: this.paramsOf({ tenantIds, partition }),
+    });
   }
 
   /** What the source holds in the partitions named, by table. */
@@ -295,6 +440,7 @@ export class OrganizationMoveContents {
     partition,
     settings,
     isOne = false,
+    since,
   }: {
     side: "source" | "target";
     tenantIds: readonly string[];
@@ -303,29 +449,52 @@ export class OrganizationMoveContents {
     settings: ClickHouseSettings;
     /** Asks the replica that answers alone, and not every one. */
     isOne?: boolean;
-  }): Promise<PartitionContent[]> {
+    /** Counts the rows written before it as well. */
+    since?: string | undefined;
+  }): Promise<FullContent[]> {
     const server = this.options[side];
     const named = server.named(table.table);
     const from = isOne ? named : server.everywhere(named);
-    const clauses = [ofTenants(table), IN_ONE_PARTITION];
-    if (table.expiresAt !== null) {
-      clauses.push(`${table.expiresAt} > toDateTime({expiry:UInt32})`);
-    }
-    return rowsOf<PartitionContent>({
+    const { timeColumn } = table;
+    const isOlder =
+      since === undefined || timeColumn === null
+        ? "0"
+        : `NOT (${writtenSince({ timeColumn, since })})`;
+    const hash = hashOf(table);
+    return rowsOf<FullContent>({
       client: server.client,
-      query: `SELECT concat(hostName(), ':', toString(serverUUID())) AS replica,
-          _partition_id AS partition, toUInt32(count()) AS rows,
-          toString(sum(cityHash64(${table.columns.join(", ")}))) AS hash
-        FROM ${from}${table.isFinal ? " FINAL" : ""} WHERE ${clauses.join(" AND ")}
+      query: `SELECT ${REPLICA} AS replica, _partition_id AS partition, toUInt32(count()) AS rows,
+          toString(sum(${hash})) AS hash, toUInt32(countIf(${isOlder})) AS olderRows,
+          toString(sumIf(${hash}, ${isOlder})) AS olderHash
+        FROM ${from}${table.isFinal ? " FINAL" : ""} WHERE ${clausesOf(table).join(" AND ")}
         GROUP BY replica, partition`,
-      params: {
-        tenants: [...tenantIds],
-        partition,
-        expiry: Math.floor(this.expiryBoundMs / 1_000),
-      },
+      params: this.paramsOf({ tenantIds, partition }),
       settings,
     });
   }
+
+  private paramsOf({ tenantIds, partition }: { tenantIds: readonly string[]; partition: string }) {
+    const expiry = Math.floor(this.expiryBoundMs / 1_000);
+    return { tenants: [...tenantIds], partition, expiry };
+  }
+}
+
+const REPLICA = "concat(hostName(), ':', toString(serverUUID()))";
+
+function hashOf({ columns }: ComparedTable): string {
+  return `cityHash64(${columns.join(", ")})`;
+}
+
+/** The rows of the tenants in one partition, but for those about to expire. */
+function clausesOf(table: ComparedTable): string[] {
+  const { expiresAt } = table;
+  const expiry = expiresAt === null ? [] : [`${expiresAt} > toDateTime({expiry:UInt32})`];
+  return [ofTenants(table), IN_ONE_PARTITION, ...expiry];
+}
+
+/** The older rows as a content of their own; a replica with none sends no line for them. */
+function olderOf({ replica, partition, olderRows, olderHash }: FullContent): PartitionContent[] {
+  return olderRows === 0 ? [] : [{ replica, partition, rows: olderRows, hash: olderHash }];
 }
 
 function ofTenants({ tenantColumn }: { tenantColumn: string }): string {

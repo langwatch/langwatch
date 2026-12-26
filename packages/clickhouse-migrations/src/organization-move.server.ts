@@ -276,10 +276,10 @@ export class OrganizationMoveServer {
   }
 
   /**
-   * Throws where an insert of the last hour was answered before its rows were stored: closing the
-   * server refuses them at their flush, when no writer is left to send them again.
+   * Throws where an insert of the last hour that named `database` was answered before its rows were
+   * stored: a closed server refuses them at their flush, when no writer is left to send them again.
    */
-  async assertAnswersAfterStoring(): Promise<void> {
+  async assertAnswersAfterStoring({ database }: { database: string }): Promise<void> {
     await this.client.command({ query: `SYSTEM FLUSH LOGS${this.onCluster()}` });
     const rows = await rowsOf<{ table: string; inserts: number }>({
       client: this.client,
@@ -290,11 +290,11 @@ export class OrganizationMoveServer {
           AND has(databases, {database:String})
           AND Settings['async_insert'] != '0' AND Settings['wait_for_async_insert'] = '0'
         GROUP BY table ORDER BY table`,
-      params: { database: this.database },
+      params: { database },
     });
     if (rows.length > 0) {
       throw new Error(
-        `Inserts into ${rows.map(({ table }) => table).join(", ")} are answered before they are stored (wait_for_async_insert = 0), so a move could lose them. Nothing was started`,
+        `Inserts into ${rows.map(({ table }) => table).join(", ")} are answered before they are stored (wait_for_async_insert = 0), so a move could lose them`,
       );
     }
   }
@@ -445,7 +445,7 @@ export class OrganizationMoveServer {
   }
 
   /** A Replicated database takes its own DDL to its replicas, and refuses ON CLUSTER beside it. */
-  private async onClusterIn({ database }: { database: string }): Promise<string> {
+  async onClusterIn({ database }: { database: string }): Promise<string> {
     const [found] = await rowsOf<{ engine: string }>({
       client: this.client,
       query: "SELECT engine FROM system.databases WHERE name = {database:String}",

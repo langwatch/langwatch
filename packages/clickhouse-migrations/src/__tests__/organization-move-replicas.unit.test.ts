@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assertFits } from "../organization-copy.fit.ts";
 import { ServerMemoryGate } from "../organization-copy.memory.ts";
 import { untilEveryReplicaServes } from "../organization-copy.replicas.ts";
-import { differencesOf } from "../organization-move.contents.ts";
+import { differencesOf, OrganizationMoveContents } from "../organization-move.contents.ts";
 import { fenceLabelOf } from "../organization-move.fence.ts";
 import { OrganizationMoveServer } from "../organization-move.server.ts";
 
@@ -81,6 +81,63 @@ describe("given a shared server of three replicas", () => {
   });
 
   const close = () => server.closeWrites({ name: NAME, timeoutMs: 300 });
+
+  /** @scenario "The comparison of the recent rows finds a row that is not the same" */
+  it.each([
+    { what: "lacks a recent row", rows: 2, hash: "4" },
+    { what: "has another version of one", rows: 3, hash: "8" },
+  ])("names the one replica that $what", async ({ rows, hash }) => {
+    const table = "event_log";
+    const createQuery = "ENGINE = ReplacingMergeTree(Version) ORDER BY (TenantId, Id)";
+    const of = (name: string, type: string) => ({ table, name, type, defaultKind: "" });
+    const same = { partition: "202651", rows: 3, hash: "9" };
+    const contentOf = (last: object) =>
+      lines(
+        [same, same, last].map((content, index) => ({
+          replica: `replica-${index + 1}:uuid`,
+          ...content,
+        })),
+      );
+    answers.unshift(
+      ["groupArray(c.name) AS keys", lines([{ name: table, keys: ["TenantId", "Id"] }])],
+      [
+        "AS dependentViews",
+        lines([{ name: table, engine: "ReplacingMergeTree", createQuery, dependentViews: [] }]),
+      ],
+      [
+        "AS defaultKind",
+        lines([
+          of("TenantId", "String"),
+          of("Id", "String"),
+          of("Version", "UInt64"),
+          of("CreatedAt", "DateTime64(3)"),
+        ]),
+      ],
+      [">= 200 AND", contentOf({ ...same, rows, hash })],
+      [">= 100 AND", contentOf(same)],
+    );
+    const contents = await OrganizationMoveContents.open({
+      source: server,
+      target: server,
+      settings: {},
+      tablesAtOnce: 1,
+    });
+    const from = (first: number) =>
+      new Map([[table, [{ partition: "202651", from: first, to: 900 }]]]);
+
+    expect(
+      await contents.recentDifferences({
+        tenantIds: ["project_a"],
+        partitions: new Map([[table, ["202651"]]]),
+        recent: {
+          since: "2026-12-20T00:00:00.000Z",
+          inserts: { source: from(100), target: from(200) },
+        },
+      }),
+    ).toEqual([
+      { table, partition: "202651", sourceRows: 3, targetRows: rows, replica: "replica-3" },
+    ]);
+  });
 
   it("is closed once every replica dropped the database and a write to it was refused", async () => {
     answers.push(["system.databases", replicas(0, 0, 0)]);

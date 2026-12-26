@@ -110,6 +110,8 @@ interface DriverOptions {
   readonly memory?: Pick<ServerMemoryGate, "assertReadable" | "untilRoom">;
   /** Whether the server that is left sends its rows, instead of the other one reading them. */
   readonly push?: boolean;
+  /** Changes how the servers are compared. */
+  readonly onContents?: (contents: OrganizationMoveContents) => void;
   /** Changes the copy a step runs. */
   readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
 }
@@ -287,6 +289,11 @@ export class MoveHarness {
     return client;
   }
 
+  /** The server for a client that signs in as another user. */
+  ownAddress(): string {
+    return this.address;
+  }
+
   server(which: "shared" | "own", as = this[which]): Promise<OrganizationMoveServer> {
     return OrganizationMoveServer.open({
       client: as,
@@ -308,10 +315,18 @@ export class MoveHarness {
     ownAs = this.own,
     memory,
     push = false,
+    onContents,
     copyOf = ({ copy }) => copy,
   }: DriverOptions): Promise<OrganizationMove> {
     const [shared, own] = [await this.server("shared"), await this.server("own", ownAs)];
     const [source, target] = direction === "out" ? [shared, own] : [own, shared];
+    const contents = await OrganizationMoveContents.open({
+      source,
+      target,
+      settings: {},
+      tablesAtOnce: 8,
+    });
+    onContents?.(contents);
     return OrganizationMove.create({
       ledger: this.ledger,
       direction,
@@ -320,12 +335,7 @@ export class MoveHarness {
       source,
       target,
       fences: { source: this.fenceOf(source), target: this.fenceOf(target) },
-      contents: await OrganizationMoveContents.open({
-        source,
-        target,
-        settings: {},
-        tablesAtOnce: 8,
-      }),
+      contents,
       copyOf: (request) =>
         copyOf({ request, copy: this.copyBetween({ source, target, request, memory, push }) }),
       ...(memory === undefined ? {} : { memory }),
@@ -387,7 +397,7 @@ export class MoveHarness {
   private copyBetween({
     source,
     target,
-    request: { kind, tenantIds, window, only, written, replaced, limit, signal },
+    request: { kind, tenantIds, window, only, written, later, replaced, limit, signal },
     memory,
     push,
     keysAtOnce,
@@ -418,6 +428,7 @@ export class MoveHarness {
       ...(kind === "last" ? {} : { memory }),
       ...(only === undefined ? {} : { only }),
       ...(written === undefined ? {} : { written }),
+      ...(later === undefined ? {} : { later }),
       ...(replaced === undefined ? {} : { replaced }),
       ...(limit === undefined ? {} : { limit }),
     });

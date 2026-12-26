@@ -129,7 +129,13 @@ export class RoleFence implements MoveFence {
         reason: "its inserts are answered before they are stored (wait_for_async_insert)",
       });
     }
-    await server.assertAnswersAfterStoring();
+    await this.assertStores();
+  }
+
+  /** The server has the writes of its own organizations alone, so any of them counts. */
+  async assertStores(): Promise<void> {
+    const { server } = this.options;
+    await server.assertAnswersAfterStoring({ database: server.database });
   }
 
   /** Two roles: one the move closes, and one for writes to return by if its driver dies. */

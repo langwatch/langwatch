@@ -152,23 +152,6 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     expect(await harness.moveDatabases()).toEqual([]);
   }, 180_000);
 
-  /** @scenario "A move is refused while inserts are answered before their rows are stored" */
-  it("starts nothing while an insert does not wait for its rows to be stored", async () => {
-    await harness.shared.insert({
-      table: "trace_summaries",
-      values: [{ TenantId: "project_globex", TraceId: "g1", OccurredAt: 1_700_000_000_000 }],
-      format: "JSONEachRow",
-      clickhouse_settings: { async_insert: 1, wait_for_async_insert: 0 },
-    });
-    const driver = await harness.driver({ direction: "out" });
-
-    await expect(driver.run()).rejects.toThrow(
-      /trace_summaries are answered before they are stored/,
-    );
-    expect(await harness.ledger.read()).toMatchObject({ number: 0, copiedSince: null });
-    expect(await harness.tracesOn(harness.own)).toEqual([]);
-  }, 180_000);
-
   /** @scenario "A move that may not read what it needs changes nothing" */
   it("stops before the copy where a system table is refused, and names it", async () => {
     const ownAs = await harness.administratorWithout({ table: "system.replication_queue" });
@@ -187,7 +170,9 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   it("estimates the hold and writes nothing", async () => {
     const estimate = await (await harness.driver({ direction: "out" })).estimate();
 
-    expect(describeEstimate(estimate)).toMatch(/^Writes are expected to wait .* of the 10\.5 s/);
+    expect(describeEstimate(estimate)).toMatch(
+      /^Writes are expected to wait .* of the 10\.5 s.*the time to write is not in it$/,
+    );
     expect(estimate.parts["finding what changed"]).toBeGreaterThan(0);
     expect(await harness.ledger.read()).toMatchObject({ number: 0, copiedSince: null });
     expect(await harness.moveDatabases()).toEqual([]);
