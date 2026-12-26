@@ -49,7 +49,7 @@ describe("given text holding addresses", () => {
   });
 });
 
-describe("given the largest value redaction scans", () => {
+describe("given a value of 250,000 characters", () => {
   describe("when it is one long run of letters and digits beside an address marker", () => {
     /** @scenario "A large value beside an address marker does not hold up the worker" */
     it("finishes in well under a second", () => {

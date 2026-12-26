@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   compilePolicyPiiExceptions,
@@ -74,6 +74,36 @@ describe("given a text over 250,000 characters", () => {
   });
 
   /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
+  it.each([
+    ["cards", "4111 1111 1111 1111 ", "[CREDIT_CARD] "],
+    ["phone numbers", "(415) 555-0132 ", "[PHONE_NUMBER] "],
+  ])("redacts every value of a list of %s that runs over every cut", (_name, value, marker) => {
+    const count = Math.ceil(1_000_000 / value.length);
+    expect(redactEssentialPiiInText({ text: value.repeat(count) })).toEqual({
+      text: marker.repeat(count),
+      redactedCount: count,
+    });
+  });
+
+  /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
+  it.each([
+    ["just over what is read around a cut", 20_000],
+    ["over several slices", 200_000],
+  ])("redacts an address whole whose first part runs %s", (_name, length) => {
+    const address = `${"a.b-".repeat(length / 4)}@example.com`;
+    for (const before of [1, length / 2, length, address.length - 1]) {
+      const text = acrossCut({ value: address, before: Math.min(before, CUT - 1) });
+      const result = redactEssentialPiiInText({ text });
+      const isWhole = result.text === text.replace(address, "[EMAIL_ADDRESS]");
+      expect({ before, isWhole, redactedCount: result.redactedCount }).toEqual({
+        before,
+        isWhole: true,
+        redactedCount: 1,
+      });
+    }
+  });
+
+  /** @scenario "A value on the cut between two slices of a long text is redacted whole" */
   it("reads the word before the cut that says what a number is", () => {
     const text = acrossCut({ value: "Aadhaar 234567890124", before: "Aadhaar ".length });
     expect(redactEssentialPiiInText({ text }).redactedCount).toBe(1);
@@ -93,6 +123,30 @@ describe("given a text over 250,000 characters", () => {
     });
     expect(text).toBe(line("[EMAIL_ADDRESS]").repeat(count));
     expect(redactedCount).toBe(count);
+  });
+
+  /** @scenario "An exception keeps its values in every slice of a long text" */
+  it("compares a value with the exceptions over it alone, however many there are", () => {
+    const line = "user 11144477735@corp.example.com ok\n";
+    const exceptPatterns = [/^.*@corp\.example\.com$/];
+    const comparedIn = (count: number): number => {
+      const text = line.repeat(count);
+      let compared = 0;
+      const filter = Array.prototype.filter;
+      const spy = vi.spyOn(Array.prototype, "filter").mockImplementation(function (
+        this: unknown[],
+        ...input: Parameters<typeof filter>
+      ) {
+        compared += this.length;
+        return filter.apply(this, input);
+      });
+      const result = redactEssentialPiiInText({ text, exceptPatterns });
+      spy.mockRestore();
+      expect(result).toEqual({ text, redactedCount: 0 });
+      return compared;
+    };
+    const count = Math.ceil(LONG / line.length);
+    expect(comparedIn(count)).toBeLessThan(20 * count);
   });
 
   /** @scenario "A long text gives other work a turn between its slices" */

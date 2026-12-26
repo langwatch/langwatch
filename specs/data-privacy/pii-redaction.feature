@@ -862,7 +862,7 @@ Feature: Redacting personal data from traces
   # Bindings: packages/redaction/src/__tests__/essentialPii.emailScan.unit.test.ts
   @unit
   Scenario: A large value beside an address marker does not hold up the worker
-    When a trace is ingested whose input is the largest value redaction scans,
+    When a trace is ingested whose input is a value of 250,000 characters,
       one long run of letters and digits with an "@" beside it
     Then redaction of that value finishes within a second
 
