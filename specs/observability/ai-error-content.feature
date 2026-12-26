@@ -326,6 +326,20 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And neither the delivery's body and signature nor the storage address is in the line
 
   @unit
+  Scenario: A refused Genie request is logged with its path
+    Given a Databricks workspace that refuses a pull or an agent listing
+    When the refusal is logged
+    Then the line holds the status and the path that was asked
+    And the workspace's own status text is not part of the error
+
+  @unit
+  Scenario: A blocked job's handler stack names the handler, never its message
+    Given a handler's error with a two-line message, wrapped by the queue
+    When the group is blocked and the line about it is written
+    Then the handler stack names the function that threw
+    And neither line of the message is in it
+
+  @unit
   Scenario: Text that arrived from outside is logged by its length
     Given a tracked event, a broadcast or a cancellation that cannot be read or sent
     And a provider that refuses a credential check with a sentence

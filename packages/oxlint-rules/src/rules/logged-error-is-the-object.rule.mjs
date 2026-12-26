@@ -5,7 +5,7 @@ import { defineRule } from "../define-rule.mjs";
 
 // Input that nothing has read yet, and a provider's answer, go out the same way.
 const UNREAD_TEXT = /^(?:raw|upstream)(?:Body|Input|Message|Payload|Response|Text)?$/;
-const SPAN_METHOD = /^(?:addEvent|setAttribute|setAttributes)$/;
+const SPAN_METHOD = /^(?:addEvent|setAttribute|setAttributes|setStatus)$/;
 const SPAN_NAME = /(?:^s|S)pan(?:Ref)?$/;
 // `child` and `setBindings` put their fields on every later line.
 const LOG_METHOD = /^(?:fatal|error|warn|info|debug|trace|child|setBindings)$/;
@@ -13,6 +13,7 @@ const LOG_METHOD = /^(?:fatal|error|warn|info|debug|trace|child|setBindings)$/;
 const LOGGER_NAME = /(?:^|_)(?:log|logger|Log|Logger|LOG|LOGGER)$|[\da-z](?:Log|Logger)$/;
 const ERROR_NAME =
   /^(?:e|ex|err|error|cause|caught|exception|failure|raised|thrown)$|[\da-z](?:Err|Error|Exception|Failure)$/;
+const ERROR_TEXT_FIELD = /^(?:message|stack)$/;
 const ERROR_LIST_NAME = /(?:^e|E)rrors$/;
 const TEXT_KEEPING_METHOD = /^(?:replace|replaceAll|slice|substring|trim)$/;
 const WRAPPERS = new Set([
@@ -54,11 +55,23 @@ function isLogCall(node) {
 }
 
 /** A trace is stored and shown like a log line. */
-function isSpanCall(node) {
+function isSpanCall({ context, node }) {
   const callee = unwrap(node.callee);
   if (callee.type !== "MemberExpression" || callee.computed) return false;
 
-  return SPAN_METHOD.test(callee.property.name) && SPAN_NAME.test(lastName(callee.object) ?? "");
+  return (
+    SPAN_METHOD.test(callee.property.name) &&
+    SPAN_NAME.test(lastName(callee.object) ?? "") &&
+    !(callee.property.name === "setStatus" && recordsItsError({ context, node }))
+  );
+}
+
+/** Beside `recordException` the exporter withholds a status whose text is not ours. */
+function recordsItsError({ context, node }) {
+  let scope = node.parent;
+  while (scope.parent && !/Function/.test(scope.type)) scope = scope.parent;
+
+  return context.sourceCode.getText(scope).includes(".recordException(");
 }
 
 /** `{ raw }` and `{ upstreamMessage: message }`, never `{ length: raw.length }`. */
@@ -88,8 +101,23 @@ function constantValue({ context, identifier }) {
   return definition.node.id.type === "Identifier" ? unwrap(definition.node.init) : undefined;
 }
 
+/** `const { message } = error`, also under another name, and `catch ({ message })`. */
+function isErrorTextTakenApart({ trail, node }) {
+  const definition = definitionOf({ context: trail.context, identifier: node });
+  const isCaught = definition?.type === "CatchClause";
+  const pattern = isCaught ? definition.node.param : definition?.node.id;
+  if (pattern?.type !== "ObjectPattern") return false;
+  const taken = pattern.properties.find(({ value }) => (value?.left ?? value) === definition.name);
+
+  return (
+    ERROR_TEXT_FIELD.test(taken?.key.name ?? "") &&
+    (isCaught || isForeignError({ trail, node: definition.node.init }))
+  );
+}
+
 /** An error this code did not build itself: a catch binding, or a value named like one. */
-function isForeignError({ context, node }) {
+function isForeignError({ trail, node }) {
+  const { context } = trail;
   const inner = unwrap(node);
   // `result.errors[0]`
   if (inner?.type === "MemberExpression" && inner.computed) {
@@ -100,7 +128,8 @@ function isForeignError({ context, node }) {
   if (inner.type !== "Identifier") return ERROR_NAME.test(name);
 
   const definition = definitionOf({ context, identifier: inner });
-  if (definition?.type === "CatchClause") return true;
+  if (definition?.type === "CatchClause") return definition.node.param === definition.name;
+  if (trail.errorParameters.includes(definition?.name)) return true;
 
   return (
     ERROR_NAME.test(name) && constantValue({ context, identifier: inner })?.type !== "NewExpression"
@@ -125,7 +154,9 @@ function returnedBy(node) {
 }
 
 /** A function of this file that turns an error into text: `errorText(error)`. */
-function helperGivesErrorText({ context, depth, callee }) {
+function helperGivesErrorText({ trail, call }) {
+  const { context } = trail;
+  const callee = unwrap(call.callee);
   const definition = definitionOf({ context, identifier: callee });
   const helper =
     definition?.type === "FunctionName"
@@ -134,38 +165,46 @@ function helperGivesErrorText({ context, depth, callee }) {
   if (!helper?.body) return false;
   const returned = helper.body.type === "BlockStatement" ? returnedBy(helper.body) : [helper.body];
 
-  return returned.some((value) => holdsErrorText({ context, node: value, depth: depth + 1 }));
+  // The helper may name its parameter anything; what it is given here decides.
+  const errorParameters = helper.params.filter((_parameter, index) =>
+    isForeignError({ trail, node: call.arguments[index] }),
+  );
+
+  return returned.some((node) =>
+    holdsErrorText({ trail: deeper({ trail, errorParameters }), node }),
+  );
 }
 
 /** `String(error)`, `error.toString()`, a shortened `error.message.slice(0, 200)` or a helper. */
-function callGivesErrorText({ context, depth, node }) {
+function callGivesErrorText({ trail, node }) {
   const callee = unwrap(node.callee);
   if (callee.type === "Identifier") {
     return callee.name === "String"
-      ? isForeignError({ context, node: node.arguments[0] })
-      : helperGivesErrorText({ context, depth, callee });
+      ? isForeignError({ trail, node: node.arguments[0] })
+      : helperGivesErrorText({ trail, call: node });
   }
   if (callee.type !== "MemberExpression" || callee.computed) return false;
-  if (callee.property.name === "toString") return isForeignError({ context, node: callee.object });
+  if (callee.property.name === "toString") return isForeignError({ trail, node: callee.object });
 
   return (
     TEXT_KEEPING_METHOD.test(callee.property.name) &&
-    holdsErrorText({ context, node: callee.object, depth: depth + 1 })
+    holdsErrorText({ trail: deeper({ trail }), node: callee.object })
   );
 }
 
 /** `error.message` or `error.stack`, also of the `reason` a promise was rejected with. */
-function isErrorMessage({ context, node }) {
-  if (node.computed || !/^(?:message|stack)$/.test(node.property.name)) return false;
+function isErrorMessage({ trail, node }) {
+  if (node.computed || !ERROR_TEXT_FIELD.test(node.property.name)) return false;
 
-  return lastName(node.object) === "reason" || isForeignError({ context, node: node.object });
+  return lastName(node.object) === "reason" || isForeignError({ trail, node: node.object });
 }
 
 /** A constant is followed to what it was made from, a string or the fields of an object. */
-function constantHoldsErrorText({ context, depth, node }) {
-  const value = constantValue({ context, identifier: node });
+function constantHoldsErrorText({ trail, node }) {
+  if (isErrorTextTakenApart({ trail, node })) return true;
+  const value = constantValue({ context: trail.context, identifier: node });
 
-  return value !== undefined && holdsErrorText({ context, node: value, depth: depth + 1 });
+  return value !== undefined && holdsErrorText({ trail: deeper({ trail }), node: value });
 }
 
 function partsOf(node) {
@@ -180,19 +219,24 @@ function partsOf(node) {
   return node.type === "TemplateLiteral" ? node.expressions : [];
 }
 
+/** One step further from the log call; a helper brings the parameters that hold an error. */
+function deeper({ trail, errorParameters = trail.errorParameters }) {
+  return { context: trail.context, depth: trail.depth + 1, errorParameters };
+}
+
 /** Whether this value puts an error's own words into a string. */
-function holdsErrorText({ context, node, depth = 0 }) {
+function holdsErrorText({ trail, node }) {
   const inner = unwrap(node);
-  if (!inner || depth > 6) return false;
-  if (inner.type === "CallExpression") return callGivesErrorText({ context, depth, node: inner });
-  if (inner.type === "MemberExpression") return isErrorMessage({ context, node: inner });
-  if (inner.type === "Identifier") return constantHoldsErrorText({ context, depth, node: inner });
+  if (!inner || trail.depth > 6) return false;
+  if (inner.type === "CallExpression") return callGivesErrorText({ trail, node: inner });
+  if (inner.type === "MemberExpression") return isErrorMessage({ trail, node: inner });
+  if (inner.type === "Identifier") return constantHoldsErrorText({ trail, node: inner });
 
   const isTemplate = inner.type === "TemplateLiteral";
   return partsOf(inner).some(
     (part) =>
-      (isTemplate && isForeignError({ context, node: part })) ||
-      holdsErrorText({ context, node: part, depth: depth + 1 }),
+      (isTemplate && isForeignError({ trail, node: part })) ||
+      holdsErrorText({ trail: deeper({ trail }), node: part }),
   );
 }
 
@@ -215,7 +259,7 @@ export const loggedErrorIsTheObjectRule = defineRule({
     spanErrorText: {
       what: "This span holds an error's message as text.",
       why: "A span is stored and shown like a log line, and the message can quote customer text.",
-      fix: 'Set the error\'s type: `span.setAttribute("error.type", error.name)`. See the `platform-primitives` skill.',
+      fix: 'Call `span.recordException(error)`, or set the type: `span.setAttribute("error.type", error.name)`. See the `platform-primitives` skill.',
     },
     unreadText: {
       what: "This log line holds input or a provider's answer as it arrived.",
@@ -227,7 +271,7 @@ export const loggedErrorIsTheObjectRule = defineRule({
     return {
       CallExpression(node) {
         const isLog = isLogCall(node);
-        if (!isLog && !isSpanCall(node)) return;
+        if (!isLog && !isSpanCall({ context, node })) return;
 
         for (const field of node.arguments.flatMap(fieldsOf)) {
           const messageId = findingOf({ context, field, isLog });
@@ -241,7 +285,8 @@ export const loggedErrorIsTheObjectRule = defineRule({
 /** Which text a field of the call holds, if any. */
 function findingOf({ context, field, isLog }) {
   const value = field.type === "Property" ? field.value : (field.argument ?? field);
-  if (holdsErrorText({ context, node: value })) return isLog ? "errorText" : "spanErrorText";
+  const trail = { context, depth: 0, errorParameters: [] };
+  if (holdsErrorText({ trail, node: value })) return isLog ? "errorText" : "spanErrorText";
 
   return isLog && holdsUnreadText({ field, value }) ? "unreadText" : undefined;
 }

@@ -67,6 +67,43 @@ describe("given production code", () => {
     });
   });
 
+  describe("when the helper's parameter is named like no error", () => {
+    /** @scenario "A helper that returns the error's message is refused" */
+    it("reports the call that gives it an error, never one that gives it an event", () => {
+      expect(
+        report([
+          "const textOf = (thrown_value) => thrown_value.message;",
+          'logger.warn({ note: textOf(error) }, "failed");',
+          'logger.warn({ note: textOf(event) }, "received");',
+        ]),
+      ).toEqual([["errorText", 2]]);
+    });
+  });
+
+  describe("when the message was taken out of the error by destructuring", () => {
+    /** @scenario "A constant that holds the error's message is refused" */
+    it("reports it under its own or another name, never the name or the code", () => {
+      expect(
+        report([
+          "const { message, code } = error;",
+          "const { message: detail = '' } = failure.cause;",
+          "const { message: text } = event;",
+          'logger.warn({ message }, "failed");',
+          'logger.warn({ detail }, "failed");',
+          'logger.warn({ code, text }, "failed");',
+          "try { run(); } catch ({ message: said, name }) {",
+          '  logger.warn({ said }, "failed");',
+          '  logger.warn({ name }, "failed");',
+          "}",
+        ]),
+      ).toEqual([
+        ["errorText", 4],
+        ["errorText", 5],
+        ["errorText", 8],
+      ]);
+    });
+  });
+
   describe("when the fields are a constant object", () => {
     /** @scenario "A constant that holds the error's message is refused" */
     it("reports the object, and the object spread into another", () => {
@@ -198,6 +235,22 @@ describe("given production code", () => {
         ["spanErrorText", 1],
         ["spanErrorText", 2],
       ]);
+    });
+  });
+
+  describe("when a span's status is given the error's message", () => {
+    /** @scenario "An error's message on a span is refused" */
+    it("reports it, unless the span records the error itself", () => {
+      expect(
+        report([
+          "function fail(error) { span.setStatus({ code: ERROR, message: error.message }); }",
+          "function named(error) { span.setStatus({ code: ERROR, message: error.name }); }",
+          "function recorded(error) {",
+          "  span.recordException(error);",
+          "  span.setStatus({ code: ERROR, message: error.message });",
+          "}",
+        ]),
+      ).toEqual([["spanErrorText", 1]]);
     });
   });
 

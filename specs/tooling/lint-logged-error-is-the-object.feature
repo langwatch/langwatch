@@ -14,7 +14,7 @@ Feature: The logged-error-is-the-object lint rule
 
   @unit
   Scenario: A constant that holds the error's message is refused
-    Given log calls whose field, or whose whole object of fields, is a constant made from `error.message`
+    Given log calls whose field, or whose whole object of fields, is a constant made from `error.message` or taken apart from the error
     When the logged-error-is-the-object rule runs over them
     Then it reports errorText on each
 
@@ -57,7 +57,7 @@ Feature: The logged-error-is-the-object lint rule
 
   @unit
   Scenario: An error's message on a span is refused
-    Given span attributes and span events that hold an error's message, and one that holds its name
+    Given span attributes, span events and a span's status that hold an error's message, and one that holds its name
     When the logged-error-is-the-object rule runs over them
     Then it reports spanErrorText on each that holds the message
 
