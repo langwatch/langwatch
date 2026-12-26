@@ -184,6 +184,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
     organizationId: string;
     lookupId: string;
     hashedSecret: string;
+    createdByUserId?: string;
   }): Promise<ApiKeyRow> {
     const live = this.#find(
       (key) => key.id === input.id && key.organizationId === input.organizationId && !key.revokedAt,
@@ -193,6 +194,7 @@ export class MemoryApiKeyRepository implements ApiKeyRepository {
       id: input.id,
       hashedSecret: input.hashedSecret,
       lookupId: input.lookupId,
+      ...(input.createdByUserId ? { createdByUserId: input.createdByUserId } : {}),
     });
   }
 

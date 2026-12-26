@@ -1,0 +1,127 @@
+Feature: MCP online evaluation tools
+  As a coding agent
+  I want to set up online evaluations with the query and level the editor uses
+  So that a team can run them without opening the screen
+
+  @unit
+  Scenario: Agent creates an online evaluation without a query
+    Given the evaluator reads names the default query selects
+    When the agent calls platform_create_monitor with a name and an evaluatorId
+    Then the default query of that level is saved, application traffic only
+    And the check type is read from the evaluator
+    And the answer says what it judges and how to add an alert
+
+  @unit
+  Scenario: Agent creates one at conversation level with a query
+    When the agent calls platform_create_monitor with level "conversation", a query and a daily cap
+    Then those are saved with the default end rule
+    And the answer names the level "conversation" and shows the query
+
+  @unit
+  Scenario: Agent creates one the default query does not fit
+    Given the evaluator reads a name the default query does not select
+    When the agent calls platform_create_monitor without a query
+    Then at trace level it is created as before, and the answer says it judges every trace
+    And at conversation level it is refused, naming the missing name
+
+  @unit
+  Scenario: Agent creates a batch without a schedule
+    When the agent calls platform_create_monitor with level "batch" and no schedule
+    Then it is refused with an example schedule
+    And nothing is created
+
+  @unit
+  Scenario: The default query cannot be read
+    Given the platform answers a server error for the defaults
+    When the agent calls platform_create_monitor
+    Then the error is returned
+    And nothing is created
+
+  @unit
+  Scenario: Agent changes the query of an online evaluation
+    When the agent calls platform_update_monitor with a query, or with a daily cap of null
+    Then only what was sent changes
+
+  @unit
+  Scenario: Agent changes the query of a conversation that never ends
+    Given a conversation evaluation with no end rule and no idle timeout
+    When the agent calls platform_update_monitor with only a query
+    Then the default end rule is saved with it, so its conversations are judged
+    And a saved end rule or idle timeout is left alone
+
+  @unit
+  Scenario: Agent sends a whole end rule with a query
+    Given a conversation evaluation with no end rule
+    When the agent calls platform_update_monitor with a query and an endRule
+    Then that end rule is saved, and the defaults are not read
+
+  @unit
+  Scenario: Agent changes the query with a key that may not view evaluations
+    Given an API key with evaluations:update and without evaluations:view
+    When the agent calls platform_update_monitor with a query
+    Then it is refused, nothing changes and the answer names evaluations:view
+
+  @unit
+  Scenario: Agent changes the query while the endpoint redirects to another origin
+    Given LANGWATCH_ENDPOINT redirects to another origin, which answers 403 without the API key
+    When the agent calls platform_update_monitor with a query
+    Then it is refused, nothing changes and the answer says to set LANGWATCH_ENDPOINT to the final URL
+    And it does not name evaluations:view
+
+  @unit
+  Scenario: Agent moves to an evaluator whose check type cannot be read
+    Given the platform does not answer what an evaluator reads
+    When the agent calls platform_update_monitor with an evaluatorId
+    Then it is refused and nothing changes
+    And with checkType that type is saved with the evaluator
+
+  @unit
+  Scenario: The tools say what an evaluator label takes
+    When the agent lists the tools
+    Then only the update tool says null runs the latest version, since create takes no null
+
+  @unit
+  Scenario: Agent moves an online evaluation to another level
+    When the agent calls platform_update_monitor with another level
+    Then a queried conversation without a saved end rule gets the default one, and a saved one is kept
+    And a saved end rule or schedule the new level does not take is cleared
+    And an endRule or schedule of null clears the saved one
+
+  @unit
+  Scenario: Agent checks a query before saving it
+    When the agent calls platform_check_monitor_query with a level, a query and an evaluatorId
+    Then the answer has the variables, how much matched a day and the cost
+    And a query that matches less than once a day is answered as a count over the window
+    And a cost with no price is said to be unknown, without a reason
+    And a cost under a cent a day is said to be under 0.01 USD, never 0.00
+    And the project's traces, counted over one day, are never said to be counted over seven
+    And a batch over conversations is counted in conversations
+    And no unit is given when the platform does not say what it counted
+    And nothing is saved
+
+  @unit
+  Scenario: Agent checks a query with an evaluator that calls no model
+    When the agent calls platform_check_monitor_query with an evaluator that runs code or the query alone
+    Then no model calls are named, and the cost still is
+
+  @unit
+  Scenario: Agent checks a query that cannot be saved
+    When the agent calls platform_check_monitor_query with a query the platform refuses
+    Then the answer is an error with each issue and where it is
+    And nothing is counted
+
+  @unit
+  Scenario: Agent checks a query the evaluator cannot read
+    Given the evaluator reads a name the query does not select
+    When the agent calls platform_check_monitor_query
+    Then the answer names it and says to select it
+
+  @unit
+  Scenario: Agent creates an evaluator with the answers that fail
+    When the agent calls platform_create_evaluator with failOn
+    Then the platform receives it
+
+  @unit
+  Scenario: The tools' examples name models that still answer
+    When the agent lists the tools
+    Then no description names a model its provider has shut down or is about to

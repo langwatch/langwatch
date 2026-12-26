@@ -8,6 +8,7 @@ import { createTrpcRuntime } from "@langwatch/api/trpc";
 import { type Authorization, projectIdsReadBy } from "@langwatch/authorization";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
+import type { Protections } from "@langwatch/trace-contract";
 import { initTRPC } from "@trpc/server";
 import { describe, expect, it } from "vitest";
 
@@ -82,10 +83,11 @@ async function callerWith({ authorization }: { authorization: Authorization }) {
       }),
       // The span-only link reads the URL project's stored rows, as the legacy ClickHouse read does.
       read: createApiFixture<TraceAppDependencies["traces"]["read"]>({
-        findSpanForPromptStudio: async ({ projectId, spanId }) =>
+        findSpanForPromptStudio: async ({ projectId, spanId, protections }) =>
           derivePromptStudioSpan({
             rows: spansOf(projectId).map(promptStudioRowFromStoredSpan),
             spanId,
+            protections: protections as Protections,
           }) ?? null,
       }),
     },

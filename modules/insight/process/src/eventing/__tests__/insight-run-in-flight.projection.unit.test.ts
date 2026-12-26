@@ -123,6 +123,26 @@ describe("given a run was requested for a board", () => {
       expect(ran.setting.lastRun).toMatchObject({ runId: "run-1", outcome: "filed" });
     });
 
+    /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+    it("holds no count on either row when the outcome's is unknown", () => {
+      const unknown = settled(T0 + 60_000, { filedCount: 1, isFiledCountUnknown: true });
+      const { row, setting } = foldAll([started(T0 + 1_000), unknown]);
+      const schedule = applyInsightDailyRunEvent(SCHEDULE_PROJECTION.init(), unknown);
+
+      expect(row.lastRunFiled).toBeNull();
+      expect(schedule.lastRunFiled).toBeNull();
+      expect(setting.lastRun?.filedCount).toBeNull();
+    });
+
+    /** @scenario "An outcome stored before a count could be unknown keeps its count" */
+    it("holds the count of an outcome that does not say whether it is known", () => {
+      const none = foldAll([settled(T0 + 60_000, { filedCount: 0 })]);
+      const some = foldAll([settled(T0 + 60_000, { filedCount: 2 })]);
+
+      expect(none.setting.lastRun?.filedCount).toBe(0);
+      expect(some.setting.lastRun?.filedCount).toBe(2);
+    });
+
     /** @scenario "A settled run keeps when it started on the board's row" */
     it("keeps the run's start on its row as the last run's", () => {
       const { row, setting } = foldAll([started(T0 + 1_000), settled(T0 + 60_000)]);

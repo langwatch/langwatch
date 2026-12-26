@@ -255,12 +255,29 @@ Feature: Dataset Python SDK
     Then the 2 rows are appended to the existing 5 records
 
   @integration @unimplemented
-  Scenario: Upload with if_exists=replace removes existing records first
+  Scenario: Upload with if_exists=replace replaces every existing record with the file's rows
     Given a dataset "my-dataset" exists with 5 records
     And a local CSV file "fresh.csv" with 3 rows
     When I call langwatch.dataset.upload("my-dataset", file_path="fresh.csv", if_exists="replace")
-    Then all existing records are removed
+    Then the 3 new rows are uploaded first
+    And the 5 records that were there before are removed after the upload succeeded
     And the dataset now has only the 3 new records
+
+  @integration @unimplemented
+  Scenario: Upload with if_exists=replace keeps the existing records when the file is refused
+    Given a dataset "my-dataset" exists with 5 records
+    And a local CSV file "wrong.csv" whose columns do not match the dataset's
+    When I call langwatch.dataset.upload("my-dataset", file_path="wrong.csv", if_exists="replace")
+    Then a DatasetApiError is raised with the server's refusal
+    And the dataset still has its 5 records
+
+  @integration @unimplemented
+  Scenario: Upload with if_exists=replace keeps both old and new records when the old ones cannot be removed
+    Given a dataset "my-dataset" exists with 5 records
+    And removing records fails after the file was uploaded
+    When I call langwatch.dataset.upload("my-dataset", file_path="fresh.csv", if_exists="replace")
+    Then a DatasetApiError is raised whose operation is "replace: remove old records"
+    And the dataset has the new records and the old records not yet removed
 
   @integration @unimplemented
   Scenario: Upload with if_exists=error raises when dataset exists

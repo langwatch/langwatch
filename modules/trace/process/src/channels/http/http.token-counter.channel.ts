@@ -117,10 +117,7 @@ export class HttpTokenCounterChannel implements TraceTokenCounter {
       try {
         return await readFile(localPath, "utf8");
       } catch (error) {
-        logger.warn(
-          { localPath, error: error instanceof Error ? error.message : String(error) },
-          "Local read failed; falling back to remote fetch",
-        );
+        logger.warn({ localPath, error }, "Local read failed; falling back to remote fetch");
       }
     }
     const response = await fetch(url, { signal: AbortSignal.timeout(this.fetchTimeoutMs) });

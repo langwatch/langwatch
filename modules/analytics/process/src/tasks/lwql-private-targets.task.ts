@@ -4,6 +4,7 @@
  * policies, and is what the routed executor signs in as.
  * @see specs/lwql/api.feature
  */
+import type { ClickHouseServerKind } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import { LWQL_PROJECT_KEYS_VIEW } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
@@ -16,6 +17,7 @@ import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/cli
 import type { LangWatchQLProvisioningRepository } from "../repositories/langwatch-ql-provisioning.repository.ts";
 import { clickHouseErrorSummary } from "../rules/langwatch-ql-config-store.rules.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import { privateTenantSettingOf } from "../rules/lwql-managed-server.rules.ts";
 import {
   keyMapModeOf,
   LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
@@ -36,6 +38,7 @@ import {
   readServerAddress,
 } from "../rules/lwql-private-route.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
+import { LwqlManagedServerUnprovenError } from "../services/langwatch-ql-managed-server-guard.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
 import type { LwqlConvergencePlan } from "./lwql-provision.task.ts";
@@ -196,6 +199,8 @@ const SINGLE_NODE_BYPASS = "LWQL_ACCESS_MODEL_SQL_SINGLE_NODE";
 export interface LwqlPrivateEndpoint {
   readonly organizationId?: string;
   readonly url: string;
+  /** Absent is a self-run server. */
+  readonly serverKind?: ClickHouseServerKind;
 }
 
 /** A private server's names: its database, its organisation's reader and the tenant setting. */
@@ -219,9 +224,9 @@ export function privateNamesOf({
 }
 
 /**
- * The shared plan, re-aimed at one private server: its database, the organisation's reader as the
- * restricted identity, and the same tenant setting the router sends. The admin URL only opens the
- * repository; no statement names its user, and no shared Postgres credential comes along.
+ * The shared plan, re-aimed at one private server: its database, the organisation's reader and the
+ * tenant setting the router sends. The admin URL only opens the repository, and no shared Postgres
+ * credential comes along. A managed server mounts no users.d, so it is always in sql mode.
  */
 export function privatePlanOf({
   shared,
@@ -238,10 +243,14 @@ export function privatePlanOf({
   keyMapMode: LwqlKeyMapMode;
 }): LwqlConvergencePlan {
   const { database } = address;
+  const { serverKind = "self-run" } = endpoint;
   // A private server is judged by its own access store, never by the shared run's bypass.
-  const settings = Object.fromEntries(
-    Object.entries(shared.settings).filter(([name]) => name !== SINGLE_NODE_BYPASS),
-  );
+  const settings = {
+    ...Object.fromEntries(
+      Object.entries(shared.settings).filter(([name]) => name !== SINGLE_NODE_BYPASS),
+    ),
+    ...(serverKind === "managed" ? { LWQL_ACCESS_MODEL_MODE: "sql" } : {}),
+  };
   return {
     ...shared,
     request: {
@@ -257,8 +266,13 @@ export function privatePlanOf({
       // The shared Postgres is never named to a customer's server; its login is the config's.
       endpoint: { host: "", port: 0, database: "" },
     },
-    names: privateNamesOf({ database, reader, tenantSetting: shared.names.tenantSetting }),
+    names: privateNamesOf({
+      database,
+      reader,
+      tenantSetting: privateTenantSettingOf({ shared: shared.names.tenantSetting, serverKind }),
+    }),
     keyMapMode,
+    serverKind,
     settings,
     sourceDatabase: () => database,
     openRepository: () =>
@@ -376,6 +390,14 @@ function warnNotProvisioned({
       "LangWatchQL private provisioning stopped: system.replicas reports more replicas than " +
         "any cluster holding this host reaches, so the lwql_postgres collection cannot be " +
         "proven on each; define a cluster spanning every replica",
+    );
+    return;
+  }
+  if (error instanceof LwqlManagedServerUnprovenError) {
+    const { created, seenOn, replicas } = error;
+    logger.warn(
+      { organizationId, created, seenOn, replicas },
+      "LangWatchQL private provisioning stopped: the organisation's managed ClickHouse did not show a new access entity on every replica, so the access model could be partial; its queries stay refused",
     );
     return;
   }

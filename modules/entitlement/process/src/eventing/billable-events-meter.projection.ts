@@ -1,7 +1,7 @@
 import {
-  isBackfillEvaluationReport,
   isSpendLimitSkippedEvaluationReport,
   isSystemCreatedEvaluationReport,
+  isUnreactedEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
@@ -22,7 +22,7 @@ export const BILLABLE_EVENTS_METER_PROJECTION_NAME = "orgBillableEventsMeter";
  * client, so a private-instance customer's rows stay on their own cluster.
  */
 const UNBILLED_REPORTS = [
-  isBackfillEvaluationReport,
+  isUnreactedEvaluationReport,
   isSystemCreatedEvaluationReport,
   isSpendLimitSkippedEvaluationReport,
 ] as const;
@@ -70,8 +70,8 @@ export class BillableEventsMeterProjection {
         groupKeyFn: (event: Event) => BillableEventsMeterProjection.groupKey(event),
       },
 
-      // A result written for history, from an evaluation the system created, or skipped by the
-      // daily cap with nothing judged, is not billed.
+      // A backfill or audit result, one from an evaluation the system created, or one skipped by
+      // the daily cap with nothing judged, is not billed.
       map: (event: Event): BillableEventRecord | null =>
         UNBILLED_REPORTS.some((isUnbilled) => isUnbilled(event))
           ? null

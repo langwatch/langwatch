@@ -3,22 +3,18 @@
  * The tabs and their notices are the design system's; the statement and its parse come from
  * useWhatToEvaluate.
  */
-import type { CodeLineTone } from "@langwatch/design-system/code-textarea";
-import { Alert, VStack } from "@langwatch/design-system/primitives";
-import {
-  StatementEditorTabs,
-  StatementQueryEditor,
-} from "@langwatch/design-system/statement-editor";
-import { useState } from "react";
+import { Alert } from "@langwatch/design-system/primitives";
+import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 
+import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
+import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { periodConditionsOf } from "../../model/online-evaluation-batch.ts";
 import type { EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
-import { queryLineRoles, type QueryLineRole } from "../../model/online-evaluation-query-roles.ts";
 import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
+import { UPSTREAM_VARIABLE_NAMES } from "../../model/online-evaluation-variable-mapping.ts";
 import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -29,15 +25,6 @@ const TABS = [
   { value: "variables", label: "Variables" },
   { value: "query", label: "Query" },
 ];
-
-/** What the judge reads (the selections) is orange, the filters (WHERE) blue. */
-const ROLE_TONE: Record<QueryLineRole, CodeLineTone> = { selection: "orange", filter: "blue" };
-
-/** The tone of each line of the statement, by the role the line plays in it. */
-function toneLines(statement: string): (line: string, index: number) => CodeLineTone | undefined {
-  const tones = queryLineRoles(statement).map((role) => (role ? ROLE_TONE[role] : undefined));
-  return (_, index) => tones[index];
-}
 
 /** A query that needs ClickHouse is judged a minute after the trace settles. */
 function MicrobatchNotice() {
@@ -60,30 +47,90 @@ function emptyHintOf({ level, isBatch }: { level: EditorLevel; isBatch: boolean 
   const isConversation = level === "conversation";
   const items = isConversation ? "conversations" : "traces";
   const select = isConversation ? "SELECT TraceId, ConversationId" : "SELECT TraceId";
-  const where = isBatch ? ` WHERE ${periodConditionsOf(level).join(" AND ")}` : "";
-  const window = isBatch ? " in the window" : "";
-  return `Write a statement over ${items}${window}, such as ${select} FROM ${items}${where}.`;
+  const window = isBatch ? " Each batch reads only its own window." : "";
+  return `Write a statement over ${items}, such as ${select} FROM ${items}.${window}`;
+}
+
+/** The Variables tab; it reads the project's span names and metadata keys only while open. */
+function VariablesPane({
+  what,
+  projectId,
+  upstreamNames,
+  unreadNames,
+  levelSettings,
+}: {
+  what: WhatToEvaluate;
+  projectId: string | undefined;
+  upstreamNames: readonly string[];
+  unreadNames: readonly string[] | undefined;
+  levelSettings: LevelSettingsValue;
+}) {
+  const projectFields = useProjectFields({ projectId });
+  return (
+    <QueryVariablesRows
+      parts={what.parts}
+      isEditable={what.isEditableInWords}
+      onChange={what.editParts}
+      upstreamNames={upstreamNames}
+      unreadNames={unreadNames}
+      levelSettings={levelSettings}
+      projectFields={projectFields}
+    />
+  );
+}
+
+/** The Plain words pane, reading the project's fields only while it shows. */
+function PlainWordsPane({
+  what,
+  projectId,
+  reading,
+  levelSettings,
+  isUpstream,
+}: {
+  what: WhatToEvaluate;
+  projectId: string | undefined;
+  reading: SentenceReading | undefined;
+  levelSettings: LevelSettingsValue;
+  isUpstream: boolean;
+}) {
+  const projectFields = useProjectFields({ projectId });
+  return (
+    <PlainWordsSentence
+      parts={what.parts}
+      isEditable={what.isEditableInWords}
+      onChange={what.editParts}
+      reading={reading}
+      levelSettings={levelSettings}
+      projectFields={projectFields}
+      reservedNames={isUpstream ? UPSTREAM_VARIABLE_NAMES : []}
+    />
+  );
 }
 
 export function WhatToEvaluateSection({
   what,
   reading,
   endRuleIssues,
+  unreadNames,
 }: {
+  /** The variables the judge's prompt never names, marked on their rows. */
+  unreadNames?: readonly string[];
   what: WhatToEvaluate;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
   /** What stops the end rule from being saved, shown on its controls. */
   endRuleIssues?: EndRuleIssues | undefined;
 }) {
-  const [isQueryShown, setIsQueryShown] = useState(false);
   const isMicrobatchOn = useMonitorHost().isEditorEnabled() === true;
-  const issues = what.check.status === "invalid" ? what.check.issues : [];
   const upstreamIds = what.runsAfter;
   const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
-  const lineTone = toneLines(what.statement);
+  const projectId = useMonitorHost().scope().projectId;
+  const renderInput = lentQueryInput({
+    projectId,
+    isBatch: what.isBatch,
+  });
   const levelSettings: LevelSettingsValue = {
     level: what.level,
     isBatch: what.isBatch,
@@ -93,6 +140,8 @@ export function WhatToEvaluateSection({
     endRuleIssues: endRuleIssues ?? what.endRuleIssues,
     schedule: what.schedule,
     onPeriodChange: what.setBatchPeriod,
+    onSlotChange: what.setBatchSlot,
+    onWindowDaysChange: what.setBatchWindowDays,
     onBatchItemChange: what.setBatchItem,
   };
 
@@ -107,39 +156,27 @@ export function WhatToEvaluateSection({
       query={{
         statement: what.statement,
         onChange: what.writeStatement,
-        lineTone,
+        renderInput,
         emptyHint: emptyHintOf({ level: what.level, isBatch: what.isBatch }),
       }}
       panes={{
         plain: (
-          <PlainWordsSentence
-            parts={what.parts}
-            isEditable={what.isEditableInWords}
-            onChange={what.editParts}
+          <PlainWordsPane
+            what={what}
+            projectId={projectId}
             reading={reading}
             levelSettings={levelSettings}
+            isUpstream={isUpstream}
           />
         ),
         variables: (
-          <VStack align="stretch" gap={3}>
-            <QueryVariablesRows
-              parts={what.parts}
-              isEditable={what.isEditableInWords}
-              onChange={what.editParts}
-              isQueryShown={isQueryShown}
-              onQueryShownChange={setIsQueryShown}
-              upstreamNames={upstreamNames}
-              levelSettings={levelSettings}
-            />
-            {isQueryShown && (
-              <StatementQueryEditor
-                statement={what.statement}
-                issues={issues}
-                onChange={what.writeStatement}
-                lineTone={lineTone}
-              />
-            )}
-          </VStack>
+          <VariablesPane
+            what={what}
+            projectId={projectId}
+            upstreamNames={upstreamNames}
+            unreadNames={unreadNames}
+            levelSettings={levelSettings}
+          />
         ),
       }}
       renderFrame={({ tabs, body }) => (

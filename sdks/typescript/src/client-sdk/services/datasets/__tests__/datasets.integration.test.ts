@@ -659,52 +659,124 @@ describe("Feature: Dataset TypeScript SDK", () => {
     });
 
     describe("when using replace strategy", () => {
-      describe("when the dataset has existing records", () => {
-        let deleteCallCount = 0;
+      /** A dataset held by the fake server: rows by id, paged like the API. */
+      function useStoredDataset(input: {
+        oldIds: string[];
+        upload: "accept" | "refuse";
+        /** Delete calls that succeed before every later one fails. */
+        deletesBeforeFailure?: number;
+      }) {
+        const rows = new Map(input.oldIds.map((id) => [id, recordFixture({ id })]));
+        const deleted: string[][] = [];
 
-        beforeEach(() => {
-          deleteCallCount = 0;
+        server.use(
+          http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, ({ request }) => {
+            const url = new URL(request.url);
+            const page = Number(url.searchParams.get("page") ?? 1);
+            const limit = Number(url.searchParams.get("limit") ?? 50);
+            const all = [...rows.values()];
+            return HttpResponse.json({
+              data: all.slice((page - 1) * limit, page * limit),
+              pagination: {
+                page,
+                limit,
+                total: all.length,
+                totalPages: Math.ceil(all.length / limit),
+              },
+            });
+          }),
+          http.delete(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, async ({ request }) => {
+            if (deleted.length >= (input.deletesBeforeFailure ?? Infinity)) {
+              return HttpResponse.json({ error: "Internal" }, { status: 500 });
+            }
+            const { recordIds } = (await request.json()) as { recordIds: string[] };
+            deleted.push(recordIds);
+            for (const id of recordIds) rows.delete(id);
+            return HttpResponse.json({ deletedCount: recordIds.length });
+          }),
+          http.post(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/upload`, () => {
+            if (input.upload === "refuse") {
+              return HttpResponse.json(
+                {
+                  error: "column_mismatch",
+                  message: "The file's columns do not match the dataset's columns",
+                },
+                { status: 422 },
+              );
+            }
+            rows.set("rec-new", recordFixture({ id: "rec-new" }));
+            return HttpResponse.json({ datasetId: "dataset_abc123", recordsCreated: 1 });
+          }),
+        );
 
-          server.use(
-            // First listRecords call returns records; second returns empty
-            http.get(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
-              if (deleteCallCount === 0) {
-                return HttpResponse.json({
-                  data: [recordFixture({ id: "rec-0" }), recordFixture({ id: "rec-1" })],
-                  pagination: { page: 1, limit: 1000, total: 2, totalPages: 1 },
-                });
-              }
-              return HttpResponse.json({
-                data: [],
-                pagination: { page: 1, limit: 1000, total: 0, totalPages: 0 },
-              });
-            }),
-            // deleteRecords
-            http.delete(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/records`, () => {
-              deleteCallCount++;
-              return HttpResponse.json({ deletedCount: 2 });
-            }),
-            // uploadFile after deletion
-            http.post(`${TEST_ENDPOINT}/api/v1/dataset/:slugOrId/upload`, async () => {
-              return HttpResponse.json({
-                records: [recordFixture({ id: "rec-new" })],
-              });
-            }),
-          );
+        return { rowIds: () => [...rows.keys()], deleted };
+      }
+
+      describe("when the server refuses the new file", () => {
+        /** @scenario "Upload with replace strategy keeps the existing records when the file is refused" */
+        it("throws and leaves every existing record in place", async () => {
+          const store = useStoredDataset({ oldIds: ["rec-0", "rec-1"], upload: "refuse" });
+          const file = new File(["id,output\nhello,world"], "data.csv", { type: "text/csv" });
+
+          const error = await langwatch.datasets
+            .upload("my-data", file, { ifExists: "replace" })
+            .catch((e: unknown) => e);
+
+          expect(error).toBeInstanceOf(DatasetApiError);
+          expect((error as DatasetApiError).status).toBe(422);
+          expect(store.deleted).toEqual([]);
+          expect(store.rowIds()).toEqual(["rec-0", "rec-1"]);
         });
+      });
 
-        /** @scenario "Upload with replace strategy deletes records then uploads" */
-        it("deletes all existing records before uploading", async () => {
-          const file = new File(["input,output\nhello,world"], "data.csv", {
-            type: "text/csv",
-          });
+      describe("when the server accepts the new file", () => {
+        /** @scenario "Upload with replace strategy replaces every existing record with the file's rows" */
+        it("leaves only the new rows, across more than one page of old rows", async () => {
+          const oldIds = Array.from({ length: 1001 }, (_, i) => `rec-${i}`);
+          const store = useStoredDataset({ oldIds, upload: "accept" });
+          const file = new File(["input,output\nhello,world"], "data.csv", { type: "text/csv" });
 
           const result = await langwatch.datasets.upload("my-data", file, {
             ifExists: "replace",
           });
 
-          expect(deleteCallCount).toBe(1);
-          expect(result.records).toHaveLength(1);
+          expect(result.recordsCreated).toBe(1);
+          expect(store.rowIds()).toEqual(["rec-new"]);
+        });
+      });
+
+      describe("when removing the old records fails after the upload", () => {
+        /** @scenario "Upload with replace strategy keeps both old and new records when the old ones cannot be removed" */
+        it("throws an error that says both old and new rows are there", async () => {
+          const store = useStoredDataset({
+            oldIds: ["rec-0", "rec-1"],
+            upload: "accept",
+            deletesBeforeFailure: 0,
+          });
+          const file = new File(["input,output\nhello,world"], "data.csv", { type: "text/csv" });
+
+          const error = await langwatch.datasets
+            .upload("my-data", file, { ifExists: "replace" })
+            .catch((e: unknown) => e);
+
+          expect(error).toBeInstanceOf(DatasetApiError);
+          expect((error as DatasetApiError).operation).toBe("replace: remove old records");
+          expect((error as DatasetApiError).status).toBe(500);
+          expect(store.rowIds()).toEqual(["rec-0", "rec-1", "rec-new"]);
+        });
+
+        it("keeps the new rows and the old rows not yet removed when a later batch fails", async () => {
+          const oldIds = Array.from({ length: 2000 }, (_, i) => `rec-${i}`);
+          const store = useStoredDataset({ oldIds, upload: "accept", deletesBeforeFailure: 1 });
+          const file = new File(["input,output\nhello,world"], "data.csv", { type: "text/csv" });
+
+          const error = await langwatch.datasets
+            .upload("my-data", file, { ifExists: "replace" })
+            .catch((e: unknown) => e);
+
+          expect((error as DatasetApiError).operation).toBe("replace: remove old records");
+          expect(store.deleted).toEqual([oldIds.slice(0, 1000)]);
+          expect(store.rowIds()).toEqual([...oldIds.slice(1000), "rec-new"]);
         });
       });
     });

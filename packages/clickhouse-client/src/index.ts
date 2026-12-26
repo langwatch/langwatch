@@ -182,7 +182,15 @@ export {
   TenantGuard,
   TenantScopeError,
 } from "./tenantGuard.ts";
-export type { QueryErrorDescriptor, QueryOutcome, Span, TraceOptions, Tracer } from "./tracing.ts";
+export type {
+  QueryErrorDescriptor,
+  QueryOutcome,
+  Span,
+  StatementPlace,
+  TracedWrite,
+  TraceOptions,
+  Tracer,
+} from "./tracing.ts";
 export { describeQueryError, QueryTracer, SPAN_ATTRIBUTES } from "./tracing.ts";
 export type {
   RetentionDaysProvider,
@@ -204,6 +212,25 @@ export {
   DEFAULT_CLICKHOUSE_SCHEMA_LOCK_PATH,
   type ClickHouseSchemaLockOptions,
 } from "./schema-lock.ts";
+
+export {
+  MANAGED_SERVER_CLUSTER,
+  MANAGED_SERVER_QUERY_SETTINGS,
+  parseServerKinds,
+  SERVER_KIND_ENV_PREFIX,
+  ServerKindUnreadableError,
+  serverKindOf,
+  serverKindsWithoutRoute,
+} from "./serverKind.ts";
+export type { ClickHouseServerKind, ServerKinds } from "./serverKind.ts";
+export {
+  MANAGED_SERVER_STARTING_STATEMENTS,
+  managedStatementShare,
+  QUERY_LIMIT_QUERY,
+  queryLimitOf,
+  SERVER_QUERY_LIMIT_QUERY,
+} from "./queryLimit.ts";
+export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";
 
 /** Every time-partitioned table's prunable columns — the one map the cold-scan
  * detector and the analytics-server JOIN bound guard both read, so they can't
@@ -268,6 +295,7 @@ export {
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,
+  idIndexTenantsStatement,
 } from "./idIndexRetention.ts";
 export type {
   FillIdIndexesOptions,
@@ -337,3 +365,21 @@ export {
   TenantScopedReader,
   tenantScopeKey,
 } from "./authorized-reads.ts";
+export {
+  identityOf,
+  SystemIdentityAbsentError,
+  SystemIdentityAbsentErrorFactory,
+  type ClickHouseIdentity,
+  type IdentityOperation,
+} from "./identity/statementIdentity.ts";
+export {
+  ShadowSampler,
+  type ShadowDivergence,
+  type ShadowSamplerOptions,
+} from "./identity/shadowSampler.ts";
+export {
+  TENANT_IDS_SETTING,
+  TENANT_SETTING_PREFIX,
+  TenantSettingError,
+  type TenantSettingViolation,
+} from "./identity/tenantSetting.ts";
