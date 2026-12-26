@@ -66,6 +66,26 @@ export function cellsOfTraces({
 export const runKeyOfCell = (cell: ExperimentRunCell): string =>
   makeExperimentRunKey(cell.experimentId, cell.runId);
 
+/** Per run key, the ids of the verdict events an erasure takes; a run without any has none. */
+export type VerdictIdsByRun = ReadonlyMap<string, readonly string[]>;
+
+/** Everything the attempts of one erasure recorded, each run and verdict once. */
+export function verdictsByRun(
+  records: readonly {
+    runKeys: readonly string[];
+    verdicts?: readonly { runKey: string; eventIds: readonly string[] }[] | undefined;
+  }[],
+): VerdictIdsByRun {
+  const byRun = new Map<string, Set<string>>();
+  for (const { runKeys, verdicts = [] } of records) {
+    for (const runKey of runKeys) byRun.set(runKey, byRun.get(runKey) ?? new Set());
+    for (const { runKey, eventIds } of verdicts) {
+      byRun.set(runKey, new Set([...(byRun.get(runKey) ?? []), ...eventIds]));
+    }
+  }
+  return new Map([...byRun].map(([runKey, eventIds]) => [runKey, [...eventIds]]));
+}
+
 /**
  * Accepts the evaluator results an erasure of these cells takes (ADR-217 §12): a verdict names no
  * trace, but its inputs are the cell's output. A comparison is judged under its own target over

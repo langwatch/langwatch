@@ -584,6 +584,13 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the session or run is found again and the erase is finished
 
   @unit
+  Scenario: A retry leaves out the verdicts an earlier attempt found, though its read finds none
+    Given an attempt found the verdicts on a trace's results and stopped before the run was rebuilt
+    And one replica finished the delete while another still answers the erased events
+    When the erase is retried and its first read finds no verdict
+    Then the rebuilt run counts none of those verdicts
+
+  @unit
   Scenario: Another owner's late write waits while the deleted traces cannot be read
     Given the record of deleted traces cannot be read
     When an owner is about to write a row or event that names a trace

@@ -301,6 +301,10 @@ const foundFact = {
     projectId: "project-1",
     chunkIndex: 0,
     runKeys: ["exp:run", "run"],
+    verdicts: [
+      { runKey: "exp:run", eventIds: ["project-1/exp/comparison", "project-1/exp/own"] },
+      { runKey: "run", eventIds: ["project-1//own"] },
+    ],
   },
 };
 const erasedFact = {
@@ -447,6 +451,26 @@ describe("ExperimentTraceErasureService", () => {
         totals: LEFT_AFTER_ERASURE.totals,
         looseOutputs: LEFT_AFTER_ERASURE.looseOutputs,
       });
+    });
+
+    /** @scenario A retry leaves out the verdicts an earlier attempt found, though its read finds none */
+    it("folds the verdicts an earlier attempt found in no run, though a retry's read finds none", async () => {
+      const folds = FailingFolds.create();
+      const { service, runEvents, left, erasureEvents } = await ran({ folds });
+      vi.spyOn(runEvents, "erase").mockResolvedValue(undefined);
+      folds.refuses = true;
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow("Redis refused the write");
+      folds.refuses = false;
+      vi.spyOn(runEvents, "read").mockResolvedValue([]);
+
+      await service.eraseMarkedTraces({ ...delivery, deliveryAttempt: 2 });
+
+      const { totals, looseOutputs } = await left();
+      expect({ totals, looseOutputs }).toEqual({
+        totals: LEFT_AFTER_ERASURE.totals,
+        looseOutputs: LEFT_AFTER_ERASURE.looseOutputs,
+      });
+      expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
     });
   });
 

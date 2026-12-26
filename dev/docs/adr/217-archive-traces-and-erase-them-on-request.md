@@ -117,10 +117,12 @@ event log too (`OwnEventStore.findAggregateIdsOfTraces`). It reads the payloads 
 `experiment_run` events, once per marked chunk and only in the background job. The read skips
 events received before the chunk's own floor (`tracesFromMs` on `traces_marked`, a week before the
 traces were first seen). The floor is on the time we received the event, because a caller can
-backdate its occurred time. Before it erases anything it records the runs it found on its own
-erasure aggregate (`lw.experiment.trace_runs_found`). That event exists because a run without an
+backdate its occurred time. Before it erases anything it records the runs it found, with the ids of
+the verdict events on them, on its own erasure aggregate (`lw.experiment.trace_runs_found`). That event exists because a run without an
 experiment has no row: once its events naming the traces are gone, nothing else tells a retry which
-run to rebuild. It holds run ids only, never a trace id or content, and expires with the project's
+run to rebuild, and because a verdict names no trace: once it is gone from one replica, nothing
+else tells a retry to leave it out of a rebuild that reads another. It holds run and event ids only,
+never a trace id or content, and expires with the project's
 experiment retention; the erased and failed facts beside it never expire. It erases the
 verdicts first and the events naming the traces after them. A retry finds the runs in the event
 log until those events are gone, and by that record afterwards, so a run is still rebuilt when an
@@ -260,7 +262,11 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
     then, so the other replicas finish it. Asked alone, a rebuild could still read the erased events
     from a replica that is behind. So the rebuild is told which traces and events were erased and folds
     none of them, whatever its read returns, and it reads with `apply_mutations_on_fly`, which also
-    leaves out what another chunk's delete in that replica's queue names.
+    leaves out what another chunk's delete in that replica's queue names. One gap is left when a
+    replica is asked alone: a new event of an aggregate that lost its fold row folds the history from
+    the log without either, so read from a replica that is still behind it brings erased events back.
+    That read is the ordinary one of every pipeline, so it does not apply unfinished deletes; naming
+    the cluster closes the gap, and a repeat with `everyTrace` (point 19) erases what came back.
 
     A rebuild deletes an aggregate's old row and stores a new one under the same key, so the check for
     rows stored since would delete the new one. Its delete carries the id of the marked event instead
