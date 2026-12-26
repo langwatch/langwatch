@@ -1,9 +1,10 @@
 import {
   evaluatorResultErrorTextOf,
-  redactedErrorOf,
+  holdsKeyText,
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import type { EvaluationV3Event } from "@langwatch/experiment-contract";
+import { withholdWhere } from "@langwatch/observability";
 
 /** An evaluator's error stays an evaluator's (ARCHITECTURE §9), as evaluatorErrorResult has it. */
 export function keptAsEvaluatorError(event: EvaluationV3Event): EvaluationV3Event {
@@ -47,7 +48,7 @@ export function cellFailureLogOf({
   cell: { rowIndex: number; targetId: string };
 }): Record<string, unknown> {
   return {
-    error: redactedErrorOf(error),
+    error: withholdWhere({ error, holds: holdsKeyText }),
     ...(evaluatorId === undefined ? {} : { evaluatorId }),
     rowIndex: cell.rowIndex,
     targetId: cell.targetId,

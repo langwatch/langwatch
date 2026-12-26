@@ -8,9 +8,13 @@ from attrs import define as _attrs_define
 from ..models.post_api_monitors_estimate_response_200_type_0_pricing_basis import (
     PostApiMonitorsEstimateResponse200Type0PricingBasis,
 )
+from ..models.post_api_monitors_estimate_response_200_type_0_pricing_detail import (
+    PostApiMonitorsEstimateResponse200Type0PricingDetail,
+)
 from ..models.post_api_monitors_estimate_response_200_type_0_pricing_sized_from_type_0 import (
     PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0,
 )
+from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="PostApiMonitorsEstimateResponse200Type0Pricing")
 
@@ -22,11 +26,17 @@ class PostApiMonitorsEstimateResponse200Type0Pricing:
         basis (PostApiMonitorsEstimateResponse200Type0PricingBasis):
         tokens_per_call (int | None):
         sized_from (None | PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0):
+        detail (PostApiMonitorsEstimateResponse200Type0PricingDetail | Unset): What the basis leaves out.
+            routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because
+            the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model
+            can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted
+            models are off for the organization, so a run is skipped.
     """
 
     basis: PostApiMonitorsEstimateResponse200Type0PricingBasis
     tokens_per_call: int | None
     sized_from: None | PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0
+    detail: PostApiMonitorsEstimateResponse200Type0PricingDetail | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         basis = self.basis.value
@@ -40,6 +50,10 @@ class PostApiMonitorsEstimateResponse200Type0Pricing:
         else:
             sized_from = self.sized_from
 
+        detail: str | Unset = UNSET
+        if not isinstance(self.detail, Unset):
+            detail = self.detail.value
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -49,6 +63,8 @@ class PostApiMonitorsEstimateResponse200Type0Pricing:
                 "sizedFrom": sized_from,
             }
         )
+        if detail is not UNSET:
+            field_dict["detail"] = detail
 
         return field_dict
 
@@ -79,10 +95,18 @@ class PostApiMonitorsEstimateResponse200Type0Pricing:
 
         sized_from = _parse_sized_from(d.pop("sizedFrom"))
 
+        _detail = d.pop("detail", UNSET)
+        detail: PostApiMonitorsEstimateResponse200Type0PricingDetail | Unset
+        if isinstance(_detail, Unset):
+            detail = UNSET
+        else:
+            detail = PostApiMonitorsEstimateResponse200Type0PricingDetail(_detail)
+
         post_api_monitors_estimate_response_200_type_0_pricing = cls(
             basis=basis,
             tokens_per_call=tokens_per_call,
             sized_from=sized_from,
+            detail=detail,
         )
 
         return post_api_monitors_estimate_response_200_type_0_pricing

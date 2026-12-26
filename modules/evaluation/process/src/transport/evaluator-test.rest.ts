@@ -16,6 +16,7 @@ import {
 } from "@langwatch/evaluation-contract";
 
 import { onlineEvaluationReaderCredential } from "./online-evaluation-estimate.rest.ts";
+import { runSpends } from "./online-evaluation-test.rest.ts";
 
 export const evaluatorTestRest = defineRestRouter(EvaluationApi)
   .withNamespace("evaluators")
@@ -32,6 +33,9 @@ export const evaluatorTestRest = defineRestRouter(EvaluationApi)
   .withInput(evaluatorRestTestInputSchema)
   .withPermission(["evaluations:manage", "traces:view", "cost:view"])
   .spends()
+  .confirmsSpending(
+    runSpends({ resource: "evaluator", action: "test", body: evaluatorRestTestInputSchema }),
+  )
   .runsCode()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(evaluatorRestTestResultSchema)

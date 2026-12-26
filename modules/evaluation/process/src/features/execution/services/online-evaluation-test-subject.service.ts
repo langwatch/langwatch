@@ -38,6 +38,10 @@ export type OnlineEvaluationTestScope = Pick<
   "level" | "query" | "schedule" | "preconditions" | "mappings"
 >;
 
+/** How the run judges, with what a person would call it. */
+export type OnlineEvaluationTestJudge = ConfiguredJudge &
+  Readonly<{ workflowId: string | null; name: string }>;
+
 type JudgedBy = Pick<MonitorWithEvaluator, "evaluator" | "checkType" | "parameters">;
 
 type OnlineEvaluationTestSubjectDeps = Readonly<{
@@ -102,11 +106,15 @@ export class OnlineEvaluationTestSubjectService {
     projectId: string;
     subject: OnlineEvaluationTestSubject;
     saved: MonitorWithEvaluator | undefined;
-  }): Promise<ConfiguredJudge & Readonly<{ workflowId: string | null }>> {
+  }): Promise<OnlineEvaluationTestJudge> {
     const judgedBy = await this.judgedBy({ projectId, subject, saved });
     const judge = await this.deps.judges.judgeOf(judgedBy);
     const { evaluator } = judgedBy;
-    return { ...judge, workflowId: evaluator?.workflowId ?? null };
+    return {
+      ...judge,
+      workflowId: evaluator?.workflowId ?? null,
+      name: evaluator?.name ?? judge.resolved.evaluatorType,
+    };
   }
 
   private async judgedBy({

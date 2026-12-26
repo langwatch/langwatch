@@ -49,6 +49,13 @@ Feature: Test an evaluator over the API
     Then the request is refused with 422 and asks for one
 
   @integration
+  Scenario: Langy's evaluator test waits for a click
+    When Langy tests an evaluator on two rows with a limit of 1 USD
+    Then the request is refused with langy_confirmation_required and no judge runs
+    And the card names the evaluator, the two rows and the 1 USD
+    And after a Yes the same request runs
+
+  @integration
   Scenario: Each missing permission refuses an evaluator test
     Given a key without evaluations:manage, traces:view or cost:view
     When it tests an evaluator

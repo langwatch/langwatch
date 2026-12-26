@@ -139,7 +139,7 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
       const printed = vi.spyOn(process.stdout, "write").mockReturnValue(true);
       const report = await clickhouseCopyOrganization({
         input: { environment: environmentWith(), connections: { database: { client: prisma } } },
-        args: ["--org", ORG, "--label", "dedicated"],
+        args: ["--org", ORG, "--label", "dedicated", "--max-server-memory-percent=0"],
       });
 
       expect(report.dryRun).toBe(true);
@@ -185,6 +185,7 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
           "dedicated",
           "--dry-run=false",
           "--min-free-disk-percent=1",
+          "--max-server-memory-percent=0",
         ],
       });
       const result = await admin!.query({

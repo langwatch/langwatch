@@ -110,6 +110,30 @@ export type OnlineEvaluationReader =
   | Readonly<{ id: string }>
   | Readonly<{ credential: RestProjectCredentialPrincipal }>;
 
+/** A paid run asked for over a key, before anything of it runs. */
+export type OnlineEvaluationTestSpendingRequest = Readonly<{
+  projectId: string;
+  input:
+    | OnlineEvaluationRestTestInput
+    | OnlineEvaluationRestBacktestInput
+    | OnlineEvaluationRestDatasetBacktestInput
+    | EvaluatorRestTestInput;
+}>;
+
+/** What a paid run judges with, how much of it, and the most it may spend. */
+export type OnlineEvaluationPaidTest = Readonly<{
+  isPaid: true;
+  subject: "online evaluation" | "evaluator";
+  name: string;
+  /** The most it judges, in words: `10 traces`. */
+  most: string;
+  limitUsd: number;
+  /** False for a workflow or custom code, whose cost the limit cannot stop. */
+  isCostReadable: boolean;
+}>;
+
+export type OnlineEvaluationTestStart = OnlineEvaluationPaidTest | Readonly<{ isPaid: false }>;
+
 /** One request of an API key that tests an online evaluation; the signal ends when it hangs up. */
 export type OnlineEvaluationKeyRequest<Input> = Readonly<{
   projectId: string;
@@ -164,6 +188,13 @@ export interface EvaluationApi {
   previewOnlineEvaluationForKey(
     request: OnlineEvaluationKeyRequest<OnlineEvaluationRestPreviewInput>,
   ): Promise<OnlineEvaluationRestPreview>;
+  /**
+   * What a paid run over a key would start, for the yes Langy asks first, or that it costs
+   * nothing. Refuses what the run itself would refuse, and judges nothing.
+   */
+  previewKeyTestSpending(
+    request: OnlineEvaluationTestSpendingRequest,
+  ): Promise<OnlineEvaluationTestStart>;
   /**
    * Test it as an API key: the page's run under a spending limit, with what it cost. Refused
    * without a limit when the evaluator can cost money, and while a budget blocks.

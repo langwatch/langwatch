@@ -118,6 +118,50 @@ Feature: Preview, test and backtest an online evaluation over the API
       When four calls ask to run
       Then the others wait until the first shows its cost
 
+  Rule: Langy asks the person before a paid run
+
+    A key Langy works with starts a test or a backtest only after the person clicked Yes on a card
+    for exactly that request, as specs/langy/langy-spending-confirmation.feature says. Other keys
+    are not asked, and a preview costs nothing.
+
+    @integration
+    Scenario: Langy's test waits for a click that names the limit
+      Given a saved online evaluation "Angry customers"
+      When Langy tests it on up to 10 traces with a limit of 0.5 USD
+      Then the request is refused with langy_confirmation_required and no judge runs
+      And the card names the evaluation, the 10 traces and the 0.5 USD
+      And after a Yes the same request runs once
+
+    @integration
+    Scenario: Langy's backtests wait for a click too
+      When Langy backtests an evaluation on past traces, or a judge on a dataset
+      Then each request is refused with langy_confirmation_required and no judge runs
+      And the card says how many traces or dataset rows it judges at most
+
+    @integration
+    Scenario: The card says when the limit cannot stop a run
+      Given an online evaluation judged by a workflow
+      When Langy tests it with a limit
+      Then the card says its cost cannot be read, so the limit cannot stop it
+
+    @integration
+    Scenario: A paid run that would be refused shows no card
+      When Langy sends a test without a limit, with a spent budget or of an unknown evaluation
+      Then the request is refused for that reason
+      And no card is shown
+
+    @integration
+    Scenario: What costs nothing asks for no click
+      When Langy previews an evaluation, or tests a check that calls no model
+      Then the request runs
+      And no card is shown
+
+    @integration
+    Scenario: Another key tests without a click
+      When a person's own API key tests an evaluation
+      Then the test runs
+      And no card is shown
+
   Rule: A backtest compares the answers
 
     @integration

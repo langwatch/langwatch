@@ -122,7 +122,9 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
       expect(typeof body.error).toBe("string");
       expect(body.error).toContain("data");
       expect(loggerSpies.warn).toHaveBeenCalledWith(
-        expect.objectContaining({ zodIssues: expect.anything() }),
+        expect.objectContaining({
+          err: expect.objectContaining({ issues: expect.anything() }),
+        }),
         expect.any(String),
       );
       expect(loggerSpies.error).not.toHaveBeenCalled();

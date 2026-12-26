@@ -12,3 +12,10 @@ Feature: The API surface's own answers
     Given a tRPC mutation declared with no input
     When the browser client posts it as JSON with an empty body
     Then the mutation runs and answers 200
+
+  @unit
+  Scenario: A query is answered when its input comes in the body of a POST
+    Given a tRPC query whose input is longer than a URL may be
+    When the browser client posts it
+    Then the query runs on that input and answers 200
+    And a mutation asked for with a GET is still refused

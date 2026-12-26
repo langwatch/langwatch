@@ -25,16 +25,24 @@ type OnlineEvaluationTestSpendingDeps = Readonly<{
   estimates: Pick<OnlineEvaluationEstimateService, "estimate">;
 }>;
 
-type Request = Readonly<{
+type Asked = Readonly<{
   projectId: string;
   monitorId: string | undefined;
   judge: ConfiguredJudge;
   limitUsd: number | undefined;
-  /** What the query reads, for the price of one call; left out for a dataset's rows. */
-  scope?: OnlineEvaluationTestScope | undefined;
-  by: OnlineEvaluationReader;
-  closed?: AbortSignal | undefined;
 }>;
+
+type Request = Asked &
+  Readonly<{
+    /** What the query reads, for the price of one call; left out for a dataset's rows. */
+    scope?: OnlineEvaluationTestScope | undefined;
+    by: OnlineEvaluationReader;
+    closed?: AbortSignal | undefined;
+  }>;
+
+type OnlineEvaluationTestLimit =
+  | Readonly<{ isPaid: false }>
+  | Readonly<{ isPaid: true; limitUsd: number }>;
 
 /** The gate a test's calls go through, and the limit it was given; null when nothing is paid. */
 export type OnlineEvaluationTestAllowance = Readonly<{
@@ -54,10 +62,20 @@ export class OnlineEvaluationTestSpendingService {
 
   private constructor(private readonly deps: OnlineEvaluationTestSpendingDeps) {}
 
-  async allow(request: Request): Promise<OnlineEvaluationTestAllowance> {
-    const { judge, limitUsd, closed } = request;
+  /** Whether a run can cost money, and then the limit it was given, once no budget blocks it. */
+  async limitOf(request: Asked): Promise<OnlineEvaluationTestLimit> {
+    const { judge, limitUsd } = request;
     const { evaluatorType } = judge.resolved;
-    if (!testCanCostMoney({ evaluatorType, engine: judge.engine })) {
+    if (!testCanCostMoney({ evaluatorType, engine: judge.engine })) return { isPaid: false };
+    if (limitUsd === undefined) throw new OnlineEvaluationTestLimitRequiredError();
+    await this.assertBudgetsLeft(request);
+    return { isPaid: true, limitUsd };
+  }
+
+  async allow(request: Request): Promise<OnlineEvaluationTestAllowance> {
+    const { closed } = request;
+    const limit = await this.limitOf(request);
+    if (!limit.isPaid) {
       const gate = OnlineEvaluationSpendingGate.create({
         limitUsd: null,
         costPerCallUsd: null,
@@ -65,8 +83,7 @@ export class OnlineEvaluationTestSpendingService {
       });
       return { gate, limitUsd: null };
     }
-    if (limitUsd === undefined) throw new OnlineEvaluationTestLimitRequiredError();
-    await this.assertBudgetsLeft(request);
+    const { limitUsd } = limit;
     const costPerCallUsd = await this.priceOf(request);
     if (costPerCallUsd !== null && costPerCallUsd > limitUsd) {
       throw new OnlineEvaluationTestLimitTooLowError({ limitUsd, costPerCallUsd });
@@ -78,7 +95,7 @@ export class OnlineEvaluationTestSpendingService {
   }
 
   /** Refuses while a budget that blocks is spent, for each model the judge names. */
-  private async assertBudgetsLeft({ projectId, monitorId, judge }: Request): Promise<void> {
+  private async assertBudgetsLeft({ projectId, monitorId, judge }: Asked): Promise<void> {
     for (const model of judgeModelsOf(judge.settings)) {
       const asked = { projectId, monitorId, model };
       if ((await this.budgetOf(asked)).decision !== "stop") continue;

@@ -3,6 +3,7 @@
  * contract's rules, and writing it back without losing what the form does not show.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { onlineEvaluationEstimateEngineSchema } from "@langwatch/evaluation-contract";
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
@@ -480,6 +481,131 @@ describe("given a draft to save", () => {
   });
 });
 
+describe("given a Decision model draft the cost strip prices", () => {
+  const DECISION: JudgeDraft = { ...DEFAULT_JUDGE, engine: "decision" };
+  const yesNo = { id: "q1", kind: "boolean", instructions: "Is it polite?" } as const;
+  const score = {
+    id: "q2",
+    kind: "score",
+    instructions: "How polite is it?",
+    range: { min: 1, max: 5 },
+  } as const;
+
+  /** @scenario "The estimate is told each question a save asks, in its own words" */
+  it.each([
+    { name: "pass or fail alone", draft: {}, asks: { questions: 1, resultType: "pass_fail" } },
+    {
+      name: "a score check",
+      draft: { resultType: "score" as const, scoreMin: 1, scoreMax: 7 },
+      asks: { questions: 1, resultType: "score", range: { min: 1, max: 7 } },
+    },
+    {
+      name: "a category check with a score question and a reason",
+      draft: {
+        resultType: "category" as const,
+        categories: [{ name: "refund", description: "money back" }],
+        questions: [score],
+        reasons: ["rude"],
+      },
+      asks: {
+        questions: 3,
+        resultType: "category",
+        categories: [{ name: "refund", description: "money back" }],
+        extraQuestions: [score],
+        reasons: [{ name: "rude", description: "" }],
+      },
+    },
+    {
+      name: "a blank reason and a blank question, which are not saved",
+      draft: { reasons: [" "], questions: [{ ...score, instructions: " " }] },
+      asks: { questions: 1, resultType: "pass_fail" },
+    },
+  ])("names the questions of $name", ({ draft, asks }) => {
+    const { prompt } = DECISION;
+    const engine = estimateEngineOf({ ...DECISION, ...draft });
+
+    expect(engine).toEqual({ kind: "decision", prompt, ...asks });
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+  });
+
+  /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  it("opens a stored 0 to 100 question as it is and prices it on ten levels", () => {
+    const wide = { ...score, range: { min: 0, max: 100 } };
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt: "Is it polite?" },
+      },
+      engine: { kind: "decision", resultType: "pass_fail", questions: [wide] },
+    });
+    if (reading.kind !== "editable") throw new Error(reading.reason);
+    const engine = estimateEngineOf(reading.judge);
+
+    expect(reading.judge.questions).toEqual([wide]);
+    expect(engine?.extraQuestions).toEqual([{ ...score, range: { min: 1, max: 10 } }]);
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+  });
+
+  /** @scenario "A draft at its saved limits is estimated" */
+  it("takes a draft whose questions, categories and reasons fill their limits", () => {
+    const at = (count: number, name: string) =>
+      Array.from({ length: count }, (_, index) => ({
+        name: `${name}_${index}`,
+        description: "d".repeat(500),
+      }));
+    const engine = estimateEngineOf({
+      ...DECISION,
+      resultType: "category",
+      prompt: "p".repeat(100_000),
+      categories: at(255, "category"),
+      questions: Array.from({ length: 4 }, (_, index) => ({
+        id: `question_${index + 1}`,
+        kind: "category" as const,
+        instructions: "q".repeat(2_000),
+        options: at(20, "answer"),
+      })),
+      reasons: Array.from({ length: 12 }, (_, index) => `${"r".repeat(60)}_${index}`),
+    });
+
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+    // Well past what a server takes in a URL, so the strip sends it in a request's body.
+    expect(JSON.stringify(engine).length).toBeGreaterThan(200_000);
+  });
+
+  /** @scenario "The estimate counts the questions a save keeps" */
+  it.each([
+    { name: "a blank question", questions: [{ ...score, instructions: " " }], count: 1 },
+    {
+      name: "one written and one blank question",
+      questions: [yesNo, { ...yesNo, id: "q3", instructions: "" }],
+      count: 2,
+    },
+    { name: "two written questions", questions: [yesNo, { ...yesNo, id: "q3" }], count: 3 },
+  ])("counts $count question(s) for $name", ({ questions, count }) => {
+    expect(estimateEngineOf({ ...DECISION, questions })).toMatchObject({ questions: count });
+  });
+
+  /** @scenario "The estimate counts every question a save asks, up to the most it keeps" */
+  it("counts the verdict, the most extra questions and a reason", () => {
+    const questions = [1, 2, 3, 4].map((n) => ({ ...yesNo, id: `q${n}` }));
+    const engine = estimateEngineOf({ ...DECISION, questions, reasons: ["rude"] });
+
+    expect(engine).toMatchObject({ questions: 6, extraQuestions: questions });
+    expect(engine?.reasons).toHaveLength(1);
+  });
+
+  /** @scenario "The estimate is told each question a save asks, in its own words" */
+  it("names no questions for an LLM judge", () => {
+    expect(Object.keys(estimateEngineOf(LLM) ?? {}).toSorted()).toEqual([
+      "kind",
+      "model",
+      "prompt",
+    ]);
+  });
+});
+
 describe("given a judge written as messages", () => {
   const USER_ONLY = [
     { role: "user" as const, content: "Is {{output}} polite?" },
@@ -819,7 +945,7 @@ describe("given the query changes under a judge question", () => {
         const { from, to } = step.rename;
         const variables = selection.variables?.map((name) => (name === from ? to : name));
         selection = { ...selection, variables };
-        source = sourceWithRename({ source, rename: step.rename, level: selection.level });
+        source = sourceWithRename({ source, rename: step.rename });
       }
       source = sourceOverQuery({ source, selection });
       for (const edit of "type" in step ? step.type : []) {
@@ -863,26 +989,26 @@ describe("given the query changes under a judge question", () => {
       name: "type, change view and back, undo, change view",
       prompt: OWN,
       steps: [TALK, TYPED, TRACE, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "type, change view, undo, change view",
       prompt: OWN,
       steps: [TYPED, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "type, remove, undo, add back",
       prompt: COMPARE,
       written: BOTH,
       steps: [TYPED, TALK, UNDONE, { query: BOTH }],
-      shown: COMPARE,
+      shown: "Compare {{conversation}} with {{conversation}}.",
     },
     {
       name: "type and undo, type, change view, undo, change view",
       prompt: OWN,
       steps: [TYPED_AND_UNDONE, TYPED, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "add a column, type, change view, undo, type again, change view",
@@ -897,6 +1023,35 @@ describe("given the query changes under a judge question", () => {
       shown: `${OWN}!`,
     },
     {
+      name: "change view, type, add the variable back, undo, change view",
+      prompt: POLITE,
+      steps: [TALK, TYPED, { query: BOTH }, UNDONE, TRACE],
+      shown: POLITE,
+    },
+    {
+      name: "type in a default, change view, undo, change view",
+      prompt: DEFAULT_PROMPTS.pass_fail,
+      steps: [TYPED, TALK, UNDONE, TRACE],
+      shown: DEFAULT_PROMPTS.pass_fail,
+    },
+    {
+      name: "break a variable, type elsewhere, mend it, change view",
+      prompt: OWN,
+      steps: [TALK, { type: [cut, (shown) => `So: ${shown}`, (shown) => `${shown}}`] }, TRACE],
+      shown: "So: Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
+    },
+    {
+      name: "remove, add another column, rename it to the name the prompt reads",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [
+        TALK,
+        { query: over("conversation", ["last_output", "conversation"]) },
+        { rename: { from: "last_output", to: "output" } },
+      ],
+      shown: COMPARE,
+    },
+    {
       name: "type in one view, type and undo in the other",
       prompt: "Was {{input}} kind?",
       steps: [TALK, TYPED, TRACE, TYPED_AND_UNDONE, TALK],
@@ -906,13 +1061,13 @@ describe("given the query changes under a judge question", () => {
       name: "type in both views, undo both",
       prompt: OWN,
       steps: [TALK, TYPED, TRACE, TYPED, UNDONE, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "type, change view",
       prompt: POLITE,
       steps: [TALK, TYPED, TRACE],
-      shown: "Is {{input}} and {{output}} polite?!",
+      shown: "Is {{output}} polite?!",
     },
     {
       name: "write another prompt, then the shown words again",
@@ -935,7 +1090,7 @@ describe("given the query changes under a judge question", () => {
       prompt: POLITE,
       written: over("conversation"),
       steps: [{ query: BOTH }, TYPED_AND_UNDONE, TALK],
-      shown: POLITE,
+      shown: "Is {{conversation}} polite?",
     },
     {
       name: "rename, type, undo, rename back",

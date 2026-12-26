@@ -18,8 +18,8 @@ import {
 } from "../../behavior/use-evaluator-form.ts";
 import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
+import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useJudgeTestWork } from "../../behavior/use-judge-test-work.ts";
-import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
   type AssignedLabel,
@@ -30,8 +30,6 @@ import {
 import { EVALUATOR_PAGE_ENGINES } from "../../model/evaluator-variables.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
-import { estimateEngineOf } from "../../model/online-evaluation-judge.ts";
-import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import {
   CONVERSATION_VARIABLE_SOURCES,
   defaultPartsFor,
@@ -73,17 +71,17 @@ function useSharedQueries() {
 
 /** What the picked model costs: one call, and a thousand as the model picker says it. */
 function useJudgePrice({ projectId, form }: { projectId: string; form: EvaluatorForm }) {
-  const estimate = useOnlineEvaluationEstimate({
+  const estimate = useJudgeEstimate({
     projectId,
     statement: PRICED_STATEMENT,
     parses: true,
-    engine: estimateEngineOf(form.judge),
+    judge: form.judge,
   });
-  if (estimate.status !== "estimated" || estimate.engine !== form.judge.engine) return {};
-  const { costPerCallUsd } = estimate.estimate;
+  const { engine } = form.judge;
+  if (estimate.status !== "estimated" || estimate.withheld || estimate.engine !== engine) return {};
   return {
-    costPerCallUsd: costPerCallUsd ?? undefined,
-    modelPrice: estimate.engine === "code" ? undefined : pricePerThousand(costPerCallUsd),
+    costPerCallUsd: estimate.estimate.costPerCallUsd ?? undefined,
+    modelPrice: modelPriceOf({ estimate, engine }),
   };
 }
 

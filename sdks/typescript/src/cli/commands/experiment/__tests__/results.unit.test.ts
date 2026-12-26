@@ -38,7 +38,8 @@ vi.mock("ora", () => ({
   }),
 }));
 
-import { experimentResultsCommand } from "../results";
+import { applyOutputContext, resolveOutputOptions } from "../../../utils/output";
+import { evaluatorColumnHeaders, experimentResultsCommand, parseIndexList } from "../results";
 
 class ProcessExitError extends Error {
   constructor(public code: number) {
@@ -81,6 +82,12 @@ const sampleResults = {
   ],
   timestamps: { createdAt: 0, updatedAt: 0 },
 };
+
+const wholeRun = ({ rows, evaluations }: { rows: number; evaluations: number }) => ({
+  complete: true,
+  dataset: { received: rows, expected: rows },
+  evaluations: { received: evaluations, expected: evaluations },
+});
 
 /**
  * Comparison evaluator verdicts are keyed to row only, not (row, target).
@@ -498,6 +505,476 @@ describe("experimentResultsCommand()", () => {
     });
   });
 
+  describe("given row indices to keep or drop", () => {
+    type IndexPayload = {
+      dataset: { index: number; datasetRow: number; targetId?: string }[];
+      evaluations: {
+        index: number;
+        datasetRow: number;
+        evaluator: string;
+        details?: string;
+        targetId?: string;
+      }[];
+      meta: Record<string, unknown>;
+    };
+
+    describe("when --exclude-index follows --filter failed", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("drops those rows and their evaluations from the answer", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed", excludeIndex: "1" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([2]);
+        expect(payload.evaluations).toEqual([
+          expect.objectContaining({ index: 2, evaluator: "quality", details: "low score" }),
+        ]);
+        expect(payload.meta).toMatchObject({ totalMatching: 1, excludeIndex: [1], index: null });
+      });
+    });
+
+    describe("when --evaluator narrows the columns as well", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("matches the row index, not the row's position in the answer", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { evaluator: "quality", excludeIndex: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([1, 2]);
+        expect(payload.evaluations.map((e) => e.index)).toEqual([2]);
+      });
+    });
+
+    describe("when --index keeps chosen rows", () => {
+      /** @scenario "User keeps only chosen rows by index" */
+      it("returns only those rows and their evaluations", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0, 2" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([0, 2]);
+        expect(payload.evaluations.map((e) => e.index).toSorted((a, b) => a - b)).toEqual([
+          0, 0, 2,
+        ]);
+        expect(payload.meta).toMatchObject({ index: [0, 2], excludeIndex: null, missingIndex: [] });
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
+      it("lists the named rows the run holds no entry for", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0,9" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([0]);
+        expect(payload.meta).toMatchObject({ index: [0, 9], missingIndex: [9] });
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining("dataset rows 9"));
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
+      it("lists a row one target of the run has no entry for", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          dataset: comparisonResults.dataset.filter(
+            (row) => !(row.index === 1 && row.targetId === "target_b"),
+          ),
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0,1" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.meta).toMatchObject({ missingIndex: [1] });
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
+      it("lists a row one repetition has no entry for", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...sampleResults,
+          repeat: 2,
+          dataset: [{ index: 0, entry: { input: "q" } }],
+          evaluations: [],
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.meta).toMatchObject({ missingIndex: [0] });
+      });
+
+      /** @scenario "User keeps only chosen rows by index" */
+      it("never lists a row the run holds that --exclude-index dropped", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "0,2", excludeIndex: "2" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([0]);
+        expect(payload.meta).toMatchObject({ missingIndex: [] });
+      });
+    });
+
+    describe("when --index names rows a recorded target may hold no entry for", () => {
+      const recorded = (...ids: string[]) => ids.map((id) => ({ id, name: id, type: "custom" }));
+      const missingIndexOf = async ({
+        results,
+        options,
+      }: {
+        results: object;
+        options: { index: string; target?: string };
+      }) => {
+        mockGetRunResults.mockResolvedValue(results);
+        const result = await experimentResultsCommand({ experimentSlug: "doc-qa", options });
+        const payload = result?.data as IndexPayload;
+        return payload.meta.missingIndex;
+      };
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists every named row for a --target that stored no entry", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a", "target_b", "target_c"),
+            completeness: wholeRun({ rows: 4, evaluations: 4 }),
+          },
+          options: { target: "target_c", index: "0" },
+        });
+        expect(missingIndex).toEqual([0]);
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining("dataset rows 0"));
+      });
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists every named row on an unscoped read when a recorded target stored no entry", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a", "target_b", "target_c"),
+          },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([0, 1]);
+      });
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it.each([
+        ["no recorded target", null],
+        ["a recorded target", recorded("target_a")],
+      ])("lists every named row of a run with no entries and %s", async (_, targets) => {
+        const missingIndex = await missingIndexOf({
+          results: { ...comparisonResults, targets, dataset: [], evaluations: [] },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([0, 1]);
+      });
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists the rows of a target with no entry whose metric shares its name", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a", "target_b", "target_c"),
+            evaluations: [
+              { evaluator: "target_c", targetId: "target_c", index: 0, status: "processed" },
+            ],
+          },
+          options: { index: "0" },
+        });
+        expect(missingIndex).toEqual([0]);
+      });
+
+      /** @scenario "A target that stored no entry leaves every named row missing" */
+      it("lists a row that failed before a target that then stored nothing", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...sampleResults,
+            targets: recorded("target_c"),
+            dataset: [{ index: 0, entry: { input: "q1" }, error: "boom" }],
+            evaluations: [],
+          },
+          options: { index: "0" },
+        });
+        expect(missingIndex).toEqual([0]);
+      });
+
+      /** @scenario "Recorded targets that never store entries are not gaps" */
+      it("owes no entry to a recorded comparison column", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: [
+              ...recorded("target_a", "target_b"),
+              { id: "target_comparison", name: "Judge", type: "evaluator" },
+            ],
+          },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([]);
+      });
+
+      /** @scenario "Recorded targets that never store entries are not gaps" */
+      it("owes no per-target entry when the run stored its rows without a target", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...sampleResults,
+            targets: recorded("target_a"),
+            evaluations: sampleResults.evaluations.map((e) => ({ ...e, targetId: "target_a" })),
+          },
+          options: { index: "0,9" },
+        });
+        expect(missingIndex).toEqual([9]);
+      });
+
+      /** @scenario "Recorded targets that never store entries are not gaps" */
+      it("lists only the row that failed before it reached its target", async () => {
+        const missingIndex = await missingIndexOf({
+          results: {
+            ...comparisonResults,
+            targets: recorded("target_a"),
+            dataset: [
+              { index: 0, targetId: "target_a", entry: { input: "q1" } },
+              { index: 1, entry: { input: "q2" }, error: "boom" },
+            ],
+            evaluations: [],
+          },
+          options: { index: "0,1" },
+        });
+        expect(missingIndex).toEqual([1]);
+      });
+    });
+
+    describe("when a dropped row carries a comparison verdict", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("drops every target of that row and its verdict", async () => {
+        mockGetRunResults.mockResolvedValue(comparisonResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { excludeIndex: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([1, 1]);
+        expect(payload.evaluations.every((e) => e.index === 1)).toBe(true);
+        expect(payload.evaluations).toContainEqual(
+          expect.objectContaining({
+            evaluator: "target_comparison",
+            index: 1,
+            label: "target_b",
+            details: "B was more accurate.",
+          }),
+        );
+      });
+    });
+
+    describe("when the table would be empty", () => {
+      /** @scenario "User keeps only chosen rows by index" */
+      it("says no rows matched", async () => {
+        mockGetRunResults.mockResolvedValue(sampleResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { index: "9" },
+        });
+        result?.table?.();
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        expect(printed).toContain("No rows matched the filter.");
+      });
+    });
+
+    describe("when --target names one target of a comparison run", () => {
+      /** @scenario "User keeps only one target of a run that compares several" */
+      it("keeps only that target's entries and evaluations", async () => {
+        mockGetRunResults.mockResolvedValue(comparisonResults);
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { target: "target_b" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => [row.index, row.targetId])).toEqual([
+          [0, "target_b"],
+          [1, "target_b"],
+        ]);
+        expect(payload.evaluations.map((e) => [e.index, e.targetId])).toEqual([[0, "target_b"]]);
+        expect(payload.meta).toMatchObject({ target: "target_b", totalMatching: 2 });
+      });
+
+      /** @scenario "User keeps only one target of a run that compares several" */
+      it("judges failures by that target's verdicts", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          evaluations: comparisonResults.evaluations.map((e) =>
+            e.targetId === "target_a" ? { ...e, passed: false } : e,
+          ),
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed", target: "target_b" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset).toEqual([]);
+      });
+
+      /** @scenario "A target the run does not hold is refused" */
+      it("refuses a target no dataset entry carries and names the run's targets", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          completeness: wholeRun({ rows: 4, evaluations: 4 }),
+        });
+        await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { filter: "failed", target: "target_c" },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        await applyOutputContext(resolveOutputOptions({}, {}));
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        const { error } = JSON.parse(printed) as { error: { code: string; message: string } };
+        expect(error.code).toBe("validation_error");
+        expect(error.message).toContain('"target_a", "target_b"');
+      });
+
+      /** @scenario "A target the run does not hold is refused" */
+      it("accepts a target the run recorded that has no dataset entry", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          targets: [{ id: "target_c", name: "always throws" }],
+          completeness: wholeRun({ rows: 4, evaluations: 4 }),
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { target: "target_c" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset).toEqual([]);
+        expect(payload.meta).toMatchObject({ target: "target_c" });
+      });
+
+      /** @scenario "A target the run does not hold is refused" */
+      it("answers a partial read whose target has no rows stored yet", async () => {
+        mockGetRunResults.mockResolvedValue({
+          ...comparisonResults,
+          completeness: { ...wholeRun({ rows: 4, evaluations: 4 }), complete: false },
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { target: "target_c" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset).toEqual([]);
+        expect(payload.meta).toMatchObject({ complete: false, target: "target_c" });
+      });
+
+      /** @scenario "User keeps only one target of a run that compares several" */
+      it("refuses an empty target before reading the run", async () => {
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { runId: "run_1", target: "  " },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        expect(mockGetRunResults).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when an index is not a non-negative integer", () => {
+      const invalidLists = ["1,x", "-1", "1.5", "1,,2", "", "9".repeat(400)];
+
+      /** @scenario "Row indices that are not non-negative integers are refused" */
+      it.each(invalidLists)("refuses %j before reading the run", async (value) => {
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { runId: "run_1", excludeIndex: value },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        expect(mockGetRunResults).not.toHaveBeenCalled();
+      });
+
+      /** @scenario "Row indices that are not non-negative integers are refused" */
+      it("answers a validation error code in JSON mode", async () => {
+        await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
+        await expect(
+          experimentResultsCommand({
+            experimentSlug: "doc-qa",
+            options: { runId: "run_1", excludeIndex: "1,x" },
+          }),
+        ).rejects.toMatchObject({ code: 1 });
+        await applyOutputContext(resolveOutputOptions({}, {}));
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        const { error } = JSON.parse(printed) as { error: { code: string } };
+        expect(error.code).toBe("validation_error");
+        expect(mockGetRunResults).not.toHaveBeenCalled();
+      });
+
+      it.each(invalidLists)("reports %j as a validation error", (value) => {
+        expect(() => parseIndexList({ value, flag: "--exclude-index" })).toThrow(
+          expect.objectContaining({ code: "validation_error" }),
+        );
+      });
+    });
+
+    describe("when the run repeated every dataset row", () => {
+      /** @scenario "User drops chosen rows by index" */
+      it("matches the dataset row, so every repetition of it goes", async () => {
+        mockGetRunResults.mockResolvedValue({ ...sampleResults, repeat: 2 });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { excludeIndex: "0" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => row.index)).toEqual([2]);
+        expect(payload.evaluations.map((e) => e.index)).toEqual([2]);
+      });
+
+      /** @scenario "User drops chosen rows by index" */
+      it("carries the row's trace id beside each verdict", async () => {
+        const [first, second, third] = sampleResults.dataset;
+        mockGetRunResults.mockResolvedValue({
+          ...sampleResults,
+          dataset: [first, second, { ...third, traceId: "trace-of-row-2" }],
+        });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.evaluations).toEqual([
+          expect.objectContaining({
+            datasetRow: 2,
+            traceId: "trace-of-row-2",
+            details: "low score",
+          }),
+        ]);
+      });
+
+      /** @scenario "User drops chosen rows by index" */
+      it("carries the dataset row beside each run index, in the answer and the table", async () => {
+        mockGetRunResults.mockResolvedValue({ ...sampleResults, repeat: 2 });
+        const result = await experimentResultsCommand({
+          experimentSlug: "doc-qa",
+          options: { filter: "failed" },
+        });
+        const payload = result?.data as IndexPayload;
+        expect(payload.dataset.map((row) => [row.index, row.datasetRow])).toEqual([
+          [1, 0],
+          [2, 1],
+        ]);
+        expect(payload.evaluations.map((e) => [e.index, e.datasetRow])).toEqual([[2, 1]]);
+
+        result?.table?.();
+        const printed = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join("\n");
+        expect(printed).toMatch(/#\s+Row\s+Target/);
+      });
+    });
+  });
+
   describe("given the results fetch fails", () => {
     describe("when the run is missing", () => {
       it("exits with code 1", async () => {
@@ -791,6 +1268,31 @@ describe("experimentResultsCommand() — failures the row join cannot see", () =
     });
   });
 
+  describe("given only the comparison failed and --target names one target", () => {
+    /** @scenario "A failed comparison does not fail a row of the target --target names" */
+    it("shows no rows under --filter failed, since nothing failed on that target", async () => {
+      const result = (await experimentResultsCommand({
+        experimentSlug: "exp",
+        options: { filter: "failed", target: "target_b" },
+      })) as { data: { dataset: unknown[]; evaluations: unknown[] } };
+
+      expect(result.data.dataset).toEqual([]);
+      expect(result.data.evaluations).toEqual([]);
+    });
+
+    /** @scenario "A failed comparison does not fail a row of the target --target names" */
+    it("leaves the comparison verdict out of the answer for that target", async () => {
+      const result = (await experimentResultsCommand({
+        experimentSlug: "exp",
+        options: { target: "target_b" },
+      })) as { data: { evaluations: { evaluator: string; targetId: string }[] } };
+
+      expect(result.data.evaluations.map((e) => [e.evaluator, e.targetId])).toEqual([
+        ["quality", "target_b"],
+      ]);
+    });
+  });
+
   describe("given nothing failed at all", () => {
     it("shows no rows under --filter failed", async () => {
       mockGetRunResults2.mockResolvedValue({
@@ -806,6 +1308,31 @@ describe("experimentResultsCommand() — failures the row join cannot see", () =
       })) as { data: { dataset: unknown[] } };
 
       expect(result.data.dataset.length).toBe(0);
+    });
+  });
+});
+
+describe("evaluatorColumnHeaders()", () => {
+  describe("when an evaluator shares a name with a fixed table column", () => {
+    it("gives that evaluator its own header and leaves the others as named", () => {
+      expect(
+        evaluatorColumnHeaders({ evaluatorNames: ["Row", "Status", "exact match", "#", "Target"] }),
+      ).toEqual([
+        { name: "Row", header: "Row (evaluator)" },
+        { name: "Status", header: "Status (evaluator)" },
+        { name: "exact match", header: "exact match" },
+        { name: "#", header: "# (evaluator)" },
+        { name: "Target", header: "Target (evaluator)" },
+      ]);
+    });
+  });
+
+  describe("when another evaluator already uses the generated header", () => {
+    it("picks a header no other column uses", () => {
+      expect(evaluatorColumnHeaders({ evaluatorNames: ["Row", "Row (evaluator)"] })).toEqual([
+        { name: "Row", header: "Row (evaluator 2)" },
+        { name: "Row (evaluator)", header: "Row (evaluator)" },
+      ]);
     });
   });
 });

@@ -83,7 +83,10 @@ export type ImageUpgradeInputs = Readonly<{
   /** Development realigns the checksums of rewritten unreleased migrations; nothing else does. */
   development: boolean;
   steps: readonly (MigrationStep | TenantMigrationStep)[];
-  /** ClickHouse targets whose history is read and recorded, and which nothing here changes. */
+  /**
+   * ClickHouse targets whose history is read and recorded, and which nothing here changes. A
+   * serving worker names them, if only as none; the upgrade that runs alone leaves this out.
+   */
   readOnlyTargets?: ReadonlySet<string>;
   upcasts?: () => Promise<readonly UpcastStepInput[]>;
   /** Module work after the schema (LangWatchQL, the pass request), after the TTL reconcilers. */
@@ -888,7 +891,8 @@ async function administratorMissing({
       const endpoints = config.privateEndpoints.filter(
         (endpoint) => !inputs.readOnlyTargets?.has(privateTargetOf(endpoint)),
       );
-      await assertManagedServersAdministered({ endpoints });
+      const isWorker = inputs.readOnlyTargets !== undefined;
+      await assertManagedServersAdministered({ endpoints, isWorker });
     }
     return undefined;
   } catch (error) {

@@ -41,6 +41,11 @@ export type TableCopyPlan =
        */
       readonly replace: boolean;
       /**
+       * Partitions whose rows on the target are deleted and copied again whatever their time; the
+       * rest of the table follows its window. Empty where the table is replaced in full.
+       */
+      readonly partitions: readonly string[];
+      /**
        * Tables its views write into, whose organization rows are deleted with its own when it is
        * replaced, so the views refill them once from the copied rows.
        */
@@ -63,6 +68,9 @@ export type TableCopyPlan =
     }
   | { readonly table: string; readonly action: "skip"; readonly reason: string }
   | { readonly table: string; readonly action: "blocked"; readonly reason: string };
+
+/** What a delta copies again whatever its time: a whole table, or some of its partitions. */
+export type ReplacedRows = ReadonlyMap<string, "whole" | readonly string[]>;
 
 /**
  * Tables a server fills for itself; copying them would clash with what it wrote. One may be on one
@@ -229,7 +237,7 @@ export function planOrganizationCopy({
   applying = [],
   caughtUp = [],
   only,
-  replaced = [],
+  replaced = new Map(),
 }: {
   tables: readonly CopyCatalogueTable[];
   windowed: boolean;
@@ -249,8 +257,11 @@ export function planOrganizationCopy({
   caughtUp?: readonly string[];
   /** The tables written since the last delta, where that is known; no other one is read. */
   only?: readonly string[] | undefined;
-  /** Tables a delta to a target that takes no writes replaces in full, whatever their engine. */
-  replaced?: readonly string[];
+  /**
+   * What a delta to a target that takes no writes copies again, whatever its engine. A table that
+   * cannot take its rows twice is replaced in full even where only some partitions are named.
+   */
+  replaced?: ReplacedRows;
 }): TableCopyPlan[] {
   const leftOut = new Set(excluded);
   const written = only === undefined ? undefined : new Set(only);
@@ -260,7 +271,7 @@ export function planOrganizationCopy({
     bases: new Set(stagedBases),
     applying: new Set(applying),
     caughtUp: new Set(caughtUp),
-    replaced: new Set(replaced),
+    replaced,
   };
   const writers = writersByTarget({ tables });
   const byName = new Map(tables.map((table) => [table.name, table]));
@@ -333,7 +344,7 @@ interface DeltaContext {
   readonly bases: ReadonlySet<string>;
   readonly applying: ReadonlySet<string>;
   readonly caughtUp: ReadonlySet<string>;
-  readonly replaced: ReadonlySet<string>;
+  readonly replaced: ReplacedRows;
 }
 
 /** How a delta takes a table that cannot take its rows twice, or why it cannot. */
@@ -371,6 +382,18 @@ function unrepeatableDeltaOf({
     blocked:
       "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged (or, copying back, before the flip back), which replaces it and keeps a base a delta after the flip catches up from",
   };
+}
+
+/** The column a delta takes a table's later rows by. */
+function windowColumnOf({
+  table,
+  delta,
+}: {
+  table: CopyCatalogueTable;
+  delta: DeltaContext;
+}): string | null {
+  if (!delta.windowed || SIGN_COLLAPSING_ENGINE.test(table.engine)) return null;
+  return writeTimeColumnOf({ table });
 }
 
 function planTable({
@@ -418,11 +441,9 @@ function planTable({
   const versionedReplacing = VERSIONED_REPLACING.test(table.createQuery);
   const repeatable =
     versionedReplacing && viewTargets.every((target) => takesRepeats({ table: target }));
-  const windowedBy =
-    delta.windowed && !SIGN_COLLAPSING_ENGINE.test(table.engine)
-      ? writeTimeColumnOf({ table })
-      : null;
-  const isReplaced = !repeatable || delta.replaced.has(table.name);
+  const windowedBy = windowColumnOf({ table, delta });
+  const again = delta.replaced.get(table.name) ?? [];
+  const isReplaced = !repeatable || again === "whole";
   const mode = isReplaced
     ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
     : { replace: false, catchUp: null };
@@ -441,6 +462,7 @@ function planTable({
     columns,
     repeatable,
     replace,
+    partitions: isReplaced ? [] : again,
     clears: [],
     catchUp,
   };
