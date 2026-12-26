@@ -10,6 +10,8 @@ export type CodeStepId =
   | "analytics:reprovision-lwql-evaluator-template-columns"
   | "analytics:reprovision-lwql-batch-evaluation-nullable-results"
   | "analytics:reprovision-lwql-conversations-origin"
+  | "analytics:reprovision-lwql-session-events-unjoined-twin"
+  | "analytics:reprovision-lwql-traces-window-twin"
   | "analytics:fill-id-indexes"
   | "annotation:record-trace-annotations"
   | "authz:engine"

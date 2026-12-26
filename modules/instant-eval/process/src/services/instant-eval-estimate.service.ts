@@ -78,6 +78,8 @@ export interface InstantEvalEstimate {
   readonly isPriceMaximum?: true;
   /** A routed run's frozen cost ceiling in nano-USD, which the run is created with. */
   readonly routedCeilingNanoUsd?: number;
+  /** A routed run that no hosted classifier could answer unrouted, so its price is the only one. */
+  readonly isOnlyRouted?: true;
 }
 
 export class InstantEvalEstimateService {
@@ -251,7 +253,8 @@ export class InstantEvalEstimateService {
     const questions = accepted.questions.map((question) => question.question);
     const ids = accepted.questions.map((question) => question.id);
     const text = "x".repeat(instantEvalLongestTextBytes({ rows: sample, questionIds: ids }));
-    const call = await this.routing.routedSearchCall({ text, questions });
+    // The caller decided the run routes, whichever flag allowed its questions.
+    const call = await this.routing.routedSearchCall({ text, questions, coverage: "every_call" });
     if (call.outcome !== "routed") return undefined;
 
     const averageText = "x".repeat(instantEvalAverageTextBytes({ rows: sample, questionIds: ids }));
@@ -267,7 +270,9 @@ export class InstantEvalEstimateService {
     );
     const ceilingNanoUsd = instantEvalRoutedRunCeilingNanoUsd({
       judgedTokens: perRowTokens * estimate.rows,
+      askedQuestions: questions.length * estimate.rows,
       oneRowHeadroomNanoUsd: call.ceilingNanoUsd,
+      rates: call.runCeiling,
     });
     const costUsd = ceilingNanoUsd / NANO_USD_PER_USD;
 
@@ -277,6 +282,7 @@ export class InstantEvalEstimateService {
       priceUsd: instantEvalPriceUsd({ costUsd, pricing: this.judge.pricing }),
       isPriceMaximum: true,
       routedCeilingNanoUsd: ceilingNanoUsd,
+      ...(call.isOnlyAnswer ? { isOnlyRouted: true } : {}),
     };
   }
 }

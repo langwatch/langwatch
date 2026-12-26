@@ -128,11 +128,15 @@ Feature: Batch level in the online evaluation editor
     And once the total is known it reads "Judging, 317 of 1,200 so far"
 
   @unit
+  Scenario: A batch whose results are no longer kept never reads as 0 judged
+    Given a judged and a capped batch whose results are no longer kept
+    Then they read "312 of 312 sent, results no longer kept" and "Capped, 120 of 312 sent, results no longer kept"
+
+  @unit
   Scenario: Test it at batch level names the window it reads
     Given a batch-level draft whose preview read 17 Dec, 00:00 to 18 Dec, 00:00 UTC
     When Test it says what it reads
-    Then it reads "Latest batch, 17 Dec, 00:00 to 18 Dec, 00:00, matching the filters"
-    And a trace-level draft reads "Last 7 days, matching the filters"
+    Then the range menu reads "Latest batch" and the line under it "17 Dec, 00:00 to 18 Dec, 00:00"
 
   @unit
   Scenario: The editor says the batch limit when a window matches more than a batch judges
@@ -192,10 +196,9 @@ Feature: Batch level in the online evaluation editor
     And the online evaluation is written over conversations bounded by the week, with the weekly schedule
 
   @integration
-  Scenario: At batch level the sample control and per-trace follow-up actions are hidden
+  Scenario: At batch level the sample control is hidden
     When the member picks Batch
     Then the sample control is not shown and every match in the batch is judged
-    And only Send alert is offered among the follow-up actions
 
   @integration
   Scenario: Test it at batch level sends the schedule
@@ -204,6 +207,13 @@ Feature: Batch level in the online evaluation editor
     And a test run sends the hourly schedule on the draft
     And once the run answers, the window line reads the window the run read, not the preview's
     And a run with no match says no trace in this window matches the query
+
+  @integration
+  Scenario: A batch-level draft can be tested on a picked range instead of its latest batch
+    Given Test it reads the latest batch by default
+    When the member picks the last 7 days in the range menu
+    Then Test it lists the matches of those 7 days at batch level
+    And picking Latest batch again reads the schedule's latest window
 
   @integration
   Scenario: A saved batch-level evaluation opens with its period and item

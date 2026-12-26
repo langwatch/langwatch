@@ -104,6 +104,7 @@ function evaluatorResultOf(data: EvaluatorResultEventData): EvaluationV3Evaluato
       error_type: data.errorType ?? "EvaluatorError",
       details: data.details ?? "",
       traceback: data.traceback ?? [],
+      ...(data.reason != null ? { reason: data.reason } : {}),
       ...domainError,
     };
   }

@@ -129,13 +129,17 @@ export class InstantEvalJudgeCompletionService {
     return { outcome: "completed", json: filled.content, route, ...spent };
   }
 
-  /** Evals and Judge ask llm_judge; Instant sends `search` behind the routed flag. */
+  /** Evals and Judge ask llm_judge; Instant sends `search` behind the routed flags. */
   private fittedRouteOf({ call, fit }: { call: InstantEvalJudgeCompletionCall; fit: Fitted }): {
     route?: InstantEvalJudgeRouteRequest;
   } {
     if (call.job !== "instant") return { route: { job: "llm_judge" } };
-    if (!call.isInstantRouted) return {};
-    const routed = this.deps.searchCall({ text: call.transcript, questions: [fit.question] });
+    if (!call.isInstantRouted && !call.isEveryCallRouted) return {};
+    const routed = this.deps.searchCall({
+      text: call.transcript,
+      questions: [fit.question],
+      ...(call.isEveryCallRouted ? { coverage: "every_call" } : {}),
+    });
     return routed.outcome === "routed" ? { route: SEARCH_ROUTE } : {};
   }
 

@@ -1,10 +1,16 @@
 import {
+  type AuthzPrincipalRef,
+  PersonalProjectModelSettingsOwnerOnlyError,
+} from "@langwatch/authz-contract";
+import {
   ModelDefaultScopeForbiddenError,
   ModelProviderScopeForbiddenError,
   type ModelDefaultApiKeyPrincipal,
   type ModelDefaultScope,
+  type ModelProviderRequester,
 } from "@langwatch/model-provider-contract";
 
+import { uniqueScopesOf } from "../rules/model-provider-write.rules.ts";
 import { ModelProviderAuthorizationService } from "./model-provider-authorization.service.ts";
 
 /**
@@ -23,12 +29,32 @@ export class ModelProviderWriteAuthorizationService {
     await this.assertScopes(scopes, "provider", (scope) =>
       this.authorization.canWrite(actorId, scope),
     );
+    await this.assertPassesOwnerOnlyRule({ type: "user", id: actorId }, scopes);
+  }
+
+  /** Asks the requesting key at every scope a create names, or its person when there is no key. */
+  async assertRequesterCanWrite({
+    requestedBy: { apiKeyId, userId },
+    organizationId,
+    scopes,
+  }: {
+    requestedBy: ModelProviderRequester;
+    organizationId: string;
+    scopes: ModelDefaultScope[];
+  }): Promise<void> {
+    await this.assertScopes(scopes, "provider", async (scope) => {
+      if (apiKeyId) {
+        return this.authorization.apiKeyCanWrite({ apiKeyId, userId, organizationId }, scope);
+      }
+      return userId ? this.authorization.canWrite(userId, scope) : false;
+    });
   }
 
   async assertCanWriteDefault(actorId: string, scopes: ModelDefaultScope[]): Promise<void> {
     await this.assertScopes(scopes, "default", (scope) =>
       this.authorization.canWrite(actorId, scope),
     );
+    await this.assertPassesOwnerOnlyRule({ type: "user", id: actorId }, scopes);
   }
 
   /**
@@ -43,6 +69,22 @@ export class ModelProviderWriteAuthorizationService {
     await this.assertScopes(scopes, "default", (scope) =>
       this.authorization.apiKeyCanWrite(apiKey, scope),
     );
+    await this.assertPassesOwnerOnlyRule({ type: "apiKey", id: apiKey.apiKeyId }, scopes);
+  }
+
+  /**
+   * Where a personal project's prompts go is its owner's to choose (ADR-272). Asked by itself where
+   * the door already checked the permission. A null asker is a project's old key: never the owner.
+   */
+  async assertPassesOwnerOnlyRule(
+    asker: AuthzPrincipalRef | null,
+    scopes: readonly ModelDefaultScope[],
+  ): Promise<void> {
+    for (const scope of uniqueScopesOf(scopes)) {
+      if (!(await this.authorization.passesOwnerOnlyRule(asker, scope))) {
+        throw new PersonalProjectModelSettingsOwnerOnlyError();
+      }
+    }
   }
 
   private async assertScopes(
@@ -50,10 +92,7 @@ export class ModelProviderWriteAuthorizationService {
     target: "provider" | "default",
     permits: (scope: ModelDefaultScope) => Promise<boolean>,
   ): Promise<void> {
-    const uniqueScopes = new Map(
-      scopes.map((scope) => [`${scope.scopeType}:${scope.scopeId}`, scope]),
-    );
-    for (const scope of uniqueScopes.values()) {
+    for (const scope of uniqueScopesOf(scopes)) {
       if (await permits(scope)) {
         continue;
       }

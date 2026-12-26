@@ -114,6 +114,33 @@ func ScriptWeights(runs [][]Measurement, split []Script) map[Script]float64 {
 	return weights
 }
 
+// PartWeights is the weight of each part of a split script, the median of its runs: vitest
+// divides the files by count, so parts can differ several times over. Only runs with the newest
+// run's part count are read.
+func PartWeights(runs [][]Measurement, split []Script) map[ScriptPart]float64 {
+	parts := map[Script]string{}
+	seconds := map[ScriptPart][]float64{}
+	for _, m := range slices.Concat(runs...) {
+		script := Script{Package: m.Package, Script: m.Script}
+		if m.Part == "" || !slices.Contains(split, script) {
+			continue
+		}
+		_, of, _ := strings.Cut(m.Part, "/")
+		if parts[script] == "" {
+			parts[script] = of
+		}
+		if parts[script] == of {
+			key := ScriptPart{Script: script, Part: m.Part}
+			seconds[key] = append(seconds[key], m.Seconds)
+		}
+	}
+	weights := map[ScriptPart]float64{}
+	for key, values := range seconds {
+		weights[key] = median(values)
+	}
+	return weights
+}
+
 func median(values []float64) float64 {
 	sorted := slices.Clone(values)
 	slices.Sort(sorted)
@@ -140,7 +167,8 @@ func joinIDs(runIDs []int64) string {
 const fileHeader = `# How long each workspace package's suites take in the package-suites job, in
 # seconds, so ` + "`cmd/packagesuites`" + ` can split them over the
 # shards by weight instead of by count. One package per line: ` + "`<package>  <seconds>`" + `;
-# a script .github/package-suites.split divides also gets ` + "`<package>  <script>  <seconds>`" + `.
+# a script .github/package-suites.split divides also gets ` + "`<package>  <script>  <seconds>`" + `,
+# and each of its parts ` + "`<package>  <script>  <part>/<parts>  <seconds>`" + `.
 #
 # Every shard reads this file from the checkout and computes the split alone, so
 # the file must never come from a cache or a previous run: two shards holding
@@ -154,15 +182,16 @@ const fileHeader = `# How long each workspace package's suites take in the packa
 # seconds, summed per package. Rerun it to refresh; do not edit by hand.
 `
 
-// Weights is what the file records: each package's seconds, and each split script's own.
+// Weights is what the file records: the seconds of each package, split script and part.
 type Weights struct {
 	Packages map[string]float64
 	Scripts  map[Script]float64
+	Parts    map[ScriptPart]float64
 }
 
 // Render writes the weights file: the header naming the runs it was measured
 // from, one line per package of at least MinListedSeconds, heaviest first, then
-// one line per split script.
+// one line per split script and per part.
 func Render(weights Weights, runIDs, olderIDs []int64) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, fileHeader, MinListedSeconds, joinIDs(runIDs))
@@ -186,6 +215,7 @@ func Render(weights Weights, runIDs, olderIDs []int64) string {
 		fmt.Fprintf(&out, "%s  %d\n", name, int(math.Round(weights.Packages[name])))
 	}
 	renderScripts(&out, weights.Scripts)
+	renderParts(&out, weights.Parts)
 	return out.String()
 }
 
@@ -205,4 +235,21 @@ func renderScripts(out *strings.Builder, scripts map[Script]float64) {
 	for _, s := range keys {
 		fmt.Fprintf(out, "%s  %s  %d\n", s.Package, s.Script, int(math.Round(scripts[s])))
 	}
+}
+
+// renderParts writes each part's own seconds, sorted by package, script, then part. A part that
+// rounds to 0 gets no line: cmd/packagesuites refuses a file that holds a zero.
+func renderParts(out *strings.Builder, parts map[ScriptPart]float64) {
+	lines := make([]string, 0, len(parts))
+	for p, seconds := range parts {
+		if rounded := int(math.Round(seconds)); rounded > 0 {
+			lines = append(lines, fmt.Sprintf("%s  %s  %s  %d\n", p.Package, p.Script.Script, p.Part, rounded))
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	slices.Sort(lines)
+	out.WriteString("\n# Each part of those scripts, measured on its own.\n")
+	out.WriteString(strings.Join(lines, ""))
 }

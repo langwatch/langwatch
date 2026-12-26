@@ -12,7 +12,7 @@ import {
   batchStatusOf,
   batchWindowOf,
   noBatchYetOf,
-  testWindowLineOf,
+  testBatchLineOf,
 } from "../online-evaluation-batch-words.ts";
 import {
   batchHintOf,
@@ -435,6 +435,16 @@ describe("batchStatusOf", () => {
     );
   });
 
+  /** @scenario "A batch whose results are no longer kept never reads as 0 judged" */
+  it("says the results are gone, not that nothing was judged", () => {
+    const line = (overrides: Partial<OnlineEvaluationBatch>) =>
+      batchStatusOf({ batch: batch({ judged: 0, resultsGone: true, ...overrides }) }).line;
+    expect(line({})).toBe("312 of 312 sent, results no longer kept");
+    expect(line({ status: "capped", sent: 120 })).toBe(
+      "Capped, 120 of 312 sent, results no longer kept",
+    );
+  });
+
   /** @scenario "A batch still judging without a known total reads how many it judged so far" */
   it("leaves the total out of a judging window whose total is not known", () => {
     const line = (overrides: Partial<OnlineEvaluationBatch>) =>
@@ -481,12 +491,13 @@ describe("editReadingOf at batch level", () => {
       level: "batch",
       executionMode: "ON_MESSAGE",
       evaluatorId: "evaluator_1",
-      evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+      evaluator: { id: "evaluator_1", name: "Daily", type: "code", config: { code: "x = 1" } },
       preconditions: [],
       mappings: null,
       sample: 1,
       dailyCapUsd: null,
       evaluatorLabel: null,
+      threadIdleTimeout: null,
       parameters: {},
     } as SavedMonitor;
     expect(editReadingOf(saved).kind).toBe("editable");
@@ -510,15 +521,10 @@ describe("batchLimitNoteOf", () => {
   });
 });
 
-describe("testWindowLineOf", () => {
+describe("testBatchLineOf", () => {
   /** @scenario "Test it at batch level names the window it reads" */
-  it("names the latest batch at batch level and the last 7 days otherwise", () => {
+  it("reads the dates the latest batch covers", () => {
     const window = { from: "2026-12-17T00:00:00Z", to: "2026-12-18T00:00:00Z" };
-    expect(testWindowLineOf({ window, timeZone: "UTC" })).toBe(
-      "Latest batch, 17 Dec, 00:00 to 18 Dec, 00:00, matching the filters",
-    );
-    expect(testWindowLineOf({ window: undefined, timeZone: "UTC" })).toBe(
-      "Last 7 days, matching the filters",
-    );
+    expect(testBatchLineOf({ window, timeZone: "UTC" })).toBe("17 Dec, 00:00 to 18 Dec, 00:00");
   });
 });

@@ -248,6 +248,35 @@ describe("RedisLangyEffectRepository", () => {
     );
   });
 
+  /** @scenario "A turn recovered without its worker names the same starting API key" */
+  it("recovers a key-started turn's key under the key that started it", async () => {
+    const stored = handoff({
+      credentials: {
+        llmVirtualKey: "vk-1",
+        langwatchEndpoint: "https://langwatch.test",
+        gatewayBaseUrl: "https://gateway.test/v1",
+        organizationId: "organization-1",
+        startedByApiKeyId: "starting-key",
+      },
+    });
+    const deps = makeDeps(stored);
+    deps.worker.dispatch
+      .mockResolvedValueOnce("credentialsRequired")
+      .mockResolvedValueOnce("accepted");
+    const ports = RedisLangyEffectRepository.create(deps);
+
+    await ports.workerDispatch.dispatchTurn(dispatchParams);
+
+    expect(deps.mintSessionKey).toHaveBeenCalledWith(
+      expect.objectContaining({ requestingApiKeyId: "starting-key" }),
+    );
+    expect(deps.handoffStore.stash).toHaveBeenCalledWith(
+      expect.objectContaining({
+        credentials: expect.objectContaining({ startedByApiKeyId: "starting-key" }),
+      }),
+    );
+  });
+
   it("revokes a recovery key that could not be persisted for retry", async () => {
     const stored = handoff({
       credentials: {

@@ -5,7 +5,7 @@
 
 import type { UiLend } from "@langwatch/browser-host/declarations";
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
-import type { InsightEntry } from "@langwatch/insight-contract";
+import type { InsightEntry, InsightReactions } from "@langwatch/insight-contract";
 import { nowInstant } from "@langwatch/time";
 import { type AgentActionsMenuProps, AgentActionsMenuToken } from "@langwatch/trace-client";
 import { screen, within } from "@testing-library/react";
@@ -57,14 +57,18 @@ const DEFAULT_ANSWERS: Readonly<Record<string, Answer>> = {
 };
 
 /**
- * Answers the inbox read and every card write, keeping each call for the test. `answers` queues
- * a path's own answers; `renew` changes what the next inbox read returns, as a daily run would.
+ * Answers the inbox and Team reads and every card write, keeping each call for the test. `answers`
+ * queues a path's own answers; `renew` changes what the next inbox read returns, as a run would.
  */
 export function project({
   entries,
+  team = [],
+  reactions = [],
   answers = {},
 }: {
   entries: InsightEntry[];
+  team?: InsightEntry[];
+  reactions?: InsightReactions[];
   answers?: Readonly<Record<string, readonly Answer[]>>;
 }) {
   const calls: UiProcedureCall[] = [];
@@ -73,6 +77,13 @@ export function project({
   const answer = (call: UiProcedureCall) => {
     calls.push(call);
     if (call.path === "insights.getAll") return Promise.resolve(current);
+    if (call.path === "insights.getTeam") return Promise.resolve(team);
+    if (call.path === "insights.getReactions") {
+      const asked = (call.input as { insightIds?: string[] }).insightIds;
+      return Promise.resolve(
+        reactions.filter(({ insightId }) => asked === undefined || asked.includes(insightId)),
+      );
+    }
     const next = queues.get(call.path)?.shift() ?? DEFAULT_ANSWERS[call.path];
     return next ? next() : Promise.reject(new Error(`No test answer for ${call.path}`));
   };

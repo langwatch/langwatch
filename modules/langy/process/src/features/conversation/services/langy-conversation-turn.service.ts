@@ -3,7 +3,6 @@ import type {
   LangyConversationStartedEventData,
   LangyMessagePart,
   LangyMessageRecordedEventData,
-  LangyMessageRole,
 } from "@langwatch/langy-contract";
 import { langyJsonValueSchema, LangyTurnErrors } from "@langwatch/langy-contract";
 
@@ -45,18 +44,13 @@ export class LangyConversationTurnService {
     });
   }
 
-  /**
-   * Records the user's message: one `message_recorded` event feeds both
-   * conversation state (count/activity/owner/title) and the operational
-   * message projection, replacing the old separate writes.
-   */
-  async recordUserMessage({
+  /** Records one system notice outside a turn as a `message_recorded` event. */
+  async recordSystemNotice({
     projectId,
     conversationId,
     userId,
     parts,
     title,
-    role = "user",
     messageId,
   }: {
     projectId: string;
@@ -64,7 +58,6 @@ export class LangyConversationTurnService {
     userId: string;
     parts: LangyMessagePart[];
     title?: string | null;
-    role?: LangyMessageRole;
     /** Stable logical-send identity supplied by the turn orchestrator. */
     messageId?: string;
   }): Promise<{ messageId: string }> {
@@ -75,7 +68,7 @@ export class LangyConversationTurnService {
       conversationId,
       userId,
       messageId: resolvedMessageId,
-      role,
+      role: "system",
       parts,
       title: title ?? null,
     });
