@@ -26,25 +26,43 @@ import type {
   EvaluatorVersionCoverageCount,
 } from "@langwatch/evaluation-contract";
 import type { GatewayApi, GatewayPiiRedactionSpendDay } from "@langwatch/gateway-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { LangyApi } from "@langwatch/langy-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type {
   BugReportScreeningSummary,
   OpsApi,
+  OpsMigrationOverview,
   OpsServingProcess,
   OpsUpgradeStatus,
   OpsUpgradeStep,
+  OpsUpgradeStepDetail,
+  OpsUpgradeTenantPage,
 } from "@langwatch/ops-contract";
 import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { ARCHIVED_PROJECT } from "./staff-access-model-peers.ts";
+
+/** The upgrade reader's refusal of an unknown step, as ops passes it on. */
+class StepNotFoundError extends HandledError {}
+
 const STARTED = Date.parse("2026-11-01T08:00:00Z");
 const SEEN = Date.parse("2026-11-02T09:59:00Z");
 
+type UpgradeTenantRow = OpsUpgradeTenantPage["items"][number];
+
 export type PlatformPeerState = {
   mirrorProjectId: string | null;
+  /** Why the monitor every project holds paused itself; null for a high error rate. */
+  monitorPausedCause: string | null;
   parkedTenants: number;
+  /** Steps the ledger holds beside the failed, the waiting and the done one. */
+  upgradeSteps: OpsUpgradeStep[];
+  /** Tenant rows beside the parked ones. */
+  upgradeTenants: UpgradeTenantRow[];
+  upgradeTargets: Record<string, OpsUpgradeStepDetail["targets"]>;
   usageAsks: { since: number; until: number }[];
   /** The project ids each Langy turn-outcome read asked for. */
   langyProjectAsks: string[][];
@@ -135,7 +153,7 @@ function usageRow(
 
 /**
  * ACME's tallied usage on the first PII day: Strict spans answered in split calls, one held,
- * one timeout to Presidio, and one evaluator check. Globex has none tallied.
+ * one timeout to Presidio, one evaluator check, guardrails and refused API calls.
  */
 function piiUsage(): PiiRedactionUsageCount[] {
   const acme = { day: PII_DAY, organizationId: "org_acme" };
@@ -177,6 +195,23 @@ function piiUsage(): PiiRedactionUsageCount[] {
       texts: 1,
       characters: 200,
       calls: 1,
+    }),
+    usageRow({
+      ...acme,
+      use: "guardrail",
+      outcome: "ok",
+      batches: 4,
+      texts: 4,
+      characters: 320,
+      calls: 4,
+    }),
+    usageRow({
+      ...acme,
+      use: "gateway",
+      outcome: "price_not_accepted",
+      batches: 2,
+      texts: 2,
+      characters: 90,
     }),
   ];
 }
@@ -230,7 +265,11 @@ function piiLedger(): GatewayPiiRedactionSpendDay[] {
 export function platformPeerState(): PlatformPeerState {
   return {
     mirrorProjectId: "project_langy_mirror",
+    monitorPausedCause: null,
     parkedTenants: 3,
+    upgradeSteps: [],
+    upgradeTenants: [],
+    upgradeTargets: {},
     usageAsks: [],
     langyProjectAsks: [],
     typeRuns: { [PII_TYPE]: piiTypeRuns() },
@@ -356,7 +395,7 @@ function bugReportScreening(): BugReportScreeningSummary {
   };
 }
 
-function failedStep(): OpsUpgradeStep {
+export function failedStep(): OpsUpgradeStep {
   return {
     id: "trace:backfill-costs",
     kind: "data",
@@ -370,7 +409,7 @@ function failedStep(): OpsUpgradeStep {
     recorded: true,
     inferred: false,
     attempt: 2,
-    lastError: "clickhouse_timeout: SELECT from stored_spans for ACME took 30s",
+    lastError: "query_timeout: SELECT from stored_spans for ACME took 30s",
     report: { done: 4 },
     progress: null,
     waitingOn: [],
@@ -465,13 +504,59 @@ function serving(): OpsServingProcess[] {
   ];
 }
 
-const tenantRow = (index: number) => ({
+const upgradeStepsOf = (state: PlatformPeerState): OpsUpgradeStep[] => [
+  failedStep(),
+  waitingStep(),
+  doneStep(),
+  ...state.upgradeSteps,
+];
+
+const tenantRow = (index: number): UpgradeTenantRow => ({
   migrationName: "dataset:move-records",
   tenantId: `project_parked_${String(index).padStart(2, "0")}`,
   status: "parked" as const,
   report: { error: "row too large for ACME" },
   updatedAt: new Date(Date.parse("2026-11-02T09:20:00Z") - index * 60_000),
 });
+
+let parkedRows: UpgradeTenantRow[] = [];
+
+/** Each tenant step's own counts over the rows the state holds, as ops' overview rolls them up. */
+function overviewsOf(state: PlatformPeerState): OpsMigrationOverview[] {
+  const rows = [...parkedRowsOf(state.parkedTenants), ...state.upgradeTenants];
+  return [...new Set(rows.map((row) => row.migrationName))].map((name) => {
+    const own = rows.filter((row) => row.migrationName === name);
+    const count = (status: UpgradeTenantRow["status"]) =>
+      own.filter((row) => row.status === status).length;
+    return {
+      name,
+      title: "Moves ACME's records",
+      description: "Moves ACME's records",
+      requiresOperatorConfirmation: false,
+      availableOnThisInstallation: true,
+      enrolledAutomatically: true,
+      tenant: "organization",
+      migratedIsSteady: true,
+      counts: {
+        migrated: count("migrated"),
+        finalized: count("finalized"),
+        parked: count("parked"),
+        rolled_back: count("rolled_back"),
+      },
+      waitingOnPerson: 0,
+      enrollment: null,
+      attention: own.filter((row) => row.heldReason !== undefined).slice(0, 20),
+    };
+  });
+}
+
+/** The first `count` parked rows, built once: a read walks them a page at a time. */
+function parkedRowsOf(count: number): UpgradeTenantRow[] {
+  if (parkedRows.length !== count) {
+    parkedRows = Array.from({ length: count }, (_, index) => tenantRow(index));
+  }
+  return parkedRows;
+}
 
 function monitor(overrides: Partial<Monitor>): Monitor {
   return {
@@ -523,7 +608,9 @@ export const platformPeers = {
     | "getUpgradeStatus"
     | "findServingProcesses"
     | "listUpgradeSteps"
+    | "getUpgradeStep"
     | "listUpgradeTenants"
+    | "listSystemMigrations"
     | "summarizeBugReportScreening"
   > => ({
     summarizeBugReportScreening: async (input) => {
@@ -533,15 +620,21 @@ export const platformPeers = {
     getUpgradeStatus: async () => status(),
     findServingProcesses: async () => serving(),
     listUpgradeSteps: async ({ status: wanted }) => ({
-      items: [failedStep(), waitingStep(), doneStep()].filter(
-        (step) => wanted === undefined || step.status === wanted,
-      ),
+      items: upgradeStepsOf(state).filter((step) => wanted === undefined || step.status === wanted),
       cursor: null,
     }),
-    listUpgradeTenants: async ({ step, state: wanted, cursor, limit = 50 }) => {
-      const rows = Array.from({ length: state.parkedTenants }, (_, index) => tenantRow(index))
+    getUpgradeStep: async ({ id }) => {
+      const step = upgradeStepsOf(state).find((each) => each.id === id);
+      if (!step)
+        throw new StepNotFoundError("upgrade_not_found", "No such step", { httpStatus: 404 });
+      return { ...step, logTail: [], targets: state.upgradeTargets[id] ?? [] };
+    },
+    listSystemMigrations: async () => overviewsOf(state),
+    listUpgradeTenants: async ({ step, state: wanted, heldOnly, cursor, limit = 50 }) => {
+      const rows = [...parkedRowsOf(state.parkedTenants), ...state.upgradeTenants]
         .filter((row) => step === undefined || row.migrationName === step)
-        .filter((row) => wanted === undefined || row.status === wanted);
+        .filter((row) => wanted === undefined || row.status === wanted)
+        .filter((row) => !heldOnly || row.heldReason !== undefined);
       const offset = cursor ? Number(cursor) : 0;
       const next = offset + limit;
       return {
@@ -553,10 +646,12 @@ export const platformPeers = {
   mirror: (state: PlatformPeerState): Pick<LangyApi, "getMirrorSettings"> => ({
     getMirrorSettings: () => ({ projectId: state.mirrorProjectId }),
   }),
-  monitors: (): MonitorApi =>
+  monitors: (state: PlatformPeerState): MonitorApi =>
     createApiFixture<MonitorApi>({
       getAllByIds: async ({ projectId, monitorIds }) =>
-        [monitor({ projectId })].filter((found) => monitorIds.includes(found.id)),
+        [monitor({ projectId, autoPausedCause: state.monitorPausedCause })].filter((found) =>
+          monitorIds.includes(found.id),
+        ),
     }),
   dataRetention: (): DataRetentionApi =>
     createApiFixture<DataRetentionApi>({
@@ -587,9 +682,11 @@ export const platformPeers = {
     },
   }),
   projectNames: (state: PlatformPeerState): Pick<ProjectApi, "listNamesByIds"> => ({
-    listNamesByIds: async ({ projectIds }) => {
+    listNamesByIds: async ({ projectIds, liveOnly }) => {
       state.projectNameAsks.push([...projectIds]);
-      return projectIds.flatMap((projectId) => projectIdentity(projectId) ?? []);
+      return projectIds
+        .filter((projectId) => !liveOnly || projectId !== ARCHIVED_PROJECT)
+        .flatMap((projectId) => projectIdentity(projectId) ?? []);
     },
   }),
   piiOutcomes: (

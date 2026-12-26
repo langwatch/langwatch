@@ -17,20 +17,22 @@ Feature: Conversation level in the online evaluation editor
 
   @unit
   Scenario: Conditions on a conversation print back into words
-    When a condition on the traces in it, its user, its customer, a label or an error is printed
+    When a condition on the traces in it, its user, its customer, a label, an error or its metadata is printed
     Then it reads back into the same words
+    And a metadata condition reads the metadata of the conversation's last trace
 
   @unit
   Scenario: Each level offers only the conditions its view can answer
     When the condition form lists its fields at trace level, at conversation level and for an end condition
     Then trace level offers no conversation field
-    And conversation level offers no field on the trace's metadata, input, output or spans
+    And conversation level offers metadata, and no field on the trace's input, output or spans
     And an end condition offers neither the conversation ended attribute nor another evaluation
 
   @unit
   Scenario: Changing the level keeps what the new level can read
     When a statement written in words changes level
     Then the conditions and variables the new level offers stay
+    And a metadata condition is rewritten for the level it moves to
     And a statement left with no variable reads the new level's default
 
   @unit
@@ -49,7 +51,7 @@ Feature: Conversation level in the online evaluation editor
   Scenario: A conversation-level evaluation with a query is edited in the editor
     When a member edits a conversation-level evaluation with a query
     Then the editor accepts it
-    And one without a query stays in the drawer
+    And one without a query opens too, on every conversation
 
   @unit
   Scenario: A conversation's untouched prompt follows a new result type
@@ -57,6 +59,28 @@ Feature: Conversation level in the online evaluation editor
     When the member changes the result type to Score
     Then the prompt is the conversation default for Score
     And a prompt the member wrote stays as written
+
+  @unit @integration
+  Scenario: Changing the level rewrites the judge question's variables
+    Given a judge question that reads {{conversation}}
+    When the member switches the level from Conversation to Trace
+    Then the question reads {{input}} and {{output}} instead, the variables the sentence now names
+    And switching back to Conversation reads {{conversation}} again
+    And a default question becomes the new level's default question
+
+  @unit
+  Scenario: Changing the level rewrites the judge's messages too
+    Given a judge written as messages that read {{input}} and {{output}}
+    When the member switches the level from Trace to Conversation
+    Then every message reads {{conversation}} instead
+    And switching back with nothing edited gives the messages their own words back
+
+  @unit @integration
+  Scenario: A question goes back to its own words when its level is picked again
+    Given a trace-level judge question "Question: {{input}} / Answer: {{output}}"
+    When the member switches to Conversation and back to Trace without editing it
+    Then the question reads exactly as it was written
+    And one edited at Conversation keeps the edit, reading the trace variables at Trace
 
   @unit
   Scenario: Code at conversation level starts from code that reads the conversation
@@ -85,9 +109,18 @@ Feature: Conversation level in the online evaluation editor
     And picking Conversation shows when it ends
 
   @integration
+  Scenario: The end settings say they are all about when a conversation ends
+    When the member picks Conversation in the level token
+    Then the settings are titled "When a conversation ends"
+    And they say each conversation is judged once, when it ends, at the first of the ways below
+    And each way to end is one bordered row with its words left and its control right
+    And the ways that can be turned off have a switch, the condition has its own button
+    And clicking the words of a row turns its switch on or off
+
+  @integration
   Scenario: Picking Conversation rewrites the statement over conversations
     When the member picks Conversation
-    Then Plain words reads "Every ended conversation, the judge reads the conversation."
+    Then Plain words reads "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation."
     And the Query tab reads FROM conversations and selects TraceId and ConversationId
     And picking Trace again brings back the statement it had
 
@@ -136,15 +169,31 @@ Feature: Conversation level in the online evaluation editor
     And Run is not blocked by the level
 
   @integration
-  Scenario: A Test it row at conversation level is named by its conversation and turns
-    Given Test it lists a conversation whose transcript has 3 turns
+  Scenario: Test it says when traces carry no conversation id
+    Given a project whose traces carry no conversation id
     When the member picks Conversation
-    Then the row reads "Conversation <id> · 3 turns" over the short id of its trace
-    And the transcript's markdown is not the row title
+    Then Test it says the traces have no conversation id and names the attribute to set
+    But a query that leaves out every conversation still says no trace matches it
 
   @integration
-  Scenario: A judged Test it row keeps its conversation name after Run all
+  Scenario: A Test it row at conversation level reads its turns and last user message
+    Given Test it lists a conversation whose transcript has 3 turns
+    When the member picks Conversation
+    Then the trace row says "3 turns" and shows the last user message as its input
+    And the row opens the conversation
+    And the transcript's markdown shows nowhere on it
+
+  @integration
+  Scenario: Test it judges a listed conversation that has not ended yet
+    Given an evaluation whose conversations end after 45 quiet minutes
+    And Test it lists a conversation whose last trace is a minute old
+    When the member presses Test it
+    Then that conversation is judged, since the test sends no end rule
+    And its verdict shows on its row
+
+  @integration
+  Scenario: A judged Test it row keeps its conversation after a whole run
     Given Test it lists a conversation whose transcript has 3 turns
     When the member runs every listed row and the test answers
-    Then the judged row still reads "Conversation <id> · 3 turns"
+    Then the judged row still says "3 turns" and opens that conversation
     And the conversation is the one the run answered, even when the list has moved on to other traces

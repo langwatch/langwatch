@@ -70,3 +70,10 @@ for the hosted cloud.
 
 - `modules/gateway/specs/gateway-platform-provider-usage.feature`
 - ADR-174 decision 13 (Instant Evals judge spend on the ledger)
+
+## Revisions
+
+- 2026-12-23: decision 3 amended. A call model-provider prices with the project's own cost rule,
+  on the customer's own provider account, carries that price as `projectPrice` and the gateway
+  writes it instead of the registry rate, so the row and the run agree (issue #10986). A call on a
+  provider LangWatch supplies never carries one.

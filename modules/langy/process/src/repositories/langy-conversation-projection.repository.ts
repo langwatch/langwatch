@@ -140,6 +140,13 @@ export abstract class LangyConversationRepository {
     limit: number;
   }): Promise<string[]>;
 
+  /** Conversations of origin `run` created since then, newest first, archived ones included. */
+  abstract findRunConversationIds(params: {
+    projectId: string;
+    sinceMs: number;
+    limit: number;
+  }): Promise<string[]>;
+
   /**
    * The user's own unarchived conversations, shared ones included; team ones belong to the
    * team.

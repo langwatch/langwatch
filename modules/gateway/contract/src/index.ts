@@ -16,6 +16,8 @@ export * from "./gateway-cache-rule.trpc.ts";
 export * from "./gateway-a2a-target.trpc.ts";
 export * from "./gateway-guardrail.trpc.ts";
 export * from "./gateway-usage.trpc.ts";
+export * from "./langwatch-models-playground.ts";
+export * from "./langwatch-models-playground.trpc.ts";
 export * from "./langwatch-models-quickstart.ts";
 export * from "./langwatch-models-usage-window.ts";
 export * from "./virtual-key.trpc.ts";

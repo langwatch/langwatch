@@ -1,3 +1,4 @@
+import type { AuthzGrantsService } from "@langwatch/authz-contract";
 import {
   OrganizationNotFoundError,
   OrganizationHasNoTeamError,
@@ -7,6 +8,7 @@ import {
   OrganizationUserRole,
   type OrganizationIntent,
 } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 /** Repositories contract: memory tier tested here, Prisma tier in prisma/__tests__/. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,6 +73,33 @@ describe.each(backends)("given the $name organization repositories", ({ create }
     it("returns null for a non-existent organization", async () => {
       const settings = await repositories.organization.findStoredSettings("non-existent");
       expect(settings).toBeNull();
+    });
+  });
+
+  describe("when a sign-up creates an organization", () => {
+    /** @scenario "Accept's replay reads the person's organizations with their stored sign-up answers" */
+    it("answers the sign-up answers it was created with", async () => {
+      const memberships = repositories.membership(createApiFixture<AuthzGrantsService>());
+      await memberships.createAndAssign({
+        userId: USER_ID,
+        orgId: ORGANIZATION_ID,
+        orgName: "Acme",
+        orgSlug: "acme",
+        teamId: TEAM_ID,
+        teamSlug: TEAM_SLUG,
+        signUpData: { yourRole: "Engineer" },
+        pricingModel: "SEAT_EVENT",
+      });
+
+      const [membership] = await memberships.findSignUpMemberships(USER_ID);
+
+      expect(membership?.signUpData).toEqual({ yourRole: "Engineer" });
+      const organization = await memberships.findOrganizationWithMembers({
+        organizationId: ORGANIZATION_ID,
+        userId: USER_ID,
+        includeDeactivated: false,
+      });
+      expect(organization?.signupData).toEqual({ yourRole: "Engineer" });
     });
   });
 

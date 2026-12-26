@@ -87,6 +87,7 @@ function composedAnnouncements() {
     recordSsoAutoAdded: { send: async () => undefined },
     recordAppPageOpened: { send: async () => undefined },
     recordSignUpBlocked: { send: async () => undefined },
+    recordSessionRenewed: { send: async () => undefined },
   });
   const { logger } = createTestLogger();
   const announcements = LoggedBetterAuthAnnouncements.create({ logger, lifecycle });

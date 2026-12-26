@@ -43,6 +43,8 @@ const scheduleSchema = z.object({
   hour: insightRunHourSchema,
   timezone: z.string(),
   maxInsights: insightRunMaxInsightsSchema,
+  /** The person's writing notes; absent when they wrote none, and on an older instance. */
+  instructions: z.string().optional(),
 });
 
 /** The schedule's fields came after the first instances, each with a default. */
@@ -86,6 +88,11 @@ type Context = ProcessHandlerContext<InsightDailyRunIntents>;
 type Handler<Data> = EventHandler<InsightDailyRunState, Data, InsightDailyRunIntents>;
 type ScheduleRef = Pick<InsightRunRequestedEventData, "scheduleId" | "userId" | "board">;
 
+/** The notes a run carries: none is no key at all, so a run without notes is as before them. */
+function notesOf({ instructions }: { instructions?: string | null }): { instructions?: string } {
+  return instructions ? { instructions } : {};
+}
+
 /** Whether the event is this process's own: its schedule is the one its person and board derive. */
 function isOwnSchedule(
   { scheduleId, userId, board }: ScheduleRef,
@@ -118,7 +125,7 @@ function settle({
 
 type RunToStart = Pick<
   z.input<typeof runBoardIntentSchema>,
-  "runId" | "slot" | "userId" | "board" | "maxInsights" | "skippedDaysBefore"
+  "runId" | "slot" | "userId" | "board" | "maxInsights" | "skippedDaysBefore" | "instructions"
 >;
 type Started = { state: InsightDailyRunState; intents: ProcessIntent[] };
 
@@ -179,7 +186,7 @@ export const insightScheduleConfigured: Handler<InsightScheduleConfiguredEventDa
   return settle({
     state: {
       ...state,
-      schedule: { userId, board, hour, timezone, maxInsights },
+      schedule: { userId, board, hour, timezone, maxInsights, ...notesOf(data) },
       active: true,
       turnedOff: false,
       skipStreak: restartSkipStreak(state.skipStreak),
@@ -228,7 +235,7 @@ export const insightRunRequested: Handler<InsightRunRequestedEventData> = (
   const started = startRun({
     state: { ...state, lastRequestId: requestId },
     context,
-    run: { runId: requestId, slot: context.at, userId, board, maxInsights },
+    run: { runId: requestId, slot: context.at, userId, board, maxInsights, ...notesOf(data) },
   });
   return settle({ ...started, context });
 };
@@ -260,7 +267,7 @@ export const insightScheduleWake: WakeHandler<InsightDailyRunState, InsightDaily
   // A lost run is recorded as failed before this one, and a failed run starts the count over.
   const skippedDaysBefore = state.pendingRun === null ? state.skipStreak.count : 0;
   const runId = scheduledRunId({ slot });
-  const run = { runId, slot, userId, board, maxInsights, skippedDaysBefore };
+  const run = { runId, slot, userId, board, maxInsights, skippedDaysBefore, ...notesOf(schedule) };
   const started: Started = isRunInFlight(state, context)
     ? { state, intents: [] }
     : startRun({ state, context, run });

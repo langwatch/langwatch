@@ -7,6 +7,10 @@ import type { EventingCommands, QueueSendOptions } from "@langwatch/eventing";
 
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationProcessingPipeline } from "../eventing/evaluation-processing-definition.pipeline.ts";
+import {
+  BACKFILL_ITEM_DEDUP_TTL_MS,
+  backfillItemJobId,
+} from "../rules/evaluation-backfill.rules.ts";
 import { BATCH_ITEM_DEDUP_TTL_MS, batchItemJobId } from "../rules/evaluation-batch.rules.ts";
 import { microbatchMatchJobId } from "../rules/evaluation-microbatch.rules.ts";
 
@@ -96,6 +100,24 @@ export class EvaluationCommandDispatcherService {
       deduplication: {
         makeId: batchItemJobId,
         ttlMs: BATCH_ITEM_DEDUP_TTL_MS,
+        shouldSurviveDispatch: true,
+      },
+    });
+  }
+
+  /** Sends one stored trace a backfill matched, keyed by its backfill and trace (ADR-277). */
+  async sendBackfillItem(data: ExecuteEvaluationCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no executeEvaluation sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    await this.#commands.executeEvaluation.send(data, {
+      delay: 0,
+      deduplication: {
+        makeId: backfillItemJobId,
+        ttlMs: BACKFILL_ITEM_DEDUP_TTL_MS,
         shouldSurviveDispatch: true,
       },
     });

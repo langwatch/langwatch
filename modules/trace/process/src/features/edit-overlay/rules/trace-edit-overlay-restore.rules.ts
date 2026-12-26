@@ -2,13 +2,18 @@ import {
   type Protections,
   TRACE_EDIT_SPAN_FIELDS,
   TRACE_EDIT_TRACE_FIELDS,
+  TraceEditHiddenValueUnclearError,
+  type TraceEditHiddenValueField,
   type TraceEditOverlayPatch,
   type TraceEditSpanField,
   type TraceEditSpanPatch,
 } from "@langwatch/trace-contract";
 
-import { redactPatchForViewer } from "./trace-edit-overlay-redaction.rules.ts";
-import { type TraceMetadataEdits } from "./trace-edit-overlay-redaction.rules.ts";
+import {
+  redactPatchForViewer,
+  type TraceMetadataEdits,
+  type TraceToolCallFacts,
+} from "./trace-edit-overlay-redaction.rules.ts";
 
 /**
  * Span fields the stored correction holds that this viewer never received
@@ -25,6 +30,39 @@ function withheldSpanFields({
   return TRACE_EDIT_SPAN_FIELDS.filter(
     (field) => storedSpan[field] !== undefined && readableSpan?.[field] !== storedSpan[field],
   );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Equal content, whatever the key order; an undefined entry counts as absent. */
+function isSameContent(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a)) {
+    return Array.isArray(b) && a.length === b.length && a.every((x, i) => isSameContent(x, b[i]));
+  }
+  if (!isRecord(a) || !isRecord(b)) return a === b;
+  const keys = Object.keys(a).filter((key) => a[key] !== undefined);
+  const otherKeys = Object.keys(b).filter((key) => b[key] !== undefined);
+  return keys.length === otherKeys.length && keys.every((key) => isSameContent(a[key], b[key]));
+}
+
+/**
+ * A value sent over one hidden from the saver: anything but what they were shown. It is never
+ * compared with the hidden value, so a right guess and a wrong one read the same.
+ */
+function isSentOverHidden({ sent, shown }: { sent: unknown; shown: unknown }): boolean {
+  if (sent === undefined) return false;
+  return shown === undefined || !isSameContent(sent, shown);
+}
+
+/** A save storing the hidden value over one the saver sent is refused, naming the field. */
+function refuseSentOverHidden(input: {
+  field: TraceEditHiddenValueField;
+  sent: unknown;
+  shown: unknown;
+}): void {
+  if (isSentOverHidden(input)) throw new TraceEditHiddenValueUnclearError({ field: input.field });
 }
 
 function indexBySpanId(spans: TraceEditSpanPatch[]): Map<string, TraceEditSpanPatch> {
@@ -104,9 +142,18 @@ function spansWithWithheldEdits({
 
   const value = incoming.map((incomingSpan) => {
     const storedSpan = storedSpans.get(incomingSpan.spanId);
-    const fields = storedSpan ? withheldFieldsOf(storedSpan) : [];
+    // Params sent over a partly readable correction are resolved value by value afterwards.
+    const isMerged = (field: TraceEditSpanField) =>
+      field === "params" &&
+      !!incomingSpan.params &&
+      !!readableSpans.get(incomingSpan.spanId)?.params;
+    const fields = storedSpan ? withheldFieldsOf(storedSpan).filter((f) => !isMerged(f)) : [];
     if (!storedSpan || fields.length === 0) {
       return incomingSpan;
+    }
+    const shownSpan = readableSpans.get(incomingSpan.spanId);
+    for (const field of fields) {
+      refuseSentOverHidden({ field, sent: incomingSpan[field], shown: shownSpan?.[field] });
     }
 
     isRestored = true;
@@ -155,16 +202,24 @@ function metadataWithWithheld({
     return { value: incoming, isRestored: false };
   }
 
-  // The whole map was withheld, or the correction cleared it: nothing about it
-  // could have been the viewer's decision.
+  // The whole map was withheld, or the correction cleared it: sent over, it refuses.
   if (stored === null || readable == null) {
+    refuseSentOverHidden({ field: "metadata", sent: incoming, shown: void 0 });
     return { value: stored, isRestored: true };
+  }
+  if (incoming === null) {
+    throw new TraceEditHiddenValueUnclearError({ field: "metadata" });
   }
 
   const next: TraceMetadataEdits = { ...incoming };
   let isRestored = false;
   for (const [key, value] of Object.entries(stored)) {
     if (readable[key] === value) {
+      continue;
+    }
+    // A value typed over the hidden one is the saver's; one sent back as shown keeps the stored.
+    const sent = incoming && Object.hasOwn(incoming, key) ? incoming[key] : void 0;
+    if (isSentOverHidden({ sent, shown: readable[key] })) {
       continue;
     }
 
@@ -194,6 +249,7 @@ function traceEditsWithWithheld({
     if (!isWithheld) {
       continue;
     }
+    refuseSentOverHidden({ field, sent: incoming?.[field], shown: readable?.[field] });
 
     value[field] = storedValue;
     isRestored = true;
@@ -224,11 +280,13 @@ export function restoreWithheldEdits({
   stored,
   protections,
   isWindowRedacted,
+  toolCalls,
 }: {
   incoming: TraceEditOverlayPatch;
   stored: TraceEditOverlayPatch | null | undefined;
   protections: Protections;
   isWindowRedacted?: boolean;
+  toolCalls?: TraceToolCallFacts;
 }): TraceEditOverlayPatch {
   if (!stored) {
     return incoming;
@@ -238,6 +296,7 @@ export function restoreWithheldEdits({
     patch: stored,
     protections,
     isWindowRedacted,
+    toolCalls,
   });
   if (readable === stored) {
     return incoming;

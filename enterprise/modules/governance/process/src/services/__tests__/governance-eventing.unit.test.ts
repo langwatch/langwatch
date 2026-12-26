@@ -15,6 +15,8 @@ import {
   type ProcessEventEnvelope,
   type StateProjectionStore,
 } from "@langwatch/eventing";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -60,6 +62,9 @@ class UnusedOutcome implements IngestionPullOutcomeChannel {
   failed(): Promise<void> {
     return Promise.resolve();
   }
+  skipped(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 class UnusedMetrics implements IngestionPullMetricsSink {
@@ -102,6 +107,10 @@ class RecordingPullOutcome implements IngestionPullOutcomeChannel {
     retryable: false;
   }): Promise<void> {
     this.failedCalls(input);
+  }
+
+  skipped(): Promise<void> {
+    return Promise.reject(new Error("unused"));
   }
 }
 
@@ -229,6 +238,7 @@ describe("ingestion pull process and projection", () => {
   const process = IngestionPullProcess.create({
     schedule: new FixedSchedule(),
     execution: IngestionPullService.create({
+      projects: createApiFixture<ProjectApi>({ mayRunScheduledWork: async () => true }),
       runPort: new UnusedPull(),
       outcomePort: new UnusedOutcome(),
       metrics: new UnusedMetrics(),
@@ -376,6 +386,7 @@ describe("ingestion pull retry outcomes", () => {
     const outcome = new RecordingPullOutcome();
     const metrics = new RecordingPullMetrics();
     const service = IngestionPullService.create({
+      projects: createApiFixture<ProjectApi>({ mayRunScheduledWork: async () => true }),
       runPort: new FailingPull(new Error("provider unavailable")),
       outcomePort: outcome,
       metrics,

@@ -1,5 +1,6 @@
 import {
   APP_PAGE_OPENED_EVENT_TYPE,
+  SESSION_RENEWED_EVENT_TYPE,
   SESSION_STARTED_EVENT_TYPE,
   SIGN_UP_BLOCKED_EVENT_TYPE,
   SIGN_UP_BLOCKED_EVENT_VERSION,
@@ -14,12 +15,15 @@ import {
   AUTH_LIFECYCLE_EVENT_VERSION,
   AUTH_USER_AGGREGATE_TYPE,
   RECORD_APP_PAGE_OPENED_COMMAND_TYPE,
+  RECORD_SESSION_RENEWED_COMMAND_TYPE,
   RECORD_SESSION_STARTED_COMMAND_TYPE,
   RECORD_SIGN_UP_BLOCKED_COMMAND_TYPE,
   RECORD_SIGNED_UP_COMMAND_TYPE,
   RECORD_SSO_AUTO_ADDED_COMMAND_TYPE,
   type RecordAppPageOpenedCommandData,
   recordAppPageOpenedCommandDataSchema,
+  type RecordSessionRenewedCommandData,
+  recordSessionRenewedCommandDataSchema,
   type RecordSessionStartedCommandData,
   recordSessionStartedCommandDataSchema,
   type RecordSignUpBlockedCommandData,
@@ -28,6 +32,7 @@ import {
   recordSignedUpCommandDataSchema,
   type RecordSsoAutoAddedCommandData,
   recordSsoAutoAddedCommandDataSchema,
+  type SessionRenewedEvent,
   type SessionStartedEvent,
   type SignUpBlockedEvent,
   type SignedUpEvent,
@@ -62,6 +67,38 @@ export class RecordSessionStartedCommand implements CommandHandler<
   }
 
   static getAggregateId(payload: RecordSessionStartedCommandData): string {
+    return payload.userId;
+  }
+}
+
+/** Records a session renewed on use; each renewal is its own event. */
+export class RecordSessionRenewedCommand implements CommandHandler<
+  Command<RecordSessionRenewedCommandData>,
+  SessionRenewedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_SESSION_RENEWED_COMMAND_TYPE,
+    recordSessionRenewedCommandDataSchema,
+    "Record that a member of an organization used a session Better Auth renewed",
+  );
+
+  handle(command: Command<RecordSessionRenewedCommandData>): SessionRenewedEvent[] {
+    const data = command.data;
+    return [
+      EventUtils.createEvent<SessionRenewedEvent>({
+        aggregateType: AUTH_USER_AGGREGATE_TYPE,
+        aggregateId: data.userId,
+        tenantId: createTenantId(command.tenantId),
+        type: SESSION_RENEWED_EVENT_TYPE,
+        version: AUTH_LIFECYCLE_EVENT_VERSION,
+        data,
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.userId}:session_renewed:${data.occurredAt}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordSessionRenewedCommandData): string {
     return payload.userId;
   }
 }
