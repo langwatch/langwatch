@@ -18,6 +18,8 @@ import {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { backtestRowOf } from "../../__tests__/support/evaluation-backtest-run.fixtures.ts";
+import { MemoryEvaluationBacktestRowRepository } from "../../repositories/memory/memory.evaluation-backtest-run.repository.ts";
 import { MemoryEvaluationRunRepository } from "../../repositories/memory/memory.evaluation-run.repository.ts";
 import { ObjectStorageEvaluationInputRepository } from "../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
 import { legacyEvaluationInputKey } from "../../rules/evaluation-input-object.rules.ts";
@@ -140,8 +142,10 @@ async function evaluated({
   const eventing = MemoryEventing.create();
   const lifecycle = EvaluationLifecycleService.create();
   lifecycle.connect(eventing.runtime.register(lifecycle.pipeline).commands);
+  const backtestRows = MemoryEvaluationBacktestRowRepository.create();
   const service = EvaluationTraceErasureService.create({
     runs,
+    backtestRows,
     inputs,
     record: (fact) => lifecycle.traceRowsErased(fact),
     recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
@@ -167,7 +171,7 @@ async function evaluated({
       aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, left, facts };
+  return { service, left, facts, backtestRows };
 }
 
 const erasedFact = {
@@ -202,6 +206,26 @@ describe("EvaluationTraceErasureService", () => {
 
       expect(await left()).toEqual(LEFT_AFTER_ERASURE);
       expect(await facts()).toMatchObject([erasedFact]);
+    });
+  });
+
+  describe("when a background backtest judged one of the traces", () => {
+    /** @scenario Erasing a trace erases its backtest rows */
+    it("erases that row and keeps the others", async () => {
+      const { service, backtestRows } = await evaluated();
+      const run = { projectId: "project-1", backtestId: "backtest-1" };
+      await backtestRows.upsertRows({
+        ...run,
+        rows: [
+          backtestRowOf({ position: 0, traceId: "trace-1" }),
+          backtestRowOf({ position: 1, traceId: "trace-kept" }),
+        ],
+      });
+
+      await service.eraseMarkedTraces(delivery);
+
+      const left = await backtestRows.findBetween({ ...run, start: 0, end: 10 });
+      expect(left.map((row) => row.traceId)).toEqual(["trace-kept"]);
     });
   });
 

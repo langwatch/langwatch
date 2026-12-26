@@ -64,6 +64,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   trace_project_milestone: "traces",
   coding_agent_project_milestone: "traces",
   evaluation_lifecycle: "traces",
+  evaluation_backtest: "traces",
   instant_eval_run: "traces",
   pulled_usage: "traces",
   webhook_spend_delivery: "traces",

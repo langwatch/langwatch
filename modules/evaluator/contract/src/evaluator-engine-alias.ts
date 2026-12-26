@@ -2,7 +2,7 @@
  * The engine and the legacy `evaluatorType` alias, derived from each other both ways.
  * @see dev/docs/adr/234-evaluator-engine-union.md
  */
-import { CODE_EVALUATOR_CHECK_PREFIX } from "./code-evaluator.ts";
+import { CODE_EVALUATOR_CHECK_PREFIX, isCodeEvaluatorCheckType } from "./code-evaluator.ts";
 import {
   decisionAsksOf,
   evaluatorEngineSchema,
@@ -302,6 +302,50 @@ export function evaluatorTypeAliasOfVersion({
   const read = readEvaluatorEngine({ type, config, engine, isDecisionModel: () => false });
   if (read.kind !== "engine") return NO_ALIAS;
   return evaluatorTypeAliasOfEngine({ engine: read.engine, evaluatorId, workflowId });
+}
+
+/** Whether a judge fails on what it fails on with none named: a pass/fail judge on `false`. */
+export function isDefaultFailOn({
+  resultType,
+  failOn,
+}: Pick<EvaluatorJudgeEngine, "resultType" | "failOn">): boolean {
+  return resultType === "pass_fail" && failOn?.length === 1 && failOn[0] === "false";
+}
+
+/** The engine without what a save leaves out: the default failing answers and empty lists. */
+function engineAsSaved(engine: EvaluatorEngine): EvaluatorEngine {
+  if (!isJudgeEngine(engine)) return engine;
+  const { failOn, ...judge } = judgeEngineAs({ engine, kind: engine.kind });
+  return failOn?.length && !isDefaultFailOn(engine) ? { ...judge, failOn } : judge;
+}
+
+/** A judge as a draft or a stored evaluator names it; `code` is an inline program's config. */
+export type NamedJudge = Readonly<{
+  evaluatorType: string;
+  settings?: unknown;
+  engine?: unknown;
+  code?: unknown;
+}>;
+
+/**
+ * A judge as a save writes it, so a draft and the evaluator saved from it compare equal. Inline
+ * code is its program: its evaluator has an id only once it is saved.
+ */
+export function judgeAsSaved({
+  evaluatorType,
+  settings,
+  engine,
+  code,
+  isDecisionModel,
+}: NamedJudge & { isDecisionModel: (model: string) => boolean }): NamedJudge {
+  if (isCodeEvaluatorCheckType(evaluatorType) && code !== undefined) {
+    return { evaluatorType: CODE_EVALUATOR_CHECK_PREFIX, code };
+  }
+  const config = { evaluatorType, settings: recordOf(settings) };
+  const read = readEvaluatorEngine({ type: "evaluator", config, engine, isDecisionModel });
+  // A workflow or code evaluator without its program is named by its id alone.
+  const runs = read.kind === "engine" && read.engine.kind !== "code" ? read.engine : null;
+  return { ...config, engine: runs && engineAsSaved(runs) };
 }
 
 /** Whether a version's results have failing answers to apply, and the judge engine naming them. */

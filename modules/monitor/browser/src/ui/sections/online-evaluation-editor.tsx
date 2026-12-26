@@ -185,6 +185,7 @@ function testEstimateOf({
   estimate: CostEstimate;
   judge: OnlineEvaluationForm["judge"];
 }): TestEstimate {
+  if (estimate.status === "waiting" || estimate.status === "counting") return { isCounting: true };
   if (estimate.status !== "estimated") return {};
   const { matched, window, costPerCallUsd, pricing } = estimate.estimate;
   const isWholeCount = window.days === 7 && !matched.isAtLeast;

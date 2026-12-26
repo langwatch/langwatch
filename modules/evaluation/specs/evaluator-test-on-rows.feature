@@ -70,6 +70,13 @@ Feature: Test an unsaved evaluator on rows
     Then the first answers as an error and is not judged, and the second keeps its verdict
 
   @unit
+  Scenario: A test on rows is refused once a budget of the project is spent
+    Given a blocking budget named "Company AI" over the project is spent
+    When the member tests the evaluator on rows
+    Then the test is refused with online_evaluation_test_budget_spent naming "Company AI"
+    And no evaluator runs and no Cost row is written
+
+  @unit
   Scenario: A priced call on a typed row writes a test cost row
     When the member tests the evaluator and a call costs money
     Then a Cost row of type EVALUATION_TEST is written with the row's id and no dataset

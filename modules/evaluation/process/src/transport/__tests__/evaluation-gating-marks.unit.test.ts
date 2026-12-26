@@ -37,6 +37,7 @@ describe("evaluation tRPC gating marks", () => {
           "testOnlineEvaluation",
           "backtestOnlineEvaluation",
           "backtestOnlineEvaluationOnTraces",
+          "startOnlineEvaluationBacktestRun",
         ].filter((name) => procedures.get(name)?.spends !== true),
       ).toEqual([]);
     });

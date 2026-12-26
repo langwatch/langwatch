@@ -9,7 +9,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
-import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
 import {
   asksPiiPriceOnSave,
@@ -38,12 +37,14 @@ import {
   type JudgeSource,
 } from "../model/online-evaluation-judge-source.ts";
 import {
+  codeOverRename,
   DEFAULT_JUDGE,
   isSameJudge,
   judgeIssuesOf,
   judgeRunOf,
   codeInputsOf,
   judgeWriteOf,
+  newEvaluatorOf,
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
@@ -286,7 +287,9 @@ function useJudgeOverQuery({
     variables: what.isRead ? variables : undefined,
   };
   const named =
-    rename === undefined ? heldSource : sourceWithNewName({ source: heldSource, rename });
+    rename === undefined
+      ? heldSource
+      : sourceWithNewName({ source: heldSource, rename, level, variables });
   const source = sourceOverQuery({ source: named, selection });
   if (source !== heldSource) setSource(source);
   const shown = judgeOverSelection({ source, selection });
@@ -297,9 +300,19 @@ function useJudgeOverQuery({
 }
 
 /** A renamed variable read under its new name by the words and the code. */
-function sourceWithNewName({ source, rename }: { source: JudgeSource; rename: VariableRename }) {
-  const code = codeWithRename({ code: source.judge.code, rename });
-  return { ...sourceWithRename({ source, rename }), judge: { ...source.judge, code } };
+function sourceWithNewName({
+  source,
+  rename,
+  level,
+  variables,
+}: {
+  source: JudgeSource;
+  rename: VariableRename;
+  level: QuerySelection["level"];
+  variables: readonly string[];
+}) {
+  const code = codeOverRename({ code: source.judge.code, rename, variables });
+  return { ...sourceWithRename({ source, rename, level }), judge: { ...source.judge, code } };
 }
 
 /**
@@ -1004,10 +1017,7 @@ async function createEvaluatorOnce({
     const created = await writer.api.createEvaluator.mutateAsync({
       projectId: writer.projectId,
       name: writer.fields.name,
-      type: write.type,
-      config: write.config,
-      ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
-      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...newEvaluatorOf(write),
       ...(writer.template ? { template: writer.template } : {}),
     });
     refreshEvaluatorsLeft({ allowance: writer.api.utils.evaluators.getCreationAllowance });
@@ -1248,13 +1258,4 @@ async function saveEdit(input: SaveEditInput): Promise<boolean> {
   input.onAppended(undefined);
   await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version });
   return true;
-}
-
-/** A pass/fail judge failing on `false` is what every judge reads with none stored. */
-export function isDefaultFailOn(write: JudgeWrite): boolean {
-  return write.evaluatorType === "langevals/llm_boolean" && sameJson(write.failOn, ["false"]);
-}
-
-function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }

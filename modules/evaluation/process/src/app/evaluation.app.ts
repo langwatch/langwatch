@@ -68,6 +68,11 @@ import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
+import { EvaluationBacktestRunStore } from "../eventing/evaluation-backtest-run.store.ts";
+import {
+  buildEvaluationBacktestPipeline,
+  type EvaluationBacktestPipeline,
+} from "../eventing/evaluation-backtest.pipeline.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
@@ -90,6 +95,10 @@ import { EvaluationBackfillPageService } from "../features/backfill/services/eva
 import { EvaluationBackfillProgressService } from "../features/backfill/services/evaluation-backfill-progress.service.ts";
 import { EvaluationBackfillRunService } from "../features/backfill/services/evaluation-backfill-run.service.ts";
 import { EvaluationBackfillService } from "../features/backfill/services/evaluation-backfill.service.ts";
+import { EvaluationBacktestCommandsService } from "../features/backtest/services/evaluation-backtest-commands.service.ts";
+import { EvaluationBacktestPageService } from "../features/backtest/services/evaluation-backtest-page.service.ts";
+import { EvaluationBacktestReadService } from "../features/backtest/services/evaluation-backtest-read.service.ts";
+import { EvaluationBacktestStartService } from "../features/backtest/services/evaluation-backtest-start.service.ts";
 import { EvaluationBatchClockService } from "../features/batch/services/evaluation-batch-clock.service.ts";
 import {
   EvaluationBatchItemInputsService,
@@ -115,6 +124,7 @@ import { EvaluationConfirmedOrganizationService } from "../features/execution/se
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDraftBacktestService } from "../features/execution/services/evaluation-draft-backtest.service.ts";
+import { EvaluationDraftBudgetService } from "../features/execution/services/evaluation-draft-budget.service.ts";
 import { EvaluationDraftPreconditionService } from "../features/execution/services/evaluation-draft-precondition.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
@@ -336,12 +346,70 @@ interface EvaluationDraftTests {
   }): Promise<OnlineEvaluationTraceBacktestResult>;
 }
 
+/** Background backtests: the pipeline, its senders, and what the editor starts and reads. */
+type BacktestLane = Readonly<{
+  pipeline: EvaluationBacktestPipeline;
+  commands: EvaluationBacktestCommandsService;
+  start: EvaluationBacktestStartService;
+  reads: EvaluationBacktestReadService;
+}>;
+
 type EvaluationSetup = FeatureSetup<
   typeof EvaluationModule.dependencies,
   EvaluationServerConfig,
   EvaluationRepositories,
   EvaluationChannels
 >;
+
+/** The background backtest's services over the two short backtests it judges its pages with. */
+function backtestLaneOf({
+  repositories,
+  dependencies,
+  editorFlag,
+  budgets,
+  tests,
+  datasetBacktests,
+  traceBacktests,
+}: Pick<EvaluationSetup, "repositories" | "dependencies"> & {
+  editorFlag: EvaluationEditorFlagService;
+  budgets: EvaluationDraftBudgetService;
+  tests: EvaluationDraftTestService;
+  datasetBacktests: EvaluationDraftBacktestService;
+  traceBacktests: EvaluationTraceBacktestService;
+}): BacktestLane {
+  const { backtestRuns: runs, backtestRows: rows } = repositories;
+  const { retention, traces, datasets, monitors } = dependencies;
+  const commands = EvaluationBacktestCommandsService.create();
+  return {
+    commands,
+    start: EvaluationBacktestStartService.create({
+      flag: editorFlag,
+      datasets,
+      tests,
+      budgets,
+      commands,
+    }),
+    reads: EvaluationBacktestReadService.create({ runs, rows, commands, traces, monitors }),
+    pipeline: buildEvaluationBacktestPipeline({
+      runs: EvaluationBacktestRunStore.create({
+        runs,
+        defaultRetentionDays: () => retention.getPlatformDefaultRetentionDays(),
+      }),
+      retention: { resolve: (projectId) => retention.getResolvedForProject({ projectId }) },
+      pages: EvaluationBacktestPageService.create({
+        runs,
+        rows,
+        datasetBacktests,
+        traceBacktests,
+        commands,
+        retention,
+        traces,
+        erasedTraces: EvaluationErasedTraceService.create({ traces }),
+      }),
+      commands,
+    }),
+  };
+}
 
 /**
  * This process composes no evaluator runtime of its own: the module answers
@@ -460,6 +528,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #microbatch: EvaluationMicrobatchClockService | undefined;
   readonly #batch: EvaluationBatchLevel | undefined;
   readonly #providerSpend: EvaluationProviderSpendLane | undefined;
+  readonly #backtest: BacktestLane | undefined;
   readonly #dependents: EvaluationDependentDispatchService | undefined;
   readonly #peerReactions: EvaluationPeerReactions;
 
@@ -479,6 +548,7 @@ export class EvaluationModule implements EvaluationApiContract {
     batch,
     dependents,
     providerSpend,
+    backtest,
   }: {
     service: EvaluationService;
     dependencies: EvaluationSetup["dependencies"];
@@ -495,12 +565,14 @@ export class EvaluationModule implements EvaluationApiContract {
     batch: EvaluationBatchLevel | undefined;
     dependents: EvaluationDependentDispatchService | undefined;
     providerSpend: EvaluationProviderSpendLane | undefined;
+    backtest: BacktestLane | undefined;
   }) {
     this.#service = service;
     this.#microbatch = microbatch;
     this.#batch = batch;
     this.#dependents = dependents;
     this.#providerSpend = providerSpend;
+    this.#backtest = backtest;
     this.#monitorTrend = MonitorTrendService.create({
       monitors: dependencies.monitors,
       performance: service,
@@ -611,6 +683,7 @@ export class EvaluationModule implements EvaluationApiContract {
     const erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
     const traceErasure = EvaluationTraceErasureService.create({
       runs: repositories.runs,
+      backtestRows: repositories.backtestRows,
       inputs: repositories.inputs,
       record: (fact) => lifecycle.traceRowsErased(fact),
       recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
@@ -806,7 +879,9 @@ export class EvaluationModule implements EvaluationApiContract {
       editorFlag,
     });
     const runner = EvaluationVerdictRunService.create({ execution });
+    const draftBudgets = EvaluationDraftBudgetService.create({ budgets: channels.spend });
     const draftTests = EvaluationDraftTestService.create({
+      budgets: draftBudgets,
       flag: editorFlag,
       preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
       monitors: dependencies.monitors,
@@ -817,6 +892,31 @@ export class EvaluationModule implements EvaluationApiContract {
       topics: channels.topics,
       traces: dependencies.traces,
       retention: dependencies.retention,
+    });
+    const datasetBacktests = EvaluationDraftBacktestService.create({
+      budgets: draftBudgets,
+      flag: editorFlag,
+      datasets: dependencies.datasets,
+      runner,
+      costs,
+      traces: dependencies.traces,
+      execution,
+    });
+    const traceBacktests = EvaluationTraceBacktestService.create({
+      tests: draftTests,
+      runs: repositories.runs,
+      monitors: dependencies.monitors,
+      authz: dependencies.authz,
+      traces: dependencies.traces,
+    });
+    const backtest = backtestLaneOf({
+      repositories,
+      dependencies,
+      editorFlag,
+      budgets: draftBudgets,
+      tests: draftTests,
+      datasetBacktests,
+      traceBacktests,
     });
     const microbatchFlag = EvaluationMicrobatchFlagService.create({
       flags: dependencies.featureFlags,
@@ -884,22 +984,9 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         runner,
         draftTests: draftTestsOf({
-          backtests: EvaluationDraftBacktestService.create({
-            flag: editorFlag,
-            datasets: dependencies.datasets,
-            runner,
-            costs,
-            traces: dependencies.traces,
-            execution,
-          }),
+          backtests: datasetBacktests,
           tests: draftTests,
-          traceBacktests: EvaluationTraceBacktestService.create({
-            tests: draftTests,
-            runs: repositories.runs,
-            monitors: dependencies.monitors,
-            authz: dependencies.authz,
-            traces: dependencies.traces,
-          }),
+          traceBacktests,
         }),
         warmup: {
           probe: ({ projectId }) =>
@@ -921,6 +1008,7 @@ export class EvaluationModule implements EvaluationApiContract {
         pipeline: buildEvaluationProviderSpendPipeline({ ledger: providerSpend }),
         handOff: providerSpendHandOff,
       },
+      backtest,
       clustering: LangevalsClusteringService.create({
         endpoint: config.langevalsEndpoint,
         langevals,
@@ -1029,6 +1117,8 @@ export class EvaluationModule implements EvaluationApiContract {
     dependents?: EvaluationDependentDispatchService;
     /** Absent where a suite composes none; a failed langevals usage write is then only logged. */
     providerSpend?: EvaluationProviderSpendLane;
+    /** Absent where a suite composes none; a backtest then runs in one request only. */
+    backtest?: BacktestLane;
     clustering: LangevalsClusteringService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
     eventing: EvaluationProcessingStoresAdapter;
@@ -1043,6 +1133,7 @@ export class EvaluationModule implements EvaluationApiContract {
       batch,
       dependents,
       providerSpend,
+      backtest,
       clustering,
       executionIntent,
       eventing,
@@ -1070,6 +1161,7 @@ export class EvaluationModule implements EvaluationApiContract {
       batch,
       dependents,
       providerSpend,
+      backtest,
       clustering,
       executionIntent,
       eventing,
@@ -1140,6 +1232,16 @@ export class EvaluationModule implements EvaluationApiContract {
   connectBatchCommands(commands: EventingCommands<EvaluationBatchPipeline>): void {
     if (!this.#batch) throw new Error("This evaluation app was composed without a batch pipeline");
     this.#batch.clock.connect(commands);
+  }
+
+  /** The pipeline `evaluation_backtest` registers: backtests of over 100 rows (ADR-284). */
+  backtestPipeline(): EvaluationBacktestPipeline {
+    return this.#backgroundBacktests().pipeline;
+  }
+
+  /** Binds the backtest pipeline's own senders. */
+  connectBacktestCommands(commands: EventingCommands<EvaluationBacktestPipeline>): void {
+    this.#backgroundBacktests().commands.connect(commands);
   }
 
   /** The pipeline `evaluation_provider_spend` registers: langevals usage the ledger threw on. */
@@ -1336,6 +1438,25 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult> {
     return this.#draftTests.backtestOnTraces(options);
+  }
+
+  startOnlineEvaluationBacktestRun: EvaluationApiContract["startOnlineEvaluationBacktestRun"] = (
+    options,
+  ) => this.#backgroundBacktests().start.start(options);
+  stopOnlineEvaluationBacktestRun: EvaluationApiContract["stopOnlineEvaluationBacktestRun"] = (
+    input,
+  ) => this.#backgroundBacktests().reads.stop(input);
+  getOnlineEvaluationBacktestRun: EvaluationApiContract["getOnlineEvaluationBacktestRun"] = (
+    options,
+  ) => this.#backgroundBacktests().reads.getRun(options);
+  listOnlineEvaluationBacktestRunRows: EvaluationApiContract["listOnlineEvaluationBacktestRunRows"] =
+    (options) => this.#backgroundBacktests().reads.listRows(options);
+
+  #backgroundBacktests(): BacktestLane {
+    if (!this.#backtest) {
+      throw new Error("This evaluation app was composed without a backtest pipeline");
+    }
+    return this.#backtest;
   }
 
   previewOnlineEvaluationTest({

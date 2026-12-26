@@ -9,9 +9,11 @@ import {
   type OnlineEvaluationTraceBacktestRow,
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import { createLogger, type Logger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
+import type { BacktestRunHook } from "../../../rules/evaluation-backtest-run.rules.ts";
 import {
   backtestTallyOf,
   isCategoryDraft,
@@ -30,6 +32,7 @@ type EvaluationTraceBacktestDeps = Readonly<{
   authz: Pick<AuthzApi, "authorizeInternal">;
   /** Whether the member holds `cost:view`, through the same protections trace reads use. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
+  logger?: Pick<Logger, "warn">;
 }>;
 
 /** The evaluation being edited, and the proof its stored verdicts are read with. */
@@ -48,17 +51,26 @@ type SavedEvaluation = Readonly<{
  */
 export class EvaluationTraceBacktestService {
   static create(deps: EvaluationTraceBacktestDeps): EvaluationTraceBacktestService {
-    return new EvaluationTraceBacktestService(deps);
+    return new EvaluationTraceBacktestService(
+      deps,
+      deps.logger ?? createLogger("langwatch:evaluation:trace-backtest"),
+    );
   }
 
-  private constructor(private readonly deps: EvaluationTraceBacktestDeps) {}
+  private constructor(
+    private readonly deps: EvaluationTraceBacktestDeps,
+    private readonly logger: Pick<Logger, "warn">,
+  ) {}
 
   async backtest({
     input: raw,
     by,
+    run: hook,
   }: {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
+    /** Set by a background run, which stores every cost and hides them on read (ADR-284). */
+    run?: BacktestRunHook;
   }): Promise<OnlineEvaluationTraceBacktestResult> {
     const { projectId, draft, window, limit, traceIds, conversationIds, monitorId } =
       onlineEvaluationTraceBacktestInputSchema.parse(raw);
@@ -83,8 +95,10 @@ export class EvaluationTraceBacktestService {
       ...(conversationIds === undefined ? {} : { conversationIds }),
       by,
       signal,
+      ...(hook === undefined ? {} : { hook }),
     });
     const stored = await this.storedVerdicts({
+      projectId,
       saved,
       traceIds: judged.traces.map((trace) => trace.traceId),
     });
@@ -98,7 +112,7 @@ export class EvaluationTraceBacktestService {
         agrees: agreement === "not_compared" ? null : agreement === "agrees",
       };
     });
-    const canSeeCosts = protections.canSeeCosts === true;
+    const canSeeCosts = hook !== undefined || protections.canSeeCosts === true;
     return {
       window: judged.window,
       rows: canSeeCosts ? rows : rows.map((row) => ({ ...row, costUsd: null })),
@@ -109,22 +123,35 @@ export class EvaluationTraceBacktestService {
     };
   }
 
-  /** The verdicts the saved evaluation's current version gave these traces; none for a new one. */
+  /**
+   * The verdicts the saved evaluation's current version gave these traces; none for a new one.
+   * The judge is already paid for, so a failed read leaves the verdicts uncompared, not lost.
+   */
   private async storedVerdicts({
+    projectId,
     saved,
     traceIds,
   }: {
+    projectId: string;
     saved: SavedEvaluation | undefined;
     traceIds: readonly string[];
   }): Promise<Map<string, OnlineEvaluationStoredVerdict>> {
     if (saved === undefined || traceIds.length === 0) return new Map();
     const { authorization, monitorId, version, since } = saved;
-    const runs = await this.deps.runs.findTraceEvaluations({
-      authorization,
-      traceIds,
-      withoutInputs: true,
-    });
-    return storedVerdictsOf({ runs, monitorId, version, since });
+    try {
+      const runs = await this.deps.runs.findTraceEvaluations({
+        authorization,
+        traceIds,
+        withoutInputs: true,
+      });
+      return storedVerdictsOf({ runs, monitorId, version, since });
+    } catch (error) {
+      this.logger.warn(
+        { projectId, monitorId, error },
+        "The stored verdicts could not be read; the backtest answers without comparing",
+      );
+      return new Map();
+    }
   }
 
   /** The saved evaluation with the version it runs now; undefined for a new or deleted one. */

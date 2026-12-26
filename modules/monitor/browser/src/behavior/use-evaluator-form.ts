@@ -11,6 +11,7 @@ import {
   DEFAULT_JUDGE,
   isSameJudge,
   judgeWriteOf,
+  newEvaluatorOf,
   type JudgeBase,
   type JudgeDraft,
   type JudgeWrite,
@@ -21,7 +22,6 @@ import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts
 import { useJudgeWithModel } from "./use-default-judge-model.ts";
 import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
 import {
-  isDefaultFailOn,
   isQueryWrong,
   judgeAnswersOf,
   levelFieldsOf,
@@ -201,10 +201,7 @@ async function createEvaluator({
     const created = await api.create.mutateAsync({
       projectId,
       name,
-      type: write.type,
-      config: write.config,
-      ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
-      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...newEvaluatorOf(write),
       ...(template ? { template } : {}),
     });
     refreshEvaluatorsLeft({ allowance: api.utils.evaluators.getCreationAllowance });

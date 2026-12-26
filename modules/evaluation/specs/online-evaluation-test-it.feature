@@ -249,6 +249,27 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then no evaluation result is reported for any trace
     And no monitor's daily spend changes and no action fires
 
+  # --- The project's budgets (ADR-275) ---
+
+  @unit
+  Scenario: A test is refused before any call once a budget of the project is spent
+    Given a blocking budget named "Company AI" over the project is spent
+    When the member tests the draft
+    Then the budgets are asked for the draft's model before the first call
+    And the test is refused with online_evaluation_test_budget_spent naming "Company AI"
+    And no evaluator runs and no Cost row is written
+
+  @unit
+  Scenario: A test goes ahead when the budgets cannot be read
+    Given the gateway cannot answer for the project's budgets
+    When the member tests the draft
+    Then the draft evaluator runs, as an online run does
+
+  @unit
+  Scenario: A draft that calls no model asks no budget
+    When the member tests a rule-based check or a column of the query
+    Then no budget is asked and the draft is judged
+
   # --- Refusals ---
 
   @unit

@@ -396,6 +396,8 @@ describe("ttlReconciler", () => {
         "trace_analytics_rollup",
         "evaluation_analytics",
         "evaluation_analytics_rollup",
+        "evaluation_backtests",
+        "evaluation_backtest_rows",
         // ADR-128 governance cost tables. In this config but deliberately NOT
         // in the customer retention cascade: their `_retention_days` defaults
         // to 0 (keep forever) rather than to a category-resolved day count.

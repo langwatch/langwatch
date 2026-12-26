@@ -16,9 +16,11 @@ import {
   toZonedDateTime,
 } from "@langwatch/time";
 
-/** How many examples one run may take. */
+/** How many examples one test may take, one backtest on past traces, and one on a dataset. */
 export const TEST_COUNTS = [5, 10, 20, 50] as const;
-export type TestCount = (typeof TEST_COUNTS)[number];
+export const BACKTEST_COUNTS = [...TEST_COUNTS, 100, 200] as const;
+export const DATASET_BACKTEST_COUNTS = [...BACKTEST_COUNTS, 500, 1000] as const;
+export type TestCount = (typeof DATASET_BACKTEST_COUNTS)[number];
 
 /** A count picked by its value, or `fallback` for anything else. */
 export function testCountOf({
@@ -28,7 +30,7 @@ export function testCountOf({
   value: string;
   fallback: TestCount;
 }): TestCount {
-  return TEST_COUNTS.find((count) => String(count) === value) ?? fallback;
+  return DATASET_BACKTEST_COUNTS.find((count) => String(count) === value) ?? fallback;
 }
 
 const DAY_RANGES = [
@@ -141,6 +143,8 @@ export type TestEstimate = Readonly<{
   matchedPerDay?: number | undefined;
   /** What one judge call costs; absent when it is not priced. */
   costPerCallUsd?: number | undefined;
+  /** Whether the price is still being read. */
+  isCounting?: boolean | undefined;
   /** The judge calls a model whose price is not known. */
   isUnpriced?: boolean | undefined;
 }>;

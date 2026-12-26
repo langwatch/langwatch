@@ -93,6 +93,8 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       "evaluation_runs",
       "evaluation_analytics",
       "evaluation_analytics_rollup",
+      "evaluation_backtests",
+      "evaluation_backtest_rows",
       "eval_results",
       "eval_results_by_question",
       "langy_analytics_events",

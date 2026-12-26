@@ -72,6 +72,22 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
         },
+        "evaluations.startOnlineEvaluationBacktestRun": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view", "datasets:view"],
+        },
+        "evaluations.stopOnlineEvaluationBacktestRun": {
+          kind: "permission",
+          permission: "evaluations:manage",
+        },
+        "evaluations.getOnlineEvaluationBacktestRun": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.listOnlineEvaluationBacktestRunRows": {
+          kind: "permission-all",
+          permissions: ["evaluations:view", "datasets:view"],
+        },
         "evaluations.previewOnlineEvaluationTest": {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
@@ -174,6 +190,27 @@ describe("given the evaluations tRPC transport", () => {
       expect(declaredAccess()["evaluations.backtestOnlineEvaluationOnTraces"]).toEqual({
         kind: "permission-all",
         permissions: ["evaluations:manage", "traces:view"],
+      });
+    });
+
+    /** @scenario "Starting and stopping need managing evaluations, reading needs viewing them" */
+    it("asks managing to start or stop a background backtest and viewing to read it", () => {
+      const declared = declaredAccess();
+      expect(declared["evaluations.startOnlineEvaluationBacktestRun"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view", "datasets:view"],
+      });
+      expect(declared["evaluations.stopOnlineEvaluationBacktestRun"]).toEqual({
+        kind: "permission",
+        permission: "evaluations:manage",
+      });
+      expect(declared["evaluations.getOnlineEvaluationBacktestRun"]).toEqual({
+        kind: "permission",
+        permission: "evaluations:view",
+      });
+      expect(declared["evaluations.listOnlineEvaluationBacktestRunRows"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:view", "datasets:view"],
       });
     });
 

@@ -39,12 +39,14 @@
    it. The test reads the last 7 days unless the member picks another range, of up to 90 days.
 4. **Keys, then page.** A `keys` pass asks for limit + 1 trace ids (the extra row says whether
    more matched); a `page` pass over those ids, hydrated with the statement's app-function calls,
-   gives each trace its variables by the names the query selects. Keys are ordered by trace id,
-   so the traces are a spread of the window, not the newest. A backtest compares with stored
-   verdicts, so its pass names `newestSinceMs`: newest first by each trace's own time, over the
-   last day and then the whole window when the day held too few. A statement may return several rows
-   for one trace (an `arrayJoin`); the test keeps distinct ids and reads on after the last key,
-   for up to 3 pages, then answers with what it has and says more matched.
+   gives each trace its variables by the names the query selects. A test with no picked range, and
+   a batch draft's latest closed window, order keys by trace id, so the traces are a spread of the
+   window, not the newest. A picked range, in a test, a preview or a backtest, names
+   `newestSinceMs`: newest first by each trace's own time, over the last day and then the whole
+   range when the day held too few. A picked range is cut to the days the project keeps its traces.
+   A statement may return several rows for one trace (an `arrayJoin`); the test keeps distinct ids
+   and reads on after the last key, for up to 3 pages, then answers with what it has and says more
+   matched.
 5. **The online run path, minus reporting.** Each trace runs through
    `EvaluationVerdictRunService.runDraft`, which hands `executeForData` a monitor run with the
    draft's engine and no trace, so the TypeScript judge, decision questions and code checks apply
@@ -83,8 +85,10 @@
    through the statement with the page pass, so only the ones the query still matches in the
    window are judged.
 10. **Backtest, rows, and topics.** Three more mutations judge a draft with nothing reported, all
-    under `evaluations:manage`, the 60 second deadline and 10 calls at once. Each runs on at most
-    50 items; a backtest takes 20 by default.
+    under `evaluations:manage`, the 60 second deadline and 10 calls at once. Each request runs on
+    at most 50 items; a backtest takes 20 by default. The editor offers up to 100: a preview lists
+    up to 100 traces, a dataset is read by `page`, and either is judged 10 at a time over several
+    requests.
     - `evaluations.backtestOnlineEvaluationOnTraces` also asks `traces:view`. It reads the newest
       matches of a window of up to 90 days. For a saved evaluation it sets each verdict beside the
       one its current evaluator version stored since the evaluation runs that evaluator
@@ -96,6 +100,10 @@
       sends, each with its variables, an optional expected answer and the id of the trace it was
       read from. An LLM judge also gets that trace's files, read as the member (ADR-238); a trace
       that cannot be read is that row's error. Its `Cost` rows name the row.
+    - Before the first call of a request, a test, both backtests and a test of rows ask the gateway for the
+      project's blocking budgets (ADR-275), as an online run does, and answer 402
+      `online_evaluation_test_budget_spent` naming the spent one. A draft has no daily cap, a draft
+      that calls no model asks nothing, and a gateway that cannot answer lets the calls through.
     - A test of a topic clustering draft groups up to 100 traces of the window at once and writes
       one `Cost` row. Such a draft cannot be backtested.
 

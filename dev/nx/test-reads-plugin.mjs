@@ -196,6 +196,9 @@ export const reads = {
     "modules/analytics/process/src/rules/lwql-stock-widget-ids.generated.json",
   ],
   "@langwatch/dashboard-process": ["docs/features/dashboards.mdx"],
+  "@langwatch/monitor-browser": [
+    "modules/evaluation/process/src/__tests__/fixtures/editor-drafts.generated.json",
+  ],
   "@langwatch/project-process": ["docs/coding-agents/privacy.mdx"],
   "@langwatch/webhook-verify": ["specs/webhooks/signature-vectors.json"],
   "@langwatch/oxlint-rules": [

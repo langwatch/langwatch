@@ -298,7 +298,7 @@ export function DatasetSource({
     controls: (
       <HStack gap={2}>
         <RowsOfDataset shown={read.rows.length} total={read.total} />
-        <TestCountSelect count={count} onChange={setCount} noun="rows" />
+        <TestCountSelect count={count} onCountChange={setCount} noun="rows" />
       </HStack>
     ),
     columnSource: (name) => (

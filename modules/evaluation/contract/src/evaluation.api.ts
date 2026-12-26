@@ -32,14 +32,22 @@ import type {
   EvaluatorTestResult,
   OnlineEvaluationBacktestInput,
   OnlineEvaluationBacktestResult,
+  OnlineEvaluationBacktestRunFindInput,
+  OnlineEvaluationBacktestRunFound,
+  OnlineEvaluationBacktestRunRows,
+  OnlineEvaluationBacktestRunRowsInput,
+  OnlineEvaluationBacktestRunStarted,
+  OnlineEvaluationBacktestRunStartInput,
+  OnlineEvaluationBacktestRunStopInput,
+  OnlineEvaluationBacktestRunStopRequested,
+  OnlineEvaluationEstimate,
+  OnlineEvaluationEstimateInput,
   OnlineEvaluationTestInput,
   OnlineEvaluationTestPreview,
   OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestResult,
   OnlineEvaluationTraceBacktestInput,
   OnlineEvaluationTraceBacktestResult,
-  OnlineEvaluationEstimate,
-  OnlineEvaluationEstimateInput,
   RunTraceEvaluationInput,
   WarmupEvaluatorsInput,
 } from "./evaluation-trpc.schemas.ts";
@@ -137,6 +145,25 @@ export interface EvaluationApi {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTraceBacktestResult>;
+  /** Starts a backtest the worker judges a page at a time, and answers with its id (ADR-284). */
+  startOnlineEvaluationBacktestRun(options: {
+    input: OnlineEvaluationBacktestRunStartInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestRunStarted>;
+  /** Asks a background backtest to end before its next page. */
+  stopOnlineEvaluationBacktestRun(
+    input: OnlineEvaluationBacktestRunStopInput,
+  ): Promise<OnlineEvaluationBacktestRunStopRequested>;
+  /** An evaluation's latest background backtest with its progress, as the member may see it. */
+  getOnlineEvaluationBacktestRun(options: {
+    input: OnlineEvaluationBacktestRunFindInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestRunFound>;
+  /** A page of a background backtest's judged rows, as the member may see them. */
+  listOnlineEvaluationBacktestRunRows(options: {
+    input: OnlineEvaluationBacktestRunRowsInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationBacktestRunRows>;
   /** The traces a test of the draft's query would run on, as the member; no judge runs. */
   previewOnlineEvaluationTest(options: {
     input: OnlineEvaluationTestPreviewInput;
