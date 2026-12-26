@@ -335,14 +335,18 @@ describe("given a correction being saved", () => {
 
   /** @scenario Leaving the form while it saves still adds the example */
   it("adds the example though the form is closed before the correction is kept", async () => {
-    const kept = Promise.withResolvers<{ annotationId: string }>();
-    calls.correct.mockReturnValue(kept.promise);
+    let keep: (kept: { annotationId: string }) => void = () => {};
+    calls.correct.mockReturnValue(
+      new Promise<{ annotationId: string }>((resolve) => {
+        keep = resolve;
+      }),
+    );
     const { unmount } = draw();
     await userEvent.click(saveButton());
     unmount();
     expect(calls.addExample).not.toHaveBeenCalled();
 
-    kept.resolve({ annotationId: "annotation_1" });
+    keep({ annotationId: "annotation_1" });
 
     await waitFor(() => expect(calls.addExample).toHaveBeenCalledOnce());
   });

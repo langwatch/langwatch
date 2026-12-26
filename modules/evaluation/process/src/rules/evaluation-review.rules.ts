@@ -91,7 +91,8 @@ export function correctionOfResult({
   judge: ReviewedJudge;
   answer: ReviewedAnswer;
 }): CorrectionReading {
-  const { labels, range } = judge.kind === "judge" ? judge : { labels: [], range: null };
+  const labels: readonly string[] = judge.kind === "judge" ? judge.labels : [];
+  const range = judge.kind === "judge" ? judge.range : null;
   const field = ({ pass_fail: "passed", category: "label", score: "score" } as const)[kind];
   const corrected = correction[field];
   if (corrected === undefined)

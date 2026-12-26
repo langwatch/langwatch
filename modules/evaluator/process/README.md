@@ -270,6 +270,14 @@ Keeps a corrected result on the judge as an example it reads before judging, as 
 addJudgeExample(input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
 ```
 
+#### `updateJudgeExample`
+
+Gives an example the judge holds the answer and the note its correction has now, as one new version; one the judge cannot give takes the example off, and one not held changes nothing.
+
+```typescript
+updateJudgeExample(input: EvaluatorLineageScope & Pick<JudgeExample, "annotationId" | "expected" | "note"> & { caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
+```
+
 #### `removeJudgeExample`
 
 Takes the example made from this correction off the judge, as a new version.
