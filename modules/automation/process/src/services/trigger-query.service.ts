@@ -1,4 +1,4 @@
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   deriveTriggerMatchPlan,
   triggerKindForShape,
@@ -19,7 +19,7 @@ import {
 } from "@langwatch/automation-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 
-import type { TriggerRepository } from "../repositories/trigger.repository.ts";
+import type { CheckedTriggerQuery, TriggerRepository } from "../repositories/trigger.repository.ts";
 import {
   selectsEvaluationId,
   selectsTraceId,
@@ -39,7 +39,18 @@ export type TriggerQueryColumns = Readonly<{
 /** What a save asks of the query: read it, plan it, refuse what no runtime matches by yet. */
 export interface TriggerQueryPlanner {
   planFor(input: TriggerQueryPlanInput): Promise<TriggerQueryColumns>;
+  assertMaySwitchOn(input: TriggerSwitchOnInput): Promise<TriggerSwitchOnCheck>;
 }
+
+/** The query a switch on was checked with, for its write to hold to; none for one already on. */
+export type TriggerSwitchOnCheck = Readonly<{ checked?: CheckedTriggerQuery }>;
+
+/** The stored trigger someone switches on, and who does. */
+type TriggerSwitchOnInput = {
+  projectId: string;
+  triggerId: string;
+  saver: LangWatchQLStatementSaver;
+};
 
 /**
  * A set saved at once: the stored triggers the set rewrites or removes are left out of the caps,
@@ -56,6 +67,8 @@ type TriggerQueryPlanInput = {
   projectId: string;
   query: string;
   monitorId: string | null;
+  /** Who saves it, refused what they may not read; null for a copy the platform makes. */
+  saver: LangWatchQLStatementSaver | null;
   triggerId?: string | null;
   batch?: TriggerQueryBatch;
 };
@@ -65,7 +78,7 @@ const NO_BATCH: TriggerQueryBatch = { asideTriggerIds: [], plannedValue: 0, plan
 type TriggerQueryDeps = Readonly<{
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   monitors: Pick<MonitorApi, "findById">;
-  triggers: Pick<TriggerRepository, "findAllByProjectId">;
+  triggers: Pick<TriggerRepository, "findAllByProjectId" | "findById">;
   flag: TriggerQueryFlag;
 }>;
 
@@ -85,6 +98,7 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     projectId: string;
     query: string;
     monitorId?: string | null;
+    saver: LangWatchQLStatementSaver;
   }): Promise<TriggerQueryDescription> {
     const { projectId } = input;
     if (!(await this.deps.flag.isOn(projectId))) {
@@ -93,6 +107,7 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     const description = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
       sql: input.query.trim(),
+      saver: input.saver,
     });
     if (!description.valid) return { valid: false, issues: description.issues };
     const derived = deriveTriggerMatchPlan(description);
@@ -119,14 +134,9 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     const description = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
       sql: query,
+      ...(input.saver ? { saver: input.saver } : {}),
     });
-    if (!description.valid) {
-      const [issue] = description.issues;
-      throw new TriggerQueryInvalidError({
-        issue: issue?.code ?? "INVALID",
-        message: issue?.message ?? "the statement was refused",
-      });
-    }
+    if (!description.valid) throw invalidFor(description.issues);
     const derived = deriveTriggerMatchPlan(description);
     if (!derived.ok) throw new TriggerQueryUnsupportedError({ reason: derived.refusal.reason });
     const { plan } = derived;
@@ -148,6 +158,30 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     }
     if (monitorId !== null) await this.assertFollowsUp({ projectId, monitorId, plan });
     return { query, matchPlan: plan, monitorId, triggerKind: triggerKindForShape(plan.shape) };
+  }
+
+  /**
+   * Refuses to switch on a stored query its own runs would be refused, or one that reads cost
+   * whoever switches it on may not see. One already on is left alone, and so is one the platform
+   * wrote for a filter, which no saver is checked for.
+   */
+  async assertMaySwitchOn({
+    projectId,
+    triggerId,
+    saver,
+  }: TriggerSwitchOnInput): Promise<TriggerSwitchOnCheck> {
+    const stored = await this.deps.triggers.findById({ projectId, triggerId });
+    if (!stored || stored.active) return {};
+    const checked = { query: stored.query ?? null };
+    if (!stored.query || stored.queryMigration) return { checked };
+    const description = await this.deps.analytics.describeLangWatchQLStatement({
+      projectId,
+      sql: stored.query,
+      saver,
+      isBackgroundRun: true,
+    });
+    if (!description.valid) throw invalidFor(description.issues);
+    return { checked };
   }
 
   /** At most TRIGGER_MICROBATCH_LIMIT micro-batch triggers per project, the one saved aside. */
@@ -229,6 +263,17 @@ function findStructuralRefusals({
     refusals.push({ code: "filters_required", error: new TriggerFiltersRequiredError() });
   }
   return refusals;
+}
+
+/** The save's refusal of a statement analytics did not accept. */
+function invalidFor(
+  issues: readonly { code: string; message: string }[],
+): TriggerQueryInvalidError {
+  const [issue] = issues;
+  return new TriggerQueryInvalidError({
+    issue: issue?.code ?? "INVALID",
+    message: issue?.message ?? "the statement was refused",
+  });
 }
 
 /** A description refused for one issue, worded as the save's own refusal would be. */

@@ -60,7 +60,7 @@ async function appFor({
     }),
     dependencies: {
       permissions: authz,
-      featureFlags: createApiFixture<FeatureFlagApi>(),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       entitlements: createApiFixture<EntitlementApi>(),
     },
     organizationKeys: [AGENT_KEY],

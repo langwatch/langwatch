@@ -78,6 +78,8 @@ export class InstantEvalJudgePageRoutingService {
     const call = await this.deps.routing.routedSearchCall({
       text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
       questions: questions.map(({ question }) => question),
+      // The run was created routed, whichever flag allowed its questions.
+      coverage: "every_call",
     });
     return call.outcome === "routed" ? { route: SEARCH_ROUTE, costCeiling } : { costCeiling };
   }

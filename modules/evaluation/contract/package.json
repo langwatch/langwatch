@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./stored-error-project-redaction": {
+      "types": "./dist/stored-error-project-redaction.d.ts",
+      "default": "./src/stored-error-project-redaction.ts"
     }
   },
   "scripts": {
@@ -27,6 +31,7 @@
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/module": "workspace:*",
     "@langwatch/secrets": "workspace:*",
+    "@langwatch/time": "workspace:*",
     "@langwatch/topic-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "slugify": "catalog:",

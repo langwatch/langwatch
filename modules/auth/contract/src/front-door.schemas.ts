@@ -6,6 +6,7 @@
 import { identifierCodeChallengeSchema } from "@langwatch/identity-contract";
 import type { Named } from "@langwatch/module";
 import { firstTouchSchema } from "@langwatch/onboarding-contract";
+import { inviteCodeSchema } from "@langwatch/organization-contract";
 import { z } from "zod";
 
 /**
@@ -73,7 +74,7 @@ export const frontDoorTokenInputSchema: FrontDoorTokenInputSchema =
 export type FrontDoorTokenInput = z.infer<typeof frontDoorTokenInputSchema>;
 
 /** The invitation code whose landing page is being read, or reissued. */
-const frontDoorInviteCodeInputSchemaDefinition = z.object({ inviteCode: z.string().min(1) });
+const frontDoorInviteCodeInputSchemaDefinition = z.object({ inviteCode: inviteCodeSchema });
 export interface FrontDoorInviteCodeInputSchema extends Named<
   typeof frontDoorInviteCodeInputSchemaDefinition
 > {}

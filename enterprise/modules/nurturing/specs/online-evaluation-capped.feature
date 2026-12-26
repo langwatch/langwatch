@@ -14,7 +14,7 @@ Feature: Nurturing hears when an online evaluation reaches its daily cap
     And a project nurturing cannot place tells no one
 
   @unit
-  Scenario: A stop by a budget is not told a second time
+  Scenario: A stop by a budget is not told as a daily cap
     Given evaluation recorded "online_evaluation_capped" naming the organization budget that stopped it
     When nurturing receives it
-    Then no member is tracked, since the budget's own crossing notice already told the budget's readers
+    Then no member is tracked, since the message is about the daily cap and a budget has its own webhook event

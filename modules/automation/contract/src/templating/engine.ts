@@ -1,4 +1,4 @@
-import type { Liquid, Template } from "liquidjs";
+import { Drop, type Liquid, type Template, toValue } from "liquidjs";
 
 import { createSandboxedLiquid } from "./sandboxed-liquid.ts";
 
@@ -25,7 +25,8 @@ let engine: Liquid | undefined;
  * refuses file inclusion, so `{% render %}` cannot read a file under the process working
  * directory.
  */
-function filterText(value: unknown): string {
+function filterText(input: unknown): string {
+  const value: unknown = toValue(input);
   if (value === null || value === undefined) return "";
   return typeof value === "string" ? value : JSON.stringify(value);
 }
@@ -55,8 +56,20 @@ export function getLiquidEngine(): Liquid {
     engine.registerFilter("mrkdwn_escape", (value: unknown): string =>
       filterText(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
     );
+    // The email body is Markdown, so text from a trace would become links, headings or lists.
+    engine.registerFilter("markdown_escape", (value: unknown): string =>
+      markdownLiteralOf(filterText(value)),
+    );
   }
   return engine;
+}
+
+/** Text Markdown shows as written: every mark as its character reference, every line kept. */
+function markdownLiteralOf(text: string): string {
+  return text
+    .trim()
+    .replace(/[!-/:-@[-`{-~]/g, (mark) => `&#${mark.charCodeAt(0)};`)
+    .replace(/[^\S\n]*\r?\n[^\S\n]*/g, "<br>");
 }
 
 /**
@@ -150,6 +163,8 @@ function hasSegment(current: unknown, segment: PathSegment): current is object {
 function hasNestedPath(context: object, segments: PathSegment[]): boolean {
   let current: unknown = context;
   for (const segment of segments) {
+    // A drop answers every name itself, so none below it is a typo.
+    if (current instanceof Drop) return true;
     if (!hasSegment(current, segment)) return false;
     current = Object.getOwnPropertyDescriptor(current, segment)?.value;
   }

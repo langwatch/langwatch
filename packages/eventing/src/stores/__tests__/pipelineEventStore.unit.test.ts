@@ -394,6 +394,33 @@ describe("PipelineEventStore", () => {
       expect(await find([])).toEqual([]);
     });
 
+    /** @scenario "A find by trace also finds an event that names the trace in a list" */
+    it("answers the aggregates whose event lists the trace", async () => {
+      const { store } = boundStore();
+      const listing = (aggregateId: string, traceIds: string[]): Event =>
+        EventUtils.createEvent({
+          aggregateType: "own_connection",
+          aggregateId,
+          tenantId: createTenantId(TENANT),
+          type: "own.connection.opened",
+          version: "2026-10-05",
+          data: { traceIds },
+          createdAt: (clock += 1000),
+        });
+      await store.append({
+        tenantId: TENANT,
+        events: [listing("listed", ["trace-0", "trace-1"]), listing("not-listed", ["trace-2"])],
+      });
+
+      expect(
+        await store.findAggregateIdsOfTraces({
+          tenantId: TENANT,
+          traceIdPath: ["traceIds"],
+          traceIds: ["trace-1"],
+        }),
+      ).toEqual(["listed"]);
+    });
+
     /** @scenario "A find by trace over an event log that cannot look one up is refused by name" */
     it("refuses by name when the log finds no aggregates by trace", async () => {
       const { store } = boundStore(logWithoutErasure());

@@ -150,6 +150,8 @@ export class MonitorQueryInvalidError extends ValidationError {
             issues.filter((issue) => issue.field === field).map((issue) => issue.message),
           ]),
         ),
+        // What a page without these fields on screen shows, such as the list's status switch.
+        formErrors: issues.slice(0, 1).map((issue) => issue.message),
       },
       ...remediation("validation_error"),
     });

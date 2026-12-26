@@ -28,6 +28,9 @@
       "path": "../../topic/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {

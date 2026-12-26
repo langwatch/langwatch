@@ -29,15 +29,17 @@ import {
   type ConditionScope,
   type ConditionWords,
   isMicrobatchField,
+  isApplicationField,
   offeredConditionFields,
   type QueryCondition,
 } from "../../model/online-evaluation-query-words.ts";
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
 
-/** A conversation has no metadata, so a new condition there starts on its user. */
 function emptyWordsFor(scope: ConditionScope): ConditionWords {
-  return scope === "conversation" ? { field: "user", op: "=", value: "", key: "" } : EMPTY_WORDS;
+  return scope === "conversation"
+    ? { ...EMPTY_WORDS, field: "conversation_metadata" }
+    : EMPTY_WORDS;
 }
 
 /** A condition the words cannot say: its SQL as written, and Remove. */
@@ -150,6 +152,13 @@ function ConditionValue({
     return (
       <Text textStyle="xs" color="fg.muted" data-testid="conversation-ended-note">
         Runs once a span of the trace marks its conversation as over.
+      </Text>
+    );
+  }
+  if (isApplicationField(field.key)) {
+    return (
+      <Text textStyle="xs" color="fg.muted" data-testid="live-application-note">
+        Leaves out simulations, experiments, playground runs and other tests.
       </Text>
     );
   }

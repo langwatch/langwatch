@@ -34,6 +34,7 @@ export const BREAKS_RELEASE_WIDGET_BUILDS: Readonly<Record<string, CatalogueWidg
     queries: {
       daily: breaks.REPEATS_BY_BUCKET_SQL,
       steps: breaks.REPEATED_STEPS_SQL,
+      repeated: breaks.REPEATED_TRACES_SQL,
       totals: breaks.TRAFFIC_AND_SPEND_SQL,
     },
     width: "half",
