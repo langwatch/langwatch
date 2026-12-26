@@ -180,6 +180,9 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
     const monitors = createApiFixture<MonitorApi>({
       describeQuery: async () => ({ valid: true, matchPlan: plan }),
     });
+    const judgeRouting = EvaluationJudgeRoutingService.create({
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+    });
     return OnlineEvaluationEstimateService.create({
       analytics: analyticsOver(inDatabase),
       monitors,
@@ -190,10 +193,9 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
       }),
       routes: EvaluationJudgeRouteService.create({
         judges: createApiFixture<InstantEvalJudgeApi>(),
-        judgeRouting: EvaluationJudgeRoutingService.create({
-          flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
-        }),
+        judgeRouting,
       }),
+      judgeRouting,
       judges: createApiFixture<InstantEvalJudgeApi>(),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
       editorFlag: EvaluationEditorFlagService.create({

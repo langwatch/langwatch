@@ -1,7 +1,6 @@
 import {
   ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS,
   type OnlineEvaluationEstimate,
-  type OnlineEvaluationEstimateEngine,
 } from "@langwatch/evaluation-contract";
 /**
  * The cost strip's figures for the statement being edited: counted by
@@ -9,15 +8,13 @@ import {
  */
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 
+import type { EstimatedEngine } from "../model/online-evaluation-judge.ts";
 import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
 
 /** What the strip prices until How to judge picks: the hosted decision model, a yes or no check. */
 const UNPICKED_ENGINE = { kind: "decision" } as const;
-
-/** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
-export type EstimatedEngine = Readonly<OnlineEvaluationEstimateEngine>;
 
 export type CostEstimate =
   | Readonly<{ status: "waiting" }>

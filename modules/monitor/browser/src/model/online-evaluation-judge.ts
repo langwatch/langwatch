@@ -1187,11 +1187,18 @@ function writtenQuestionsOf(judge: JudgeDraft): DecisionQuestion[] {
   return judge.questions.filter((question) => question.instructions.trim().length > 0);
 }
 
+/** The engine a draft is priced as; this editor writes none that runs an agent. */
+export type EstimatedEngine = Readonly<
+  Omit<OnlineEvaluationEstimateEngine, "kind"> & {
+    kind: Exclude<OnlineEvaluationEstimateEngine["kind"], "agent">;
+  }
+>;
+
 /**
  * What the cost strip prices: the picked engine with its model, its prompt and the questions a save
  * keeps. A saved evaluator this editor cannot read has no price here.
  */
-export function estimateEngineOf(draft: JudgeDraft): OnlineEvaluationEstimateEngine | undefined {
+export function estimateEngineOf(draft: JudgeDraft): EstimatedEngine | undefined {
   const judge = judgeRunOf(draft);
   if (!judge.engine || judge.engine === "specialised") return undefined;
   if (judge.engine === "topics") return { kind: "specialised" };
