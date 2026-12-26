@@ -56,6 +56,12 @@ Feature: Creating an evaluator asks only for the models its type needs
     Then the request fails with code "model_not_configured"
 
   @unit
+  Scenario: A type that names both of its models is created in a project with no defaults
+    Given a project with no default model and no embeddings model configured
+    When I create a "ragas/response_relevancy" evaluator naming its model and its embeddings model
+    Then the evaluator is created with the models it names
+
+  @unit
   Scenario: A type that calls no model is created in a project with no default model
     Given a project with no default model and no embeddings model configured
     When I create an evaluator of type "presidio/pii_detection", "lingua/language_detection" or "openai/moderation"
@@ -66,6 +72,19 @@ Feature: Creating an evaluator asks only for the models its type needs
   Scenario: A type that calls a model still refuses when no default model is configured
     Given a project with no default model configured
     When I create an evaluator of type "ragas/faithfulness"
+    Then the request fails with code "model_not_configured"
+    And no evaluator is written
+
+  @unit
+  Scenario: A judge that names its model is created in a project with no default model
+    Given a project with no default model and no embeddings model configured
+    When I create an evaluator of type "langevals/llm_boolean" with the model "openai/gpt-6-luna"
+    Then the evaluator is created with the model "openai/gpt-6-luna"
+
+  @unit
+  Scenario: A judge that sends an empty model still refuses when no default model is configured
+    Given a project with no default model configured
+    When I create an evaluator of type "langevals/llm_boolean" with an empty model
     Then the request fails with code "model_not_configured"
     And no evaluator is written
 

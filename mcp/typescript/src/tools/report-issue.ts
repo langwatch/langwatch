@@ -8,6 +8,7 @@ import {
 
 import { getConfig } from "../config.ts";
 import { LANGWATCH_API_VERSION } from "../langwatch-api.ts";
+import { fetchKeepingKeyOnOrigin, RedirectRefusedError } from "../redirect-safe-fetch.ts";
 
 /** Transcripts are capped after redaction; oldest lines are dropped first. */
 const MAX_SESSION_BYTES = 8 * 1024 * 1024;
@@ -74,7 +75,9 @@ async function deliverReport(report: RedactedReport, params: ReportIssueParams):
   const config = getConfig();
   const endpoint = config.endpoint.replace(/\/+$/, "");
 
-  const response = await fetch(`${endpoint}/api/v1/bug-reports`, {
+  const delivery = fetchKeepingKeyOnOrigin({
+    url: `${endpoint}/api/v1/bug-reports`,
+    crossOrigin: "refuse",
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -93,7 +96,9 @@ async function deliverReport(report: RedactedReport, params: ReportIssueParams):
       ...(params.contact_email ? { contactEmail: params.contact_email } : {}),
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  }).catch(() => {
+  });
+  const { response } = await delivery.catch((error: unknown) => {
+    if (error instanceof RedirectRefusedError) throw error;
     throw new Error(
       `Could not reach ${endpoint} to deliver the report. Retry in a moment; if it ` +
         "keeps failing, email support@langwatch.ai with the same content.",

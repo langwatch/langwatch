@@ -180,3 +180,41 @@ Feature: A member who reaches no team waits for one, and can ask for it
     When the refusal is drawn
     Then it says they do not have access to "billing-bot", or that it does not exist
     And it shows whom to ask and offers Request access
+
+  # Overseer access is one switch per organization, off by default (ADR-272). Off: only the owner
+  # sees inside a personal project. On: admins, and people they name, may look inside too. Nobody is
+  # let in by being added to a team. The rule: specs/ai-gateway/governance/personal-project-privacy.feature.
+
+  @integration
+  Scenario: A personal project's address offers no request
+    Given an organization with overseer access off
+    When a member opens an address of the form every personal project gets
+    Then it says only that the project is not open to them, or that it does not exist
+    And it names nobody to ask, and offers no Request access
+    And "Back to home" and "Sign out" lead on
+
+  @integration
+  Scenario: The refusal never tells whether a personal project exists
+    Given an organization with overseer access off
+    And one personal project's address that exists and one of the same form that does not
+    When a member with no role or grant on it opens each
+    Then the two pages differ only in the address they quote
+    And what each asks the server, and is answered, is the same but for that address
+
+  @integration
+  Scenario: A reader whose role would open the project hears that it is private
+    Given an organization with overseer access off
+    When a member whose organization-wide role would open a personal project opens its address
+    Then they read "This project is private" and "Only its owner can see what's inside."
+
+  @integration
+  Scenario: With overseer access on, a personal project's address still offers no request
+    Given an organization with overseer access on
+    When a member who is no overseer opens an address of the form every personal project gets
+    Then it names nobody to ask, and offers no Request access
+
+  @unit
+  Scenario: Every personal project gets an address of one form
+    Given a person's personal workspace is created
+    Then its project's address has the form the refusal reads
+    And the address of a shared project does not, such as "billing-bot" or "personal-site-Ab3dEf"

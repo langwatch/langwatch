@@ -50,8 +50,6 @@ export const BATCH_SCHEDULES_PER_PAGE = 500;
 export const BATCH_SCHEDULE_PAGES_PER_TICK = 400;
 /** A window still running this long after it started stopped with its worker. */
 export const BATCH_STALE_RUNNING_MS = 60 * 60 * 1000;
-/** How long a window's judged, capped and failed tally is kept. */
-export const BATCH_TALLY_TTL_MS = 90 * DAY_MS;
 /** How long a sent batch item's job id absorbs a resend. */
 export const BATCH_ITEM_DEDUP_TTL_MS = 2 * DAY_MS;
 
@@ -67,10 +65,17 @@ export type BatchWindow = Readonly<{ startMs: number; endMs: number; owed?: true
 /** An evaluation's earliest recorded window, and whether a crash left it failed. */
 export type BatchFirstWindow = Readonly<{ startMs: number; endMs: number; crashed: boolean }>;
 
-/** How a window ended. */
-export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed";
+/** How a window ended; `crashed` is one whose worker stopped, which the clock may run again. */
+export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed" | "crashed";
 
-/** What one batch item's judged run counted as, for its window's tally. */
+/** The status a window is shown and reported with: a crash reads as a failure. */
+export function shownBatchStatusOf<Status extends BatchWindowStatus>(
+  status: Status,
+): Exclude<Status, "crashed"> | "failed" {
+  return status === "crashed" ? "failed" : (status as Exclude<Status, "crashed">);
+}
+
+/** What one batch item's judged run counts as in its window. */
 export type BatchItemOutcome = "judged" | "capped" | "skipped" | "failed";
 
 /** The window that ends at `endMs`: back to the slot before it, or `windowDays` when set. */
@@ -112,8 +117,8 @@ export function getLatestClosedBatchWindow({
 
 /**
  * Windows due at `nowMs`, oldest first: the latest closed one, or every slot since the last run
- * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, the time from it that no
- * recorded window covers comes first, owed; no window reads before that start (ADR-266).
+ * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, uncovered time from it
+ * comes first, owed. None reads before that start or, without `windowDays`, twice (ADR-266).
  */
 export function dueBatchWindows({
   schedule,
@@ -130,36 +135,53 @@ export function dueBatchWindows({
   /** The earliest recorded window, when there is one. */
   first?: BatchFirstWindow | null;
 }): BatchWindow[] {
-  const owed = owedRangesOf({ firstStartMs, first: first ?? null, lastEndMs, nowMs });
-  const owedWindows = owed.flatMap((range) => owedWindowsOf({ schedule, ...range }));
-  if (lastEndMs === null && owed.length > 0) return owedWindows;
-  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs }).map((window) =>
-    firstStartMs == null ? window : { ...window, startMs: Math.max(window.startMs, firstStartMs) },
-  );
+  const owedWindows = owedWindowsFrom({
+    schedule,
+    firstStartMs,
+    first: first ?? null,
+    lastEndMs,
+    nowMs,
+  });
+  if (lastEndMs === null && owedWindows.length > 0) return owedWindows;
+  const readUntilMs = schedule.windowDays === undefined ? lastEndMs : null;
+  const earliestMs = Math.max(firstStartMs ?? -Infinity, readUntilMs ?? -Infinity);
+  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs })
+    .filter((window) => window.endMs > earliestMs)
+    .map((window) => ({ ...window, startMs: Math.max(window.startMs, earliestMs) }));
   return [...owedWindows, ...later];
 }
 
 /**
- * The time from the first window start no window covers: all of it before any window ran, the
- * time before the earliest window an older release recorded later, or the first window again when
- * a crash failed it.
+ * The time from the first window start no window covers: all of it before any window ran, up to
+ * the start of an earliest window an older release recorded later, or a first window a crash
+ * failed, by its recorded bounds so a slot moved since still reclaims it under its key (ADR-266).
  */
-function owedRangesOf({
+function owedWindowsFrom({
+  schedule,
   firstStartMs,
   first,
   lastEndMs,
   nowMs,
 }: {
+  schedule: MonitorSchedule;
   firstStartMs?: number | null;
   first: BatchFirstWindow | null;
   lastEndMs: number | null;
   nowMs: number;
-}): { sinceMs: number; untilMs: number }[] {
+}): BatchWindow[] {
   if (firstStartMs == null) return [];
-  if (!first) return lastEndMs === null ? [{ sinceMs: firstStartMs, untilMs: nowMs }] : [];
-  if (first.startMs > firstStartMs) return [{ sinceMs: firstStartMs, untilMs: first.startMs }];
+  if (!first) {
+    if (lastEndMs !== null) return [];
+    return owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: nowMs });
+  }
+  if (first.startMs > firstStartMs) {
+    const owed = owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: first.startMs });
+    const reachedMs = owed.at(-1)?.endMs ?? firstStartMs;
+    if (reachedMs >= first.startMs) return owed;
+    return [...owed, { startMs: reachedMs, endMs: first.startMs, owed: true as const }];
+  }
   if (first.crashed && first.endMs > firstStartMs) {
-    return [{ sinceMs: firstStartMs, untilMs: first.endMs }];
+    return [{ startMs: Math.max(first.startMs, firstStartMs), endMs: first.endMs, owed: true }];
   }
   return [];
 }
@@ -205,7 +227,10 @@ function owedWindowsOf({
   }));
 }
 
-/** The earliest recorded window as the clock reads it; crashed when stale cleanup failed it. */
+/**
+ * The earliest recorded window as the clock reads it. Releases before the `crashed` status stored
+ * a crash as failed with {@link BATCH_STALE_REASON}, so those rows read as crashed too.
+ */
 export function batchFirstWindowOf(
   earliest: Readonly<{
     periodStartMs: number;
@@ -217,7 +242,9 @@ export function batchFirstWindowOf(
   return {
     startMs: earliest.periodStartMs,
     endMs: earliest.periodEndMs,
-    crashed: earliest.status === "failed" && earliest.error === BATCH_STALE_REASON,
+    crashed:
+      earliest.status === "crashed" ||
+      (earliest.status === "failed" && earliest.error === BATCH_STALE_REASON),
   };
 }
 
@@ -283,7 +310,7 @@ export function batchWindowStatusOf({
   sent: number;
   matched: number;
   limit?: number;
-}): Exclude<BatchWindowStatus, "running" | "failed"> {
+}): Exclude<BatchWindowStatus, "running" | "failed" | "crashed"> {
   if (capped) return "capped";
   if (sent >= limit && matched > sent) return "limited";
   return "judged";
@@ -406,33 +433,8 @@ export function topicTextOf(variables: Readonly<Record<string, unknown>>): strin
     .slice(0, TOPIC_TEXT_MAX_CHARACTERS);
 }
 
-/** How many times a batch item's tally write is tried before it is given up. */
-export const BATCH_TALLY_ATTEMPTS = 3;
-
 /** How a window's items settled: judged, capped, skipped and failed. */
 export type BatchItemCounts = Readonly<Record<BatchItemOutcome, number>>;
-
-/**
- * A window's counts as read (ADR-261 §7): its runs when any recorded the window; else the tally,
- * kept for a window whose runs predate the column; once that expired, its sent items read as
- * judged. Expiry counts from the window's start: every tally write comes later and outlives it.
- */
-export function batchCountsOf({
-  window,
-  counts,
-  tally,
-  nowMs,
-}: {
-  window: { sent: number; startedAtMs: number };
-  counts: BatchItemCounts | null;
-  tally: BatchItemCounts | null;
-  nowMs: number;
-}): BatchItemCounts {
-  if (counts) return counts;
-  if (tally) return tally;
-  const expired = nowMs - window.startedAtMs > BATCH_TALLY_TTL_MS;
-  return { judged: expired ? window.sent : 0, capped: 0, skipped: 0, failed: 0 };
-}
 
 /** What a window's judged items said: passes among those with a verdict, and their scores. */
 export type BatchVerdicts = Readonly<{

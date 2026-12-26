@@ -15,6 +15,7 @@ import {
   input,
   NoModel,
   PROOF,
+  PROTECTIONS,
   ProviderDisabled,
   ProviderError,
   RANGE,
@@ -66,6 +67,7 @@ describe("given the browser brings Instant Eval's classification", () => {
       expect(d.buildFilter).toHaveBeenCalledWith({
         projectId: "project-1",
         authorization: PROOF,
+        protections: PROTECTIONS,
         prompt: "errors from gpt-4",
         timeRange: RANGE,
       });

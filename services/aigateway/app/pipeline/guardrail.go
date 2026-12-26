@@ -8,6 +8,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -151,12 +152,12 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 	if in.err != nil {
 		if in.failOpen {
 			in.logger.Warn("guardrail_fail_open",
-				zap.String("direction", in.direction), zap.Error(in.err))
+				zap.String("direction", in.direction), zap.String("cause", logsafe.Cause(in.err)))
 			recordGuardrailDegradation(ctx, in.direction, in.err)
 			return nil
 		}
 		in.logger.Error("guardrail_fail_closed",
-			zap.String("direction", in.direction), zap.Error(in.err))
+			zap.String("direction", in.direction), zap.String("cause", logsafe.Cause(in.err)))
 		// The client gets a fixed message. The underlying error names the
 		// control plane host and its failure detail, which belongs in the log
 		// and the span, not in a response body an API caller can read.

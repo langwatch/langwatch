@@ -191,6 +191,15 @@ describe("BillableEventsMeterProjection on evaluation results", () => {
     expect(projection.map(reported("online"))).not.toBeNull();
   });
 
+  /** @scenario "An audit result is not billed" */
+  it("records nothing for an audit result", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+
+    expect(projection.map(reported("audit"))).toBeNull();
+  });
+
   const online = ({ systemCreated }: { systemCreated?: boolean }) =>
     eventOf({
       type: EVALUATION_REPORTED_EVENT_TYPE,

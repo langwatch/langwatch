@@ -33,10 +33,14 @@ type Backend = Readonly<{
   projectId: () => string;
   otherProjectId: () => string;
   evaluatorId: () => string;
+  /** A saved evaluator with a model of its own. */
+  judgeId: () => string;
   workflowEvaluator: () => Readonly<{ id: string; workflowId: string }>;
 }>;
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
+
+const JUDGE_CONFIG = { settings: { model: "openai/gpt-6-luna" } };
 
 /** A match plan as the monitor module derives and stores it. */
 const STORED_PLAN: MonitorMatchPlan = {
@@ -213,6 +217,24 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when staff count the monitors holding a model of their own", () => {
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("counts the ones that run it, and leaves out those whose evaluator holds another", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      await repository.create({ ...withoutEvaluator, parameters: { model } });
+      await repository.create({ ...creation(), parameters: { model } });
+      for (const evaluatorId of [backend.judgeId(), backend.workflowEvaluator().id]) {
+        await repository.create({ ...creation({ evaluatorId }), parameters: { model } });
+      }
+
+      await expect(repository.countByOwnModel({ models: [model] })).resolves.toEqual([
+        { model, projectId: backend.projectId(), monitors: 2 },
+      ]);
+    });
+  });
+
   describe("when the usage report counts monitors", () => {
     it("counts the named projects only, and dates the first", async () => {
       const projectIds = [backend.projectId()];
@@ -370,6 +392,7 @@ function contractCases(backend: Backend): void {
 
   describe("when a monitor pauses itself at its current revision", () => {
     /** @scenario "The pause reason is stored on the monitor row" */
+    /** @scenario "The cause of a pause is stored beside its reason" */
     it("reads back disabled with its pause time and reason, and a second pause changes nothing", async () => {
       const written = await backend.repository().create(creation());
       const key = { id: written.id, projectId: backend.projectId() };
@@ -380,12 +403,14 @@ function contractCases(backend: Backend): void {
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(pausedAt),
         reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_credential_invalid",
       });
       const second = await backend.repository().autoPause({
         ...key,
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(new Date("2026-10-25T09:31:00.000Z")),
         reason: "a later reason",
+        cause: null,
       });
 
       expect([first, second]).toEqual([true, false]);
@@ -393,6 +418,27 @@ function contractCases(backend: Backend): void {
         enabled: false,
         autoPausedAt: pausedAt,
         autoPausedReason: "95% of evaluations failed in the last hour (114 of 120)",
+        autoPausedCause: "evaluator_credential_invalid",
+      });
+    });
+
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores no cause for a pause that names none", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+
+      await backend.repository().autoPause({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
+        reason: "every evaluation failed",
+        cause: null,
+      });
+
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        enabled: false,
+        autoPausedReason: "every evaluation failed",
+        autoPausedCause: null,
       });
     });
 
@@ -405,6 +451,7 @@ function contractCases(backend: Backend): void {
         revision: fromDate(written.updatedAt),
         pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
         reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_credential_invalid",
       });
 
       await backend.repository().setEnabled({ ...key, enabled: true });
@@ -413,6 +460,7 @@ function contractCases(backend: Backend): void {
         enabled: true,
         autoPausedAt: null,
         autoPausedReason: null,
+        autoPausedCause: null,
       });
     });
 
@@ -425,6 +473,7 @@ function contractCases(backend: Backend): void {
         revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
         pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
         reason: "stale",
+        cause: null,
       });
 
       expect(applied).toBe(false);
@@ -868,6 +917,21 @@ function contractCases(backend: Backend): void {
       expect((await read())?.systemCreated).toBe(false);
     });
 
+    /** @scenario "An evaluation moved to another evaluator says since when it runs it" */
+    it("stores since when it runs its evaluator, and keeps it on a later update", async () => {
+      const written = await backend.repository().create({ ...creation(), ...query });
+      const { id: monitorId, slug: _slug, ...rest } = creation({ id: written.id });
+      const evaluatorSince = Temporal.Instant.from("2026-12-20T00:00:00.000Z");
+
+      await backend.repository().update({ ...rest, id: monitorId, evaluatorSince });
+      await backend.repository().update({ ...rest, id: monitorId });
+
+      const read = await backend
+        .repository()
+        .findById({ id: monitorId, projectId: backend.projectId() });
+      expect(read?.evaluatorSince).toEqual(toDate(evaluatorSince));
+    });
+
     /** @scenario "A batch online evaluation never runs on an arriving trace" */
     it("leaves a batch monitor out of the monitors run on each message", async () => {
       const batch = await backend.repository().create({ ...creation(), level: "batch" as const });
@@ -902,13 +966,18 @@ function contractCases(backend: Backend): void {
 
 describe("given the memory monitor repository", () => {
   const workflowEvaluator = { id: "evaluator_memory_workflow", workflowId: "workflow_memory" };
-  const evaluatorRow = (row: { id: string; type: string; workflowId: string | null }) =>
+  const evaluatorRow = (row: {
+    id: string;
+    type: string;
+    workflowId: string | null;
+    config?: unknown;
+  }) =>
     evaluatorSchema.parse({
+      config: {},
       ...row,
       projectId: "project_memory_a",
       name: row.id,
       slug: row.id,
-      config: {},
       copiedFromEvaluatorId: null,
       archivedAt: null,
       createdAt: new Date(),
@@ -917,6 +986,12 @@ describe("given the memory monitor repository", () => {
   const evaluators = [
     evaluatorRow({ id: "evaluator_memory", type: "evaluator", workflowId: null }),
     evaluatorRow({ ...workflowEvaluator, type: "workflow" }),
+    evaluatorRow({
+      id: "evaluator_memory_judge",
+      type: "evaluator",
+      workflowId: null,
+      config: JUDGE_CONFIG,
+    }),
   ];
   let repository = MemoryMonitorRepository.create({ evaluators });
 
@@ -929,6 +1004,7 @@ describe("given the memory monitor repository", () => {
     projectId: () => "project_memory_a",
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
+    judgeId: () => "evaluator_memory_judge",
     workflowEvaluator: () => workflowEvaluator,
   });
 
@@ -1034,6 +1110,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   let projectId = "";
   let otherProjectId = "";
   let evaluatorId = "";
+  let judgeId = "";
   let workflowEvaluator = { id: "", workflowId: "" };
 
   const clean = () =>
@@ -1068,6 +1145,11 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       select: { id: true },
     });
     evaluatorId = evaluator.id;
+    const judge = await database().evaluator.create({
+      data: { projectId, name: `${namespace}-judge`, type: "evaluator", config: JUDGE_CONFIG },
+      select: { id: true },
+    });
+    judgeId = judge.id;
     const workflow = await database().workflow.create({
       data: { projectId, name: namespace, icon: "", description: "" },
       select: { id: true },
@@ -1090,7 +1172,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   afterAll(async () => {
     await clean();
     await cleanupTestRows(database(), [
-      ["evaluator", { id: { in: [evaluatorId, workflowEvaluator.id] } }],
+      ["evaluator", { id: { in: [evaluatorId, judgeId, workflowEvaluator.id] } }],
       ["workflow", { id: workflowEvaluator.workflowId }],
       ["project", { id: { in: [projectId, otherProjectId] } }],
       ["team", { slug: namespace }],
@@ -1239,6 +1321,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
     projectId: () => projectId,
     otherProjectId: () => otherProjectId,
     evaluatorId: () => evaluatorId,
+    judgeId: () => judgeId,
     workflowEvaluator: () => workflowEvaluator,
   });
 });

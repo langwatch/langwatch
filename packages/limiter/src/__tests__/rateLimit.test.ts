@@ -101,6 +101,27 @@ describe("ConcurrencyLimiter", () => {
     });
   });
 
+  describe("given callers that wait for a slot", () => {
+    describe("when the limit is raised", () => {
+      it("starts as many of them as there is new room for", async () => {
+        const limiter = new ConcurrencyLimiter({ maxConcurrent: 1 });
+        const gate = deferred();
+        const runs = Array.from({ length: 4 }, () => limiter.run({ task: () => gate.promise }));
+
+        limiter.raiseTo(3);
+
+        expect(limiter.stats()).toEqual({ inFlight: 3, queued: 1 });
+        gate.resolve();
+        await Promise.all(runs);
+        expect(limiter.stats()).toEqual({ inFlight: 0, queued: 0 });
+      });
+
+      it("refuses to be lowered", () => {
+        expect(() => new ConcurrencyLimiter({ maxConcurrent: 3 }).raiseTo(2)).toThrow(RangeError);
+      });
+    });
+  });
+
   describe("given a task that fails", () => {
     describe("when the failure propagates", () => {
       it("still releases the slot", async () => {

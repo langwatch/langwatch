@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   type AnomalyRule,
   evaluateSpendSpike,
@@ -26,6 +27,7 @@ export type SpendSpikeEvaluationSummary = {
 
 export class SpendSpikeAnomalyEvaluatorService {
   private readonly repository: SpendSpikeAnomalyRepository;
+  private readonly standing: Pick<AuthzApi, "getStanding">;
   private readonly projects: Pick<ProjectApi, "findInternal">;
   private readonly spend: AnomalySpendReader | undefined;
   private readonly dispatcher: AnomalyAlertDispatcherService;
@@ -33,18 +35,21 @@ export class SpendSpikeAnomalyEvaluatorService {
 
   private constructor({
     repository,
+    standing,
     projects,
     spend,
     dispatcher,
     diagnostics,
   }: {
     repository: SpendSpikeAnomalyRepository;
+    standing: Pick<AuthzApi, "getStanding">;
     projects: Pick<ProjectApi, "findInternal">;
     spend: AnomalySpendReader | undefined;
     dispatcher: AnomalyAlertDispatcherService;
     diagnostics: GovernanceDiagnosticsSink;
   }) {
     this.repository = repository;
+    this.standing = standing;
     this.projects = projects;
     this.spend = spend;
     this.dispatcher = dispatcher;
@@ -53,6 +58,7 @@ export class SpendSpikeAnomalyEvaluatorService {
 
   static create(options: {
     repository: SpendSpikeAnomalyRepository;
+    standing: Pick<AuthzApi, "getStanding">;
     projects: Pick<ProjectApi, "findInternal">;
     spend?: AnomalySpendReader;
     dispatcher: AnomalyAlertDispatcherService;
@@ -60,6 +66,7 @@ export class SpendSpikeAnomalyEvaluatorService {
   }): SpendSpikeAnomalyEvaluatorService {
     return new SpendSpikeAnomalyEvaluatorService({
       repository: options.repository,
+      standing: options.standing,
       projects: options.projects,
       spend: options.spend,
       dispatcher: options.dispatcher,
@@ -72,9 +79,17 @@ export class SpendSpikeAnomalyEvaluatorService {
     const rules = await this.repository.findActiveRules();
     const skipped: Record<string, number> = {};
     let alertsFired = 0;
+    const standings = new Map<string, Promise<boolean>>();
 
     for (const rule of rules) {
       try {
+        // One read per organisation, however many rules it has.
+        const stands = standings.get(rule.organizationId) ?? this.organizationStands(rule);
+        standings.set(rule.organizationId, stands);
+        if (!(await stands)) {
+          skipped.skip_suspended = (skipped.skip_suspended ?? 0) + 1;
+          continue;
+        }
         const result = await this.evaluateRule(rule, now);
         if (result.decision === "fire") {
           await this.persistAndDispatch(rule, result);
@@ -92,6 +107,14 @@ export class SpendSpikeAnomalyEvaluatorService {
     }
 
     return { rulesEvaluated: rules.length, alertsFired, skipped };
+  }
+
+  /** A suspended organisation's rules read nothing and alert nobody (ADR-209). */
+  private async organizationStands({
+    organizationId,
+  }: Pick<AnomalyRule, "organizationId">): Promise<boolean> {
+    const standing = await this.standing.getStanding({ organizationId, userId: null });
+    return standing.organization;
   }
 
   private async evaluateRule(rule: AnomalyRule, now: Instant): Promise<SpendSpikeEvaluationResult> {

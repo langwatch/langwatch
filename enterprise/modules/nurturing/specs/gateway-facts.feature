@@ -86,6 +86,109 @@ Feature: Customer.io hears when a person's gateway key is created, first used, a
     And neither key_top_model nor key_top_model_share is sent, not even as null
 
   @unit
+  Scenario: A key over its budget's line is told once for the whole period
+    Given a monthly budget's crossing already sent to the key's holder
+    When gateway records the same crossing 8 days later in the same period
+    Then Customer.io receives no further call
+
+  @unit
+  Scenario: A new budget period sends the crossing again
+    Given a monthly budget's crossing already sent to the key's holder
+    When the period ends and gateway records a crossing in the next one
+    Then Customer.io receives one more key_budget_threshold
+
+  @unit
+  Scenario: A raised limit that is crossed again sends the warning again
+    Given a budget's crossing already sent to the key's holder
+    When the limit is raised and gateway records a crossing of it in the same period
+    Then Customer.io receives one more key_budget_threshold
+
+  @unit
+  Scenario: A budget reset by hand that is crossed again sends the warning again
+    Given a total budget's crossing already sent to the key's holder
+    When the budget is reset by hand and gateway records a crossing again
+    Then Customer.io receives one more key_budget_threshold
+
+  @unit
+  Scenario: A warning claimed but never sent is sent by a debit an hour later
+    Given a process that died after claiming a crossing and before sending it
+    When gateway records the same crossing less than an hour later
+    Then Customer.io receives no call
+    And when gateway records it more than an hour later Customer.io receives key_budget_threshold
+
+  @unit
+  Scenario: A warning whose send an earlier attempt still held is sent an hour later
+    Given a total budget's crossing whose track a crashed earlier attempt still holds
+    When gateway records the crossing and nothing is sent
+    Then the crossing is not held for good
+    And when gateway records it more than an hour later Customer.io receives key_budget_threshold
+
+  @unit
+  Scenario: A sent warning whose crossing claim alone was not saved is not sent again a week later
+    Given a total budget's crossing that Customer.io received
+    And its send claim was saved but saving the crossing's claim failed
+    When gateway records the crossing again 8 days later
+    Then Customer.io receives no second key_budget_threshold
+
+  @unit
+  Scenario: A warning whose send claim was not saved is sent again with the same message id
+    Given a total budget's crossing that Customer.io received
+    And saving the send's claim failed afterwards
+    When gateway records the crossing again more than an hour later
+    Then Customer.io receives key_budget_threshold again with the same message id
+
+  @unit
+  Scenario: A warning not sent for want of Customer.io is not held for good
+    Given a deploy with PostHog and no Customer.io key
+    When gateway records a total budget's crossing
+    Then the crossing's claim is left to lapse within an hour
+
+  @unit
+  Scenario: A resent warning reuses the same deterministic message id
+    Given a key_budget_threshold crossing for the key's holder
+    When nurturing builds its track
+    Then the track's message id is an opaque id derived from the crossing and the holder
+
+  @unit
+  Scenario: A budget whose window never rolls sends each crossing once
+    Given a total budget's crossing already sent to the key's holder
+    When gateway records the same crossing 30 days later
+    Then Customer.io receives no further call
+
+  @unit
+  Scenario: The warn line and the limit are each told in one period
+    Given a monthly budget's warn line crossing already sent to the key's holder
+    When gateway records its breach in the same period
+    Then Customer.io receives a second key_budget_threshold
+
+  # The previous release claimed a warning for 7 days under a key without the limit.
+  @unit
+  Scenario: A key warned under the previous release's claim is not warned again while it holds
+    Given the previous release's claim for this budget, kind, period and key still holds
+    When gateway records the crossing after the release
+    Then Customer.io receives no key_budget_threshold
+    And once that claim has lapsed, the next crossing sends one
+
+  @unit
+  Scenario: A key the previous release never warned is warned once
+    Given no claim from the previous release for the key's budget
+    When gateway records the crossing twice in the period
+    Then Customer.io receives one key_budget_threshold
+
+  @unit
+  Scenario: A previous release's warning for an earlier period does not hold back the new one
+    Given the previous release's claim for the key's earlier period still holds
+    When gateway records a crossing in the new period
+    Then Customer.io receives one key_budget_threshold
+
+  @unit
+  Scenario: A raised limit crossed while the previous release's warning holds is warned once it lapses
+    Given the previous release's claim for this budget, kind, period and key still holds
+    When the limit is raised and gateway records a crossing of it
+    Then Customer.io receives no key_budget_threshold
+    And once that claim has lapsed, the next crossing of the raised limit sends one
+
+  @unit
   Scenario: A crossing of an organization, project or team budget sends nothing
     Given a budget crossing that names no key
     When it is delivered

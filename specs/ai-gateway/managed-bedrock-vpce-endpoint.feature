@@ -138,6 +138,127 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
       When the Converse request is built
       Then the request is refused as a bad request that says why
 
+    @unit
+    Scenario: A file in a user message reaches the model
+      Given a user message with a PDF or a text file, as a data URL, base64 or plain text
+      When the Converse request is built
+      Then the file is sent as a document with its format and a name Converse accepts
+
+    # A file may carry its text instead of base64, and a short text such as
+    # "OK" or "test" is valid base64 too.
+    @unit
+    Scenario: Text that could be base64 is read the way it was meant
+      Given a file without a data URL, of a text type or of a type Converse does not know
+      When its data is read
+      Then base64 of a readable text is decoded
+      And data under 16 characters is decoded only when it ends in padding
+      And any other data of a text type is sent as it was given, such as a word or a list of hashes
+      And a file of an unknown type is sent as text only when it cannot be base64
+
+    @unit
+    Scenario: An Anthropic document is read as its source states
+      Given a chat or /v1/messages request with a short document whose source type is base64, and one whose source type is text
+      When the gateway sends it to Bedrock, with or without a private endpoint
+      Then the base64 is decoded, also when it holds text that is not ASCII
+      And the text is sent as it is, also when it looks like base64
+
+    # Bedrock refuses a request that uses one document name twice, or that has
+    # a user message with a document and no text.
+    @unit
+    Scenario: Two files with the same name are both sent
+      Given a conversation with several files under one name or none, in one message or several
+      When the Converse request is built
+      Then each repeated name gets a number, in message order, within the length Converse takes
+
+    @unit
+    Scenario: A file sent without text goes with a line of text
+      Given a user message with a file and no text
+      When the Converse request is built
+      Then a line of text stands before the file
+
+    @unit
+    Scenario: An image or a file in a tool result reaches the model
+      Given a tool result with text, an image and a PDF, for a Claude model
+      When the Converse request is built
+      Then the tool result carries all three in order
+
+    # Bedrock takes images from the user on OpenAI models, never from a tool.
+    @unit
+    Scenario: An image in a tool result is lifted for a model that takes images only from the user
+      Given several tool results in one turn, some with images, for an OpenAI model
+      When the Converse request is built
+      Then every image follows the tool results of its turn, after a line naming its tool call
+      And the tool result it came from points to it under the same name
+      And on a Nova model, which takes images from a tool but not files, a file is lifted the same way
+
+    # An agent cannot change what its tool returned, so the call goes on and
+    # the model is told, instead of answering as if nothing was returned.
+    @unit
+    Scenario: A tool result attachment the model cannot take is named in its place
+      Given a tool result with an attachment the model cannot take or the gateway cannot load
+      When the Converse request is built
+      Then the tool result names what was left out and says whether another try can help
+      And a link is named with its address and not opened, except an image link with an ordinary credential
+      And the gateway logs the kind of attachment and the reason
+
+    # The refused turn stays in the agent's history, so every later call would
+    # fail too: a damaged PDF, a huge image, more input than the model reads.
+    @unit
+    Scenario: Bedrock refusing an attachment of a tool result does not fail the conversation
+      Given a request with an attachment in a tool result
+      When Bedrock refuses it as a bad request or as too large
+      Then the gateway sends it once more with those attachments named instead of sent
+      And a refusal without such an attachment is returned at once
+
+    @unit
+    Scenario: An attachment outside a user message is named in its place
+      Given an image or a file in a system or an assistant message
+      When the Converse request is built
+      Then the message says it was not passed on, since Bedrock takes attachments only from the user
+
+    @unit
+    Scenario: A document in a tool result is named where the conversion would lose it
+      Given an Anthropic request with a document in a tool result, for a provider other than Bedrock
+      When the request is built
+      Then the tool result says a file was left out
+
+    @unit
+    Scenario: Attachments of an Anthropic request reach the model
+      Given an Anthropic request with an image and a PDF in tool results and a document
+      When the Converse request is built
+      Then all are sent, and a document given by URL is fetched
+
+    @unit
+    Scenario: A compacted conversation keeps its summary
+      Given an Anthropic request whose history starts from a compaction block
+      When the request is built for Bedrock
+      Then the assistant turn carries the summary as text
+      And a line of the user stands before it when it is the first turn, which Nova models require
+      And a history that starts with any other assistant turn is sent as it is
+
+    @unit
+    Scenario: A cache marker on an attachment is kept
+      Given an Anthropic request with a cache marker on a document or an image of the user
+      When the Converse request is built
+      Then a cache point follows the attachment
+      And a Nova model gets none there, since it refuses one after anything but text
+
+    # Bifrost converts these itself. It drops a document of a tool result, a
+    # document link and an image it cannot load, and takes any file without a
+    # stated type for a PDF, so the gateway hands it attachments already read.
+    @unit
+    Scenario: An ordinary Bedrock credential sends the same attachments
+      Given a Bedrock credential without a runtime endpoint
+      When a chat or an Anthropic request with images and files is dispatched
+      Then its attachments are sent, or named, by the same rules
+      And a document in a tool result follows the results, for a model that takes documents
+
+    @unit
+    Scenario: An attachment Converse cannot take is a bad request that says why
+      Given a user message with audio, a file id, an unsupported file type or a link that cannot be loaded
+      When the request is built
+      Then the request is refused as a bad request that names the part
+
   Rule: A Bedrock refusal keeps its status
 
     # The Converse lane wrapped every Bedrock error in a 502 provider_error,

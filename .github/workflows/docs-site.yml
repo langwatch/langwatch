@@ -63,20 +63,48 @@ jobs:
   changes:
     timeout-minutes: 5
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the last deploy, from this workflow's own runs
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
-      docs-site: ${{ steps.detect.outputs.docs-site }}
+      docs-site: ${{ steps.published.outputs.behind != 'true' && steps.site.outputs.docs-site || 'false' }}
     steps:
+      # The workspace's Go modules for docsdeploy; the rest of the tree stays out.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          sparse-checkout: .github
-      - uses: ./.github/actions/detect-changes
-        id: detect
+          sparse-checkout: |
+            .github
+            cmd
+            tools
+            pkg
+            services
+            sdks/go
+            infra/clickhouse-serverless
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: github.event_name == 'push'
         with:
-          # A push to main is diffed too, so a merge that touches nothing the
-          # site shows neither rebuilds, audits nor redeploys it.
-          push-strategy: diff
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      # The commit of the newest deploy that ran: cancelled or failed runs before
+      # it ship with this push; a failed deploy, or any doubt, runs everything; a
+      # re-run of an older run leaves the newer site alone. Spec: specs/ci/docs-deploy.feature
+      - name: Find the commit the site was last published from
+        if: github.event_name == 'push'
+        id: published
+        # A failed build of the command leaves no base: the push runs in full.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: go run ./cmd/docsdeploy published-base -head "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/detect-changes
+        id: site
+        with:
+          # A push to main is diffed from the last published commit, so a merge
+          # that touches nothing the site shows since then skips the heavy jobs.
+          push-strategy: ${{ steps.published.outputs.sha != '' && 'diff' || 'force' }}
+          push-base: ${{ steps.published.outputs.sha }}
           filters: |
             # The heavy jobs (build, browser checks, audit, deploy): what the
             # site shows, the workspace packages its build reads (the app's
@@ -93,6 +121,13 @@ jobs:
               - '.github/actions/apt-ubuntu-sources/**'
               - 'cmd/docsdeploy/**'
               - 'tools/docsdeploy/**'
+      # The cheap verify job checks each push on its own: a change it covers
+      # leaves the published commit where it is, so it must not repeat.
+      - uses: ./.github/actions/detect-changes
+        id: detect
+        with:
+          push-strategy: diff
+          filters: |
             relevant:
               - 'docs/**'
               - 'apps/docs/**'

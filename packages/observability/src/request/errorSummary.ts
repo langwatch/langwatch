@@ -1,5 +1,6 @@
 import pino from "pino";
 
+import { type ErrorFacts, errorFacts, holdsForeignText, isErrorValue } from "../ai-sdk-error.ts";
 import { ERROR_SUMMARY } from "../constants.ts";
 import { redactCommandCredentials } from "../logger.ts";
 
@@ -38,6 +39,8 @@ function summarizeUnsafe(error: unknown): ErrorSummary {
     return { type: "string", message: truncate(error, MAX_SUMMARY_MESSAGE_LENGTH) };
   }
 
+  if (isErrorValue(error) && holdsForeignText(error)) return summarizeFacts(errorFacts(error));
+
   if (!(error instanceof Error)) {
     return isErrorLike(error) ? summarizeErrorLike(error) : describeOpaqueValue(error);
   }
@@ -55,6 +58,19 @@ function summarizeUnsafe(error: unknown): ErrorSummary {
     message: truncate(message, MAX_SUMMARY_MESSAGE_LENGTH),
     ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
     ...(stack === undefined ? {} : { stack: truncate(stack, MAX_SUMMARY_STACK_LENGTH) }),
+  };
+}
+
+/** An error whose text is not ours: its facts, with the provider's code where it has none. */
+function summarizeFacts(facts: ErrorFacts): ErrorSummary {
+  const code = facts.code ?? facts.providerErrorCode;
+  return {
+    type: facts.type,
+    message: facts.message,
+    ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
+    ...(facts.stack === undefined
+      ? {}
+      : { stack: truncate(facts.stack, MAX_SUMMARY_STACK_LENGTH) }),
   };
 }
 

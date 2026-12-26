@@ -28,6 +28,7 @@ import {
   type LangyTurnSettleReason,
   type LangyTurnSignalEntry,
 } from "../logic/langy-chat-transport.ts";
+import { isFollowingAnotherPersonsTurn } from "../logic/langy-turn-page-control.ts";
 import { isInternalHref } from "../logic/spa-link.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
@@ -133,20 +134,26 @@ function dispatchUiActionToPage({
 }
 
 /**
- * Follow one navigate instruction, once per turn and href. router.push ONLY — a same-project SPA
- * route change keeps this panel mounted, so the in-flight response keeps streaming through it.
+ * Follow one navigate instruction, once per turn and href, unless the turn is another person's.
+ * router.push ONLY — a same-project SPA route change keeps this panel mounted, so the in-flight
+ * response keeps streaming through it.
  */
 function followNavigateInstruction({
   entry,
+  turnId,
   seen,
   router,
+  foreignTurnIdRef,
 }: {
   entry: Extract<LangyStreamWireEntry, { type: "navigate" }>;
+  /** The turn whose stream delivered the instruction. */
+  turnId: string;
   seen: Set<string>;
   router: Router;
+  foreignTurnIdRef: RefObject<string | null> | undefined;
 }): void {
+  if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef, turnId })) return;
   if (!isInternalHref(entry.href)) return;
-  const turnId = useLangyStore.getState().activeTurnId;
   const key = navigateDedupKey({ turnId, href: entry.href });
   if (!reserveNavigate({ seen, key })) return;
   void router.push(entry.href);
@@ -261,10 +268,13 @@ export function useLangyPanelTransport({
   projectId,
   organizationId,
   actionHandlersRef,
+  foreignTurnIdRef,
 }: {
   projectId: string | undefined;
   organizationId: string | undefined;
   actionHandlersRef?: RefObject<LangyUiActionHandlers>;
+  /** The adopted turn another person started: this tab shows it but does not act on its page. */
+  foreignTurnIdRef?: RefObject<string | null>;
 }) {
   const utils = api.useUtils();
   const router = useRouter();
@@ -340,14 +350,17 @@ export function useLangyPanelTransport({
           return true;
         },
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
-        onNavigate: (entry) =>
+        onNavigate: (entry, turnId) =>
           followNavigateInstruction({
             entry,
+            turnId,
             seen: navigatedInstructionsRef.current,
             router: routerRef.current,
+            foreignTurnIdRef,
           }),
-        onUiAction: (entry) => {
+        onUiAction: (entry, turnId) => {
           if (isUiActionChannelClosedRef.current) return;
+          if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef, turnId })) return;
           dispatchUiActionToPage({
             client: utils.client,
             entry,
@@ -363,7 +376,7 @@ export function useLangyPanelTransport({
         onWireEntry: (entry, turnId) => useLangyDevLog.getState().record(entry, turnId),
         onTurnSettled: ({ reason }) => settleTurnStream({ reason, utils }),
       }),
-    [utils, actionHandlersRef],
+    [utils, actionHandlersRef, foreignTurnIdRef],
   );
 
   const refs: LangyPanelTurnRefs = {
