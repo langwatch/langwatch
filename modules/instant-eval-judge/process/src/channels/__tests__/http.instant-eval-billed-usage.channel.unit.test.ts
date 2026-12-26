@@ -22,7 +22,9 @@ const QUESTION: InstantEvalBooleanQuestion = {
 };
 const NO_USAGE = "Instant Evals decision answer reported no usage; it is billed from its size";
 const NEVER_ANSWERED =
-  "Instant Evals LLM send given up on never reported its usage; any charge for it is unbilled";
+  "Instant Evals LLM send never reported its usage; any charge for it is unbilled";
+const DECISION_NEVER_REPORTED =
+  "Instant Evals decision send never reported its usage; any charge for it is unbilled";
 
 let agent: MockAgent;
 const freshLogger = () => ({ warn: vi.fn(), error: vi.fn() });
@@ -129,6 +131,19 @@ describe("HttpInstantEvalHostedDecisionsChannel on LangWatch's own key", () => {
     await expect(ask()).resolves.not.toHaveProperty("isUsageUnread");
   });
 
+  /** @scenario "A send that is lost before its time limit is logged as unbilled" */
+  it.each([
+    ["its connection drops", () => post("/v1/decisions").replyWithError(new Error("reset")), 1],
+    ["its answer is cut off", () => post("/v1/decisions").reply(200, '{"answers": '), 1],
+    ["it is refused", () => post("/v1/decisions").reply(429, {}), 0],
+  ] as const)("logs a send as unbilled as it should when %s", async (_how, reply, times) => {
+    reply();
+    await ask();
+
+    const unbilled = logger.error.mock.calls.filter(([, said]) => said === DECISION_NEVER_REPORTED);
+    expect(unbilled).toHaveLength(times);
+  });
+
   /** @scenario "A send the caller gave up on during the key check never goes out" */
   it("sends nothing when the leg's time ran out during the key check", async () => {
     const stop = new AbortController();
@@ -195,6 +210,19 @@ describe("HttpInstantEvalLlmJudgeChannel on LangWatch's own key", () => {
       ),
     );
     expect(onLateUsage).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A send that is lost before its time limit is logged as unbilled" */
+  it.each([
+    ["its connection drops", () => post("/v1/responses").replyWithError(new Error("reset")), 1],
+    ["its answer is cut off", () => post("/v1/responses").reply(200, '{"output": '), 1],
+    ["it is refused", () => post("/v1/responses").reply(429, {}), 0],
+  ] as const)("logs a send as unbilled as it should when %s", async (_how, reply, times) => {
+    reply();
+    await llm().judge(llmRequest);
+
+    const unbilled = logger.error.mock.calls.filter(([, said]) => said === NEVER_ANSWERED);
+    expect(unbilled).toHaveLength(times);
   });
 
   /** @scenario "The time a leg has covers its wait on the gateway key" */

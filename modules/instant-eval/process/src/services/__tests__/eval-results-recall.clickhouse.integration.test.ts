@@ -114,6 +114,8 @@ function harness({ member }: { member?: ClickHouseQueryClient } = {}) {
           recorded.push(record);
         },
       }),
+      runs: { recordSpendBesideBilled: async () => undefined },
+      pricing: INSTANT_EVAL_PRICING,
     },
   });
   const queries = InstantEvalQueryJudgingService.create({

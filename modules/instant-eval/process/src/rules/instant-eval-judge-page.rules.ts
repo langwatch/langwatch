@@ -18,9 +18,23 @@ import {
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
+import type { InstantEvalJudgeUsage } from "../services/instant-eval-judge-rows.service.ts";
 import { instantEvalRowText } from "./instant-eval-row-keys.rules.ts";
 import type { InstantEvalRunQuestion } from "./instant-eval-run-questions.rules.ts";
 import { instantEvalJudgedCellFor } from "./instant-eval-verdicts.rules.ts";
+
+/** What a batch of rows has spent before any of it is sent. */
+export function emptyInstantEvalJudgeUsage(): InstantEvalJudgeUsage {
+  return {
+    requests: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    skipped: {},
+    limiterWaitMs: 0,
+    costNanoUsd: 0,
+    routedInputTokens: 0,
+  };
+}
 
 /**
  * Whether every row the page sent came back with a reason an own model's settings fix: a refused

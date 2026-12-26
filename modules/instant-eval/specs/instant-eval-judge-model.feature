@@ -324,9 +324,16 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
     @unit
     Scenario: A routed page that was judged and then failed bills what it spent beside the run
       Given a routed run's page whose providers charged for some of its judgements
-      When the page fails, because it lost too many judgements or could not be written
+      When the page fails, because it lost too many judgements, could not be written, or its judging threw after paid sends
       Then what it spent is recorded under an id of its own that names the run
       And the run's own spend, which counts only pages that were kept, is unchanged
+
+    @unit
+    Scenario: A judged query that fails after paid sends is charged for them
+      Given a routed judged query whose every text failed after some of its sends were paid for
+      When the query fails
+      Then what those sends cost is recorded as the query's spend
+      And a query that failed before anything was paid records none
 
     @unit
     Scenario: A send given up on while judging a run or a query is billed beside it

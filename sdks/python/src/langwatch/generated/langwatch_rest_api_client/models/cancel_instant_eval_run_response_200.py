@@ -41,7 +41,9 @@ class CancelInstantEvalRunResponse200:
         failed (int): Rows the judge could not answer.
         skipped (int): Rows the judge declined to answer.
         tokens (int): Input tokens the judge billed for.
-        price_usd (float): What the judging costs you, in United States dollars.
+        price_usd (float): What you have been charged for this run so far, in United States dollars. The rows judged are
+            charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be
+            after the run ends.
         error (None | str): The code of the failure that ended the run, when one did.
         created_at (str): When the run was accepted.
         updated_at (str): When the run was last written to.

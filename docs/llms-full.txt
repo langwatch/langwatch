@@ -6919,8 +6919,8 @@ How it differs from an OpenAI model:
 - **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. The message says so when a model that did not answer in time may still be charged on top.
-- **A `503 hosted_service_unavailable`:** when the message says the call was not charged, it can be retried. When it says the models "did not answer in time", the call may still be charged once they finish: check usage before retrying, or a retry may be charged twice.
-- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
+- **A `503 hosted_service_unavailable`:** when the message says the call was not charged, it can be retried. When it says the models "did not answer in time", the call may still be charged once they finish. That can take a few minutes, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own.
+- **Spend:** the call is charged on the key's project, as a LangWatch models call. A model that answers after LangWatch stopped waiting for it may be charged as [a separate entry](/ai-gateway/langwatch-models#prices-and-credits). A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
 
 ---
 
@@ -7329,7 +7329,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `json_schema_unsupported` | 400 | The JSON schema refers to itself, has a `$ref` that is not a plain pointer to a part of the schema (such as `#/$defs/name`: each part made of ASCII letters, digits, `_`, `.` and `-`, or the `~0` and `~1` escapes, and never just `.` or `..`) or whose target does not exist, uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level. The call is not charged. | Write the schema out without recursion, and point each `$ref` at `#/$defs/...`. |
 | `schema_needs_llm` | 400 | Only an LLM can write the JSON schema, and Instant has none. | Call `langwatch/evals-preview` or `langwatch/judge-preview`. |
 | `schema_unusable` | 400 | The JSON schema is not a valid schema of an object, or it uses `patternProperties`. | Send a valid schema whose top level is an object, without `patternProperties`. |
-| `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. A call whose LLM did not answer in time gets `hosted_service_unavailable` instead. | Retry later, or send a schema one decision can answer. |
+| `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. A call whose LLM did not answer in time gets `hosted_service_unavailable` instead, or `model_call_incomplete` when part of its work was already charged. | Retry later, or send a schema one decision can answer. |
 | `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
 | `pii_checks_not_paid` | 402 | [PII](/ai-gateway/api/pii) calls are a paid feature on this plan, and there is no accepted price (`meta.reason` is `price_not_accepted`) or no bill to charge (`not_chargeable`). | Ask an organization admin to accept the price in Settings, Data privacy, or contact support@langwatch.ai. |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
@@ -7353,7 +7353,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `circuit_open` | 503 | Repeated upstream failures opened the credential's circuit breaker, so the gateway declined to dial the provider. | Retry after the cooldown. Answered 4xx responses never open the breaker. |
 | `codex_session_expired` | 401 | The codex provider's OpenAI sign-in is dead. | Sign in with OpenAI again on the model provider. |
 | `request_abandoned` | 499 | The caller disconnected, or its deadline expired before the provider answered. | Send the request again if you still need the answer. |
-| `hosted_service_unavailable` | 503 | LangWatch could not answer a hosted call. On LangWatch models a call LangWatch could not answer is not charged; one that "did not answer in time" may still be charged once the model finishes. | Read `message`. Retry, after checking usage when it says the call may be charged. |
+| `hosted_service_unavailable` | 503 | LangWatch could not answer a hosted call. On LangWatch models a call LangWatch could not answer is not charged; one that "did not answer in time" may still be charged once the model finishes, which can be a few minutes later. | Read `message`. A retry is charged on its own, and an empty Usage right after the call does not rule a charge out. |
 | `auth_upstream_unavailable` | 503 | The gateway could not reach the LangWatch control plane to resolve the key. | Retry. |
 | `realtime_registry_unavailable` | 503 | The control plane could not record a realtime voice session, so the gateway did not mint a session. | Retry. |
 | `voice_broker_unavailable` | 503 | The gateway instance is at its limit of supervised voice calls, or is shutting down. No call was created. | Retry after the `Retry-After` header. |
@@ -8555,7 +8555,7 @@ Each call is charged once, by the characters of its text, at the price on [Model
 
 Replay with Idempotency-Key is not supported yet.
 
-A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may have been charged. Check your usage before you retry it.
+A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may still be charged a few minutes later. An empty Usage right after the call does not rule a charge out, and a retry is charged on its own.
 
 ## Errors
 
@@ -9197,7 +9197,7 @@ X-Langwatch-Route: decision
 
 ### What a call is charged
 
-Each call is charged once, on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
+Each call is charged on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). A model that answers after LangWatch stopped waiting for it may be charged as [a separate entry](/ai-gateway/langwatch-models#prices-and-credits). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
 
 Replay with Idempotency-Key is not supported yet.
 
@@ -9208,7 +9208,7 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 | Response                                                   | Charged                                                                                  |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge, and the message says when more may follow. |
-| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. A model may still finish and be charged, so check your usage before you retry.  |
+| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. A model may still finish and be charged a few minutes later, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own. |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
 | `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, the questions leave no room for any text, or the text is too large for the model even after being cut.                                   |
 
@@ -13081,9 +13081,9 @@ The helper calls `LANGWATCH_GATEWAY_URL` when it is set. Without it, the helper 
 
 ## Prices and credits
 
-Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+Each call is charged to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
 
-LangWatch may ask a second model when the first does not answer in time. If the first one finishes later, its cost is charged as a separate entry in Usage, and `usage.cost_usd` in the answer does not include it.
+LangWatch may ask a second model when the first does not answer in time. If the first one finishes later, its cost may be charged too, as a separate entry in Usage, and `usage.cost_usd` in the answer does not include it.
 
 On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
@@ -25904,7 +25904,7 @@ When the statement matches more rows than the limit, the run judges the first pa
 | `failed`            | Rows the judge could not answer                                                     |
 | `skipped`           | Rows the judge declined, for instance because the text was too large                |
 | `tokens`            | Input tokens billed so far                                                          |
-| `priceUsd`          | What the run has cost you, written when it finishes                                 |
+| `priceUsd`          | What the run has been charged so far; the rows judged are added when it ends        |
 
 `GET /api/v1/instant-evals` lists the project's runs newest first, paged with `before` as an ISO 8601 cursor.
 
@@ -25922,7 +25922,7 @@ The judged text is not stored. `GET /api/v1/instant-evals/{id}/sample?n=5` re-re
 
 ## Cancelling
 
-`POST /api/v1/instant-evals/{id}/cancel` stops a run that is still going. The page in flight finishes its current chunk, then the run ends as `CANCELLED` and is billed for what it judged. Cancelling a run that already ended answers `instant_eval_already_finished`.
+`POST /api/v1/instant-evals/{id}/cancel` stops a run that is still going. The page in flight finishes its current chunk, then the run ends as `CANCELLED` and is billed for what it judged. A check still under way at that moment may be added to `priceUsd` once it finishes. Cancelling a run that already ended answers `instant_eval_already_finished`.
 
 ## Querying Judgements Alongside Your Traces
 
@@ -46025,9 +46025,9 @@ On every plan, a gateway budget set to block on the project, the team or the org
 
 ## Where the spend shows up
 
-Every finished run and every judged query is one row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
+Every finished run and every judged query is a row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A failed attempt that was tried again, or a model that answered after LangWatch stopped waiting for it, may add a row of its own. A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
 
-If you cancel a run, you pay for the rows it judged before it stopped, and a run that judged no rows is free.
+If you cancel a run, you pay for the rows it judged before it stopped. On a routed run or query you also pay for the checks of an attempt that failed, and for a check that finishes after LangWatch stopped waiting for it. The price on the run includes these, and a late check can still raise it for a few minutes after the run ends.
 
 ## What is stored
 
@@ -83789,7 +83789,7 @@ For an install that must prove the absence rather than derive it, set `app.conne
 | `connect_budget_exhausted` | The cap has been reached and hosted calls stop. | An organization admin raises the cap in Settings, Connect, up to the contract maximum. |
 | `license_sync_failed` | The daily sync did not complete. | It runs again in a day, or press Refresh license. Your seats and services are unchanged meanwhile. |
 | `rate_limited` | The license synced as often as LangWatch allows in a day. | Wait and refresh later; the daily sync is unaffected. |
-| `hosted_service_unavailable` | LangWatch did not answer. | No text was judged and no charge was made. Try again in a moment. |
+| `hosted_service_unavailable` | LangWatch did not answer. | Try again in a moment. A call that ran out of time may still be charged a few minutes later. |
 | `activation_code_*` | The code was refused: unknown, expired, already used, or bound to another install. | The message names which. Ask LangWatch for a new code. |
 
 ## How hosted usage is billed

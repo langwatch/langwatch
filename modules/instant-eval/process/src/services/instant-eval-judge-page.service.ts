@@ -22,7 +22,10 @@ import type {
 import type { InstantEvalCancellationRepository } from "../repositories/instant-eval-cancellation.repository.ts";
 import type { InstantEvalJudgmentsRepository } from "../repositories/instant-eval-judgments.repository.ts";
 import type { InstantEvalPageAttemptsRepository } from "../repositories/instant-eval-page-attempts.repository.ts";
-import { instantEvalOwnModelRefusal } from "../rules/instant-eval-judge-page.rules.ts";
+import {
+  emptyInstantEvalJudgeUsage,
+  instantEvalOwnModelRefusal,
+} from "../rules/instant-eval-judge-page.rules.ts";
 import type { InstantEvalPageCounters } from "../rules/instant-eval-judgments.rules.ts";
 import {
   cutPageAtStop,
@@ -136,6 +139,7 @@ export class InstantEvalJudgePageService {
       ownModels: options.ownModels,
       routing: options.routing,
       attempts: options.pageAttempts,
+      spend: options.spend,
     });
     this.judgeRows = InstantEvalJudgeRowsService.create({
       judge: options.judge,
@@ -247,9 +251,8 @@ export class InstantEvalJudgePageService {
       const { unbilledNanoUsd } = judging;
       return unbilledNanoUsd > 0 ? { ...outcome, unbilledNanoUsd } : outcome;
     } catch (error) {
-      // The page is judged again or never counted, and what it spent was already charged to us.
-      await this.spend.recordBeside({ projectId, runId, spent: judged.usage });
-      await this.pageRouting.keepFailedAttempt({ runId, page, costCeiling: judging.costCeiling });
+      const { costCeiling } = judging;
+      await this.pageRouting.billFailedAttempt({ input, costCeiling, spent: judged.usage });
       throw error;
     }
   }
@@ -418,6 +421,7 @@ export class InstantEvalJudgePageService {
     const signal = stops.length > 0 ? AbortSignal.any(stops) : null;
     const spentBy = { projectId: input.projectId, runId: input.runId };
     let costCeiling: InstantEvalQueryCostCeilingService | undefined;
+    const usage = emptyInstantEvalJudgeUsage();
     try {
       const routing = await this.pageRouting.routingOf({
         ...input,
@@ -433,6 +437,7 @@ export class InstantEvalJudgePageService {
         rows,
         questions: loaded.questions,
         signal,
+        usage,
         source: { kind: "run", id: input.runId },
         onLateSpend: (spent) => void this.spend.recordBeside({ ...spentBy, spent }),
         ...routing,
@@ -445,7 +450,7 @@ export class InstantEvalJudgePageService {
       const stopped = pageStopFor({ watch: watch.signal, deadline });
       return { judged, unbilledNanoUsd, costCeiling, ...stopped };
     } catch (error) {
-      await this.pageRouting.keepFailedAttempt({ ...input, costCeiling });
+      await this.pageRouting.billFailedAttempt({ input, costCeiling, spent: usage });
       throw error;
     } finally {
       watch.stop();

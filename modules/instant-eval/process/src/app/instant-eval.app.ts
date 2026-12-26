@@ -372,6 +372,8 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
         judges: setup.channels.judges,
+        runs: dispatcher.outcomeCommands(),
+        pricing: judge.pricing,
       },
     });
     const searchRouting = InstantEvalSearchRoutingService.create({

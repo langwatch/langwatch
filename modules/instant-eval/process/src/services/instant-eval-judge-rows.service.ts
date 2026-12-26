@@ -28,6 +28,7 @@ import type {
 } from "../channels/instant-eval-judging.channel.ts";
 import {
   assertInstantEvalPageBudget,
+  emptyInstantEvalJudgeUsage,
   instantEvalJudgedRows,
   instantEvalJudgedSizeOf,
   instantEvalJudgementUnits,
@@ -128,6 +129,7 @@ export class InstantEvalJudgeRowsService {
     route,
     costCeiling,
     onLateSpend,
+    usage = emptyInstantEvalJudgeUsage(),
   }: {
     projectId: string;
     rows: readonly Record<string, unknown>[];
@@ -140,6 +142,8 @@ export class InstantEvalJudgeRowsService {
     costCeiling?: InstantEvalJudgeCostCeiling;
     /** Told what a routed send cost when its usage came only after the batch gave it up. */
     onLateSpend?: InstantEvalClassifyRequest["onLateSpend"];
+    /** Where the spend is summed; a caller that passes its own can bill it when judging throws. */
+    usage?: InstantEvalJudgeUsage;
   }): Promise<InstantEvalRowsJudgement> {
     const { limits } = this.judge;
     const asked = instantEvalJudgementUnits({ rows, questions, limits });
@@ -154,15 +158,6 @@ export class InstantEvalJudgeRowsService {
       limits,
     });
 
-    const usage: InstantEvalJudgeUsage = {
-      requests: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      skipped: {},
-      limiterWaitMs: 0,
-      costNanoUsd: 0,
-      routedInputTokens: 0,
-    };
     const cells = new Map<number, Map<string, InstantEvalVerdict | null>>();
     const answered: EvalResultsJudgedUnit[] = [];
     const lost: unknown[] = [];

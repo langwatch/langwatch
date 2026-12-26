@@ -25,6 +25,7 @@ import type {
   InstantEvalPageAttemptsRepository,
 } from "../repositories/instant-eval-page-attempts.repository.ts";
 import type { InstantEvalJudgeUsage } from "./instant-eval-judge-rows.service.ts";
+import type { InstantEvalJudgedSpendService } from "./instant-eval-judged-spend.service.ts";
 import { InstantEvalQueryCostCeilingService } from "./instant-eval-query-cost-ceiling.service.ts";
 
 /** What a routed run's earlier pages spent and the ceiling it may spend up to, in nano USD. */
@@ -39,6 +40,8 @@ type InstantEvalJudgePageRoutingDeps = {
   /** The leaf's routed read, asked again before a routed page sends its route. */
   routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   attempts: InstantEvalPageAttemptsRepository;
+  /** Bills what a page spent that its run never counts. */
+  spend: Pick<InstantEvalJudgedSpendService, "recordBeside">;
 };
 
 /** Which page of which run. */
@@ -63,12 +66,12 @@ export class InstantEvalJudgePageRoutingService {
 
   private constructor(private readonly deps: InstantEvalJudgePageRoutingDeps) {}
 
-  /** The run's spend so far in USD: exact for a routed run, off the run row for any other. */
+  /** The run's spend with no spend row yet, in USD: exact for a routed run, else off its row. */
   inFlightUsd({
     row,
     routed,
   }: {
-    row: { tokens: number; costUsd: number };
+    row: { tokens: number; costUsd: number; priceUsd: number };
     routed: InstantEvalRoutedRun | undefined;
   }): number {
     return routed ? this.#routedSpentUsd(routed) : this.#spentSoFarUsd(row);
@@ -153,10 +156,30 @@ export class InstantEvalJudgePageRoutingService {
   }
 
   /**
+   * A page judged again or never counted: what it used up of the ceiling is kept first, so a
+   * process that dies in between never charges past it, then what it spent is billed regardless.
+   */
+  async billFailedAttempt({
+    input: { projectId, runId, page },
+    costCeiling,
+    spent,
+  }: {
+    input: InstantEvalPageOfRun & Readonly<{ projectId: string }>;
+    costCeiling: InstantEvalQueryCostCeilingService | undefined;
+    spent: InstantEvalJudgeUsage;
+  }): Promise<void> {
+    try {
+      await this.#keepFailedAttempt({ runId, page, costCeiling });
+    } finally {
+      await this.deps.spend.recordBeside({ projectId, runId, spent });
+    }
+  }
+
+  /**
    * Keeps what a failed attempt used up of its ceiling, so the page judged again has only the rest.
    * One that cannot be kept throws an error no retry follows, since the maximum could be passed.
    */
-  async keepFailedAttempt({
+  async #keepFailedAttempt({
     runId,
     page,
     costCeiling,
@@ -196,12 +219,22 @@ export class InstantEvalJudgePageRoutingService {
   /**
    * What the run has spent so far, off the run row the judging processes share. The row keeps no
    * routed token count, so every token is also priced at the published rate: never below the bill.
+   * Its price before the finish is what spend rows beside it already count, so that is left out.
    */
-  #spentSoFarUsd({ tokens, costUsd }: { tokens: number; costUsd: number }): number {
+  #spentSoFarUsd({
+    tokens,
+    costUsd,
+    priceUsd,
+  }: {
+    tokens: number;
+    costUsd: number;
+    priceUsd: number;
+  }): number {
     const costNanoUsd = Math.round(costUsd * NANO_USD_PER_USD);
     if (!isInstantEvalSpendBillable({ inputTokens: tokens, costNanoUsd })) return 0;
     const { pricing } = this.deps.judge;
-    return instantEvalSpentPriceUsd({ inputTokens: tokens, costNanoUsd, pricing });
+    const spentUsd = instantEvalSpentPriceUsd({ inputTokens: tokens, costNanoUsd, pricing });
+    return Math.max(0, spentUsd - priceUsd);
   }
 
   /**

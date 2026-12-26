@@ -747,6 +747,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And one that lands as a refusal is neither billed nor logged
 
   @unit
+  Scenario: A send that is lost before its time limit is logged as unbilled
+    Given a routed LLM or Decisions send on LangWatch's key
+    When its connection drops, or its answer is cut off, before the time limit
+    Then it is logged at error as a send whose usage was never reported
+    And a refusal, and a send on an organization's own key, is not
+
+  @unit
   Scenario: A send the caller gave up on during the key check never goes out
     Given a Decisions call through the gateway whose key is still being checked
     When its time runs out or its caller stops

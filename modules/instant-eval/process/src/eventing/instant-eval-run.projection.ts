@@ -74,9 +74,9 @@ function routedCostUsdOf(data: { costNanoUsd?: number }): number {
 }
 
 /**
- * What held late pages billed before a finish that landed after their hold: the finish did not
- * count them, so it adds them rather than overwrite them. Before a finish only such a bill sets
- * a price, and the running cost is then the counted pages' routed cost plus those bills.
+ * What was billed on rows of its own before the finish landed: late pages past their hold, and
+ * spend beside the run. The finish did not count it, so it adds it rather than overwrite it. Before
+ * a finish only such a bill sets a price, and the running cost is the counted pages' plus those.
  */
 function billedBeforeFinish(
   state: InstantEvalRunProjectionState,
@@ -163,6 +163,14 @@ export function applyInstantEvalRunEvent(
             event.data.costUsd -
             (state.finishedAtMs === null ? routedCostUsdOf(event.data) : 0),
         ),
+        priceUsd: toNanoUsdPrecision(state.priceUsd + event.data.priceUsd),
+      };
+
+    case INSTANT_EVAL_EVENT_TYPES.SPEND_BESIDE_BILLED:
+      // No page counted it, so its whole cost is added, whether or not the finish landed yet.
+      return {
+        ...state,
+        costUsd: toNanoUsdPrecision(state.costUsd + event.data.costUsd),
         priceUsd: toNanoUsdPrecision(state.priceUsd + event.data.priceUsd),
       };
 

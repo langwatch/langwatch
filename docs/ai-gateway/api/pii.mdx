@@ -93,7 +93,7 @@ Each call is charged once, by the characters of its text, at the price on [Model
 
 Replay with Idempotency-Key is not supported yet.
 
-A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may have been charged. Check your usage before you retry it.
+A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may still be charged a few minutes later. An empty Usage right after the call does not rule a charge out, and a retry is charged on its own.
 
 ## Errors
 

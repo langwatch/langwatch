@@ -17,6 +17,7 @@ import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   InstantEvalClassifierUnavailableError,
   InstantEvalFreeBudgetExhaustedError,
+  InstantEvalJudgeStoppedError,
   instantEvalCostUsd,
   instantEvalSkipped,
   NANO_USD_PER_USD,
@@ -218,6 +219,7 @@ async function judging({
   assertWithinGatewayBudget = async () => undefined,
   onInsert,
   runCostUsd = 0,
+  runPriceUsd = 0,
   results,
   isOwnDecisionModel = true,
   isReachableOwnDecisionModel = isOwnDecisionModel,
@@ -238,6 +240,8 @@ async function judging({
   onInsert?: () => void;
   /** The running row's routed cost so far; zero on an unrouted run, as on main. */
   runCostUsd?: number;
+  /** What was already billed beside the run, on spend rows of its own. */
+  runPriceUsd?: number;
   results?: EvalResultsRecallService;
   /** Whether the project judges on its own decision model rather than LangWatch's. */
   isOwnDecisionModel?: boolean;
@@ -269,6 +273,7 @@ async function judging({
       })),
       tokens: 0,
       costUsd: runCostUsd,
+      priceUsd: runPriceUsd,
     }),
   );
   const judge = new ScriptedJudge(answer);
@@ -742,6 +747,25 @@ describe("given a judge that loses more than half the page", () => {
       ]);
     });
 
+    /** @scenario "A routed page that was judged and then failed bills what it spent beside the run" */
+    it("bills what was paid when the judging itself threw", async () => {
+      const { service, beside } = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: false },
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+        answer: async () => {
+          throw new InstantEvalJudgeStoppedError({
+            inputTokens: 40,
+            costNanoUsd: 900,
+            cause: new Error("the provider went away"),
+          });
+        },
+      });
+
+      await expect(service.judgePage(INPUT)).rejects.toThrow(/stopped by its caller/);
+
+      expect(beside.map(({ spent }) => spent.costNanoUsd)).toEqual([900]);
+    });
+
     /** @scenario "A send given up on while judging a run or a query is billed beside it" */
     it("bills a send given up on beside the run once its usage is known", async () => {
       const spent = { inputTokens: 40, outputTokens: 2, costNanoUsd: 900 };
@@ -899,6 +923,30 @@ describe("given a routed run whose cost so far came with no input tokens", () =>
 
       // $0.002 of routed cost at the 1.3 markup.
       expect(checked).toEqual([0.0026]);
+    });
+  });
+});
+
+describe("given a run with a failed attempt already billed beside it", () => {
+  describe("when the next page checks the budget", () => {
+    /** @scenario "What is billed beside a run is added to the run's price" */
+    it("leaves out what its own spend row already counts", async () => {
+      const checked: number[] = [];
+      const { service } = await judging({
+        keyPage: { keys: [], hasMore: false },
+        rows: [],
+        runCostUsd: 0.003,
+        runPriceUsd: 0.0013,
+        assertWithinBudget: async ({ inFlightUsd }) => {
+          checked.push(inFlightUsd ?? 0);
+          return undefined;
+        },
+      });
+
+      await service.judgePage(INPUT);
+
+      // Of 0.003 USD, 0.001 was billed beside it: 0.002 at the 1.3 markup is left to count.
+      expect(checked[0]).toBeCloseTo(0.0026, 12);
     });
   });
 });
@@ -1539,6 +1587,24 @@ describe("given a whole routed run driven page by page against its ceiling", () 
     );
     expect(third).toMatchObject({ costNanoUsd: 0, skipped: 2 });
     expect(next).toMatchObject({ costNanoUsd: 0, skipped: 2 });
+  });
+
+  /** @scenario "A failed attempt is kept on the ceiling before it is billed" */
+  it("keeps a failed attempt on the ceiling before its charge is written", async () => {
+    const billedWhenKept: number[] = [];
+    const pageAttempts: InstantEvalPageAttemptsRepository = {
+      add: async () => void billedWhenKept.push(besideNanoUsd()),
+      findByRun: async () => [],
+    };
+    const { service, besideNanoUsd } = await drive({ onInsert: failingWrites(1), pageAttempts });
+
+    const routed = { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 };
+    await expect(service.judgePage({ ...INPUT, pageSize: 2, routed })).rejects.toThrow(
+      /unreachable/,
+    );
+
+    expect(billedWhenKept).toEqual([0]);
+    expect(besideNanoUsd()).toBe(2 * PAID_NANO_USD);
   });
 
   /** @scenario "Failed attempts at a page held to its shown price count on that page alone" */

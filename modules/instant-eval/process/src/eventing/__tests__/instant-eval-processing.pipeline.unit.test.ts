@@ -130,6 +130,8 @@ const lateBill = {
   priceUsd: 0.0000065,
 };
 
+const besideBill = { runId: RUN_ID, besideId: "beside-1", costUsd: 0.000005, priceUsd: 0.0000065 };
+
 const pageFailed = { runId: RUN_ID, page: 3, errorCode: "internal_error" };
 
 /** One complete payload per command, so each parses against its own schema. */
@@ -140,13 +142,14 @@ const payloadOf: Record<string, Record<string, unknown>> = {
   requestCancel: { runId: RUN_ID, requestedByUserId: null },
   recordFinished: finished,
   recordLatePageBilled: lateBill,
+  recordSpendBesideBilled: besideBill,
   recordPageFailed: pageFailed,
 };
 
 describe("given the pipeline the worker registers", () => {
   describe("when it is built", () => {
-    /** @scenario "The worker mounts one run projection, seven commands and the process manager" */
-    it("mounts one run projection, seven commands and the process manager", () => {
+    /** @scenario "The worker mounts one run projection, eight commands and the process manager" */
+    it("mounts one run projection, eight commands and the process manager", () => {
       const built = pipeline();
 
       expect(built.metadata.name).toBe(INSTANT_EVAL_PIPELINE_NAME);
@@ -158,6 +161,7 @@ describe("given the pipeline the worker registers", () => {
         "requestCancel",
         "recordFinished",
         "recordLatePageBilled",
+        "recordSpendBesideBilled",
         "recordPageFailed",
       ]);
       expect([...(built.stateProjections?.keys() ?? [])]).toEqual(["instantEvalRun"]);
@@ -241,6 +245,19 @@ describe("given a run whose events arrive more than once", () => {
       expect(first.idempotencyKey).toContain("late-page-3");
     });
 
+    /** @scenario "What is billed beside a run is added to the run's price" */
+    it("keys spend beside a run by its own id, so a repeated one is added once", async () => {
+      const first = await eventOf("recordSpendBesideBilled", besideBill);
+      const again = await eventOf("recordSpendBesideBilled", besideBill);
+      const next = await eventOf("recordSpendBesideBilled", {
+        ...besideBill,
+        besideId: "beside-2",
+      });
+
+      expect(again.idempotencyKey).toBe(first.idempotencyKey);
+      expect(next.idempotencyKey).not.toBe(first.idempotencyKey);
+    });
+
     /** @scenario "A failure delivered again is still one spend record" */
     it("keys a page failure by its page, so a redelivered failure is one event", async () => {
       const first = await eventOf("recordPageFailed", pageFailed);
@@ -268,7 +285,7 @@ describe("given two runs of one project judging at the same time", () => {
         }),
       );
 
-      expect(aggregateIds).toEqual(Array.from({ length: 7 }, () => RUN_ID));
+      expect(aggregateIds).toEqual(Array.from({ length: 8 }, () => RUN_ID));
     });
 
     it("gives the project one queue lane, so a run's pages never overtake each other", () => {
@@ -284,7 +301,7 @@ describe("given two runs of one project judging at the same time", () => {
         }),
       );
 
-      expect(groupKeys).toEqual(Array.from({ length: 7 }, () => PROJECT_ID));
+      expect(groupKeys).toEqual(Array.from({ length: 8 }, () => PROJECT_ID));
     });
   });
 });

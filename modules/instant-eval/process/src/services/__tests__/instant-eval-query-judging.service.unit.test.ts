@@ -166,6 +166,8 @@ function harness({
             priced.push(input);
           }),
       },
+      runs: { recordSpendBesideBilled: async () => undefined },
+      pricing: INSTANT_EVAL_PRICING,
     },
   });
   const routingAsked: { projectId: string; questions: readonly unknown[] }[] = [];
@@ -373,6 +375,43 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       expect(priced).toHaveLength(2);
       expect(priced).toContainEqual(expect.objectContaining({ ...spent, routedInputTokens: 40 }));
       expect(new Set(priced.map((record) => record.requestId)).size).toBe(2);
+    });
+  });
+
+  describe("given a routed query whose every text failed", () => {
+    const failing = (costNanoUsd: number) =>
+      harness({
+        judge: new ScriptedJudge(async () => {
+          throw new InstantEvalJudgeStoppedError({
+            inputTokens: 40,
+            costNanoUsd,
+            cause: new Error("the provider went away"),
+          });
+        }),
+      });
+    const query = {
+      projectId: "project-1",
+      judgements: [booleanCall("annoyed")],
+      rows: [{ annoyed: "one" }],
+    };
+
+    /** @scenario "A judged query that fails after paid sends is charged for them" */
+    it("records what its paid sends cost as the query's spend", async () => {
+      const { service, records } = failing(900);
+
+      await expect(service.judgeQuery(query)).rejects.toThrow(/stopped by its caller/);
+
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ costNanoUsd: 900 });
+    });
+
+    /** @scenario "A judged query that fails after paid sends is charged for them" */
+    it("records none when nothing was paid", async () => {
+      const { service, records } = failing(0);
+
+      await expect(service.judgeQuery(query)).rejects.toThrow(/stopped by its caller/);
+
+      expect(records).toEqual([]);
     });
   });
 

@@ -67,24 +67,28 @@ export function instantEvalSpendRequestId({
   runId,
   batchId,
   latePage,
-  isBesideRun = false,
+  besideId,
 }: {
   runId?: string;
   batchId?: string;
   latePage?: number;
-  /** A run's spend its own row never counts: a fresh id each time, beside the run's. */
-  isBesideRun?: boolean;
+  /** Spend its run or query never counts, under an id minted once, so a retry is one row. */
+  besideId?: string;
 }): string {
   if (!runId) {
+    if (besideId) return besideId;
     return batchId
       ? `${INSTANT_EVAL_QUERY_KSUID_RESOURCE}_${batchId}`
       : generate(INSTANT_EVAL_QUERY_KSUID_RESOURCE).toString();
   }
   const runRequestId = `${RUN_REQUEST_ID_PREFIX}${runId}`;
-  if (isBesideRun) {
-    return `${runRequestId}_beside_${generate(INSTANT_EVAL_QUERY_KSUID_RESOURCE).toString()}`;
-  }
+  if (besideId) return `${runRequestId}_beside_${besideId}`;
   return latePage === undefined ? runRequestId : `${runRequestId}_late_page_${latePage}`;
+}
+
+/** An id for one spend beside a run or a query, minted before it is first recorded. */
+export function instantEvalBesideSpendId(): string {
+  return generate(INSTANT_EVAL_QUERY_KSUID_RESOURCE).toString();
 }
 
 /** The hold a synchronous query takes on the free budget while it judges; one per query. */

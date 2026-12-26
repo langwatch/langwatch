@@ -5,16 +5,29 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
+import { setTimeout as delay } from "node:timers/promises";
+
 import {
+  instantEvalPriceUsd,
+  instantEvalSpentCostUsd,
   pickInstantEvalRoutedSpend,
   type InstantEvalJudgeApi,
+  type InstantEvalPricing,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
-import { instantEvalSpendRequestId } from "../rules/instant-eval-spend-outcome.rules.ts";
+import type { InstantEvalOutcomeCommands } from "../eventing/instant-eval-processing.intent.ts";
+import {
+  instantEvalBesideSpendId,
+  instantEvalSpendRequestId,
+} from "../rules/instant-eval-spend-outcome.rules.ts";
 
 const logger = createLogger("langwatch:instant-eval:judged-spend");
+
+/** How often a spend beside a run or query is written before it is logged as lost. */
+const BESIDE_ATTEMPTS = 3;
+const BESIDE_RETRY_WAIT_MS = 500;
 
 /** What one run or one judged query spent on judgements. */
 export interface InstantEvalJudgedSpend {
@@ -23,8 +36,8 @@ export interface InstantEvalJudgedSpend {
   readonly runId?: string;
   /** A routed page billed after its run finished, recorded under an id of its own. */
   readonly latePage?: number;
-  /** Spend the run's own row never counts, recorded under a fresh id beside it. */
-  readonly isBesideRun?: boolean;
+  /** Spend its run or query never counts, recorded under this id of its own. */
+  readonly besideId?: string;
   /** Input tokens the classifier billed for. */
   readonly inputTokens: number;
   /** Output tokens the classifications reported; absent or zero when none were. */
@@ -43,6 +56,12 @@ interface InstantEvalJudgedSpendPeers {
   /** The project's organization, or undefined when it has none. */
   findOrganizationId(input: { projectId: string }): Promise<string | undefined>;
   judges: Pick<InstantEvalJudgeApi, "recordSpend">;
+  /** Adds what was billed beside a run to the run's own price. */
+  runs: Pick<InstantEvalOutcomeCommands, "recordSpendBesideBilled">;
+  /** The judge's own published rates, which its spend row prices at. */
+  pricing: InstantEvalPricing;
+  /** Between two attempts at a spend beside a run or query. */
+  wait?: (ms: number) => Promise<unknown>;
 }
 
 export class InstantEvalJudgedSpendService {
@@ -54,7 +73,8 @@ export class InstantEvalJudgedSpendService {
 
   /**
    * What a judgement was charged for outside its run's or query's own spend: a send given up on
-   * whose tokens came later, or a routed page judged before it failed. A failed write is logged.
+   * whose tokens came later, or a routed page judged before it failed. A run's price then grows by
+   * it. Never throws: a write that keeps failing is logged with what it spent.
    */
   async recordBeside({
     projectId,
@@ -67,21 +87,61 @@ export class InstantEvalJudgedSpendService {
       Partial<Pick<InstantEvalJudgedSpend, "requests" | "routedInputTokens">>;
   }): Promise<void> {
     if (!spent.costNanoUsd) return;
-    try {
-      await this.recordSpend({
-        projectId,
-        ...(runId ? { runId, isBesideRun: true } : {}),
-        requests: 1,
-        routedInputTokens: spent.inputTokens,
-        ...spent,
-        occurredAt: nowInstant(),
-      });
-    } catch (error) {
-      logger.error(
-        { projectId, runId: runId ?? null, error, ...spent },
-        "Instant Eval spend beside its run or query could not be recorded",
-      );
+    const besideId = instantEvalBesideSpendId();
+    const occurredAt = nowInstant();
+    const spend = { requests: 1, routedInputTokens: spent.inputTokens, ...spent };
+    const context = { projectId, runId: runId ?? null, besideId, ...spend };
+    const isRecorded = await this.#retried({
+      write: () =>
+        this.recordSpend({
+          projectId,
+          ...(runId ? { runId } : {}),
+          besideId,
+          ...spend,
+          occurredAt,
+        }),
+      context,
+      lostMessage: "Instant Eval spend beside its run or query could not be recorded",
+    });
+    if (!isRecorded || !runId) return;
+    const { pricing } = this.peers;
+    const costUsd = instantEvalSpentCostUsd({ ...spend, pricing });
+    await this.#retried({
+      write: () =>
+        this.peers.runs.recordSpendBesideBilled({
+          tenantId: projectId,
+          occurredAt: occurredAt.epochMilliseconds,
+          runId,
+          besideId,
+          costUsd,
+          priceUsd: instantEvalPriceUsd({ costUsd, pricing }),
+        }),
+      context,
+      lostMessage: "Instant Eval spend beside its run was billed but not added to the run's price",
+    });
+  }
+
+  /** Whether one of a few attempts landed; every attempt repeats one id, so it counts once. */
+  async #retried({
+    write,
+    context,
+    lostMessage,
+  }: {
+    write: () => Promise<unknown>;
+    context: Readonly<Record<string, unknown>>;
+    lostMessage: string;
+  }): Promise<boolean> {
+    const { wait = delay } = this.peers;
+    for (let attempt = 1; attempt <= BESIDE_ATTEMPTS; attempt += 1) {
+      try {
+        await write();
+        return true;
+      } catch (error) {
+        if (attempt < BESIDE_ATTEMPTS) await wait(BESIDE_RETRY_WAIT_MS * attempt);
+        else logger.error({ ...context, error }, lostMessage);
+      }
     }
+    return false;
   }
 
   /**
@@ -92,7 +152,7 @@ export class InstantEvalJudgedSpendService {
     projectId,
     runId,
     latePage,
-    isBesideRun,
+    besideId,
     inputTokens,
     outputTokens,
     requests,
@@ -114,7 +174,7 @@ export class InstantEvalJudgedSpendService {
     const requestId = instantEvalSpendRequestId({
       ...(runId ? { runId } : {}),
       ...(latePage === undefined ? {} : { latePage }),
-      ...(isBesideRun ? { isBesideRun } : {}),
+      ...(besideId ? { besideId } : {}),
     });
     await this.peers.judges.recordSpend({
       organizationId,

@@ -1,6 +1,6 @@
 /**
  * A run's failed page attempts as one Redis hash, a field per page, so whichever pod judges the
- * page next reads what is left. It outlives every run the caps allow, then expires.
+ * page next reads what is left. Every read renews it, so it outlives the run, then expires.
  * @see modules/instant-eval/specs/instant-eval-pipeline.feature
  */
 
@@ -40,7 +40,9 @@ export class RedisInstantEvalPageAttemptsRepository implements InstantEvalPageAt
   }
 
   async findByRun({ runId }: { runId: string }): Promise<InstantEvalPageAttempts[]> {
-    const pages = await this.redis.hgetall(attemptsKey(runId));
+    const key = attemptsKey(runId);
+    const pages = await this.redis.hgetall(key);
+    if (Object.keys(pages).length > 0) await this.redis.expire(key, ATTEMPTS_TTL_SECONDS);
     return Object.entries(pages).map(([page, used]) => ({
       page: Number(page),
       usedNanoUsd: Number(used),

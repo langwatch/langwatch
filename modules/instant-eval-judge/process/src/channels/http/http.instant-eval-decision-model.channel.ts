@@ -94,6 +94,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       onSent?.();
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
+        model: decisionModel.model,
         authorization: authorizationHeaderOf(decisionModel),
         traceHeaders: gatewayTraceHeadersOf(decisionModel),
         body,
@@ -145,7 +146,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   }): InstantEvalDecisionModelAnswer {
     const response = parseDecisionResponse({ wire: decisionModel.wire, body: answer });
     const billed = isBilledToLangWatch
-      ? this.billedTokensOf({ wire: decisionModel.wire, body, answer })
+      ? this.billedTokensOf({ decisionModel, body, answer })
       : { inputTokens: 0 };
     if (!response) {
       const { model } = decisionModel;
@@ -161,6 +162,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
 
   private async send({
     endpoint,
+    model,
     authorization,
     traceHeaders,
     body,
@@ -170,6 +172,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     signal,
   }: {
     endpoint: string;
+    model: string;
     authorization: Readonly<Record<string, string>>;
     traceHeaders: Readonly<Record<string, string>>;
     body: string;
@@ -230,6 +233,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       };
     } catch (error) {
       if (signal?.aborted) throw error;
+      if (!isOwnModel) this.logUnreadUsage(model);
       return { kind: "unreachable", retryAfter: null };
     }
   }
@@ -239,16 +243,19 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
    * alike. An answer that reports none is counted from its bytes, since it was charged, and logged.
    */
   private billedTokensOf({
-    wire,
+    decisionModel: { wire, model },
     body,
     answer,
   }: {
-    wire: InstantEvalDecisionWire;
+    decisionModel: Readonly<{ wire: InstantEvalDecisionWire; model: string }>;
     body: string;
     answer: unknown;
   }): Pick<InstantEvalDecisionModelAnswer, "inputTokens" | "outputTokens" | "isUsageUnread"> {
     // A body cut off mid-read names nothing to count.
-    if (answer === undefined) return { inputTokens: 0, isUsageUnread: true };
+    if (answer === undefined) {
+      this.logUnreadUsage(model);
+      return { inputTokens: 0, isUsageUnread: true };
+    }
     const { inputTokens, outputTokens } = readDecisionUsage({ wire, body: answer });
     if (inputTokens > 0 || outputTokens) {
       return { inputTokens, ...(outputTokens === undefined ? {} : { outputTokens }) };
@@ -259,6 +266,14 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       "Instant Evals decision answer reported no usage; it is billed from its size",
     );
     return usage;
+  }
+
+  /** A send that may have been charged and names no usage: LangWatch's cost, so it is an error. */
+  private logUnreadUsage(model: string): void {
+    this.settings.logger.error(
+      { model },
+      "Instant Evals decision send never reported its usage; any charge for it is unbilled",
+    );
   }
 
   private skip({

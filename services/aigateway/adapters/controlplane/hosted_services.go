@@ -126,12 +126,12 @@ func (b cancelOnClose) Close() error {
 }
 
 // unansweredMeta is the message of a models call with no answer: the door may
-// still have charged it, so the caller checks usage before retrying.
+// still charge it once a model answers, and a retry is a second call.
 func unansweredMeta(op domain.HostedServiceOperation) herr.M {
 	if !op.LangWatchModels() {
 		return nil
 	}
-	return herr.M{"message": "LangWatch models did not answer in time; the call may still have been charged, so check usage before retrying"}
+	return herr.M{"message": "LangWatch models did not answer in time; the call may still be charged in the next few minutes, and a retry is charged on its own"}
 }
 
 // isChargedModelsRefusal reports a models door 5xx that names what the call

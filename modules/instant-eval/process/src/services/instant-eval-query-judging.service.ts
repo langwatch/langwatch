@@ -26,6 +26,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
+import { emptyInstantEvalJudgeUsage } from "../rules/instant-eval-judge-page.rules.ts";
 import {
   type InstantEvalRunQuestion,
   instantEvalRunQuestions,
@@ -122,12 +123,14 @@ export class InstantEvalQueryJudgingService {
       : await this.#holdPriceOf(queryTokenBudget);
     await budget.reserve({ projectId, reservationId, priceUsd });
     let isRecorded: boolean | "handed_over" = true;
+    const usage = emptyInstantEvalJudgeUsage();
     try {
       const judged = await this.options.rows.judgeRows({
         projectId,
         rows,
         questions,
         tokenBudget: queryTokenBudget,
+        usage,
         signal: signal ?? null,
         // An ask is named by its own query id, the id its hold already carries (ADR-189).
         source: source ?? { kind: "ask", id: reservationId },
@@ -142,6 +145,12 @@ export class InstantEvalQueryJudgingService {
         skipped: judged.usage.skipped,
         ...(judged.cancellation ? { cancellation: judged.cancellation } : {}),
       };
+    } catch (error) {
+      // A query that failed after paid sends is charged for them, as a run's failed page is.
+      if (usage.costNanoUsd > 0) {
+        isRecorded = await this.#recordSpend({ projectId, reservationId, usage });
+      }
+      throw error;
     } finally {
       await this.#settle({ projectId, reservationId, isRecorded });
     }

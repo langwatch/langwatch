@@ -309,6 +309,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     } catch (error) {
       if (giveUp.aborted && onLateUsage) {
         void this.tellLateUsage({ wire, model, sent: body, sending, onLateUsage });
+      } else {
+        this.logUnreadUsage({ wire, model });
       }
       if (signal?.aborted) throw error;
       return {
@@ -321,6 +323,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     }
     // A body cut off mid-read carries no usage either.
     if (reply.outcome === "cut") {
+      this.logUnreadUsage({ wire, model });
       return { ...this.skip({ wire, reason: "classifier_failed" }), ...unreadOf(timeout) };
     }
     return reply;
@@ -418,9 +421,14 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     }
     // A refusal charges nothing; an outage may have come after the provider ran the call.
     if (reply?.outcome === "refused" && reply.status < 500) return;
+    this.logUnreadUsage({ wire, model });
+  }
+
+  /** A send that may have been charged and names no usage: LangWatch's cost, so it is an error. */
+  private logUnreadUsage(sent: { wire: InstantEvalLlmJudgeWire; model: string }): void {
     this.logger.error(
-      { wire, model },
-      "Instant Evals LLM send given up on never reported its usage; any charge for it is unbilled",
+      sent,
+      "Instant Evals LLM send never reported its usage; any charge for it is unbilled",
     );
   }
 

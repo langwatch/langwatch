@@ -89,9 +89,9 @@ On every plan, a gateway budget set to block on the project, the team or the org
 
 ## Where the spend shows up
 
-Every finished run and every judged query is one row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
+Every finished run and every judged query is a row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A failed attempt that was tried again, or a model that answered after LangWatch stopped waiting for it, may add a row of its own. A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
 
-If you cancel a run, you pay for the rows it judged before it stopped, and a run that judged no rows is free.
+If you cancel a run, you pay for the rows it judged before it stopped. On a routed run or query you also pay for the checks of an attempt that failed, and for a check that finishes after LangWatch stopped waiting for it. The price on the run includes these, and a late check can still raise it for a few minutes after the run ends.
 
 ## What is stored
 

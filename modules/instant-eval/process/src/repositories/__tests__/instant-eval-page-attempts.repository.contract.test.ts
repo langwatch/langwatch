@@ -60,7 +60,7 @@ describe("given the instant-eval Redis page attempts repository", () => {
   contractCases(() => RedisInstantEvalPageAttemptsRepository.create({ redis: hashRedis() }));
 
   /** @scenario "A run's failed page attempts are kept for every process that judges it" */
-  it("lets the run's attempts expire a day after the last one", async () => {
+  it("lets the run's attempts expire a day after the last one was added", async () => {
     const expiries: [string, number][] = [];
     const repository = RedisInstantEvalPageAttemptsRepository.create({
       redis: hashRedis(expiries),
@@ -69,5 +69,20 @@ describe("given the instant-eval Redis page attempts repository", () => {
     await repository.add({ runId: "run-1", page: 0, usedNanoUsd: 1 });
 
     expect(expiries).toEqual([["instant_eval:page_attempts:run-1", 86_400]]);
+  });
+
+  /** @scenario "A run's failed page attempts are kept for every process that judges it" */
+  it("starts that day again on every read, so a long run keeps them", async () => {
+    const expiries: [string, number][] = [];
+    const repository = RedisInstantEvalPageAttemptsRepository.create({
+      redis: hashRedis(expiries),
+    });
+
+    await repository.findByRun({ runId: "run-1" });
+    expect(expiries).toEqual([]);
+    await repository.add({ runId: "run-1", page: 0, usedNanoUsd: 1 });
+    await repository.findByRun({ runId: "run-1" });
+
+    expect(expiries).toHaveLength(2);
   });
 });

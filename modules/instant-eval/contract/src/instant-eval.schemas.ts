@@ -412,7 +412,11 @@ const instantEvalRunSchemaDefinition = z.object({
   failed: z.number().int().describe("Rows the judge could not answer."),
   skipped: z.number().int().describe("Rows the judge declined to answer."),
   tokens: z.number().int().describe("Input tokens the judge billed for."),
-  priceUsd: z.number().describe("What the judging costs you, in United States dollars."),
+  priceUsd: z
+    .number()
+    .describe(
+      "What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends.",
+    ),
   error: z
     .string()
     .nullable()
