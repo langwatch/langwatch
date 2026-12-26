@@ -45,12 +45,14 @@ const JUDGES = [
     settings: { model: MODEL, prompt: "Return false when the output is rude" },
     verdict: { reasoning: REASONING, result: false },
     langevals: { score: 0, passed: false, label: null },
+    sameAs: [false, true],
   },
   {
     type: "langevals/llm_score",
     settings: { model: MODEL, prompt: "Score the answer", min: 0, max: 1 },
     verdict: { reasoning: REASONING, score: 0.5 },
     langevals: { score: 0.5, passed: null, label: null },
+    sameAs: [false, true],
   },
   {
     type: "langevals/llm_category",
@@ -64,6 +66,8 @@ const JUDGES = [
     },
     verdict: { reasoning: REASONING, label: "billing" },
     langevals: { score: null, passed: null, label: "billing" },
+    // A label alone is no verdict for a guardrail while the flag is on.
+    sameAs: [false],
   },
 ] as const;
 
@@ -527,10 +531,10 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
   describe("given the same verdict from langevals and from the judge in the app", () => {
     /** @scenario "The response keeps the fields langevals answers with" */
     it("answers one body, as an evaluation and as a guardrail", async () => {
-      for (const { type, settings, verdict, langevals } of JUDGES) {
+      for (const { type, settings, verdict, langevals, sameAs } of JUDGES) {
         const result = { status: "processed", ...langevals, details: REASONING, cost: COST };
         const answers = { verdict: async () => verdict, langevals: result as never };
-        for (const as_guardrail of [false, true]) {
+        for (const as_guardrail of sameAs) {
           const request = { data, settings, as_guardrail };
           const before = await projectWith({ flag: OFF, ...answers }).call(type, request);
           const after = await projectWith({ flag: ON, ...answers }).call(type, request);
@@ -540,6 +544,15 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
           expect(JSON.stringify(after.body)).toBe(JSON.stringify(before.body));
         }
       }
+    });
+
+    it("does not pass a guardrail on a category judge's label alone", async () => {
+      const { type, settings, verdict } = JUDGES[2];
+      const { call } = projectWith({ flag: ON, verdict: async () => verdict });
+
+      const { body } = await call(type, { data, settings, as_guardrail: true });
+
+      expect(body).toMatchObject({ code: "evaluator_no_verdict", passed: false });
     });
 
     /** @scenario "A judge model the project did not enable is refused as before" */

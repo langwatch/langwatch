@@ -43392,7 +43392,7 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 
 ### Conversations
 
-An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
+An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
 
 <Warning>
   `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
@@ -43429,7 +43429,7 @@ const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topi
 
 A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
 
-An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the whole conversation, with the newest turn last, instead of a `thread_id`:
+An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
 
 ```json
 {"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
@@ -43441,9 +43441,11 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 
 | Code                      | What happened                                                                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluator_missing_field` | A variable the evaluator reads was not sent. `details` names it.                                                                    |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call has none it can read. `details` names one.                                 |
 | `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
-| `evaluator_skipped`       | The evaluator skipped the content. `details` says why.                                                                              |
+| `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
+| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail or score, such as only a label.                                                        |
+| `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 

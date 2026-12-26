@@ -24,3 +24,24 @@ export function applicationTrafficConditionOf(item: ApplicationTrafficItem): str
   const origins = APPLICATION_ORIGINS.map((origin) => `'${origin}'`).join(", ");
   return `${ORIGIN_EXPRESSIONS[item]} IN (${origins})`;
 }
+
+/** How that condition reads after "Every trace", wherever a query is said in words. */
+export const APPLICATION_TRAFFIC_WORDS = "from your live application, not tests or simulations";
+
+/** Whether a written condition is that one, however it is spaced; without an item, for either. */
+export function isApplicationTrafficCondition({
+  condition,
+  item,
+}: {
+  condition: string;
+  item?: ApplicationTrafficItem;
+}): boolean {
+  const spaced = condition
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/\( | \)/g, (paren) => paren.trim())
+    .replace(/ ?, ?/g, ", ")
+    .replace(/ in ?\(/i, " IN (");
+  const items = item ? [item] : (["trace", "conversation"] as const);
+  return items.some((one) => spaced === applicationTrafficConditionOf(one));
+}

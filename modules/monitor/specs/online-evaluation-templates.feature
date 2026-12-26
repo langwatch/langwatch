@@ -119,7 +119,7 @@ Feature: Start an online evaluation from templates
   @integration
   Scenario: Explain my use case leads the gallery and starts Describe it from the search
     Given a member searched "refund"
-    Then "Explain my use case" sits above the templates, starting from "refund"
+    Then "Explain my use case" sits above the templates
     When they press "Describe it" on it
     Then Describe it opens with "refund" written in
 

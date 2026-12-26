@@ -407,21 +407,11 @@ function PiiBody({
 
 /** Topic clustering asks nothing: it uses the project's topic clustering models (ADR-262). */
 function TopicsBody({ error }: { error?: string | undefined }) {
+  if (!error) return null;
   return (
-    <VStack align="stretch" gap={2} data-testid="topics-body">
-      <Text textStyle="sm">
-        Each window, the conversations it matched are grouped into topics, and each one is labelled
-        with its topic. Topics found once keep their names, so one window compares with the next.
-      </Text>
-      <Text textStyle="xs" color="fg.muted">
-        It uses the embeddings and topic models set in Settings, so there is no model to pick here.
-      </Text>
-      {error && (
-        <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
-          {error}
-        </Text>
-      )}
-    </VStack>
+    <Text textStyle="sm" color="fg.error" role="alert" data-testid="topics-error">
+      {error}
+    </Text>
   );
 }
 
@@ -502,7 +492,7 @@ export function HowToJudgeSection({
             paddingY={5}
             data-testid="engine-empty"
           >
-            {engineError ?? "Pick how to judge. The body below follows the engine."}
+            {engineError ?? "Pick how to judge."}
           </Text>
         )}
         {(judge.engine === "llm_judge" || judge.engine === "decision") && (

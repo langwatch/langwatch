@@ -35,6 +35,13 @@ Feature: The transport-declares lint rule
     Then it reports rawContextField at the line and column of each field the route did not declare
 
   @unit
+  Scenario: A route that leaves a field's permission to a handler that never asks it is reported
+    Given a route that declares withPermissionWhenPresent with askedBy "handler" for a field
+    When its handler never calls askFieldPermission with that field
+    Then it reports fieldPermissionNotAsked naming the field
+    And a handler that asks under another name or through its context is not reported
+
+  @unit
   Scenario: A handler that shapes the response itself is refused
     Given fluent route handlers that call json(), construct a Response, set a status, return NO_CONTENT or are not inline
     When the transport-declares rule runs over them

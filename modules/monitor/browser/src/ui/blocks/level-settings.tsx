@@ -1,6 +1,6 @@
 /**
  * The level settings: the level picker and, for a conversation, when it ends, for a batch, when it
- * runs and what it judges. Plain words shows them in the level token's popover, Variables as rows.
+ * runs and what it judges. Simple shows them in the level token's popover, Variables as rows.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
@@ -73,14 +73,9 @@ export function LevelSettings({ settings }: { settings: LevelSettingsValue }) {
       {(isConversationLevel(settings) || settings.isBatch) && <Separator />}
       {isConversationLevel(settings) && (
         <VStack align="stretch" gap={2}>
-          <VStack align="stretch" gap={0.5}>
-            <Text textStyle="sm" fontWeight="medium">
-              When a conversation ends
-            </Text>
-            <Text textStyle="xs" color="fg.muted" data-testid="end-rule-intro">
-              Each conversation is judged once, when it ends. It ends at the first of these:
-            </Text>
-          </VStack>
+          <Text textStyle="sm" fontWeight="medium">
+            When a conversation ends
+          </Text>
           <EndRuleControls
             endRule={settings.endRule}
             onChange={settings.onEndRuleChange}

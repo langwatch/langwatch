@@ -36,6 +36,7 @@ function memoryServingRosterLedger(): ServingRosterLedger & {
     },
     findLiveRoster: async () => [...rows.values()],
     removeRosterEntry: async ({ processId }) => void rows.delete(processId),
+    lapseRosterEntry: async () => undefined,
   };
 }
 
