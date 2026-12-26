@@ -9,7 +9,7 @@ Feature: Evaluators judge with a model litellm has no entry for
 
   @unit @regression
   Scenario Outline: An evaluator runs on a model name litellm does not know
-    Given <evaluator> whose model has a name litellm does not know
+    Given <evaluator> whose model has a name litellm does not know, with or without a slash in it
     When it evaluates a message
     Then the result is processed
     And it carries no cost

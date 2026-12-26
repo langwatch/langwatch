@@ -14,32 +14,37 @@ cd "$(dirname "$0")/.."
 
 readonly REGISTRY="registry.example.com/mirror"
 
-# @scenario "Every chart image can come from a private registry"
 images_of() {
   helm template lw . --is-upgrade "$@" -f tests/values-private-registry.yaml |
     grep -oE '^[[:space:]]*(- )?image:[[:space:]]*[^[:space:]]+' |
     sed -E 's/.*image:[[:space:]]*//; s/"//g' | sort -u
 }
 
-images="$(
-  images_of --set autogen.enabled=true
-  images_of -f tests/values-autogen-off.yaml
-)"
-images="$(sort -u <<<"$images")"
+# @scenario "Every chart image can come from a private registry"
+test_every_image_comes_from_the_registry() {
+  local images outside name
+  images="$(
+    images_of --set autogen.enabled=true
+    images_of -f tests/values-autogen-off.yaml
+  )"
+  images="$(sort -u <<<"$images")"
 
-# An empty or partial render would pass without checking anything.
-for name in langwatch langwatch_nlp langevals pii-redaction-model ai-gateway langyagent \
-  clickhouse-serverless postgres redis k8s curl prometheus prometheus-config-reloader; do
-  if ! grep -q "^${REGISTRY}/${name}[:@]" <<<"$images"; then
-    echo "FAIL: ${name} was not rendered, so this test did not check it" >&2
+  # An empty or partial render would pass without checking anything.
+  for name in langwatch langwatch_nlp langevals pii-redaction-model ai-gateway langyagent \
+    clickhouse-serverless postgres redis k8s curl prometheus prometheus-config-reloader; do
+    if ! grep -q "^${REGISTRY}/${name}[:@]" <<<"$images"; then
+      echo "FAIL: ${name} was not rendered, so this test did not check it" >&2
+      exit 1
+    fi
+  done
+
+  if outside="$(grep -v "^${REGISTRY}/" <<<"$images")"; then
+    echo "FAIL: these images cannot come from a private registry:" >&2
+    echo "$outside" >&2
     exit 1
   fi
-done
 
-if outside="$(grep -v "^${REGISTRY}/" <<<"$images")"; then
-  echo "FAIL: these images cannot come from a private registry:" >&2
-  echo "$outside" >&2
-  exit 1
-fi
+  echo "PASS: all $(wc -l <<<"$images" | tr -d ' ') images come from ${REGISTRY}"
+}
 
-echo "PASS: all $(wc -l <<<"$images" | tr -d ' ') images come from ${REGISTRY}"
+test_every_image_comes_from_the_registry

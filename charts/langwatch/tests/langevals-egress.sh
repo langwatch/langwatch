@@ -64,6 +64,9 @@ test_follows_a_block() {
   expect "both allow-lists" "$(value_of "$block" ALLOWED_PROXY_HOSTS)" "vllm.example,litellm.example"
   block=$(render_langevals "--set app.extraEnvs[0].name=BLOCK_LOCAL_HTTP_CALLS --set-string app.extraEnvs[0].value=true")
   expect "app block followed" "$(value_of "$block" BLOCK_LOCAL_HTTP_CALLS)" "true"
+  block=$(render_langevals "--set langwatch_nlp.extraEnvs[0].name=BLOCK_LOCAL_HTTP_CALLS --set-string langwatch_nlp.extraEnvs[0].value=true --set langwatch_nlp.extraEnvs[1].name=ALLOWED_PROXY_HOSTS --set-string langwatch_nlp.extraEnvs[1].value=litellm.example")
+  expect "NLP extraEnvs block followed" "$(value_of "$block" BLOCK_LOCAL_HTTP_CALLS)" "true"
+  expect "NLP extraEnvs allow-list followed" "$(value_of "$block" ALLOWED_PROXY_HOSTS)" "litellm.example"
 }
 
 # @scenario "a block set for the evaluations service alone wins"

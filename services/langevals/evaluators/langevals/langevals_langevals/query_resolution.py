@@ -55,7 +55,7 @@ class QueryResolutionEvaluator(
     def evaluate(
         self, entry: QueryResolutionEntry
     ) -> SingleEvaluationResult:
-        vendor, model = self.settings.model.split("/")
+        vendor, model = self.settings.model.split("/", 1)
 
         content = entry.conversation or []
         conversation = ""

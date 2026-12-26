@@ -19,7 +19,7 @@ Feature: The evaluations service follows the shared outbound policy on the chart
 
   @e2e
   Scenario: blocking private addresses for the install blocks them for evaluators too
-    Given the NLP service or the app blocks local addresses, and langevals sets nothing
+    Given the NLP service or the app blocks local addresses, in its security values or its extraEnvs, and langevals sets nothing
     When the evaluations Deployment is rendered
     Then BLOCK_LOCAL_HTTP_CALLS is "true"
     And ALLOWED_PROXY_HOSTS names the hosts both services allow

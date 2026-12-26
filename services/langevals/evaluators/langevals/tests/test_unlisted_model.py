@@ -28,6 +28,7 @@ from langevals_langevals.query_resolution import (
 from langevals_langevals.sentiment import SentimentEntry, SentimentEvaluator, SentimentSettings
 
 MODEL = "openai/our-gateway-model"
+MODEL_WITH_SLASH = "openai/meta-llama/Llama-3.1-8B-Instruct"
 
 ANSWERS = {
     "identify_intent": {"intent": "refund", "confidence": 0.9},
@@ -67,42 +68,42 @@ def canned_model(monkeypatch):
     monkeypatch.setattr(litellm, "embedding", embedding)
 
 
-def evaluations():
+def evaluations(model):
     return [
         pytest.param(
             OffTopicEvaluator(
                 settings=OffTopicSettings(
-                    model=MODEL, allowed_topics=[AllowedTopic(topic="refund", description="Refund questions")]
+                    model=model, allowed_topics=[AllowedTopic(topic="refund", description="Refund questions")]
                 )
             ),
             OffTopicEntry(input="where is my refund"),
-            id="off_topic",
+            id=f"off_topic-{model}",
         ),
         pytest.param(
-            QueryResolutionEvaluator(settings=QueryResolutionSettings(model=MODEL)),
+            QueryResolutionEvaluator(settings=QueryResolutionSettings(model=model)),
             QueryResolutionEntry(conversation=[ConversationEntry(input="where is my refund", output="on its way")]),
-            id="query_resolution",
+            id=f"query_resolution-{model}",
         ),
         pytest.param(
-            CompetitorLLMEvaluator(settings=CompetitorLLMSettings(model=MODEL)),
+            CompetitorLLMEvaluator(settings=CompetitorLLMSettings(model=model)),
             CompetitorLLMEntry(input="where is my refund", output="on its way"),
-            id="competitor_llm",
+            id=f"competitor_llm-{model}",
         ),
         pytest.param(
-            CompetitorLLMFunctionCallEvaluator(settings=CompetitorLLMFunctionCallSettings(model=MODEL)),
+            CompetitorLLMFunctionCallEvaluator(settings=CompetitorLLMFunctionCallSettings(model=model)),
             CompetitorLLMFunctionCallEntry(input="where is my refund", output="on its way"),
-            id="competitor_llm_function_call",
+            id=f"competitor_llm_function_call-{model}",
         ),
         pytest.param(
-            SentimentEvaluator(settings=SentimentSettings(embeddings_model=MODEL)),
+            SentimentEvaluator(settings=SentimentSettings(embeddings_model=model)),
             SentimentEntry(input="where is my refund"),
-            id="sentiment",
+            id=f"sentiment-{model}",
         ),
     ]
 
 
 # @scenario "An evaluator runs on a model name litellm does not know"
-@pytest.mark.parametrize("evaluator,entry", evaluations())
+@pytest.mark.parametrize("evaluator,entry", [*evaluations(MODEL), *evaluations(MODEL_WITH_SLASH)])
 def test_runs_on_a_model_litellm_does_not_know(evaluator, entry):
     result = evaluator.evaluate(entry)
 

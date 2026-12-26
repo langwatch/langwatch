@@ -67,7 +67,7 @@ class OffTopicEvaluator(BaseEvaluator[OffTopicEntry, OffTopicSettings, OffTopicR
     is_guardrail = True  # If the evaluator is a guardrail or not, a guardrail evaluator must return a boolean result on the `passed` result field in addition to the score
 
     def evaluate(self, entry: OffTopicEntry) -> SingleEvaluationResult:
-        vendor, model = self.settings.model.split("/")
+        vendor, model = self.settings.model.split("/", 1)
 
         content = entry.input or ""
         if not content:

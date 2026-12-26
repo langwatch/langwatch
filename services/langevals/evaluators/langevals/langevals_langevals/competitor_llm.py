@@ -57,7 +57,7 @@ class CompetitorLLMEvaluator(
 
     def evaluate(self, entry: CompetitorLLMEntry) -> SingleEvaluationResult:
         passed = True
-        vendor, model = self.settings.model.split("/")
+        vendor, model = self.settings.model.split("/", 1)
         content = ""
         content += entry.input if entry.input else ""
         content += "\n" + entry.output if entry.output else ""
