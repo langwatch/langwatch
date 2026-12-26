@@ -724,6 +724,38 @@ describe("given a saved query the words cannot say", () => {
     expect(String(update?.query).endsWith(order)).toBe(true);
   });
 
+  /** @scenario "The batch's question follows the view its query reads" */
+  it("moves the question with the query's own FROM, not with the item picked", async () => {
+    const { evaluator } = savedMonitor();
+    const settings = { model: "openai/gpt-5", prompt: "Is {{output}} polite?" };
+    store.saved = savedMonitor({
+      query: "SELECT TraceId, CapturedOutput AS output FROM traces -- all traffic",
+      evaluator: { ...evaluator, config: { ...evaluator.config, settings } },
+    });
+    renderEdit();
+    await pause();
+    const question = () => screen.getByTestId("judge-prompt");
+    await openTab("Variables");
+    await pick("batch-item", "Conversation");
+    await pause();
+    expect(question()).toHaveValue("Is {{output}} polite?");
+
+    await openTab("Query");
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: {
+        value:
+          "SELECT TraceId, conversation(ConversationId) AS conversation FROM conversations -- all",
+      },
+    });
+    await pause();
+    expect(question()).toHaveValue("Is {{conversation}} polite?");
+
+    await openTab("Variables");
+    await pick("batch-item", "Trace");
+    await pause();
+    expect(question()).toHaveValue("Is {{conversation}} polite?");
+  });
+
   /** @scenario "Kept conditions on a batch-level evaluation say they do not apply" */
   it("shows the kept condition and says it does not apply at Batch level", async () => {
     store.saved = savedMonitor({

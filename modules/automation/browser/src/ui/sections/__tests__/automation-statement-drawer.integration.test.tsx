@@ -217,7 +217,32 @@ describe("AutomationStatementDrawer", () => {
         ),
       );
       expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
-        "To alert on a rate instead, select it AS value.",
+        "To alert on a rate instead, use a query such as:",
+      );
+      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
+        "SELECT countIf(ContainsErrorStatus) / count() AS value FROM traces " +
+          "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+      );
+    });
+
+    /** @scenario "A saved automation with many matches is told to alert from a separate one" */
+    it("suggests a separate automation while a saved one is edited", async () => {
+      reads.matchesPerDay = 3000;
+      reads.trigger = {
+        id: "trigger-3",
+        name: "Big spenders",
+        action: "SEND_EMAIL",
+        query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+        monitorId: null,
+        actionParams: { members: ["ops@acme.com"] },
+        notificationCadence: "immediate",
+      };
+      renderDrawer({ automationId: "trigger-3" });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
+          "To alert on a rate, create a separate automation with a query such as:",
+        ),
       );
     });
   });

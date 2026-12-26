@@ -77,6 +77,35 @@ Feature: Conversation level in the online evaluation editor
     Then the question reads {{conversation}}
     And it does too when that query was written before the level was picked
 
+  # What the prompt reads follows what the accepted query selects, never which level was picked.
+  @unit @integration
+  Scenario: A question whose variables the new query selects stays as written
+    Given a trace-level evaluation whose question reads {{output}}
+    When the member picks Conversation and writes a query over conversations that still selects output
+    Then the question still reads {{output}}
+    When they replace output with conversation in that query
+    Then the question reads {{conversation}}
+
+  @integration
+  Scenario: Going back to a query the level had refused brings its question back
+    Given a trace-level evaluation whose query Simple cannot show in full and whose question reads {{output}}
+    When the member picks Conversation, which refuses that query, and writes one over conversations
+    And they pick Trace again and write the first query back
+    Then the question reads {{output}} again
+
+  @unit
+  Scenario: A question is never reworded to a variable the query does not select
+    Given a trace-level judge question that reads {{output}}
+    When the accepted query reads conversations and selects only the first message
+    Then the question stays as written
+    And one that reads {{conversation}} over traces that select only output reads {{output}}
+
+  @unit
+  Scenario: A name written in the question ahead of the query stays
+    Given a conversation-level question that reads {{output}}, which the query never selected
+    When the member adds another variable to the query
+    Then the question still reads {{output}}
+
   @unit
   Scenario: Changing the level rewrites the judge's messages too
     Given a judge written as messages that read {{input}} and {{output}}

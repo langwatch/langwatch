@@ -30,8 +30,6 @@ import {
   judgeRunOf,
   codeInputsOf,
   judgeWriteOf,
-  withLevelPrompt,
-  withPromptOverLevel,
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
@@ -43,7 +41,11 @@ import {
   type KeptCondition,
   type KeptConditions,
 } from "../model/online-evaluation-preconditions.ts";
-import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
+import {
+  judgeOverSelection,
+  withDefaultPromptOver,
+  type QuerySelection,
+} from "../model/online-evaluation-prompt-over-query.ts";
 import {
   savedCheckTypeOf,
   type SavedEvaluator,
@@ -211,16 +213,12 @@ function issuesOf({
 
 /** A deterministic result column the query stopped selecting follows it to one it selects. */
 function judgeOverQuery({
-  judge: held,
+  judge,
   variables,
-  level,
 }: {
   judge: JudgeDraft;
   variables: readonly string[];
-  /** A new evaluator's untouched prompt follows the level; a saved one's stays as saved. */
-  level: EditorLevel | undefined;
 }): JudgeDraft {
-  const judge = level === undefined ? held : withLevelPrompt({ judge: held, level });
   if (judge.engine !== "query") return judge;
   const query = withQueryColumnFor(judge.query, variables);
   return query === judge.query ? judge : { ...judge, query };
@@ -251,28 +249,31 @@ function useJudgeOverQuery({
   heldJudge,
   setJudge,
   given,
-  level,
+  what,
   followsDefaults,
 }: {
   heldJudge: JudgeDraft;
   setJudge: (judge: JudgeDraft) => void;
   given: readonly NamedExpression[];
-  level: EditorLevel;
+  what: Pick<WhatToEvaluate, "variablesLevel" | "isRead">;
   /** A new evaluator's untouched prompt is today's default; a saved one's stays as saved. */
   followsDefaults: boolean;
 }): JudgeDraft {
   const [seen, setSeen] = useState(given);
-  const [judgedLevel, setJudgedLevel] = useState(level);
   const rename = variableRenameOf({ before: seen, after: given });
   if (JSON.stringify(seen) !== JSON.stringify(given)) setSeen(given);
-  if (judgedLevel !== level) setJudgedLevel(level);
   const variables = given.map((variable) => variable.name);
+  const selection: QuerySelection = {
+    level: what.variablesLevel,
+    variables: what.isRead ? variables : undefined,
+  };
+  const [judged, setJudged] = useState(selection);
+  if (JSON.stringify(judged) !== JSON.stringify(selection)) setJudged(selection);
   const renamed = rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename });
-  const moved = withPromptOverLevel({ judge: renamed, from: judgedLevel, to: level });
+  const moved = judgeOverSelection({ judge: renamed, before: judged, after: selection });
   const judge = judgeOverQuery({
-    judge: moved,
+    judge: followsDefaults ? withDefaultPromptOver({ judge: moved, selection }) : moved,
     variables,
-    level: followsDefaults ? level : undefined,
   });
   if (judge !== heldJudge) setJudge(judge);
   return judge;
@@ -485,7 +486,7 @@ export function useOnlineEvaluationForm({
     heldJudge,
     setJudge,
     given,
-    level: what.variablesLevel,
+    what,
     followsDefaults: writesNewEvaluator({ origin, start }),
   });
   const { judge, defaultModel, filledModel } = useJudgeWithModel({

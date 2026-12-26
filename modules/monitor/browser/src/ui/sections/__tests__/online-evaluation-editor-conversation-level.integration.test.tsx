@@ -626,11 +626,9 @@ describe("given a saved conversation-level evaluation", () => {
       });
     });
 
-    async function writeByHand() {
+    async function writeByHand(statement = `${CONVERSATION_STATEMENT} -- all of them`) {
       await openTab("Query");
-      fireEvent.change(screen.getByTestId("query-statement"), {
-        target: { value: `${CONVERSATION_STATEMENT} -- all of them` },
-      });
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
       await pause();
     }
 
@@ -656,6 +654,34 @@ describe("given a saved conversation-level evaluation", () => {
       await pickLevel("Conversation");
       await pause();
       expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
+
+    /** @scenario "A question whose variables the new query selects stays as written" */
+    it("keeps the question while the query over conversations still selects output", async () => {
+      renderEdit();
+      await pause();
+      await pickLevel("Conversation");
+      await writeByHand("SELECT TraceId, LastOutput AS output FROM conversations -- all");
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
+
+    /** @scenario "Going back to a query the level had refused brings its question back" */
+    it("gives the question back with the query Conversation had refused", async () => {
+      renderEdit();
+      await pause();
+      await openTab("Query");
+      const first = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
+      await pickLevel("Conversation");
+      await pause();
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+
+      await pickLevel("Trace");
+      await writeByHand(first);
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
     });
   });
 

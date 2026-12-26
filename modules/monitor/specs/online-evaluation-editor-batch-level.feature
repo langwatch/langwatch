@@ -101,6 +101,16 @@ Feature: Batch level in the online evaluation editor
     Then the closing parenthesis sits on its own line after the comment
     And the closing ; is left out
 
+  # A batch accepts a query over either view, so the item picked does not say what it reads.
+  @integration
+  Scenario: The batch's question follows the view its query reads
+    Given a batch-level evaluation over traces whose query Simple cannot show in full and whose question reads {{output}}
+    When the member picks Conversation as the batch item, and the query over traces stays
+    Then the question still reads {{output}}
+    When they write a query over conversations
+    Then the question reads {{conversation}}
+    And picking Trace as the item leaves it reading {{conversation}}
+
   @integration
   Scenario: A query the words cannot show in full stays as written when its level changes
     Given a saved evaluation whose query holds an ORDER BY and a comment

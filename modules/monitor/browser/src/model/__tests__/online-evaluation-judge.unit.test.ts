@@ -19,14 +19,16 @@ import {
   withCategories,
   withCodeInputs,
   withFailOnToggled,
-  withLevelPrompt,
-  withPromptOverLevel,
   withResultType,
   type JudgeDraft,
   withMessages,
   withPrompt,
   withPromptMode,
 } from "../online-evaluation-judge.ts";
+import {
+  judgeOverSelection,
+  withDefaultPromptOver,
+} from "../online-evaluation-prompt-over-query.ts";
 
 const LLM: JudgeDraft = {
   ...DEFAULT_JUDGE,
@@ -173,9 +175,12 @@ describe("given a draft judge", () => {
       prompt:
         "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
     };
-    expect(withLevelPrompt({ judge: earlier, level: "conversation" }).prompt).toBe(
-      CONVERSATION_DEFAULT_PROMPTS.pass_fail,
-    );
+    expect(
+      withDefaultPromptOver({
+        judge: earlier,
+        selection: { level: "conversation", variables: ["conversation"] },
+      }).prompt,
+    ).toBe(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
   });
 
   it("reads each prompt variable once, in order", () => {
@@ -588,20 +593,39 @@ describe("given a judge written as messages", () => {
 
 describe("given the level changes under a judge question", () => {
   const asked = (prompt: string): JudgeDraft => ({ ...LLM, prompt });
+  const SELECTED = { trace: ["input", "output"], conversation: ["conversation"] } as const;
+  type Level = keyof typeof SELECTED;
+  /** The judge once the query reads another level's variables, that level's own by default. */
+  const moved = ({
+    judge,
+    from,
+    to,
+    variables = SELECTED[to],
+  }: {
+    judge: JudgeDraft;
+    from: Level;
+    to: Level;
+    variables?: readonly string[];
+  }) =>
+    judgeOverSelection({
+      judge,
+      before: { level: from, variables: SELECTED[from] },
+      after: { level: to, variables },
+    });
 
   /** @scenario "Changing the level rewrites the judge question's variables" */
   it("reads the new level's variables and keeps the rest of the question", () => {
-    const toTrace = withPromptOverLevel({
+    const toTrace = moved({
       judge: asked("Read {{conversation}}.\nSay how it ended."),
       from: "conversation",
       to: "trace",
     });
     expect(toTrace.prompt).toBe("Read {{input}} and {{output}}.\nSay how it ended.");
 
-    const back = withPromptOverLevel({ judge: toTrace, from: "trace", to: "conversation" });
+    const back = moved({ judge: toTrace, from: "trace", to: "conversation" });
     expect(back.prompt).toBe("Read {{conversation}}.\nSay how it ended.");
 
-    const apart = withPromptOverLevel({
+    const apart = moved({
       judge: asked("Did {{ output }} answer {{input}}?"),
       from: "trace",
       to: "conversation",
@@ -609,9 +633,7 @@ describe("given the level changes under a judge question", () => {
     expect(apart.prompt).toBe("Did {{conversation}} answer {{conversation}}?");
 
     const same = asked("Was {{conversation}} resolved?");
-    expect(withPromptOverLevel({ judge: same, from: "conversation", to: "conversation" })).toBe(
-      same,
-    );
+    expect(moved({ judge: same, from: "conversation", to: "conversation" })).toBe(same);
   });
 
   /** @scenario "A question goes back to its own words when its level is picked again" */
@@ -622,24 +644,24 @@ describe("given the level changes under a judge question", () => {
     "Rate the tone.",
     DEFAULT_PROMPTS.score,
   ])("gives back %j after a visit to the other level", (prompt) => {
-    const there = withPromptOverLevel({ judge: asked(prompt), from: "trace", to: "conversation" });
-    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    const there = moved({ judge: asked(prompt), from: "trace", to: "conversation" });
+    const back = moved({ judge: there, from: "conversation", to: "trace" });
     expect(back.prompt).toBe(prompt);
-    const again = withPromptOverLevel({ judge: back, from: "trace", to: "conversation" });
+    const again = moved({ judge: back, from: "trace", to: "conversation" });
     expect(again.prompt).toBe(there.prompt);
   });
 
   /** @scenario "A question goes back to its own words when its level is picked again" */
   it("keeps what was edited at the other level, over the words the level had", () => {
-    const there = withPromptOverLevel({
+    const there = moved({
       judge: asked("Question: {{input}} / Answer: {{output}}"),
       from: "trace",
       to: "conversation",
     });
     const edited = { ...there, prompt: "Was {{conversation}} polite?" };
-    const back = withPromptOverLevel({ judge: edited, from: "conversation", to: "trace" });
+    const back = moved({ judge: edited, from: "conversation", to: "trace" });
     expect(back.prompt).toBe("Was {{input}} and {{output}} polite?");
-    expect(withPromptOverLevel({ judge: back, from: "trace", to: "conversation" }).prompt).toBe(
+    expect(moved({ judge: back, from: "trace", to: "conversation" }).prompt).toBe(
       "Was {{conversation}} polite?",
     );
   });
@@ -647,7 +669,7 @@ describe("given the level changes under a judge question", () => {
   /** @scenario "Changing the level rewrites the judge question's variables" */
   it("turns a default question into the new level's default", () => {
     const judge = asked(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
-    expect(withPromptOverLevel({ judge, from: "conversation", to: "trace" }).prompt).toBe(
+    expect(moved({ judge, from: "conversation", to: "trace" }).prompt).toBe(
       DEFAULT_PROMPTS.pass_fail,
     );
   });
@@ -659,13 +681,61 @@ describe("given the level changes under a judge question", () => {
       { role: "user" as const, content: "Did {{output}} answer {{input}}?" },
     ];
     const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
-    const there = withPromptOverLevel({ judge, from: "trace", to: "conversation" });
+    const there = moved({ judge, from: "trace", to: "conversation" });
     expect(there.messages).toEqual([
       { role: "system", content: CONVERSATION_DEFAULT_PROMPTS.pass_fail },
       { role: "user", content: "Did {{conversation}} answer {{conversation}}?" },
     ]);
     expect(there.prompt).toBe(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
-    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
+    const back = moved({ judge: there, from: "conversation", to: "trace" });
     expect(back.messages).toEqual(messages);
+  });
+
+  /** @scenario "A question whose variables the new query selects stays as written" */
+  it("keeps a question the new query still answers, until an edit takes its variable away", () => {
+    const judge = asked("Is {{output}} polite?");
+    const kept = moved({ judge, from: "trace", to: "conversation", variables: ["output"] });
+    expect(kept.prompt).toBe(judge.prompt);
+
+    const cut = judgeOverSelection({
+      judge: kept,
+      before: { level: "conversation", variables: ["output"] },
+      after: { level: "conversation", variables: ["conversation"] },
+    });
+    expect(cut.prompt).toBe("Is {{conversation}} polite?");
+  });
+
+  /** @scenario "A question is never reworded to a variable the query does not select" */
+  it("rewords only to what the query selects", () => {
+    const judge = asked("Is {{output}} polite?");
+    const first = moved({ judge, from: "trace", to: "conversation", variables: ["first_message"] });
+    expect(first.prompt).toBe(judge.prompt);
+
+    const over = { from: "conversation", to: "trace", variables: ["output"] } as const;
+    expect(moved({ judge: asked("Was {{conversation}} kind?"), ...over }).prompt).toBe(
+      "Was {{output}} kind?",
+    );
+    const byDefault = moved({ judge: asked(CONVERSATION_DEFAULT_PROMPTS.pass_fail), ...over });
+    expect(byDefault.prompt).toContain("Conversation:\n{{output}}");
+  });
+
+  /** @scenario "A name written in the question ahead of the query stays" */
+  it("keeps a name the query never selected while its level stays", () => {
+    const judge = asked("Is {{output}} polite?");
+    const over = judgeOverSelection({
+      judge,
+      before: { level: "conversation", variables: ["conversation"] },
+      after: { level: "conversation", variables: ["conversation", "first_message"] },
+    });
+    expect(over).toBe(judge);
+  });
+
+  it("leaves a saved question alone until its query has parsed", () => {
+    const judge = asked("Is {{output}} polite?");
+    const level = "conversation";
+    const unread = { level, variables: undefined } as const;
+    const read = { level, variables: ["conversation"] } as const;
+    expect(judgeOverSelection({ judge, before: unread, after: unread })).toBe(judge);
+    expect(judgeOverSelection({ judge, before: unread, after: read })).toBe(judge);
   });
 });
