@@ -22,12 +22,11 @@ images_of() {
 
 # @scenario "Every chart image can come from a private registry"
 test_every_image_comes_from_the_registry() {
-  local images outside name
-  images="$(
-    images_of --set autogen.enabled=true
-    images_of -f tests/values-autogen-off.yaml
-  )"
-  images="$(sort -u <<<"$images")"
+  local on off images outside name
+  # Two assignments, so a render that fails ends the script.
+  on="$(images_of --set autogen.enabled=true)"
+  off="$(images_of -f tests/values-autogen-off.yaml)"
+  images="$(printf '%s\n%s\n' "$on" "$off" | sort -u)"
 
   # An empty or partial render would pass without checking anything.
   for name in langwatch langwatch_nlp langevals pii-redaction-model ai-gateway langyagent \

@@ -3,6 +3,7 @@ downloads LiteLLM's price list. No API keys and no network."""
 
 import json
 import os
+import socket
 import subprocess
 import sys
 
@@ -260,3 +261,22 @@ class TestOfflineDefaults:
 
         assert float(timeout({})) <= 0.5
         assert timeout({"TLDEXTRACT_CACHE_TIMEOUT": "3"}) == "3"
+
+        # A server that accepts the connection and never answers, as a blocked
+        # network that drops packets does. Without the default this lookup hangs.
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            lookup = (
+                "import langevals_core.offline_defaults, tldextract;"
+                "extract = tldextract.TLDExtract(cache_dir=None, suffix_list_urls=["
+                f"'http://127.0.0.1:{silent.getsockname()[1]}/list']);"
+                "print(extract('mail.example.co.uk').suffix)"
+            )
+            answer = subprocess.run(
+                [sys.executable, "-c", lookup],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+        assert answer.stdout.strip() == "co.uk"
