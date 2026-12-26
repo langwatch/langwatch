@@ -5,7 +5,11 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
-import type { StudioClientEvent, WorkflowRunAnswer } from "@langwatch/workflow-contract";
+import type {
+  StudioClientEvent,
+  WorkflowApi,
+  WorkflowRunAnswer,
+} from "@langwatch/workflow-contract";
 
 import { codeEngineFailureOf, codeEngineResultOf } from "../rules/evaluator-code-engine.rules.ts";
 import {
@@ -25,6 +29,7 @@ type ExactCheckExecution = ExactCheckRun & {
 };
 
 type ExactCheckOptions = Readonly<{
+  workflows: Pick<WorkflowApi, "executeFixedProgramSync">;
   codeExecution: EvaluatorCodeExecution;
   generateId: (kind: string) => string;
 }>;
@@ -86,11 +91,11 @@ export class EvaluatorExactCheckService {
         origin: "evaluation",
       },
     };
-    return this.options.codeExecution.execute({
-      projectId: input.projectId,
-      event,
-      causalityDepth: 0,
-      ...(input.signal ? { signal: input.signal } : {}),
-    });
+    const { projectId, signal } = input;
+    const run = { projectId, event, ...(signal ? { signal } : {}) };
+    if (input.isGuardrail) {
+      return this.options.workflows.executeFixedProgramSync({ ...run, origin: "evaluation" });
+    }
+    return this.options.codeExecution.execute({ ...run, causalityDepth: 0 });
   }
 }

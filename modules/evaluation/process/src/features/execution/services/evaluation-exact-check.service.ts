@@ -120,7 +120,7 @@ export class EvaluationExactCheckService {
       const result = await this.deps.evaluators.executeNative({
         evaluatorType,
         data: fields,
-        exactCheck: { projectId, settings, timeoutMs, signal },
+        exactCheck: { projectId, settings, timeoutMs, isGuardrail, signal },
       });
       const isAnswer =
         result.status !== "error" || result.error_type !== EXACT_CHECK_ENGINE_UNAVAILABLE;

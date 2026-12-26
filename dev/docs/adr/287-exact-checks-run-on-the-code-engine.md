@@ -18,11 +18,12 @@
 2. **Same type, same settings, same result.** Nothing stored changes. Every place that runs one of these evaluators uses the program: a saved evaluator, an API call by type, an online evaluation, an experiment, a workflow and a scenario.
 3. **Its own run, not a customer's.** The program is ours, so the run gets no run key, no project secret and no trace. The sandbox stops it after 30 s.
 4. **Guardrails run as code too, except on a streamed chunk.** The gateway gives a guardrail 12 s on a request or a response, and an API call gives it 28 s. The sandbox stops a guardrail's check after 10 s, so its own answer comes first. A sandbox that has no room, cannot be reached, times out or fails gives no verdict, and langevals is not asked: the gateway follows the guardrail's failure mode, and an API call answers by [ADR-282](./282-a-guardrail-passes-only-what-its-evaluator-judged.md). The gateway waits only 50 ms for a streamed chunk. One check alone takes 63 ms, so every chunk would go through unread, and langevals keeps answering those.
-5. **langevals answers where the code engine cannot run the program at all**: no NLP service, code blocks switched off, no Python, a sandbox without the library, or settings the evaluator does not accept. A timeout, a connection error or a failed run does not fall back. It fails by the rules a langevals failure has: an engine that cannot be reached, is starting or has no room for the run is tried again later, and a timeout or a failed run is not. Texts over the engine's size limit skip the evaluation. An exact match with no output or no expected output is refused, as langevals refused it.
-6. **Which one ran is only logged**, with the project id and the reason. The texts are not.
-7. **Three libraries join the sandbox**, pinned to the versions langevals judged with. Customers' code can import them too, and the docs list them.
-8. **The context checks need no library.** langevals measures how close two contexts are with `rapidfuzz`. Each program holds the one distance its settings name, in plain Python, and gives the same number. Two texts of 10,000 characters take under 0.1 s. The contexts reach the program as the list of texts langevals is sent.
-9. **`ragas/sql_query_equivalence` is not one of them.** It asks a model whether two queries are equal, so it moves with the RAGAS evaluators. An online evaluation of it skips a trace without its mapped expected contexts, as every evaluator does with a mapped field the trace lacks. v3.37.0 judged it without the table schemas. A verdict on part of the data reads as bad quality, so the skip stays.
+5. **A guardrail runs on the shared NLP service, not on the project's function.** On Cloud each project has its own function. It is created on first use, updated on the first run after a deploy that changes its image or settings, and deleted after 7 idle days, and the first run waits up to 30 s for each. A guardrail cannot wait that long, and it needs no function of its own, because the program is ours. `executeFixedProgramSync` in the workflow module runs it on the one shared service, the same that detects languages ([ADR-281](./281-language-detection-runs-in-nlpgo.md)). It refuses an event that carries a project key or secret, as every run of customer code does. When the shared service cannot be reached, answers with a failure or has no room, the project's own function gets the run. Where one NLP service serves every project, nothing changes. Online evaluations and experiments stay on the project's function, so their load never delays a guardrail.
+6. **langevals answers where the code engine cannot run the program at all**: no NLP service, code blocks switched off, no Python, a sandbox without the library, or settings the evaluator does not accept. A timeout, a connection error or a failed run does not fall back. It fails by the rules a langevals failure has: an engine that cannot be reached, is starting or has no room for the run is tried again later, and a timeout or a failed run is not. Texts over the engine's size limit skip the evaluation. An exact match with no output or no expected output is refused, as langevals refused it.
+7. **Which one ran is only logged**, with the project id and the reason. The texts are not.
+8. **Three libraries join the sandbox**, pinned to the versions langevals judged with. Customers' code can import them too, and the docs list them.
+9. **The context checks need no library.** langevals measures how close two contexts are with `rapidfuzz`. Each program holds the one distance its settings name, in plain Python, and gives the same number. Two texts of 10,000 characters take under 0.1 s. The contexts reach the program as the list of texts langevals is sent.
+10. **`ragas/sql_query_equivalence` is not one of them.** It asks a model whether two queries are equal, so it moves with the RAGAS evaluators. An online evaluation of it skips a trace without its mapped expected contexts, as every evaluator does with a mapped field the trace lacks. v3.37.0 judged it without the table schemas. A verdict on part of the data reads as bad quality, so the skip stays.
 
 ## How the verdicts were compared
 
@@ -47,7 +48,7 @@ Measured on the built NLP service held to 1 CPU and 1 GiB, over HTTP, each check
 | 16 | 1.5 s, 2.0 s | 2.8 s, 3.7 s |
 | 32 | 3.0 s, 5.0 s | 5.5 s, 9.0 s |
 
-So a busy service adds seconds to a guarded call, and at 32 at once a slow check comes near the 10 s limit. The start of a project's Lambda on Cloud is not in these numbers.
+So a busy service adds seconds to a guarded call, and at 32 at once a slow check comes near the 10 s limit. The start of a project's function on Cloud is not in these numbers.
 
 ## Alternatives
 
@@ -60,7 +61,8 @@ So a busy service adds seconds to a guarded call, and at 32 at once a slow check
 - The load of these checks moves from langevals to the NLP service. Each one starts a Python process, and nothing limits how many run at once until langwatch/langwatch#11245 lands. Fifty at once take about 0.7 GB of memory and 3.5 s of CPU, where the chart gives the service 1 replica, 1 CPU and 1 GiB. An install with many of these checks gives it more replicas. On Cloud, a project with one of these checks gets its own Lambda.
 - The NLP image grows by the three libraries and their bytecode. The image compiles them once, because the runtime writes no bytecode.
 - An app newer than its NLP service finds no `sqlglot`, `markdown` or `jsonschema` in the sandbox, and langevals answers those formats until the service is updated.
-- On Cloud the first check after a project's Lambda is created or updated waits until AWS has it ready, up to 30 s. A guardrail in that time has no verdict and follows its failure mode.
+- On Cloud the first online evaluation after a project's function is created or updated waits until AWS has it ready, up to 30 s. A guardrail waits for that only when the shared service did not take its run, and follows its failure mode when time runs out.
+- The shared service gets the load of every guarded project's checks. It runs one replica on Cloud today, so its size needs a look before many projects guard with these checks.
 - langevals can go for these seven once guardrails on streamed chunks have another answer and saved ones are code evaluators.
 
 ## References

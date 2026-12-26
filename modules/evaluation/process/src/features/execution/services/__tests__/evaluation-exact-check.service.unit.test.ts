@@ -99,6 +99,7 @@ describe("given a code engine that runs the program", () => {
           projectId: "project-1",
           settings: SETTINGS,
           timeoutMs: 30_000,
+          isGuardrail: false,
           signal: undefined,
         },
       },
@@ -214,7 +215,7 @@ describe("given a guardrail", () => {
       });
 
       expect(await run()).toEqual(PASSED);
-      expect(codeRuns).toMatchObject([{ exactCheck: { timeoutMs: 10_000 } }]);
+      expect(codeRuns).toMatchObject([{ exactCheck: { timeoutMs: 10_000, isGuardrail: true } }]);
       expect(langevalsRuns).toEqual([]);
     },
   );

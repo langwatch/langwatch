@@ -27,20 +27,26 @@ async function check({
   evaluatorType = "langevals/basic",
   settings = RULES,
   data = { input: "where is it", output: "your refund" },
+  isGuardrail = false,
 }: {
   answer?: () => WorkflowRunAnswer;
   evaluatorType?: ExactCheckType;
   settings?: Record<string, unknown>;
   data?: Record<string, unknown>;
+  isGuardrail?: boolean;
 }) {
   const events: StudioClientEvent[] = [];
+  const engines: string[] = [];
+  const runOn =
+    (engine: string) =>
+    async ({ event }: { event: StudioClientEvent }) => {
+      engines.push(engine);
+      events.push(event);
+      return answer();
+    };
   const service = EvaluatorExactCheckService.create({
-    codeExecution: {
-      execute: async ({ event }) => {
-        events.push(event);
-        return answer();
-      },
-    },
+    workflows: { executeFixedProgramSync: runOn("shared") },
+    codeExecution: { execute: runOn("project") },
     generateId: (kind) => `${kind}-id`,
   });
   const result = await service.execute({
@@ -48,9 +54,10 @@ async function check({
     evaluatorType,
     settings,
     timeoutMs: 30_000,
+    isGuardrail,
     data,
   });
-  return { result, events };
+  return { result, events, engines };
 }
 
 describe("given an exact check with its stored settings", () => {
@@ -98,6 +105,19 @@ describe("given an exact check with its stored settings", () => {
         value: 30_000,
       });
     });
+  });
+});
+
+describe("given a guardrail, which holds a request open", () => {
+  /** @scenario "A guardrail answers while its project's function is being updated" */
+  it("runs the same keyless program off the project's own function", async () => {
+    const guardrail = await check({ isGuardrail: true });
+    const evaluation = await check({});
+
+    expect(guardrail.engines).toEqual(["shared"]);
+    expect(evaluation.engines).toEqual(["project"]);
+    expect(guardrail.events).toEqual(evaluation.events);
+    expect(guardrail.result).toEqual({ status: "processed", passed: true, score: 1 });
   });
 });
 

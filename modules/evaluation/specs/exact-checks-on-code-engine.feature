@@ -82,6 +82,26 @@ Feature: Exact checks run on the code engine
       And the code is stopped after 10 seconds, before the gateway's 12 seconds are over
 
     @unit
+    Scenario: A guardrail answers while its project's function is being updated
+      Given a deployment that gives each project its own NLP function, beside one shared NLP service
+      And a project whose function is being created or updated
+      When a guardrail of that project runs an exact check
+      Then the shared service runs the program and the guardrail has its verdict
+      And the project's function is not asked
+
+    @unit
+    Scenario: A guardrail the shared service does not take runs on the project's function
+      Given a shared NLP service that is down or has no room for the run
+      When a guardrail runs an exact check
+      Then the project's own function runs the program
+
+    @unit
+    Scenario: Customer code never runs on the shared service
+      Given a run that carries a project's key or secrets, as every run of customer code does
+      When it is sent to the shared service
+      Then it is refused, and no engine is asked
+
+    @unit
     Scenario: A guardrail whose check found no room in the sandbox follows its failure mode
       Given a gateway guardrail that runs an exact check
       When the code engine answers 503 because it has no room for the run

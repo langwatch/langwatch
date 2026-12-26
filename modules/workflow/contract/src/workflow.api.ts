@@ -277,6 +277,17 @@ export interface WorkflowApi {
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
   /**
+   * The same for a program LangWatch wrote itself, on the shared engine where the deployment has
+   * one, so it never waits for the project's own function. Refuses an event that carries a project
+   * key or secret: customer code never runs there (ADR-287).
+   */
+  executeFixedProgramSync(input: {
+    projectId: string;
+    event: StudioClientEvent;
+    origin: WorkflowRunOrigin;
+    signal?: AbortSignal;
+  }): Promise<WorkflowRunAnswer>;
+  /**
    * The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when
    * named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of
    * the current version. Always says which version the workflow publishes.
