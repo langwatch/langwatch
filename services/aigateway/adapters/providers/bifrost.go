@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -909,7 +910,14 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 
-	return &bifrostStreamIterator{ch: ch, paramsDropped: dropped, asked: asked.chatStream()}, nil
+	it := &bifrostStreamIterator{ch: ch, paramsDropped: dropped, asked: asked.chatStream()}
+	if err := it.readFirst(ctx, req.Type); err != nil {
+		return nil, err
+	}
+	if it.pending.BifrostError == nil && emptyChatTrailer(it.pending.BifrostChatResponse) {
+		return nil, emptyProviderStream(ctx, req.Type)
+	}
+	return it, nil
 }
 
 // classifyRequestBuildError turns a request-build failure (buildChatRequest,
@@ -995,7 +1003,7 @@ func (r *BifrostRouter) dispatchMessagesStream(
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
-	return openPassthroughStream(ctx, &bifrostStreamIterator{
+	return openPassthroughStream(ctx, req.Type, &bifrostStreamIterator{
 		ch:         ch,
 		rawFraming: true,
 		parseUsage: parseAnthropicPassthroughUsage,
@@ -1007,27 +1015,63 @@ func (r *BifrostRouter) dispatchMessagesStream(
 // a few hundred bytes; anything past the cap is dropped, never buffered.
 const maxPassthroughErrorBodyBytes = 64 * 1024
 
-// openPassthroughStream waits for the first chunk, which carries the upstream
-// status. Bifrost streams a rejected request's error body as ordinary chunks,
-// so an Anthropic 400 (a spent credit balance) reached clients as a 200 event
-// stream of bare JSON, which SDKs retried as a stream that ended early. A
-// status of 400 or above becomes an UpstreamError, as on the non-stream lane.
-func openPassthroughStream(ctx context.Context, it *bifrostStreamIterator) (domain.StreamIterator, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case chunk, ok := <-it.ch:
-		if !ok {
-			it.done = true
-			return it, nil
+// Bifrost has already read the first chunk to inspect it for errors. On
+// immediate EOF it can return a nil channel with no error. Never wait on it.
+func (it *bifrostStreamIterator) readFirst(ctx context.Context, kind domain.RequestType) error {
+	if it.ch != nil {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case it.pending = <-it.ch:
 		}
-		first := chunk.BifrostPassthroughResponse
-		if chunk.BifrostError != nil || first == nil || first.StatusCode < http.StatusBadRequest {
-			it.pending = chunk
-			return it, nil
-		}
+	}
+	if it.pending == nil {
+		return emptyProviderStream(ctx, kind)
+	}
+	return nil
+}
+
+// Bifrost streams rejected requests as ordinary chunks. Check the status
+// before the body, since even a rejection with an empty body keeps its status.
+func openPassthroughStream(ctx context.Context, kind domain.RequestType, it *bifrostStreamIterator) (domain.StreamIterator, error) {
+	if err := it.readFirst(ctx, kind); err != nil {
+		return nil, err
+	}
+	first := it.pending.BifrostPassthroughResponse
+	if it.pending.BifrostError != nil || first == nil {
+		return it, nil
+	}
+	if first.StatusCode >= http.StatusBadRequest {
 		return nil, rejectedPassthroughStream(it.ch, first)
 	}
+	// Only the final status and usage chunk has no body.
+	if len(first.Body) == 0 {
+		return nil, emptyProviderStream(ctx, kind)
+	}
+	return it, nil
+}
+
+// Bifrost emits a final usage chunk even when it read no chat events. A
+// finish reason alone is a valid answer, as is a delta without an id.
+func emptyChatTrailer(chat *bfschemas.BifrostChatResponse) bool {
+	if chat == nil || chat.ID != "" || chat.Model != "" || chat.Created != 0 || len(chat.Choices) != 1 ||
+		chat.Usage == nil || *chat.Usage != (bfschemas.BifrostLLMUsage{}) {
+		return false
+	}
+	choice := chat.Choices[0]
+	return choice.FinishReason == nil && choice.ChatStreamResponseChoice != nil &&
+		choice.Delta != nil && reflect.ValueOf(*choice.Delta).IsZero()
+}
+
+func emptyProviderStream(ctx context.Context, kind domain.RequestType) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	const message = "the provider closed the stream before sending an event"
+	if kind == domain.RequestTypeMessages {
+		return anthropicUpstreamError(http.StatusBadGateway, message)
+	}
+	return &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: message}
 }
 
 // rejectedPassthroughStream reads the rest of a rejected stream's error body
@@ -1082,6 +1126,9 @@ func (r *BifrostRouter) dispatchResponsesStream(
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	if ch == nil {
+		return nil, emptyProviderStream(ctx, req.Type)
 	}
 	return &bifrostStreamIterator{ch: ch}, nil
 }
@@ -1150,7 +1197,7 @@ func (r *BifrostRouter) dispatchPassthroughStream(
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
-	return openPassthroughStream(ctx, &bifrostStreamIterator{ch: ch, rawFraming: true})
+	return openPassthroughStream(ctx, req.Type, &bifrostStreamIterator{ch: ch, rawFraming: true})
 }
 
 // passthroughRequest builds the Bifrost-side passthrough request from
