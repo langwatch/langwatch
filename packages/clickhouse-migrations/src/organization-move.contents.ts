@@ -325,21 +325,40 @@ function entriesOf({
   ]);
 }
 
-/** Partitions of the source whose rows are not the ones it held before. */
+/** The partitions of a table that `contents` holds rows in. */
+export function partitionsHeldOf({
+  table,
+  contents,
+}: {
+  table: string;
+  contents: SourceContents;
+}): string[] {
+  const start = partitionKey({ table, partition: "" });
+  return [...contents.keys()]
+    .filter((key) => key.startsWith(start))
+    .map((key) => key.slice(start.length));
+}
+
+/** Of the partitions `asked` for, those whose rows are not the ones the source held before. */
 export function lateRowsOf({
   before,
   after,
+  asked,
 }: {
   before: SourceContents;
   after: SourceContents;
+  asked: ReadonlyMap<string, readonly string[]>;
 }): ContentDifference[] {
-  return [...after].flatMap(([key, { rows, hash }]) => {
-    const known = before.get(key);
-    if (known?.hash === hash) return [];
-    const [table = "", partition = ""] = key.split(" ");
-    const targetRows = known?.rows ?? 0;
-    return [{ table, partition, sourceRows: rows, targetRows, replica: "the old server" }];
-  });
+  return [...asked].flatMap(([table, partitions]) =>
+    partitions.flatMap((partition) => {
+      const key = partitionKey({ table, partition });
+      // One that lost its last row is not in `after` at all.
+      const [known, now] = [before.get(key), after.get(key)];
+      if (known?.hash === now?.hash) return [];
+      const [sourceRows, targetRows] = [now?.rows ?? 0, known?.rows ?? 0];
+      return [{ table, partition, sourceRows, targetRows, replica: "the old server" }];
+    }),
+  );
 }
 
 /**

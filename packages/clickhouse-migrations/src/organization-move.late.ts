@@ -21,28 +21,30 @@ export interface LateRows {
   readonly refused: ReadonlyMap<string, string>;
 }
 
+/** The server that serves the organization now, and how rows are added and deleted there. */
+interface TargetInUse {
+  readonly target: Pick<OrganizationMoveServer, "mutationsSince">;
+  readonly tenantIds: readonly string[];
+  readonly since: Instant;
+  readonly addLacking: (wanted: readonly LackingRows[]) => Promise<readonly AddedRows[]>;
+  readonly dropReturned: (returned: readonly ReturnedRows[]) => Promise<void>;
+}
+
 /**
  * Adds each late row the target lacks, but for those it deleted since the switch. The target is in
- * use: what it deletes between the look at its deletes and the last added row is deleted again.
+ * use: what it deletes between the look at its deletes and a table's last added row is deleted
+ * again, table by table, so a run that ends early leaves no other table with such a row.
  */
 export async function bringLateRows({
-  target,
   tables,
   partitions,
-  tenantIds,
-  since,
-  addLacking,
-  dropReturned,
+  ...by
 }: {
-  target: Pick<OrganizationMoveServer, "mutationsSince">;
   tables: readonly ComparedTable[];
   /** The partitions of the old server that changed after the switch, by table. */
   partitions: ReadonlyMap<string, readonly string[]>;
-  tenantIds: readonly string[];
-  since: Instant;
-  addLacking: (wanted: readonly LackingRows[]) => Promise<readonly AddedRows[]>;
-  dropReturned: (returned: readonly ReturnedRows[]) => Promise<void>;
-}): Promise<LateRows> {
+} & TargetInUse): Promise<LateRows> {
+  const { target, since, tenantIds } = by;
   const changed = tables.filter(({ table }) => partitions.has(table));
   if (changed.length === 0) return { added: [], refused: new Map() };
   const before = await target.mutationsSince({ since, tenantIds });
@@ -57,42 +59,55 @@ export async function bringLateRows({
       wanted.push({ table, partitions: named, key, version, deleted, expiresAt });
     }
   }
-  const added = wanted.length === 0 ? [] : await addLacking(wanted);
-  const leftOf = new Map(added.map(({ table, left }) => [table, left]));
-  for (const { table } of wanted) {
-    const left = leftOf.get(table);
-    if (left === undefined) refused.set(table, COUNTS_TWICE);
-    else if (left > 0) refused.set(table, `${left} rows are still not there`);
+  const added: AddedRows[] = [];
+  for (const each of wanted) {
+    const { done, refusal } = await bringTable({ wanted: each, before: before.mutations, ...by });
+    if (done !== undefined) added.push(done);
+    if (refusal !== undefined) refused.set(each.table, refusal);
   }
-  if (!added.some((each) => each.added > 0)) return { added, refused };
-  const after = await target.mutationsSince({ since, tenantIds });
-  const { returned, unclear } = returnedOf({ wanted, before: before.mutations, after });
-  if (returned.length > 0) await dropReturned(returned);
-  return { added, refused: new Map([...refused, ...unclear]) };
+  return { added, refused };
 }
 
-/** What the target deleted while the rows were added, by table, and where that is not known. */
-function returnedOf({
+/** Adds the rows of one table, and deletes again what the target deleted meanwhile. */
+async function bringTable({
   wanted,
+  before,
+  target,
+  tenantIds,
+  since,
+  addLacking,
+  dropReturned,
+}: {
+  wanted: LackingRows;
+  /** What the target had deleted when the rows to add were chosen. */
+  before: readonly MoveMutation[];
+} & TargetInUse): Promise<{ done?: AddedRows; refusal?: string }> {
+  const [done] = await addLacking([wanted]);
+  if (done === undefined) return { refusal: COUNTS_TWICE };
+  const lacking = done.left > 0 ? { refusal: `${done.left} rows are still not there` } : {};
+  if (done.added === 0) return { done, ...lacking };
+  const after = await target.mutationsSince({ since, tenantIds });
+  const { returned, refusal } = returnedOf({ wanted, before, after });
+  if (returned !== undefined) await dropReturned([returned]);
+  return { done, ...lacking, ...(refusal === undefined ? {} : { refusal }) };
+}
+
+/** What the target deleted of a table while its rows were added, or why that is not known. */
+function returnedOf({
+  wanted: { table, partitions, key, version },
   before,
   after: { mutations, incomplete },
 }: {
-  wanted: readonly LackingRows[];
+  wanted: LackingRows;
   before: readonly MoveMutation[];
   after: { readonly mutations: readonly MoveMutation[]; readonly incomplete: readonly string[] };
-}): { returned: ReturnedRows[]; unclear: Map<string, string> } {
-  const known = new Set(before.map(({ table, id }) => `${table} ${id}`));
-  const newer = mutations.filter(({ table, id }) => !known.has(`${table} ${id}`));
-  const returned: ReturnedRows[] = [];
-  const unclear = new Map<string, string>();
-  for (const { table, partitions, key, version } of wanted) {
-    const { deleted, refusal } = deletesOf({ table, mutations: newer, incomplete });
-    if (refusal !== undefined) unclear.set(table, `${refusal}, so a deleted row may be back`);
-    else if (deleted.length > 0) {
-      returned.push({ table, partitions, key, version, deletedSince: deleted });
-    }
-  }
-  return { returned, unclear };
+}): { returned?: ReturnedRows; refusal?: string } {
+  const known = new Set(before.map((each) => `${each.table} ${each.id}`));
+  const newer = mutations.filter((each) => !known.has(`${each.table} ${each.id}`));
+  const { deleted, refusal } = deletesOf({ table, mutations: newer, incomplete });
+  if (refusal !== undefined) return { refusal: `${refusal}, so a deleted row may be back` };
+  if (deleted.length === 0) return {};
+  return { returned: { table, partitions, key, version, deletedSince: deleted } };
 }
 
 /** What the target deleted of a table, and why such a row could come back, where it could. */

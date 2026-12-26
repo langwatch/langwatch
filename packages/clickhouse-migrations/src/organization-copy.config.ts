@@ -156,7 +156,13 @@ function routeOf({
  * before it writes.
  */
 function sameServer({ left, right }: { left: URL; right: URL }): boolean {
-  return left.host === right.host && left.pathname === right.pathname;
+  return left.host === right.host && sameDatabase({ left, right });
+}
+
+/** A URL that names no database reaches `default`. */
+function sameDatabase({ left, right }: { left: URL; right: URL }): boolean {
+  const nameOf = (url: URL) => url.pathname.replaceAll("/", "") || "default";
+  return nameOf(left) === nameOf(right);
 }
 
 /**
@@ -166,7 +172,7 @@ function sameServer({ left, right }: { left: URL; right: URL }): boolean {
 function mayBeSameServer({ left, right }: { left: URL; right: URL }): boolean {
   if (sameServer({ left, right })) return true;
   const isOtherPort = left.protocol !== right.protocol;
-  return isOtherPort && left.hostname === right.hostname && left.pathname === right.pathname;
+  return isOtherPort && left.hostname === right.hostname && sameDatabase({ left, right });
 }
 
 /**
@@ -370,12 +376,15 @@ export function resolveOrganizationMoveEndpoints({
   organizationId,
   label,
   direction,
+  isUndo = false,
   sharedPassword,
 }: {
   source: Record<string, string | undefined>;
   organizationId: string;
   label: string;
   direction: "out" | "back";
+  /** Whether a move is only undone. */
+  isUndo?: boolean;
   /** From `CLICKHOUSE_PASSWORD_FILE` when the shared URL carries no password. */
   sharedPassword?: string | undefined;
 }): OrganizationMoveEndpoints {
@@ -392,7 +401,10 @@ export function resolveOrganizationMoveEndpoints({
     );
   }
   const staged = new URL(out.targetUrl);
-  assertOwnServer({ source, organizationId, variable: out.targetVariable, server: staged });
+  // Only a move there writes row policies. The routes of others keep no organization from leaving.
+  if (direction === "out" && !isUndo) {
+    assertOwnServer({ source, organizationId, variable: out.targetVariable, server: staged });
+  }
   // Shared dials a managed server either way, and a self-run one to take its rows back.
   const access =
     direction === "out" || isStagedManaged

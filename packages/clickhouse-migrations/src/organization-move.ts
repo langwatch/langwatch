@@ -16,6 +16,7 @@ import type { CopyLimit } from "./organization-copy.ts";
 import {
   type ContentDifference,
   lateRowsOf,
+  partitionsHeldOf,
   type OrganizationMoveContents,
   type SourceContents,
 } from "./organization-move.contents.ts";
@@ -27,6 +28,7 @@ import {
   partitionsToCompare,
   type PartitionsByTable,
   partsSeenBy,
+  together,
 } from "./organization-move.touched.ts";
 
 export type MoveDirection = "out" | "back";
@@ -161,6 +163,19 @@ export class OrganizationMoveStoppedError extends Error {
   }
 }
 
+/** The organization is served by its new server; the work that follows the switch did not end. */
+export class OrganizationMoveUnfinishedError extends Error {
+  readonly code = "organization_move_unfinished";
+
+  constructor(reason: string, options?: ErrorOptions) {
+    super(
+      `The organization is switched, and the work after the switch did not end: ${reason}. The same move, run again, brings late rows over`,
+      options,
+    );
+    this.name = "OrganizationMoveUnfinishedError";
+  }
+}
+
 /** Something changed during the hold that a new delta takes in, so the hold may be tried again. */
 class HoldAgainError extends Error {
   constructor(
@@ -182,7 +197,7 @@ export interface MoveEstimate {
 export interface LateChanges {
   /** Partitions that changed there and could not be brought over. */
   readonly late: readonly ContentDifference[];
-  /** Tables whose late changes this run cannot tell, because an earlier one switched. */
+  /** Tables with a late change that may not be on the new server, or where that is not known. */
   readonly unchecked: readonly string[];
   /** False where the time of the switch is not known, so late rows were not looked for. */
   readonly isLateWatched: boolean;
@@ -243,6 +258,7 @@ export class OrganizationMove {
   /** Every tenant of the organization this run has seen, one deleted meanwhile included. */
   private readonly tenants = new Set<string>();
   private targetTables: ReadonlySet<string> = new Set();
+  private hasSwitched = false;
 
   private constructor(private readonly options: OrganizationMoveOptions) {
     this.timing = { ...MOVE_TIMING, ...options.timing };
@@ -266,6 +282,7 @@ export class OrganizationMove {
     const record = await ledger.read();
     this.assertServedHere(record);
     if (this.isSwitched(record)) {
+      this.hasSwitched = true;
       this.say(
         "Already switched by an earlier run: this one brings late rows over and drops leftovers",
       );
@@ -340,6 +357,15 @@ export class OrganizationMove {
     await ledger.undo({ note });
   }
 
+  /** Drops what moves made on one server, which keeps no lease where it does not answer. */
+  static dropWays({ fence }: { fence: MoveFence }): Promise<void> {
+    return endsWithin({
+      what: "the server to drop what the move made",
+      withinMs: MOVE_TIMING.leftoversWithinMs,
+      work: () => fence.dropAll(),
+    });
+  }
+
   /** The rows of an organization that a third server serves are on neither of these two. */
   private assertServedHere({ recordedLabel }: MoveRecord): void {
     if (recordedLabel === null || recordedLabel === this.options.label) return;
@@ -371,9 +397,12 @@ export class OrganizationMove {
     }
   }
 
-  private leaseLost(how = ""): OrganizationMoveStoppedError {
+  private leaseLost(how = ""): Error {
     const reason = `the upgrade lease was lost, so an upgrade may run${how}`;
-    return new OrganizationMoveStoppedError(reason, { cause: this.options.signal?.reason });
+    const Stopped = this.hasSwitched
+      ? OrganizationMoveUnfinishedError
+      : OrganizationMoveStoppedError;
+    return new Stopped(reason, { cause: this.options.signal?.reason });
   }
 
   /** How long the hold would take now, measured with reads only: nothing is written. */
@@ -596,6 +625,7 @@ export class OrganizationMove {
         tenantIds: [...this.tenants],
         withLimits: true,
       });
+      this.held.clear();
       this.remember(held);
       const recent = await source.changedSince({ since: earlier(since) });
       const settled = differences.filter(
@@ -744,6 +774,7 @@ export class OrganizationMove {
         goneAfterMs: this.goneAfterMs,
       });
       if (notFollowing.length > 0) throw notFollowed(notFollowing);
+      this.hasSwitched = true;
       this.say(`Switched. Writes waited ${seconds(heldForMs)}`);
       return { heldForMs };
     } finally {
@@ -801,6 +832,10 @@ export class OrganizationMove {
         `the servers differ in ${describeDifferences(differences)}`,
         namedIn(differences),
       );
+    }
+    // A partition whose last row went since the delta before is not in `held`.
+    for (const [table, named] of partitions) {
+      for (const partition of named) this.held.delete(`${table} ${partition}`);
     }
     this.remember(held);
   }
@@ -885,8 +920,17 @@ export class OrganizationMove {
     const { fences, copyOf } = this.options;
     await this.readTenants();
     const changes = await this.lateChanges(switched);
-    await copyOf({ kind: "delta", tenantIds: [...this.tenants], window: {} }).dropHelperTables();
-    await fences.source.dropAll();
+    await endsWithin({
+      what: "the servers to drop what the move made",
+      withinMs: this.timing.leftoversWithinMs,
+      work: async () => {
+        const tenantIds = [...this.tenants];
+        await copyOf({ kind: "delta", tenantIds, window: {} }).dropHelperTables();
+        await fences.source.dropAll();
+      },
+    }).catch((left: unknown) => {
+      this.say(`Leftovers of the move may stay until it runs again: ${messageOf(left)}`);
+    });
     return changes;
   }
 
@@ -899,7 +943,7 @@ export class OrganizationMove {
   }): Promise<LateChanges> {
     if (switchedAt === null) return { late: [], unchecked: [], isLateWatched: false };
     if (isWatched) {
-      return { late: await this.watchLateRows({ switchedAt }), unchecked: [], isLateWatched: true };
+      return { ...(await this.watchLateRows({ switchedAt })), isLateWatched: true };
     }
     // What the old server held at the switch is not known here, and a merge looks like a change.
     const since = earlier(switchedAt);
@@ -917,37 +961,46 @@ export class OrganizationMove {
     switchedAt,
   }: {
     switchedAt: Instant;
-  }): Promise<ContentDifference[]> {
+  }): Promise<Pick<LateChanges, "late" | "unchecked">> {
     const { contents, source } = this.options;
     const since = earlier(switchedAt);
     this.say(`Watching the old server for ${seconds(this.timing.watchLateMs)} for late rows`);
     await pause(this.timing.watchLateMs);
     const changed = await source.changedSince({ since });
-    const after = await contents.sourceContents({
-      tenantIds: [...this.tenants],
-      partitions: changed,
-    });
-    const late = lateRowsOf({ before: this.held, after });
-    if (late.length === 0) return [];
+    const changedLate = await this.changedLate({ switchedAt });
+    // A delete that empties a partition leaves no part there to name it.
+    const emptied = new Map(
+      [...changedLate].map((table) => [table, partitionsHeldOf({ table, contents: this.held })]),
+    );
+    const asked = together(changed, emptied);
+    const tenantIds = [...this.tenants];
+    const after = await contents.sourceContents({ tenantIds, partitions: asked });
+    const late = lateRowsOf({ before: this.held, after, asked });
+    const names = new Set(late.map(({ table }) => table));
+    const unchecked = [...changedLate].filter((table) => !names.has(table));
+    if (late.length === 0) return { late, unchecked };
     this.say(`Changed on the old server after the switch: ${describeDifferences(late)}`);
     const { added, refused } = await this.bringOver({ partitions: namedIn(late), since });
     const brought = new Set(added.filter((each) => each.added > 0).map(({ table }) => table));
-    const changedLate = await this.changedLate({ switchedAt });
     const isBrought = (table: string) =>
       brought.has(table) && !refused.has(table) && !changedLate.has(table);
     // Fewer rows than it held are a late delete, which no added row makes up for.
-    return late.filter((each) => !isBrought(each.table) || each.sourceRows < each.targetRows);
+    const isLeft = (each: ContentDifference) =>
+      !isBrought(each.table) || each.sourceRows < each.targetRows;
+    return { late: late.filter(isLeft), unchecked };
   }
 
-  /** Tables of the old server that a delete or an update of the app changed after the switch. */
+  /**
+   * Tables of the old server that a delete or an update of the app changed after the switch, and
+   * those where the server no longer remembers every one since.
+   */
   private async changedLate({ switchedAt }: { switchedAt: Instant }): Promise<Set<string>> {
-    const { mutations } = await this.options.source.mutationsSince({
+    const { mutations, incomplete } = await this.options.source.mutationsSince({
       since: switchedAt,
       tenantIds: [...this.tenants],
     });
-    return new Set(
-      mutations.filter((mutation) => !isOwnMutation(mutation)).map(({ table }) => table),
-    );
+    const own = mutations.filter((mutation) => !isOwnMutation(mutation));
+    return new Set([...own.map(({ table }) => table), ...incomplete]);
   }
 
   /** Adds the late rows of these partitions, and names what it added and what it could not. */

@@ -48,13 +48,18 @@ describe("given a staged route for the organization", () => {
 
 describe("given a move while other organizations have routes of their own", () => {
   const staged = "CLICKHOUSE_STAGED_URL__acme__org_1";
-  const resolve = (others: Record<string, string>) => () =>
-    resolveOrganizationMoveEndpoints({
-      source: { ...shared, [staged]: "https://u:p%40ss@own.invalid:8443/lw", ...others },
-      organizationId: "org_1",
-      label: "acme",
-      direction: "out",
-    });
+  const resolve =
+    (
+      others: Record<string, string>,
+      move: { direction: "out" | "back"; isUndo?: boolean } = { direction: "out" },
+    ) =>
+    () =>
+      resolveOrganizationMoveEndpoints({
+        source: { ...shared, [staged]: "https://u:p%40ss@own.invalid:8443/lw", ...others },
+        organizationId: "org_1",
+        label: "acme",
+        ...move,
+      });
 
   /** @scenario "A route to another organization's server starts no move" */
   it.each([
@@ -65,6 +70,29 @@ describe("given a move while other organizations have routes of their own", () =
     expect(resolve({ [variable]: url })).toThrow(
       `${staged} names the same server and database as ${variable}: each organization needs its own`,
     );
+  });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it.each([
+    ["https://own.invalid:8443/default", "https://own.invalid:8443"],
+    ["https://own.invalid:8443/default", "http://own.invalid:8123/"],
+  ])("takes %s and %s for one database", (own, other) => {
+    expect(resolve({ [staged]: own, CLICKHOUSE_URL__globex__org_2: other })).toThrow(
+      `${staged} names the same server and database as CLICKHOUSE_URL__globex__org_2`,
+    );
+  });
+
+  /** @scenario "The routes of other organizations keep none from leaving or from an undo" */
+  it.each([
+    ["an undo", { direction: "out", isUndo: true }],
+    ["a move back", { direction: "back" }],
+  ] as const)("finds the servers of %s whatever the other routes are", (_what, move) => {
+    const others = {
+      CLICKHOUSE_URL__globex__org_2: "s3cret",
+      CLICKHOUSE_URL__initech__org_3: "https://own.invalid:8443/lw",
+    };
+
+    expect(resolve(others, move)()).toMatchObject({ staged: { database: "lw" } });
   });
 
   /** @scenario "A route to another organization's server starts no move" */

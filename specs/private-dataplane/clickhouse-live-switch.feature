@@ -400,6 +400,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When its move starts, or is only planned
     Then it stops before it reaches a server, and names both variables
     And it stops too where another organization's route cannot be read
+    And a route that names no database counts as one to the database "default"
+
+  @unit
+  Scenario: The routes of other organizations keep none from leaving or from an undo
+    Given a route of another organization that cannot be read
+    When the move of "org_1" is undone, or "org_1" moves back
+    Then its servers are found as if that route were not there
 
   @integration
   Scenario: Two labels that begin alike keep their own ways
@@ -710,6 +717,32 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given "org_1" was switched to "acme"
     When a row of "org_1" is deleted on the shared server after that, and another one arrives there
     Then the driver brings the new row over, and still names the table
+
+  @integration
+  Scenario: A late delete of the last rows of a week is reported
+    Given "org_1" was switched to "acme"
+    When the only row "org_1" has in an old week is deleted on the shared server after that
+    Then the driver names the table and the partition of that week
+    And it names them as well where a late row of that table arrives in another week
+
+  @integration
+  Scenario: Deletes the old server no longer remembers are not passed over
+    Given a driver that died right after it switched "org_1"
+    And the shared server forgot some of the deletes that ran after that
+    When the operator runs the same move again
+    Then the driver names the table as one it could not check
+
+  @integration
+  Scenario: A move that loses the upgrade lease after the switch says that it switched
+    Given "org_1" was switched to "acme" and one of its rows reached the shared server after that
+    When another run takes the upgrade lease while the driver adds the row
+    Then the driver stops, and says that "org_1" is switched and how the late rows come over
+
+  @integration
+  Scenario: A server that does not answer after the switch keeps no lease
+    Given "org_1" was switched to "acme", and a server that does not answer the drop of a helper table
+    When the driver drops what the move made
+    Then the move ends within the time a drop may take, and says that leftovers may stay
 
   @integration
   Scenario: A row that arrives while the driver works after the switch is late as well

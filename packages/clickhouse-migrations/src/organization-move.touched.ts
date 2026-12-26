@@ -218,7 +218,7 @@ async function withRowsOf({
 }
 
 /** Every partition that any of them names. */
-function together(...named: readonly PartitionsByTable[]): PartitionsByTable {
+export function together(...named: readonly PartitionsByTable[]): PartitionsByTable {
   const all = new Map<string, readonly string[]>();
   for (const [table, partitions] of named.flatMap((each) => [...each])) {
     all.set(table, [...new Set([...(all.get(table) ?? []), ...partitions])]);

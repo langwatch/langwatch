@@ -139,6 +139,7 @@ async function withServers({
     organizationId,
     label,
     direction,
+    isUndo: parsed.action === "undo",
     sharedPassword,
   });
   const clients: ClickHouseClient[] = [];
@@ -183,9 +184,9 @@ async function undoMove({
   const { fence: serving } = await open[servedBy]();
   await OrganizationMove.reopen({ ledger, serving, note: "Undone by the operator" });
   say("Opened on the server that serves the organization now");
-  await serving.dropAll();
+  await OrganizationMove.dropWays({ fence: serving });
   try {
-    await (await open[other]()).fence.dropAll();
+    await OrganizationMove.dropWays({ fence: (await open[other]()).fence });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     say(
