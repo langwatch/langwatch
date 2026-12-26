@@ -315,12 +315,23 @@ beforeEach(() => {
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 
-function renderPage(target: { evaluatorId?: string; templateId?: string } = {}) {
+const GRANTS = [
+  "evaluations:view",
+  "evaluations:manage",
+  "cost:view",
+  "evaluators:deploy",
+  "datasets:create",
+];
+
+function renderPage(
+  target: { evaluatorId?: string; templateId?: string } = {},
+  grants: readonly string[] = GRANTS,
+) {
   return renderWithMonitorHost(
     <EvaluatorEditorPage projectId="proj-1" projectSlug="web-app" {...target} />,
     new FakeMonitorHost({
       editorEnabled: true,
-      grants: new Set(["evaluations:view", "evaluations:manage", "cost:view", "evaluators:deploy"]),
+      grants: new Set(grants),
     }),
   );
 }
@@ -356,6 +367,20 @@ async function run() {
 async function pickSource(name: string) {
   await user().click(screen.getByTestId("judge-test-source"));
   await user().click(await screen.findByRole("menuitemradio", { name }));
+}
+
+/** Types a row that passes and one the judge fails, and runs them. */
+async function judgeTypedRows() {
+  await pickSource("Typed rows");
+  await setCell("judge-test-cell-typed-0-output", "It ships today.");
+  await setCell("judge-test-expected-typed-0", "pass");
+  await run();
+  await answerIn("typed-0");
+}
+
+async function openRow(id: string) {
+  await user().click(await screen.findByTestId(`judge-test-open-${id}`));
+  return within(await screen.findByTestId("judge-test-row-details"));
 }
 
 async function writeStatement(statement: string) {
@@ -545,6 +570,88 @@ describe("given a new evaluator", () => {
       type: "evaluator",
       config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: PROMPT } },
     });
+  });
+
+  /** @scenario "What was tested stays after the first save" */
+  it("opens the saved evaluator on the typed rows with their answers and the query", async () => {
+    const { unmount, host } = renderNew();
+    await row("trace_1");
+    await writeStatement(FILTERED);
+    await setPrompt(PROMPT);
+    await judgeTypedRows();
+    await setName("Answers the question");
+    await save();
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/evaluators/evaluator_new"]));
+    unmount();
+    store.evaluator = { ...SAVED, id: "evaluator_new" };
+    renderPage({ evaluatorId: "evaluator_new" });
+    expect(await screen.findByTestId("judge-test-cell-typed-0-output")).toHaveTextContent(
+      "It ships today.",
+    );
+    expect(screen.getByTestId("judge-test-expected-typed-0")).toHaveTextContent("pass");
+    expect(await answerIn("typed-0")).toHaveTextContent("pass");
+    store.previewed = [];
+    await pickSource("Traces");
+    await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
+  });
+
+  /** @scenario "An evaluator opened later starts with a clean test" */
+  it("starts clean when the saved evaluator is opened again", async () => {
+    const created = renderNew();
+    await setPrompt(PROMPT);
+    await judgeTypedRows();
+    await setName("Answers the question");
+    await save();
+    await waitFor(() => expect(created.host.navigations).toHaveLength(1));
+    created.unmount();
+    store.evaluator = { ...SAVED, id: "evaluator_new" };
+    const first = renderPage({ evaluatorId: "evaluator_new" });
+    await screen.findByTestId("judge-test-cell-typed-0-output");
+    first.unmount();
+    renderPage({ evaluatorId: "evaluator_new" });
+    expect(await row("trace_1")).toBeInTheDocument();
+    expect(screen.queryByTestId("judge-test-row-typed-0")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "A row is added to a dataset" */
+  it("hands a typed row and a trace's row to the drawer that adds to a dataset", async () => {
+    const { host } = renderNew();
+    const trace = await openRow("trace_1");
+    await user().click(trace.getByRole("button", { name: "Add to dataset" }));
+    expect(host.datasetRows).toEqual([
+      { trace_id: "trace_1", input: "Where is my order?", output: "It ships tomorrow." },
+    ]);
+    await user().click(trace.getByRole("button", { name: "Back to the rows" }));
+    await judgeTypedRows();
+    const typed = await openRow("typed-0");
+    await user().click(typed.getByRole("button", { name: "Add to dataset" }));
+    expect(host.datasetRows).toEqual([
+      { input: "", output: "It ships today.", expected_output: "pass" },
+    ]);
+  });
+
+  /** @scenario "A row that cannot be added to a dataset" */
+  it("turns it off on an empty row and hides it from who may not add", async () => {
+    const first = renderNew();
+    await pickSource("Typed rows");
+    const empty = await openRow("typed-0");
+    expect(empty.getByRole("button", { name: "Add to dataset" })).toBeDisabled();
+    first.unmount();
+    renderPage(
+      {},
+      GRANTS.filter((grant) => grant !== "datasets:create"),
+    );
+    const trace = await openRow("trace_1");
+    expect(trace.queryByRole("button", { name: "Add to dataset" })).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Test it says nothing about how often an online evaluation runs" */
+  it("does not say how often traces are checked", async () => {
+    expect(describeStatement(FILTERED).mode).toBe("microbatch");
+    renderNew();
+    await writeStatement(FILTERED);
+    await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
+    expect(screen.queryByTestId("what-microbatch")).not.toBeInTheDocument();
   });
 
   /** @scenario "Save says what is missing" */

@@ -123,10 +123,13 @@ export function WhatToEvaluateSection({
   unreadNames,
   tabs: shownTabs = TABS,
   renderFrame = numberedFrame,
+  isTestOnly = false,
 }: {
   tabs?: StatementTabs["tabs"];
   /** What the tabs and the open one are drawn in; absent, the editor's first section. */
   renderFrame?: StatementTabs["renderFrame"];
+  /** The query only picks rows to test on, so how often it would run is not said. */
+  isTestOnly?: boolean;
   /** The variables the judge's prompt never names, marked on their rows. */
   unreadNames?: readonly string[];
   what: WhatToEvaluate;
@@ -166,7 +169,12 @@ export function WhatToEvaluateSection({
       isEditableInWords={what.isEditableInWords}
       isBeyondWords={what.isBeyondWords}
       onRetry={what.retry}
-      notices={what.isMicrobatch && what.isConfirmed && !isUpstream && <MicrobatchNotice />}
+      notices={
+        !isTestOnly &&
+        what.isMicrobatch &&
+        what.isConfirmed &&
+        !isUpstream && <MicrobatchNotice />
+      }
       query={{
         statement: what.statement,
         onChange: what.writeStatement,

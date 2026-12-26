@@ -115,6 +115,27 @@ Feature: The evaluator editor
     And the row can be run alone, and the next and previous rows opened
 
   @integration
+  Scenario: A row is added to a dataset
+    When the member opens a row and picks Add to dataset
+    Then the drawer that adds to a dataset opens with the row's values, named as the variables
+    And an expected answer goes along as expected_output, and a trace's id as trace_id
+
+  @integration
+  Scenario: A row that cannot be added to a dataset
+    Then Add to dataset is off on a row with no value
+    And a member who may not add to datasets is not offered it
+
+  @integration
+  Scenario: The rows are kept while a dataset is made for them
+    When the member adds a row to a dataset and makes a new dataset for it
+    Then the drawer still holds the row when it comes back
+
+  @integration
+  Scenario: Test it says nothing about how often an online evaluation runs
+    Given the query reads more than one trace can answer
+    Then Test it does not say that traces are checked once a minute
+
+  @integration
   Scenario: Run waits for a judge that can run
     Given the prompt is empty
     Then Run is off and says what is missing
@@ -164,6 +185,19 @@ Feature: The evaluator editor
   Scenario: A new evaluator is saved
     When the member names it and presses Save
     Then the evaluator is written with its judge and the page becomes that evaluator's page
+
+  @integration
+  Scenario: What was tested stays after the first save
+    Given a new evaluator with typed rows that were judged
+    When the member saves it
+    Then the evaluator's page opens on Typed rows, with the rows and their answers
+    And a query of the member's own over their traces is kept as well
+
+  @integration
+  Scenario: An evaluator opened later starts with a clean test
+    Given a new evaluator was saved with typed rows and its page was left
+    When the page opens on it again
+    Then Test it starts as it does for any saved evaluator
 
   @integration
   Scenario: A new evaluator from a template

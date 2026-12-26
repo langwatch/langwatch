@@ -6,6 +6,7 @@
 import { useEffect, useRef } from "react";
 
 import { type JudgeTestRow, rowsOfTraces } from "../model/judge-test-rows.ts";
+import type { JudgeTestWork } from "../model/judge-test-work.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
@@ -70,20 +71,22 @@ function emptyWordsOf({
   return `No ${items} in this range matches the query.`;
 }
 
-/** What the query starts from: the online evaluation's own, the template's or the judge's level. */
+/** What the query starts from: the online evaluation's, the member's, the template's or neither. */
 function initialQueryOf({
   origin,
   start,
+  own,
   variables,
 }: {
   origin: EditOrigin | undefined;
   start: TemplateStart | undefined;
+  own: JudgeTestWork["query"];
   variables: readonly string[];
 }) {
   if (!origin) {
     return {
-      initialStatement: start?.statement,
-      initialLevel: start?.level ?? startLevelOf(variables),
+      initialStatement: own?.statement ?? start?.statement,
+      initialLevel: own?.level ?? start?.level ?? startLevelOf(variables),
       isSaved: false,
     };
   }
@@ -126,6 +129,7 @@ export function useQueryRows({
   projectId,
   origin,
   start,
+  own,
   variables,
   isShown,
 }: {
@@ -133,6 +137,8 @@ export function useQueryRows({
   /** The online evaluation whose query this is; absent for the member's own. */
   origin: EditOrigin | undefined;
   start: TemplateStart | undefined;
+  /** The member's own query as they left it on the page before this one. */
+  own?: JudgeTestWork["query"];
   /** What the judge reads. */
   variables: readonly string[];
   /** Rows are read only while they show; the query itself is kept. */
@@ -140,7 +146,7 @@ export function useQueryRows({
 }) {
   const what = useWhatToEvaluate({
     projectId,
-    ...initialQueryOf({ origin, start, variables }),
+    ...initialQueryOf({ origin, start, own, variables }),
   });
   useNamedFields({ what, variables, isOwn: origin === undefined });
   const picks = useTestReads({ isBatch: what.isBatch, initialCount: 10 });

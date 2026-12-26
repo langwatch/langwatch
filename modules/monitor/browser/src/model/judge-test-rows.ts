@@ -37,6 +37,9 @@ export type JudgeTestAnswer = Readonly<{
   previous?: JudgeTestResultRow | undefined;
 }>;
 
+/** Every answer so far, by row id. */
+export type JudgeTestAnswers = Readonly<Record<string, JudgeTestAnswer>>;
+
 export function rowsOfTraces(
   traces: readonly Readonly<{
     traceId: string;
@@ -176,6 +179,25 @@ export function sentRowOf({
     variables: Object.fromEntries(sent) as Record<string, unknown>,
     expected: row.expected.trim() === "" ? null : row.expected.trim(),
   };
+}
+
+/** The row as a dataset takes it: each value under its variable's name, as text. */
+export function datasetValuesOf({
+  row,
+  variables,
+}: {
+  row: JudgeTestRow;
+  variables: readonly string[];
+}): Record<string, string> {
+  const values = {
+    ...(row.traceId === undefined ? {} : { trace_id: row.traceId }),
+    ...Object.fromEntries(
+      variables.map((variable) => [variable, cellTextOf(valueOf({ row, variable }))]),
+    ),
+  };
+  const expected = row.expected.trim();
+  const isTaken = Object.hasOwn(values, "expected_output");
+  return expected === "" || isTaken ? values : { ...values, expected_output: expected };
 }
 
 /** What an answer answers: the row as sent and the judge that read it. */

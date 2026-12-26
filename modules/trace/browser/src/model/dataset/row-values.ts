@@ -1,0 +1,76 @@
+/**
+ * Rows another screen holds as values by name, put into a dataset's columns. Pure.
+ * @see modules/trace/specs/add-rows-to-dataset.feature
+ */
+import type { DatasetColumns, DatasetRecordEntry } from "@langwatch/dataset-contract";
+import type { DatasetRowValues } from "@langwatch/trace-client";
+
+/** The name the expected answer of a tested row goes by. */
+const EXPECTED = "expected_output";
+
+/** The value each column is filled with, by its name; "" leaves the column empty. */
+export type ColumnValues = Readonly<Record<string, string>>;
+
+/** Every value name the rows hold, in the order they first come. */
+export function valueNamesOf(rows: readonly DatasetRowValues[]): string[] {
+  return [...new Set(rows.flatMap((row) => Object.keys(row)))];
+}
+
+/** The columns a new dataset for these rows starts with. */
+export function columnsForRows(rows: readonly DatasetRowValues[]): DatasetColumns {
+  return valueNamesOf(rows).map((name) => ({ name, type: "string" }));
+}
+
+/** The value named like the column; the expected answer also answers to expected... and label. */
+function valueNamedFor({
+  column,
+  names,
+}: {
+  column: string;
+  names: readonly string[];
+}): string | undefined {
+  const wanted = column.toLowerCase();
+  const named = names.find((name) => name.toLowerCase() === wanted);
+  if (named !== undefined) return named;
+  const isExpected = wanted.startsWith("expected") || wanted === "label";
+  return isExpected && names.includes(EXPECTED) ? EXPECTED : undefined;
+}
+
+export function columnValuesOf({
+  columns,
+  names,
+  picks,
+}: {
+  columns: DatasetColumns;
+  names: readonly string[];
+  /** What the member picked, by column. */
+  picks: ColumnValues;
+}): ColumnValues {
+  return Object.fromEntries(
+    columns.map(({ name }) => [
+      name,
+      Object.hasOwn(picks, name)
+        ? (picks[name] ?? "")
+        : (valueNamedFor({ column: name, names }) ?? ""),
+    ]),
+  );
+}
+
+/** The rows as entries of the dataset, each with an id of its own and selected. */
+export function entriesOfRows({
+  rows,
+  columnValues,
+  now,
+}: {
+  rows: readonly DatasetRowValues[];
+  columnValues: ColumnValues;
+  now: number;
+}): DatasetRecordEntry[] {
+  return rows.map((row, index) => ({
+    ...Object.fromEntries(
+      Object.entries(columnValues).map(([column, name]) => [column, row[name] ?? ""]),
+    ),
+    id: `${now}-${index}`,
+    selected: true,
+  }));
+}

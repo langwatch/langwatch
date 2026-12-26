@@ -8,6 +8,7 @@ import { useRef, useState } from "react";
 import {
   answerKeyOf,
   type JudgeTestAnswer,
+  type JudgeTestAnswers,
   type JudgeTestResultRow,
 } from "../model/judge-test-rows.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -15,7 +16,6 @@ import { runInRequests } from "./use-online-evaluation-test.ts";
 
 type Draft = EvaluatorTestInput["draft"];
 type SentRow = EvaluatorTestInput["rows"][number];
-type Answers = Readonly<Record<string, JudgeTestAnswer>>;
 
 /** What the last finished run took; a cost the member may not see is null. */
 export type JudgeTestTotals = Readonly<{
@@ -34,10 +34,10 @@ function withAnswer({
   key,
   result,
 }: {
-  answers: Answers;
+  answers: JudgeTestAnswers;
   key: string;
   result: JudgeTestResultRow;
-}): Answers {
+}): JudgeTestAnswers {
   const previous = answers[result.rowId]?.result;
   return { ...answers, [result.rowId]: { key, result, previous } };
 }
@@ -55,11 +55,11 @@ function withAnswers({
   sent,
   results,
 }: {
-  answers: Answers;
+  answers: JudgeTestAnswers;
   draft: Draft;
   sent: readonly SentRow[];
   results: readonly JudgeTestResultRow[];
-}): Answers {
+}): JudgeTestAnswers {
   const keys = new Map(sent.map((row) => [row.id, answerKeyOf({ sent: row, draft })]));
   return results.reduce(
     (held, result) => withAnswer({ answers: held, key: keys.get(result.rowId) ?? "", result }),
@@ -122,9 +122,17 @@ async function runRows({
   return results;
 }
 
-export function useJudgeTest({ projectId }: { projectId: string }) {
+export function useJudgeTest({
+  projectId,
+  answers,
+  onAnswers,
+}: {
+  projectId: string;
+  /** The answers so far, held by the page. */
+  answers: JudgeTestAnswers;
+  onAnswers: (change: (held: JudgeTestAnswers) => JudgeTestAnswers) => void;
+}) {
   const test = monitorApi.evaluations.testEvaluator.useMutation();
-  const [answers, setAnswers] = useState<Answers>({});
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<unknown>(undefined);
   const [totals, setTotals] = useState<JudgeTestTotals | undefined>(undefined);
@@ -142,7 +150,7 @@ export function useJudgeTest({ projectId }: { projectId: string }) {
       isCurrent,
       send: (chunk) => test.mutateAsync({ projectId, draft, rows: [...chunk] }),
       onAnswered: (sent, { rows: answered }) =>
-        setAnswers((held) => withAnswers({ answers: held, draft, sent, results: answered })),
+        onAnswers((held) => withAnswers({ answers: held, draft, sent, results: answered })),
       onFailed: setError,
       onSettled: (sent) => setRunning((current) => withoutRows({ running: current, rows: sent })),
     });

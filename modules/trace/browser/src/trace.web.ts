@@ -6,6 +6,7 @@
 
 import { defineBrowserModule } from "@langwatch/browser";
 import {
+  AddDatasetRecordDrawerToken,
   AgentActionsMenuToken,
   AnnotationQueueConversationToken,
   ConversationThreadToken,
@@ -52,12 +53,6 @@ export const traceWeb = defineBrowserModule("trace")
           .TraceV2DetailsDrawer,
       }),
     },
-    addDatasetRecord: {
-      load: async () => ({
-        default: (await import("./ui/sections/datasets/add-dataset-record-drawer.tsx"))
-          .AddDatasetRecordDrawer,
-      }),
-    },
     // Kept so links naming the removed legacy drawer still resolve to the Trace Explorer one.
     traceDetails: {
       load: async () => ({
@@ -65,6 +60,12 @@ export const traceWeb = defineBrowserModule("trace")
           .LegacyTraceDrawerRedirect,
       }),
     },
+  })
+  .drawer(AddDatasetRecordDrawerToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/datasets/add-dataset-record-drawer.tsx"))
+        .AddDatasetRecordDrawer,
+    }),
   })
   /** Held: the presence menu item still travels by name. */
   .withCapabilities({

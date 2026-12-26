@@ -1,5 +1,6 @@
 /**
- * "Add to Dataset": pick a dataset, map the trace onto its columns, add the rows.
+ * "Add to Dataset": pick a dataset, map the traces or the rows handed over onto its columns, add
+ * the rows.
  */
 
 import { useDrawer } from "@langwatch/browser-host/drawer";
@@ -7,9 +8,10 @@ import { Link as RoutedLink } from "@langwatch/browser-host/link";
 import { AddOrEditDatasetRoutedDrawerToken } from "@langwatch/dataset-client";
 import type { DatasetColumns, DatasetRecordEntry } from "@langwatch/dataset-contract";
 import { Drawer } from "@langwatch/design-system/drawer";
-import { Box, Button, VStack } from "@langwatch/design-system/primitives";
+import { Alert, Box, Button, VStack } from "@langwatch/design-system/primitives";
 import { toaster } from "@langwatch/design-system/toaster";
 import { useFloatingLangyAtOpen } from "@langwatch/langy-client";
+import type { DatasetRowValues, UiAddDatasetRecordDrawerProps } from "@langwatch/trace-client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 
@@ -22,27 +24,16 @@ import {
   useInvalidateDatasets,
 } from "../../../behavior/writes/use-trace-writes.ts";
 import { useAnnotationQueueSessionStore } from "../../../features/annotation/behavior/annotation-queue-session.store.ts";
+import { columnsForRows } from "../../../model/dataset/row-values.ts";
 import { showErrorToast } from "../errors/index.ts";
 import { DatasetMappingPreview } from "./dataset-mapping-preview.tsx";
 import { DatasetSelector } from "./dataset-selector.tsx";
+import { RowValuesMapping } from "./row-values-mapping.tsx";
 
 /** Form values for dataset selection */
 type FormValues = {
   datasetId: string;
 };
-
-interface AddDatasetRecordDrawerProps {
-  /** Callback function called on successful record addition */
-  onSuccess?: () => void;
-  /** ID of the trace to add */
-  traceId?: string;
-  /**
-   * The traces a bulk selection is adding.
-   */
-  selectedTraceIds?: string[] | string;
-  /** The dataset to start on, such as one the reader just created for these traces. */
-  datasetId?: string;
-}
 
 /** The traces a bulk selection or a single trace is adding, blanks dropped. */
 function traceIdsOf({
@@ -118,7 +109,39 @@ function toastAddedToDataset({
   });
 }
 
-export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
+type EditedDataset = { id: string; name: string | null; columnTypes: DatasetColumns | null };
+
+/** What the dataset editor opens on: the dataset to edit, or the columns the rows need. */
+function datasetToSaveOf({
+  dataset,
+  rows,
+}: {
+  dataset: EditedDataset | undefined;
+  rows: readonly DatasetRowValues[] | undefined;
+}) {
+  if (dataset) {
+    return {
+      datasetId: dataset.id,
+      name: dataset.name ?? "",
+      columnTypes: dataset.columnTypes ?? [],
+    };
+  }
+  return rows && { columnTypes: columnsForRows(rows) };
+}
+
+/** Said when the address names rows the page no longer holds, such as after a reload. */
+function RowsGone() {
+  return (
+    <Alert.Root status="info" marginTop={4} data-testid="add-to-dataset-rows-gone">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>These rows are gone. Pick them again to add them.</Alert.Title>
+      </Alert.Content>
+    </Alert.Root>
+  );
+}
+
+export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
   const invalidateDatasets = useInvalidateDatasets();
   const { project } = useOrganizationTeamProject();
   const createDatasetRecord = useCreateDatasetRecord();
@@ -157,6 +180,8 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
     [props.selectedTraceIds, props.traceId],
   );
 
+  const rows = props.isFromRows ? props.readRows?.() : undefined;
+
   // Fetch traces with spans data. Reviewer corrections apply here so a dataset
   // record carries exactly what the reviewer corrected.
   const tracesWithSpans = useTracesWithSpans({
@@ -166,23 +191,17 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
   });
 
   // Dataset's editor is its own routed drawer: go there, and come back to the dataset it saved.
-  const openDatasetEditor = () =>
+  const openDatasetEditor = (dataset?: EditedDataset) => {
+    const datasetToSave = datasetToSaveOf({ dataset, rows });
     openDrawer(AddOrEditDatasetRoutedDrawerToken, {
-      ...(selectedDataset
-        ? {
-            datasetToSave: {
-              datasetId,
-              name: selectedDataset.name ?? "",
-              columnTypes: selectedDataset.columnTypes ?? [],
-            },
-          }
-        : {}),
+      ...(datasetToSave ? { datasetToSave } : {}),
       onSuccess: (saved) => {
         rememberCreatedDataset(saved.datasetId);
         invalidateDatasets();
       },
       onClose: goBack,
     });
+  };
 
   const waitForFloatingLangy = useFloatingLangyAtOpen();
 
@@ -246,7 +265,8 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
   }, [rowDataFromDataset]);
 
   const editorPortalRef = useRef<HTMLDivElement>(null);
-  const submitDisabled = !selectedDataset || !tracesWithSpans.data || rowsToAdd.length === 0;
+  const isRead = rows !== undefined || !!tracesWithSpans.data;
+  const submitDisabled = !selectedDataset || !isRead || rowsToAdd.length === 0;
 
   return (
     <Drawer
@@ -273,7 +293,7 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
         >
           {submitLabel({
             rowCount: rowsToAdd.length,
-            isReady: !!selectedDataset && !!tracesWithSpans.data,
+            isReady: !!selectedDataset && isRead,
           })}
         </Button>
       }
@@ -288,15 +308,27 @@ export function AddDatasetRecordDrawer(props: AddDatasetRecordDrawerProps) {
               localStorageDatasetId={datasetId}
               errors={errors}
               setValue={setValue}
-              onCreateNew={openDatasetEditor}
+              onCreateNew={() => openDatasetEditor()}
             />
-            {selectedDataset && (
+            {props.isFromRows && !rows && <RowsGone />}
+            {selectedDataset && rows && (
+              <RowValuesMapping
+                key={selectedDataset.id}
+                rows={rows}
+                columns={selectedDataset.columnTypes ?? []}
+                rowData={rowDataFromDataset}
+                onEditColumns={() => openDatasetEditor(selectedDataset)}
+                onRowDataChange={setRowDataFromDataset}
+                editorPortalRef={editorPortalRef}
+              />
+            )}
+            {selectedDataset && !props.isFromRows && (
               <DatasetMappingPreview
                 traces={tracesWithSpans.data ?? []}
                 columnTypes={selectedDataset.columnTypes}
                 rowData={rowDataFromDataset}
                 selectedDataset={selectedDataset}
-                onEditColumns={openDatasetEditor}
+                onEditColumns={() => openDatasetEditor(selectedDataset)}
                 onRowDataChange={setRowDataFromDataset}
                 editorPortalRef={editorPortalRef}
               />

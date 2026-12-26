@@ -16,6 +16,7 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import type { JudgeTestRow } from "../../model/judge-test-rows.ts";
+import type { JudgeTestWork } from "../../model/judge-test-work.ts";
 import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
 import {
   type JudgeDraft,
@@ -135,6 +136,7 @@ function QueryCard({
         })}
         tabs={QUERY_TABS}
         renderFrame={queryFrame}
+        isTestOnly
       />
       {isSharedChanged && (
         <Text textStyle="xs" color="orange.fg" marginTop={2} data-testid="shared-query-changed">
@@ -153,6 +155,8 @@ export function QuerySource({
   projectId,
   origin,
   start,
+  own,
+  onOwnQuery,
   judge,
   variables,
   isShown,
@@ -164,6 +168,9 @@ export function QuerySource({
   /** The online evaluation whose query it is; absent for the member's own. */
   origin?: EditOrigin | undefined;
   start?: TemplateStart | undefined;
+  /** The member's own query as they left it on the page before this one. */
+  own?: JudgeTestWork["query"];
+  onOwnQuery?: (query: NonNullable<JudgeTestWork["query"]>) => void;
   judge: JudgeDraft;
   variables: readonly string[];
   isShown: boolean;
@@ -171,12 +178,13 @@ export function QuerySource({
   onQuery?: (query: SharedQuery) => void;
   children: (view: RowsView) => ReactNode;
 }) {
-  const query = useQueryRows({ projectId, origin, start, variables, isShown });
+  const query = useQueryRows({ projectId, origin, start, own, variables, isShown });
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
   const { what, picks } = query;
   const [opened] = useState(() => origin && sharedQueryOf({ origin, what }).opened);
   useEffect(() => {
     if (origin) onQuery?.(sharedQueryOf({ origin, what, opened }));
+    else onOwnQuery?.({ statement: what.statement, level: what.savedLevel });
   });
   if (!isShown) return null;
   return (

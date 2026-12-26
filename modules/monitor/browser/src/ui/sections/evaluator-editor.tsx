@@ -18,6 +18,7 @@ import {
 } from "../../behavior/use-evaluator-form.ts";
 import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
+import { useJudgeTestWork } from "../../behavior/use-judge-test-work.ts";
 import { useOnlineEvaluationEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
@@ -202,6 +203,7 @@ export function EvaluatorEditor({
   const [isTestWide, setIsTestWide] = useState(false);
   const versions = useEvaluatorVersions({ projectId, evaluatorId: saved?.id });
   const shared = useSharedQueries();
+  const test = useJudgeTestWork({ evaluatorId: saved?.id });
   const form = useEvaluatorForm({
     projectId,
     saved,
@@ -210,6 +212,7 @@ export function EvaluatorEditor({
     onSaved: ({ evaluatorId, isNew, version }) => {
       host.succeeded({ title: version === null ? "Evaluator saved" : `Saved as v${version}` });
       if (!isNew) return;
+      test.handTo(evaluatorId);
       isLeavingSaved.current = true;
       host.navigate(`${listHref}/${evaluatorId}`);
     },
@@ -331,6 +334,7 @@ export function EvaluatorEditor({
               blockedReason={form.issues.judge[0]?.message}
               evaluations={sharedQueriesOf({ monitors, evaluatorId: saved?.id })}
               start={start}
+              held={test}
               changedIds={form.changedQueries.map(({ origin }) => origin.monitor.id)}
               onQuery={shared.report}
               costPerCallUsd={host.hasPermission("cost:view") ? price.costPerCallUsd : undefined}

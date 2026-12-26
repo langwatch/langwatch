@@ -19,22 +19,21 @@ import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { SharedQuery } from "../../behavior/use-evaluator-form.ts";
+import type { JudgeTestWorkState, SourceRows } from "../../behavior/use-judge-test-work.ts";
 import { useJudgeTest } from "../../behavior/use-judge-test.ts";
 import { useBacktestDatasets } from "../../behavior/use-online-evaluation-backtest.ts";
 import { judgeTestDraftOf } from "../../behavior/use-online-evaluation-test.ts";
 import {
+  datasetValuesOf,
   isEmptyRow,
   type JudgeTestRow,
-  type RowEdits,
   sentRowOf,
-  withRowEdit,
   withRowEdits,
 } from "../../model/judge-test-rows.ts";
 import {
   datasetSourceOf,
   monitorSourceOf,
   TRACES_SOURCE,
-  TYPED_ROWS,
   TYPED_SOURCE,
 } from "../../model/judge-test-source.ts";
 import { type VerdictReading, verdictReadingOf } from "../../model/judge-verdict.ts";
@@ -49,18 +48,6 @@ import { JudgeTestSummary } from "../blocks/judge-test-summary.tsx";
 import { type AnsweredRow, JudgeTestTable } from "../blocks/judge-test-table.tsx";
 import { DatasetSource, QuerySource, type RowsView } from "./judge-test-sources.tsx";
 
-/** What the member changed on one source's rows: cells, and rows of their own under it. */
-type SourceEdits = Readonly<{ edits: RowEdits; added: readonly JudgeTestRow[] }>;
-
-const blankRow = (id: string): JudgeTestRow => ({ id, values: {}, expected: "", isTyped: true });
-
-/** Typed rows open on a few blank ones; every other source has none of its own. */
-function startEditsOf(source: string): SourceEdits {
-  const count = source === TYPED_SOURCE ? TYPED_ROWS : 0;
-  const added = Array.from({ length: count }, (_, index) => blankRow(`typed-${index}`));
-  return { edits: {}, added };
-}
-
 const TYPED_VIEW: RowsView = {
   status: "ready",
   retry: () => undefined,
@@ -69,32 +56,6 @@ const TYPED_VIEW: RowsView = {
   hasExpected: true,
   columnSource: () => null,
 };
-
-/** The edits of every source, kept while another one shows. */
-function useSourceEdits(source: string) {
-  const [bySource, setBySource] = useState<Readonly<Record<string, SourceEdits>>>({});
-  const [nextId, setNextId] = useState(0);
-  const held = bySource[source] ?? startEditsOf(source);
-  const write = (change: (current: SourceEdits) => SourceEdits) =>
-    setBySource((all) => ({ ...all, [source]: change(all[source] ?? startEditsOf(source)) }));
-  return {
-    ...held,
-    edit: (cell: { rowId: string; variable?: string; text: string }) =>
-      write((current) => ({ ...current, edits: withRowEdit({ edits: current.edits, ...cell }) })),
-    add: () => {
-      setNextId(nextId + 1);
-      write((current) => ({
-        ...current,
-        added: [...current.added, blankRow(`added-${nextId}`)],
-      }));
-    },
-    remove: (rowId: string) =>
-      write((current) => ({
-        ...current,
-        added: current.added.filter(({ id }) => id !== rowId),
-      })),
-  };
-}
 
 function RunButton({
   onRun,
@@ -195,6 +156,8 @@ type JudgeTestPanelProps = Readonly<{
   /** The online evaluations running it whose query Test it can read. */
   evaluations: readonly EditOrigin[];
   start: TemplateStart | undefined;
+  /** What the member did here, held by the page. */
+  held: JudgeTestWorkState;
   /** The evaluations whose query was changed here and is not saved. */
   changedIds: readonly string[];
   onQuery: (query: SharedQuery) => void;
@@ -212,6 +175,7 @@ export function JudgeTestPanel({
   blockedReason,
   evaluations,
   start,
+  held,
   changedIds,
   onQuery,
   costPerCallUsd,
@@ -220,9 +184,10 @@ export function JudgeTestPanel({
 }: JudgeTestPanelProps) {
   const host = useMonitorHost();
   const datasets = useBacktestDatasets({ projectId });
-  const test = useJudgeTest({ projectId });
+  const { work } = held;
+  const test = useJudgeTest({ projectId, answers: work.answers, onAnswers: held.answer });
   const [first] = evaluations;
-  const [picked, setPicked] = useState(first ? monitorSourceOf(first.monitor.id) : TRACES_SOURCE);
+  const picked = work.source ?? (first ? monitorSourceOf(first.monitor.id) : TRACES_SOURCE);
   // A source once read stays mounted, so what was changed on it is there when it is picked again.
   const [visited, setVisited] = useState<readonly string[]>([picked]);
   const [openRowId, setOpenRowId] = useState<string | undefined>(undefined);
@@ -233,13 +198,13 @@ export function JudgeTestPanel({
     ...datasets.datasets.map(({ id }) => datasetSourceOf(id)),
   ];
   const source = known.includes(picked) ? picked : TRACES_SOURCE;
-  const rowEdits = useSourceEdits(source);
+  const rowEdits = held.rowsOf(source);
   const draft = judgeTestDraftOf(write);
   const reading = verdictReadingOf(judge);
 
   const pick = (next: string) => {
-    setPicked(next);
-    setVisited((held) => (held.includes(next) ? held : [...held, next]));
+    held.pick(next);
+    setVisited((seen) => (seen.includes(next) ? seen : [...seen, next]));
     setOpenRowId(undefined);
   };
   const isMounted = (key: string) => key === source || visited.includes(key);
@@ -298,6 +263,11 @@ export function JudgeTestPanel({
             onClose={() => setOpenRowId(undefined)}
             onRun={() => run([opened.row])}
             onOpenTrace={openTrace(opened.row)}
+            onAddToDataset={
+              host.hasPermission("datasets:create")
+                ? () => host.addToDataset([datasetValuesOf({ row: opened.row, variables })])
+                : undefined
+            }
           />
         ) : (
           <RowsTable
@@ -350,6 +320,8 @@ export function JudgeTestPanel({
         <QuerySource
           projectId={projectId}
           start={start}
+          own={work.query}
+          onOwnQuery={held.query}
           judge={judge}
           variables={variables}
           isShown={source === TRACES_SOURCE}
@@ -405,7 +377,7 @@ function RowsTable({
   answered: readonly AnsweredRow[];
   variables: readonly string[];
   reading: VerdictReading;
-  edits: ReturnType<typeof useSourceEdits>;
+  edits: SourceRows;
   onOpen: (rowId: string) => void;
   summary: ReactNode;
 }) {

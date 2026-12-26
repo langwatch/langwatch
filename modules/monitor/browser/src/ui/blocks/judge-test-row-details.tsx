@@ -5,12 +5,13 @@ import {
   Heading,
   HStack,
   IconButton,
+  Spacer,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { ChevronLeft, ChevronRight, ExternalLink, Play, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Play, Plus, X } from "lucide-react";
 
-import { answerViewOf, valueOf } from "../../model/judge-test-rows.ts";
+import { answerViewOf, isEmptyRow, valueOf } from "../../model/judge-test-rows.ts";
 import { VERDICT_PALETTE, type VerdictReading } from "../../model/judge-verdict.ts";
 import { skipWordsOf } from "../../model/online-evaluation-test-row.ts";
 import { AnswerBadge } from "../elements/answer-badge.tsx";
@@ -64,6 +65,7 @@ export function JudgeTestRowDetails({
   onClose,
   onRun,
   onOpenTrace,
+  onAddToDataset,
 }: {
   answered: AnsweredRow;
   /** The row's place in the table, from 1. */
@@ -77,6 +79,8 @@ export function JudgeTestRowDetails({
   onRun: () => void;
   /** Absent for a row that was read from no trace. */
   onOpenTrace?: (() => void) | undefined;
+  /** Absent for a member who may not add to a dataset. */
+  onAddToDataset?: (() => void) | undefined;
 }) {
   const { row, isRunning } = answered;
   return (
@@ -128,13 +132,25 @@ export function JudgeTestRowDetails({
           </Box>
         </VStack>
       ))}
-      <HStack justify="flex-end" gap={2}>
+      <HStack gap={2}>
+        {onAddToDataset && (
+          <Button
+            size="xs"
+            variant="outline"
+            bg="bg.panel"
+            onClick={onAddToDataset}
+            disabled={isEmptyRow({ row, variables })}
+          >
+            <Plus size={12} /> Add to dataset
+          </Button>
+        )}
         {onOpenTrace && (
           <Button size="xs" variant="ghost" onClick={onOpenTrace}>
             <ExternalLink size={12} />
             {row.conversationId === undefined ? "Open trace" : "Open conversation"}
           </Button>
         )}
+        <Spacer />
         <Button
           size="xs"
           variant="outline"
