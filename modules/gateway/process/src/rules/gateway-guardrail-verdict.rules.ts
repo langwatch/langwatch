@@ -3,7 +3,7 @@
  * Pure, so the evaluation service only decides when a guardrail ran and reads the verdict here.
  */
 
-import { evaluatorResultFailureOf } from "@langwatch/evaluation-contract";
+import { evaluatorResultFailureOf, hasNoVerdict } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 type GuardrailDecision = "allow" | "block" | "modify";
@@ -13,16 +13,24 @@ export type GuardrailCheckVerdict = {
   reason: string | null;
   modified_content: Record<string, unknown> | null;
   policies_triggered: string[];
+  /** Guardrails on fail open that let the call through without a verdict, each with why. */
+  failed_open: { id: string; reason: string }[];
 };
 
 /** The guardrail a verdict is for, as far as its verdict reads it. */
-type GuardrailIdentity = { id: string; name: string; failureMode: string };
+type GuardrailIdentity = {
+  id: string;
+  name: string;
+  failureMode: string;
+  usesMonitor: boolean;
+};
 
 export const GUARDRAIL_ALLOW: GuardrailCheckVerdict = {
   decision: "allow",
   reason: null,
   modified_content: null,
   policies_triggered: [],
+  failed_open: [],
 };
 
 /**
@@ -38,13 +46,14 @@ export function guardrailFailureVerdict({
   reason: string;
 }): GuardrailCheckVerdict {
   if (guardrail.failureMode === "FAIL_OPEN") {
-    return { ...GUARDRAIL_ALLOW, reason };
+    return { ...GUARDRAIL_ALLOW, reason, failed_open: [{ id: guardrail.id, reason }] };
   }
 
   return {
     decision: "block",
     reason,
     modified_content: null,
+    failed_open: [],
     // The id, not the name: names are user-editable and not unique, while
     // the data plane and the audit trail treat the id as the policy handle.
     policies_triggered: [guardrail.id],
@@ -70,7 +79,20 @@ export function guardrailVerdictOf({
   }
 
   if (result.status === "skipped") {
-    return GUARDRAIL_ALLOW;
+    // One made on a monitor keeps passing what its evaluator skipped.
+    if (guardrail.usesMonitor) return GUARDRAIL_ALLOW;
+    const why = result.details ? `: ${result.details}` : "";
+    return guardrailFailureVerdict({
+      guardrail,
+      reason: `Guardrail "${guardrail.name}" did not judge the call${why}`,
+    });
+  }
+
+  if (hasNoVerdict(result)) {
+    return guardrailFailureVerdict({
+      guardrail,
+      reason: `Guardrail "${guardrail.name}" got no pass, fail or score from its evaluator`,
+    });
   }
 
   if (result.passed === false) {
@@ -79,6 +101,7 @@ export function guardrailVerdictOf({
       reason: result.details ?? `${guardrail.name} did not pass`,
       modified_content: null,
       policies_triggered: [guardrail.id],
+      failed_open: [],
     };
   }
 

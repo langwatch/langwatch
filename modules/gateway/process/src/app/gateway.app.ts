@@ -140,6 +140,7 @@ import {
   type GatewayVirtualKeyUsageSummary,
   type GatewayLangWatchModelsUsage,
   type GatewayUsageSummary,
+  type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
@@ -320,6 +321,7 @@ import {
   type GatewayGovernanceSignals,
 } from "../services/gateway-governance-events.service.ts";
 import { GatewayGuardrailEvaluationService } from "../services/gateway-guardrail-evaluation.service.ts";
+import { GatewayGuardrailEvaluatorService } from "../services/gateway-guardrail-evaluator.service.ts";
 import { GatewayGuardrailService } from "../services/gateway-guardrail.service.ts";
 import { GatewayInternalDoorService } from "../services/gateway-internal-door.service.ts";
 import { GatewayInternalIdentityService } from "../services/gateway-internal-identity.service.ts";
@@ -949,10 +951,18 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     cacheRules: GatewayCacheRuleService.create(repositories.cacheRules),
     guardrails: GatewayGuardrailService.create({
       repository: repositories.guardrails,
+      transactions: repositories.transactions,
       evaluators: peers.evaluators,
+      guardrailEvaluators: GatewayGuardrailEvaluatorService.create({
+        evaluators: peers.evaluators,
+        projects,
+        flags: peers.featureFlags,
+      }),
       monitors: peers.monitors,
       projects,
       audit: repositories.audit,
+      virtualKeys: repositories.virtualKeys,
+      changes,
     }),
   });
   // The usage rollup labels each key the ledger reported spend against, which
@@ -1445,6 +1455,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       repository: repositories.guardrails,
       monitors: setup.dependencies.monitors,
       evaluations: setup.dependencies.evaluations,
+      guardrailEvaluators: GatewayGuardrailEvaluatorService.create({
+        evaluators: setup.dependencies.evaluators,
+        projects: setup.dependencies.projects,
+        flags: setup.dependencies.featureFlags,
+      }),
     });
     const voiceCredentials = {
       modelProviders: setup.dependencies.modelProviders,
@@ -2407,6 +2422,18 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     projectId: string;
   }): Promise<GatewayGuardrailResource | null> {
     return this.#dependencies.budgetDecisions.findGuardrail(input);
+  }
+
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]> {
+    return this.#dependencies.budgetDecisions.listGuardrailEvaluators(projectId);
+  }
+
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator> {
+    return this.#dependencies.budgetDecisions.getGuardrailEvaluator(input);
   }
 
   createGuardrail(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {

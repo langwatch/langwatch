@@ -292,6 +292,8 @@ export const gatewayInternalGuardrailAnswers = {
     reason: z.string().nullable(),
     modified_content: z.record(z.string(), z.unknown()).nullable(),
     policies_triggered: z.array(z.string()),
+    /** The guardrails that let the call through without a verdict, for the gateway's span. */
+    failed_open: z.array(z.object({ id: z.string(), reason: z.string() })),
   }),
 } as const;
 export const gatewayInternalBucketSpendAnswers = {

@@ -451,7 +451,7 @@ Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluat
 interface Params {
   evaluator: string;
 }
-// Body: evaluateBodySchema, ../contract/src/evaluation-guardrail-call.ts:9
+// Body: evaluateBodySchema, ../contract/src/evaluation-guardrail-call.ts:10
 interface Body {
   thread_id?: unknown;
   [key: string]: unknown;
@@ -474,7 +474,7 @@ interface Params {
   evaluator: string;
   subpath: string;
 }
-type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
+type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
 // Response: inline, src/transport/evaluations-legacy.rest.ts:353
 type Response = unknown;
 ```
@@ -489,7 +489,7 @@ Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
-type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
+type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
 // Response: inline, src/transport/evaluations-legacy.rest.ts:402
 type Response = unknown;
 ```
@@ -504,7 +504,7 @@ Answers at `/api/guardrails/:evaluator/:subpath/evaluate`, `/api/v1/guardrails/:
 
 ```typescript
 type Params = z.infer<typeof namespacedEvaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:29
-type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
+type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
 // Response: inline, src/transport/evaluations-legacy.rest.ts:454
 type Response = unknown;
 ```
@@ -624,12 +624,12 @@ interface Output {
 }
 
 // evaluations.stopOnlineEvaluationBacktestRun
-// Input: onlineEvaluationBacktestRunStopInputSchema, ../contract/src/evaluation-trpc.schemas.ts:808
+// Input: onlineEvaluationBacktestRunStopInputSchema, ../contract/src/evaluation-trpc.schemas.ts:809
 interface Input {
   projectId: string;
   backtestId: string;
 }
-// Output: onlineEvaluationBacktestRunStopRequestedSchema, ../contract/src/evaluation-trpc.schemas.ts:818
+// Output: onlineEvaluationBacktestRunStopRequestedSchema, ../contract/src/evaluation-trpc.schemas.ts:819
 interface Output {
   requested: true;
 }
@@ -641,17 +641,17 @@ interface Input {
   monitorId: string | null;
   backtestId?: string;
 }
-type Output = z.infer<typeof onlineEvaluationBacktestRunFoundSchema>; // ../contract/src/evaluation-trpc.schemas.ts:745
+type Output = z.infer<typeof onlineEvaluationBacktestRunFoundSchema>; // ../contract/src/evaluation-trpc.schemas.ts:746
 
 // evaluations.listOnlineEvaluationBacktestRunRows
-// Input: onlineEvaluationBacktestRunRowsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:762
+// Input: onlineEvaluationBacktestRunRowsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:763
 interface Input {
   projectId: string;
   backtestId: string;
   only?: "all" | "disagrees";
   page?: number;
 }
-type Output = z.infer<typeof onlineEvaluationBacktestRunRowsSchema>; // ../contract/src/evaluation-trpc.schemas.ts:798
+type Output = z.infer<typeof onlineEvaluationBacktestRunRowsSchema>; // ../contract/src/evaluation-trpc.schemas.ts:799
 
 // evaluations.previewOnlineEvaluationTest
 type Input = z.infer<typeof onlineEvaluationTestPreviewInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:246
