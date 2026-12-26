@@ -1731,7 +1731,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     const { members, ...record } = organization;
     return {
       ...organizationFromRecord(record),
-      members: members.map(memberWithUserFromRecord),
+      members: members.filter(hasUser).map(memberWithUserFromRecord),
     };
   }
 
@@ -2872,6 +2872,18 @@ type MemberWithUserRecord = Prisma.OrganizationUserGetPayload<{
     user: { include: { teamMemberships: { include: { team: true; assignedRole: true } } } };
   };
 }>;
+
+type MemberWithNullableUserRecord = Omit<MemberWithUserRecord, "user"> & {
+  user: MemberWithUserRecord["user"] | null;
+};
+/**
+ * `relationMode = "prisma"` keeps no foreign key, so deleting a user leaves its
+ * membership rows behind and the include reads their user as null. Such a row
+ * names nobody to list, so it is dropped rather than crash every reader.
+ */
+function hasUser(member: MemberWithNullableUserRecord): member is MemberWithUserRecord {
+  return member.user !== null;
+}
 
 function memberWithUserFromRecord({
   user: { teamMemberships, ...user },

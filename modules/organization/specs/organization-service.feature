@@ -28,6 +28,13 @@ Feature: Shared organization service
     And the same check can include the retained disabled membership when required
 
   @unit
+  Scenario: A member listing skips a membership whose user was deleted
+    Given an organization membership points at a user that no longer exists
+    When the organization's members are listed with deactivated users included
+    Then the orphan membership is left out
+    And memberships whose users still exist remain in the list
+
+  @unit
   Scenario: Trace sharing is disabled for an organization
     Given trace sharing is currently enabled
     When a management transport commits the organization settings update
