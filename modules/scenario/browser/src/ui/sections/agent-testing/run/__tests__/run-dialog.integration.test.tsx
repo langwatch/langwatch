@@ -677,6 +677,140 @@ describe("<RunDialog/>", () => {
     });
   });
 
+  describe("given an HTTP agent that declares a run parameter in its config", () => {
+    /** An HTTP agent as the agents read gives it: its config declarations come as `parameters`. */
+    const HTTP_AGENT = {
+      id: "agent_http",
+      name: "weather-agent",
+      type: "http" as const,
+      updatedAt: "2026-07-02T12:00:00.000Z",
+      config: {
+        url: "https://weather.example.com/chat",
+        runParameters: [{ name: "world", defaultValue: "calm", options: ["calm", "stormy"] }],
+      },
+      owner: null,
+      status: "offline" as const,
+      parameters: [
+        {
+          name: "world",
+          type: "string" as const,
+          defaultValue: "calm",
+          options: ["calm", "stormy"],
+        },
+      ],
+    };
+
+    const scenarioOfHttpAgent = (initialTarget: RunDialogSubject["initialTarget"]) =>
+      ({
+        kind: "case",
+        scenarioId: "case_1",
+        name: "Double charge",
+        initialTarget,
+      }) satisfies RunDialogSubject;
+
+    beforeEach(() => {
+      mockScenariosGetAll.mockReturnValue(casesDeclaring([{ name: "locale", defaultValue: "de" }]));
+    });
+
+    describe("when the parameters chip is chosen before the agents have been read", () => {
+      /** @scenario "The parameters chip fills in the defaults the agent to be tested declares" */
+      it("fills in the agent's default once the agents arrive and suggests it as the agent's", async () => {
+        const user = userEvent.setup();
+        mockAgentsGetAll.mockReturnValue({ data: undefined });
+        const subject = scenarioOfHttpAgent({ type: "http", id: "agent_http" });
+        const dialog = () => (
+          <RunDialog subject={subject} onClose={vi.fn()} onRunStarted={vi.fn()} />
+        );
+        const { rerender } = renderWithDesignSystem(dialog());
+
+        await user.click(screen.getByTestId("customize-chip-params"));
+        expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("locale=de");
+
+        mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, HTTP_AGENT] });
+        rerender(dialog());
+
+        const line = screen.getByTestId("run-dialog-parameter-line");
+        expect(line).toHaveValue("locale=de, world=calm");
+
+        await user.clear(line);
+        await user.click(line);
+        const list = await screen.findByTestId("run-dialog-parameter-line-suggestions");
+        expect(within(list).getByTestId("parameter-suggestion-key-world")).toHaveTextContent(
+          "weather-agent",
+        );
+      });
+    });
+
+    describe("when the agent is chosen after the parameters chip", () => {
+      let user: ReturnType<typeof userEvent.setup>;
+
+      beforeEach(async () => {
+        user = userEvent.setup();
+        mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, HTTP_AGENT] });
+        renderDialog(scenarioOfHttpAgent(null));
+        await user.click(screen.getByTestId("customize-chip-params"));
+      });
+
+      /** @scenario "The parameters chip fills in the defaults the agent to be tested declares" */
+      it("fills in the defaults of the agent chosen", async () => {
+        expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("locale=de");
+
+        await user.click(screen.getByTestId("run-dialog-agent-agent_http"));
+
+        expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue(
+          "locale=de, world=calm",
+        );
+      });
+
+      /** @scenario "The parameters chip fills in the defaults the agent to be tested declares" */
+      it("leaves a line the person typed on as it was typed", async () => {
+        const line = screen.getByTestId("run-dialog-parameter-line");
+        await user.clear(line);
+        await user.type(line, "locale=fr");
+        await user.click(screen.getByTestId("run-dialog-agent-agent_http"));
+
+        expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("locale=fr");
+      });
+    });
+
+    describe("when the agent's default is text the line can't hold as written", () => {
+      const agentDefaulting = (defaultValue: string) => ({
+        ...HTTP_AGENT,
+        config: { ...HTTP_AGENT.config, runParameters: [{ name: "world", defaultValue }] },
+        parameters: [{ name: "world", type: "string" as const, defaultValue }],
+      });
+
+      /** @scenario "The parameters chip fills in the defaults the agent to be tested declares" */
+      it.each([
+        ["a comma", "calm,stormy"],
+        ["spaces at either end", " calm "],
+      ])("leaves a default with %s off the line, so the run takes it as declared", async (_, value) => {
+        const user = userEvent.setup();
+        mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, agentDefaulting(value)] });
+        renderDialog(scenarioOfHttpAgent(null));
+        await user.click(screen.getByTestId("customize-chip-params"));
+
+        await user.click(screen.getByTestId("run-dialog-agent-agent_http"));
+
+        expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("locale=de");
+      });
+
+      /** @scenario "The parameters chip fills in the defaults the agent to be tested declares" */
+      it("keeps a default that holds an equals sign, which the line reads back whole", async () => {
+        const user = userEvent.setup();
+        mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, agentDefaulting("mode=calm")] });
+        renderDialog(scenarioOfHttpAgent(null));
+        await user.click(screen.getByTestId("customize-chip-params"));
+
+        await user.click(screen.getByTestId("run-dialog-agent-agent_http"));
+
+        expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue(
+          "locale=de, world=mode=calm",
+        );
+      });
+    });
+  });
+
   describe("given an agent that declares its parameters", () => {
     /** A connected agent that declares "model" with a closed list of options. */
     const CONNECTED_AGENT = {

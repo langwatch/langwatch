@@ -32,7 +32,7 @@ function useCompareTransitions({
   const { setCompareRows } = planFields;
   const { target, setTarget, showParams, parameterLine, parameterRows } = fields;
   const { setShowParams, setParameterLine, setParameterRows } = fields;
-  const { setRowsRequested, secretValues } = fields;
+  const { setRowsRequested, setLineFollowsDeclarations, secretValues } = fields;
 
   /** Opens the rows on the agent and the line the dialog holds. */
   const enterCompare = useCallback(() => {
@@ -42,6 +42,8 @@ function useCompareTransitions({
     }
     const secretRows = (parameterRows ?? []).filter((row) => row.secret);
     setCompareRows(initialCompareRows({ target, parameterLine: line, agents }));
+    // The rows hold the line now, so the block it comes back to holds the row's line.
+    setLineFollowsDeclarations(false);
     setParameterLine("");
     setParameterRows(secretRows.length > 0 ? secretRows : null);
     setRowsRequested(secretRows.length > 0);
@@ -52,6 +54,7 @@ function useCompareTransitions({
     target,
     agents,
     setCompareRows,
+    setLineFollowsDeclarations,
     setParameterLine,
     setParameterRows,
     setRowsRequested,
