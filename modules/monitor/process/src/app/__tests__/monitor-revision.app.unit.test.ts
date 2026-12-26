@@ -3,6 +3,7 @@
  * A change sent with the revision it was made on lands on that reading of the monitor, or not at
  * all, so it never writes over another member's.
  * @see modules/monitor/specs/monitor-service.feature
+ * @see modules/monitor/specs/monitor-auto-pause.feature
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { realStatementDescriber } from "@langwatch/analytics-process/testing";
@@ -41,8 +42,17 @@ const SEED = monitorSchema.parse({
   query: EVERY_TRACE,
 });
 
-function harness() {
-  const repository = MemoryMonitorRepository.create({ seed: [{ ...SEED, evaluator: null }] });
+const PAUSED_ITSELF = {
+  enabled: false,
+  autoPausedAt: READ_AT,
+  autoPausedReason: "95% of evaluations failed in the last hour (114 of 120)",
+  autoPausedCause: "evaluator_timeout",
+};
+
+function harness(standing: Partial<typeof SEED> = {}) {
+  const repository = MemoryMonitorRepository.create({
+    seed: [{ ...SEED, ...standing, evaluator: null }],
+  });
   const recoverySwitch = new FakeRecoverySwitch();
   recoverySwitch.onlineEvaluationsEditor = true;
   const app = createMonitorTestApp({
@@ -93,5 +103,40 @@ describe("a change sent with the revision it was made on", () => {
     await expect(changeQuery()).rejects.toMatchObject({ code: "monitor_changed" });
 
     expect(await stored()).toMatchObject({ query: EVERY_TRACE, name: "Kindness" });
+  });
+});
+
+describe("a changed query sent with the revision it was made on", () => {
+  /** @scenario "Saving a changed query from the evaluator page turns a paused monitor back on" */
+  it("resumes a monitor that paused itself and clears why it paused", async () => {
+    const { changeQuery, stored } = harness(PAUSED_ITSELF);
+
+    await changeQuery();
+
+    expect(await stored()).toMatchObject({
+      query: CHECKOUT,
+      enabled: true,
+      autoPausedAt: null,
+      autoPausedReason: null,
+      autoPausedCause: null,
+    });
+  });
+
+  /** @scenario "Saving a changed query from the evaluator page turns a paused monitor back on" */
+  it("leaves it paused when the change names no query", async () => {
+    const { app, stored } = harness(PAUSED_ITSELF);
+
+    await app.patch({ ...ID, revision: READ_AT, changes: { sample: 0.5 } });
+
+    expect(await stored()).toMatchObject({ ...PAUSED_ITSELF, sample: 0.5 });
+  });
+
+  /** @scenario "Saving a changed query from the evaluator page keeps a monitor turned off by hand off" */
+  it("keeps a monitor a member turned off as it is", async () => {
+    const { changeQuery, stored } = harness({ enabled: false });
+
+    await changeQuery();
+
+    expect(await stored()).toMatchObject({ query: CHECKOUT, enabled: false });
   });
 });

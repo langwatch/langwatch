@@ -69,6 +69,7 @@ export class MonitorSaveService {
     return this.save({
       input,
       isFullSave: true,
+      canResume: true,
       namesPreconditions: true,
       kept: {},
     });
@@ -76,7 +77,7 @@ export class MonitorSaveService {
 
   /**
    * Applies a partial change, keeping every field the caller did not mention; with a revision, only
-   * to the monitor as the caller read it.
+   * to the monitor as the caller read it, where naming the query resumes one that paused itself.
    */
   async patch(input: MonitorPatchInput): Promise<Monitor> {
     const { id, projectId, changes, revision } = input;
@@ -90,6 +91,7 @@ export class MonitorSaveService {
 
     return this.save({
       isFullSave: false,
+      canResume: revision !== undefined && changes.query !== undefined,
       namesPreconditions: changes.preconditions !== undefined,
       kept: changes.checkType === undefined ? { keepsCheckType: true } : {},
       revision: revision && fromDate(revision),
@@ -104,7 +106,6 @@ export class MonitorSaveService {
           changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
         mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
         sample: changes.sample ?? existing.sample,
-        // A patch names what it changes, so a monitor that paused itself stays paused.
         enabled: changes.enabled,
         evaluatorId: changes.evaluatorId,
         evaluatorLabel: changes.evaluatorLabel,
@@ -129,13 +130,14 @@ export class MonitorSaveService {
   }
 
   /**
-   * Writes the monitor; only a full save resumes one that paused itself, or names a judge saved
-   * after it. Naming the preconditions, or a first query, makes a match answer to them (ADR-274);
-   * any other patch keeps the mark, so an older query row stays as is (ADR-239).
+   * Writes the monitor; only a full save names a judge saved after it. Naming the preconditions, or
+   * a first query, makes a match answer to them (ADR-274); any other patch keeps the mark, so an
+   * older query row stays as is (ADR-239).
    */
   private async save({
     input: given,
     isFullSave,
+    canResume,
     namesPreconditions,
     kept,
     revision,
@@ -143,6 +145,8 @@ export class MonitorSaveService {
   }: {
     input: MonitorUpdateInput;
     isFullSave: boolean;
+    /** Whether this write is the fix a monitor that paused itself waits for. */
+    canResume: boolean;
     namesPreconditions: boolean;
     kept: { keepsCheckType?: true };
     /** The updatedAt the caller read the monitor at, which the write holds to. */
@@ -175,7 +179,7 @@ export class MonitorSaveService {
       ...columns,
       ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
     };
-    const resumed = isFullSave && resumesOnSave({ existing, write: input });
+    const resumed = canResume && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
     const holds = revision !== undefined || keepsMarkedSettings({ input, columns });
@@ -200,6 +204,7 @@ export class MonitorSaveService {
       return this.save({
         input: given,
         isFullSave,
+        canResume,
         namesPreconditions,
         kept,
         revision,

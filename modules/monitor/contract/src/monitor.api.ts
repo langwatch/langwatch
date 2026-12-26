@@ -111,7 +111,8 @@ export interface MonitorApi {
   create(input: MonitorCreateInput): Promise<Monitor>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
   /**
-   * Applies a partial change, keeping every field the caller did not mention.
+   * Applies a partial change, keeping every field the caller did not mention. A query sent with
+   * a `revision` resumes a monitor that paused itself, as saving its settings does.
    * @throws MonitorChangedError when `revision` is sent and the monitor was written since.
    */
   patch(input: MonitorPatchInput): Promise<Monitor>;
