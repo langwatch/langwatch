@@ -168,7 +168,7 @@ func (c *Client) ResolveKey(ctx context.Context, key domain.PresentedKey) (*doma
 		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, err).WithRetryable(true)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, readErr := io.ReadAll(resp.Body)
 
 	if refusal, ok := connectRefusal(resp.StatusCode, respBody); ok {
 		return nil, herr.New(ctx, refusal, nil)
@@ -183,6 +183,10 @@ func (c *Client) ResolveKey(ctx context.Context, key domain.PresentedKey) (*doma
 		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, fmt.Errorf("control plane returned %d", resp.StatusCode)).WithRetryable(true)
 	}
 
+	// A prefix of the body can parse as complete JSON, so only a whole read counts.
+	if readErr != nil {
+		return nil, herr.New(ctx, domain.ErrAuthUpstream, nil, readErr).WithRetryable(true)
+	}
 	var result struct {
 		Token string `json:"jwt"`
 	}
@@ -452,9 +456,12 @@ func (c *Client) BudgetBucketSpend(ctx context.Context, budgetID, endUserID stri
 		return 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(resp.Body)
+	body, readErr := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("budget bucket spend returned %d", resp.StatusCode)
+	}
+	if readErr != nil {
+		return 0, fmt.Errorf("budget bucket spend body: %w", readErr)
 	}
 	var wire struct {
 		SpentMicroUSD int64 `json:"spent_micro_usd"`
