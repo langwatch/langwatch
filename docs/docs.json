@@ -552,6 +552,7 @@
               "integration/python/integrations/open-ai-agents",
               "integration/python/integrations/pydantic-ai",
               "integration/typescript/integrations/mastra",
+              "integration/typescript/integrations/eve",
               "integration/python/integrations/dspy",
               {
                 "group": "DSPy Optimization",
