@@ -395,7 +395,9 @@ Pick the code path when every scenario change goes through code review anyway. P
 On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
-  **Not yet available:** the code path needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so no published version runs it. The hybrid path runs on TypeScript `langwatch` 3.2.0 or later and Python `langwatch` 2.2.0 or later.
+  **Not yet available:** the code path passes its test data to `scenario.run` as `state` and reports setup and teardown to LangWatch, and no release of `langwatch-scenario` or `@langwatch/scenario` up to and including 2.0.0 does either. On 2.0.0, a test can still create and delete its data around `scenario.run` and put the ids in the scenario description, which the judge and the simulated user read. Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version.
+
+  The hybrid path runs on TypeScript `langwatch` 3.2.0 or later and Python `langwatch` 2.2.0 or later.
 </Note>
 
 ## Why test data makes results repeatable
@@ -607,7 +609,7 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
 
 <Note>
-  **Not yet available:** on the code path, passing the state to `scenario.run` needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so it does not run on a published version.
+  **Not yet available:** on the code path, no release of `langwatch-scenario` or `@langwatch/scenario` up to and including 2.0.0 accepts the state in `scenario.run`, and Python 2.0.0 raises a `TypeError` for `state=`. On 2.0.0, put Anna's real order id and total in the scenario description instead: the judge and the simulated user read the description, so the criteria above still hold the agent to the actual data. Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version.
 </Note>
 
 ## Judge from traces, not from claims
@@ -5315,7 +5317,9 @@ When a scenario needs data to exist first, such as a customer with an order to r
 Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. In Python, which setup counts is [described below](#how-pytest-and-vitest-report-setup-and-teardown). [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
 <Note>
-  **Not yet available:** `state` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so they do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later.
+  **Not yet available:** no release of `langwatch-scenario` or `@langwatch/scenario` up to and including 2.0.0 has `state`, the scenario marker or the setup and teardown reporting, and Python 2.0.0 raises a `TypeError` for `state=`. On 2.0.0, create and delete the data in the test as above, leave out `state`, and put the ids in the scenario description, which the judge and the simulated user read. LangWatch shows no setup or teardown on those runs.
+
+  Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version. The TypeScript reporting also needs vitest 4.1 or later.
 </Note>
 
 ### How pytest and vitest report setup and teardown
@@ -36010,11 +36014,15 @@ description: Create Anna's customer and order in a pytest test or vitest hooks, 
 ---
 
 <Note>
-  **Not yet available:** `state=` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript) that is not published yet, so these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. To get the release, install the latest version with:
+  **Not yet available:** no release of `langwatch-scenario` (Python) or `@langwatch/scenario` (TypeScript) up to and including 2.0.0 has `state=`, the `scenario` marker or the setup and teardown reporting, so these examples do not run on 2.0.0 as written.
+
+  On 2.0.0, keep the setup and teardown, leave out `state`, and put the ids in the scenario description, which the judge and the simulated user read. In Python, remove the `@pytest.mark.scenario` line, which 2.0.0 does not register, and pass the set to `scenario.run` as `set_id`. In TypeScript, pass `setId` and `id` to `scenario.run`, since 2.0.0 does not read `meta.scenario`. LangWatch shows no setup or teardown on those runs.
+
+  Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version. The TypeScript reporting also needs vitest 4.1 or later. Once a release adds them, upgrade with:
 
   ```bash
-  uv add langwatch-scenario                            # Python
-  npm install @langwatch/scenario "vitest@>=4.1"       # TypeScript
+  uv add langwatch-scenario --upgrade-package langwatch-scenario   # Python
+  npm install @langwatch/scenario "vitest@>=4.1"                   # TypeScript
   ```
 </Note>
 

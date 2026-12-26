@@ -276,7 +276,9 @@ When a scenario needs data to exist first, such as a customer with an order to r
 Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. In Python, which setup counts is [described below](#how-pytest-and-vitest-report-setup-and-teardown). [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
 <Note>
-  **Not yet available:** `state` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so they do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later.
+  **Not yet available:** no release of `langwatch-scenario` or `@langwatch/scenario` up to and including 2.0.0 has `state`, the scenario marker or the setup and teardown reporting, and Python 2.0.0 raises a `TypeError` for `state=`. On 2.0.0, create and delete the data in the test as above, leave out `state`, and put the ids in the scenario description, which the judge and the simulated user read. LangWatch shows no setup or teardown on those runs.
+
+  Check the [Scenario releases](https://github.com/langwatch/scenario/releases) for a later version. The TypeScript reporting also needs vitest 4.1 or later.
 </Note>
 
 ### How pytest and vitest report setup and teardown
