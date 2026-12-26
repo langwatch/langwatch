@@ -80,7 +80,7 @@ describe("EvaluationGuardrailCheckService", () => {
   });
 
   describe("when the evaluator's code finds no free slot", () => {
-    const busy = { status: "error", details: "try again", traceback: [] } as const;
+    const busy = { status: "error" as const, details: "try again", traceback: [] as string[] };
 
     /** @scenario "a guardrail whose code found no free slot follows its failure mode" */
     it.each([
