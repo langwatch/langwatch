@@ -39,6 +39,11 @@ async function aMinuteLater() {
   await settled();
 }
 
+/** Saves this process's counts, as its timer does once a minute. */
+async function savedUse(org: Organization) {
+  await org.app.findPiiRedactionUsage({ since: NOW, until: NOW + 1 });
+}
+
 async function settled() {
   for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
 }
@@ -277,6 +282,52 @@ describe("given an organization whose checks reached 100 USD this month", () => 
       org.app.setPiiCheckTerms({ ...ORGANIZATION, kind: "none" }),
     ).resolves.toMatchObject({ monthlyMaximumNanoUsd: 100 * USD, pausedUntil: JANUARY });
     await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toEqual(MAXIMUM_REACHED);
+  });
+});
+
+describe("given an organization whose maximum is the price of one check", () => {
+  /** @scenario "Every kind of check counts towards the maximum" */
+  it.each([
+    { name: "evaluator", run: (org: Organization) => org.app.evaluatePiiOnModel(CHECK) },
+    {
+      name: "guardrail",
+      run: (org: Organization) => org.app.evaluatePiiOnModel({ ...CHECK, guardrail: true }),
+    },
+    { name: "/v1/pii detect call", run: (org: Organization) => org.app.detectPii(CALL) },
+    { name: "/v1/pii redact call", run: (org: Organization) => org.app.redactPii(CALL) },
+  ])("pauses the next check after one $name", async ({ run }) => {
+    const org = await dataPrivacyOverMemory({ accepted: true, flags: API_CALLS_ON });
+    await org.app.setPiiCheckTerms({
+      ...ORGANIZATION,
+      kind: "maximum",
+      monthlyMaximumUsd: PRICE / USD,
+    });
+
+    await run(org);
+    await savedUse(org);
+    await aMinuteLater();
+
+    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
+      usedNanoUsd: PRICE,
+      pausedUntil: JANUARY,
+    });
+    await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toEqual(MAXIMUM_REACHED);
+  });
+});
+
+describe("given an evaluator whose text was checked a moment ago", () => {
+  /** @scenario "A repeated check counts again" */
+  it("counts what is billed, one price for each check", async () => {
+    const org = await dataPrivacyOverMemory({ accepted: true });
+
+    await org.app.evaluatePiiOnModel(CHECK);
+    await org.app.evaluatePiiOnModel(CHECK);
+    await savedUse(org);
+
+    await expect(pricesOf(org)).resolves.toEqual([PRICE, PRICE]);
+    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
+      usedNanoUsd: 2 * PRICE,
+    });
   });
 });
 

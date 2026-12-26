@@ -74,6 +74,18 @@ Feature: PII checks have a price of their own and a monthly maximum
       And the model is not called and nothing is priced
 
     @integration
+    Scenario: Every kind of check counts towards the maximum
+      Given an organization whose maximum is the price of one check
+      When it runs a PII evaluator, a PII guardrail, or a /v1/pii call
+      Then that one check reaches the maximum, and the next check does not run
+
+    @integration
+    Scenario: A repeated check counts again
+      Given an evaluator whose text was checked a moment ago
+      When the same text is checked again and answered from the earlier answer
+      Then both checks count towards the maximum, as both are billed
+
+    @integration
     Scenario: The maximum holds whoever pays
       Given an organization at its maximum that accepted no price, or whose traces LangWatch pays for
       When it runs a PII evaluator, or a paid-only /v1/pii call
