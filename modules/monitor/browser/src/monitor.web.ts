@@ -6,7 +6,11 @@
 
 import { defineBrowserModule } from "@langwatch/browser";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import { EvaluatorEditorPageToken, PiiPriceQuestionToken } from "@langwatch/monitor-client";
+import {
+  EvaluatorEditorPageToken,
+  PiiPriceConfirmToken,
+  PiiPriceQuestionToken,
+} from "@langwatch/monitor-client";
 
 export const monitorWeb = defineBrowserModule("monitor")
   .withHosts({
@@ -16,6 +20,11 @@ export const monitorWeb = defineBrowserModule("monitor")
   .lends(PiiPriceQuestionToken, {
     load: async () => ({
       default: (await import("./ui/sections/pii-price-question.tsx")).PiiPriceQuestion,
+    }),
+  })
+  .lends(PiiPriceConfirmToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/pii-price-confirm.tsx")).PiiPriceConfirm,
     }),
   })
   .withScreens({

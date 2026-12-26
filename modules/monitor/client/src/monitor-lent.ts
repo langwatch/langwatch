@@ -49,6 +49,18 @@ export type PiiPriceQuestionProps = {
 export const PiiPriceQuestionToken =
   uiTokens("monitor").component<PiiPriceQuestionProps>("piiPriceQuestion");
 
+/** The price of PII detection that is on without a yes: a button that shows it. */
+export type PiiPriceConfirmProps = {
+  projectId: string;
+  /** The check it is asked for, which names the button. */
+  name: string;
+  onConfirm: () => void;
+};
+
+/** Draws nothing where PII detection has no price. */
+export const PiiPriceConfirmToken =
+  uiTokens("monitor").component<PiiPriceConfirmProps>("piiPriceConfirm");
+
 /** The evaluator page: How to judge beside Test it, with its own header and Save. */
 export type EvaluatorEditorPageProps = {
   projectId: string;

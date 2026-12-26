@@ -5,7 +5,7 @@ import {
   type GatewayGuardrailDirection,
   type GatewayGuardrailResource,
 } from "@langwatch/gateway-contract";
-import { fromDate, nowInstant, toDate } from "@langwatch/time";
+import { fromDate, type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
 import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
@@ -63,6 +63,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       evaluatorLabel: input.evaluatorLabel,
       variables: input.variables,
       usesMonitor: input.usesMonitor,
+      piiPriceConfirmedAt: input.piiPriceConfirmedAt ? toDate(input.piiPriceConfirmedAt) : null,
       direction: input.direction,
       failureMode: input.failureMode ?? "FAIL_CLOSED",
       createdById: input.actorUserId,
@@ -77,10 +78,8 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
   }
 
   async update(input: GatewayGuardrailUpdateRow): Promise<GatewayGuardrailResource> {
-    const live = this.#live(input.projectId).find(({ id }) => id === input.id);
-    if (live?.updatedAt.getTime() !== input.readAt.epochMilliseconds) {
-      throw new GatewayGuardrailChangedError();
-    }
+    this.#assertUnchanged(input);
+    const { piiPriceConfirmedAt: yes } = input;
     return this.#replace(input, {
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.description === undefined ? {} : { description: input.description }),
@@ -89,8 +88,22 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       ...(input.variables === undefined ? {} : { variables: input.variables }),
       ...(input.direction === undefined ? {} : { direction: input.direction }),
       ...(input.failureMode === undefined ? {} : { failureMode: input.failureMode }),
+      ...(yes === undefined ? {} : { piiPriceConfirmedAt: yes && toDate(yes) }),
       updatedById: input.actorUserId,
     });
+  }
+
+  async confirmPiiPrice(input: {
+    id: string;
+    projectId: string;
+    readAt: Instant;
+    confirmedAt: Instant;
+  }): Promise<GatewayGuardrailResource> {
+    const row = this.#assertUnchanged(input);
+    const next = { ...row, piiPriceConfirmedAt: toDate(input.confirmedAt) };
+    this.store.guardrails.set(row.id, next);
+
+    return { ...next };
   }
 
   async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {
@@ -132,6 +145,18 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
           byCodePoint(left.name, right.name),
       )
       .map((row) => ({ ...row }));
+  }
+
+  #assertUnchanged(input: {
+    id: string;
+    projectId: string;
+    readAt: Instant;
+  }): GatewayGuardrailResource {
+    const live = this.#live(input.projectId).find(({ id }) => id === input.id);
+    if (live?.updatedAt.getTime() !== input.readAt.epochMilliseconds) {
+      throw new GatewayGuardrailChangedError();
+    }
+    return live;
   }
 
   #replace(

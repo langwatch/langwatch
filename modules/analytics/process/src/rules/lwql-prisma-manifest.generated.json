@@ -25799,6 +25799,15 @@
           "documentation": "Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285."
         },
         {
+          "name": "piiPriceConfirmedAt",
+          "columnName": "piiPriceConfirmedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When a member said yes to its PII price in the app; one made on a monitor keeps it there."
+        },
+        {
           "name": "direction",
           "columnName": "direction",
           "type": "GatewayGuardrailDirection",

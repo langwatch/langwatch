@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePiiPriceConfirm } from "../../../behavior/use-pii-price-confirm.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import { PiiPriceConfirm } from "../pii-price-confirm.tsx";
 import { PiiPriceDialog } from "../pii-price-dialog.tsx";
 
 type Read = { data?: unknown; isLoading?: boolean; isError?: boolean };
@@ -77,6 +78,36 @@ beforeEach(() => {
   reads.detected = {};
   reads.readAgain.mockReset();
   reads.run.mockReset();
+});
+
+describe("given a peer's check that runs PII detection without a yes", () => {
+  const offer = (piiPriced: boolean) =>
+    renderWithMonitorHost(
+      <PiiPriceConfirm projectId="proj-1" name="Block PII" onConfirm={reads.run} />,
+      new FakeMonitorHost({ piiPriced, scope: { organizationId: "org-1" } }),
+    );
+
+  /** @scenario "PII detection that is on without a yes offers its price again" */
+  it("shows the price, and hands over the yes", async () => {
+    reads.detected = { data: { currency: "USD" } };
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    offer(true);
+
+    await user.click(screen.getByRole("button", { name: "Confirm the price of Block PII" }));
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent("Confirm the price of PII detection?");
+    expect(dialog).toHaveTextContent(DOLLARS);
+    await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+    expect(reads.run).toHaveBeenCalledOnce();
+  });
+
+  /** @scenario "Where PII detection has no price it is switched on without a question" */
+  it("offers nothing where PII detection has no price", () => {
+    offer(false);
+
+    expect(screen.queryByTestId("pii-confirm-price")).toBeNull();
+  });
 });
 
 describe("given PII detection on LangWatch Cloud", () => {

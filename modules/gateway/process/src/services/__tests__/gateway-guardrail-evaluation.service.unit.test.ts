@@ -72,6 +72,7 @@ function guardrailsOf({
       ...row,
       evaluatorLabel: null,
       variables: null,
+      piiPriceConfirmedAt: null,
       usesMonitor: true,
       id,
       projectId: PROJECT_ID,

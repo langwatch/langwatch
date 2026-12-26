@@ -1,4 +1,3 @@
-import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import {
   type Evaluator,
   type EvaluatorApi,
@@ -11,6 +10,7 @@ import {
   defaultGatewayGuardrailVariables,
   type GatewayGuardrailDirection,
   type GatewayGuardrailEvaluator,
+  type GatewayGuardrailResource,
   GatewayGuardrailEngineNotAllowedError,
   GatewayGuardrailEvaluatorInvalidError,
   readGatewayGuardrailRefusal,
@@ -21,7 +21,8 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
-  guardrailConfigOf,
+  detectsPii,
+  guardrailCheckTypeOf,
   guardrailEngineOf,
   guardrailFieldsOf,
   guardrailSettingsOf,
@@ -103,8 +104,37 @@ export class GatewayGuardrailEvaluatorService {
     return choiceOf(atLabel);
   }
 
-  /** The variables a guardrail saves, defaulted when none are named; refuses what cannot run. */
-  async variablesFor({
+  /** The guardrails whose own evaluator, at their label, detects personal data. */
+  async idsDetectingPii({
+    projectId,
+    guardrails,
+  }: {
+    projectId: string;
+    guardrails: readonly GatewayGuardrailResource[];
+  }): Promise<ReadonlySet<string>> {
+    const naming = guardrails.filter(({ usesMonitor }) => !usesMonitor);
+    if (naming.length === 0) return new Set();
+    const evaluators = new Map(
+      (await this.deps.evaluators.getAll({ projectId })).map((row) => [row.id, row]),
+    );
+    const detecting = await Promise.all(
+      naming.map(async ({ id, evaluatorId, evaluatorLabel: label }) => {
+        const evaluator = evaluators.get(evaluatorId);
+        if (!evaluator) return [];
+        const version = label
+          ? await this.deps.evaluators.atLabelOrLatest({ evaluator, label })
+          : evaluator;
+        return detectsPii(version) ? [id] : [];
+      }),
+    );
+    return new Set(detecting.flat());
+  }
+
+  /**
+   * What a guardrail saves: its variables, defaulted when none are named, and whether the version
+   * detects personal data. Refuses what cannot run.
+   */
+  async checkedChoice({
     projectId,
     evaluatorId,
     label,
@@ -116,7 +146,7 @@ export class GatewayGuardrailEvaluatorService {
     label: string | null;
     direction: GatewayGuardrailDirection;
     variables: GatewayGuardrailVariables | undefined;
-  }): Promise<GatewayGuardrailVariables> {
+  }): Promise<{ variables: GatewayGuardrailVariables; detectsPii: boolean }> {
     const { fields, ...engine } = await this.getAt({ projectId, evaluatorId, label });
     const { engineKind } = engine;
     const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction });
@@ -127,7 +157,7 @@ export class GatewayGuardrailEvaluatorService {
     if (Object.keys(problems).length > 0) {
       throw new GatewayGuardrailVariablesInvalidError(problems);
     }
-    return chosen;
+    return { variables: chosen, detectsPii: engine.detectsPii };
   }
 
   /**
@@ -174,6 +204,7 @@ function choiceOf(evaluator: EvaluatorWithFields): GatewayGuardrailEvaluator {
     name: evaluator.name,
     slug: evaluator.slug,
     ...guardrailEngineOf(evaluator),
+    detectsPii: detectsPii(evaluator),
     labels: (evaluator.labels ?? []).map(({ label }) => label),
     fields: guardrailFieldsOf(evaluator),
   };
@@ -183,11 +214,7 @@ function runOf(evaluator: Evaluator): GuardrailEvaluatorRun {
   const verdict = readVerdictEngine(evaluator);
   return {
     evaluatorId: evaluator.id,
-    checkType: resolveEvaluatorEngine({
-      config: guardrailConfigOf(evaluator.config),
-      checkType: "",
-      evaluator,
-    }),
+    checkType: guardrailCheckTypeOf(evaluator),
     settings: guardrailSettingsOf(evaluator),
     workflowId: evaluator.type === "workflow" ? evaluator.workflowId : null,
     evaluatorVersion: evaluator.version ?? null,

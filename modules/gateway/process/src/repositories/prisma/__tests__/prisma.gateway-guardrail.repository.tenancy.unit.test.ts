@@ -102,4 +102,20 @@ describe("given the Prisma guardrail repository behind the tenancy guard", () =>
       expect(guard.admitted).toEqual(["queryRaw", "findFirst", "update"]);
     });
   });
+
+  describe("when a yes to the price of PII detection is kept", () => {
+    it("is admitted because every statement names the guardrail's project", async () => {
+      const { guard, repository } = repositoryBehindTheGuard();
+      const readAt = fromDate(ROW.updatedAt);
+
+      await repository.confirmPiiPrice({
+        id: "guardrail_1",
+        projectId: "project_1",
+        readAt,
+        confirmedAt: readAt,
+      });
+
+      expect(guard.admitted).toEqual(["queryRaw", "findFirst", "update"]);
+    });
+  });
 });

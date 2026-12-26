@@ -13,16 +13,20 @@ import type {
 } from "@langwatch/gateway-contract";
 import { type FormEvent, useId, useState } from "react";
 
+import { useGatewayHost } from "../../../../model/gateway-host.ts";
 import { hasGuardrailProblems, useGuardrailForm } from "../../behavior/use-guardrail-form.ts";
+import { useGuardrailPiiPriceAsk } from "../../behavior/use-guardrail-pii-price.tsx";
 import { useSaveGuardrail } from "../../behavior/use-save-guardrail.ts";
 import {
   type EditableGuardrail,
   GUARDRAIL_FAILURE,
   GUARDRAIL_MOMENT,
+  guardrailPiiPriceOf,
   guardrailRefusalText,
 } from "../../model/guardrail-choices.ts";
 import { GuardrailEvaluatorFields } from "../blocks/guardrail-evaluator-fields.tsx";
 import { GuardrailVariablesFields } from "../blocks/guardrail-variables-fields.tsx";
+import { GuardrailPiiPrice } from "./guardrail-pii-price.tsx";
 
 const MOMENTS: readonly GatewayGuardrailDirection[] = ["PRE", "POST", "STREAM_CHUNK"];
 const FAILURES: readonly GatewayGuardrailFailureMode[] = ["FAIL_CLOSED", "FAIL_OPEN"];
@@ -53,13 +57,21 @@ export function EvaluatorGuardrailDrawer({
     virtualKeyId,
     onClose,
   });
+  const canManage = useGatewayHost().hasPermission("gatewayGuardrails:manage");
+  const price = useGuardrailPiiPriceAsk({ projectId });
+  const priceNeeded = guardrailPiiPriceOf({
+    guardrail,
+    confirmedAt: current?.piiPriceConfirmedAt,
+    version,
+    choice: values,
+  });
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSaving || form.isReadingLabel || form.isLabelUnread) return;
     setIsAttempted(true);
     if (hasGuardrailProblems(problems)) return;
-    void save({
+    const write = {
       name: values.name.trim(),
       description: values.description || null,
       evaluatorId: values.evaluatorId,
@@ -67,6 +79,10 @@ export function EvaluatorGuardrailDrawer({
       variables,
       direction: values.direction,
       failureMode: values.failureMode,
+    };
+    price.ask({
+      startsPii: priceNeeded === "asked_on_save",
+      run: (answer) => void save({ ...write, ...answer }),
     });
   };
 
@@ -74,123 +90,129 @@ export function EvaluatorGuardrailDrawer({
     return <GuardrailNotOnYet onTurnOn={turnOn} isSaving={isSaving} onClose={onClose} />;
   }
   return (
-    <Drawer
-      open
-      onClose={onClose}
-      size="md"
-      title={guardrail ? "Edit guardrail" : "New guardrail"}
-      busy={isSaving}
-      loading={form.isLoading}
-      error={form.loadError}
-      footer={{
-        cancel: { onClick: onClose },
-        busy: isSaving,
-        primaryAction: {
-          label: primaryLabelOf({ guardrail, virtualKeyId }),
-          type: "submit",
-          form: formId,
-          loading: isSaving,
-          disabledReason: form.isReadingLabel ? "Reading the version at this label" : undefined,
-          "data-testid": "gateway-guardrail-submit",
-        },
-      }}
-    >
-      <form id={formId} noValidate onSubmit={submit}>
-        <VStack align="stretch" gap={5}>
-          <Field.Root required invalid={isAttempted && !!problems.name}>
-            <Field.Label>Name</Field.Label>
-            <Input
-              data-testid="gateway-guardrail-name"
-              value={values.name}
-              onChange={(event) => change({ name: event.target.value })}
-              placeholder="e.g. block PII on requests"
-            />
-            <Field.ErrorText>{problems.name}</Field.ErrorText>
-          </Field.Root>
-
-          <Field.Root>
-            <Field.Label>Description</Field.Label>
-            <Textarea
-              value={values.description}
-              onChange={(event) => change({ description: event.target.value })}
-              rows={2}
-              placeholder="Why this guardrail exists"
-            />
-          </Field.Root>
-
-          <GuardrailEvaluatorFields form={form} isAttempted={isAttempted} />
-
-          <Field.Root required>
-            <Field.Label>When it runs</Field.Label>
-            <NativeSelect.Root size="sm">
-              <NativeSelect.Field
-                data-testid="gateway-guardrail-direction"
-                value={values.direction}
-                onChange={(event) =>
-                  change({
-                    direction:
-                      MOMENTS.find((moment) => moment === event.target.value) ?? values.direction,
-                  })
-                }
-              >
-                {MOMENTS.map((moment) => (
-                  <option
-                    key={moment}
-                    value={moment}
-                    disabled={
-                      moment === "STREAM_CHUNK" &&
-                      !!version &&
-                      version.refusal === null &&
-                      !!guardrailRefusalText({ evaluator: version, direction: moment })
-                    }
-                  >
-                    {GUARDRAIL_MOMENT[moment].label}
-                  </option>
-                ))}
-              </NativeSelect.Field>
-            </NativeSelect.Root>
-            <Field.HelperText>{GUARDRAIL_MOMENT[values.direction].help}</Field.HelperText>
-          </Field.Root>
-
-          {version &&
-            !guardrailRefusalText({ evaluator: version, direction: values.direction }) && (
-              <GuardrailVariablesFields
-                fields={version.fields}
-                direction={values.direction}
-                variables={variables}
-                problems={isAttempted ? problems.variables : {}}
-                onMap={form.mapVariable}
+    <>
+      <Drawer
+        open
+        onClose={onClose}
+        size="md"
+        title={guardrail ? "Edit guardrail" : "New guardrail"}
+        busy={isSaving}
+        loading={form.isLoading}
+        error={form.loadError}
+        footer={{
+          cancel: { onClick: onClose },
+          busy: isSaving,
+          primaryAction: {
+            label: primaryLabelOf({ guardrail, virtualKeyId }),
+            type: "submit",
+            form: formId,
+            loading: isSaving,
+            disabledReason: form.isReadingLabel ? "Reading the version at this label" : undefined,
+            "data-testid": "gateway-guardrail-submit",
+          },
+        }}
+      >
+        <form id={formId} noValidate onSubmit={submit}>
+          <VStack align="stretch" gap={5}>
+            <Field.Root required invalid={isAttempted && !!problems.name}>
+              <Field.Label>Name</Field.Label>
+              <Input
+                data-testid="gateway-guardrail-name"
+                value={values.name}
+                onChange={(event) => change({ name: event.target.value })}
+                placeholder="e.g. block PII on requests"
               />
+              <Field.ErrorText>{problems.name}</Field.ErrorText>
+            </Field.Root>
+
+            <Field.Root>
+              <Field.Label>Description</Field.Label>
+              <Textarea
+                value={values.description}
+                onChange={(event) => change({ description: event.target.value })}
+                rows={2}
+                placeholder="Why this guardrail exists"
+              />
+            </Field.Root>
+
+            <GuardrailEvaluatorFields form={form} isAttempted={isAttempted} />
+            {guardrail && canManage && priceNeeded === "unconfirmed" && (
+              <GuardrailPiiPrice projectId={projectId} guardrail={guardrail} />
             )}
 
-          {values.direction !== "STREAM_CHUNK" && (
             <Field.Root required>
-              <Field.Label>If the evaluator is slow or fails</Field.Label>
+              <Field.Label>When it runs</Field.Label>
               <NativeSelect.Root size="sm">
                 <NativeSelect.Field
-                  data-testid="gateway-guardrail-failure-mode"
-                  value={values.failureMode}
+                  data-testid="gateway-guardrail-direction"
+                  value={values.direction}
                   onChange={(event) =>
                     change({
-                      failureMode:
-                        FAILURES.find((failure) => failure === event.target.value) ??
-                        values.failureMode,
+                      direction:
+                        MOMENTS.find((moment) => moment === event.target.value) ?? values.direction,
                     })
                   }
                 >
-                  {FAILURES.map((failure) => (
-                    <option key={failure} value={failure}>
-                      {GUARDRAIL_FAILURE[failure].label}
+                  {MOMENTS.map((moment) => (
+                    <option
+                      key={moment}
+                      value={moment}
+                      disabled={
+                        moment === "STREAM_CHUNK" &&
+                        !!version &&
+                        version.refusal === null &&
+                        !!guardrailRefusalText({ evaluator: version, direction: moment })
+                      }
+                    >
+                      {GUARDRAIL_MOMENT[moment].label}
                     </option>
                   ))}
                 </NativeSelect.Field>
               </NativeSelect.Root>
-              <Field.HelperText>{GUARDRAIL_FAILURE[values.failureMode].help}</Field.HelperText>
+              <Field.HelperText>{GUARDRAIL_MOMENT[values.direction].help}</Field.HelperText>
             </Field.Root>
-          )}
-        </VStack>
-      </form>
-    </Drawer>
+
+            {version &&
+              !guardrailRefusalText({ evaluator: version, direction: values.direction }) && (
+                <GuardrailVariablesFields
+                  fields={version.fields}
+                  direction={values.direction}
+                  variables={variables}
+                  problems={isAttempted ? problems.variables : {}}
+                  onMap={form.mapVariable}
+                />
+              )}
+
+            {values.direction !== "STREAM_CHUNK" && (
+              <Field.Root required>
+                <Field.Label>If the evaluator is slow or fails</Field.Label>
+                <NativeSelect.Root size="sm">
+                  <NativeSelect.Field
+                    data-testid="gateway-guardrail-failure-mode"
+                    value={values.failureMode}
+                    onChange={(event) =>
+                      change({
+                        failureMode:
+                          FAILURES.find((failure) => failure === event.target.value) ??
+                          values.failureMode,
+                      })
+                    }
+                  >
+                    {FAILURES.map((failure) => (
+                      <option key={failure} value={failure}>
+                        {GUARDRAIL_FAILURE[failure].label}
+                      </option>
+                    ))}
+                  </NativeSelect.Field>
+                </NativeSelect.Root>
+                <Field.HelperText>{GUARDRAIL_FAILURE[values.failureMode].help}</Field.HelperText>
+              </Field.Root>
+            )}
+          </VStack>
+        </form>
+      </Drawer>
+      {price.question}
+    </>
   );
 }
 

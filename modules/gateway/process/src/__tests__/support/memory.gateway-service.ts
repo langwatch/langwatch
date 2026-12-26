@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -37,6 +38,7 @@ export function memoryGatewayService({
       evaluators: createApiFixture<EvaluatorApi>({}),
       guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: createApiFixture<MonitorApi>({}),
+      privacy: createApiFixture<DataPrivacyApi>({}),
       projects,
       audit: repositories.audit,
       virtualKeys: repositories.virtualKeys,

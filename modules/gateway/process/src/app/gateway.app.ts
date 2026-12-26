@@ -96,6 +96,7 @@ import {
   type UpdateGatewayA2aTargetInput,
   type UpdateProjectGatewayA2aTargetInput,
   type ArchiveGatewayGuardrailInput,
+  type ConfirmGatewayGuardrailPiiPriceInput,
   type CreateGatewayBudgetInput,
   type CreateGatewayCacheRuleInput,
   type CreateGatewayGuardrailInput,
@@ -142,6 +143,7 @@ import {
   type GatewayUsageSummary,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type ListedGatewayGuardrail,
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
   type GatewayBudgetScopeTarget,
@@ -870,6 +872,8 @@ type GatewayControlPlanePeers = Readonly<{
   evaluators: EvaluatorApi;
   /** The monitors a guardrail attachment names. */
   monitors: MonitorApi;
+  /** Whether the organization's plan runs PII detection, for a guardrail that starts it. */
+  dataPrivacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   /** The deployment's own providers, which a license's managed key dispatches on. */
   platformProviders: GatewayPlatformProviders;
   /** The stored provider row a judge's model runs on, which one-provider budgets name. */
@@ -960,6 +964,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
         flags: peers.featureFlags,
       }),
       monitors: peers.monitors,
+      privacy: peers.dataPrivacy,
       projects,
       audit: repositories.audit,
       virtualKeys: repositories.virtualKeys,
@@ -1357,6 +1362,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         organizations: setup.dependencies.organizations,
         evaluators: setup.dependencies.evaluators,
         monitors: setup.dependencies.monitors,
+        dataPrivacy: setup.dependencies.dataPrivacy,
         platformProviders: setup.dependencies.modelProviders,
         providerRows: setup.dependencies.modelProviders,
         featureFlags: setup.dependencies.featureFlags,
@@ -2414,7 +2420,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.budgetDecisions.reset(input);
   }
 
-  listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]> {
+  listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]> {
     return this.#dependencies.budgetDecisions.guardrailList(projectId);
   }
 
@@ -2443,6 +2449,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
     return this.#dependencies.budgetDecisions.guardrailUpdate(input);
+  }
+
+  confirmGuardrailPiiPrice(
+    input: ConfirmGatewayGuardrailPiiPriceInput,
+  ): Promise<GatewayGuardrailResource> {
+    return this.#dependencies.budgetDecisions.guardrailConfirmPiiPrice(input);
   }
 
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void> {

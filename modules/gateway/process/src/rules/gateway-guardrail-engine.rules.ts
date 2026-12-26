@@ -2,12 +2,16 @@
  * Whether an evaluator version may hold a request open: decision models, specialised models and
  * code may, anything that waits on a language model or a query may not (ADR-285).
  */
-import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
+import {
+  resolveEvaluatorEffectiveSettings,
+  resolveEvaluatorEngine,
+} from "@langwatch/evaluation-contract";
 import {
   type Evaluator,
   type EvaluatorEngine,
   type EvaluatorField,
   findEvaluatorDefinitions,
+  PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   readEvaluatorEngine,
   takesProjectModel,
@@ -59,6 +63,16 @@ export function guardrailEngineOf(
   return { engineKind: reading.engine.kind, ...engineRefusal(reading.engine) };
 }
 
+/** The evaluator type a version runs, as every other run of it resolves it. */
+export function guardrailCheckTypeOf(evaluator: Evaluator): string {
+  const config = guardrailConfigOf(evaluator.config);
+  return resolveEvaluatorEngine({ config, checkType: "", evaluator });
+}
+
+export function detectsPii(evaluator: Evaluator): boolean {
+  return guardrailCheckTypeOf(evaluator) === PII_DETECTION_EVALUATOR;
+}
+
 type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"> & {
   fields: readonly EvaluatorField[];
 };
@@ -100,6 +114,6 @@ export function guardrailSettingsOf({
   return settings ?? {};
 }
 
-export function guardrailConfigOf(config: Evaluator["config"]): Record<string, unknown> {
+function guardrailConfigOf(config: Evaluator["config"]): Record<string, unknown> {
   return config !== null && typeof config === "object" && !Array.isArray(config) ? config : {};
 }

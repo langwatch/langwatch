@@ -715,6 +715,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       evaluatorLabel: "omit", // exposing it changes the view and needs a reprovision step
       variables: "omit", // exposing it changes the view and needs a reprovision step
       usesMonitor: "omit", // which of two ways the guardrail runs; internal until monitors go
+      piiPriceConfirmedAt: "omit", // the app's own record of a yes; the check never reads it
       Direction: { source: "direction" },
       FailureMode: { source: "failureMode" },
       ArchivedAt: { source: "archivedAt" },

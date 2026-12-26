@@ -8,7 +8,7 @@ import {
   gatewayGuardrailVariablesSchema,
 } from "@langwatch/gateway-contract";
 import type { GatewayGuardrail, Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
-import { nowInstant, toDate } from "@langwatch/time";
+import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
 import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
@@ -111,6 +111,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         evaluatorLabel: input.evaluatorLabel,
         ...(input.variables ? { variables: input.variables } : {}),
         usesMonitor: input.usesMonitor,
+        piiPriceConfirmedAt: input.piiPriceConfirmedAt ? toDate(input.piiPriceConfirmedAt) : null,
         direction: input.direction,
         failureMode: input.failureMode ?? "FAIL_CLOSED",
         createdById: input.actorUserId,
@@ -126,18 +127,9 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
   ): Promise<GatewayGuardrailResource> {
     if (!transaction) return this.database.$transaction((opened) => this.update(input, opened));
 
-    const { id, projectId, readAt } = input;
+    const { id, projectId, readAt, piiPriceConfirmedAt } = input;
     const client = transaction as Prisma.TransactionClient;
-    // Locked first, so of two edits that read the same row the second sees the first one's write.
-    await client.$queryRaw`
-      SELECT "id" FROM "GatewayGuardrail"
-       WHERE "projectId" = ${projectId} AND "id" = ${id} FOR UPDATE
-    `;
-    const unchanged = await client.gatewayGuardrail.findFirst({
-      where: { id, projectId, archivedAt: null, updatedAt: toDate(readAt) },
-      select: { id: true },
-    });
-    if (!unchanged) throw new GatewayGuardrailChangedError();
+    await lockUnchanged({ client, id, projectId, readAt });
 
     const row = await client.gatewayGuardrail.update({
       where: { id, projectId },
@@ -149,9 +141,29 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
         variables: input.variables,
         direction: input.direction,
         failureMode: input.failureMode,
+        piiPriceConfirmedAt: piiPriceConfirmedAt
+          ? toDate(piiPriceConfirmedAt)
+          : piiPriceConfirmedAt,
         updatedById: input.actorUserId,
         updatedAt: toDate(editedAt({ readAt })),
       },
+    });
+    return toResource(row);
+  }
+
+  async confirmPiiPrice(
+    input: { id: string; projectId: string; readAt: Instant; confirmedAt: Instant },
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource> {
+    if (!transaction) {
+      return this.database.$transaction((opened) => this.confirmPiiPrice(input, opened));
+    }
+    const { id, projectId, readAt, confirmedAt } = input;
+    const client = transaction as Prisma.TransactionClient;
+    await lockUnchanged({ client, id, projectId, readAt });
+    const row = await client.gatewayGuardrail.update({
+      where: { id, projectId },
+      data: { piiPriceConfirmedAt: toDate(confirmedAt), updatedAt: toDate(readAt) },
     });
     return toResource(row);
   }
@@ -168,6 +180,29 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
   }
 }
 
+/** Locks the row first, so of two edits that read it the second sees the first one's write. */
+async function lockUnchanged({
+  client,
+  id,
+  projectId,
+  readAt,
+}: {
+  client: GuardrailTransaction;
+  id: string;
+  projectId: string;
+  readAt: Instant;
+}): Promise<void> {
+  await client.$queryRaw`
+    SELECT "id" FROM "GatewayGuardrail"
+     WHERE "projectId" = ${projectId} AND "id" = ${id} FOR UPDATE
+  `;
+  const unchanged = await client.gatewayGuardrail.findFirst({
+    where: { id, projectId, archivedAt: null, updatedAt: toDate(readAt) },
+    select: { id: true },
+  });
+  if (!unchanged) throw new GatewayGuardrailChangedError();
+}
+
 function toResource(row: GatewayGuardrail): GatewayGuardrailResource {
   return {
     id: row.id,
@@ -178,6 +213,7 @@ function toResource(row: GatewayGuardrail): GatewayGuardrailResource {
     evaluatorLabel: row.evaluatorLabel,
     ...storedVariables(row),
     usesMonitor: row.usesMonitor,
+    piiPriceConfirmedAt: row.piiPriceConfirmedAt,
     direction: row.direction,
     failureMode: row.failureMode,
     createdById: row.createdById,

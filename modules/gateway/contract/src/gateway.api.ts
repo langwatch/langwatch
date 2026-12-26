@@ -66,9 +66,11 @@ import type {
 } from "./gateway-cache-rule.ts";
 import type {
   ArchiveGatewayGuardrailInput,
+  ConfirmGatewayGuardrailPiiPriceInput,
   CreateGatewayGuardrailInput,
   GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
+  ListedGatewayGuardrail,
   UpdateGatewayGuardrailInput,
 } from "./gateway-guardrail.ts";
 import type { GatewayInternalSpendCommandRecord } from "./gateway-internal.schemas.ts";
@@ -874,7 +876,7 @@ export interface GatewayApi extends GatewayInternalProtocol {
     actorUserId: string;
   }): Promise<GatewayA2aTargetDto>;
 
-  listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
+  listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]>;
   findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
   /** Every evaluator of the project as a guardrail may run it, the refused ones included. */
   listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]>;
@@ -886,6 +888,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayGuardrailEvaluator>;
   createGuardrail(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
+  /** Keeps a yes to the price of PII detection, on a guardrail that names it itself. */
+  confirmGuardrailPiiPrice(
+    input: ConfirmGatewayGuardrailPiiPriceInput,
+  ): Promise<GatewayGuardrailResource>;
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────

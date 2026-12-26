@@ -50,6 +50,7 @@ const GUARDRAIL: GatewayGuardrailResource = {
   evaluatorId: "ev-1",
   evaluatorLabel: null,
   variables: { input: "input" },
+  piiPriceConfirmedAt: null,
   usesMonitor: false,
   direction: "PRE",
   failureMode: "FAIL_CLOSED",

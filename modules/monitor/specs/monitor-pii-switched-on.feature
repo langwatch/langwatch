@@ -284,6 +284,19 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then nothing is written and the save dialog is still open
 
   @integration
+  Scenario: The evaluator page counts the gateway guardrails that name the evaluator
+    Given an evaluator that a gateway guardrail names itself, with no online evaluation on it
+    When a member saves a version of it that starts PII detection there
+    Then the price is asked before anything is written
+    And the yes is kept on each such guardrail, and on none made on a monitor or at a label that stays
+
+  @integration
+  Scenario: The evaluator page asks the price when it cannot read the gateway guardrails
+    Given an evaluator, and gateway guardrails that could not be read
+    When a member saves the first version of it that detects PII
+    Then the price is asked before anything is written
+
+  @integration
   Scenario: The evaluator page asks no price where no evaluation starts PII detection
     Given the evaluations that get the version are off, keep a label's version or run PII detection already
     When the member saves PII detection on the evaluator page

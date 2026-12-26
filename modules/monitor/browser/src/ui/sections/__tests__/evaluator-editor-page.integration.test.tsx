@@ -54,6 +54,9 @@ const store = vi.hoisted(() => ({
   evaluator: undefined as unknown,
   evaluatorFails: false,
   monitors: [] as unknown[],
+  /** The project's gateway guardrails, or why they could not be read. */
+  guardrails: [] as unknown[],
+  guardrailsError: null as unknown,
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
@@ -187,6 +190,26 @@ const PREVIEWED = [
   { traceId: "trace_1", variables: { input: "Where is my order?", output: "It ships tomorrow." } },
   { traceId: "trace_2", variables: { input: "Cancel my plan", output: "I help with orders." } },
 ];
+
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: {
+    useUtils: () => ({ gatewayGuardrails: { list: { invalidate: () => Promise.resolve() } } }),
+    gatewayGuardrails: {
+      list: {
+        useQuery: () =>
+          store.guardrailsError
+            ? { ...failedRead("guardrails"), error: store.guardrailsError }
+            : read(store.guardrails),
+      },
+      confirmPiiPrice: {
+        useMutation: () => ({
+          mutate: (input: Input) =>
+            store.writes.push({ procedure: "gatewayGuardrails.confirmPiiPrice", input }),
+        }),
+      },
+    },
+  },
+}));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
@@ -402,6 +425,8 @@ beforeEach(() => {
   store.evaluator = SAVED;
   store.evaluatorFails = false;
   store.monitors = [];
+  store.guardrails = [];
+  store.guardrailsError = null;
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
@@ -1365,6 +1390,53 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await waitFor(() => expect(screen.queryByTestId("pii-price-dialog")).toBeNull());
     expect(screen.getByTestId("save-evaluator-dialog")).toBeInTheDocument();
     expect(store.writes).toEqual([]);
+  });
+
+  const savePii = async () => {
+    renderSaved();
+    await user().click(await screen.findByTestId("engine-pii"));
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+  };
+
+  /** @scenario "The evaluator page counts the gateway guardrails that name the evaluator" */
+  it("asks the price for a gateway guardrail, and keeps the yes on it alone", async () => {
+    const naming = { evaluatorId: "evaluator_1", evaluatorLabel: null, usesMonitor: false };
+    store.guardrails = [
+      { ...naming, id: "gr_latest" },
+      { ...naming, id: "gr_production", evaluatorLabel: "production" },
+      { ...naming, id: "gr_monitor", usesMonitor: true },
+      { ...naming, id: "gr_other", evaluatorId: "evaluator_2" },
+    ];
+    await savePii();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(store.writes).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(store.writes).toHaveLength(2));
+    expect(store.writes.map(({ procedure }) => procedure)).toEqual([
+      "evaluators.update",
+      "gatewayGuardrails.confirmPiiPrice",
+    ]);
+    expect(store.writes[1]?.input).toEqual({ projectId: "proj-1", id: "gr_latest" });
+  });
+
+  /** @scenario "The evaluator page asks the price when it cannot read the gateway guardrails" */
+  it("asks the price when the gateway guardrails could not be read", async () => {
+    store.guardrailsError = new Error("offline");
+    await savePii();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(store.writes).toEqual([]);
+  });
+
+  /** @scenario "The evaluator page asks no price where no evaluation starts PII detection" */
+  it("asks no price when the member may not see the gateway guardrails", async () => {
+    store.guardrailsError = Object.assign(new Error("no"), { data: { httpStatus: 403 } });
+    await savePii();
+
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
   /** @scenario "The evaluator page asks no price where no evaluation starts PII detection" */

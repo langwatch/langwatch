@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   GatewayGuardrailChangedError,
@@ -5,22 +6,25 @@ import {
   GatewayGuardrailNotFoundError,
   GatewayGuardrailProjectNotFoundError,
   type ArchiveGatewayGuardrailInput,
+  type ConfirmGatewayGuardrailPiiPriceInput,
   type CreateGatewayGuardrailInput,
   type GatewayConfigBundlePersistence,
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type ListedGatewayGuardrail,
   type UpdateGatewayGuardrailInput,
   parseVirtualKeyConfig,
   serializeRowForAudit,
 } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
-import { fromDate } from "@langwatch/time";
+import { fromDate, nowInstant } from "@langwatch/time";
 
 import type { GatewayAuditRepository } from "../repositories/gateway-audit.repository.ts";
 import type { GatewayChangeEventsRepository } from "../repositories/gateway-change-event.repository.ts";
 import type {
+  GatewayGuardrailChange,
   GatewayGuardrailCreateRow,
   GatewayGuardrailRepository,
 } from "../repositories/gateway-guardrail.repository.ts";
@@ -30,6 +34,7 @@ import type {
 } from "../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
+import { GatewayGuardrailPiiPriceService } from "./gateway-guardrail-pii-price.service.ts";
 
 export type GatewayGuardrailBundle = Pick<
   GatewayConfigBundlePersistence,
@@ -43,6 +48,7 @@ type GuardrailDependencies = {
   evaluators: EvaluatorApi;
   guardrailEvaluators: GatewayGuardrailEvaluatorService;
   monitors: MonitorApi;
+  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   projects: ProjectApi;
   audit: GatewayAuditRepository;
   virtualKeys: Pick<GatewayVirtualKeyRepository, "findUnrevokedInOrganization">;
@@ -60,6 +66,7 @@ export class GatewayGuardrailService {
   private readonly evaluators: EvaluatorApi;
   private readonly guardrailEvaluators: GatewayGuardrailEvaluatorService;
   private readonly monitors: MonitorApi;
+  private readonly piiPrice: GatewayGuardrailPiiPriceService;
   private readonly projects: ProjectApi;
   private readonly audit: GatewayAuditRepository;
   private readonly virtualKeys: GuardrailDependencies["virtualKeys"];
@@ -71,14 +78,17 @@ export class GatewayGuardrailService {
     this.evaluators = input.evaluators;
     this.guardrailEvaluators = input.guardrailEvaluators;
     this.monitors = input.monitors;
+    this.piiPrice = GatewayGuardrailPiiPriceService.create(input.privacy);
     this.projects = input.projects;
     this.audit = input.audit;
     this.virtualKeys = input.virtualKeys;
     this.changes = input.changes;
   }
 
-  list(projectId: string): Promise<GatewayGuardrailResource[]> {
-    return this.repository.findAll(projectId);
+  async list(projectId: string): Promise<ListedGatewayGuardrail[]> {
+    const guardrails = await this.repository.findAll(projectId);
+    const detecting = await this.guardrailEvaluators.idsDetectingPii({ projectId, guardrails });
+    return guardrails.map((row) => ({ ...row, detectsPii: detecting.has(row.id) }));
   }
 
   /** The project's guardrails a key's bundle carries, and its attachments that still name one. */
@@ -169,6 +179,42 @@ export class GatewayGuardrailService {
     });
   }
 
+  /** One made on a monitor, or that detects no personal data, has no price of its own: no yes. */
+  async confirmPiiPrice(
+    input: ConfirmGatewayGuardrailPiiPriceInput,
+  ): Promise<GatewayGuardrailResource> {
+    const { id, projectId, actorUserId } = input;
+    const existing = await this.repository.findById({ id, projectId });
+    if (!existing) {
+      throw new GatewayGuardrailNotFoundError();
+    }
+    const guardrails = [existing];
+    const detecting = await this.guardrailEvaluators.idsDetectingPii({ projectId, guardrails });
+    if (!detecting.has(id)) return existing;
+
+    const organizationId = await this.organizationIdFor(projectId);
+    return this.transactions.run(async (transaction) => {
+      const row = await this.repository.confirmPiiPrice(
+        { id, projectId, readAt: fromDate(existing.updatedAt), confirmedAt: nowInstant() },
+        transaction,
+      );
+      await this.audit.append(
+        {
+          organizationId,
+          projectId,
+          actorUserId,
+          action: "gateway.guardrail.updated",
+          targetKind: "guardrail",
+          targetId: id,
+          before: serializeRowForAudit(existing),
+          after: serializeRowForAudit(row),
+        },
+        transaction,
+      );
+      return row;
+    });
+  }
+
   async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {
     const existing = await this.repository.findById({
       id: input.id,
@@ -226,14 +272,15 @@ export class GatewayGuardrailService {
   private async writeOf(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailCreateRow> {
     if (await this.guardrailEvaluators.namesEvaluatorItself(input.projectId)) {
       const evaluatorLabel = input.evaluatorLabel ?? null;
-      const variables = await this.guardrailEvaluators.variablesFor({
+      const { variables, detectsPii } = await this.guardrailEvaluators.checkedChoice({
         projectId: input.projectId,
         evaluatorId: input.evaluatorId,
         label: evaluatorLabel,
         direction: input.direction,
         variables: input.variables,
       });
-      return { ...input, evaluatorLabel, variables, usesMonitor: false };
+      const yes = await this.piiPrice.onChoice({ ...input, detectsPii });
+      return { ...input, evaluatorLabel, variables, usesMonitor: false, ...yes };
     }
     await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
     return { ...input, evaluatorLabel: null, variables: null, usesMonitor: true };
@@ -246,7 +293,7 @@ export class GatewayGuardrailService {
   }: {
     input: UpdateGatewayGuardrailInput;
     existing: GatewayGuardrailResource;
-  }): Promise<UpdateGatewayGuardrailInput> {
+  }): Promise<GatewayGuardrailChange> {
     if (existing.usesMonitor) {
       if (input.evaluatorId !== undefined && input.evaluatorId !== existing.evaluatorId) {
         await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
@@ -254,21 +301,25 @@ export class GatewayGuardrailService {
       return { ...input, evaluatorLabel: undefined, variables: undefined };
     }
 
-    const { evaluatorId, evaluatorLabel, variables, direction } = input;
-    if ([evaluatorId, evaluatorLabel, variables, direction].every((part) => part === undefined)) {
-      return input;
-    }
-    const isSameEvaluator = evaluatorId === undefined || evaluatorId === existing.evaluatorId;
-    return {
-      ...input,
-      variables: await this.guardrailEvaluators.variablesFor({
-        projectId: input.projectId,
-        evaluatorId: evaluatorId ?? existing.evaluatorId,
-        label: evaluatorLabel === undefined ? existing.evaluatorLabel : evaluatorLabel,
-        direction: direction ?? existing.direction,
-        variables: variables ?? (isSameEvaluator ? (existing.variables ?? undefined) : undefined),
-      }),
-    };
+    const { evaluatorLabel, variables, direction, confirmsPiiPrice } = input;
+    const choice = [input.evaluatorId, evaluatorLabel, variables, direction, confirmsPiiPrice];
+    if (choice.every((part) => part === undefined)) return input;
+
+    const evaluatorId = input.evaluatorId ?? existing.evaluatorId;
+    const label = evaluatorLabel === undefined ? existing.evaluatorLabel : evaluatorLabel;
+    const isSameEvaluator = evaluatorId === existing.evaluatorId;
+    const checked = await this.guardrailEvaluators.checkedChoice({
+      projectId: input.projectId,
+      evaluatorId,
+      label,
+      direction: direction ?? existing.direction,
+      variables: variables ?? (isSameEvaluator ? (existing.variables ?? undefined) : undefined),
+    });
+    const change = { ...input, variables: checked.variables };
+    const isSameVersion = isSameEvaluator && label === existing.evaluatorLabel;
+    if (isSameVersion && !confirmsPiiPrice) return change;
+    const { detectsPii } = checked;
+    return { ...change, ...(await this.piiPrice.onChoice({ ...input, detectsPii })) };
   }
 
   private async assertEvaluatorEligible(evaluatorId: string, projectId: string): Promise<void> {

@@ -46,6 +46,8 @@ const gatewayGuardrailEvaluatorSchemaDefinition = z.object({
   slug: z.string().nullable(),
   /** The engine's kind; null when this release does not know it. */
   engineKind: z.string().nullable(),
+  /** Whether it detects personal data, which has a price of its own. */
+  detectsPii: z.boolean(),
   /** Null when it can run on the gateway. */
   refusal: gatewayGuardrailRefusalSchema.nullable(),
   /** The deploy labels a guardrail can pin. */
@@ -91,6 +93,8 @@ const gatewayGuardrailResourceSchemaDefinition = z.object({
   variables: gatewayGuardrailVariablesSchema.nullable(),
   /** Whether the evaluator's guardrail monitor says what runs, not the guardrail itself. */
   usesMonitor: z.boolean(),
+  /** When a member said yes to the price of PII detection here; a monitor keeps its own. */
+  piiPriceConfirmedAt: z.date().nullable(),
   direction: gatewayGuardrailDirectionSchema,
   failureMode: gatewayGuardrailFailureModeSchema,
   createdById: z.string().nullable(),
@@ -106,6 +110,19 @@ export const gatewayGuardrailResourceSchema: GatewayGuardrailResourceSchema =
   gatewayGuardrailResourceSchemaDefinition;
 
 export type GatewayGuardrailResource = z.infer<typeof gatewayGuardrailResourceSchema>;
+
+/** A guardrail as the list shows it. */
+const listedGatewayGuardrailSchemaDefinition = z.object({
+  ...gatewayGuardrailResourceSchemaDefinition.shape,
+  /** Whether the version it names detects personal data; false on a guardrail made on a monitor. */
+  detectsPii: z.boolean(),
+});
+export interface ListedGatewayGuardrailSchema extends Named<
+  typeof listedGatewayGuardrailSchemaDefinition
+> {}
+export const listedGatewayGuardrailSchema: ListedGatewayGuardrailSchema =
+  listedGatewayGuardrailSchemaDefinition;
+export type ListedGatewayGuardrail = z.infer<typeof listedGatewayGuardrailSchema>;
 
 const gatewayGuardrailBundleEntrySchemaDefinition = z.object({
   id: z.string(),
@@ -134,6 +151,8 @@ const createGatewayGuardrailInputSchemaDefinition = z.object({
   variables: gatewayGuardrailVariablesSchema.optional(),
   direction: gatewayGuardrailDirectionSchema,
   failureMode: gatewayGuardrailFailureModeSchema.optional(),
+  /** A yes to the price of PII detection; kept only when the evaluator detects personal data. */
+  confirmsPiiPrice: z.literal(true).optional(),
   actorUserId: z.string(),
 });
 export interface CreateGatewayGuardrailInputSchema extends Named<
@@ -167,6 +186,7 @@ export interface ArchiveGatewayGuardrailInputSchema extends Named<
 export const archiveGatewayGuardrailInputSchema: ArchiveGatewayGuardrailInputSchema =
   archiveGatewayGuardrailInputSchemaDefinition;
 
+export type ConfirmGatewayGuardrailPiiPriceInput = ArchiveGatewayGuardrailInput;
 export type CreateGatewayGuardrailInput = z.infer<typeof createGatewayGuardrailInputSchema>;
 export type UpdateGatewayGuardrailInput = z.infer<typeof updateGatewayGuardrailInputSchema>;
 export type ArchiveGatewayGuardrailInput = z.infer<typeof archiveGatewayGuardrailInputSchema>;
