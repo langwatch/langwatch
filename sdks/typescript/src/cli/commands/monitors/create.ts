@@ -136,9 +136,7 @@ const printCreated = (
   console.log(`  ${chalk.gray("ID:")}        ${chalk.green(monitor.id)}`);
   console.log(`  ${chalk.gray("Type:")}      ${monitor.checkType}`);
   console.log(`  ${chalk.gray("Mode:")}      ${monitor.executionMode}`);
-  console.log(
-    `  ${chalk.gray("Level:")}     ${levelLabel(monitor.level ?? level ?? "trace")}`,
-  );
+  console.log(`  ${chalk.gray("Level:")}     ${levelLabel(monitor.level ?? level ?? "trace")}`);
   console.log(`  ${chalk.gray("Judges:")}    ${monitor.scope.description}`);
   if (monitor.enabled !== undefined) {
     console.log(`  ${chalk.gray("Status:")}    ${monitor.enabled ? "enabled" : "disabled"}`);
