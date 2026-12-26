@@ -8,7 +8,7 @@ import { performance } from "node:perf_hooks";
 // handler's binding and dies in its temporal dead zone.
 import { pid } from "node:process";
 
-import { createLogger, type Logger } from "@langwatch/observability";
+import { createLogger, errorFacts, type Logger } from "@langwatch/observability";
 import {
   type Attributes,
   context as otelContext,
@@ -308,6 +308,11 @@ function namedGroups({ groupIds, total }: { groupIds: readonly string[]; total: 
  */
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** Where a wrapped handler error was thrown, as frames: a stack's first line repeats the message. */
+function wrappedHandlerStack(lastError: Error | undefined): string | undefined {
+  return lastError?.cause instanceof Error ? errorFacts(lastError.cause).stack : undefined;
 }
 
 /**
@@ -1286,7 +1291,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         this.logger.warn(
           {
             queueName: this.queueName,
-            error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+            error: result.reason,
           },
           "Audit adapter hook failed; queue continues, projection lags",
         );
@@ -2877,7 +2882,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         stagedJobId,
         deadJobIds,
         error: lastError,
-        handlerStack: handlerError === lastError ? undefined : handlerError.stack,
+        handlerStack: wrappedHandlerStack(lastError),
       },
       "Job dead-lettered after exhausted retries; its group drains on",
     );
@@ -3385,7 +3390,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         // Explicit rather than relying on the serializer to walk the cause
         // chain: when the quarantine breaker wrapped the handler error, this
         // is the stack that names the throwing line.
-        handlerStack: handlerError === lastError ? undefined : handlerError?.stack,
+        handlerStack: wrappedHandlerStack(lastError),
       },
       "Group blocked after exhausted retries, job re-staged",
     );
