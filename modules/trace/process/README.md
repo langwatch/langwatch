@@ -1458,7 +1458,7 @@ Permission `traces:create`. Declared at `src/transport/trace-import.rest.ts:37`.
 Answers at `/api/trace-import`, `/api/v1/trace-import`; also, undocumented, `/api/trace-import/2026-08-07`, `/api/v1/trace-import/2026-08-07`, `/api/trace-import/latest`, `/api/v1/trace-import/latest`.
 
 ```typescript
-// Response: traceImportSettingsSchema, ../contract/src/trace-import/index.ts:166
+// Response: traceImportSettingsSchema, ../contract/src/trace-import/index.ts:172
 interface Response {
   project_id: string;
   max_past_days: number;
@@ -1477,11 +1477,11 @@ Permission `traces:create`. Declared at `src/transport/trace-import.rest.ts:55`.
 Answers at `/api/trace-import`, `/api/v1/trace-import`; also, undocumented, `/api/trace-import/2026-08-07`, `/api/v1/trace-import/2026-08-07`, `/api/trace-import/latest`, `/api/v1/trace-import/latest`.
 
 ```typescript
-// Body: traceImportBodySchema, ../contract/src/trace-import/index.ts:125
+// Body: traceImportBodySchema, ../contract/src/trace-import/index.ts:131
 interface Body {
   traces: Record<string, unknown>[];
 }
-// Response: traceImportResponseSchema, ../contract/src/trace-import/index.ts:149
+// Response: traceImportResponseSchema, ../contract/src/trace-import/index.ts:155
 interface Response {
   results: {
     trace_id: string;
