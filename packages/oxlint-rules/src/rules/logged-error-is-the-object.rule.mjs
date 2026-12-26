@@ -7,7 +7,8 @@ import { defineRule } from "../define-rule.mjs";
 const UNREAD_TEXT = /^(?:raw|upstream)(?:Body|Input|Message|Payload|Response|Text)?$/;
 const SPAN_METHOD = /^(?:addEvent|setAttribute|setAttributes)$/;
 const SPAN_NAME = /(?:^s|S)pan(?:Ref)?$/;
-const LOG_METHOD = /^(?:fatal|error|warn|info|debug|trace)$/;
+// `child` and `setBindings` put their fields on every later line.
+const LOG_METHOD = /^(?:fatal|error|warn|info|debug|trace|child|setBindings)$/;
 // `logger`, `log`, `appLogger`, `request_log`; never `catalog` or `dialog`.
 const LOGGER_NAME = /(?:^|_)(?:log|logger|Log|Logger|LOG|LOGGER)$|[\da-z](?:Log|Logger)$/;
 const ERROR_NAME =
@@ -106,11 +107,43 @@ function isForeignError({ context, node }) {
   );
 }
 
-/** `String(error)`, `error.toString()` and a shortened `error.message.slice(0, 200)`. */
+/** What the statements under `node` return, without those of the functions inside it. */
+function returnedBy(node) {
+  if (!node) return [];
+  if (node.type === "ReturnStatement") return [node.argument];
+  if (node.type === "IfStatement") {
+    return [...returnedBy(node.consequent), ...returnedBy(node.alternate)];
+  }
+  if (node.type === "SwitchStatement") {
+    return node.cases.flatMap((each) => each.consequent.flatMap(returnedBy));
+  }
+  if (node.type === "TryStatement") {
+    return [node.block, node.handler?.body, node.finalizer].flatMap(returnedBy);
+  }
+
+  return node.type === "BlockStatement" ? node.body.flatMap(returnedBy) : [];
+}
+
+/** A function of this file that turns an error into text: `errorText(error)`. */
+function helperGivesErrorText({ context, depth, callee }) {
+  const definition = definitionOf({ context, identifier: callee });
+  const helper =
+    definition?.type === "FunctionName"
+      ? definition.node
+      : constantValue({ context, identifier: callee });
+  if (!helper?.body) return false;
+  const returned = helper.body.type === "BlockStatement" ? returnedBy(helper.body) : [helper.body];
+
+  return returned.some((value) => holdsErrorText({ context, node: value, depth: depth + 1 }));
+}
+
+/** `String(error)`, `error.toString()`, a shortened `error.message.slice(0, 200)` or a helper. */
 function callGivesErrorText({ context, depth, node }) {
   const callee = unwrap(node.callee);
-  if (callee.type === "Identifier" && callee.name === "String") {
-    return isForeignError({ context, node: node.arguments[0] });
+  if (callee.type === "Identifier") {
+    return callee.name === "String"
+      ? isForeignError({ context, node: node.arguments[0] })
+      : helperGivesErrorText({ context, depth, callee });
   }
   if (callee.type !== "MemberExpression" || callee.computed) return false;
   if (callee.property.name === "toString") return isForeignError({ context, node: callee.object });
@@ -121,28 +154,25 @@ function callGivesErrorText({ context, depth, node }) {
   );
 }
 
-/** `error.message`, and `error.stack`, which starts with the message. */
+/** `error.message` or `error.stack`, also of the `reason` a promise was rejected with. */
 function isErrorMessage({ context, node }) {
-  return (
-    !node.computed &&
-    (node.property.name === "message" || node.property.name === "stack") &&
-    isForeignError({ context, node: node.object })
-  );
+  if (node.computed || !/^(?:message|stack)$/.test(node.property.name)) return false;
+
+  return lastName(node.object) === "reason" || isForeignError({ context, node: node.object });
 }
 
-/** A constant string is followed; a constant object is the caller's own record. */
+/** A constant is followed to what it was made from, a string or the fields of an object. */
 function constantHoldsErrorText({ context, depth, node }) {
   const value = constantValue({ context, identifier: node });
-  if (!value || value.type === "ObjectExpression") return false;
 
-  return holdsErrorText({ context, node: value, depth: depth + 1 });
+  return value !== undefined && holdsErrorText({ context, node: value, depth: depth + 1 });
 }
 
 function partsOf(node) {
   if (node.type === "ConditionalExpression") return [node.consequent, node.alternate];
-  if (node.type === "LogicalExpression" || node.type === "BinaryExpression") {
-    return [node.left, node.right];
-  }
+  // A comparison logs a boolean; only `+` keeps the text.
+  if (node.type === "LogicalExpression" || node.operator === "+") return [node.left, node.right];
+  if (node.type === "ArrayExpression") return node.elements;
   if (node.type === "ObjectExpression") {
     return node.properties.map((property) => property.value ?? property.argument);
   }
@@ -206,7 +236,9 @@ export const loggedErrorIsTheObjectRule = defineRule({
       },
     };
   },
-}); /** Which text a field of the call holds, if any. */
+});
+
+/** Which text a field of the call holds, if any. */
 function findingOf({ context, field, isLog }) {
   const value = field.type === "Property" ? field.value : (field.argument ?? field);
   if (holdsErrorText({ context, node: value })) return isLog ? "errorText" : "spanErrorText";

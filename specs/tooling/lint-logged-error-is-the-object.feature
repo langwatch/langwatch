@@ -14,9 +14,22 @@ Feature: The logged-error-is-the-object lint rule
 
   @unit
   Scenario: A constant that holds the error's message is refused
-    Given a log call whose field is a constant made from `error.message`
-    When the logged-error-is-the-object rule runs over it
-    Then it reports errorText on that field
+    Given log calls whose field, or whose whole object of fields, is a constant made from `error.message`
+    When the logged-error-is-the-object rule runs over them
+    Then it reports errorText on each
+
+  @unit
+  Scenario: A helper that returns the error's message is refused
+    Given log calls whose fields call a function of the same file
+    And some of those functions return the error's message, one its name and one its redacted text
+    When the logged-error-is-the-object rule runs over them
+    Then it reports errorText on each field that holds the message
+
+  @unit
+  Scenario: An error's message bound to a child logger is refused
+    Given a `child` and a `setBindings` call whose fields hold an error's message
+    When the logged-error-is-the-object rule runs over them
+    Then it reports errorText on each field
 
   @unit
   Scenario: A caught value under any name is refused
@@ -32,7 +45,7 @@ Feature: The logged-error-is-the-object lint rule
 
   @unit
   Scenario: The error itself is allowed
-    Given log calls that pass `error`, its name, its code or the length of its message
+    Given log calls that pass `error`, its name, its code, the length of its message or whether it equals another
     When the logged-error-is-the-object rule runs over them
     Then it reports nothing
 

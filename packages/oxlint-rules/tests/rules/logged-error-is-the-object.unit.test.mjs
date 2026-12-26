@@ -30,6 +30,7 @@ describe("given production code", () => {
           "log.debug({ cause: failure.cause?.message ?? null });",
           'logger.error({ error, stack: (error as Error).stack }, "failed");',
           'logger.warn({ firstError: result.errors[0]?.message }, "refused");',
+          'logger.warn({ notes: [result.reason.message] }, "refused");',
         ]),
       ).toEqual([
         ["errorText", 1],
@@ -38,7 +39,78 @@ describe("given production code", () => {
         ["errorText", 4],
         ["errorText", 5],
         ["errorText", 6],
+        ["errorText", 7],
       ]);
+    });
+  });
+
+  describe("when a function of the same file turns the error into text", () => {
+    /** @scenario "A helper that returns the error's message is refused" */
+    it("reports each field it fills, whatever shape the helper has", () => {
+      expect(
+        report([
+          "function errorText(error: unknown): string {",
+          "  if (error instanceof Error) return error.message;",
+          "  return String(error);",
+          "}",
+          "const factsOf = (cause) => ({ message: cause.message });",
+          "const nameOf = (error) => (error instanceof Error ? error.name : typeof error);",
+          "const safeOf = (error) => redacted(error.message);",
+          'logger.warn({ error: errorText(error) }, "failed");',
+          'logger.warn({ error: factsOf(error) }, "failed");',
+          'logger.warn({ name: nameOf(error), text: safeOf(error) }, "failed");',
+        ]),
+      ).toEqual([
+        ["errorText", 8],
+        ["errorText", 9],
+      ]);
+    });
+  });
+
+  describe("when the fields are a constant object", () => {
+    /** @scenario "A constant that holds the error's message is refused" */
+    it("reports the object, and the object spread into another", () => {
+      expect(
+        report([
+          "const fields = { id, detail: error.message };",
+          "const plain = { id, error };",
+          'logger.warn(fields, "failed");',
+          'logger.warn({ ...fields, attempt }, "failed");',
+          'logger.warn({ ...plain, attempt }, "failed");',
+        ]),
+      ).toEqual([
+        ["errorText", 3],
+        ["errorText", 4],
+      ]);
+    });
+  });
+
+  describe("when the message is bound to a child logger", () => {
+    /** @scenario "An error's message bound to a child logger is refused" */
+    it("reports the field, as every later line holds it", () => {
+      expect(
+        report([
+          "const child = logger.child({ projectId, detail: error.message });",
+          "child.setBindings({ id });",
+          "logger.setBindings({ detail: String(error) });",
+        ]),
+      ).toEqual([
+        ["errorText", 1],
+        ["errorText", 3],
+      ]);
+    });
+  });
+
+  describe("when the message is only compared", () => {
+    /** @scenario "The error itself is allowed" */
+    it("reports the text that is joined, never the comparison", () => {
+      expect(
+        report([
+          'logger.warn({ isTimeout: error.message === "timeout" }, "failed");',
+          'logger.warn({ note: "failed: " + error.message }, "failed");',
+          "logger.warn({ id }, `refused: ${refusal.reason}`);",
+        ]),
+      ).toEqual([["errorText", 2]]);
     });
   });
 
@@ -154,7 +226,6 @@ describe("given production code", () => {
         report([
           "const answer = { error: error.message };",
           "dialog.error({ text: error.message });",
-          "logger.child({ error: error.message });",
         ]),
       ).toEqual([]);
     });
