@@ -41,7 +41,7 @@ type ExactCheckRunParams = {
   signal: AbortSignal | undefined;
   droppedCategories: string[];
   onlineEvaluation: OnlineEvaluationSpendReference | undefined;
-  /** A live agent waits on a guardrail, and the sandbox's start time is not measured yet. */
+  /** A live agent waits on a guardrail, and a busy sandbox can answer later than it may. */
   isGuardrail: boolean;
 };
 
