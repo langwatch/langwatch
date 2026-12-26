@@ -67,7 +67,7 @@ export {
   alignShapes,
   assertSameShapes,
   MoveShapeError,
-  shapeDifferences,
+  sayShapesToAlign,
 } from "./organization-move.shape.ts";
 export {
   OrganizationCopyRefusedError,

@@ -1,0 +1,385 @@
+/**
+ * Rows that are written again, sent late or lost while an organization moves.
+ * Spec: specs/private-dataplane/clickhouse-live-switch.feature
+ * @vitest-environment node
+ */
+import { nowInstant } from "@langwatch/time";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { rowsOf } from "../organization-copy.replicas.ts";
+import { OrganizationMoveContents } from "../organization-move.contents.ts";
+import { laterInsertsOf, partsSeenBy } from "../organization-move.touched.ts";
+import type { MoveStep } from "../organization-move.ts";
+import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+
+type Client = MoveHarness["own"];
+
+const NEVER = { tables: new Map(), changing: new Set<string>() };
+
+describe.skipIf(!HAS_CLICKHOUSE)("given spans of an organization on two servers", () => {
+  let harness: MoveHarness;
+  const TABLE = "stored_spans";
+  const now = nowInstant();
+
+  beforeAll(async () => {
+    harness = await MoveHarness.open();
+  }, 180_000);
+  afterAll(() => harness.close(), 60_000);
+  afterEach(async () => {
+    for (const client of [harness.shared, harness.own]) {
+      await client.command({ query: `TRUNCATE TABLE ${TABLE}` });
+    }
+  });
+
+  /** A span whose version is when it started, both told in minutes before now. */
+  const addSpans = ({
+    into,
+    span,
+    started = 100,
+    written = 100,
+    count = 1,
+  }: {
+    into: Client;
+    span: string;
+    started?: number;
+    written?: number;
+    count?: number;
+  }) =>
+    into.command({
+      query: `INSERT INTO ${TABLE} (ProjectionId, TenantId, TraceId, SpanId, StartTime, EndTime, SpanName, CreatedAt, UpdatedAt)
+        SELECT 'p', 'project_a', 't1', concat({span:String}, toString(number)), now - toIntervalMinute({started:UInt16}), now, 'n', now, now - toIntervalMinute({written:UInt16})
+        FROM (SELECT number, fromUnixTimestamp64Milli(${now.epochMilliseconds}) AS now FROM numbers({count:UInt32}))`,
+      query_params: { span, started, written, count },
+    });
+
+  const open = async () =>
+    OrganizationMoveContents.open({
+      source: await harness.server("shared"),
+      target: await harness.server("own"),
+      settings: {},
+      tablesAtOnce: 8,
+    });
+
+  /** What a comparison says of the week, where a row of the last hour is a recent one. */
+  const compare = async () => {
+    const { differences, onlyLately } = await (
+      await open()
+    ).differences({
+      tenantIds: ["project_a"],
+      withLimits: false,
+      since: now.subtract({ minutes: 60 }).toString(),
+    });
+    return { differs: differences.length > 0, onlyLately: onlyLately.length > 0 };
+  };
+
+  /** @scenario "An old row that is written again leaves its week to the comparison of recent rows" */
+  it.each([
+    { what: "a higher version", started: 90, isMerged: false },
+    { what: "a higher version that a merge joined", started: 90, isMerged: true },
+    { what: "the same version", started: 100, isMerged: false },
+  ])(
+    "says that only recent rows differ after $what",
+    async ({ started, isMerged }) => {
+      const { shared, own } = harness;
+      for (const span of ["s", "other"]) {
+        for (const into of [shared, own]) await addSpans({ into, span, count: 3 });
+      }
+      await addSpans({ into: shared, span: "s", started, written: 10 });
+      await addSpans({ into: shared, span: "other", started: 95, written: 10 });
+      if (isMerged) await shared.command({ query: `OPTIMIZE TABLE ${TABLE} FINAL` });
+
+      expect(await compare()).toEqual({ differs: true, onlyLately: true });
+    },
+    60_000,
+  );
+
+  /** @scenario "A row written again hides no other difference of its week" */
+  it.each([
+    {
+      what: "an older row that is missing",
+      act: () => addSpans({ into: harness.shared, span: "missing", written: 90 }),
+    },
+    {
+      what: "an older row with another version, and a late one with a lower version",
+      act: async () => {
+        await addSpans({ into: harness.shared, span: "other", started: 95 });
+        await addSpans({ into: harness.own, span: "other", started: 100 });
+        await addSpans({ into: harness.shared, span: "other", started: 98, written: 10 });
+      },
+    },
+    {
+      what: "a version on the new server that the old one does not have",
+      act: () => addSpans({ into: harness.own, span: "s", started: 80 }),
+    },
+    {
+      what: "more keys than are sent to the other server",
+      act: async () => {
+        const many = { span: "many", count: 10_001 };
+        for (const into of [harness.shared, harness.own]) await addSpans({ into, ...many });
+        await addSpans({ into: harness.shared, ...many, started: 90, written: 10 });
+      },
+    },
+  ])(
+    "says that older rows differ with $what",
+    async ({ act }) => {
+      const { shared, own } = harness;
+      for (const into of [shared, own]) await addSpans({ into, span: "s", count: 3 });
+      await addSpans({ into: shared, span: "s", started: 90, written: 10 });
+      await act();
+
+      expect(await compare()).toEqual({ differs: true, onlyLately: false });
+    },
+    60_000,
+  );
+
+  /** @scenario "A week written during the trial is not counted as one the hold reads in full" */
+  it.each([
+    { what: "was written after the look", isLost: false },
+    { what: "is missing since before the look", isLost: true },
+  ])(
+    "tells a recent row that $what",
+    async ({ isLost }) => {
+      const { shared, own } = harness;
+      for (const into of [shared, own]) await addSpans({ into, span: "s", written: 10 });
+      if (isLost) await addSpans({ into: shared, span: "lost", written: 10 });
+      const source = await harness.server("shared");
+      const look = await partsSeenBy({ server: source });
+      await addSpans({ into: shared, span: "new", written: 1 });
+      await addSpans({ into: shared, span: "s", written: 1 });
+      const after = await partsSeenBy({ server: source });
+      const there = await partsSeenBy({ server: await harness.server("own") });
+      const partitions = new Map([[TABLE, [...(after.tables.get(TABLE)?.keys() ?? [])]]]);
+      const differing = await (
+        await open()
+      ).recentDifferencesBefore({
+        tenantIds: ["project_a"],
+        partitions,
+        recent: {
+          since: now.subtract({ minutes: 60 }).toString(),
+          inserts: {
+            source: laterInsertsOf({ before: NEVER, after }),
+            target: laterInsertsOf({ before: NEVER, after: there }),
+          },
+        },
+        later: {
+          inserts: laterInsertsOf({ before: look, after }),
+          since: now.subtract({ minutes: 2 }).toString(),
+        },
+      });
+
+      expect(differing).toHaveLength(isLost ? 1 : 0);
+    },
+    60_000,
+  );
+});
+
+describe.skipIf(!HAS_CLICKHOUSE)("given a move while the organization changes old rows", () => {
+  let harness: MoveHarness;
+  const TABLE = "trace_summaries";
+  const HOURS = 24 * 21;
+
+  beforeEach(async () => {
+    harness = await MoveHarness.open();
+    for (const trace of ["t1", "t2", "t3"]) {
+      await harness.add({ into: harness.shared, trace, hoursAgo: HOURS });
+    }
+  }, 180_000);
+  afterEach(() => harness.close(), 60_000);
+
+  /** A row of the old week, new or a newer version of one, written now. */
+  const write = ({ trace }: { trace: string }) =>
+    harness.shared.command({
+      query: `INSERT INTO ${TABLE} (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt)
+        SELECT 'project_a', '${trace}', now64(3) - toIntervalHour(${HOURS}), now64(3), now64(3)`,
+    });
+
+  const remove = ({ from, trace }: { from: Client; trace: string }) =>
+    from.command({
+      query: `ALTER TABLE ${TABLE} DELETE WHERE TenantId = 'project_a' AND TraceId = '${trace}'`,
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+
+  /** Runs `act` after the last delta copied, and before the servers are compared. */
+  const afterTheDelta = (act: () => Promise<unknown>) => {
+    const { ledger } = harness;
+    const { recordCopied } = ledger;
+    let copies = 0;
+    ledger.recordCopied = async (input) => {
+      await recordCopied(input);
+      copies += 1;
+      if (copies === 2) await act();
+    };
+  };
+
+  const rowsOn = (which: "shared" | "own") =>
+    rowsOf<{ trace: string; version: string }>({
+      client: harness[which],
+      query: `SELECT TraceId AS trace, toString(UpdatedAt) AS version FROM ${TABLE} FINAL
+        WHERE TenantId = 'project_a' ORDER BY trace`,
+      params: {},
+    });
+
+  const estimates = () => harness.said.filter((line) => line.startsWith("Writes are expected"));
+  const comparisons = () => harness.said.filter((line) => line.startsWith("Compared by their"));
+
+  /** @scenario "An old row that is written again does not make the hold read its whole week" */
+  it("compares the week of a row that is written again by its latest rows", async () => {
+    afterTheDelta(() => write({ trace: "t1" }));
+    const driver = await harness.driver({
+      direction: "out",
+      afterStep: async (step: MoveStep) => {
+        if (step === "held") await write({ trace: "t2" });
+      },
+    });
+    await driver.run();
+
+    expect(estimates()).toEqual([
+      expect.stringMatching(/in 1 partitions by their latest rows and 0 in full/),
+    ]);
+    expect(comparisons()).toEqual(["Compared by their latest rows: 1 partitions, 0 in full"]);
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+  }, 180_000);
+
+  /** @scenario "A late row with an old time is copied before the hold" */
+  it("copies a week again before the hold where an older row is missing", async () => {
+    afterTheDelta(async () => {
+      await harness.add({ into: harness.shared, trace: "t4", hoursAgo: HOURS });
+      await write({ trace: "t1" });
+    });
+    await (await harness.driver({ direction: "out" })).run();
+
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/^Older rows still differ after the trial.*: trace_summaries \d+$/),
+    );
+    expect(harness.said.filter((line) => line.startsWith("Writes run again"))).toEqual([]);
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+    expect(await rowsOn("own")).toHaveLength(4);
+  }, 180_000);
+
+  /** @scenario "A row written again and a delete in the same week are both brought over" */
+  it("moves a row that is written again beside one that is deleted", async () => {
+    afterTheDelta(async () => {
+      await write({ trace: "t1" });
+      await remove({ from: harness.shared, trace: "t2" });
+    });
+    const driver = await harness.driver({
+      direction: "out",
+      afterStep: async (step: MoveStep) => {
+        if (step !== "held") return;
+        await write({ trace: "t1" });
+        await remove({ from: harness.shared, trace: "t3" });
+      },
+    });
+    await driver.run();
+
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+    expect((await rowsOn("own")).map(({ trace }) => trace)).toEqual(["t1"]);
+    expect(harness.said.filter((line) => line.startsWith("Writes run again"))).toEqual([]);
+  }, 180_000);
+
+  /** @scenario "A recent row the last copy missed opens the writes again" */
+  it("finds a recent row that is missing though nothing was deleted", async () => {
+    let isHeld = false;
+    let missed = 0;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { holdAgainAfterMs: 100 },
+      afterStep: async (step: MoveStep) => {
+        if (step !== "held") return;
+        isHeld = true;
+        await write({ trace: "t4" });
+      },
+      copyOf: ({ request, copy }) => {
+        if (request.kind === "last" && isHeld && missed === 0) {
+          missed += 1;
+          copy.copy = () => copy.plan();
+        }
+        return copy;
+      },
+    });
+    await driver.run();
+
+    expect(missed).toBe(1);
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/tries again: the servers differ in trace_summaries/),
+    );
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+  }, 180_000);
+
+  /** @scenario "A delete that comes after the estimate makes another one" */
+  it("estimates the hold again after a delete that came behind the estimate", async () => {
+    let isDeleted = false;
+    const driver = await harness.driver({
+      direction: "out",
+      onContents: (contents) => {
+        const read = contents.differences.bind(contents);
+        contents.differences = async (input) => {
+          const found = await read(input);
+          // The trial of the hold is the first to name the partitions it compares.
+          if (input.partitions !== undefined && !isDeleted) {
+            isDeleted = true;
+            await remove({ from: harness.shared, trace: "t2" });
+          }
+          return found;
+        };
+      },
+    });
+    await driver.run();
+
+    expect(harness.said).toContain("Deletes or updates came after the estimate: it is made again");
+    expect(estimates()).toEqual([
+      expect.stringMatching(/and 0 in full/),
+      expect.stringMatching(/and 1 in full/),
+    ]);
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+  }, 180_000);
+
+  /** @scenario "A week written during the trial is not counted as one the hold reads in full" */
+  it("names a week that was written while the trial ran", async () => {
+    afterTheDelta(() => write({ trace: "t4" }));
+    let isWritten = false;
+    const driver = await harness.driver({
+      direction: "out",
+      onContents: (contents) => {
+        const read = contents.recentDifferences.bind(contents);
+        contents.recentDifferences = async (input) => {
+          if (!isWritten) await write({ trace: "t5" });
+          isWritten = true;
+          return read(input);
+        };
+      },
+    });
+    await driver.run();
+
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(
+        /^Written during the trial, so not counted in full: trace_summaries \d+$/,
+      ),
+    );
+    expect(estimates()).toEqual([expect.stringMatching(/and 0 in full/)]);
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+  }, 180_000);
+
+  /** @scenario "Rows the new server lost after the comparison are brought over again" */
+  it("looks up a week where the new server lost a part after the switch", async () => {
+    const driver = await harness.driver({
+      direction: "out",
+      afterStep: async (step: MoveStep) => {
+        if (step !== "switched") return;
+        const parts = await rowsOf<{ name: string }>({
+          client: harness.own,
+          query: `SELECT DISTINCT _part AS name FROM ${TABLE}`,
+          params: {},
+        });
+        for (const { name } of parts) {
+          await harness.own.command({ query: `ALTER TABLE ${TABLE} DROP PART '${name}'` });
+        }
+      },
+    });
+    const outcome = await driver.run();
+
+    expect(harness.said).toContain("Late rows brought over: trace_summaries 3");
+    expect(outcome).toMatchObject({ late: [], unchecked: [] });
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+  }, 180_000);
+});

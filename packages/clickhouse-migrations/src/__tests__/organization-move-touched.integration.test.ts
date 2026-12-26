@@ -305,9 +305,9 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that is about to hold the writes"
       params: {},
     });
 
-  /** @scenario "A change in an old week during the hold is not lost" */
   let held: (PartitionsByTable | undefined)[] = [];
 
+  /** @scenario "A change in an old week during the hold is not lost" */
   it.each([
     { change: "a new row", trace: "t3", rows: 3 },
     { change: "a new version of a row", trace: "t1", rows: 2 },

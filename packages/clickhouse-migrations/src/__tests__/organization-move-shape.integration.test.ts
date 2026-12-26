@@ -8,7 +8,12 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { rowsOf } from "../organization-copy.replicas.ts";
-import { alignShapes, assertSameShapes, shapeDifferences } from "../organization-move.shape.ts";
+import {
+  alignShapes,
+  assertSameShapes,
+  sayShapesToAlign,
+  shapeDifferences,
+} from "../organization-move.shape.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
 /** What the old server has, each beside what the migrations make. */
@@ -260,6 +265,26 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an old server that cuts its evaluations 
 
     expect(await evaluationsOn(harness.own)).toEqual([{ id: "e1", status: "ok" }]);
     expect(await besideOn(harness.own)).toEqual([]);
+  }, 120_000);
+
+  /** @scenario "A dry run says what a run makes again, and what would stop it" */
+  it("says whether the table it would make again is empty, and changes nothing", async () => {
+    const shape = await shapeOn(harness.own);
+    const said: string[] = [];
+    const plan = async () =>
+      sayShapesToAlign({ ...(await servers()), say: (line) => said.push(line) });
+    await plan();
+    await evaluate({ on: harness.own, id: "e1", status: "ok", scheduled: 1, updated: 1 });
+    await plan();
+
+    expect(said).toEqual([
+      "A run first makes again, as they are empty: evaluation_runs",
+      expect.stringMatching(
+        /^A run stops before it copies, .*: evaluation_runs \(1 on \S+\)\. .* empty the tables there first$/,
+      ),
+    ]);
+    expect(await shapeOn(harness.own)).toEqual(shape);
+    expect(await evaluationsOn(harness.own)).toEqual([{ id: "e1", status: "ok" }]);
   }, 120_000);
 
   /** @scenario "A row that arrives while a table is made again stays in the live table" */

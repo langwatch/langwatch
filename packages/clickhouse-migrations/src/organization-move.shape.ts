@@ -77,6 +77,33 @@ export async function alignShapes({
   if (differences.length > 0) await assertSameShapes({ source, target });
 }
 
+/** Says what `alignShapes` would do, and changes nothing. */
+export async function sayShapesToAlign({
+  source,
+  target,
+  say,
+}: Servers & { say: (line: string) => void }): Promise<void> {
+  const tables = (await shapeDifferences({ source, target })).map(({ table }) => table);
+  if (tables.length === 0) return;
+  const rows = await rowsOfReplicas<{ table: string; replica: string; rows: number }>({
+    client: target.client,
+    query: `SELECT name AS table, hostName() AS replica, toFloat64(ifNull(total_rows, 0)) AS rows
+      FROM ${target.everywhere("system.tables")}
+      WHERE database = {database:String} AND has({tables:Array(String)}, name)
+      ORDER BY table, replica`,
+    params: { database: target.database, tables },
+  });
+  const filled = rows.filter((each) => each.rows > 0);
+  const names = new Set(filled.map(({ table }) => table));
+  const empty = tables.filter((table) => !names.has(table));
+  if (empty.length > 0) say(`A run first makes again, as they are empty: ${empty.join(", ")}`);
+  if (filled.length === 0) return;
+  const each = filled.map(({ table, replica, rows: held }) => `${table} (${held} on ${replica})`);
+  say(
+    `A run stops before it copies, as these tables have another shape and hold rows on the new server: ${each.join(", ")}. Find out where the rows are from, and empty the tables there first`,
+  );
+}
+
 /** Throws where a table that both servers have is not cut and typed alike. */
 export async function assertSameShapes(servers: Servers): Promise<void> {
   const differences = await shapeDifferences(servers);

@@ -26,7 +26,7 @@ import {
   resolveOrganizationMoveEndpoints,
   RoleFence,
   ServerMemoryGate,
-  shapeDifferences,
+  sayShapesToAlign,
 } from "@langwatch/clickhouse-migrations";
 import {
   OrganizationMoveLedger,
@@ -229,7 +229,7 @@ async function move({
     targetDatabase: target.server.database,
   });
   const servers = { source: source.server, target: target.server };
-  if (action === "plan" && direction === "out") await sayWhatIsMadeAgain(servers);
+  if (action === "plan" && direction === "out") await sayShapesToAlign({ ...servers, say });
   else await assertSameShapes(servers);
   const memory = ServerMemoryGate.create({
     servers: [source.server, target.server],
@@ -254,6 +254,7 @@ async function move({
     copyOf: (request) => copyOf({ request, source, target, endpoints, memory, parsed }),
     memory,
     say,
+    copyBeganAt: parsed.copyBeganAt,
     timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
     signal,
     afterStep: async (step) => {
@@ -310,12 +311,6 @@ async function makeStagedReady({
   return lwql;
 }
 
-/** A run makes tables of the new server like the old server's, which a dry run only says. */
-async function sayWhatIsMadeAgain(servers: Parameters<typeof shapeDifferences>[0]): Promise<void> {
-  const tables = (await shapeDifferences(servers)).map(({ table }) => table);
-  if (tables.length > 0) say(`A run first makes again, as they are empty: ${tables.join(", ")}`);
-}
-
 /** The app writes the keys that are missing here some minutes later. */
 function sayKeysAreLate(error: unknown): void {
   const reason = error instanceof Error ? error.name : "unknown error";
@@ -349,7 +344,8 @@ async function runMove({
   const { late, unchecked, isLateWatched } = await driver.run();
   if (areKeysLate()) say("LangWatchQL still waits for the app to write the keys of new projects");
   if (late.length > 0) throw new LateRowsError(late);
-  if (!isLateWatched) say("The move has ended; late rows were not looked for");
+  if (!isLateWatched)
+    say("The organization is switched, and late rows were not looked for: its record has no time");
   else if (unchecked.length === 0) say("The move has ended");
   else say(`The move has ended; late changes are not known for ${unchecked.join(", ")}`);
 }
@@ -444,7 +440,7 @@ function copyOf({
   memory: ServerMemoryGate;
   parsed: MoveOrganizationArguments;
 }): ClickHouseOrganizationCopy {
-  const { kind, tenantIds, window, only, written, later, replaced, limit, signal } = request;
+  const { kind, tenantIds, window, only, written, later, replaced, again, limit, signal } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({
@@ -459,6 +455,8 @@ function copyOf({
     // The last copy adds to what the deltas left and deletes nothing, so it is short.
     targetTakesWrites: isLast || kind === "late",
     replaceExisting: kind === "full",
+    again,
+    say,
     targetMigrated: true,
     tablesAtOnce: TABLES_AT_ONCE[kind],
     signal,

@@ -26,8 +26,16 @@ export function copyTablePrefix({
   organizationId: string;
   role?: CopyTableRole;
 }): string {
-  const hash = createHash("md5").update(organizationId).digest("hex").slice(0, 12);
-  return `_org_copy_${role}_${hash}_`;
+  return `_org_copy_${role}_${hashOf(organizationId)}_`;
+}
+
+/** The table on the target that says when the organization's full copy began. */
+export function copyBeganTable({ organizationId }: { organizationId: string }): string {
+  return `_org_copy_began_${hashOf(organizationId)}`;
+}
+
+function hashOf(organizationId: string): string {
+  return createHash("md5").update(organizationId).digest("hex").slice(0, 12);
 }
 
 export function stagedBaseOf({
@@ -110,6 +118,8 @@ export interface CopyTableStatement {
   apply?: boolean;
   quorum?: boolean;
   consistent?: boolean;
+  /** Reads one row at a time with one thread: no limit but this holds for rows of any size. */
+  isRowByRow?: boolean;
   /** The helper table every replica must take part in before the next statement writes it. */
   creates?: "base" | "pending";
   /** The helper table every replica must have before the next statement reads it. */

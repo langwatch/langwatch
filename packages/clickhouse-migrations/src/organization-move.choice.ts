@@ -102,22 +102,7 @@ export async function chooseRows({
     changedIn({ before: seen.target, after: there }),
   );
   const later = laterInsertsOf({ before: seen.source, after: now });
-  const chosen = new Map(
-    await eachAtOnce({
-      items: told,
-      atOnce: 8,
-      run: async (table): Promise<[string, TableChoice]> => {
-        const inserts = later.get(table.table) ?? [];
-        const found = await laterPartitionsOf({
-          server: source,
-          table,
-          later: { inserts, since },
-          tenantIds,
-        });
-        return [table.table, choiceOf({ table, found, broken, compared })];
-      },
-    }),
-  );
+  const chosen = await choicesOf({ source, told, later, broken, compared, tenantIds });
   const names = new Set(chosen.keys());
   const untold = (partitions: PartitionsByTable) => withoutTables({ partitions, tables: names });
   const pick = (of: (choice: TableChoice) => readonly string[]): PartitionsByTable =>
@@ -145,6 +130,38 @@ export async function chooseRows({
     isAfterDelete: [...broken].some(([table]) => names.has(table)),
     now,
   };
+}
+
+/** How each table is compared of which the numbers of its parts tell what is new. */
+async function choicesOf({
+  source,
+  told,
+  later,
+  broken,
+  compared,
+  tenantIds,
+}: {
+  source: OrganizationMoveServer;
+  told: readonly ComparedTable[];
+  later: ReadonlyMap<string, readonly LaterInserts[]>;
+  broken: PartitionsByTable;
+  compared: Compared;
+  tenantIds: readonly string[];
+}): Promise<ReadonlyMap<string, TableChoice>> {
+  const choices = await eachAtOnce({
+    items: told,
+    atOnce: 8,
+    run: async (table): Promise<[string, TableChoice]> => {
+      const found = await laterPartitionsOf({
+        server: source,
+        table,
+        later: { inserts: later.get(table.table) ?? [], since: compared.since },
+        tenantIds,
+      });
+      return [table.table, choiceOf({ table, found, broken, compared })];
+    },
+  });
+  return new Map(choices);
 }
 
 /**

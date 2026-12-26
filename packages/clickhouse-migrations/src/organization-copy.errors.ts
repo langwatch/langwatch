@@ -19,6 +19,16 @@ export class OrganizationCopyShortfallError extends Error {
   }
 }
 
+/** A copy that failed, and the table it failed in. */
+export class CopyFailedError extends Error {
+  readonly code = "copy_failed";
+
+  constructor({ table, reason }: { table: string; reason: string }) {
+    super(`Copying ${table} failed: ${reason}`);
+    this.name = "CopyFailedError";
+  }
+}
+
 /** A failed copy statement as an error naming the table, with the given password cut out. */
 export function redactedCopyFailure({
   error,
@@ -28,13 +38,13 @@ export function redactedCopyFailure({
   error: unknown;
   table: string;
   password: string;
-}): Error {
+}): CopyFailedError {
   const message = error instanceof Error ? error.message : String(error);
   const secrets = [password, literal({ value: password }).slice(1, -1)].filter(
     (value) => value !== "",
   );
   const safe = secrets.reduce((text, secret) => text.replaceAll(secret, "<redacted>"), message);
-  return new Error(`Copying ${table} failed: ${safe}`);
+  return new CopyFailedError({ table, reason: safe });
 }
 
 /** A statement of a copy did not end within the time its caller gives each one. */

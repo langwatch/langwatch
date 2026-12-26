@@ -384,6 +384,77 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
       | is missing          |
       | has another version |
 
+  # The old server may have merged the old version of such a row away, and the new one still has it.
+  @integration
+  Scenario Outline: An old row that is written again leaves its week to the comparison of recent rows
+    Given a week whose older rows are the same on both servers
+    When the old server gets one of them again with <version>
+    Then the comparison says that only the recent rows of that week differ
+
+    Examples:
+      | version                                 |
+      | a higher version                        |
+      | a higher version, and a merge joins it  |
+      | the same version                        |
+
+  @integration
+  Scenario Outline: A row written again hides no other difference of its week
+    Given a week where the old server got an older row again
+    When the servers also differ in <difference>
+    Then the comparison says that the older rows of that week differ
+
+    Examples:
+      | difference                                                          |
+      | an older row that is missing on the new server                      |
+      | an older row with another version, which also came late with a lower one |
+      | a version on the new server that the old one does not have          |
+      | more rows written again than are asked for by their keys            |
+
+  @integration
+  Scenario: An old row that is written again does not make the hold read its whole week
+    Given a row of an old week that is written again between the last delta and the comparison
+    When another row of that week is written again just before writes stop
+    Then the estimate and the hold compare that week by its latest rows alone
+    And the staged server has the newest version of each row
+
+  @integration
+  Scenario: A late row with an old time is copied before the hold
+    Given a week that is written to all the time
+    When a row with an old write time arrives there between the last delta and the comparison
+    Then the trial of the hold finds that the older rows differ
+    And the week is copied again before writes stop, and one hold is enough
+
+  @integration
+  Scenario: A row written again and a delete in the same week are both brought over
+    Given a week where one row is written again and another one is deleted, before and during the hold
+    When the driver switches the organization
+    Then the staged server holds the same rows as the old one
+
+  @integration
+  Scenario: A recent row the last copy missed opens the writes again
+    Given a row that the last copy did not bring over, and no delete on the new server
+    When the hold compares the servers
+    Then it opens the writes again, and the next try switches with every row
+
+  @integration
+  Scenario: A delete that comes after the estimate makes another one
+    Given an estimate of the hold
+    When a row is deleted on the old server before writes stop
+    Then the delete is repeated on the new server and the hold is estimated again
+
+  @integration
+  Scenario: A week written during the trial is not counted as one the hold reads in full
+    Given a trial of the hold while the organization writes
+    When the recent rows of a week differ
+    Then the estimate counts that week in full only for a row from before the trial
+    And the log names the weeks that differ in later rows alone
+
+  @integration
+  Scenario: Rows the new server lost after the comparison are brought over again
+    Given a driver that has switched the organization
+    When the new server loses a part it had before
+    Then every row of that week is looked up on the old server and added again
+
   # A row whose writer's clock is far behind can be merged into older rows before the hold looks.
   @integration
   Scenario: A row the hold could not tell from older ones is brought over after the switch
@@ -798,6 +869,32 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the operator runs the same move again, twice
     Then the late row is on the staged server once
 
+  # Only the run that switched knows which older rows the hold could not tell apart.
+  @integration
+  Scenario: A run after a driver that died at the switch finds what the hold could not tell
+    Given a row that arrived in the hold with an old time, and a merge that put it beside older rows
+    And a driver that died right after it switched "org_1"
+    When the operator runs the same move again, twice
+    Then it compares both servers as a whole, and the row is on the staged server once
+
+  @integration
+  Scenario: A table whose rows could not be brought over is named by each run
+    Given a row the hold could not tell, and a delete on the staged server that reads another table
+    When the operator runs the same move again, twice
+    Then each run names the table as one it could not check
+
+  @integration
+  Scenario: A run right after the switch waits as long as the first one would have
+    Given a driver that died right after it switched "org_1"
+    When the same move runs again, and a row of "org_1" reaches the shared server after it began
+    Then the late row is on the staged server
+
+  @integration
+  Scenario: A row that only another replica had during the hold is looked up
+    Given a row with an old time in a part that the replica the hold asked did not have
+    When the driver looks for what the hold could not tell
+    Then it looks every row of that week up
+
   # A sum takes no row twice, and no server tells which of its rows is late.
   @integration
   Scenario: A late change that no added row brings over is reported
@@ -922,6 +1019,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given a table of another shape on the new server that holds a row
     When the driver makes the new server ready
     Then it stops before the copy, names the table and leaves it as it was
+
+  @integration
+  Scenario: A dry run says what a run makes again, and what would stop it
+    Given a table of another shape on the new server
+    When a dry run looks at it empty, and again after it got a row
+    Then it names the table as one that a run makes again
+    And then as one that stops a run, with the rows on each replica and what to do
+    And it changes nothing
 
   @integration
   Scenario: A row that arrives while a table is made again stays in the live table

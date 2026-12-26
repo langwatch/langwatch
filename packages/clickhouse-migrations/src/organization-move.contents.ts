@@ -8,7 +8,14 @@ import { nowEpochMs } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
 import { copyCatalogueOf } from "./organization-copy.catalogue.ts";
-import { inLaterPartsOf, type LaterInserts, writtenSince } from "./organization-copy.later.ts";
+import { hashOf as hashOfKey } from "./organization-copy.lacking.ts";
+import {
+  inLaterPartsOf,
+  inPartsOf,
+  type LaterInserts,
+  type LaterRows,
+  writtenSince,
+} from "./organization-copy.later.ts";
 import { IN_ONE_PARTITION, partitionsWith } from "./organization-copy.parts.ts";
 import {
   countsWithFinal,
@@ -19,6 +26,11 @@ import {
 import { rowsOf } from "./organization-copy.replicas.ts";
 import { quoted } from "./organization-copy.sql.ts";
 import type { OrganizationMoveServer } from "./organization-move.server.ts";
+import {
+  isOlderSameButUpdated,
+  isRecentSameButNewer,
+  type PartitionRead,
+} from "./organization-move.updated.ts";
 
 /** A table both servers hold, and what tells one version of a row from another. */
 export interface ComparedTable {
@@ -219,9 +231,8 @@ export class OrganizationMoveContents {
   }
 
   /**
-   * Every partition that differs. `partitions` limits it to the ones written lately, by table; a
-   * table it does not name is not read. `withLimits` keeps to the read limits. `onlyLately` names
-   * those where every row written before `since` is the same on all replicas of both servers.
+   * Every partition that differs, of the tables and partitions named. `onlyLately` names those
+   * where each row from before `since` is the same on all replicas, or was written again since.
    */
   async differences({
     tenantIds,
@@ -258,8 +269,13 @@ export class OrganizationMoveContents {
             source: source.flatMap(olderOf),
             target: target.flatMap(olderOf),
           }).length === 0;
+        const isUpdated = () =>
+          this.isOlderSameButUpdated({ tenantIds, table, partition, settings, since, target });
         const isLate =
-          since !== undefined && isToldByTime(table) && differences.length > 0 && isOlderSame();
+          since !== undefined &&
+          isToldByTime(table) &&
+          differences.length > 0 &&
+          (isOlderSame() || (await isUpdated()));
         return {
           differences,
           onlyLately: isLate ? [{ table: table.table, partition }] : [],
@@ -271,6 +287,66 @@ export class OrganizationMoveContents {
       differences: found.flatMap(({ differences }) => differences),
       onlyLately: found.flatMap(({ onlyLately }) => onlyLately),
       source: new Map(found.flatMap(({ source }) => source)),
+    };
+  }
+
+  private isOlderSameButUpdated({
+    since,
+    target,
+    ...of
+  }: {
+    tenantIds: readonly string[];
+    table: ComparedTable;
+    partition: string;
+    settings: ClickHouseSettings;
+    since: string | undefined;
+    target: readonly FullContent[];
+  }): Promise<boolean> {
+    const { timeColumn } = of.table;
+    if (since === undefined || timeColumn === null) return Promise.resolve(false);
+    return isOlderSameButUpdated({
+      source: this.readOf({ side: "source", ...of }),
+      target: this.readOf({ side: "target", ...of }),
+      isOlder: `NOT (${writtenSince({ timeColumn, since })})`,
+      held: target.map(({ replica, olderRows, olderHash }) => ({
+        replica,
+        rows: olderRows,
+        hash: olderHash,
+      })),
+      replicas: this.replicas,
+    });
+  }
+
+  private get replicas(): Readonly<Record<"source" | "target", number>> {
+    return { source: this.options.source.replicas, target: this.options.target.replicas };
+  }
+
+  /** A partition on every replica of a server, each key once and with its newest row. */
+  private readOf({
+    side,
+    tenantIds,
+    table,
+    partition,
+    settings,
+  }: {
+    side: "source" | "target";
+    tenantIds: readonly string[];
+    table: ComparedTable;
+    partition: string;
+    settings: ClickHouseSettings;
+  }): PartitionRead {
+    const server = this.options[side];
+    if (table.version === null) throw new Error(`${table.table} has no version`);
+    return {
+      client: server.client,
+      from: `${server.everywhere(server.named(table.table))}${table.isFinal ? " FINAL" : ""}`,
+      where: clausesOf(table).join(" AND "),
+      replica: REPLICA,
+      hash: hashOf(table),
+      key: hashOfKey(table.sortingKey),
+      version: table.version,
+      params: this.paramsOf({ tenantIds, partition }),
+      settings,
     };
   }
 
@@ -316,6 +392,70 @@ export class OrganizationMoveContents {
     return found.flat();
   }
 
+  /**
+   * Of these partitions, those whose recent rows differ in a key that the source wrote no row of
+   * after `later` began: the others differ only because writes run.
+   */
+  async recentDifferencesBefore({
+    tenantIds,
+    partitions,
+    recent,
+    later,
+  }: {
+    tenantIds: readonly string[];
+    partitions: ReadonlyMap<string, readonly string[]>;
+    recent: RecentRows;
+    /** The source's inserts since the look, by table, and its time. */
+    later: { inserts: ReadonlyMap<string, readonly LaterInserts[]>; since: string };
+  }): Promise<Pick<ContentDifference, "table" | "partition">[]> {
+    const found = await eachAtOnce({
+      items: partitionsOf({ tables: this.tables, partitions }),
+      atOnce: this.options.tablesAtOnce,
+      run: async ({ table, partition }) => {
+        const of = { tenantIds, table, partition, recent };
+        const newer = {
+          inserts: ofPartition({ inserts: later.inserts.get(table.table), partition }),
+          since: later.since,
+        };
+        const isSame = await isRecentSameButNewer({
+          source: this.recentReadOf({ side: "source", ...of }),
+          target: this.recentReadOf({ side: "target", ...of }),
+          isNewer: isNewerThan({ table, later: newer }),
+          replicas: this.replicas,
+        });
+        return isSame ? [] : [{ table: table.table, partition }];
+      },
+    });
+    return found.flat();
+  }
+
+  /** The parts of a partition with later inserts, and of them the rows written lately. */
+  private recentReadOf({
+    side,
+    tenantIds,
+    table,
+    partition,
+    recent: { since, inserts },
+  }: {
+    side: "source" | "target";
+    tenantIds: readonly string[];
+    table: ComparedTable;
+    partition: string;
+    recent: RecentRows;
+  }): PartitionRead {
+    const { table: name, timeColumn } = table;
+    if (timeColumn === null) throw new Error(`Nothing tells which rows of ${name} are recent`);
+    const own = ofPartition({ inserts: inserts[side].get(name), partition });
+    const read = this.readOf({ side, tenantIds, table, partition, settings: {} });
+    const server = this.options[side];
+    const isRecent = `${inLaterPartsOf({ inserts: own })} AND ${writtenSince({ timeColumn, since })}`;
+    return {
+      ...read,
+      from: server.everywhere(server.named(name)),
+      where: `${read.where} AND ${isRecent}`,
+    };
+  }
+
   /** Reads of the source what a comparison reads of it, for the time that takes. */
   async readSource({
     tenantIds,
@@ -359,7 +499,7 @@ export class OrganizationMoveContents {
       throw new Error(`Nothing tells which rows of ${name} are recent`);
     }
     const server = this.options[side];
-    const own = (inserts[side].get(name) ?? []).filter((each) => each.partition === partition);
+    const own = ofPartition({ inserts: inserts[side].get(name), partition });
     const clauses = [
       ...clausesOf(table),
       inLaterPartsOf({ inserts: own }),
@@ -483,6 +623,28 @@ const REPLICA = "concat(hostName(), ':', toString(serverUUID()))";
 
 function hashOf({ columns }: ComparedTable): string {
   return `cityHash64(${columns.join(", ")})`;
+}
+
+function ofPartition({
+  inserts = [],
+  partition,
+}: {
+  inserts: readonly LaterInserts[] | undefined;
+  partition: string;
+}): LaterInserts[] {
+  return inserts.filter((each) => each.partition === partition);
+}
+
+/** Whether a row came with one of these inserts, or by its time may have. */
+function isNewerThan({
+  table: { timeColumn },
+  later: { inserts, since },
+}: {
+  table: ComparedTable;
+  later: LaterRows;
+}): string {
+  const isLate = timeColumn === null ? "1" : writtenSince({ timeColumn, since });
+  return `${inPartsOf({ inserts })} AND (${isLate} OR ${inPartsOf({ inserts, isWithin: true })})`;
 }
 
 /** The rows of the tenants in one partition, but for those about to expire. */

@@ -5,6 +5,7 @@
  */
 import { type Instant, Temporal } from "@langwatch/time";
 
+import { CopyBeginning } from "./organization-copy.began.ts";
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
 import type { AddedRows, LackingRows, ReturnedRows } from "./organization-copy.lacking.ts";
 import type { LaterRows } from "./organization-copy.later.ts";
@@ -13,6 +14,7 @@ import type { ReplacedRows } from "./organization-copy.plan.ts";
 import { endsWithin, messageOf, pause } from "./organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import { isOwnMutation } from "./organization-copy.sql.ts";
+import { endStoppedInserts } from "./organization-copy.stop.ts";
 import type { CopyLimit } from "./organization-copy.ts";
 import {
   type Choice,
@@ -23,15 +25,18 @@ import {
 } from "./organization-move.choice.ts";
 import {
   type ContentDifference,
+  isToldByTime,
   lateRowsOf,
   partitionsHeldOf,
   type OrganizationMoveContents,
+  type RecentRows,
   type SourceContents,
 } from "./organization-move.contents.ts";
 import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
 import { bringLateRows, type LateRows } from "./organization-move.late.ts";
 import { type MoveMutation, type OrganizationMoveServer } from "./organization-move.server.ts";
 import {
+  laterInsertsOf,
   type PartitionsByTable,
   partsSeenBy,
   type SeenParts,
@@ -91,6 +96,8 @@ export interface MoveCopyRequest {
   /** The rows to copy of these tables, whatever the window says. */
   readonly later?: ReadonlyMap<string, LaterRows>;
   readonly replaced?: ReplacedRows;
+  /** Of a full copy: the only partitions it copies, as the target holds the others already. */
+  readonly again?: PartitionsByTable;
   /** Set where writes wait for the copy. */
   readonly limit?: CopyLimit;
   /** Ends the copy once the move may not write any more. */
@@ -162,6 +169,10 @@ const CLOSE_MARGIN = 1.5;
 /** The way that is made only to time its close; no opening of a move has this number. */
 const TRIED_NUMBER = 0;
 const MOST_HOLDS = 3;
+/** Estimates before one hold: each delete that comes after one makes another. */
+const MOST_ESTIMATES = 4;
+/** A row may bear a time from before the look at the parts that it came after. */
+const ON_ITS_WAY_MS = 10_000;
 const MUTATIONS_END_WITHIN_MS = 10 * 60_000;
 /** A process reports each 15 s. */
 const HEARD_OF_WITHIN_MS = 60_000;
@@ -245,6 +256,11 @@ export interface OrganizationMoveOptions {
   readonly signal?: AbortSignal | undefined;
   /** Called as each step ends, so a test can stop the driver there. */
   readonly afterStep?: (step: MoveStep) => Promise<void>;
+  /**
+   * When a full copy began that did not end. The rows it brought over stay where both servers hold
+   * the same, and the first delta takes what was written since.
+   */
+  readonly copyBeganAt?: Instant | undefined;
 }
 
 export type MoveStep = "copied" | "prepared" | "held" | "closed" | "last copy" | "switched";
@@ -492,7 +508,7 @@ export class OrganizationMove {
 
   /** The first copy, which takes the longest and holds nothing up; a later run builds on it. */
   private async copyInFull({ record }: { record: MoveRecord }): Promise<void> {
-    const { ledger, direction, copyOf, source } = this.options;
+    const { ledger, direction, copyOf, source, target } = this.options;
     if (record.copiedSince !== null && record.direction === direction) return;
     if (record.switchedAt !== null) {
       // The server it left has its rows of then: the first delta starts there, and what is not
@@ -509,15 +525,73 @@ export class OrganizationMove {
     });
     await this.waitForMutations({ mutations, withinMs: MUTATIONS_END_WITHIN_MS });
     await this.readTenants();
-    const since = await ledger.now();
+    const now = await ledger.now();
+    const beginning = this.beginningOf();
+    const since = (await this.copyBeganBefore({ now, beginning })) ?? now;
+    await beginning?.save({ at: since });
     await source.settle({ tables: await source.movedTables() });
-    this.assertLeased();
+    await endStoppedInserts({ source, target, database: target.database });
+    const again = since === now ? undefined : await this.notCopiedYet({ since });
+    const full = { kind: "full", window: {}, ...(again === undefined ? {} : { again }) } as const;
     const report = await this.whileLeased((signal) =>
-      copyOf({ kind: "full", tenantIds: [...this.tenants], window: {}, signal }).copy(),
+      copyOf({ ...full, tenantIds: [...this.tenants], signal }).copy(),
     );
     this.say(`Full copy ended; ${report.shortfalls.length} tables still behind`);
     await ledger.recordCopied({ direction, since });
+    await beginning?.drop();
     await this.options.afterStep?.("copied");
+  }
+
+  /** Where the time a first copy began is kept; the way back deletes what is there, always. */
+  private beginningOf(): CopyBeginning | undefined {
+    const { direction, target } = this.options;
+    const [organizationId = ""] = this.tenants;
+    if (direction !== "out") return undefined;
+    return new CopyBeginning({ client: target.client, database: target.database, organizationId });
+  }
+
+  /** When an earlier full copy began that was not recorded; the earliest time that is known. */
+  private async copyBeganBefore({
+    now,
+    beginning,
+  }: {
+    now: Instant;
+    beginning: CopyBeginning | undefined;
+  }): Promise<Instant | undefined> {
+    const { copyBeganAt: told } = this.options;
+    if (told !== undefined && beginning === undefined) {
+      throw new OrganizationMoveStoppedError("only the first copy to the staged server goes on");
+    }
+    if (told !== undefined && told.epochMilliseconds > now.epochMilliseconds) {
+      throw new OrganizationMoveStoppedError(`the copy cannot have begun at ${textOf(told)}`);
+    }
+    const kept = await beginning?.read();
+    if (told === undefined || kept === undefined) return kept ?? told;
+    return kept.epochMilliseconds < told.epochMilliseconds ? kept : told;
+  }
+
+  /**
+   * The partitions an earlier full copy did not bring over: both servers are compared as a whole.
+   * One that differs only in rows the first delta copies counts as there.
+   */
+  private async notCopiedYet({ since }: { since: Instant }): Promise<PartitionsByTable> {
+    const { contents } = this.options;
+    this.say(`A copy began at ${textOf(since)}: both servers are compared, to copy only the rest`);
+    const { differences, onlyLately } = await this.whileLeased(() =>
+      contents.differences({
+        tenantIds: [...this.tenants],
+        withLimits: true,
+        since: textOf(earlier(since)),
+      }),
+    );
+    const late = namedIn(onlyLately);
+    const again = namedIn(
+      differences.filter(({ table, partition }) => late.get(table)?.includes(partition) !== true),
+    );
+    this.say(`To be copied: ${again.size === 0 ? "nothing" : describeNamed(again)}`);
+    // One that was not compared is not named, and is copied as a whole.
+    const same = contents.tables.map(({ table }): [string, string[]] => [table, []]);
+    return together(new Map(same), again);
   }
 
   /**
@@ -636,21 +710,46 @@ export class OrganizationMove {
     }
   }
 
-  /** What the deltas leave for a hold that is short enough; one delete is caught up with. */
+  /**
+   * What the deltas leave for a hold that is short enough. A delete that came since makes the
+   * comparison longer: a long one is caught up with, and each one is in the last estimate.
+   */
   private async catchUpWithin({ replaced }: { replaced: ReplacedRows }): Promise<CaughtUp> {
     let caughtUp = await this.catchUp({ replaced });
-    let estimate = await this.rehearse(caughtUp);
-    const isTooLong = () => estimate.expectedHoldMs > estimate.allowedHoldMs;
-    if (isTooLong() && estimate.isAfterDelete) {
-      this.say(`${describeEstimate(estimate)}, after a delete: both servers are compared again`);
-      caughtUp = await this.catchUp({ replaced: new Map() });
-      estimate = await this.rehearse(caughtUp);
+    for (let round = 1; ; round += 1) {
+      const estimate = await this.rehearse(caughtUp);
+      const isTooLong = estimate.expectedHoldMs > estimate.allowedHoldMs;
+      const isLast = round >= MOST_ESTIMATES;
+      if (estimate.differing.size > 0 && !isLast) {
+        const names = describeNamed(estimate.differing);
+        this.say(`Older rows still differ after the trial, copied again before the hold: ${names}`);
+        caughtUp = await this.catchUp({ replaced: estimate.differing });
+        continue;
+      }
+      if (isTooLong && estimate.isAfterDelete && !isLast) {
+        this.say(`${describeEstimate(estimate)}, after a delete: both servers are compared again`);
+        caughtUp = await this.catchUp({ replaced: new Map() });
+        continue;
+      }
+      this.say(describeEstimate(estimate));
+      if (isTooLong) {
+        throw new OrganizationMoveStoppedError(
+          `the hold would take about ${seconds(estimate.expectedHoldMs)}, over the ${seconds(estimate.allowedHoldMs)} it may`,
+        );
+      }
+      // Whatever is repeated now is not repeated while writes wait.
+      const { repeated } = await this.repeatMutations({
+        since: caughtUp.since,
+        withinMs: AGREE_WITHIN_MS,
+      });
+      if (repeated === 0) return caughtUp;
+      if (isLast) {
+        throw new OrganizationMoveStoppedError(
+          `deletes or updates came after each of ${MOST_ESTIMATES} estimates of the hold`,
+        );
+      }
+      this.say("Deletes or updates came after the estimate: it is made again");
     }
-    this.say(describeEstimate(estimate));
-    if (!isTooLong()) return caughtUp;
-    throw new OrganizationMoveStoppedError(
-      `the hold would take about ${seconds(estimate.expectedHoldMs)}, over the ${seconds(estimate.allowedHoldMs)} it may`,
-    );
   }
 
   /**
@@ -658,7 +757,7 @@ export class OrganizationMove {
    * changed on the source are repeated there, and a partition that still differs is copied again.
    */
   private async catchUp(asked: { replaced: ReplacedRows }): Promise<CaughtUp> {
-    const { ledger, source, target, direction, copyOf, contents } = this.options;
+    const { ledger, source, direction, copyOf } = this.options;
     let { replaced } = asked;
     for (let round = 1; round <= MOST_DELTAS; round += 1) {
       this.assertLeased();
@@ -700,44 +799,42 @@ export class OrganizationMove {
       this.say(`Delta ${round} took ${seconds(tookMs)} (${parts.join(", ")})`);
       if (tookMs > SHORT_DELTA_MS && round < MOST_DELTAS - ROUNDS_TO_REPLACE) continue;
 
-      const from = earlier(since);
-      const older = await this.partsFromBefore(earlier(from));
-      const there = await partsSeenBy({ server: target });
-      const {
-        differences,
-        onlyLately,
-        source: held,
-      } = await contents.differences({
-        tenantIds: [...this.tenants],
-        withLimits: true,
-        since: textOf(from),
-      });
-      this.held.clear();
-      this.remember(held);
-      const recent = await source.changedSince({ since: earlier(since) });
-      const settled = differences.filter(
-        ({ table, partition }) => recent.get(table)?.includes(partition) !== true,
-      );
-      if (settled.length === 0) {
-        const lately = namedIn(onlyLately);
-        const isLate = ({ table, partition }: ContentDifference) =>
-          lately.get(table)?.includes(partition) === true;
-        const compared = {
-          seen: { source: seen, target: there },
-          older,
-          since: textOf(from),
-          tenantIds: [...this.tenants],
-          differing: namedIn(differences.filter((each) => !isLate(each))),
-          onlyLately: lately,
-        };
-        return { since, compared };
-      }
+      const { compared, settled } = await this.compareSince({ since, seen });
+      if (settled.length === 0) return { since, compared };
       replaced = namedIn(settled);
       this.say(`Different after a delta, copied again: ${describeDifferences(settled)}`);
     }
     throw new OrganizationMoveStoppedError(
       `the servers still differ after ${MOST_DELTAS} deltas, in ${[...replaced.keys()].join(", ") || "tables that are written faster than they are copied"}`,
     );
+  }
+
+  /** Compares every partition after a delta; `settled` differ though no write explains it. */
+  private async compareSince({ since, seen }: { since: Instant; seen: SeenParts }): Promise<{
+    compared: Compared;
+    settled: readonly ContentDifference[];
+  }> {
+    const { source, target, contents } = this.options;
+    const from = earlier(since);
+    const older = await this.partsFromBefore(earlier(from));
+    const there = await partsSeenBy({ server: target });
+    const tenantIds = [...this.tenants];
+    const found = await contents.differences({ tenantIds, withLimits: true, since: textOf(from) });
+    this.held.clear();
+    this.remember(found.source);
+    const recent = await source.changedSince({ since: from });
+    const lately = namedIn(found.onlyLately);
+    const isIn = (named: PartitionsByTable) => (each: ContentDifference) =>
+      named.get(each.table)?.includes(each.partition) === true;
+    const compared = {
+      seen: { source: seen, target: there },
+      older,
+      since: textOf(from),
+      tenantIds,
+      differing: namedIn(found.differences.filter((each) => !isIn(lately)(each))),
+      onlyLately: lately,
+    };
+    return { compared, settled: found.differences.filter((each) => !isIn(recent)(each)) };
   }
 
   /** Both servers' parts of then. */
@@ -785,7 +882,7 @@ export class OrganizationMove {
     if (mutations.length > 0) {
       this.say(`Repeated ${mutations.length} deletes and updates on the target`);
     }
-    return { incomplete };
+    return { incomplete, repeated: mutations.length };
   }
 
   private async waitForMutations({
@@ -819,11 +916,14 @@ export class OrganizationMove {
    * Does what the hold will do while writes still run, and times it: the rows it copies are copied
    * again in the hold, and what it finds different proves nothing yet.
    */
-  private async rehearse(caughtUp: CaughtUp): Promise<MoveEstimate> {
+  private async rehearse(
+    caughtUp: CaughtUp,
+  ): Promise<MoveEstimate & { differing: PartitionsByTable }> {
     const { source, target, contents, copyOf } = this.options;
     const signal = this.options.signal ?? new AbortController().signal;
     this.assertLeased();
     let choice: Choice | undefined;
+    const lookedAt = await this.options.ledger.now();
     const findMs = await timed(async () => {
       const changed = await source.changedSince({ since: earlier(caughtUp.since) });
       await source.settle({ tables: [...changed.keys()] });
@@ -846,23 +946,106 @@ export class OrganizationMove {
     const planMs =
       once.size === 0 ? 0 : await timed(() => copyOf({ ...request, only: [...once] }).plan());
     const { compared } = caughtUp;
-    const compareMs = await timed(async () => {
-      const inserts = await insertsSince({ compared, now, target });
-      await contents.recentDifferences({
-        tenantIds,
-        partitions: recent,
-        recent: { since: compared.since, inserts },
-      });
-      await contents.differences({ tenantIds, partitions: full, withLimits: false });
+    let unlike: readonly ContentDifference[] = [];
+    let inserts: RecentRows["inserts"] = { source: new Map(), target: new Map() };
+    const recentMs = await timed(async () => {
+      inserts = await insertsSince({ compared, now, target });
+      const rows = { since: compared.since, inserts };
+      unlike = await contents.recentDifferences({ tenantIds, partitions: recent, recent: rows });
     });
-    return this.estimateOf({
-      choice,
+    const left = await this.differingBefore({
+      unlike: namedIn(unlike),
+      recent: { since: compared.since, inserts },
+      look: { now, lookedAt },
+    });
+    const inFullNow = together(full, left);
+    let found: Pick<
+      Awaited<ReturnType<typeof contents.differences>>,
+      "differences" | "onlyLately"
+    > = { differences: [], onlyLately: [] };
+    const fullMs = await timed(async () => {
+      const { since } = compared;
+      found = await contents.differences({
+        tenantIds,
+        partitions: inFullNow,
+        withLimits: false,
+        since,
+      });
+    });
+    const estimate = this.estimateOf({
+      choice: { ...choice, full: inFullNow },
       closeMs: this.closeMs,
       findMs,
       // There a table is counted; in the hold it is read, written and settled.
       copyMs: copyMs + planMs * 3,
-      compareMs,
+      compareMs: recentMs + fullMs,
     });
+    return { ...estimate, differing: this.olderDiffering({ ...found, compared }) };
+  }
+
+  /**
+   * Partitions whose older rows differed after the delta and differ after the trial as well. The
+   * hold copies recent rows alone, so it would find the same.
+   */
+  private olderDiffering({
+    differences,
+    onlyLately,
+    compared,
+  }: {
+    differences: readonly ContentDifference[];
+    onlyLately: readonly Pick<ContentDifference, "table" | "partition">[];
+    compared: Compared;
+  }): PartitionsByTable {
+    const told = new Set(
+      this.options.contents.tables.filter(isToldByTime).map(({ table }) => table),
+    );
+    const lately = namedIn(onlyLately);
+    const isIn = (named: PartitionsByTable, { table, partition }: ContentDifference) =>
+      named.get(table)?.includes(partition) === true;
+    return namedIn(
+      differences.filter(
+        (each) => told.has(each.table) && isIn(compared.differing, each) && !isIn(lately, each),
+      ),
+    );
+  }
+
+  /**
+   * Of the partitions whose recent rows differed in the trial, those the hold would read in full.
+   * Writes ran meanwhile, so a key with a row from after the look says nothing about the hold.
+   */
+  private async differingBefore({
+    unlike,
+    recent,
+    look: { now, lookedAt },
+  }: {
+    unlike: PartitionsByTable;
+    recent: RecentRows;
+    look: { now: SeenParts; lookedAt: Instant };
+  }): Promise<PartitionsByTable> {
+    if (unlike.size === 0) return unlike;
+    const { source, contents } = this.options;
+    const inserts = laterInsertsOf({ before: now, after: await partsSeenBy({ server: source }) });
+    const since = textOf(lookedAt.subtract({ milliseconds: ON_ITS_WAY_MS }));
+    const differing = namedIn(
+      await contents.recentDifferencesBefore({
+        tenantIds: [...this.tenants],
+        partitions: unlike,
+        recent,
+        later: { inserts, since },
+      }),
+    );
+    const others = new Map(
+      [...unlike]
+        .map(([table, named]): [string, readonly string[]] => [
+          table,
+          named.filter((partition) => differing.get(table)?.includes(partition) !== true),
+        ])
+        .filter(([, named]) => named.length > 0),
+    );
+    if (others.size > 0) {
+      this.say(`Written during the trial, so not counted in full: ${describeNamed(others)}`);
+    }
+    return differing;
   }
 
   private estimateOf({
@@ -875,7 +1058,7 @@ export class OrganizationMove {
     "closeMs" | "findMs" | "copyMs" | "compareMs",
     number
   >): MoveEstimate {
-    const [ofRecent, ofFull] = [recent, full].map((each) => [...each.values()].flat().length);
+    const [ofRecent, ofFull] = [recent, full].map(countOf);
     const parts = {
       "closing the old server": Math.round(closeMs),
       "finding what changed": Math.round(findMs),
@@ -903,8 +1086,6 @@ export class OrganizationMove {
   private async hold({ prepared }: { prepared: Prepared }): Promise<{ heldForMs: number }> {
     const { ledger, fences } = this.options;
     const { holdForMs, maxHoldMs } = this.timing;
-    // Whatever is repeated now is not repeated while writes wait.
-    await this.repeatMutations({ since: prepared.since, withinMs: AGREE_WITHIN_MS });
     await fences.source.assertStores({ way: prepared.way });
     this.assertLeased();
     const number = await ledger.hold({ number: prepared.number, forMs: holdForMs });
@@ -976,9 +1157,13 @@ export class OrganizationMove {
     });
     signal.throwIfAborted();
     // Whatever the recent rows say of a partition that differs, all of its rows decide.
+    const whole = together(full, namedIn(unlike));
+    this.say(
+      `Compared by their latest rows: ${countOf(recent)} partitions, ${countOf(whole)} in full`,
+    );
     const { differences, source: held } = await contents.differences({
       tenantIds,
-      partitions: together(full, namedIn(unlike)),
+      partitions: whole,
       withLimits: false,
     });
     if (differences.length > 0) {
@@ -1102,12 +1287,47 @@ export class OrganizationMove {
     if (isWatched) {
       return { ...(await this.watchLateRows({ switchedAt })), isLateWatched: true };
     }
+    // A row a process still writes there is late until the watch of the first run would have ended.
+    const now = await this.options.ledger.now();
+    const watchedMs = now.epochMilliseconds - switchedAt.epochMilliseconds;
+    await this.watchFor({ ms: this.timing.watchLateMs - watchedMs });
     // What the old server held at the switch is not known here, and a merge looks like a change.
     const since = earlier(switchedAt);
-    const partitions = await this.options.source.changedSince({ since });
+    const changed = await this.options.source.changedSince({ since });
+    const partitions = together(changed, await this.unprovenAnew());
     const { refused } = await this.bringOver({ partitions, since });
     const unchecked = new Set([...refused.keys(), ...(await this.changedLate({ switchedAt }))]);
     return { late: [], unchecked: [...unchecked], isLateWatched: true };
+  }
+
+  /**
+   * Every partition that differs now. What the hold could not tell is known to the run that
+   * switched alone, so another one compares both servers as a whole. The new server is in use, so
+   * most of what differs is newer there, and looking it up adds nothing.
+   */
+  private async unprovenAnew(): Promise<PartitionsByTable> {
+    const { contents } = this.options;
+    this.say("Both servers are compared again: only the run that switched knows what is left");
+    const { differences } = await this.whileLeased(() =>
+      contents.differences({ tenantIds: [...this.tenants], withLimits: true }),
+    );
+    // A table without a version was compared as a whole in the hold, and takes no row in use.
+    const told = new Set(
+      contents.tables.filter(({ version }) => version !== null).map(({ table }) => table),
+    );
+    const unproven = namedIn(differences.filter(({ table }) => told.has(table)));
+    if (unproven.size > 0) this.say(`Every row is looked up again in ${describeNamed(unproven)}`);
+    return unproven;
+  }
+
+  /** Waits, then stores what the old server still buffers, so that a look finds it. */
+  private async watchFor({ ms }: { ms: number }): Promise<void> {
+    if (ms > 0) {
+      this.say(`Watching the old server for ${seconds(ms)} for late rows`);
+      await pause(ms);
+    }
+    const { source } = this.options;
+    await source.settle({ tables: await source.movedTables() });
   }
 
   /**
@@ -1126,8 +1346,7 @@ export class OrganizationMove {
     this.remember(
       await contents.sourceContents({ tenantIds: [...this.tenants], partitions: recent }),
     );
-    this.say(`Watching the old server for ${seconds(this.timing.watchLateMs)} for late rows`);
-    await pause(this.timing.watchLateMs);
+    await this.watchFor({ ms: this.timing.watchLateMs });
     const changed = await source.changedSince({ since });
     const changedLate = await this.changedLate({ switchedAt });
     // A delete that empties a partition leaves no part there to name it.
@@ -1164,8 +1383,8 @@ export class OrganizationMove {
     if (atSwitch === undefined) throw new Error("This run did not switch the organization");
     const tenantIds = [...this.tenants];
     const unseen = await unseenByTheHold({ source, target, contents, atSwitch, tenantIds });
-    const named = [...unseen.unproven].map(([table, each]) => `${table} ${each.join(" and ")}`);
-    if (named.length > 0) this.say(`Every row is looked up again in ${named.join(", ")}`);
+    const { unproven } = unseen;
+    if (unproven.size > 0) this.say(`Every row is looked up again in ${describeNamed(unproven)}`);
     return unseen;
   }
 
@@ -1240,6 +1459,14 @@ function namedIn(
     byTable.set(table, (byTable.get(table) ?? new Set()).add(partition));
   }
   return new Map([...byTable].map(([table, partitions]) => [table, [...partitions]]));
+}
+
+function countOf(partitions: PartitionsByTable): number {
+  return [...partitions.values()].flat().length;
+}
+
+function describeNamed(partitions: PartitionsByTable): string {
+  return [...partitions].map(([table, each]) => `${table} ${each.join(" and ")}`).join(", ");
 }
 
 function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedError {

@@ -27,8 +27,8 @@ export interface Unseen {
   /** Partitions of the old server with an insert since it closed. */
   readonly arrived: PartitionsByTable;
   /**
-   * Partitions where every row is looked up: a merge put later rows beside older ones and the
-   * older ones differ, or the new server lost a part.
+   * Partitions where every row is looked up: later rows are beside older ones, or say that they
+   * are older, and the older ones differ, or the new server lost a part.
    */
   readonly unproven: PartitionsByTable;
   /** The rows of the old server that can be missing on the new one, as a condition, by table. */
@@ -57,7 +57,7 @@ export async function unseenByTheHold({
   const tables = contents.tables.filter(({ version }) => version !== null);
   const later = laterInsertsOf({ before: seen.source, after: now });
   const latest = laterInsertsOf({ before: choice.now, after: now });
-  const [arrived, mixed] = [new Map<string, string[]>(), new Map<string, string[]>()];
+  const [arrived, doubted] = [new Map<string, string[]>(), new Map<string, string[]>()];
   for (const table of tables) {
     const partitionsOf = (inserts: LaterRows["inserts"] = []) =>
       laterPartitionsOf({ server: source, table, later: { inserts, since }, tenantIds });
@@ -67,14 +67,17 @@ export async function unseenByTheHold({
       table.table,
       foundLast.map(({ partition }) => partition),
     );
-    mixed.set(
+    // The replica the hold asked may not have had such a part yet.
+    doubted.set(
       table.table,
-      found.filter(({ isMixed }) => isMixed).map(({ partition }) => partition),
+      found
+        .filter(({ isMixed, hasOldRow }) => isMixed || hasOldRow)
+        .map(({ partition }) => partition),
     );
   }
   const { differences, onlyLately } = await contents.differences({
     tenantIds,
-    partitions: mixed,
+    partitions: doubted,
     withLimits: true,
     since,
   });
