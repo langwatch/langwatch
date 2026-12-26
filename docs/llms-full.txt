@@ -45441,8 +45441,9 @@ search field, send your own question to Langy directly.
 
 On a dashboard that already has widgets, the **Add a widget** box below the widgets
 and the **Add a widget** button in the header both open the picker. Every widget
-has an **Ask Langy** button when Langy is available; it drafts a prompt with the
-widget's name, its queries and the period.
+has an **Ask Langy** button when Langy is available. It starts a message for you to
+finish: "Hey Langy, about the (widget name) chart: ". The widget is attached as
+context, with its queries and the period.
 
 ## How the data is read
 
