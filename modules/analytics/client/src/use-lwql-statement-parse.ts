@@ -63,6 +63,27 @@ function useDebounced({ value, delayMs }: { value: string; delayMs: number }): s
   return debounced;
 }
 
+/**
+ * Describe reads the trimmed statement; an issue's place moves past the blank lines and spaces
+ * the editor still shows before it.
+ */
+function inShownText({
+  issue,
+  statement,
+}: {
+  issue: StatementIssueLike;
+  statement: string;
+}): StatementIssueLike {
+  if (!issue.at) return issue;
+  const lines = (/^\s*/.exec(statement)?.[0] ?? "").split("\n");
+  const indent = lines.at(-1)?.length ?? 0;
+  const { line, column } = issue.at;
+  return {
+    ...issue,
+    at: { line: line + lines.length - 1, column: line === 1 ? column + indent : column },
+  };
+}
+
 function deriveCheck<Parsed>({
   statement,
   answer,
@@ -76,7 +97,12 @@ function deriveCheck<Parsed>({
 }): StatementCheckLike {
   if (statement.trim().length === 0) return { status: "empty" };
   if (answer?.valid) return { status: "valid" };
-  if (answer) return { status: "invalid", issues: answer.issues };
+  if (answer) {
+    return {
+      status: "invalid",
+      issues: answer.issues.map((issue) => inShownText({ issue, statement })),
+    };
+  }
   if (hasFailed) return { status: "failed" };
   return isDrawn ? { status: "valid" } : { status: "checking" };
 }

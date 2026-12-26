@@ -160,3 +160,23 @@ Return your judgment as either TRUE (no significant cognitive biases) or FALSE (
   ],
   state: {},
 };
+
+/**
+ * The template taking the inputs its opener gives instead of a question. Its sample judge reads
+ * the output, else the first of them; without any it is the template as it is.
+ */
+export function customEvaluatorTemplateReading(inputs: readonly string[]): StudioWorkflow {
+  const judged = inputs.includes("output") ? "output" : inputs[0];
+  if (judged === undefined) return customEvaluatorTemplate;
+  const entry = entryNode();
+  const outputs = inputs.map((identifier) => ({ identifier, type: "str" as const }));
+  return {
+    ...customEvaluatorTemplate,
+    nodes: customEvaluatorTemplate.nodes.map((node) =>
+      node.id === entry.id ? { ...entry, data: { ...entry.data, outputs } } : node,
+    ),
+    edges: customEvaluatorTemplate.edges.map((edge) =>
+      edge.source === entry.id ? { ...edge, sourceHandle: `outputs.${judged}` } : edge,
+    ),
+  };
+}

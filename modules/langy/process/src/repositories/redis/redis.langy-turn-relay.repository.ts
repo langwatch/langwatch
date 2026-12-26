@@ -262,6 +262,8 @@ interface LangyTurnRelayDeps {
     turnId: string;
     resumeToken: string;
   }): Promise<boolean>;
+  /** Mark the turn finished, so a copy of its dispatch still queued does not run it again. */
+  markTurnFinished?(a: { conversationId: string; turnId: string }): Promise<void>;
   /**
    * Per-conversation memory of "which platform address did a lookup surface for resource X". A
    * `navigate` instruction resolves its destination from here.
@@ -368,6 +370,7 @@ export class RedisLangyTurnRelayRepository {
       ...(options.parkHandoffResumeToken
         ? { parkHandoffResumeToken: options.parkHandoffResumeToken }
         : handoffResumeTokenParker(handoff)),
+      ...handoffFinishMarker(handoff),
       resourceLinks,
       ...(options.resolveResourceUrl ? { resolveResourceUrl: options.resolveResourceUrl } : {}),
       ...(options.logger ? { logger: options.logger } : {}),
@@ -662,6 +665,7 @@ export class RedisLangyTurnRelayRepository {
       ...(text !== undefined ? { text } : {}),
       ...(frame.toolCalls !== undefined ? { toolCalls: frame.toolCalls } : {}),
     });
+    await this.markFinished({ projectId, ...at });
     return { status: "terminal" };
   }
 
@@ -691,7 +695,25 @@ export class RedisLangyTurnRelayRepository {
       ...(frame.code !== undefined ? { errorCode: frame.code } : {}),
       ...(frame.herr !== undefined ? { errorCause: frame.herr } : {}),
     });
+    await this.markFinished({ projectId, ...at });
     return { status: "terminal" };
+  }
+
+  /** Only once the outcome is recorded: an unrecorded turn must still be dispatchable. */
+  private async markFinished(turn: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<void> {
+    const { conversationId, turnId } = turn;
+    try {
+      await this.deps.markTurnFinished?.({ conversationId, turnId });
+    } catch (error) {
+      this.deps.logger?.warn(
+        { ...turn, error: error instanceof Error ? error.message : String(error) },
+        "langy relay could not mark the turn finished; a later dispatch may run it again",
+      );
+    }
   }
 
   private async applyHandoff(
@@ -1088,6 +1110,16 @@ function handoffTtlRefresher(
     refreshHandoffTtl: async ({ conversationId, turnId }) => {
       await handoff.refresh({ conversationId, turnId });
     },
+  };
+}
+
+function handoffFinishMarker(
+  handoff: LangyTurnHandoffRepository | null,
+): Pick<LangyTurnRelayDeps, "markTurnFinished"> {
+  if (!handoff) return {};
+  return {
+    markTurnFinished: ({ conversationId, turnId }) =>
+      handoff.markStopped({ conversationId, turnId }),
   };
 }
 

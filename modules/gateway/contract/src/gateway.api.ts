@@ -78,6 +78,7 @@ import type {
   GatewayKeyCaller,
   GatewayVirtualKeyCaller,
   gatewayRequestCredentialSchema,
+  LangwatchModelList,
 } from "./gateway-platform.schemas.ts";
 import type { GatewayDeploymentAddresses } from "./gateway.config.ts";
 import type {
@@ -97,6 +98,7 @@ import type {
   VirtualKeyStatus,
   VirtualKeyWithScopes,
 } from "./gateway.rows.ts";
+import type { PlaygroundRunInput, PlaygroundRunResult } from "./langwatch-models-playground.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
 import type {
   GatewayVirtualKeyProviderCredentialDto,
@@ -1020,6 +1022,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
     scopes?: readonly GatewayVirtualKeyScope[];
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
+    /** These too say where the key's calls go, which in a personal project may be its owner's to
+     *  decide (ADR-272). */
+    routingPolicyId?: string | null;
+    routingMode?: VirtualKeyRoutingMode;
+    config?: Partial<VirtualKeyConfig>;
     /** The update sets, replaces or clears the key's own provider credential. */
     setsProviderCredential?: boolean;
   }): Promise<GatewayVirtualKeyRecord>;
@@ -1060,6 +1067,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
     fromDay: string;
     toDay: string;
   }): Promise<GatewayLangWatchModelsUsage>;
+  /** One Models Playground run through the models door, paid-only (ADR-276). */
+  runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
+  /** The LangWatch models offered on the gateway with their prices; none while they are off. */
+  listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {

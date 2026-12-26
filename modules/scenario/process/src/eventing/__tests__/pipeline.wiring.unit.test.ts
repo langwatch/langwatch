@@ -7,6 +7,9 @@ import { createTenantId, type Event, type EventSubscriberDefinition } from "@lan
 import {
   SCENARIO_EVALUATIONS_JOB,
   type RunScenarioEvaluationsDeps,
+  SIMULATION_EVENT_VERSIONS,
+  SIMULATION_RUN_EVENT_TYPES,
+  SimulationRunMetricsComputedEventSchema,
 } from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SPAN_RECEIVED_EVENT_TYPE, type TraceSummaryData } from "@langwatch/trace-contract";
@@ -77,6 +80,10 @@ function build(traceSpanMetricsSync: TraceSpanMetricsSyncDeps = {} as never) {
       }),
     },
     simulations,
+    erasedTraces: {
+      findErasedTraceIds: async ({ traceIds }) =>
+        traceIds.filter((traceId) => traceId === "trace-erased"),
+    },
     snapshotUpdateBroadcast: {} as never,
     traceMetricsSync: {} as never,
     traceSpanMetricsSync,
@@ -128,6 +135,38 @@ describe("the simulation processing pipeline", () => {
       expect([1, 2, 3].map((attempt) => outbox?.retryDelayMs?.({ attempt }))).toEqual([
         3_000, 6_000, 12_000,
       ]);
+    });
+  });
+
+  describe("when an event names a trace deleted forever", () => {
+    /** @scenario Another owner's late event of a deleted trace is not written */
+    it("admits the other events only", async () => {
+      const metricsOf = (traceId: string) =>
+        SimulationRunMetricsComputedEventSchema.parse({
+          id: `metrics-of-${traceId}`,
+          aggregateId: `run-of-${traceId}`,
+          aggregateType: "simulation_run",
+          tenantId: createTenantId("project-1"),
+          type: SIMULATION_RUN_EVENT_TYPES.METRICS_COMPUTED,
+          version: SIMULATION_EVENT_VERSIONS.METRICS_COMPUTED,
+          createdAt: 1,
+          occurredAt: 1,
+          data: {
+            scenarioRunId: `run-of-${traceId}`,
+            traceId,
+            totalCost: 1,
+            roleCosts: {},
+            roleLatencies: {},
+          },
+        });
+      const kept = metricsOf("trace-kept");
+
+      const admitted = await build().eventAdmission?.({
+        tenantId: "project-1",
+        events: [metricsOf("trace-erased"), kept],
+      });
+
+      expect(admitted).toEqual([kept]);
     });
   });
 

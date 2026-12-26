@@ -99,7 +99,7 @@
   "peerDependencies": {
     "react": "^19.2.7"
   },
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.10.1",
   "langwatch": {
     "group": "framework"
   }

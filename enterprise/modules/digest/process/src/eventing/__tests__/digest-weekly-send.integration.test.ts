@@ -440,6 +440,7 @@ describe("the weekly digest send", () => {
           commits: 3,
           pullRequests: 1,
           topRepository: { name: "acme/api" },
+          sessionsAtLeast: false,
           totalsAtLeast: false,
           url: `${BASE_URL}?${TAGS}&utm_content=digest-week&utm_term=feed`,
         },

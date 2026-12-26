@@ -102,3 +102,46 @@ describe("checkResultShape()", () => {
     });
   });
 });
+
+describe("a hook's changes (ADR-237)", () => {
+  describe("when a setup result carries changes and no state", () => {
+    /** @scenario "The platform accepts a setup result with changes and no state" */
+    it("is accepted", () => {
+      expect(
+        checkResultShape({ kind: "setup", frame: { changes: ["Seeded the catalogue"] } }),
+      ).toEqual({ complete: true });
+    });
+  });
+
+  describe("when a result's changes break a limit", () => {
+    /** @scenario "Changes over their limits reach the run with the state beside them" */
+    it.each([
+      ["over 50 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`)],
+      ["a line over 500 characters", ["x".repeat(501)]],
+      ["over 16 KiB in all", Array.from({ length: 40 }, () => "x".repeat(450))],
+    ])("reads the frame and its state when %s", (_, changes) => {
+      const read = readSdkFrame(resultFrame({ state: { accountId: "acct_42" }, changes }));
+
+      expect(read).toMatchObject({
+        kind: "frame",
+        frame: { state: { accountId: "acct_42" }, changes },
+      });
+    });
+
+    /** @scenario "Changes over their limits reach the run with the state beside them" */
+    it("is an unreadable result when the changes are not a list of strings", () => {
+      expect(readSdkFrame(resultFrame({ state: {}, changes: [42] }))).toMatchObject({
+        kind: "unreadable_result",
+        callId: "call_1",
+        issue: expect.stringContaining("changes"),
+      });
+    });
+
+    it("reads changes within their limits", () => {
+      expect(readSdkFrame(resultFrame({ changes: ["Seeded the catalogue"] }))).toMatchObject({
+        kind: "frame",
+        frame: { changes: ["Seeded the catalogue"] },
+      });
+    });
+  });
+});

@@ -89,6 +89,22 @@ describe("GrantDialog", () => {
       expect(within(dialog).getByRole("option", { name: "Admin" })).toBeEnabled();
     });
 
+    /** @scenario Looking inside personal projects never greys a role out */
+    it("offers a role that looks inside personal projects, which an admin gives without holding", async () => {
+      const looks = "personalProjects:view";
+      renderDialog({
+        roles: [
+          { id: "role_looks", name: "Case handler", permissions: ["project:view", looks] },
+          { id: "role_wide", name: "Wide", permissions: ["project:delete", looks] },
+        ],
+      });
+
+      const dialog = await screen.findByRole("dialog");
+
+      expect(within(dialog).getByRole("option", { name: "Case handler" })).toBeEnabled();
+      expect(within(dialog).getByRole("option", { name: /^Wide/ })).toBeDisabled();
+    });
+
     it("greys out nothing until the reader's standing is known", async () => {
       renderDialog({
         heldPermissions: undefined,

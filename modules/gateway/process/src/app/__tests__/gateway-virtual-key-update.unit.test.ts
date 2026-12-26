@@ -21,8 +21,15 @@ const secrets = new ScopedSecrets(async (handle, build) =>
   build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
 );
 
-/** `updateAt` names the project the caller holds `virtualKeys:update` at. */
-async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
+/** `updateAt` names the project the caller holds `virtualKeys:update` at; `closed` says that
+ *  project is somebody else's personal one. */
+async function gatewayHolding({
+  updateAt,
+  closed = false,
+}: {
+  updateAt: string[];
+  closed?: boolean;
+}) {
   const store = MemoryGatewayStore.create({
     teams: [{ id: "team_1", organizationId: ORGANIZATION_ID, name: "Platform", slug: "platform" }],
   });
@@ -41,7 +48,10 @@ async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
   const app = await GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
-      authz: createApiFixture<AuthzApi>({ hasPermission }),
+      authz: createApiFixture<AuthzApi>({
+        hasPermission,
+        passesOwnerOnlyRule: async () => !closed,
+      }),
       projects: createApiFixture<ProjectApi>({
         findIdentity: async (id) => ({
           id,
@@ -86,6 +96,7 @@ async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets,
@@ -143,5 +154,40 @@ describe("given a virtual key scoped to a project", () => {
         ?.name,
     ).toBe("demo");
     expect(store.auditEntries).toEqual([]);
+  });
+});
+
+describe("given the virtual key of a personal project", () => {
+  const redirect = {
+    actor: ACTOR,
+    organizationId: ORGANIZATION_ID,
+    id: "vk_demo",
+    routingMode: "FALLBACK_ALL",
+  } as const;
+
+  /** @scenario "PP08 Only its owner sends a personal project's gateway key elsewhere" */
+  it("refuses an admin to change its routing once closed", async () => {
+    const { app } = await gatewayHolding({ updateAt: ["demo"], closed: true });
+
+    await expect(app.authorizeVirtualKeyUpdate(redirect)).rejects.toMatchObject({
+      code: "personal_project_gateway_key_owner_only",
+    });
+  });
+
+  /** @scenario "PP08c An admin still names, limits and stops the key" */
+  it("lets an admin rename, disable and enable it once closed", async () => {
+    const { app } = await gatewayHolding({ updateAt: ["demo"], closed: true });
+    const key = { organizationId: ORGANIZATION_ID, id: "vk_demo" };
+    const write = { ...key, actorUserId: ACTOR.user.id };
+
+    await app.authorizeVirtualKeyUpdate({ ...key, actor: ACTOR });
+    expect((await app.updateVirtualKey({ ...write, name: "renamed" })).name).toBe("renamed");
+    await app.authorizeVirtualKeyOperation({
+      ...key,
+      actor: ACTOR,
+      permission: "virtualKeys:update",
+    });
+    expect((await app.disableVirtualKey({ ...write, reason: null })).status).toBe("DISABLED");
+    expect((await app.enableVirtualKey(write)).status).toBe("ACTIVE");
   });
 });

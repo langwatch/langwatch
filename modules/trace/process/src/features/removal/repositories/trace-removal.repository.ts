@@ -28,11 +28,20 @@ export abstract class TraceRemovalRepository {
   /** Whether any trace of this tenant was erased (a 'deleted' row is final). */
   abstract hasErasedTraces(params: { tenantId: string }): Promise<boolean>;
 
-  /** Of these traces, the ones erased by a GDPR request. */
+  /** Of these traces, the ones erased by a GDPR request; `markedBy` leaves out later marks. */
   abstract findErasedTraceIds(params: {
     tenantId: string;
     traceIds: readonly string[];
+    /** Epoch ms the 'deleted' row was written at the latest. */
+    markedBy?: number;
   }): Promise<Set<string>>;
+
+  /** One page of a project's erased traces, in id order, each with its latest request. */
+  abstract findErasedPage(params: {
+    tenantId: string;
+    afterTraceId: string;
+    limit: number;
+  }): Promise<{ traceId: string; requestId: string }[]>;
 
   /** Each known trace's own start, epoch ms; an unknown trace is absent. */
   abstract findOccurredAt(params: {
