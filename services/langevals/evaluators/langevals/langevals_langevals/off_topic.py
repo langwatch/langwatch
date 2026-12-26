@@ -1,7 +1,8 @@
 import litellm
 from litellm.files.main import ModelResponse
 from litellm.cost_calculator import completion_cost
-from litellm.utils import trim_messages, get_max_tokens
+from litellm.utils import trim_messages
+from langevals_core.token_budget import model_max_tokens
 
 from pydantic import BaseModel, Field
 from typing import Optional, List, Literal, cast
@@ -80,11 +81,10 @@ class OffTopicEvaluator(BaseEvaluator[OffTopicEntry, OffTopicSettings, OffTopicR
         litellm_model = model if vendor == "openai" else f"{vendor}/{model}"
         prompt = f"You are an intent classification system. Your goal is to identify the intent of the message. Consider these intents and their following descriptions: {topics_descriptions}"
 
-        max_tokens_retrieved = get_max_tokens(litellm_model)
-        if max_tokens_retrieved is None:
-            raise ValueError("Model not mapped yet, cannot retrieve max tokens.")
-        llm_max_tokens: int = int(max_tokens_retrieved)
-        max_tokens = min(self.settings.max_tokens or DEFAULT_MAX_TOKENS, llm_max_tokens)
+        max_tokens = min(
+            self.settings.max_tokens or DEFAULT_MAX_TOKENS,
+            model_max_tokens(litellm_model, default=DEFAULT_MAX_TOKENS),
+        )
         messages = [
             {
                 "role": "system",
