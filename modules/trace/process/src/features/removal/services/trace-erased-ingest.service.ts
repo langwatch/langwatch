@@ -12,19 +12,24 @@ export const NO_ERASURES_TTL_MS = 30_000;
 /** Tenants remembered per process; the oldest answer is forgotten first. */
 const MAX_REMEMBERED_TENANTS = 50_000;
 
+/** Traces remembered per process, in projects that erased one; the oldest is forgotten first. */
+const MAX_REMEMBERED_TRACES = 50_000;
+
 const NONE: ReadonlySet<string> = new Set();
 
 type TenantAnswer = { hasErasures: Promise<boolean>; checkedAt: number };
 
 /**
  * Which incoming spans belong to an erased trace (ADR-217 §9). A tenant with no erasure costs one
- * probe per {@link NO_ERASURES_TTL_MS}; once it has one, each batch asks for its own trace ids. A
- * failed lookup admits the spans: the read fence still hides them.
+ * probe per {@link NO_ERASURES_TTL_MS}; once it has one, a trace is asked for once per that time.
+ * A failed lookup admits the spans: the read fence still hides them.
  */
 export class TraceErasedIngestService extends TraceIngressErasures {
   readonly #removals: TraceRemovalRepository;
   readonly #now: () => number;
   readonly #tenants = new Map<string, TenantAnswer>();
+  /** When each trace was last found not erased. */
+  readonly #present = new Map<string, number>();
   readonly #logger = createLogger("langwatch:trace:erased-ingest");
 
   private constructor({ removals, now }: { removals: TraceRemovalRepository; now: () => number }) {
@@ -50,12 +55,64 @@ export class TraceErasedIngestService extends TraceIngressErasures {
     tenantId: string;
     traceIds: readonly string[];
   }): Promise<ReadonlySet<string>> {
-    if (traceIds.length === 0) return NONE;
     try {
-      if (!(await this.#hasErasures(tenantId))) return NONE;
-      return await this.#removals.findErasedTraceIds({ tenantId, traceIds });
+      return await this.knownErasedTraceIds({ tenantId, traceIds });
     } catch (error) {
       this.#logger.warn({ error, tenantId }, "Erased-trace lookup failed; admitting the spans");
+      return NONE;
+    }
+  }
+
+  /** The same answer for trace's own writers, which can retry: a failed lookup throws. */
+  async knownErasedTraceIds({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<ReadonlySet<string>> {
+    if (traceIds.length === 0 || !(await this.#hasErasures(tenantId))) return NONE;
+    const now = this.#now();
+    const asked = traceIds.filter((traceId) => {
+      const checkedAt = this.#present.get(`${tenantId}:${traceId}`);
+      return checkedAt === undefined || now - checkedAt >= NO_ERASURES_TTL_MS;
+    });
+    if (asked.length === 0) return NONE;
+    const erased = await this.#removals.findErasedTraceIds({ tenantId, traceIds: asked });
+    for (const traceId of asked) {
+      if (!erased.has(traceId)) this.#rememberPresent({ key: `${tenantId}:${traceId}`, now });
+    }
+    return erased;
+  }
+
+  #rememberPresent({ key, now }: { key: string; now: number }): void {
+    this.#present.delete(key);
+    this.#present.set(key, now);
+    if (this.#present.size <= MAX_REMEMBERED_TRACES) return;
+    const oldest = this.#present.keys().next();
+    if (!oldest.done) this.#present.delete(oldest.value);
+  }
+
+  /**
+   * For another module's late writes: once the tenant has an erasure the store is asked every
+   * time, since a push cannot be taken back and not every owner waits out this process's memory of
+   * a trace. A failed lookup admits the data, or throws for a caller that can retry.
+   */
+  async currentErasedTraceIds({
+    tenantId,
+    traceIds,
+    throwOnFailure = false,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+    throwOnFailure?: boolean | undefined;
+  }): Promise<ReadonlySet<string>> {
+    try {
+      if (traceIds.length === 0 || !(await this.#hasErasures(tenantId))) return NONE;
+      return await this.confirmedErasedTraceIds({ tenantId, traceIds });
+    } catch (error) {
+      if (throwOnFailure) throw error;
+      this.#logger.warn({ error, tenantId }, "Erased-trace lookup failed; admitting the data");
       return NONE;
     }
   }

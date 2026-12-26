@@ -34,15 +34,19 @@ function utcMinuteOf(ms: number): string {
   return Temporal.Instant.fromEpochMilliseconds(ms).toString().slice(0, 16).replace("T", " ");
 }
 
-/** What a judge call's spend row says it was made for; every engine's call names it this way. */
+/** What a judge call's spend row says it was made for; a backfill's leaves the day's cap alone. */
 export function onlineEvaluationSpendReferenceOf({
   monitor,
   data,
 }: {
   monitor: Pick<MonitorWithEvaluator, "id" | "name">;
-  data: Pick<ExecuteEvaluationCommandData, "evaluatorName">;
+  data: Pick<ExecuteEvaluationCommandData, "evaluatorName" | "backfill">;
 }): OnlineEvaluationSpendReference {
-  return { id: monitor.id, name: monitor.name || data.evaluatorName || monitor.id };
+  return {
+    id: monitor.id,
+    name: monitor.name || data.evaluatorName || monitor.id,
+    ...(data.backfill ? { backfillId: data.backfill.id } : {}),
+  };
 }
 
 /** Whether a built-in check calls no model: it costs nothing, so no cap or budget stops it. */

@@ -233,3 +233,20 @@ describe("the name usage and errors are titled with", () => {
     });
   });
 });
+
+/** OpenAI models shut down by 14 January 2027. */
+const SHUT_DOWN_MODEL =
+  /\b(?:gpt-5(?:-mini|-nano)?|o3|gpt-4o(?:-mini)?|gpt-4\.1(?:-mini|-nano)?)(?![\w.-])/;
+
+describe("the evaluator commands' help", () => {
+  /** @scenario The evaluator commands' examples name models that still answer */
+  it.each(["create", "update"])("names no model its provider shut down in %s", (name) => {
+    const evaluator = buildProgram({ bin: "langwatch" }).commands.find(
+      (command) => command.name() === "evaluator",
+    );
+    const help = evaluator?.commands.find((command) => command.name() === name)?.helpInformation();
+
+    expect(help).toContain("--settings");
+    expect(help).not.toMatch(SHUT_DOWN_MODEL);
+  });
+});

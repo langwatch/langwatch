@@ -70,6 +70,7 @@ describe("ModelProviderUsageMeteringService", () => {
         requestType: "platform",
         usage: {
           input_tokens: 1_000,
+          input_audio_tokens: 0,
           output_tokens: 80,
           cache_read_input_tokens: 200,
           cache_creation_input_tokens: 0,
@@ -190,6 +191,81 @@ describe("ModelProviderUsageMeteringService", () => {
 
       expect(fiveMinutes).toMatchObject({ cache_creation_1h_tokens: 0 });
       expect(noBreakdown).toMatchObject({ cache_creation_1h_tokens: 0 });
+    });
+  });
+
+  describe("given the project's own cost rule for the call's model (10986)", () => {
+    const RULE = {
+      model: "acme/in-house-judge",
+      regex: "^acme/in-house-judge$",
+      inputCostPerToken: 3.5e-6,
+      outputCostPerToken: 1e-5,
+      cacheReadCostPerToken: 1e-6,
+    };
+
+    async function recordedFor(call: Parameters<ModelProviderUsageMeteringService["metered"]>[1]) {
+      const ledger = MemoryModelProviderSpendChannel.create();
+      const metering = ModelProviderUsageMeteringService.create({
+        spend: ledger,
+        handOff: ModelProviderPlatformSpendHandOffService.create(),
+      });
+      await generateText({ model: metering.metered(answering(), call), prompt: "hi" });
+      return ledger.recorded[0];
+    }
+
+    /** @scenario A platform call priced by the project's own cost rule carries that price to the ledger */
+    it("carries the rule's price for the uncached input, cache reads and output", async () => {
+      const entry = await recordedFor({
+        ...CALL,
+        model: "acme/in-house-judge",
+        projectRates: [RULE],
+      });
+
+      // 1,000 x 3.5e-6 + 200 x 1e-6 + 80 x 1e-5 = 0.0045 USD.
+      expect(entry?.projectPrice).toEqual({
+        costNanoUsd: 4_500_000,
+        rateVersion: "project-cost-rule",
+      });
+    });
+
+    /** @scenario A platform call priced by the project's own cost rule carries that price to the ledger */
+    it("carries no price when no project rule matches the model", async () => {
+      const entry = await recordedFor({ ...CALL, projectRates: [RULE] });
+
+      expect(entry).toBeDefined();
+      expect(entry?.projectPrice).toBeUndefined();
+    });
+
+    /** @scenario A project cost rule that would price a call below zero leaves it at the list price */
+    it("carries no price when the rule would price the call below zero", async () => {
+      const entry = await recordedFor({
+        ...CALL,
+        model: "acme/in-house-judge",
+        projectRates: [{ ...RULE, inputCostPerToken: -0.000003 }],
+      });
+
+      expect(entry).toBeDefined();
+      expect(entry?.projectPrice).toBeUndefined();
+    });
+
+    /** @scenario A platform call priced by the project's own cost rule carries that price to the ledger */
+    it("carries the rule's price for an embeddings call's tokens", async () => {
+      const ledger = MemoryModelProviderSpendChannel.create();
+      const metering = ModelProviderUsageMeteringService.create({
+        spend: ledger,
+        handOff: ModelProviderPlatformSpendHandOffService.create(),
+      });
+
+      await metering.recordEmbeddings({
+        call: { ...CALL, model: "acme/in-house-judge", projectRates: [RULE] },
+        tokens: 10_000,
+        startedAt: 0,
+      });
+
+      expect(ledger.recorded[0]?.projectPrice).toEqual({
+        costNanoUsd: 35_000_000,
+        rateVersion: "project-cost-rule",
+      });
     });
   });
 });

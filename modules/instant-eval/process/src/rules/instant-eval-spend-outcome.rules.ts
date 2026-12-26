@@ -37,6 +37,8 @@ export interface InstantEvalSpendRecord {
    * "what did that run cost" a query rather than a guess from timestamps.
    */
   readonly runId?: string;
+  /** A hosted caller's id for this spend, the same on a retry. */
+  readonly batchId?: string;
   /** The key a hosted call's spend is billed to; absent for a project's own judgements. */
   readonly virtualKeyId?: string;
   /** Input tokens the classifier billed for. */
@@ -57,18 +59,24 @@ export interface InstantEvalSpendAttribution {
 }
 
 /**
- * A run's id is derived from the run, so a finish delivered twice is one request. A query mints a
- * fresh one, so a retry is a second query. A routed page billed after its run finished has its
- * own id beside the run's (ADR-190 decision 3).
+ * A run's id is derived from the run, and a hosted batch's from its caller's id, so one delivered
+ * twice is one request. A query mints a fresh one, so a retry is a second query. A routed page
+ * billed after its run finished has its own id beside the run's (ADR-190 decision 3).
  */
 export function instantEvalSpendRequestId({
   runId,
+  batchId,
   latePage,
 }: {
   runId?: string;
+  batchId?: string;
   latePage?: number;
 }): string {
-  if (!runId) return generate(INSTANT_EVAL_QUERY_KSUID_RESOURCE).toString();
+  if (!runId) {
+    return batchId
+      ? `${INSTANT_EVAL_QUERY_KSUID_RESOURCE}_${batchId}`
+      : generate(INSTANT_EVAL_QUERY_KSUID_RESOURCE).toString();
+  }
   const runRequestId = `${RUN_REQUEST_ID_PREFIX}${runId}`;
   return latePage === undefined ? runRequestId : `${runRequestId}_late_page_${latePage}`;
 }

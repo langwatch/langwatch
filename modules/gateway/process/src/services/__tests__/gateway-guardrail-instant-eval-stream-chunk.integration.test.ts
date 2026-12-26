@@ -74,6 +74,7 @@ describe("Gateway guardrail over a judge on Instant Evals", () => {
             result: {
               status: "skipped",
               details: expect.stringContaining("guardrail_stream_chunk"),
+              reason: "guardrail_stream_chunk",
             },
           },
         ]);

@@ -8,7 +8,7 @@ import {
   batchEvaluationInputSchema,
   evaluateErrorSchema,
   evaluateResponseSchema,
-  evaluatorFailureOf,
+  evaluatorResultFailureOf,
   legacySentenceErrorSchema,
   type BatchEvaluationRESTParams,
 } from "@langwatch/evaluation-contract";
@@ -146,7 +146,7 @@ async function evaluateDataset({
 function answerFor(outcome: DatasetEvaluationOutcome): LegacyAnswer {
   switch (outcome.outcome) {
     case "evaluated":
-      return answer(withFailureKind(outcome.result), 200);
+      return answer(publishedResultOf(outcome.result), 200);
     case "evaluator_not_found":
       return answer({ error: `Evaluator not found: ${outcome.checkType}` }, 400);
     case "missing_field":
@@ -164,14 +164,15 @@ function answerFor(outcome: DatasetEvaluationOutcome): LegacyAnswer {
   }
 }
 
-/** An error result with the kind and hint every evaluate door answers it with. */
-function withFailureKind(
+/** A result as every evaluate door answers it: an error's kind and hint, never the stored cause. */
+function publishedResultOf(
   result: Extract<DatasetEvaluationOutcome, { outcome: "evaluated" }>["result"],
 ): unknown {
-  if (result.status !== "error") return result;
-  const { kind, hint } = evaluatorFailureOf(result.details);
+  const { reason: _reason, ...published } = result as typeof result & { reason?: string };
+  if (result.status !== "error") return published;
+  const { kind, hint } = evaluatorResultFailureOf(result);
 
-  return { ...result, kind, hint };
+  return { ...published, kind, hint };
 }
 
 /** A refusal's sentence, whichever kind of failure produced it. */

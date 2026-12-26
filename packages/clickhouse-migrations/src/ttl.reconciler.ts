@@ -2,6 +2,7 @@ import { createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
 import { parseConnectionUrl } from "./goose.migration-runner.ts";
+import { spaceTtlMerges } from "./managed-server.ttl-merges.ts";
 
 const logger = createLogger("langwatch:clickhouse:ttl-reconciler");
 
@@ -491,6 +492,8 @@ interface ReconcileOptions {
   hotDayOverrides?: Readonly<Record<string, string | undefined>>;
   /** The tables that carry the retention DELETE clause; the reconciler manages exactly these. */
   managedTables?: readonly string[];
+  /** A managed service runs the server, so what its configuration cannot say is set per table. */
+  managed?: boolean;
   verbose?: boolean;
 }
 
@@ -752,6 +755,8 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
       }
       if (plan.kind === "skip") skippedCount++;
     }
+
+    if (options.managed) await spaceTtlMerges({ client, database: config.database });
 
     logger.info({ updated: updatedCount, skipped: skippedCount }, "TTL reconciliation complete");
   } finally {

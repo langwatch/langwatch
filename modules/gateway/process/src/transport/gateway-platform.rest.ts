@@ -47,6 +47,7 @@ import {
   type GatewayVirtualKeyScope,
   type GatewayBudgetScope,
   type VirtualKeyBudgetInput,
+  langwatchModelListSchema,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal } from "@langwatch/time";
 import { z } from "zod";
@@ -486,6 +487,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       caller,
     });
     const scopes = input.scopes ? scopesFromWire(input.scopes, projectId) : undefined;
+    const routingMode = input.routing_mode && toStoredEnum(input.routing_mode);
     await app.authorizeVirtualKeyUpdate({
       actor,
       organizationId,
@@ -493,6 +495,9 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       scopes,
       traceProjectId: input.trace_project_id,
       guardrailAttachments: input.config?.guardrailAttachments,
+      routingPolicyId: input.routing_policy_id,
+      routingMode,
+      config: input.config,
       setsProviderCredential: input.provider_credential !== undefined,
     });
     const updated = await app.updateVirtualKey({
@@ -504,7 +509,7 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
       scopes,
       traceProjectId: input.trace_project_id,
       routingPolicyId: input.routing_policy_id,
-      routingMode: input.routing_mode && toStoredEnum(input.routing_mode),
+      routingMode,
       expiresAt: input.expires_at,
       budget: parseBudgetWire(app, input.budget),
       config: input.config,
@@ -630,6 +635,24 @@ export const gatewayPlatformRest = defineRestRouter(GatewayApi)
     });
     const updated = await app.revokeVirtualKey({ id: input.id, organizationId, actorUserId });
     return { virtual_key: await app.toVirtualKeySnakeDto(updated) };
+  })
+
+  // ── LangWatch models ─────────────────────────────────────────────────────
+
+  .get("/langwatch-models", "getApiGatewayV1LangwatchModels")
+  .withCredential("api_key")
+  .withPermission("models:call")
+  .withOutput(langwatchModelListSchema)
+  .withDocs({
+    summary: "List the LangWatch models and their prices",
+    description:
+      "The models LangWatch hosts (langwatch/...) with their prices, as the gateway lists them on /v1/models, for a caller the gateway does not take: a person signed in with an access token, such as a hosted MCP client. Requires models:call at the caller's project. Empty while LangWatch models are off for the organization.",
+    responses: canonicalBaseResponses,
+  })
+  .withMiddlewareContext(gatewayVirtualKeyCaller)
+  .handle(async ({ app }, caller) => {
+    const { organizationId } = await app.getVirtualKeyCaller({ caller });
+    return app.listLangwatchModels({ organizationId });
   })
 
   // ── Budgets ──────────────────────────────────────────────────────────────

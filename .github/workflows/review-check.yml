@@ -10,12 +10,14 @@ on:
 
 permissions: {}
 
+# A new run cancels the pending one in its group, so skipped (comment) runs get their own.
 concurrency:
-  group: review-check-${{ github.event.workflow_run.head_sha }}
+  group: review-check-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.conclusion == 'skipped' }}
   cancel-in-progress: false
 
 jobs:
   verdict:
+    if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

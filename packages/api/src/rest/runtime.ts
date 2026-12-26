@@ -90,6 +90,7 @@ import { doorCredentialOf } from "./credential-census.ts";
 import {
   admittedOwnerlessProjectKeyFor,
   admittedOwnerlessStaffKeyFor,
+  carryRequestRecords,
   OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH,
   recordRouteTemplate,
 } from "./credential.ts";
@@ -851,7 +852,10 @@ function contextBindings<Api>({
   return bound;
 }
 
-/** The route's cap; a setting is read from the module's app on each request. */
+/**
+ * The route's cap; a setting is read from the module's app on each request. Measuring a body
+ * sent without a length replaces the request, so what the door recorded goes with it.
+ */
 function bodyLimitOf<Api>({
   limit,
   app,
@@ -867,12 +871,22 @@ function bodyLimitOf<Api>({
       },
     });
   const { maxBytes } = limit;
-  if (typeof maxBytes === "number") return capped(maxBytes);
-  const resolve = maxBytes as (app: Api) => number;
-  return async (context, next) => {
+  const capOf = (): MiddlewareHandler => {
+    if (typeof maxBytes === "number") return capped(maxBytes);
+    const resolve = maxBytes as (app: Api) => number;
     const maxSize = resolve(app());
     assertBodyLimitBytes(maxSize);
-    return capped(maxSize)(context, next);
+
+    return capped(maxSize);
+  };
+
+  return async (context, next) => {
+    const received = context.req.raw;
+
+    return capOf()(context, async () => {
+      carryRequestRecords({ from: received, to: context.req.raw });
+      await next();
+    });
   };
 }
 
@@ -1066,7 +1080,7 @@ const earlyContexts = new WeakMap<Context, ReadonlyMap<string, unknown>>();
 /**
  * Credential, then body, then what the body names (Alex, 2026-09-30): a public route's
  * credential context refuses before its body is capped, parsed or validated. A capped door route
- * resolves them here too, since the cap replaces the request its door recorded the credential on.
+ * resolves them here too, ahead of its cap.
  */
 function credentialContexts({
   route,
@@ -1831,21 +1845,18 @@ async function servedAnswer<Api>({
   const actor = doorActorOf({ credential, actor: decisionActor });
   const proofActor =
     actor ?? ownerlessKeyProofActor({ credential, request: context.req.raw, resolved });
-  const authorization = await mintAuthorization({
-    permission: route.permission,
+  const asked = {
     actor: proofActor,
-    scope: resolved,
     authorize,
     route: `${family}.${route.operation}`,
+    apiKeyId: apiKeyIdOf({ credential, request: context.req.raw }),
+  };
+  const authorization = await mintAuthorization({
+    permission: route.permission,
+    scope: resolved,
+    ...asked,
   });
-  const targeted = await targetProofs({
-    route,
-    further,
-    authorization,
-    actor: proofActor,
-    authorize,
-    address: `${family}.${route.operation}`,
-  });
+  const targeted = await targetProofs({ route, further, authorization, asked });
 
   const run = async (): Promise<Response | undefined> => {
     const result = await auditing({
@@ -2322,6 +2333,19 @@ function keyOf({
   return keyCredentialOfDoor({ door: credential, request });
 }
 
+/** The API key a request came in on, whose own access its proof is judged by; none for a token. */
+function apiKeyIdOf({
+  credential,
+  request,
+}: {
+  credential: RestDoorCredential;
+  request: Request;
+}): string | undefined {
+  if (!isKeyDoor(credential)) return undefined;
+
+  return recordedKeyOfDoor({ door: credential, request })?.apiKeyId ?? undefined;
+}
+
 /** What every handler is called with, whichever door let the request in. */
 function handlerArguments<Api>({
   context,
@@ -2635,16 +2659,13 @@ async function targetProofs({
   route,
   further,
   authorization,
-  actor,
-  authorize,
-  address,
+  asked,
 }: {
   route: RestTransportRoute<unknown>;
   further: readonly FurtherTarget[];
   authorization: Authorization | null;
-  actor: Actor | null;
-  authorize: Authorize;
-  address: string;
+  /** Who asks, by which key and for which route: the same for every target. */
+  asked: Omit<Parameters<typeof mintAuthorization>[0], "permission" | "scope">;
 }): Promise<Readonly<{ authorizations?: Readonly<Record<string, Authorization>> }>> {
   if (further.length === 0 || !route.permissionTarget) return {};
 
@@ -2652,7 +2673,7 @@ async function targetProofs({
   if (authorization) proofs[routeTargetField(route.permissionTarget)] = authorization;
 
   for (const { permission, field, scope } of further) {
-    const proof = await mintAuthorization({ permission, actor, scope, authorize, route: address });
+    const proof = await mintAuthorization({ permission, scope, ...asked });
     if (proof) proofs[field] = proof;
   }
 
