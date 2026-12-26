@@ -18,7 +18,10 @@ import {
   type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchCappedQuery,
+  type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationBatchTracesQuery,
   type OnlineEvaluationJudgedTracesQuery,
   type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
@@ -294,16 +297,17 @@ const scoreBinsSql = (late: string): string => `
   ORDER BY Bin
 `;
 
-/** Goose 00141 and 00147 columns a window's counts read, NULL while the target lacks them. */
+/** Goose 00141, 00144 and 00147 columns of a window's counts, NULL while the target lacks them. */
 const BATCH_LATE_COLUMNS = {
   Reason: "CAST(NULL AS Nullable(String))",
+  ConversationId: "CAST(NULL AS Nullable(String))",
   BatchPeriodEnd: "CAST(NULL AS Nullable(DateTime64(3)))",
 } as const;
 
 /**
- * Each window's runs, one per trace at its latest revision across every evaluation id, so a
- * replay or a resend counts once. A batch run is scheduled at or after its window's end, which
- * bounds the partitions read.
+ * Each window's runs, one per item (a trace, or a conversation when asked) at its latest revision
+ * across every evaluation id, so a replay or a resend counts once. A batch run is scheduled on its
+ * window's last millisecond, or after it by an older release, which bounds the partitions read.
  */
 const batchCountsSql = (late: string): string => `
   SELECT
@@ -326,7 +330,8 @@ const batchCountsSql = (late: string): string => `
     FROM (
       SELECT
         toUnixTimestamp64Milli(BatchPeriodEnd) AS PeriodEndMs,
-        TraceId,
+        if(PeriodEndMs IN {conversationEndsMs:Array(Int64)} AND ifNull(ConversationId, '') != '',
+          concat('conversation:', ConversationId), concat('trace:', TraceId)) AS Item,
         argMax(tuple(Status, Reason, Passed, Score), UpdatedAt) AS Latest
       FROM (
         SELECT
@@ -336,11 +341,11 @@ const batchCountsSql = (late: string): string => `
         FROM ${TABLE_NAME} AS ${RUNS}
         WHERE TenantId = {tenantId:String}
           AND EvaluatorId = {monitorId:String}
-          AND ScheduledAt >= {earliestEnd:DateTime64(3)}
+          AND ScheduledAt >= {earliestRun:DateTime64(3)}
       )
       WHERE BatchPeriodEnd IS NOT NULL
         AND toUnixTimestamp64Milli(BatchPeriodEnd) IN {periodEndsMs:Array(Int64)}
-      GROUP BY PeriodEndMs, TraceId
+      GROUP BY PeriodEndMs, Item
     )
   )
   GROUP BY PeriodEndMs
@@ -535,6 +540,59 @@ type ClickHouseTopicCountsRow = {
   PassedItems: number | string;
 };
 
+/** The latest trace of each listed item whose latest run in one window a spent limit skipped. */
+const batchCappedTracesSql = (late: string): string => `
+  SELECT tupleElement(Latest, 1) AS TraceId
+  FROM (
+    SELECT
+      if({byConversation:Bool} AND ifNull(ConversationId, '') != '',
+        concat('conversation:', ConversationId), concat('trace:', TraceId)) AS Item,
+      argMax(tuple(TraceId, Status, ifNull(Reason, '')), UpdatedAt) AS Latest
+    FROM (
+      SELECT
+        ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+        ${RUNS}.UpdatedAt AS UpdatedAt, ${late}
+      FROM ${TABLE_NAME} AS ${RUNS}
+      WHERE TenantId = {tenantId:String}
+        AND EvaluatorId = {monitorId:String}
+        AND ScheduledAt >= {earliestRun:DateTime64(3)}
+    )
+    WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+      AND Item IN {items:Array(String)}
+    GROUP BY Item
+  )
+  WHERE tupleElement(Latest, 2) = 'skipped'
+    AND has({capReasons:Array(String)}, tupleElement(Latest, 3))
+`;
+
+/** The listed traces with a run in one window, whichever its outcome. */
+const batchTracesSql = (late: string): string => `
+  SELECT DISTINCT TraceId
+  FROM (
+    SELECT ${RUNS}.TraceId AS TraceId, ${late}
+    FROM ${TABLE_NAME} AS ${RUNS}
+    WHERE TenantId = {tenantId:String}
+      AND EvaluatorId = {monitorId:String}
+      AND TraceId IN {traceIds:Array(String)}
+      AND ScheduledAt >= {earliestRun:DateTime64(3)}
+  )
+  WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+`;
+
+/** The listed conversations with a run in one window, whichever its outcome. */
+const batchConversationsSql = (late: string): string => `
+  SELECT DISTINCT ifNull(ConversationId, '') AS Conversation
+  FROM (
+    SELECT ${late}
+    FROM ${TABLE_NAME} AS ${RUNS}
+    WHERE TenantId = {tenantId:String}
+      AND EvaluatorId = {monitorId:String}
+      AND ScheduledAt >= {earliestRun:DateTime64(3)}
+  )
+  WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+    AND Conversation IN {conversationIds:Array(String)}
+`;
+
 type ClickHouseBatchCountsRow = {
   PeriodEndMs: number | string;
   Judged: number | string;
@@ -710,8 +768,9 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       params: {
         monitorId: input.monitorId,
         periodEndsMs: [...input.periodEndsMs],
-        earliestEnd: clickHouseMomentOf(Math.min(...input.periodEndsMs)),
+        earliestRun: clickHouseMomentOf(Math.min(...input.periodEndsMs) - 1),
         capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
+        conversationEndsMs: [...(input.conversationEndsMs ?? [])],
       },
     });
     const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));
@@ -729,6 +788,83 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         scoreSum: Number(row.ScoreTotal),
       };
     });
+  }
+
+  async findBatchTraceIds(input: OnlineEvaluationBatchTracesQuery): Promise<string[]> {
+    if (input.traceIds.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchTraceIds",
+    );
+    const rows = await this.read<{ TraceId: string }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchTracesSql(
+        await this.lateColumns({
+          tenantId: input.tenantId,
+          columns: { BatchPeriodEnd: BATCH_LATE_COLUMNS.BatchPeriodEnd },
+        }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        traceIds: [...input.traceIds],
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+      },
+    });
+    return rows.map((row) => row.TraceId);
+  }
+
+  async findBatchConversationIds(
+    input: OnlineEvaluationBatchConversationsQuery,
+  ): Promise<string[]> {
+    if (input.conversationIds.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchConversationIds",
+    );
+    const { ConversationId, BatchPeriodEnd } = BATCH_LATE_COLUMNS;
+    const rows = await this.read<{ Conversation: string }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchConversationsSql(
+        await this.lateColumns({
+          tenantId: input.tenantId,
+          columns: { ConversationId, BatchPeriodEnd },
+        }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        conversationIds: [...input.conversationIds],
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+      },
+    });
+    return rows.map((row) => row.Conversation);
+  }
+
+  async findBatchCappedTraceIds(input: OnlineEvaluationBatchCappedQuery): Promise<string[]> {
+    if (input.items.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchCappedTraceIds",
+    );
+    const rows = await this.read<{ TraceId: string | null }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchCappedTracesSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: BATCH_LATE_COLUMNS }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        items: [...input.items],
+        byConversation: input.byConversation,
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+        capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
+      },
+    });
+    return rows.flatMap(({ TraceId }) => (TraceId ? [TraceId] : []));
   }
 
   async findTopicOutcomeOverlap(

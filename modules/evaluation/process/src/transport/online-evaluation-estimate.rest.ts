@@ -32,7 +32,7 @@ export const onlineEvaluationEstimateRest = defineRestRouter(EvaluationApi)
     reason: "evaluation counts and prices a draft, and monitor cannot depend on it",
     deprecate: "move under a namespace evaluation owns in the next API version",
   })
-  .withInput(onlineEvaluationEstimateInputSchema.omit({ projectId: true }))
+  .withInput(onlineEvaluationEstimateInputSchema.omit({ projectId: true, preconditions: true }))
   .withPermission(["evaluations:view", "traces:view"])
   .withoutAudit("read sent as a POST")
   .withMiddlewareContext(onlineEvaluationEstimateCredential)

@@ -104,9 +104,13 @@ export class InstantEvalJudgeRouterService {
     const firstSends = runs.map((run, at) => {
       // A gated plan sends nothing first: its gate picks the backend that is asked.
       if (leads[at] !== at || plans[at]!.gate) return undefined;
-      return run.firstLeg(
-        groups.filter((_, other) => leads[other] === at).flatMap((g) => g.questions),
+      const shared = groups.flatMap(({ questions }, other) =>
+        leads[other] === at ? [{ questions, compared: runs[other]!.comparedIdsOf(questions) }] : [],
       );
+      return run.firstLeg({
+        questions: shared.flatMap(({ questions }) => questions),
+        comparedIds: new Set(shared.flatMap(({ compared }) => [...compared])),
+      });
     });
     return groups.map(async ({ kind, questions }, at) => {
       const first = firstSends[leads[at]!];

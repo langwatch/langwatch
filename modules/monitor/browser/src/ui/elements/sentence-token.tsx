@@ -1,5 +1,5 @@
 /**
- * One underlined part of the Plain words sentence; a native button, so the popover it opens is
+ * One underlined part of the Simple sentence; a native button, so the popover it opens is
  * reachable from the keyboard.
  */
 import { chakra } from "@langwatch/design-system/primitives";

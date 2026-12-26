@@ -45,6 +45,16 @@ Feature: A scenario judgement answered by the judge router
     And an entry that is not true, false or inconclusive is left out, and a call with no criteria object reads none
     And the call's tokens are billed once
 
+  @unit
+  Scenario: Criteria routed to an LLM primary escalate on how sure the shared call says it is
+    Given a scenario route whose primary is an LLM and which escalates below a sureness threshold
+    When the judge's own verdict call is sent on the primary
+    Then its tool also asks, per criterion key, how likely that answer is right from 0 to 100
+    And a criterion under the threshold, or with no readable number, is read from the escalation's shared call
+    And a criterion at or over the threshold keeps the primary's answer
+    And the escalation's call is the judge's own, unchanged
+    And a verdict tool that does not list its criteria is sent as it came, so its criteria escalate
+
   @unit @regression
   Scenario: The shared verdict call is read in the scenario SDK's per-criterion shape
     Given the finish_test tool as the scenario SDK 1.8.1 builds it

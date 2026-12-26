@@ -1066,6 +1066,20 @@ const registry = {
     ],
     docsPath: "/evaluations/evaluators/list",
   },
+  evaluator_no_verdict: {
+    tips: [
+      "Use an evaluator that answers pass, fail or a score as the guardrail; one that answers only a label cannot block",
+      "If it is an LLM judge, pick a model that supports tool calls or simplify its prompt",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
+  evaluator_skipped: {
+    tips: [
+      "Read details in the answer for why the evaluator skipped, then send the fields it reads",
+      "Check the evaluator's settings; it skips content its settings leave out",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
   evaluator_not_found: {
     tips: ["Check the evaluator type against the list of available evaluators"],
     docsPath: "/evaluations/evaluators/list",

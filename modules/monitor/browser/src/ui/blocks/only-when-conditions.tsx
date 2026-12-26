@@ -107,7 +107,7 @@ function ConditionRow({
         value={condition.rule}
         options={conditionRuleOptions({ field: condition.field, current: condition.rule })}
         onChange={(rule) => onChange({ ...condition, rule })}
-        width="150px"
+        width="176px"
       />
       <Input
         size="sm"
@@ -132,8 +132,9 @@ function ConditionRow({
   );
 }
 
-const APPLY_NOTES: Readonly<Record<ConditionsApply, string>> = {
-  applied: "What the query matches is judged only when every one holds.",
+/** What the member could take wrong about these conditions; nothing once they apply. */
+const APPLY_NOTES: Readonly<Record<ConditionsApply, string | undefined>> = {
+  applied: undefined,
   not_yet:
     "They are not applied yet: everything the query matches is judged. Saving this evaluation applies them.",
   batch: "A batch judges everything the query matches, so they do not apply at Batch level.",
@@ -165,9 +166,11 @@ export function OnlyWhenConditions({
           Remove all
         </Button>
       </HStack>
-      <Text textStyle="xs" color="fg.muted" marginBottom={2} data-testid="only-when-note">
-        These conditions come from this evaluation's earlier setup. {APPLY_NOTES[apply]}
-      </Text>
+      {APPLY_NOTES[apply] && (
+        <Text textStyle="xs" color="fg.muted" marginBottom={2} data-testid="only-when-note">
+          {APPLY_NOTES[apply]}
+        </Text>
+      )}
       <VStack align="stretch" gap={2}>
         {conditions.map((condition, index) => (
           <ConditionRow

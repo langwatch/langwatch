@@ -129,6 +129,8 @@ import type { TraceDateField } from "./trace-legacy-read.types.ts";
 import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
   AgentCallGraph,
+  LateArrival,
+  LateArrivalsInput,
   LateTraceCountInput,
   TraceCost,
   TraceHeadline,
@@ -607,6 +609,12 @@ export interface TraceApi
    * they started, counted from each moment of `since` (epoch ms), in the order asked.
    */
   countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+  /**
+   * Traces stored after a window holding their start was read, once per such window. Only those
+   * that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the
+   * read is none when its trace arrived over a day before it.
+   */
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */
   findTraceCosts(input: {
     projectId: string;

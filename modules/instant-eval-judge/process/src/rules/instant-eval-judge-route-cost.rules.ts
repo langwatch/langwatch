@@ -135,6 +135,7 @@ export function instantEvalJudgeSendWorstCaseNanoUsd({
   job,
   text,
   questions,
+  comparedIds,
 }: {
   backend: string;
   table: InstantEvalJudgeRouteTable;
@@ -143,6 +144,8 @@ export function instantEvalJudgeSendWorstCaseNanoUsd({
   /** The longest text the send may carry, before its channel fits it. */
   text: string;
   questions: readonly InstantEvalQuestion[];
+  /** The questions an LLM is also asked its sureness of, whose prompt is that much longer. */
+  comparedIds?: ReadonlySet<string> | undefined;
 }): number {
   const config = table.backends[backend];
   const price = pricing.backends[backend];
@@ -170,6 +173,7 @@ export function instantEvalJudgeSendWorstCaseNanoUsd({
             job,
             question,
             text: fitted,
+            asksSureness: comparedIds?.has(question.id) === true,
           });
           const bytes = utf8BytesOf(system) + utf8BytesOf(user) + utf8BytesOf(JSON.stringify(tool));
           return costOf({ bytes, outputTokens });

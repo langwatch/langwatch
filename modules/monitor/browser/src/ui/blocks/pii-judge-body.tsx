@@ -8,7 +8,6 @@ import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import {
   Alert,
   Button,
-  HStack,
   Input,
   SimpleGrid,
   Text,
@@ -198,26 +197,21 @@ export function PiiJudgeBody({
         </VStack>
       </EditorRow>
       <RowField label="Confidence">
-        <HStack gap={2}>
-          <Input
-            size="sm"
-            width="90px"
-            type="number"
-            step="0.05"
-            min={0}
-            max={1}
-            aria-label="Minimum confidence"
-            aria-describedby={error ? errorId : undefined}
-            defaultValue={pii.minThreshold}
-            onChange={(event) =>
-              onChange({ ...pii, minThreshold: Number.parseFloat(event.target.value) })
-            }
-            data-testid="pii-threshold"
-          />
-          <Text textStyle="xs" color="fg.muted">
-            A finding at or above this confidence fails the trace.
-          </Text>
-        </HStack>
+        <Input
+          size="sm"
+          width="90px"
+          type="number"
+          step="0.05"
+          min={0}
+          max={1}
+          aria-label="Minimum confidence"
+          aria-describedby={error ? errorId : undefined}
+          defaultValue={pii.minThreshold}
+          onChange={(event) =>
+            onChange({ ...pii, minThreshold: Number.parseFloat(event.target.value) })
+          }
+          data-testid="pii-threshold"
+        />
       </RowField>
       <RedactionNote redaction={redaction} dataPrivacyHref={dataPrivacyHref} />
     </VStack>
