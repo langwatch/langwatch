@@ -329,7 +329,7 @@ function EditorHeader({
         />
       </EditorCrumbs>
       <HStack gap={1}>
-        {evaluatorsLeft && (
+        {evaluatorsLeft && !form.reusesEvaluator && (
           <Text
             textStyle="xs"
             color="fg.muted"

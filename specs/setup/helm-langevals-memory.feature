@@ -49,7 +49,7 @@ Feature: Every shipped install profile can hold the evaluations service it start
   @unit
   Scenario: Running a local-model evaluator does not kill the evaluations service
     Given a profile that boots but leaves under a gigabyte of headroom
-    When someone runs the language-detection or PII-detection evaluator
+    When someone runs the PII-detection evaluator
     Then loading that model alone takes the service past its ceiling
     And the container is killed mid-request
     But every shipped profile now clears what a single worker holds loaded

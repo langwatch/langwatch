@@ -1,6 +1,6 @@
 import type { WireOf } from "@langwatch/api/web";
 import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
-import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import type { Component, Field, NodeWithOptionalPosition } from "@langwatch/workflow-contract";
 import { fieldSchema } from "@langwatch/workflow-contract";
 import { useCallback, useRef } from "react";
@@ -34,9 +34,7 @@ function computeFieldsFromEvaluatorType(evaluatorType: string): {
   inputs: Field[];
   outputs: Field[];
 } {
-  const definition = Object.entries(AVAILABLE_EVALUATORS).find(
-    ([key]) => key === evaluatorType,
-  )?.[1];
+  const [definition] = findEvaluatorDefinitions(evaluatorType);
   if (!definition) {
     return {
       inputs: [

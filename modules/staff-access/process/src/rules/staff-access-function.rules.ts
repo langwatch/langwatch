@@ -10,7 +10,7 @@ import {
   STAFF_ACCESS_LEASE_SCOPE,
   type StaffAccessScope,
 } from "@langwatch/authz-contract";
-import { AVAILABLE_EVALUATORS, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
 import { ORGANIZATION_ID_PAGE_LIMIT } from "@langwatch/organization-contract";
 import {
   isStaffAccessFunctionName,
@@ -49,7 +49,7 @@ const WORKFLOW_CHECK_PREFIX = "custom/";
 
 /** A stored evaluator type as one of the product's own words, else "other". */
 export function plainEvaluatorType(stored: string): string {
-  if (Object.hasOwn(AVAILABLE_EVALUATORS, stored)) return stored;
+  if (findEvaluatorDefinitions(stored).length > 0) return stored;
   if (stored === "custom" || stored === "workflow") return stored;
   if (isCodeEvaluatorCheckType(stored)) return "code";
   return stored.startsWith(WORKFLOW_CHECK_PREFIX) ? "workflow" : "other";

@@ -19,11 +19,7 @@ import {
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
-import {
-  AVAILABLE_EVALUATORS,
-  isLlmJudgeEvaluator,
-  type EvaluatorTypes,
-} from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -44,10 +40,6 @@ import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
 } from "../rules/evaluation-thread-mapping-service.rules.ts";
-import {
-  findUnavailability,
-  unavailableEvaluatorMessage,
-} from "../rules/evaluator-availability-service.rules.ts";
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
@@ -153,7 +145,7 @@ export class EvaluationDataService {
     const mappings = effectiveEvaluatorMappings({
       mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
-      isBuiltIn: evaluatorType in AVAILABLE_EVALUATORS,
+      isBuiltIn: findEvaluatorDefinitions(evaluatorType).length > 0,
       readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
     });
 
@@ -171,12 +163,10 @@ export class EvaluationDataService {
       return { type: "custom", data: { ...params.upstream, ...data } };
     }
 
-    const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
+    const [evaluator] = findEvaluatorDefinitions(evaluatorType);
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
-
-    this.assertInstalled(evaluatorType);
 
     const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
@@ -209,25 +199,8 @@ export class EvaluationDataService {
     evaluatorType: string;
     variables: Record<string, unknown>;
   }): DataForEvaluation {
-    if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
     const built = evaluatorDataOfVariables({ evaluatorType, variables });
     return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
-  }
-
-  /**
-   * An evaluator this install skipped is not a broken one: say which it is and how to get it,
-   * rather than letting the request reach an evaluator service with no route and a bare 404.
-   */
-  private assertInstalled(evaluatorType: string): void {
-    const unavailable = findUnavailability({
-      evaluatorType,
-      environment: this.deps.installEnvironment,
-    });
-    if (unavailable) {
-      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability: unavailable }), {
-        meta: { evaluatorType },
-      });
-    }
   }
 
   private async buildTraceData({
