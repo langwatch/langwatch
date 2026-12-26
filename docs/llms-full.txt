@@ -67147,6 +67147,12 @@ npx eve add https://langwatch.ai/r/eve.json
 
 This installs `@langwatch/scenario` and `@vercel/otel`, and creates `agent/instrumentation/langwatch.ts`, which exports the traces. It works next to other instrumentation files.
 
+For the simulated user and the results page without tracing, install only the package:
+
+```bash
+npm install @langwatch/scenario
+```
+
 Create an [API key](https://app.langwatch.ai/settings/api-keys) and set it in `.env.local`:
 
 <CodeGroup>
@@ -67247,9 +67253,11 @@ Each eval run you send is tagged as coming from eve, with the Scenario version. 
 
 Run `npx eve eval`. The last line is the link to the results page:
 
-```
+```text
 LangWatch: https://app.langwatch.ai/my-project/experiments/eve-evals?runId=...
 ```
+
+Open it. You should see one row per eval. The traces of the agent are in the same project.
 
 If the line says the results were not sent, it names the reason, such as a missing key or a plan limit.
 
