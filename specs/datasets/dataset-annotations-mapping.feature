@@ -123,6 +123,13 @@ Feature: Annotations in a dataset mapping
     When the trace is converted to dataset rows with a whole-annotation column
     Then the row carries it as a suggested input, leaving the expected output alone
 
+  @unit
+  Scenario: An exported correction says what the result should have been
+    Given a reviewer who corrected an evaluation result to fail, with a note
+    When the trace is converted to dataset rows with an annotation column
+    Then the readable line ends with "[should be: Fail]"
+    And the whole annotation carries it as "should_be"
+
   # ============================================================================
   # What a new dataset is set up with
   # ============================================================================
