@@ -16,7 +16,7 @@ import {
 } from "../organization-copy.servers.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 
-const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.internal:8443/langwatch" };
+const shared = { CLICKHOUSE_URL: "https://writer:s%40cret@shared.invalid:8443/langwatch" };
 
 describe("given a staged route for the organization", () => {
   describe("when the copy resolves its endpoints", () => {
@@ -35,7 +35,7 @@ describe("given a staged route for the organization", () => {
         targetStaged: true,
         targetKind: "self-run",
         access: {
-          address: "shared.internal:9440",
+          address: "shared.invalid:9440",
           secure: true,
           user: "writer",
           password: "s@cret",
@@ -53,7 +53,7 @@ describe("given the live route after cut-over", () => {
         source: {
           ...shared,
           CLICKHOUSE_URL__acme__org_1: "https://u:p@managed:8443/lw",
-          CLICKHOUSE_COPY_SOURCE_ADDRESS: "nlb.internal:9440",
+          CLICKHOUSE_COPY_SOURCE_ADDRESS: "nlb.invalid:9440",
         },
         organizationId: "org_1",
         label: "acme",
@@ -61,7 +61,7 @@ describe("given the live route after cut-over", () => {
 
       expect(endpoints).toMatchObject({
         targetStaged: false,
-        access: { address: "nlb.internal:9440" },
+        access: { address: "nlb.invalid:9440" },
       });
     });
   });
@@ -92,7 +92,7 @@ describe("given a route the copy cannot use", () => {
       ).toThrow(/under the label "acme", not "other"/);
       expect(
         resolve({
-          CLICKHOUSE_STAGED_URL__acme__org_1: "https://other:pw@shared.internal:8443/langwatch",
+          CLICKHOUSE_STAGED_URL__acme__org_1: "https://other:pw@shared.invalid:8443/langwatch",
         }),
       ).toThrow(/names the shared server$/);
       expect(resolve({})).not.toThrow(/cret/);
@@ -158,7 +158,7 @@ describe("given an organization whose live route was renamed to the retired one"
         source: {
           ...shared,
           CLICKHOUSE_RETIRED_URL__acme__org_1: "http://own:pw@managed:8123/lw",
-          CLICKHOUSE_COPY_SOURCE_ADDRESS: "managed-nlb.internal:9000",
+          CLICKHOUSE_COPY_SOURCE_ADDRESS: "managed-nlb.invalid:9000",
         },
         organizationId: "org_1",
         label: "acme",
@@ -167,7 +167,7 @@ describe("given an organization whose live route was renamed to the retired one"
       expect(endpoints).toMatchObject({
         sourceVariable: "CLICKHOUSE_RETIRED_URL__acme__org_1",
         sourceRetired: true,
-        access: { address: "managed-nlb.internal:9000", secure: false },
+        access: { address: "managed-nlb.invalid:9000", secure: false },
       });
     });
   });
@@ -199,7 +199,7 @@ describe("given a copy back the routes cannot place", () => {
         /under the label "acme", not "other"/,
       );
       expect(
-        resolve({ CLICKHOUSE_RETIRED_URL__acme__org_1: "https://shared.internal:8443/langwatch" }),
+        resolve({ CLICKHOUSE_RETIRED_URL__acme__org_1: "https://shared.invalid:8443/langwatch" }),
       ).toThrow(/names the shared server$/);
       // The stores still route by the live route under another label, so the retired one is stale.
       expect(
@@ -280,6 +280,33 @@ describe("given an organization whose server is declared managed", () => {
           CLICKHOUSE_STAGED_URL__acme__org_1: "http://own:pw@m:12/lw",
         }),
       ).toThrow(/not https/);
+    });
+  });
+
+  describe("when the server has an administrator", () => {
+    const admin = { CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:root@m:12/lw" };
+
+    /** @scenario "Tasks sign in to a managed server as its administrator" */
+    it("copies both ways as the administrator, and names the app's URL for the target", () => {
+      expect(
+        resolveOrganizationCopyEndpoints({
+          source: { ...staged, ...admin, CLICKHOUSE_COPY_TARGET_ADDRESS: "native.m:9440" },
+          ...organization,
+        }),
+      ).toMatchObject({
+        targetUrl: admin.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        targetAppUrl: staged.CLICKHOUSE_STAGED_URL__acme__org_1,
+        access: { user: "admin", password: "root" },
+      });
+      expect(
+        resolveOrganizationCopyBackEndpoints({
+          source: { ...live, ...admin, CLICKHOUSE_COPY_SOURCE_ADDRESS: "native.m:9440" },
+          ...organization,
+        }),
+      ).toMatchObject({
+        sourceUrl: admin.CLICKHOUSE_ADMIN_URL__acme__org_1,
+        access: { user: "admin", password: "root" },
+      });
     });
   });
 

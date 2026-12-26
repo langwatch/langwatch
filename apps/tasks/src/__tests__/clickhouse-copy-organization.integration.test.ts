@@ -178,7 +178,14 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization task", () => {
     it("migrates the staged database first, then copies and verifies the organization's rows", async () => {
       const report = await clickhouseCopyOrganization({
         input: { environment: environmentWith(), connections: { database: { client: prisma } } },
-        args: ["--org", ORG, "--label", "dedicated", "--dry-run=false"],
+        args: [
+          "--org",
+          ORG,
+          "--label",
+          "dedicated",
+          "--dry-run=false",
+          "--min-free-disk-percent=1",
+        ],
       });
       const result = await admin!.query({
         query: `SELECT count() AS n FROM system.tables WHERE database = {database:String} AND name IN ('goose_db_version', 'trace_summaries', 'trace_summaries_id_index')`,

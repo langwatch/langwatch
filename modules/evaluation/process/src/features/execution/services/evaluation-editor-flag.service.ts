@@ -52,7 +52,7 @@ export class EvaluationEditorFlagService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project runs online evaluations on the editor's runtime; reading off",
       );
       return false;

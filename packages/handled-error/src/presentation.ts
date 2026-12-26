@@ -7516,6 +7516,21 @@ const presentations = {
     title: "Project not found",
     describe: () => "It may have been deleted, or your access to it may have been removed.",
   },
+  gateway_guardrail_changed: {
+    title: "This guardrail changed in the meantime",
+    describe: () =>
+      "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
+  },
+  gateway_guardrail_engine_not_allowed: {
+    title: "That evaluator does not run on the gateway",
+    describe: () =>
+      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
+  },
+  gateway_guardrail_variables_invalid: {
+    title: "Some variables have nothing to read",
+    describe: () =>
+      "Every variable the evaluator requires must read the input or the output of the call. The output exists only after the model call.",
+  },
   gateway_guardrail_evaluator_invalid: {
     // The wire message names the stored execution mode and an internal code.
     // Neither is what the customer has to change: they pick an evaluator, and

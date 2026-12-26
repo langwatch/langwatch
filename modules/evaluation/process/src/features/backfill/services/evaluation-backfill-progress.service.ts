@@ -115,7 +115,7 @@ export class EvaluationBackfillProgressService {
       });
     } catch (error) {
       logger.warn(
-        { projectId: row.projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId: row.projectId, error },
         "A backfill's budgets could not be read; the trace is judged",
       );
       return { decision: "unreadable" };
@@ -140,7 +140,7 @@ export class EvaluationBackfillProgressService {
       await this.deps.backfills.addSpend({ ...key, costUsd, nowMs: nowEpochMs() });
     } catch (error) {
       logger.error(
-        { ...key, costUsd, error: error instanceof Error ? error.message : String(error) },
+        { ...key, costUsd, error },
         "A judge call's cost could not be added to its backfill",
       );
     }

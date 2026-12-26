@@ -48,6 +48,21 @@ func TestBuildGuardrails(t *testing.T) {
 		assert.Empty(t, got.StreamChunk)
 	})
 
+	t.Run("a response guardrail that reads the request asks for it", func(t *testing.T) {
+		var catalog []guardrailWire
+		require.NoError(t, json.Unmarshal([]byte(`[
+			{"id":"gr-both","evaluator_id":"ev-1","reads_request":true},
+			{"id":"gr-reply","evaluator_id":"ev-2"}
+		]`), &catalog))
+		attached := func(id string) domain.GuardrailsConfig {
+			return buildGuardrails(catalog, []guardrailAttachmentWire{
+				{Direction: "post", GuardrailIDs: []string{id}},
+			})
+		}
+		assert.True(t, attached("gr-both").ResponseReadsRequest)
+		assert.False(t, attached("gr-reply").ResponseReadsRequest)
+	})
+
 	t.Run("evaluator_slug is preferred and evaluator_id is the fallback", func(t *testing.T) {
 		catalog := []guardrailWire{
 			{ID: "gr-slug", EvaluatorSlug: "tox-v3", EvaluatorID: "ev-slug"},

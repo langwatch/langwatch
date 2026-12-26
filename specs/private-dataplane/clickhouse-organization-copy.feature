@@ -42,9 +42,17 @@ Feature: Moving an organization's ClickHouse data to its own server
   the flip reads the source from its URL. Shared still holds the rows the organization had when it moved, so a
   full copy back refuses them unless --replace-existing deletes them first.
 
-  The copy runs one statement at a time, and every statement and count keeps to two limits on both
-  servers: --max-threads (2) and --max-read-mib-per-second (50 MiB/s from disk). 0 lifts a limit.
+  The copy runs one statement at a time, and every statement and count keeps to three limits on both
+  servers: --max-threads (2), --max-read-mib-per-second (50 MiB/s from disk) and --max-memory-mib
+  (1024). 0 lifts a limit. Inserts are written in blocks of 32 MiB, since a larger block takes more
+  memory than that and customers' statements run beside the copy.
   Raise them for the last deltas, where the time the organization is paused counts most.
+  Before each table the copy also waits while a replica of either server uses more than
+  --max-server-memory-percent (80) of its memory. After 10 minutes it stops.
+
+  Old rows are marked as deleted (DELETE FROM), and their disk space comes back with later merges.
+  ALTER TABLE ... DELETE would rewrite every part they share with other organizations. So a full copy
+  stops before it writes where it would leave less than --min-free-disk-percent (10) of a disk free.
 
   A rolling deploy runs old and new processes side by side, and each writes to the server its own
   route names. Stored events and spans are safe: the last delta copy brings them across. A trace
@@ -156,11 +164,57 @@ Feature: Moving an organization's ClickHouse data to its own server
     And a staged target replaces the organization's rows in it, while a live target refuses it
 
   @unit
-  Scenario: The copy reads the shared server slowly unless told otherwise
+  Scenario: The copy takes little of the shared server unless told otherwise
     When the copy's arguments name no limit
     Then every statement reads with 2 threads and at most 50 MiB a second from disk
-    And --max-threads and --max-read-mib-per-second change them, and 0 lifts one
+    And every statement takes at most 1 GiB of memory
+    And the copy waits while a server uses 80 percent of its memory or more
+    And --max-threads, --max-read-mib-per-second, --max-memory-mib and --max-server-memory-percent
+      change them, and 0 lifts one
     And anything but a whole number is refused
+
+  @integration
+  Scenario: A large insert of the copy takes a small part of the server's memory
+    Given an organization with more than 150 MiB of events in one table
+    When the copy runs with 384 MiB of memory for each statement
+    Then every row is on the target
+
+  @integration
+  Scenario: Deleting the old rows takes little of the shared server's memory
+    Given shared holds the organization's old rows in large parts of 20 weeks
+    When the full copy back runs with --replace-existing
+    Then no part takes more than 16 MiB of memory while its rows are deleted
+
+  @integration
+  Scenario: A copy waits while a server has little memory left
+    Given a server that uses more of its memory than --max-server-memory-percent allows
+    When the full copy back runs with --replace-existing
+    Then it stops after the longest wait and names the flag
+    And it has deleted no row
+
+  @integration
+  Scenario: A copy that does not fit beside the old rows is refused
+    Given shared holds the organization's old rows
+    When the copied rows would leave less of its disk free than --min-free-disk-percent
+    Then the copy back stops before it deletes or writes a row, and says how much is missing
+
+  @integration
+  Scenario: A target table with a projection is refused before any row is deleted
+    Given a table on shared has a projection
+    When the full copy back runs with --replace-existing
+    Then it stops before it deletes or writes a row, and names the table
+
+  @unit
+  Scenario: The fullest replica decides whether a copy fits
+    Given a target of three replicas
+    When one of them has too little disk space, or none says how much it has
+    Then the copy does not start
+
+  @unit
+  Scenario: Each replica's memory decides whether a copy goes on
+    Given a server of three replicas
+    When one of them uses more than its part, or does not say what it uses
+    Then the copy waits for the first and stops for the second
 
   # The tables are partitioned by week, and a server refuses a block of more than 100 partitions.
   @integration
@@ -320,8 +374,17 @@ Feature: Moving an organization's ClickHouse data to its own server
   Scenario: Every replica of a managed server catches up before the copy reads it
     Given a managed server of three replicas, where the one that answers lags
     When the copy writes a helper table and then reads it
-    Then it waits for every replica first
+    Then it waits for every replica first, with a question and no statement in the cluster's queue
     And a table whose first count is short is counted again after every replica caught up
+
+  # A replica makes a new table after the one that was asked. An insert that needs two of them is
+  # refused until then (Code 285), or waits for a replica that never counts itself in.
+  @unit @integration
+  Scenario: A new helper table is written only once every replica serves it
+    Given a managed server of three replicas
+    When the copy creates a helper table
+    Then it writes no row to it before each replica says that it serves the table
+    And a replica that never does stops the copy, which says how many do
 
   @integration
   Scenario: Shared fills a managed server with only the organization's rows

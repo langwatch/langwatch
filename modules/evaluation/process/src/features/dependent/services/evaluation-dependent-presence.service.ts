@@ -46,7 +46,7 @@ export class EvaluationDependentPresenceService {
       return dependents.length > 0 ? "some" : "none";
     } catch (error) {
       logger.warn(
-        { tenantId, evaluatorId, error: error instanceof Error ? error.message : String(error) },
+        { tenantId, evaluatorId, error },
         "Could not read which online evaluations run after this evaluator; the result is offered to them",
       );
       return "unread";

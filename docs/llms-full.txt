@@ -7299,6 +7299,7 @@ The OpenAI, Anthropic and Google SDKs parse this shape and raise their usual typ
 | `trace_id`, `span_id` | no | Correlation handles for the failing request, present when it was traced. Quote them in a support ticket. |
 | `tips` | no | Up to four remediation sentences, in the order to try them. |
 | `docs_url` | no | An absolute link to the page that explains the refusal. |
+| `retryable` | yes | `true` when the same request can work if you send it again. OpenAI and Anthropic SDKs decide by the HTTP status instead. |
 | `fault` | no | Who has to act: `customer`, `provider`, or `platform`. |
 | `reasons` | no | The chain of wrapped errors, each in this same shape. |
 
@@ -12841,7 +12842,7 @@ An evaluation has a time limit, after which the failure mode decides:
 
 A guardrail on LangWatch Instant or LangWatch Evals is judged by the same model as the same evaluation run directly. When that model fails, or has not answered after 5 seconds, a fallback is asked once, where the route has one, within the same limit.
 
-On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When it takes longer, the request is refused with the retryable `503` below.
+On a request or a response, the limit includes loading the guardrail's settings. Loading them has the limit in the first column, also for PII Detection. When the list of guardrails takes longer, the call is refused with the retryable `503` below. If every guardrail of that direction fails open, the call goes through instead. When the evaluator of one guardrail takes longer, the failure mode of that guardrail decides and the others still run.
 
 On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#pii-detection) takes about 2 seconds for prose or chat messages of up to 8,000 characters. JSON with tool definitions is slower: 5 to 7 seconds for 8,000 characters and 9 to 11 seconds for 16,000. A check can take several seconds more when many run at the same time.
 
@@ -12853,8 +12854,10 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
 
-- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, or the check does not answer within the timeout, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
+- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, the check does not answer within the timeout, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
+
+The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
 
 Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause. The first chunk of a stream let through this way also gets the `langwatch.guardrail.fail_open` mark and event above.
 
@@ -12916,6 +12919,38 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
 
   </Step>
 </Steps>
+
+## Choose an evaluator and a label
+
+A simpler setup is being rolled out gradually. When your project has it, the **New guardrail** drawer asks for the evaluator directly, and no monitor in guardrail mode is needed. Open the drawer from **AI Gateway, Guardrails**, or with **Add guardrail** on a virtual key's detail page, which also turns the new guardrail on for that key.
+
+| Field                               | What it sets                                                                                                                                                |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Evaluator                           | The evaluator that decides pass or fail.                                                                                                                    |
+| Version                             | The [deploy label](/evaluations/experiments/versions-and-deploy-labels) whose version runs. Without a label, the latest version runs.                       |
+| When it runs                        | Before the model call, after it, or on each streamed chunk.                                                                                                 |
+| Variables                           | What each variable of the evaluator reads: the input or the output of the call. Only the input exists before the model call, only the output in a chunk.   |
+| If the evaluator is slow or fails   | Stop the request (fail closed) or let it through (fail open). A streamed chunk goes through when its check fails or is slow; a block still stops the stream.                                                         |
+
+Only evaluators that answer fast can run on the gateway:
+
+- Decision models
+- Specialised models, such as PII Detection
+- Code and workflows
+
+LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway. The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
+
+Decision models do not check streamed chunks, so that combination is not available.
+
+LangWatch checks the version at the label on every request. When the label moves to an LLM judge, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
+
+A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read.
+
+An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
+
+Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
+
+## Audit and permissions
 
 Creating, editing or archiving a guardrail is written to the audit log as `gateway.guardrail.created`, `gateway.guardrail.updated` or `gateway.guardrail.archived`. The `gatewayGuardrails:attach` permission in the project gates the attach step.
 
@@ -82523,6 +82558,8 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
 | `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
 | `CLICKHOUSE_SERVER_KIND__<label>__<organizationId>` | Who runs an organisation's own ClickHouse, the one `CLICKHOUSE_URL__<label>__<organizationId>` names. `managed`: a managed service on ClickHouse 26.3.11 or newer (26.4.3 or newer on the 26.4 line) that takes no server configuration, so the upgrade leaves Keeper paths, the cluster name and the storage policy to the service, ignores `CLICKHOUSE_CLUSTER` and `CLICKHOUSE_COLD_STORAGE_ENABLED` for that server, and writes the LangWatchQL reader and its row policies through SQL. The LangWatchQL capability setting there is `SQL_api_key_hash`. Each process also reads how many statements that server runs at once and sends at most 70% of it divided by `CLICKHOUSE_CLIENT_REPLICAS`, so set that to the number of app and worker processes: unset, each process counts only itself and the server can refuse statements. The app reader (`CLICKHOUSE_READER_URL`) is not supported there: leave it unset while an organisation is on a managed server, or its reads are refused. `self-run`: a server you configure. Any other value, or two variables naming one organisation, stops the upgrade, and the app refuses that organisation's reads and writes until it is corrected | `self-run` |
+| `CLICKHOUSE_ADMIN_URL__<label>__<organizationId>` | The administrator's URL of an organisation's managed ClickHouse: the host, port and database of `CLICKHOUSE_URL__<label>__<organizationId>` with the administrator's user and password. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. The tasks then sign in as the administrator, and the upgrade creates the user and password that `CLICKHOUSE_URL__<label>__<organizationId>` names. That user can read and write rows in that database and cannot change the schema, users or rights. The upgrade stops with this variable's name when it is not set and the route's user cannot create tables. To change the password, name the new one in the route. The upgrade adds it beside the old one, so the running app keeps its reads and writes until its restart. The upgrade never removes a password: while more than one is valid, each upgrade logs a warning with the user's name. To stop an old or leaked password, restart the app and the workers on the new one, then run `ALTER USER <user> IDENTIFIED BY '<password>'` as the administrator, with the password in the route, decoded: the route has `%40` where the password has `@`, and `%2F` for `/`. That password is then the only one. It is also refused when the server is not `managed`, when one of the two URLs is not `https`, when they name another server or database, when they name the same user, or when another organisation's route signs in to that server as the same user with another database or password | unset: tasks sign in with `CLICKHOUSE_URL__<label>__<organizationId>` |
+| `CLICKHOUSE_STAGED_URL__<label>__<organizationId>` | A ClickHouse server that is prepared for an organisation and does not serve it yet. Set it on the app, the workers and the tasks before you move the organisation. Where the server is managed, also set `CLICKHOUSE_SERVER_KIND` for the same label on all of them, and on the tasks only `CLICKHOUSE_ADMIN_URL` for that label and `CLICKHOUSE_COPY_TARGET_ADDRESS`, the `host:port` of the managed server's native protocol as the shared server reaches it. A move back reads that server through `CLICKHOUSE_COPY_SOURCE_ADDRESS`. A move makes LangWatchQL ready on the new server before it copies, so give the task the app's own LangWatchQL settings and secrets, and set `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` where the server is managed. Then `pnpm task clickhouse-move-organization --org <organizationId> --label <label>` says how long writes would wait and changes no server. Add `--dry-run=false` to move the organisation while the platform runs, `--to shared --dry-run=false` to move it back, or `--undo` to end a move that stopped before the switch. The move and an upgrade never run at the same time: the move stops when an upgrade runs. Rename the variable to `CLICKHOUSE_URL__<label>__<organizationId>` at a later deploy, once the organisation stays there | unset |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` | Listed under [Core Configuration](#core-configuration) | `180` |
 | `CLICKHOUSE_CLUSTER` | Cluster name. When set, the upgrade creates Replicated engines and replicates DDL across nodes | - |
 | `CLICKHOUSE_COLD_STORAGE_ENABLED` | `true` makes the upgrade's reconcile phase write TTLs that move aged data to the cold volume | `false` |

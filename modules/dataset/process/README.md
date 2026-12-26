@@ -380,7 +380,7 @@ findRunVersions(input: FindRunDatasetVersionsInput): Promise<DatasetVersionRunLi
 
 |             |                                        |
 | ----------- | -------------------------------------- |
-| Declared at | `src/transport/dataset.rest.ts:153`    |
+| Declared at | `src/transport/dataset.rest.ts:154`    |
 | Base URL    | `/api/dataset`, twin `/api/v1/dataset` |
 | Addressing  | dated                                  |
 | Credential  | project                                |
@@ -390,7 +390,7 @@ findRunVersions(input: FindRunDatasetVersionsInput): Promise<DatasetVersionRunLi
 
 List all non-archived datasets for the project (paginated)
 
-Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:157`.
+Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:158`.
 
 Answers at `/api/dataset`, `/api/v1/dataset`; also, undocumented, `/api/dataset/2026-08-07`, `/api/v1/dataset/2026-08-07`, `/api/dataset/latest`, `/api/v1/dataset/latest`.
 
@@ -407,7 +407,7 @@ type Response = z.infer<typeof datasetRestListResponseSchema>; // ../contract/sr
 
 Create a new dataset, optionally with its first rows in `entries`, written in the same call.
 
-Permission `datasets:create`. Declared at `src/transport/dataset.rest.ts:190`.
+Permission `datasets:create`. Declared at `src/transport/dataset.rest.ts:191`.
 
 Answers at `/api/dataset`, `/api/v1/dataset`; also, undocumented, `/api/dataset/2026-08-07`, `/api/v1/dataset/2026-08-07`, `/api/dataset/latest`, `/api/v1/dataset/latest`.
 
@@ -420,7 +420,7 @@ type Response = z.infer<typeof datasetRestSummarySchema>; // ../contract/src/dat
 
 Create records in a dataset in batch
 
-Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:228`.
+Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:229`.
 
 Answers at `/api/dataset/:slugOrId/records`, `/api/v1/dataset/:slugOrId/records`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/records`, `/api/v1/dataset/2026-08-07/:slugOrId/records`, `/api/dataset/latest/:slugOrId/records`, `/api/v1/dataset/latest/:slugOrId/records`.
 
@@ -450,7 +450,7 @@ interface Response {
 
 Add entries to a dataset
 
-Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:252`.
+Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:253`.
 
 Answers at `/api/dataset/:datasetSlug/entries`, `/api/v1/dataset/:datasetSlug/entries`; also, undocumented, `/api/dataset/2026-08-07/:datasetSlug/entries`, `/api/v1/dataset/2026-08-07/:datasetSlug/entries`, `/api/dataset/latest/:datasetSlug/entries`, `/api/v1/dataset/latest/:datasetSlug/entries`.
 
@@ -474,7 +474,7 @@ interface Response {
 
 Create a dataset from an uploaded file
 
-Permission `datasets:create`. Declared at `src/transport/dataset.rest.ts:275`.
+Permission `datasets:create`. Declared at `src/transport/dataset.rest.ts:276`.
 
 Answers at `/api/dataset/imports`, `/api/v1/dataset/imports`; also, undocumented, `/api/dataset/2026-08-07/imports`, `/api/v1/dataset/2026-08-07/imports`, `/api/dataset/latest/imports`, `/api/v1/dataset/latest/imports`.
 
@@ -492,7 +492,7 @@ interface Response {
 
 Import an uploaded file into a dataset
 
-Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:290`.
+Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:291`.
 
 Answers at `/api/dataset/:slugOrId/imports`, `/api/v1/dataset/:slugOrId/imports`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/imports`, `/api/v1/dataset/2026-08-07/:slugOrId/imports`, `/api/dataset/latest/:slugOrId/imports`, `/api/v1/dataset/latest/:slugOrId/imports`.
 
@@ -514,12 +514,12 @@ interface Response {
 
 Create a new dataset from an uploaded file (CSV, JSON, JSONL)
 
-Permission `datasets:create`. Deprecated. Declared at `src/transport/dataset.rest.ts:307`.
+Permission `datasets:create`. Deprecated. Declared at `src/transport/dataset.rest.ts:308`.
 
 Answers at `/api/dataset/upload`, `/api/v1/dataset/upload`; also, undocumented, `/api/dataset/2026-08-07/upload`, `/api/v1/dataset/2026-08-07/upload`, `/api/dataset/latest/upload`, `/api/v1/dataset/latest/upload`.
 
 ```typescript
-// Multipart: { fields: datasetRestUploadFieldsSchema, files: { file: { required: true } } } (inline, src/transport/dataset.rest.ts:310)
+// Multipart: { fields: datasetRestUploadFieldsSchema, files: { file: { required: true } } } (inline, src/transport/dataset.rest.ts:311)
 type Response = z.infer<typeof datasetRestUploadCreatedSchema>; // ../contract/src/dataset-rest.schemas.ts:240
 ```
 
@@ -527,13 +527,13 @@ type Response = z.infer<typeof datasetRestUploadCreatedSchema>; // ../contract/s
 
 Upload a file (CSV, JSON, JSONL) to an existing dataset
 
-Permission `datasets:update`. Deprecated. Declared at `src/transport/dataset.rest.ts:327`.
+Permission `datasets:update`. Deprecated. Declared at `src/transport/dataset.rest.ts:328`.
 
 Answers at `/api/dataset/:slugOrId/upload`, `/api/v1/dataset/:slugOrId/upload`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/upload`, `/api/v1/dataset/2026-08-07/:slugOrId/upload`, `/api/dataset/latest/:slugOrId/upload`, `/api/v1/dataset/latest/:slugOrId/upload`.
 
 ```typescript
 type Params = z.infer<typeof datasetRestSlugOrIdParamsSchema>; // ../contract/src/dataset-rest.schemas.ts:131
-// Multipart: { fields: datasetRestNoUploadFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:331)
+// Multipart: { fields: datasetRestNoUploadFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:332)
 type Response = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:724
 ```
 
@@ -541,7 +541,7 @@ type Response = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/
 
 Upload a file for an image or file column and get the reference a cell holds. The project is named by the `projectId` query parameter; the file goes in the `file` multipart field, with an optional `datasetId` field.
 
-Permission `datasets:manage`. Deprecated. Declared at `src/transport/dataset.rest.ts:352`.
+Permission `datasets:manage`. Deprecated. Declared at `src/transport/dataset.rest.ts:353`.
 
 Answers at `/api/dataset/attachments`, `/api/v1/dataset/attachments`; also, undocumented, `/api/dataset/2026-08-07/attachments`, `/api/v1/dataset/2026-08-07/attachments`, `/api/dataset/latest/attachments`, `/api/v1/dataset/latest/attachments`.
 
@@ -550,7 +550,7 @@ Answers at `/api/dataset/attachments`, `/api/v1/dataset/attachments`; also, undo
 interface Query {
   projectId: string;
 }
-// Multipart: { fields: datasetRestAttachmentFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:356)
+// Multipart: { fields: datasetRestAttachmentFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:357)
 // Response: storedDatasetAttachmentSchema, ../contract/src/dataset.ts:627
 type Response = ResponseDatasetAttachment;
 type ResponseDatasetAttachment = {
@@ -565,7 +565,7 @@ type ResponseDatasetAttachment = {
 
 Create an upload for an image or file cell
 
-Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:395`.
+Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:396`.
 
 Answers at `/api/dataset/attachments/uploads`, `/api/v1/dataset/attachments/uploads`; also, undocumented, `/api/dataset/2026-08-07/attachments/uploads`, `/api/v1/dataset/2026-08-07/attachments/uploads`, `/api/dataset/latest/attachments/uploads`, `/api/v1/dataset/latest/attachments/uploads`.
 
@@ -590,7 +590,7 @@ interface Response {
 
 Get a dataset by its slug or id, with every record inline. A dataset too large for one response is refused: read it page by page from `GET /{slugOrId}/records`.
 
-Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:417`.
+Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:418`.
 
 Answers at `/api/dataset/:slugOrId`, `/api/v1/dataset/:slugOrId`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId`, `/api/v1/dataset/2026-08-07/:slugOrId`, `/api/dataset/latest/:slugOrId`, `/api/v1/dataset/latest/:slugOrId`.
 
@@ -603,7 +603,7 @@ type Response = z.infer<typeof datasetRestDetailResponseSchema>; // ../contract/
 
 Update a dataset by its slug or id. New `columnTypes` re-key every record; send `columnRenames` to say which existing column each renamed column came from, so a save that deletes one column and renames another moves the right values.
 
-Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:447`.
+Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:448`.
 
 Answers at `/api/dataset/:slugOrId`, `/api/v1/dataset/:slugOrId`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId`, `/api/v1/dataset/2026-08-07/:slugOrId`, `/api/dataset/latest/:slugOrId`, `/api/v1/dataset/latest/:slugOrId`.
 
@@ -617,7 +617,7 @@ type Response = z.infer<typeof datasetRestSummarySchema>; // ../contract/src/dat
 
 Archive a dataset (soft-delete)
 
-Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:492`.
+Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:493`.
 
 Answers at `/api/dataset/:slugOrId`, `/api/v1/dataset/:slugOrId`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId`, `/api/v1/dataset/2026-08-07/:slugOrId`, `/api/dataset/latest/:slugOrId`, `/api/v1/dataset/latest/:slugOrId`.
 
@@ -634,7 +634,7 @@ interface Response {
 
 List records for a dataset (paginated). Each page also carries the dataset itself. A page too large for one response is refused with `dataset_page_too_large`: ask again with the smaller `limit` the error names.
 
-Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:509`.
+Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:510`.
 
 Answers at `/api/dataset/:slugOrId/records`, `/api/v1/dataset/:slugOrId/records`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/records`, `/api/v1/dataset/2026-08-07/:slugOrId/records`, `/api/dataset/latest/:slugOrId/records`, `/api/v1/dataset/latest/:slugOrId/records`.
 
@@ -648,7 +648,7 @@ type Response = z.infer<typeof datasetRestRecordPageSchema>; // ../contract/src/
 
 List entries of a dataset (paginated). Same as GET /:slugOrId/records.
 
-Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:534`.
+Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:535`.
 
 Answers at `/api/dataset/:datasetSlug/entries`, `/api/v1/dataset/:datasetSlug/entries`; also, undocumented, `/api/dataset/2026-08-07/:datasetSlug/entries`, `/api/v1/dataset/2026-08-07/:datasetSlug/entries`, `/api/dataset/latest/:datasetSlug/entries`, `/api/v1/dataset/latest/:datasetSlug/entries`.
 
@@ -662,7 +662,7 @@ type Response = z.infer<typeof datasetRestRecordPageSchema>; // ../contract/src/
 
 Update or create a record in a dataset
 
-Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:557`.
+Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:558`.
 
 Answers at `/api/dataset/:slugOrId/records/:recordId`, `/api/v1/dataset/:slugOrId/records/:recordId`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/records/:recordId`, `/api/v1/dataset/2026-08-07/:slugOrId/records/:recordId`, `/api/dataset/latest/:slugOrId/records/:recordId`, `/api/v1/dataset/latest/:slugOrId/records/:recordId`.
 
@@ -682,7 +682,7 @@ interface Body {
 
 Delete records from a dataset by IDs
 
-Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:578`.
+Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:579`.
 
 Answers at `/api/dataset/:slugOrId/records`, `/api/v1/dataset/:slugOrId/records`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/records`, `/api/v1/dataset/2026-08-07/:slugOrId/records`, `/api/dataset/latest/:slugOrId/records`, `/api/v1/dataset/latest/:slugOrId/records`.
 
@@ -702,7 +702,7 @@ interface Response {
 
 List dataset versions
 
-Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:601`.
+Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:602`.
 
 Answers at `/api/dataset/:slugOrId/versions`, `/api/v1/dataset/:slugOrId/versions`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/versions`, `/api/v1/dataset/2026-08-07/:slugOrId/versions`, `/api/dataset/latest/:slugOrId/versions`, `/api/v1/dataset/latest/:slugOrId/versions`.
 
@@ -715,7 +715,7 @@ type Response = z.infer<typeof datasetRestVersionListSchema>; // ../contract/src
 
 Save a dataset version
 
-Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:615`.
+Permission `datasets:update`. Declared at `src/transport/dataset.rest.ts:616`.
 
 Answers at `/api/dataset/:slugOrId/versions`, `/api/v1/dataset/:slugOrId/versions`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/versions`, `/api/v1/dataset/2026-08-07/:slugOrId/versions`, `/api/dataset/latest/:slugOrId/versions`, `/api/v1/dataset/latest/:slugOrId/versions`.
 
@@ -732,7 +732,7 @@ type Response = z.infer<typeof datasetVersionSchema>; // ../contract/src/dataset
 
 Get a dataset version
 
-Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:636`.
+Permission `datasets:view`. Declared at `src/transport/dataset.rest.ts:637`.
 
 Answers at `/api/dataset/:slugOrId/versions/:version`, `/api/v1/dataset/:slugOrId/versions/:version`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/versions/:version`, `/api/v1/dataset/2026-08-07/:slugOrId/versions/:version`, `/api/dataset/latest/:slugOrId/versions/:version`, `/api/v1/dataset/latest/:slugOrId/versions/:version`.
 
@@ -754,7 +754,7 @@ type Response = z.infer<typeof datasetVersionPageSchema>; // ../contract/src/dat
 
 Restore a dataset version
 
-Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:657`.
+Permission `datasets:manage`. Declared at `src/transport/dataset.rest.ts:658`.
 
 Answers at `/api/dataset/:slugOrId/versions/:version/restore`, `/api/v1/dataset/:slugOrId/versions/:version/restore`; also, undocumented, `/api/dataset/2026-08-07/:slugOrId/versions/:version/restore`, `/api/v1/dataset/2026-08-07/:slugOrId/versions/:version/restore`, `/api/dataset/latest/:slugOrId/versions/:version/restore`, `/api/v1/dataset/latest/:slugOrId/versions/:version/restore`.
 

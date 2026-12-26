@@ -79,7 +79,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     } catch (error) {
       this.unreadableUntil = now + LOCAL_TTL_MS;
       this.logger.warn(
-        { key, error: error instanceof Error ? error.message : error },
+        { key, error },
         "feature flag store read failed, resolving without the stored row",
       );
       return UNREADABLE_ROW;

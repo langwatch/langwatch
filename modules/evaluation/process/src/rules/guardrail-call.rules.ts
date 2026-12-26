@@ -289,15 +289,6 @@ export const GUARDRAIL_CONTENT_HIDDEN =
 export const GUARDRAIL_NO_VERDICT =
   "The evaluator answered no pass, fail or score, so the guardrail did not pass.";
 
-/** Whether a finished evaluator said nothing a guardrail can act on, such as only a label. */
-export function hasNoVerdict(result: SingleEvaluationResult): boolean {
-  return (
-    result.status === "processed" &&
-    typeof result.passed !== "boolean" &&
-    !Number.isFinite(result.score)
-  );
-}
-
 /** The result of an evaluator stopped at its deadline. */
 export function guardrailTimeoutResult(): SingleEvaluationResult & {
   reason: EvaluatorFailureCause;
