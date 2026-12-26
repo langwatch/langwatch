@@ -257,6 +257,22 @@ Feature: Online evaluations judge traces that arrive late
       And it waits for the next run when the project's query limit refuses its read
 
     @unit
+    Scenario: Refused late traces are sent in the last run of the day
+      Given an evaluation with several windows a day
+      And a late trace that was sent, and then skipped because the daily cap was spent
+      When a window is due that is not the last one of the UTC day
+      Then the refused trace is not sent, so the day's other windows keep the cap
+      And it is sent after the last window of that day
+      And an evaluation with one window a day, or fewer, sends it after every window
+
+    @unit
+    Scenario: The read of refused late traces waits for the query limit
+      Given a late trace that was sent, and then skipped because the daily cap was spent
+      And the window that is due uses up the project's query limit
+      When the limit refuses the first read of the refused trace and allows the next one
+      Then the refused trace is sent in the same run
+
+    @unit
     Scenario: New late traces are judged when the refused ones cannot be looked up
       Given a late trace that was not sent yet
       And the lookup of the late traces a spent cap refused fails
@@ -270,6 +286,7 @@ Feature: Online evaluations judge traces that arrive late
       When the results are read
       Then each item counts once per window, at its latest run
       And the cost of every run is counted
+      And the list counts the runs of the project's other evaluations as before
       And a ClickHouse without the window column yet counts every run
 
     @unit
