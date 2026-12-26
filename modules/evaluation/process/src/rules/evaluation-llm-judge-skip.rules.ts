@@ -6,14 +6,15 @@
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 
+import { hasPromptValue, LIST_FIELDS } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The skips a judge's settings ask for; a judge that names none has its content cut to fit. */
 export type LlmJudgeSkipSettings = {
   /** Skip content over the evaluator's max tokens, which then does not cut anything. */
   skipOverMaxTokens?: true | undefined;
-  /** The fields a run is skipped without. */
-  skipWhenMissing?: string[] | undefined;
+  /** The fields a run is skipped without: of each group, one with a value is enough. */
+  skipWhenMissing?: string[][] | undefined;
   /** Send only the fields the prompt names; the others a run carries are left out. */
   namedFieldsOnly?: true | undefined;
 };
@@ -32,16 +33,18 @@ export function llmJudgeSkipSettingsOf(
   const missing: unknown[] = Array.isArray(settings?.skip_when_missing)
     ? settings.skip_when_missing
     : [];
-  const names = missing.filter((name): name is string => typeof name === "string" && name !== "");
+  const groups = missing
+    .map((entry) => (Array.isArray(entry) ? entry : [entry]))
+    .map((names: unknown[]) =>
+      names.filter((name): name is string => typeof name === "string" && name !== ""),
+    )
+    .filter((names) => names.length > 0);
   return {
     ...(settings?.over_max_tokens === "skip" ? { skipOverMaxTokens: true as const } : {}),
-    ...(names.length > 0 ? { skipWhenMissing: names } : {}),
+    ...(groups.length > 0 ? { skipWhenMissing: groups } : {}),
     ...(settings?.named_fields_only === true ? { namedFieldsOnly: true as const } : {}),
   };
 }
-
-/** The fields that hold a list of texts, which may arrive as its JSON. */
-const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts"]);
 
 /** A field's texts: each entry of a list field, or the one value. */
 function textsOf({ name, data }: { name: string; data: Record<string, unknown> }): string[] {
@@ -50,6 +53,17 @@ function textsOf({ name, data }: { name: string; data: Record<string, unknown> }
   if (LIST_FIELDS.has(name)) return toLangevalsContexts(value) ?? [];
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.trim() ? [text] : [];
+}
+
+/** The groups of fields this run has no value for. */
+export function missingFieldsOf({
+  groups,
+  data,
+}: {
+  groups: readonly string[][];
+  data: Record<string, unknown>;
+}): string[][] {
+  return groups.filter((names) => !names.some((name) => hasPromptValue({ name, data })));
 }
 
 /** What a run sends its judge: every field, or only those the prompt names. */
@@ -76,11 +90,11 @@ export function llmJudgeSettingsSkipOf({
   prompt: string;
   data: Record<string, unknown>;
 }): LlmJudgeSettingsSkip {
-  const missing = skipWhenMissing.filter((name) => textsOf({ name, data }).length === 0);
+  const missing = missingFieldsOf({ groups: skipWhenMissing, data });
   if (missing.length > 0) {
     return {
       kind: "skip",
-      details: `Nothing to judge: ${missing.join(", ")} is empty`,
+      details: `Nothing to judge: the run has no ${missing.map((names) => names.join(" or ")).join(", no ")}`,
       reason: "evaluator_missing_field",
     };
   }

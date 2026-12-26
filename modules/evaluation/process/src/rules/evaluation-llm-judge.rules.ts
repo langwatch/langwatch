@@ -42,6 +42,7 @@ import {
   llmJudgeSettingsSkipOf,
   type LlmJudgeSkipSettings,
   llmJudgeSkipSettingsOf,
+  missingFieldsOf,
 } from "./evaluation-llm-judge-skip.rules.ts";
 import { settledJudgePromptOf } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
@@ -470,9 +471,14 @@ export function settledJudgeRunOf({
   const messages = settings.messages
     ?.map((message) => ({ ...message, content: settle(message.content) }))
     .filter((message) => message.content.trim() !== "");
+  const { skipWhenMissing } = settings;
   const settled: LlmJudgeSettings = {
     ...settings,
     prompt: settle(settings.prompt),
+    // Read on the whole run: a field only the unused side names is there, though it is not sent.
+    ...(skipWhenMissing
+      ? { skipWhenMissing: missingFieldsOf({ groups: skipWhenMissing, data }) }
+      : {}),
     ...(messages ? { messages } : {}),
   };
   const kept = namedContentOf(llmJudgeTemplateOf(settled));
@@ -752,7 +758,7 @@ export function llmJudgeRequestOf({
   const instructions = taskOf({ resultType, settings });
   const template = llmJudgeTemplateOf(settings);
   const data = llmJudgeSentDataOf({ settings, prompt: template, data: given });
-  const refused = llmJudgeSettingsSkipOf({ settings, prompt: template, data });
+  const refused = llmJudgeSettingsSkipOf({ settings, prompt: template, data: given });
   if (refused.kind === "skip") return refused;
   const system = unfilledSystemOf({ resultType, settings, instructions });
   const budget = requestBudgetOf({ settings, mediaTokens: media?.tokens });

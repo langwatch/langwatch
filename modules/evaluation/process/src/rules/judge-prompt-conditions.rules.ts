@@ -11,7 +11,7 @@ import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 type Fields = Readonly<Record<string, unknown>>;
 
 /** The fields that hold a list of texts, which may arrive as its JSON. */
-const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts"]);
+export const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts"]);
 
 /** Whether a field holds anything to read: 0 and false do, blank text and an empty list do not. */
 function hasText(value: unknown): boolean {

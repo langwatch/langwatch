@@ -8,13 +8,14 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
   questions, each with a verdict and a reason, and the score is computed from the list by the formula
   RAGAS uses. The list is in the result's details. What a saved evaluator skips today, it still skips:
   that is written in the judge's settings, and a new judge without them has long content cut to fit.
+  A field a run may lack sits in a condition of the prompt, so a saved evaluator has one prompt.
 
   @unit
   Scenario: A rubric becomes a score judge with the rubric in its prompt
     Given a "ragas/rubrics_based_scoring" evaluator with three levels of its own
     When its judge is read
     Then it is a score judge from 1 to 3 whose prompt lists the three levels by number
-    And it reads the user's message and the reply
+    And it reads the user's message and the reply, and may read an expected output
 
   @unit
   Scenario: A rubric that names no levels uses the five it always had
@@ -25,8 +26,8 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
   @unit
   Scenario: A rubric reads the expected output only when there is one
     Given a "ragas/rubrics_based_scoring" evaluator
-    When its judge is read for a run with an expected output, then for one without
-    Then only the first prompt has a reference answer
+    When its one prompt is read for a run with an expected output, then for one without
+    Then only the first has a reference answer
 
   @unit
   Scenario: SQL equivalence becomes a pass or fail judge
@@ -46,6 +47,13 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given a RAGAS evaluator saved with a limit of 500 tokens, and one saved without
     When their judges are read
     Then the first skips content over 500 tokens and the second over 2048
+
+  @unit
+  Scenario: No ported judge needs to know what a run carries
+    Given each RAGAS evaluator that is read as a judge
+    When its judge is read from its saved settings alone
+    Then its prompt can go without the question for faithfulness, without the expected output for a rubric, and without either answer for context precision
+    And every condition in it is closed
 
   @unit
   Scenario: Another evaluator has no RAGAS judge
@@ -69,6 +77,24 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given the judge of a "ragas/sql_query_equivalence" evaluator
     When a run has both queries and no expected contexts, or only empty ones
     Then the run is skipped for the missing field, and no model is asked
+
+  @unit
+  Scenario: Contexts are not judged without any answer
+    Given the judge of a "ragas/response_context_precision" evaluator
+    When a run has contexts, and neither an expected output nor an output
+    Then the run is skipped for the missing fields, and no model is asked
+
+  @unit
+  Scenario: One answer is enough, and only that one is sent
+    Given the judge of a "ragas/response_context_precision" evaluator
+    When a run has an output, an expected output, or both
+    Then the model is asked with the expected output when there is one, else with the output
+
+  @unit
+  Scenario: A field only the unused side names is not missing
+    Given a judge skipped without an input, whose prompt names the input only when there is no expected output
+    When a run has both
+    Then the model is asked
 
   @unit
   Scenario: The filled prompt holds the run's own queries
@@ -112,7 +138,7 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
   @unit
   Scenario: Response context precision reads one answer
     Given a "ragas/response_context_precision" evaluator
-    When its judge is read for a run with an expected output, then for one without
+    When its one prompt is read for a run with an expected output, then for one without
     Then the first judges the contexts by the expected output and the second by the output
 
   @unit

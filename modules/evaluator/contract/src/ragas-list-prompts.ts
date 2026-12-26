@@ -4,7 +4,7 @@
  * @see modules/evaluator/specs/ragas-judges.feature
  */
 
-/** The headed fields, then the question; a field the run does not have is left out. */
+/** The headed fields, then the question. */
 function promptOf(parts: readonly (string | false)[]): string {
   return parts.filter(Boolean).join("\n\n");
 }
@@ -12,11 +12,10 @@ function promptOf(parts: readonly (string | false)[]): string {
 const QUESTION = "# Question\n{{input}}";
 const CONTEXTS = "# Contexts\n{{contexts}}";
 
-export function faithfulnessPromptOf({ readsInput }: { readsInput: boolean }): string {
+export function faithfulnessPrompt(): string {
   return promptOf([
     "Check whether the answer below says only what the contexts support.",
-    readsInput && QUESTION,
-    CONTEXTS,
+    `{% if input %}${QUESTION}\n\n{% endif %}${CONTEXTS}`,
     "# Answer\n{{output}}",
     "Break each sentence of the answer into one or more statements that can be understood on their own, with names in place of pronouns. List every statement as an item. An answer that claims nothing has no items.",
     "An item passes when it can be directly inferred from the contexts. It fails when the contexts do not say it, even if it is true.",
@@ -34,16 +33,13 @@ export function contextRecallPrompt(): string {
   ]);
 }
 
-export function contextPrecisionPromptOf({
-  answer,
-}: {
-  answer: "output" | "expected_output";
-}): string {
+export function contextPrecisionPrompt(): string {
   return promptOf([
     "Check which of the contexts below helped to arrive at the answer.",
     QUESTION,
     CONTEXTS,
-    `# Answer\n{{${answer}}}`,
+    // Either answer may be missing, so neither is named outside a condition.
+    "# Answer\n{% if expected_output %}{{expected_output}}{% else %}{% if output %}{{output}}{% endif %}{% endif %}",
     "Give a verdict on every numbered context, each on its own, as if it were the only one.",
     "A context passes when it was useful in arriving at the answer to the question. It fails when it was not.",
   ]);

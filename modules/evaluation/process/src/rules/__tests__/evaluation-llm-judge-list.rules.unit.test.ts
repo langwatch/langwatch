@@ -15,6 +15,7 @@ import {
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
+  settledJudgeRunOf,
 } from "../evaluation-llm-judge.rules.ts";
 
 const SUPPORTED = { item: "Paris is in France", reason: "The context says so.", passes: true };
@@ -38,8 +39,7 @@ function resultOf({
 }
 
 function judgeSettingsOf(evaluatorType: string): Record<string, unknown> {
-  const reads = ["input", "output", "contexts"];
-  const [judge] = ragasJudgesOf({ evaluatorType, settings: {}, reads });
+  const [judge] = ragasJudgesOf({ evaluatorType, settings: {} });
   if (!judge) throw new Error(`${evaluatorType} has no judge`);
   return judge.settings;
 }
@@ -52,7 +52,8 @@ function requestOf({
   data: Record<string, unknown>;
 }) {
   const read = llmJudgeSettingsOf({ resultType: "score", settings });
-  return llmJudgeRequestOf({ resultType: "score", settings: read, data });
+  const run = settledJudgeRunOf({ settings: read, data });
+  return llmJudgeRequestOf({ resultType: "score", ...run });
 }
 
 describe("the result of a list verdict", () => {

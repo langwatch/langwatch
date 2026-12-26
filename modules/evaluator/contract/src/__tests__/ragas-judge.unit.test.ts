@@ -4,6 +4,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  optionalPromptVariablesOf,
+  promptConditionCheckOf,
   promptVariablesOf,
   RAGAS_FACTUAL_CORRECTNESS,
   RAGAS_FAITHFULNESS,
@@ -13,20 +15,25 @@ import {
   RAGAS_SQL_QUERY_EQUIVALENCE,
   RAGAS_SUMMARIZATION_SCORE,
   ragasJudgesOf,
+  settledPromptOf,
 } from "../index.ts";
 
 function judgeOf({
   evaluatorType,
   settings = {},
-  reads = ["input", "output"],
 }: {
   evaluatorType: string;
   settings?: Record<string, unknown>;
-  reads?: string[];
 }) {
-  const [judge] = ragasJudgesOf({ evaluatorType, settings, reads });
+  const [judge] = ragasJudgesOf({ evaluatorType, settings });
   if (!judge) throw new Error(`${evaluatorType} has no judge`);
   return judge;
+}
+
+/** The prompt as a run with values for these fields reads it. */
+function promptFor({ evaluatorType, has }: { evaluatorType: string; has: string[] }): string {
+  const { prompt } = judgeOf({ evaluatorType }).settings;
+  return settledPromptOf({ prompt, hasValue: (name) => has.includes(name) });
 }
 
 const rubricJudge = (settings?: Record<string, unknown>) =>
@@ -48,7 +55,7 @@ describe("ragasJudgesOf", () => {
       expect(engine).toEqual({ kind: "llm_judge", resultType: "score" });
       expect(settings).toMatchObject({ min: 1, max: 3 });
       expect(settings.prompt).toContain("1: Wrong\n2: Partly right\n3: Right");
-      expect(promptVariablesOf(settings.prompt)).toEqual(["input", "output"]);
+      expect(promptVariablesOf(settings.prompt)).toEqual(["input", "output", "expected_output"]);
     });
 
     /** @scenario A rubric that names no levels uses the five it always had */
@@ -64,12 +71,16 @@ describe("ragasJudgesOf", () => {
     );
 
     /** @scenario A rubric reads the expected output only when there is one */
-    it("names the expected output only for a run that has one", () => {
+    it("has a reference answer only for a run with an expected output", () => {
       const evaluatorType = RAGAS_RUBRICS_BASED_SCORING;
-      const withOne = judgeOf({ evaluatorType, reads: ["input", "output", "expected_output"] });
+      const withOne = promptFor({ evaluatorType, has: ["input", "output", "expected_output"] });
+      const without = promptFor({ evaluatorType, has: ["input", "output"] });
 
-      expect(promptVariablesOf(withOne.settings.prompt)).toContain("expected_output");
-      expect(promptVariablesOf(rubricJudge().settings.prompt)).not.toContain("expected_output");
+      expect(withOne).toContain(
+        "{{output}}\n\n# Reference answer\n{{expected_output}}\n\n# Rubric\n1: ",
+      );
+      expect(without).toContain("{{output}}\n\n# Rubric\n1: ");
+      expect(without).not.toContain("expected_output");
     });
   });
 
@@ -95,14 +106,16 @@ describe("ragasJudgesOf", () => {
     /** @scenario Faithfulness is the share of claims the contexts support */
     it("scores the share of claims, and reads the question only when there is one", () => {
       const evaluatorType = RAGAS_FAITHFULNESS;
-      const judge = judgeOf({ evaluatorType, reads: ["input", "output", "contexts"] });
-      const noInput = judgeOf({ evaluatorType, reads: ["output", "contexts"] });
+      const judge = judgeOf({ evaluatorType });
+      const asked = promptFor({ evaluatorType, has: ["input", "output", "contexts"] });
+      const noInput = promptFor({ evaluatorType, has: ["output", "contexts"] });
 
       expect(judge.evaluatorType).toBe("langevals/llm_score");
       expect(judge.engine).toEqual({ kind: "llm_judge", resultType: "score" });
       expect(judge.settings.score_from_list).toBe("share");
       expect(promptVariablesOf(judge.settings.prompt)).toEqual(["input", "contexts", "output"]);
-      expect(promptVariablesOf(noInput.settings.prompt)).toEqual(["contexts", "output"]);
+      expect(asked).toContain("support.\n\n# Question\n{{input}}\n\n# Contexts\n{{contexts}}");
+      expect(noInput).toContain("support.\n\n# Contexts\n{{contexts}}");
     });
 
     /** @scenario Faithfulness skips an answer that does not know, unless told not to */
@@ -143,15 +156,16 @@ describe("ragasJudgesOf", () => {
 
     /** @scenario Response context precision reads one answer */
     it.each([
-      { reads: ["input", "contexts", "output", "expected_output"], answer: "expected_output" },
-      { reads: ["input", "contexts", "output"], answer: "output" },
-    ])("judges the contexts by $answer", ({ reads, answer }) => {
+      { has: ["input", "contexts", "output", "expected_output"], answer: "expected_output" },
+      { has: ["input", "contexts", "output"], answer: "output" },
+    ])("judges the contexts by $answer", ({ has, answer }) => {
       const evaluatorType = RAGAS_RESPONSE_CONTEXT_PRECISION;
-      const { settings } = judgeOf({ evaluatorType, reads });
+      const { settings } = judgeOf({ evaluatorType });
+      const prompt = promptFor({ evaluatorType, has });
 
       expect(settings.score_from_list).toBe("average_precision");
-      expect(promptVariablesOf(settings.prompt)).toEqual(["input", "contexts", answer]);
-      expect(settings.skip_when_missing).toEqual([answer]);
+      expect(promptVariablesOf(prompt)).toEqual(["input", "contexts", answer]);
+      expect(settings.skip_when_missing).toEqual([["expected_output", "output"]]);
     });
 
     /** @scenario Summarization asks questions of the summary */
@@ -187,11 +201,27 @@ describe("ragasJudgesOf", () => {
     },
   );
 
+  /** @scenario No ported judge needs to know what a run carries */
+  it.each([
+    { evaluatorType: RAGAS_FAITHFULNESS, optional: ["input"] },
+    { evaluatorType: RAGAS_RUBRICS_BASED_SCORING, optional: ["expected_output"] },
+    { evaluatorType: RAGAS_RESPONSE_CONTEXT_PRECISION, optional: ["expected_output", "output"] },
+    { evaluatorType: RAGAS_RESPONSE_CONTEXT_RECALL, optional: [] },
+    { evaluatorType: RAGAS_FACTUAL_CORRECTNESS, optional: [] },
+    { evaluatorType: RAGAS_SUMMARIZATION_SCORE, optional: [] },
+    { evaluatorType: RAGAS_SQL_QUERY_EQUIVALENCE, optional: [] },
+  ])("$evaluatorType can go without $optional", ({ evaluatorType, optional }) => {
+    const { prompt } = judgeOf({ evaluatorType }).settings;
+
+    expect(optionalPromptVariablesOf(prompt)).toEqual(optional);
+    expect(promptConditionCheckOf(prompt)).toEqual({ kind: "closed" });
+  });
+
   /** @scenario Another evaluator has no RAGAS judge */
   it.each(["ragas/bleu_score", "ragas/response_relevancy", "langevals/llm_score"])(
     "reads none for %s",
     (evaluatorType) => {
-      expect(ragasJudgesOf({ evaluatorType, settings: {}, reads: ["output"] })).toEqual([]);
+      expect(ragasJudgesOf({ evaluatorType, settings: {} })).toEqual([]);
     },
   );
 });

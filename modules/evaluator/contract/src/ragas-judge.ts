@@ -8,10 +8,10 @@ import { z } from "zod";
 import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 import {
-  contextPrecisionPromptOf,
+  contextPrecisionPrompt,
   contextRecallPrompt,
   factualCorrectnessPromptOf,
-  faithfulnessPromptOf,
+  faithfulnessPrompt,
   summarizationPrompt,
 } from "./ragas-list-prompts.ts";
 
@@ -64,7 +64,8 @@ export type RagasJudge = Readonly<{
     over_max_tokens: "skip";
     /** The model reads the fields the prompt names, and no other the run carries. */
     named_fields_only: true;
-    skip_when_missing?: string[];
+    /** The fields a run is skipped without; in a list of names, one with a value is enough. */
+    skip_when_missing?: (string | string[])[];
     score_from_list?: ListScoreFormula;
     /** Skip an output that says it does not know, when almost nothing in it passes. */
     skip_dont_know?: true;
@@ -95,31 +96,18 @@ function keptSettingsOf({ model, max_tokens: maxTokens }: RagasSettings) {
   };
 }
 
-function rubricPromptOf({
-  descriptions,
-  readsExpectedOutput,
-}: {
-  descriptions: readonly string[];
-  readsExpectedOutput: boolean;
-}): string {
+function rubricPromptOf(descriptions: readonly string[]): string {
   const levels = descriptions.map((description, index) => `${index + 1}: ${description}`);
   return [
     "Score the reply to the user's message, based only on the rubric below.",
     "# User's message\n{{input}}",
     "# Reply\n{{output}}",
-    ...(readsExpectedOutput ? ["# Reference answer\n{{expected_output}}"] : []),
-    `# Rubric\n${levels.join("\n")}`,
+    `{% if expected_output %}# Reference answer\n{{expected_output}}\n\n{% endif %}# Rubric\n${levels.join("\n")}`,
     "Answer with the number of the one level that describes the reply best, as a whole number.",
   ].join("\n\n");
 }
 
-function rubricJudgeOf({
-  settings,
-  readsExpectedOutput,
-}: {
-  settings: RagasSettings;
-  readsExpectedOutput: boolean;
-}): RagasJudge {
+function rubricJudgeOf({ settings }: JudgeInput): RagasJudge {
   const saved = rubricDescriptionsOf(settings.rubrics);
   const descriptions = saved.length > 0 ? saved : rubricDescriptionsOf(DEFAULT_RUBRICS);
   return {
@@ -127,7 +115,7 @@ function rubricJudgeOf({
     engine: { kind: "llm_judge", resultType: "score" },
     settings: {
       ...keptSettingsOf(settings),
-      prompt: rubricPromptOf({ descriptions, readsExpectedOutput }),
+      prompt: rubricPromptOf(descriptions),
       min: 1,
       max: descriptions.length,
     },
@@ -148,7 +136,7 @@ const SQL_EQUIVALENCE_PROMPT = `Compare two SQL queries on the database schema b
 Answer true if the generated query is equivalent to the reference query on this schema.
 Answer false if the two have a significant logical difference.`;
 
-function sqlJudgeOf({ settings }: { settings: RagasSettings }): RagasJudge {
+function sqlJudgeOf({ settings }: JudgeInput): RagasJudge {
   return {
     evaluatorType: "langevals/llm_boolean",
     engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["false"] },
@@ -178,10 +166,10 @@ function listJudgeOf({
   };
 }
 
-function faithfulnessJudgeOf({ settings, reads }: JudgeInput): RagasJudge {
+function faithfulnessJudgeOf({ settings }: JudgeInput): RagasJudge {
   return listJudgeOf({
     settings,
-    prompt: faithfulnessPromptOf({ readsInput: reads.includes("input") }),
+    prompt: faithfulnessPrompt(),
     formula: "share",
     skips: settings.autodetect_dont_know === false ? {} : { skip_dont_know: true },
   });
@@ -197,17 +185,16 @@ function factualCorrectnessJudgeOf({ settings }: JudgeInput): RagasJudge {
   return listJudgeOf({ settings, prompt, formula: mode });
 }
 
-function contextPrecisionJudgeOf({ settings, reads }: JudgeInput): RagasJudge {
-  const answer = reads.includes("expected_output") ? "expected_output" : "output";
+function contextPrecisionJudgeOf({ settings }: JudgeInput): RagasJudge {
   return listJudgeOf({
     settings,
-    prompt: contextPrecisionPromptOf({ answer }),
+    prompt: contextPrecisionPrompt(),
     formula: "average_precision",
-    skips: { skip_when_missing: [answer] },
+    skips: { skip_when_missing: [["expected_output", "output"]] },
   });
 }
 
-type JudgeInput = Readonly<{ settings: RagasSettings; reads: readonly string[] }>;
+type JudgeInput = Readonly<{ settings: RagasSettings }>;
 
 const JUDGES: Readonly<Record<string, (input: JudgeInput) => RagasJudge>> = {
   [RAGAS_FAITHFULNESS]: faithfulnessJudgeOf,
@@ -217,8 +204,7 @@ const JUDGES: Readonly<Record<string, (input: JudgeInput) => RagasJudge>> = {
   [RAGAS_RESPONSE_CONTEXT_PRECISION]: contextPrecisionJudgeOf,
   [RAGAS_SUMMARIZATION_SCORE]: ({ settings }) =>
     listJudgeOf({ settings, prompt: summarizationPrompt(), formula: "coverage_and_brevity" }),
-  [RAGAS_RUBRICS_BASED_SCORING]: ({ settings, reads }) =>
-    rubricJudgeOf({ settings, readsExpectedOutput: reads.includes("expected_output") }),
+  [RAGAS_RUBRICS_BASED_SCORING]: rubricJudgeOf,
   [RAGAS_SQL_QUERY_EQUIVALENCE]: sqlJudgeOf,
 };
 
@@ -226,13 +212,10 @@ const JUDGES: Readonly<Record<string, (input: JudgeInput) => RagasJudge>> = {
 export function ragasJudgesOf({
   evaluatorType,
   settings,
-  reads,
 }: {
   evaluatorType: string;
   settings: RagasSettings | null | undefined;
-  /** The fields the run has a value for, so that no prompt names one it cannot fill. */
-  reads: readonly string[];
 }): RagasJudge[] {
   const judgeOf = Object.hasOwn(JUDGES, evaluatorType) ? JUDGES[evaluatorType] : undefined;
-  return judgeOf ? [judgeOf({ settings: settings ?? {}, reads })] : [];
+  return judgeOf ? [judgeOf({ settings: settings ?? {} })] : [];
 }

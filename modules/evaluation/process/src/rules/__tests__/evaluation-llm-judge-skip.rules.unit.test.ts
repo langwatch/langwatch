@@ -2,10 +2,18 @@
  * @vitest-environment node
  * @see modules/evaluator/specs/ragas-judges.feature
  */
-import { RAGAS_SQL_QUERY_EQUIVALENCE, ragasJudgesOf } from "@langwatch/evaluator-contract";
+import {
+  RAGAS_RESPONSE_CONTEXT_PRECISION,
+  RAGAS_SQL_QUERY_EQUIVALENCE,
+  ragasJudgesOf,
+} from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { llmJudgeRequestOf, llmJudgeSettingsOf } from "../evaluation-llm-judge.rules.ts";
+import {
+  llmJudgeRequestOf,
+  llmJudgeSettingsOf,
+  settledJudgeRunOf,
+} from "../evaluation-llm-judge.rules.ts";
 
 const PROMPT = "Return false when {{output}} is rude";
 
@@ -17,7 +25,8 @@ function requestOf({
   data: Record<string, unknown>;
 }) {
   const read = llmJudgeSettingsOf({ resultType: "pass_fail", settings });
-  return llmJudgeRequestOf({ resultType: "pass_fail", settings: read, data });
+  const run = settledJudgeRunOf({ settings: read, data });
+  return llmJudgeRequestOf({ resultType: "pass_fail", ...run });
 }
 
 function askedTextOf(request: ReturnType<typeof requestOf>): string {
@@ -30,12 +39,13 @@ function askedTextOf(request: ReturnType<typeof requestOf>): string {
     .join("\n");
 }
 
-function sqlSettings(): Record<string, unknown> {
-  const evaluatorType = RAGAS_SQL_QUERY_EQUIVALENCE;
-  const [judge] = ragasJudgesOf({ evaluatorType, settings: {}, reads: ["output"] });
-  if (!judge) throw new Error("SQL equivalence has no judge");
+function settingsOf(evaluatorType: string): Record<string, unknown> {
+  const [judge] = ragasJudgesOf({ evaluatorType, settings: {} });
+  if (!judge) throw new Error(`${evaluatorType} has no judge`);
   return judge.settings;
 }
+
+const sqlSettings = () => settingsOf(RAGAS_SQL_QUERY_EQUIVALENCE);
 
 const QUERIES = {
   output: "SELECT id FROM users WHERE active = true",
@@ -81,9 +91,53 @@ describe("the skips a judge's settings ask for", () => {
   ])("skips two queries with no schema: %j", (data) => {
     expect(requestOf({ settings: sqlSettings(), data })).toEqual({
       kind: "skip",
-      details: "Nothing to judge: expected_contexts is empty",
+      details: "Nothing to judge: the run has no expected_contexts",
       reason: "evaluator_missing_field",
     });
+  });
+
+  /** @scenario Contexts are not judged without any answer */
+  it.each([{}, { output: " " }, { output: "", expected_output: "" }])(
+    "skips contexts with no answer: %j",
+    (answers) => {
+      const settings = settingsOf(RAGAS_RESPONSE_CONTEXT_PRECISION);
+      const data = { input: "Capital?", contexts: ["Paris is the capital"], ...answers };
+
+      expect(requestOf({ settings, data })).toEqual({
+        kind: "skip",
+        details: "Nothing to judge: the run has no expected_output or output",
+        reason: "evaluator_missing_field",
+      });
+    },
+  );
+
+  /** @scenario One answer is enough, and only that one is sent */
+  it.each([
+    { answers: { output: "It is Paris" }, sent: "It is Paris", left: "expected" },
+    { answers: { expected_output: "Paris" }, sent: "# Answer\nParis", left: "{{output}}" },
+    {
+      answers: { output: "Lyon, I think", expected_output: "Paris" },
+      sent: "# Answer\nParis",
+      left: "Lyon",
+    },
+  ])("asks with $answers", ({ answers, sent, left }) => {
+    const settings = settingsOf(RAGAS_RESPONSE_CONTEXT_PRECISION);
+    const data = { input: "Capital?", contexts: ["Paris is the capital"], ...answers };
+    const asked = askedTextOf(requestOf({ settings, data }));
+
+    expect(asked).toContain(sent);
+    expect(asked).not.toContain(left);
+  });
+
+  /** @scenario A field only the unused side names is not missing */
+  it("does not skip for a field the run has and the prompt left out", () => {
+    const settings = {
+      prompt: "Judge {{output}}{% if expected_output %}{% else %} for {{input}}{% endif %}",
+      skip_when_missing: ["input"],
+    };
+    const data = { input: "Capital?", output: "Paris", expected_output: "Paris" };
+
+    expect(requestOf({ settings, data }).kind).toBe("ask");
   });
 
   /** @scenario The filled prompt holds the run's own queries */
