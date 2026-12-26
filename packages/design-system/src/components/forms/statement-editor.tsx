@@ -2,7 +2,8 @@
  * One LangWatchQL statement edited in tabs: panes that draw it in words, and the Query pane that
  * edits its text. The caller owns the statement and its parse; this draws where the parse stands.
  */
-import { Alert, HStack, Spinner, Text, VStack } from "@chakra-ui/react";
+import { Alert, Box, HStack, Spinner, Text, VStack } from "@chakra-ui/react";
+import { TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { Button } from "./button.tsx";
@@ -26,6 +27,20 @@ export type StatementCheck =
 
 export type StatementLineTone = (line: string, index: number) => CodeLineTone | undefined;
 
+/** What a host's own input for the statement receives, in place of the built-in code box. */
+export type StatementQueryInput = {
+  statement: string;
+  onChange: (statement: string) => void;
+  issues: readonly StatementIssue[];
+  invalid: boolean;
+  "aria-label": string;
+  "aria-describedby": string | undefined;
+  minLines: number;
+  testId: string;
+};
+
+export type StatementQueryInputRender = (input: StatementQueryInput) => ReactNode;
+
 export type StatementQueryEditorProps = {
   statement: string;
   issues: readonly StatementIssue[];
@@ -35,6 +50,8 @@ export type StatementQueryEditorProps = {
   "aria-label"?: string;
   minLines?: number;
   testId?: string;
+  /** Draws the host's own input, e.g. one that completes from a schema; absent, the code box. */
+  renderInput?: StatementQueryInputRender;
 };
 
 /** The statement's text, and one alert per issue the last parse refused it with. */
@@ -46,26 +63,41 @@ export function StatementQueryEditor({
   "aria-label": ariaLabel = "LangWatchQL query",
   minLines = 4,
   testId = "query-statement",
+  renderInput,
 }: StatementQueryEditorProps) {
   const idPrefix = useId();
   const issueIds = issues.map((_, index) => `${idPrefix}-issue-${index}`);
+  const describedBy = issueIds.length > 0 ? issueIds.join(" ") : undefined;
 
   return (
     <VStack align="stretch" gap={2}>
-      <CodeTextarea
-        language="sql"
-        minLines={minLines}
-        lineTone={lineTone}
-        aria-label={ariaLabel}
-        data-testid={testId}
-        value={statement}
-        onChange={onChange}
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        invalid={issues.length > 0}
-        aria-describedby={issueIds.length > 0 ? issueIds.join(" ") : undefined}
-      />
+      {renderInput ? (
+        renderInput({
+          statement,
+          onChange,
+          issues,
+          invalid: issues.length > 0,
+          "aria-label": ariaLabel,
+          "aria-describedby": describedBy,
+          minLines,
+          testId,
+        })
+      ) : (
+        <CodeTextarea
+          language="sql"
+          minLines={minLines}
+          lineTone={lineTone}
+          aria-label={ariaLabel}
+          data-testid={testId}
+          value={statement}
+          onChange={onChange}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          invalid={issues.length > 0}
+          aria-describedby={describedBy}
+        />
+      )}
       {issues.map((issue, index) => (
         <Alert.Root
           key={`${issue.code}:${index}`}
@@ -141,24 +173,55 @@ function WordsNotice({ check, isEditableInWords, isBeyondWords, onOpenQuery }: W
       </HStack>
     );
   }
-  const title =
+  return null;
+}
+
+/** Where the statement's first issue sits, in words: "on line 3", or nothing when it names none. */
+function issuePlaceOf(check: StatementCheck): string {
+  const at = check.status === "invalid" ? check.issues[0]?.at : undefined;
+  return at ? ` on line ${at.line}` : "";
+}
+
+/**
+ * Under words that cannot be edited because the query does not parse: one small line saying where
+ * the issue is, that Query shows it, and that the words above are the last version that worked.
+ */
+function StaleWordsNotice({
+  check,
+  onOpenQuery,
+}: {
+  check: StatementCheck;
+  onOpenQuery: () => void;
+}) {
+  const words =
     check.status === "empty"
-      ? "The query is empty."
-      : "The query has an issue, so this shows the last version that parsed.";
-  // After a Query edit the words show the last version that parsed; the refusal is still named.
-  const refusal = check.status === "invalid" ? check.issues[0]?.message : undefined;
+      ? "The query is empty. Write one in Query to edit these words."
+      : `The query has an issue${issuePlaceOf(check)}. Query shows it; until it is fixed, these words show the last version that worked.`;
   return (
-    <Alert.Root status="warning" size="sm" data-testid="what-words-stale">
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Title>{title}</Alert.Title>
-        <Alert.Description>
-          {refusal ? `${refusal} Fix the query to edit here.` : "Fix the query to edit here."}
-        </Alert.Description>
-      </Alert.Content>
-      <OpenQueryButton onOpenQuery={onOpenQuery} />
-    </Alert.Root>
+    <HStack gap={1.5} align="center" color="fg.muted" data-testid="what-words-stale">
+      <Box color="fg.warning" flexShrink={0} display="inline-flex">
+        <TriangleAlert size={12} aria-hidden />
+      </Box>
+      <Text textStyle="xs">{words}</Text>
+      <Button size="xs" variant="ghost" flexShrink={0} onClick={onOpenQuery}>
+        Open Query
+      </Button>
+    </HStack>
   );
+}
+
+/** Whether the words are a stale copy of the last statement that parsed. */
+function isStale({
+  check,
+  isEditableInWords,
+  isBeyondWords,
+}: {
+  check: StatementCheck;
+  isEditableInWords: boolean;
+  isBeyondWords: boolean;
+}): boolean {
+  if (isEditableInWords || isBeyondWords) return false;
+  return check.status === "empty" || check.status === "invalid" || check.status === "valid";
 }
 
 export type StatementEditorTab = { value: string; label: string };
@@ -172,6 +235,7 @@ export type StatementEditorTabsProps = {
     statement: string;
     onChange: (statement: string) => void;
     lineTone?: StatementLineTone;
+    renderInput?: StatementQueryInputRender;
     /** Shown under Query while the statement is empty. */
     emptyHint?: ReactNode;
   };
@@ -250,6 +314,7 @@ export function StatementEditorTabs({
             issues={issues}
             onChange={query.onChange}
             lineTone={query.lineTone}
+            renderInput={query.renderInput}
           />
           {check.status === "empty" && query.emptyHint !== undefined && (
             <Text textStyle="xs" color="fg.muted" data-testid="what-empty">
@@ -266,6 +331,9 @@ export function StatementEditorTabs({
             onOpenQuery={() => selectTab("query")}
           />
           {panes[tab]}
+          {isStale({ check, isEditableInWords, isBeyondWords }) && (
+            <StaleWordsNotice check={check} onOpenQuery={() => selectTab("query")} />
+          )}
         </VStack>
       )}
     </VStack>

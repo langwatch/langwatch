@@ -65,6 +65,27 @@
     "description": "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
   },
   {
+    "id": "analytics:reprovision-lwql-conversations-origin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler adds Origin to the conversations view and its floored twin."
+  },
+  {
+    "id": "analytics:reprovision-lwql-session-events-unjoined-twin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the coding_session_events__unjoined twin and grants it."
+  },
+  {
+    "id": "analytics:reprovision-lwql-traces-window-twin",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler creates the traces__window twin and grants it."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",

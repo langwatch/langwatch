@@ -876,6 +876,24 @@ const SCOPED_MODELS: Record<string, ScopedModelConfig> = {
       return null;
     },
   },
+  // data-privacy's record of who LangWatch pays the PII model for (no projectId column): one row
+  // per organization, read and written by its id.
+  PiiModelFinancing: {
+    validateWhere: (where) => {
+      const reason = "requires an organizationId in the where clause";
+      if (!where) return reason;
+      const ok = validateRecursive(where, (c) => typeof c.organizationId === "string");
+      return ok ? null : reason;
+    },
+    validateCreateData: (data) => {
+      for (const d of createRecords(data)) {
+        if (typeof d?.organizationId !== "string") {
+          return "create requires an organizationId in the data payload";
+        }
+      }
+      return null;
+    },
+  },
   // data-privacy's daily PII redaction model usage (no projectId column): bounded by the
   // organization; the platform-wide staff read uses the raw-SQL tenancy opt-out.
   PiiRedactionDailyUsage: {

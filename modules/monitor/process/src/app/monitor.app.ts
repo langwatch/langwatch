@@ -9,6 +9,7 @@ import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import {
   MonitorApi,
   monitorConfig,
@@ -24,8 +25,10 @@ import {
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
+  type MonitorLevelInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorReplicationInput,
   type MonitorRunnableCheckInput,
@@ -33,6 +36,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
@@ -101,6 +105,8 @@ export class MonitorModule implements MonitorApi {
     notifications: NotificationService,
     /** Judges and describes an online evaluation's LangWatchQL statement (ADR-235). */
     analytics: AnalyticsApi,
+    /** The models the project can call, for the LLM judge a template turns on. */
+    modelProviders: ModelProviderApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
@@ -158,6 +164,7 @@ export class MonitorModule implements MonitorApi {
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
       analytics: dependencies.analytics,
+      modelProviders: dependencies.modelProviders,
       isEnabled: (projectId) => this.#queries.isEnabled(projectId),
       describe: (input) => this.#queries.describe(input),
       isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
@@ -179,6 +186,7 @@ export class MonitorModule implements MonitorApi {
       users: dependencies.users,
       mail: dependencies.notifications,
       renderer: ReactEmailMailRenderer.create(),
+      hasQueryPage: (projectId) => this.#queries.isEnabled(projectId),
       ...(publicBaseUrl === undefined
         ? {}
         : {
@@ -233,6 +241,14 @@ export class MonitorModule implements MonitorApi {
 
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
     return this.#queries.describe(input);
+  }
+
+  getQueryDefaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults> {
+    return this.#queries.defaults(input);
   }
 
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
@@ -354,8 +370,16 @@ export class MonitorModule implements MonitorApi {
     }
   }
 
-  replicate(input: MonitorReplicationInput): Promise<Monitor> {
-    return this.#monitors.replicate(input);
+  /** Refuses a query the target project would not save, before the copy is written. */
+  async replicate(input: MonitorReplicationInput): Promise<Monitor> {
+    const { sourceMonitorId, sourceProjectId, targetProjectId: projectId, evaluatorId } = input;
+    const source = await this.#monitors.getById({
+      id: sourceMonitorId,
+      projectId: sourceProjectId,
+    });
+    const { matchPlan } = await this.#queries.matchPlanForCopy({ projectId, source, evaluatorId });
+    await this.#dependencies.assertSavable({ projectId, matchPlan });
+    return this.#monitors.replicate({ ...input, matchPlan });
   }
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {
@@ -422,6 +446,10 @@ export class MonitorModule implements MonitorApi {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     return this.#move.migrateTenant(input);
+  }
+
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return this.#usage.countByOwnModel(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

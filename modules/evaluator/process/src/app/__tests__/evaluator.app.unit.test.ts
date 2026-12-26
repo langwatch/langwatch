@@ -34,6 +34,16 @@ function firstCall(method: unknown): Record<string, unknown> {
   return mock.mock.calls[0]?.[0] as Record<string, unknown>;
 }
 
+/** A project with neither a default model nor an embeddings model. */
+async function refuseUnconfiguredModel({ featureKey }: { featureKey: string }): Promise<never> {
+  throw new ModelNotConfiguredError({
+    featureKey,
+    role: featureKey === "evaluator.create_default" ? "DEFAULT" : "EMBEDDINGS",
+    featureDisplayName: "Evaluator default",
+    projectId: "project-1",
+  });
+}
+
 describe("EvaluatorModule", () => {
   describe("when a new evaluator needs an id", () => {
     it("mints it under the one scheme every call site now shares", () => {
@@ -297,16 +307,7 @@ describe("EvaluatorModule", () => {
       "creates %s with no default model when the project has none",
       async (evaluatorType) => {
         const { app, repository } = harness({
-          modelProviders: {
-            resolveModelForFeature: vi.fn(async ({ featureKey }: { featureKey: string }) => {
-              throw new ModelNotConfiguredError({
-                featureKey,
-                role: featureKey === "evaluator.create_default" ? "DEFAULT" : "EMBEDDINGS",
-                featureDisplayName: "Evaluator default",
-                projectId: "project-1",
-              });
-            }),
-          },
+          modelProviders: { resolveModelForFeature: vi.fn(refuseUnconfiguredModel) },
         });
         const create = vi.spyOn(repository, "create");
 
@@ -325,16 +326,7 @@ describe("EvaluatorModule", () => {
     /** @scenario A type that calls a model still refuses when no default model is configured */
     it("still refuses when the DEFAULT model itself is unconfigured", async () => {
       const { app, repository } = harness({
-        modelProviders: {
-          resolveModelForFeature: vi.fn(async ({ featureKey }: { featureKey: string }) => {
-            throw new ModelNotConfiguredError({
-              featureKey,
-              role: featureKey === "evaluator.create_default" ? "DEFAULT" : "EMBEDDINGS",
-              featureDisplayName: "Evaluator default",
-              projectId: "project-1",
-            });
-          }),
-        },
+        modelProviders: { resolveModelForFeature: vi.fn(refuseUnconfiguredModel) },
       });
       const create = vi.spyOn(repository, "create");
 
@@ -343,6 +335,62 @@ describe("EvaluatorModule", () => {
           projectId: "project-1",
           name: "Faithfulness",
           config: { evaluatorType: "ragas/faithfulness" },
+        }),
+      ).rejects.toMatchObject({ code: "model_not_configured" });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    /** @scenario A judge that names its model is created in a project with no default model */
+    it("creates a judge with the model it names when the project has no default", async () => {
+      const { app } = harness({
+        modelProviders: { resolveModelForFeature: vi.fn(refuseUnconfiguredModel) },
+      });
+
+      const created = await app.createWithResolvedDefaults({
+        projectId: "project-1",
+        name: "Request solved",
+        config: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: { model: "openai/gpt-6-luna", prompt: "Solved? {{conversation}}" },
+        },
+      });
+
+      expect(created.config).toMatchObject({
+        settings: { model: "openai/gpt-6-luna", prompt: "Solved? {{conversation}}" },
+      });
+    });
+
+    /** @scenario A type that names both of its models is created in a project with no defaults */
+    it("creates a type that names its model and its embeddings model with no defaults", async () => {
+      const { app } = harness({
+        modelProviders: { resolveModelForFeature: vi.fn(refuseUnconfiguredModel) },
+      });
+      const settings = {
+        model: "openai/gpt-6-luna",
+        embeddings_model: "openai/text-embedding-3-small",
+      };
+
+      const created = await app.createWithResolvedDefaults({
+        projectId: "project-1",
+        name: "Response relevancy",
+        config: { evaluatorType: "ragas/response_relevancy", settings },
+      });
+
+      expect(created.config).toMatchObject({ settings });
+    });
+
+    /** @scenario A judge that sends an empty model still refuses when no default model is configured */
+    it("still refuses a judge whose model is empty", async () => {
+      const { app, repository } = harness({
+        modelProviders: { resolveModelForFeature: vi.fn(refuseUnconfiguredModel) },
+      });
+      const create = vi.spyOn(repository, "create");
+
+      await expect(
+        app.createWithResolvedDefaults({
+          projectId: "project-1",
+          name: "Request solved",
+          config: { evaluatorType: "langevals/llm_boolean", settings: { model: " " } },
         }),
       ).rejects.toMatchObject({ code: "model_not_configured" });
       expect(create).not.toHaveBeenCalled();

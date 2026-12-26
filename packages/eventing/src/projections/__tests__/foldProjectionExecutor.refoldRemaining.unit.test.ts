@@ -9,7 +9,7 @@ import { createTenantId } from "../../domain/tenantId.ts";
 import { testEventSchema } from "../../services/__tests__/testHelpers.ts";
 import { EventStoreMemory } from "../../stores/eventStoreMemory.ts";
 import { wireFoldEventLoaders } from "../eventLogLoaders.ts";
-import type { FoldProjectionDefinition } from "../foldProjection.types.ts";
+import type { FoldProjectionDefinition, FoldProjectionOptions } from "../foldProjection.types.ts";
 import { FoldProjectionExecutor } from "../foldProjectionExecutor.ts";
 import { MemoryFoldStore, UndeletableMemoryFoldStore } from "./memoryFoldStore.fixture.ts";
 
@@ -39,9 +39,14 @@ function noted({ id, at }: { id: string; at: number }): Noted {
 }
 
 /** A fold over a memory event log, its row folded from `e1`, `e2` and `e3`. */
-async function foldedRun(store: UndeletableMemoryFoldStore<Notes>) {
+async function foldedRun(
+  store: UndeletableMemoryFoldStore<Notes>,
+  {
+    events = ["e1", "e2", "e3"].map((id, index) => noted({ id, at: index + 1 })),
+    options = {},
+  }: { events?: Noted[]; options?: FoldProjectionOptions } = {},
+) {
   const log = EventStoreMemory.createForTesting<Noted>();
-  const events = ["e1", "e2", "e3"].map((id, index) => noted({ id, at: index + 1 }));
   await log.storeEvents(events, { tenantId }, "run");
   const fold: FoldProjectionDefinition<Notes, Noted> = {
     name: "noter",
@@ -54,6 +59,7 @@ async function foldedRun(store: UndeletableMemoryFoldStore<Notes>) {
       lastEventOccurredAt: event.occurredAt,
     }),
     store,
+    options,
   };
   wireFoldEventLoaders({ fold, log: { aggregateType: "run", eventStore: log } });
   const executor = new FoldProjectionExecutor();
@@ -65,7 +71,21 @@ async function foldedRun(store: UndeletableMemoryFoldStore<Notes>) {
       aggregateIds: ["run-1"],
       eventIds,
     });
-  return { refold: () => executor.refoldRemaining(fold, context), erase };
+  return {
+    refold: () => executor.refoldRemaining(fold, context),
+    refoldAfterMiss: () =>
+      executor.execute(
+        {
+          ...fold,
+          options: { ...options, refoldOnStoreMiss: true },
+          store: new MemoryFoldStore<Notes>(),
+        },
+        events.at(-1)!,
+        context,
+      ),
+    rebuild: () => executor.rebuildBatch(fold, [events[0]!], context),
+    erase,
+  };
 }
 
 describe("FoldProjectionExecutor.refoldRemaining", () => {
@@ -88,6 +108,33 @@ describe("FoldProjectionExecutor.refoldRemaining", () => {
           appliedEventIds: ["e1", "e3"],
         },
       ]);
+    });
+  });
+
+  describe("given two events under one idempotency key in the log", () => {
+    const events = ["first", "second"].map((id, index) => ({
+      ...noted({ id, at: index + 1 }),
+      idempotencyKey: "one-key",
+    }));
+
+    /** @scenario "a rebuild folds the same copies as the live fold did" */
+    it.each([
+      {
+        folds: "both where the last copy wins",
+        options: { eventOrdering: "acceptedAt", lastCopyWins: true } as const,
+        notes: ["note of first", "note of second"],
+      },
+      { folds: "the first elsewhere", options: {}, notes: ["note of first"] },
+    ])("folds $folds", async ({ options, notes }) => {
+      const store = new MemoryFoldStore<Notes>();
+      const { refold, rebuild, refoldAfterMiss } = await foldedRun(store, { events, options });
+      const live = store.versionsOf(context).at(-1)?.state;
+      expect(live?.notes).toEqual(notes);
+
+      expect(await rebuild()).toEqual(live);
+      expect(await refoldAfterMiss()).toEqual(live);
+      await refold();
+      expect(store.versionsOf(context)).toEqual([{ state: live, appliedEventIds: ["one-key"] }]);
     });
   });
 

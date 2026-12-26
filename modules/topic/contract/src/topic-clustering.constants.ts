@@ -114,6 +114,8 @@ export const TOPIC_CLUSTERING_SKIP_REASON = {
   NOT_ENOUGH_TRACES: "not_enough_traces",
   /** No clustering endpoint is configured for this deployment. */
   NOT_CONFIGURED: "not_configured",
+  /** Nobody in the project's organization stands, so its scheduled work is left alone (ADR-209). */
+  ORGANIZATION_SUSPENDED: "organization_suspended",
 } as const;
 export type TopicClusteringSkipReason =
   (typeof TOPIC_CLUSTERING_SKIP_REASON)[keyof typeof TOPIC_CLUSTERING_SKIP_REASON];

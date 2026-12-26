@@ -5,6 +5,7 @@
 
 import { defineBrowserModule } from "@langwatch/browser";
 import {
+  CodeBlockEditorToken,
   HoverableBigTextToken,
   RedactedFieldToken,
   RunExperimentViaApiDialogToken,
@@ -32,10 +33,15 @@ export const workflowWeb = defineBrowserModule("workflow")
       load: () => import("./ui/sections/workflows/workflow-chat-screen.tsx"),
     },
   })
-  /** Lent by token (§10.1): clamped text and the redaction marker to evaluator and experiment. */
+  /** Lent by token (§10.1): clamped text, the redaction marker and the code editor. */
   .lends(HoverableBigTextToken, {
     load: async () => ({
       default: (await import("./ui/sections/hoverable-big-text.tsx")).HoverableBigText,
+    }),
+  })
+  .lends(CodeBlockEditorToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/blocks/code-block-editor.tsx")).CodeBlockEditor,
     }),
   })
   .lends(RedactedFieldToken, {

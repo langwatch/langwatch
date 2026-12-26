@@ -150,8 +150,14 @@ describe.skipIf(!existsSync(PLATFORM_PROTOCOL))(
           platformKeys({ source: platform, schema: "resultFrameSchema" }),
         );
         expect(sorted(resultKeys)).toEqual(
-          sorted(["callId", "output", "session", "state", "error"]),
+          sorted(["callId", "output", "session", "state", "changes", "error"]),
         );
+        // ResultFrame is a union the key reader cannot walk, so its answer branch is read whole.
+        const sdkResult = sdk.slice(
+          sdk.indexOf("export type ResultFrame"),
+          sdk.indexOf("export interface DeregisterFrame"),
+        );
+        expect(sdkResult).toContain("changes?: string[]");
         expect(sorted(sdkKeys({ source: sdk, name: "CallError" }))).toEqual(
           sorted(platformKeys({ source: platform, schema: "resultErrorSchema" })),
         );

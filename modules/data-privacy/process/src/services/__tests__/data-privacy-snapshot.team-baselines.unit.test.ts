@@ -118,6 +118,7 @@ function organizationSnapshotAs({
     acceptance: createApiFixture<Pick<PiiRedactionModelAcceptanceService, "isAccepted">>({
       isAccepted: async () => false,
     }),
+    financing: { describe: async () => ({ kind: "none" }) },
   }).getOrganizationSnapshot({ userId: "alice", organizationId: "acme" });
 }
 
