@@ -156,7 +156,7 @@ export class EvaluationBatchLateTracesService {
     } catch (error) {
       if (error instanceof BatchWindowHaltedError) throw error;
       logger.error(
-        { projectId, monitorId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, monitorId, error },
         "The late traces of a batch evaluation could not be judged",
       );
     }
