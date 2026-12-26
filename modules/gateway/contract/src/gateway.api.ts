@@ -1,4 +1,4 @@
-import type { RestIdentity } from "@langwatch/api/hosting";
+import type { RestIdentity } from "@langwatch/api/hosting/door";
 /**
  * The AI Gateway's portable capability: operations a process's own doors
  * call, plus the one budget-resolution read the spend graph makes. Replaces
@@ -193,6 +193,8 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   id: string;
   organizationId: string;
   actorUserId: string;
+  /** The revision this edit was made from; a key saved since is refused. Absent: not checked. */
+  seenRevision?: string;
   name?: string;
   description?: string | null;
   scopes?: GatewayVirtualKeyScope[];

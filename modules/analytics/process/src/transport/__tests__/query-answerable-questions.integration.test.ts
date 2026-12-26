@@ -38,6 +38,7 @@ const lwqlCapability = LangWatchQLCapabilityService.create();
 
 // ---------------------------------------------------------------------------
 // The windows. One day per question, so no fixture is part of another answer.
+// The days are fixed, so every row is kept forever (`_retention_days: 0`), out of the TTL's reach.
 // ---------------------------------------------------------------------------
 
 const DAY = {
@@ -157,6 +158,7 @@ function traceRow(
   }: TraceSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${traceId}`,
     TenantId: tenantId,
     TraceId: traceId,
@@ -197,6 +199,7 @@ function spanRow(
   { traceId, spanId, spanName, startTime, durationMs = 250, statusCode = 1 }: SpanSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${spanId}`,
     TenantId: tenantId,
     TraceId: traceId,
@@ -229,6 +232,7 @@ function evaluationRow(
   { evaluationId, traceId, score, passed, scheduledAt }: EvaluationSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${evaluationId}`,
     TenantId: tenantId,
     EvaluationId: evaluationId,
@@ -261,6 +265,7 @@ function simulationRow(
   { runId, batchRunId, verdict, durationMs, startedAt }: SimulationSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${runId}`,
     TenantId: tenantId,
     ScenarioRunId: runId,

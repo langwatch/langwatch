@@ -41,6 +41,7 @@ var (
 // platformEngineErrorTypes are engine error types that are not customer Python.
 var platformEngineErrorTypes = map[string]bool{
 	"engine_error": true, "llm_executor_unavailable": true, "invalid_workflow": true, "context_canceled": true,
+	"code_runner_busy": true,
 }
 
 // customerFaultHerrCodes are engine refusals the customer's own config caused.

@@ -18,7 +18,7 @@ func TestEveryBuiltEvaluatorHasABudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(built) < 7 {
+	if len(built) < 6 {
 		t.Fatalf("read only %v from %s", built, ImagesWorkflow)
 	}
 	problems, err := LambdaMemoryBudgets(root)

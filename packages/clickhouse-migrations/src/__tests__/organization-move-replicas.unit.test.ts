@@ -43,6 +43,7 @@ describe("given a shared server of three replicas", () => {
   /** What the server answers to a statement that holds the text, the first match first. */
   let answers: [string, Answer | (() => Answer)][];
   let sent: string[];
+  const altered = () => sent.filter((statement) => statement.startsWith("ALTER TABLE"));
 
   beforeEach(async () => {
     sent = [];
@@ -135,7 +136,6 @@ describe("given a shared server of three replicas", () => {
       const mutations = [{ table: "event_log", id: "1", command }];
       return server.repeat({ mutations, tenantIds: ["org_acme"], signal });
     };
-    const altered = () => sent.filter((statement) => statement.startsWith("ALTER TABLE"));
 
     /** @scenario "A repeated delete reaches the rows of one organization alone" */
     it("limits it to the organization's rows", async () => {
@@ -160,7 +160,7 @@ describe("given a shared server of three replicas", () => {
     const refused = { status: 500, code: "497", body: "Not enough privileges" };
 
     beforeEach(() => {
-      answers.push(["AS kept", lines([{ kept: 100 }])], ["AS answered", answering]);
+      answers.push(["AS answered", answering]);
     });
 
     /** @scenario "A move that may not read what it needs changes nothing" */
@@ -174,6 +174,7 @@ describe("given a shared server of three replicas", () => {
       "system.parts",
       "system.mutations",
       "system.merge_tree_settings",
+      "system.replicated_merge_tree_settings",
       "system.replicas",
       "system.replication_queue",
     ])("is refused %s and says so", async (table) => {
@@ -202,7 +203,6 @@ describe("given a shared server of three replicas", () => {
       ["system.mutations", lines(rows.map((row) => ({ ...row, command: "(DELETE WHERE 1)" })))],
       ["system.parts", lines(rows)],
       ["SELECT name FROM system.tables", lines(rows)],
-      ["system.merge_tree_settings", lines([{ kept: 100, value: "100" }])],
     ];
     const since = nowInstant();
 

@@ -110,6 +110,7 @@ function projectWith({
     throw new Error("no such call in these cases");
   };
   const execution = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     traces: { readTracesWithSpans: unused, readThreadsTraces: unused },
     runs: { findTraceEvaluations: async () => [] },
@@ -125,7 +126,10 @@ function projectWith({
     evaluators,
     workflowExecutor: { run: unused },
     judges: { judge: unused, routedSearchCall: async () => ({ outcome: "unrouted" }) },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -133,7 +137,6 @@ function projectWith({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media: judgeFiles(),

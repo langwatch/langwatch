@@ -135,6 +135,40 @@ describe("structured generation on the wire", () => {
     });
   });
 
+  describe("when a provider asked for JSON writes text around it", () => {
+    /** @scenario "A provider asked for JSON may answer with text around it" */
+    it.each([
+      ["prose", `Here it is: ${JSON.stringify(ANSWER)} Anything else?`],
+      ["a code fence", `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``],
+    ])("reads JSON wrapped in %s from one call", async (_wrapper, content) => {
+      allowConsole();
+      const { generate, sent } = await harness({
+        model: "openrouter/anthropic/claude-haiku-5.5",
+        reply: () => completion({ content }, "stop"),
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(1);
+    });
+  });
+
+  describe("when a reply is cut short while the model is thinking", () => {
+    /** @scenario "An object in reasoning cut short is not the answer" */
+    it("throws for an answer that fits the schema, as it is only a thought", async () => {
+      allowConsole();
+      const { generate } = await harness({
+        model: "openrouter/anthropic/claude-haiku-5.5",
+        reply: () =>
+          completion({ content: `<think>Maybe ${JSON.stringify(ANSWER)} but` }, "length"),
+      });
+
+      const failure = await generate().catch((error: unknown) => error);
+
+      expect(NoObjectGeneratedError.isInstance(failure)).toBe(true);
+    });
+  });
+
   describe("when the answer does not fit the schema", () => {
     /** @scenario "An answer outside the schema fails by the way it was asked for" */
     it.each([

@@ -787,6 +787,15 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When a member opens the model picker on an LLM judge
       Then Instant Evals is not an option
 
+    # A language detection check moved by the upgrade runs on Instant Evals in every project (ADR-286).
+    @integration
+    Scenario: A judge already on LangWatch's model keeps it in the picker when not released
+      Given a project the server does not release Instant Evals for, with or without a model provider
+      And an LLM judge saved on langwatch/instant-evals
+      When a member looks at that judge
+      Then its model is named, and it is one of the options
+      And it is not marked as needing an update
+
     @integration
     Scenario: A project with no model provider can still pick Instant Evals
       Given a project the server releases Instant Evals for, with no model provider configured

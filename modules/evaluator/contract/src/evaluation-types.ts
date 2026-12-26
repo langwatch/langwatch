@@ -9,10 +9,13 @@ import {
   type EvaluationResultError,
   type EvaluationResultSkipped,
 } from "./evaluators.catalogue.ts";
+import { isRetiredEvaluatorType } from "./evaluators.ts";
 
-/** Main's `traces.getSampleTraces` check: a catalogue evaluator or a custom one. */
+/** Main's `traces.getSampleTraces` check: a catalogue evaluator, a retired one or a custom one. */
 const preconditionMatchInputSchemaDefinition = z.object({
-  evaluatorType: evaluatorsSchema.keyof().or(z.string().startsWith("custom/")),
+  evaluatorType: evaluatorsSchema
+    .keyof()
+    .or(z.string().refine((type) => type.startsWith("custom/") || isRetiredEvaluatorType(type))),
   // The preview refuses what a run would hold, so it never shows a trace the run skips.
   preconditions: checkPreconditionsSchema.superRefine((preconditions, ctx) => {
     for (const problem of findPreconditionProblems(preconditions)) {

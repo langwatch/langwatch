@@ -288,6 +288,38 @@ describe("given a run scope over a dataset", () => {
       expect(cells.map((cell) => cell.targetId)).toEqual(["target-1", "target-2"]);
     });
 
+    /** @scenario "Running one candidate keeps the comparison's other columns" */
+    it.each([
+      ["an evaluator on the columns", { evaluators: [comparisonEvaluator], targets: [] }],
+      ["a comparison column", { evaluators: [], targets: [comparisonTarget] }],
+    ])("runs the other candidate %s judges, unless its output is reused", (_, comparison) => {
+      const state = stateWith({ targetCount: 3, evaluatorCount: 0 });
+      state.evaluators.push(...comparison.evaluators);
+      state.targets.push(...comparison.targets);
+      const one = { state, datasetRows: rows(1) };
+      const scope: ExecutionScope = { type: "target", targetId: "target-2" };
+      const targetsOf = (cells: { targetId: string }[]) => cells.map(({ targetId }) => targetId);
+
+      expect(targetsOf(cellPlan.generateCells({ ...one, scope }))).toEqual([
+        "target-1",
+        "target-2",
+      ]);
+      expect(
+        targetsOf(
+          cellPlan.generateCells({
+            ...one,
+            scope,
+            seedTargetOutputs: { "0:target-1": { output: "already answered" } },
+          }),
+        ),
+      ).toEqual(["target-2"]);
+      expect(
+        targetsOf(
+          cellPlan.generateCells({ ...one, scope: { type: "target", targetId: "target-3" } }),
+        ),
+      ).toEqual(["target-3"]);
+    });
+
     /** @scenario "Re-running a comparison does not re-run the columns it already has" */
     it("leaves a column alone when this row's output was carried over", () => {
       const state = stateWith({ targetCount: 2, evaluatorCount: 0 });

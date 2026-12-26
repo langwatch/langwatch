@@ -30,7 +30,7 @@ import {
   topicWindowFailureOf,
   topicWindowFailureReasonOf,
 } from "./evaluation-topic-clustering.rules.ts";
-import { checkCallsNoModel } from "./online-evaluation-budget.rules.ts";
+import { checkCallsNoModel, spendDayOf } from "./online-evaluation-budget.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -184,6 +184,28 @@ function owedWindowsFrom({
     return [{ startMs: Math.max(first.startMs, firstStartMs), endMs: first.endMs, owed: true }];
   }
   return [];
+}
+
+/**
+ * Whether the latest slot at `nowMs` is the schedule's last of its UTC day, the day a cap covers.
+ * Refused late traces go out only then, so they never take the cap of the day's other windows.
+ */
+export function isLastBatchSlotOfDay({
+  schedule,
+  nowMs,
+}: {
+  schedule: MonitorSchedule;
+  nowMs: number;
+}): boolean {
+  const slotAt = (atOrBeforeMs: number) =>
+    cronFireTimesAtOrBefore({
+      cron: schedule.cron,
+      timezone: schedule.timezone,
+      atOrBeforeMs,
+      count: 1,
+    })[0];
+  const slot = slotAt(nowMs);
+  return slot === undefined || slotAt(spendDayOf(slot).endsAt - 1) === slot;
 }
 
 /**

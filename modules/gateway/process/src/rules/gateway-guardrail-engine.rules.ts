@@ -4,10 +4,10 @@
  */
 import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {
-  AVAILABLE_EVALUATORS,
   type Evaluator,
   type EvaluatorEngine,
   type EvaluatorField,
+  findEvaluatorDefinitions,
   promptVariablesOf,
   readEvaluatorEngine,
   takesProjectModel,
@@ -26,9 +26,7 @@ export type GuardrailEngineReading = {
 type Refusal = Pick<GuardrailEngineReading, "refusal">;
 
 function specialisedRefusal(evaluatorType: string): Refusal {
-  const definition = Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
-    ? AVAILABLE_EVALUATORS[evaluatorType]
-    : undefined;
+  const [definition] = findEvaluatorDefinitions(evaluatorType);
   if (!definition?.isGuardrail) return { refusal: "not_a_guardrail" };
   const settings: Record<string, { default: unknown } | undefined> = definition.settings;
   // A fixed model, such as moderation's own, is not a language model the project picks.

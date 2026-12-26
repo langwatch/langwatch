@@ -2,15 +2,15 @@
  * What one judge call of a stored evaluation costs, for a backfill's preview: its recent results'
  * average, else the engine the draft estimate prices. Pure. ADR-277.
  */
-import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
+import {
+  onlineEvaluationEstimateAsksOf,
+  type OnlineEvaluationEstimateInput,
+} from "@langwatch/evaluation-contract";
 import { type EvaluatorEngine, PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
 import type { OnlineEvaluationResultBucket } from "../repositories/online-evaluation-results.repository.ts";
 import type { ResolvedEvaluatorVersion } from "./evaluation-resolved-version.rules.ts";
-
-/** The most questions one decision request asks, the verdict's included (ADR-240). */
-const DECISION_QUESTIONS_MAX = 5;
 
 /** Whether a judge call can cost anything: a column of the query or inline code never does. */
 export function paysJudge(engine: EvaluatorEngine | null): boolean {
@@ -31,7 +31,7 @@ export function estimateInputOf({
   engine,
   settings,
 }: {
-  monitor: MonitorWithEvaluator;
+  monitor: Pick<MonitorWithEvaluator, "projectId">;
   query: string;
   byConversation: boolean;
   resolved: ResolvedEvaluatorVersion;
@@ -44,12 +44,7 @@ export function estimateInputOf({
     if (resolved.evaluatorType === PII_DETECTION_EVALUATOR) return { kind: "pii" };
     if (engine?.kind === "llm_judge") return { kind: "llm_judge", ...said };
     if (engine?.kind !== "decision") return { kind: engine?.kind ?? "specialised" };
-    const asked = 1 + (engine.questions?.length ?? 0) + (engine.reasons ? 1 : 0);
-    return {
-      kind: "decision",
-      ...said,
-      questions: Math.min(DECISION_QUESTIONS_MAX, asked),
-    };
+    return { kind: "decision", ...said, ...onlineEvaluationEstimateAsksOf({ engine, settings }) };
   };
   return {
     projectId: monitor.projectId,

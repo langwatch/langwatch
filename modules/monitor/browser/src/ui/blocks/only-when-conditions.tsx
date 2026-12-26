@@ -1,7 +1,7 @@
 /**
  * Only when: the conditions an online evaluation kept from its earlier setup, judged on top of
- * the query. Each can be edited or removed, and the block removed whole; nothing here adds one.
- * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
+ * the query. Its own editor edits or removes them, an evaluator's page reads them; none adds one.
+ * @see modules/monitor/specs/online-evaluation-editor-older-evaluations.feature
  */
 import {
   Box,
@@ -20,12 +20,14 @@ import {
   conditionFieldOptions,
   conditionKeyLabel,
   conditionRuleOptions,
+  conditionWordsOf,
   isRetiredConditionField,
   withConditionField,
   type ConditionsApply,
   type KeptCondition,
   type KeptConditions,
 } from "../../model/online-evaluation-preconditions.ts";
+import { MonitorLink } from "../elements/monitor-link.tsx";
 
 function ConditionSelect({
   label,
@@ -198,6 +200,66 @@ export function OnlyWhenConditions({
       {issue && (
         <Text id={errorId} role="alert" textStyle="xs" color="fg.error" marginTop={2}>
           {issue}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
+/** What the conditions do to the rows on an evaluator's page, in as few words as it takes. */
+const SUMMARY_STATES: typeof APPLY_NOTES = {
+  applied: undefined,
+  not_yet: "Not active yet",
+  batch: "Not used at Batch level",
+};
+
+/** The state of stored conditions no run can read, which no trace meets. */
+const UNREADABLE_STATES: typeof APPLY_NOTES = {
+  ...SUMMARY_STATES,
+  applied: "Cannot be read, so nothing is judged",
+};
+
+/** The same conditions where only the query can change, with the way to the editor they are in. */
+export function OnlyWhenSummary({
+  kept,
+  isUnreadable,
+  apply,
+  evaluationName,
+  editHref,
+}: {
+  kept: KeptConditions;
+  /** Whether no run can read what is stored, though some of it may read in words here. */
+  isUnreadable: boolean;
+  apply: ConditionsApply;
+  evaluationName: string;
+  editHref: string;
+}) {
+  const conditions = kept.kind === "list" ? kept.conditions : [];
+  const state = (isUnreadable ? UNREADABLE_STATES : SUMMARY_STATES)[apply];
+  return (
+    <Box as="section" aria-label="Only when" marginTop={2} data-testid="only-when-summary">
+      <HStack gap={2} minHeight="28px">
+        <Text as="h3" textStyle="sm" fontWeight="semibold" flex={1}>
+          Only when
+        </Text>
+        <Button asChild size="xs" variant="ghost">
+          <MonitorLink href={editHref} aria-label={`Edit the conditions of ${evaluationName}`}>
+            Edit
+          </MonitorLink>
+        </Button>
+      </HStack>
+      {conditions.length > 0 && (
+        <VStack as="ul" align="stretch" gap={1} listStyleType="none">
+          {conditions.map((condition, index) => (
+            <Text key={index} as="li" textStyle="sm" overflowWrap="anywhere">
+              {conditionWordsOf(condition)}
+            </Text>
+          ))}
+        </VStack>
+      )}
+      {state && (
+        <Text textStyle="xs" color="fg.muted" marginTop={1} data-testid="only-when-note">
+          {state}
         </Text>
       )}
     </Box>

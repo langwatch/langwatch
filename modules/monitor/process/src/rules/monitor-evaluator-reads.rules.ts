@@ -3,6 +3,7 @@
  * checkType that evaluation is saved with. A run missing one is an error (QueryVariableMissing).
  * @see modules/monitor/specs/online-evaluation-query-api.feature
  */
+import { onlineEvaluationEstimateAsksOf } from "@langwatch/evaluation-contract";
 import {
   evaluatorTypeAliasOfVersion,
   type EvaluatorWithFields,
@@ -23,10 +24,14 @@ const recordOf = (value: unknown): Record<string, unknown> =>
 const JUDGE_CONTENT_VARIABLES = ["input", "output", "contexts"];
 
 /** A judge's settings: the nested ones when it has any, else the older top-level fields. */
-function judgeOf(config: unknown): { model?: string; prompt?: string } {
+function judgeSettingsOf(config: unknown): Record<string, unknown> {
   const fields = recordOf(config);
   const nested = recordOf(fields.settings);
-  const settings = Object.keys(nested).length > 0 ? nested : fields;
+  return Object.keys(nested).length > 0 ? nested : fields;
+}
+
+function judgeOf(config: unknown): { model?: string; prompt?: string } {
+  const settings = judgeSettingsOf(config);
   return {
     ...(typeof settings.model === "string" ? { model: settings.model } : {}),
     ...(typeof settings.prompt === "string" ? { prompt: settings.prompt } : {}),
@@ -71,7 +76,7 @@ export function monitorEvaluatorReadsOf(
       );
       const questions =
         engine.kind === "decision"
-          ? { questions: 1 + (engine.questions?.length ?? 0) + (engine.reasons ? 1 : 0) }
+          ? onlineEvaluationEstimateAsksOf({ engine, settings: judgeSettingsOf(evaluator.config) })
           : {};
       return {
         checkType,

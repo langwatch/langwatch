@@ -124,6 +124,7 @@ export class EvaluationExecutionPreparationService {
     azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
     settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
     confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+    retiredJudges: ExecuteEvaluationCommandDeps["retiredJudges"];
     queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
   }): EvaluationExecutionPreparationService {
     return new EvaluationExecutionPreparationService(
@@ -141,6 +142,7 @@ export class EvaluationExecutionPreparationService {
       azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
       settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
       confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+      retiredJudges: ExecuteEvaluationCommandDeps["retiredJudges"];
       queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
     },
     private readonly traceChecks: EvaluationTracePreconditionCheckService,
@@ -341,6 +343,22 @@ export class EvaluationExecutionPreparationService {
       recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     this.logRecovery(data, resolved.source, resolved.settings);
+    const [retired] = await this.deps.retiredJudges.judgesOf({
+      projectId: data.tenantId,
+      evaluatorType: resolvedVersion.evaluatorType,
+      settings: resolved.settings,
+    });
+    // Its budget, its variables and its failing answers are the ones of the judge it runs as.
+    if (retired) {
+      return {
+        monitor,
+        ...resolvedVersion,
+        engine: retired.engine,
+        settings: { ...resolved.settings, ...retired.settings },
+        source: resolved.source,
+        ...(isHistorical ? { isHistorical } : {}),
+      };
+    }
     const engine = resolvedVersion.engine
       ? judgeEngineOnSettings({
           engine: resolvedVersion.engine,

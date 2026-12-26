@@ -154,12 +154,49 @@ const BATCH_ITEM = `if(
           concat('trace:', if(ifNull(TraceId, '') = '', EvaluationId, ifNull(TraceId, '')))
         )`;
 
-/** The rank of a batch run among its item's in its window: its latest written run comes first. */
-const BATCH_RANK = `,
-      row_number() OVER (
-        PARTITION BY EvaluatorId, BatchPeriodEnd, ${BATCH_ITEM}
-        ORDER BY JudgedAt DESC, EvaluationId DESC
-      ) AS BatchRank`;
+/**
+ * The latest written run of each batch item in its window. It reads only the runs of a batch, by
+ * an aggregation that can spill, so the project's other runs are never ranked for it.
+ */
+const latestBatchRunsSql = (late: string): string => `
+  SELECT argMax(EvaluationId, tuple(JudgedAt, EvaluationId))
+  FROM (
+    SELECT
+      EvaluationId,
+      JudgedAt,
+      tupleElement(Latest, 1) AS EvaluatorId,
+      tupleElement(Latest, 2) AS BatchPeriodEnd,
+      tupleElement(Latest, 3) AS TraceId,
+      tupleElement(Latest, 4) AS ConversationId,
+      tupleElement(Latest, 5) AS Origin,
+      tupleElement(Latest, 6) AS IsGuardrail
+    FROM (
+      SELECT
+        EvaluationId,
+        max(UpdatedAt) AS JudgedAt,
+        argMax(
+          tuple(EvaluatorId, BatchPeriodEnd, TraceId, ConversationId, Origin, IsGuardrail),
+          UpdatedAt
+        ) AS Latest
+      FROM (
+        SELECT
+          ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
+          ${RUNS}.EvaluatorId AS EvaluatorId, ${RUNS}.TraceId AS TraceId,
+          ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
+        FROM ${TABLE_NAME} AS ${RUNS}
+        WHERE TenantId = {tenantId:String}
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+          AND EvaluatorId IN {monitorIds:Array(String)}
+          AND ScheduledAt >= {start:DateTime64(3)}
+          AND ScheduledAt < {end:DateTime64(3)}
+      )
+      WHERE BatchPeriodEnd IS NOT NULL
+      GROUP BY EvaluationId
+    )
+  )
+  WHERE ${ONLINE_ORIGINS}
+  GROUP BY EvaluatorId, BatchPeriodEnd, ${BATCH_ITEM}
+`;
 
 /**
  * The online runs, each marked whether its result counts: of a conversation-level evaluation only
@@ -171,15 +208,15 @@ const countedRunsSql = ({ late, extras = "none", countsBatches }: CountedRuns): 
     *,
     (ConversationId IS NULL
       OR NOT has({conversationMonitorIds:Array(String)}, EvaluatorId)
-      OR ConversationRank = 1)${countsBatches ? " AND (BatchPeriodEnd IS NULL OR BatchRank = 1)" : ""} AS Counted
+      OR ConversationRank = 1)${countsBatches ? ` AND (BatchPeriodEnd IS NULL OR EvaluationId IN (${latestBatchRunsSql(late)}))` : ""} AS Counted
   FROM (
     SELECT
       *,
       row_number() OVER (
         PARTITION BY EvaluatorId, ConversationId
         ORDER BY ScheduledAt DESC, JudgedAt DESC, EvaluationId DESC
-      ) AS ConversationRank${countsBatches ? BATCH_RANK : ""}
-    FROM (${latestRunsSql({ late, extras: [...RUN_EXTRAS[extras], ...(countsBatches ? BATCH_EXTRAS : [])] })})
+      ) AS ConversationRank
+    FROM (${latestRunsSql({ late, extras: [...RUN_EXTRAS[extras], ...(countsBatches ? [BATCH_EXTRA] : [])] })})
     WHERE ${ONLINE_ORIGINS}
   )
 `;
@@ -203,13 +240,10 @@ const RUN_EXTRAS: Record<RunExtras, readonly RunExtra[]> = {
   message: [{ name: "Reason" }, { name: "Message", column: MESSAGE_COLUMN }],
 };
 
-/** The columns that tell a batch item's runs; the window end is among the late columns. */
-const BATCH_EXTRAS: readonly RunExtra[] = [
-  { name: "BatchPeriodEnd" },
-  { name: "TraceId", column: `${RUNS}.TraceId AS TraceId` },
-];
+/** The window end that tells a batch's run, which is among the late columns. */
+const BATCH_EXTRA: RunExtra = { name: "BatchPeriodEnd" };
 
-/** What {@link countedRunsSql} reads; it ranks batch items only when the range has windows. */
+/** What {@link countedRunsSql} reads; it looks for resent items only when the range has windows. */
 type CountedRuns = Readonly<{ late: string; extras?: RunExtras; countsBatches: boolean }>;
 
 /**

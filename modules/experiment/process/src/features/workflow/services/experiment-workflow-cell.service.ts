@@ -4,13 +4,13 @@
  * name, and node costs are summed. Column evaluators are graded afterwards, if a result came back.
  */
 
-import { redactedErrorOf } from "@langwatch/evaluation-contract";
+import { holdsKeyText } from "@langwatch/evaluation-contract";
 import {
   UNNAMED_FAILURE,
   type EvaluationV3Event,
   type ExecutionCell,
 } from "@langwatch/experiment-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, withholdWhere } from "@langwatch/observability";
 import { generateOtelTraceId } from "@langwatch/trace-contract";
 import {
   nodeErrorToDomainError,
@@ -419,7 +419,11 @@ export class ExperimentWorkflowCellService {
       }
     } catch (error) {
       logger.error(
-        { error: redactedErrorOf(error), rowIndex: cell.rowIndex, targetId: cell.targetId },
+        {
+          error: withholdWhere({ error, holds: holdsKeyText }),
+          rowIndex: cell.rowIndex,
+          targetId: cell.targetId,
+        },
         "Workflow cell execution failed",
       );
       yield mapThrownErrorEvent({ error, rowIndex: cell.rowIndex, targetId: cell.targetId });

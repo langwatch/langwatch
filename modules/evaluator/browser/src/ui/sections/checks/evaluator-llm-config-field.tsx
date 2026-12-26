@@ -80,6 +80,7 @@ export const EvaluatorLLMConfigField = ({
     projectId: project?.id,
     organizationId: organization?.id,
     evaluatorType,
+    currentModel: llmConfig.model,
   });
   const { builtInModels, shownModels, isJudgeRouted } = instantEvals;
   // Any hosted id shows as the one the picker offers; the stored value changes only on a pick.
