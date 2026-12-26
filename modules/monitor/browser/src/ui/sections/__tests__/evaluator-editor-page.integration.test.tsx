@@ -42,6 +42,8 @@ const store = vi.hoisted(() => ({
   /** Whether leaving the page would ask first. */
   asksToLeave: (): boolean => false,
   previewed: [] as { query: string; preconditions?: unknown }[],
+  /** The level of each query asked about. */
+  levels: [] as string[],
   /** How many matches were checked when none met the conditions: the first few, or all. */
   refusedMatches: undefined as number | "all" | undefined,
   previewFails: false,
@@ -212,14 +214,18 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           {
             getAllForProject: { useQuery: () => read(store.monitors) },
             describeQuery: {
-              useQuery: (input: { query: string }, options: { enabled: boolean }) =>
-                options.enabled
-                  ? read({
-                      valid: true,
-                      matchPlan: describeStatement(input.query),
-                      deterministicIssues: [],
-                    })
-                  : read(undefined),
+              useQuery: (
+                input: { query: string; level: string },
+                options: { enabled: boolean },
+              ) => {
+                if (!options.enabled) return read(undefined);
+                store.levels.push(input.level);
+                return read({
+                  valid: true,
+                  matchPlan: describeStatement(input.query),
+                  deterministicIssues: [],
+                });
+              },
             },
             templateSpanNames: { useQuery: () => read({ names: [] }) },
             rewriteQuery: { useMutation: () => useRewriteDouble(store.rewrite) },
@@ -365,6 +371,7 @@ beforeEach(() => {
   store.held = undefined;
   store.writesUntil = undefined;
   store.previewed = [];
+  store.levels = [];
   store.refusedMatches = undefined;
   store.previewFails = false;
   store.datasetFails = false;
@@ -559,6 +566,21 @@ describe("given a new evaluator", () => {
     await user().click(await screen.findByTestId("field-option-trace_name"));
     await waitFor(() => expect(store.previewed.at(-1)?.query).toContain("TraceName AS policy"));
     expect(screen.getByTestId("judge-test-field-policy")).toHaveTextContent("from Trace name");
+  });
+
+  /** @scenario "A field is named by the view the query reads" */
+  it("names a field by the query's own FROM once another item is picked", async () => {
+    store.monitors = [monitorOf({ query: `${STATEMENT} -- all traffic` })];
+    renderSaved();
+    const panel = within(await screen.findByTestId("judge-test"));
+    expect(await panel.findByText("from Input")).toBeInTheDocument();
+
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    await user().click(within(screen.getByTestId("level-picker")).getByText("Conversation"));
+
+    await waitFor(() => expect(store.levels.at(-1)).toBe("conversation"));
+    expect(await panel.findByText("from Input")).toBeInTheDocument();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(PROMPT);
   });
 
   /** @scenario "Rows come from a dataset" */
@@ -766,6 +788,7 @@ describe("given a new evaluator", () => {
     expect(screen.getByTestId("judge-test-expected-typed-0")).toHaveTextContent("pass");
     expect(await answerIn("typed-0")).toHaveTextContent("pass");
     store.previewed = [];
+    store.levels = [];
     await pickSource("Traces");
     await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
   });
