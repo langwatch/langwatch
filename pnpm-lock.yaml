@@ -2745,9 +2745,18 @@ importers:
       '@langwatch/feature-flag-contract':
         specifier: workspace:*
         version: link:../../../../modules/feature-flag/contract
+      '@langwatch/gateway-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/gateway/contract
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../../packages/handled-error
+      '@langwatch/instant-eval-client':
+        specifier: workspace:*
+        version: link:../../../../modules/instant-eval/client
+      '@langwatch/instant-eval-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/instant-eval/contract
       '@langwatch/organization-contract':
         specifier: workspace:*
         version: link:../../../../modules/organization/contract

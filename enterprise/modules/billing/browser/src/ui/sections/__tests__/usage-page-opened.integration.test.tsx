@@ -26,6 +26,8 @@ vi.mock("../../../behavior/billing-api.ts", () => {
       limits: { getUsage: loading, getMonthBreakdown: loading },
       license: { getStatus: loading },
       currency: { detectCurrency: loading },
+      gatewayUsage: { langwatchModels: loading },
+      instantEval: { freeAllowance: loading },
     },
   };
 });
