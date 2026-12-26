@@ -58612,6 +58612,8 @@
                               "enum": [
                                 "model_rate",
                                 "decision_rate",
+                                "routed_judge_price",
+                                "own_model",
                                 "no_model_call",
                                 "unpriced"
                               ]
@@ -58807,6 +58809,18 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 6
+                      },
+                      "questionKinds": {
+                        "maxItems": 6,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "boolean",
+                            "score",
+                            "category"
+                          ]
+                        }
                       }
                     },
                     "required": [
@@ -121496,6 +121510,18 @@
                                   "type": "integer",
                                   "minimum": 1,
                                   "maximum": 6
+                                },
+                                "questionKinds": {
+                                  "maxItems": 6,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "enum": [
+                                      "boolean",
+                                      "score",
+                                      "category"
+                                    ]
+                                  }
                                 }
                               },
                               "required": [
