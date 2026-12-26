@@ -138,12 +138,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
             rewriteQuery: { useMutation: useRewriteDouble },
             create: mutation("monitors.create", { id: "monitor_new" }),
+            update: mutation("monitors.update", {}),
           } as never,
           "monitorApi.monitors",
         ),
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", { id: "evaluator_1" }),
+            update: mutation("evaluators.update", {}),
+            assignLabel: mutation("evaluators.assignLabel", {}),
             getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
@@ -335,7 +338,7 @@ describe("given a new online evaluation", () => {
       await user().click(screen.getByTestId("langy-undo"));
 
       expect(await screen.findByTestId("plain-words-sentence")).toBeInTheDocument();
-      expect(screen.queryByTestId("plain-condition-1")).toBeNull();
+      await waitFor(() => expect(screen.queryByTestId("plain-condition-1")).toBeNull());
       await openTab("Query");
       expect(statementBox()).toHaveValue(START);
     });
