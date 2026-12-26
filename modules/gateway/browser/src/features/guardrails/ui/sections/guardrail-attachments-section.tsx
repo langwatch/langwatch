@@ -10,48 +10,33 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
+import type { GuardrailAttachment } from "@langwatch/gateway-contract";
 import { Plus } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { api } from "../../../../behavior/gateway-api.ts";
-import { useGatewayToaster, useShowErrorToast } from "../../../../behavior/gateway-feedback.ts";
 import { useGatewayHost } from "../../../../model/gateway-host.ts";
+import { useSwitchGuardrails } from "../../behavior/use-switch-guardrails.ts";
+import { attachedGuardrailIds } from "../../model/guardrail-choices.ts";
 
 type GuardrailDirectionEnum = "PRE" | "POST" | "STREAM_CHUNK";
-type WireDirection = "pre" | "post" | "stream_chunk";
-
-type GuardrailAttachment = { direction: WireDirection; guardrailIds: string[] };
 
 const DIRECTION_ORDER: GuardrailDirectionEnum[] = ["PRE", "POST", "STREAM_CHUNK"];
 
-const DIRECTION_META: Record<
-  GuardrailDirectionEnum,
-  { wire: WireDirection; label: string; hint: string }
-> = {
+const DIRECTION_META: Record<GuardrailDirectionEnum, { label: string; hint: string }> = {
   PRE: {
-    wire: "pre",
     label: "Pre-request",
     hint: "Runs on the inbound prompt before it reaches the provider.",
   },
   POST: {
-    wire: "post",
     label: "Post-response",
     hint: "Runs on the full completion before it returns to the caller.",
   },
   STREAM_CHUNK: {
-    wire: "stream_chunk",
     label: "Stream chunk",
     hint: "Runs on each streamed chunk as it passes through.",
   },
 };
-
-function flattenAttachedIds(attachments: GuardrailAttachment[]): Set<string> {
-  const set = new Set<string>();
-  for (const a of attachments) {
-    for (const id of a.guardrailIds) set.add(id);
-  }
-  return set;
-}
 
 /**
  * VK opt-in editor for project guardrails, grouped by attachment direction.
@@ -63,6 +48,7 @@ export function GuardrailAttachmentsSection({
   projectId,
   projectSlug,
   attachments,
+  revision,
   canAttach,
   onSaved,
 }: {
@@ -71,19 +57,19 @@ export function GuardrailAttachmentsSection({
   projectId: string | null;
   projectSlug: string | null;
   attachments: GuardrailAttachment[];
+  /** The key's revision that `attachments` were read at. */
+  revision: string;
   canAttach: boolean;
   onSaved: () => void;
 }) {
-  const toaster = useGatewayToaster();
-  const showErrorToast = useShowErrorToast();
   const host = useGatewayHost();
-  const serverAttachedIds = useMemo(() => flattenAttachedIds(attachments), [attachments]);
+  const serverAttachedIds = attachedGuardrailIds(attachments);
   const [checked, setChecked] = useState<Set<string>>(serverAttachedIds);
 
-  const [attachedFrom, setAttachedFrom] = useState(serverAttachedIds);
-  if (attachedFrom !== serverAttachedIds) {
-    setAttachedFrom(serverAttachedIds);
-    setChecked(new Set(serverAttachedIds));
+  const [checkedAt, setCheckedAt] = useState(revision);
+  if (checkedAt !== revision) {
+    setCheckedAt(revision);
+    setChecked(serverAttachedIds);
   }
 
   const guardrailsQuery = api.gatewayGuardrails.list.useQuery(
@@ -91,20 +77,11 @@ export function GuardrailAttachmentsSection({
     { enabled: !!projectId },
   );
 
-  const updateMutation = api.virtualKeys.update.useMutation({
-    onSuccess: () => {
-      toaster.create({ title: "Guardrails updated", type: "success" });
-      onSaved();
-    },
-    onError: (err) => {
-      // The permission denial is a handled `guardrail_attach_forbidden` now,
-      // so its copy lives in the registry with everything else — no branching
-      // on message prose, which the boundary is explicitly free to change.
-      showErrorToast({
-        error: err,
-        fallbackTitle: "Couldn't update the guardrails",
-      });
-    },
+  const { save, isSaving } = useSwitchGuardrails({
+    organizationId,
+    virtualKeyId: vkId,
+    projectId: projectId ?? "",
+    onSaved,
   });
 
   if (!projectId) {
@@ -175,26 +152,11 @@ export function GuardrailAttachmentsSection({
     });
   };
 
-  const save = () => {
-    // Regroup checked guardrails by their own direction into wire tuples.
-    const grouped = new Map<WireDirection, string[]>();
-    for (const row of rows) {
-      if (!checked.has(row.id)) continue;
-      const wire = DIRECTION_META[row.direction as GuardrailDirectionEnum].wire;
-      const list = grouped.get(wire) ?? [];
-      list.push(row.id);
-      grouped.set(wire, list);
-    }
-    const guardrailAttachments: GuardrailAttachment[] = [...grouped.entries()]
-      .map(([direction, guardrailIds]) => ({ direction, guardrailIds }))
-      .filter((a) => a.guardrailIds.length > 0);
-
-    updateMutation.mutate({
-      organizationId,
-      id: vkId,
-      config: { guardrailAttachments },
-    });
-  };
+  const switched = new Map(
+    rows
+      .filter(({ id }) => checked.has(id) !== serverAttachedIds.has(id))
+      .map(({ id }) => [id, checked.has(id)]),
+  );
 
   return (
     <SectionShell action={addAction}>
@@ -251,8 +213,8 @@ export function GuardrailAttachmentsSection({
             colorPalette="orange"
             data-testid="gateway-guardrail-attach-save"
             disabled={!canAttach || !dirty}
-            loading={updateMutation.isPending}
-            onClick={save}
+            loading={isSaving}
+            onClick={() => void save({ seen: { attachments, revision }, switched })}
           >
             Save guardrails
           </Button>

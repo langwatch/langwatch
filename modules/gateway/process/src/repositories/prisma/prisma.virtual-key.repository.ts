@@ -5,7 +5,7 @@ import type {
   VirtualKeyProviderCredentialSummary,
   VirtualKeyPurpose,
 } from "@langwatch/gateway-contract";
-import { identityPatchData } from "@langwatch/gateway-contract";
+import { identityPatchData, VirtualKeyChangedError } from "@langwatch/gateway-contract";
 /**
  * Data-access for VirtualKey. Post-collapse: organization-scoped + reachable
  * from N (scopeType, scopeId) VirtualKeyScope entries. dbMultiTenancyProtection
@@ -449,6 +449,10 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     input: UpdateGatewayVirtualKeyInput,
     tx?: GatewayPersistenceTransaction,
   ): Promise<VirtualKeyWithScopes> {
+    if (input.seenRevision !== undefined) {
+      if (!tx) return this.prisma.$transaction((opened) => this.update(input, opened));
+      await this.lockAtRevision({ ...input, seenRevision: input.seenRevision, tx });
+    }
     const client = this.client(tx);
 
     return toVirtualKeyRecordOf(
@@ -488,6 +492,25 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
         },
       }),
     );
+  }
+
+  /** Locked, so of two updates that saw one revision the second reads what the first wrote. */
+  private async lockAtRevision({
+    id,
+    organizationId,
+    seenRevision,
+    tx,
+  }: {
+    id: string;
+    organizationId: string;
+    seenRevision: string;
+    tx: GatewayPersistenceTransaction;
+  }): Promise<void> {
+    const [row] = await this.client(tx).$queryRaw<{ revision: bigint }[]>`
+      SELECT "revision" FROM "VirtualKey"
+       WHERE "organizationId" = ${organizationId} AND "id" = ${id} FOR UPDATE
+    `;
+    if (row?.revision.toString() !== seenRevision) throw new VirtualKeyChangedError();
   }
 
   async findProviderCredentialKeys(input: {

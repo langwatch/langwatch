@@ -576,6 +576,7 @@ function VirtualKeyDetailPage() {
                     projectId={guardrailProject?.id ?? null}
                     projectSlug={guardrailProject?.slug ?? null}
                     attachments={guardrailAttachments}
+                    revision={vk.revision}
                     canAttach={canAttachGuardrails}
                     onSaved={() => void detailQuery.refetch()}
                   />

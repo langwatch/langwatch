@@ -362,6 +362,7 @@ export class VirtualKeyProvisioningService {
       {
         id: input.id,
         organizationId: input.organizationId,
+        seenRevision: input.seenRevision,
         name: input.name ?? existing.name,
         description: input.description ?? existing.description,
         config: plan.config,

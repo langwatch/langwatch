@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:727`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:729`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -2069,7 +2069,7 @@ type Input = z.infer<typeof virtualKeyApiCreateInputSchema>; // ../contract/src/
 type Output = z.infer<typeof virtualKeyMintedSchema>; // ../contract/src/gateway.responses.ts:68
 
 // virtualKeys.update
-type Input = z.infer<typeof virtualKeyApiUpdateInputSchema>; // ../contract/src/virtual-key.schemas.ts:146
+type Input = z.infer<typeof virtualKeyApiUpdateInputSchema>; // ../contract/src/virtual-key.schemas.ts:148
 type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:55
 
 // virtualKeys.rotate

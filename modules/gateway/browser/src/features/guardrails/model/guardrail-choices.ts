@@ -160,3 +160,29 @@ export function withGuardrailAttached({
     .flatMap((attachment) => attachment.guardrailIds);
   return [...others, { direction: wire, guardrailIds: [...new Set([...ids, guardrailId])] }];
 }
+
+/** Every guardrail a key has attached, whenever it runs. */
+export function attachedGuardrailIds(attachments: readonly GuardrailAttachment[]): Set<string> {
+  return new Set(attachments.flatMap(({ guardrailIds }) => guardrailIds));
+}
+
+/** A key's attachments after some were switched, without those the project no longer has. */
+export function withGuardrailsSwitched({
+  attachments,
+  guardrails,
+  switched,
+}: {
+  attachments: readonly GuardrailAttachment[];
+  guardrails: readonly { id: string; direction: GatewayGuardrailDirection }[];
+  /** Only the guardrails that were changed, and whether each is now on. */
+  switched: ReadonlyMap<string, boolean>;
+}): GuardrailAttachment[] {
+  const attached = attachedGuardrailIds(attachments);
+  const on = guardrails.filter(({ id }) => switched.get(id) ?? attached.has(id));
+  return (["PRE", "POST", "STREAM_CHUNK"] as const)
+    .map((direction) => ({
+      direction: WIRE_DIRECTION[direction],
+      guardrailIds: on.filter((row) => row.direction === direction).map(({ id }) => id),
+    }))
+    .filter(({ guardrailIds }) => guardrailIds.length > 0);
+}

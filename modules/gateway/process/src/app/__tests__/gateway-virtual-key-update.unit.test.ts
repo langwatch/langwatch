@@ -157,6 +157,45 @@ describe("given a virtual key scoped to a project", () => {
   });
 });
 
+describe("given two people who read a virtual key at the same revision", () => {
+  const attaching = (guardrailId: string) => ({
+    id: "vk_demo",
+    organizationId: ORGANIZATION_ID,
+    actorUserId: ACTOR.user.id,
+    config: { guardrailAttachments: [{ direction: "pre" as const, guardrailIds: [guardrailId] }] },
+  });
+
+  async function readOnce() {
+    const { app, repositories } = await gatewayHolding({ updateAt: ["demo"] });
+    const read = () =>
+      repositories.virtualKeys.findById({ id: "vk_demo", organizationId: ORGANIZATION_ID });
+    const seenRevision = (await read())!.revision.toString();
+    return { app, read, seenRevision };
+  }
+
+  /** @scenario "The second of two updates from one revision is refused" */
+  it("refuses the second save and keeps the first one's guardrail", async () => {
+    const { app, read, seenRevision } = await readOnce();
+
+    await app.updateVirtualKey({ ...attaching("gr_first"), seenRevision });
+    await expect(
+      app.updateVirtualKey({ ...attaching("gr_second"), seenRevision }),
+    ).rejects.toMatchObject({ code: "virtual_key_changed", httpStatus: 409 });
+
+    expect((await read())?.config).toMatchObject(attaching("gr_first").config);
+  });
+
+  /** @scenario "An update that names no revision is saved as before" */
+  it("saves an update that names no revision over a key saved since", async () => {
+    const { app, read, seenRevision } = await readOnce();
+
+    await app.updateVirtualKey({ ...attaching("gr_first"), seenRevision });
+    await app.updateVirtualKey(attaching("gr_script"));
+
+    expect((await read())?.config).toMatchObject(attaching("gr_script").config);
+  });
+});
+
 describe("given the virtual key of a personal project", () => {
   const redirect = {
     actor: ACTOR,
