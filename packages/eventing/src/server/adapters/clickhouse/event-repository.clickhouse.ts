@@ -25,6 +25,7 @@ import {
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
 import type { EventLogRetentionClient } from "../../tables/event-log-retention.ts";
 import { EventLogAppendFold, type EventLogInsert } from "./event-log-append-fold.ts";
+import { eventLogWeekBlocks } from "./event-log-week-blocks.ts";
 
 const NUMERIC_STRING_REGEX = /^-?\d+(\.\d+)?$/;
 
@@ -1017,19 +1018,30 @@ export class EventingClickHouseEventRepository implements EventRepository {
    * by IdempotencyKey itself, and an insert with it off may share a statement (ADR-187).
    */
   private async insertEventLog({ tenantId, rows, tenantIds }: EventLogInsert): Promise<void> {
-    const client = await this.getClient(tenantId);
-    await client.insert({
-      table: "event_log",
-      values: rows,
-      format: "JSONEachRow",
-      clickhouse_settings: {
-        async_insert: 1,
-        wait_for_async_insert: 1,
-        async_insert_deduplicate: 0,
-        // A lone surrogate is kept as text: refused, its job retries until the group blocks.
-        input_format_json_throw_on_bad_escape_sequence: 0,
-      },
-      ...(tenantIds === undefined ? {} : { tenantIds }),
-    });
+    const blocks = eventLogWeekBlocks({ rows });
+    // A shared async flush fails whole past 100 partitions, so only one-week rows join it (#8876).
+    const delivery: Record<string, number> =
+      blocks.length === 1 && blocks[0]!.weeks === 1
+        ? { async_insert: 1, wait_for_async_insert: 1, async_insert_deduplicate: 0 }
+        : { async_insert: 0 };
+    for (const block of blocks) {
+      // A folded block declares exactly the tenants it carries, as the guard requires.
+      const blockTenants = new Set(block.rows.map((row) => String(row.TenantId)));
+      const blockTenantIds = tenantIds?.filter((id) => blockTenants.has(id));
+      const client = await this.getClient(blockTenantIds?.[0] ?? tenantId);
+      await client.insert({
+        table: "event_log",
+        values: block.rows,
+        format: "JSONEachRow",
+        clickhouse_settings: {
+          ...delivery,
+          // A lone surrogate is kept as text: refused, its job retries until the group blocks.
+          input_format_json_throw_on_bad_escape_sequence: 0,
+        },
+        ...(blockTenantIds === undefined || blockTenantIds.length < 2
+          ? {}
+          : { tenantIds: blockTenantIds }),
+      });
+    }
   }
 }
