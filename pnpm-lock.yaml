@@ -9084,6 +9084,9 @@ importers:
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
+      '@langwatch/monitor-client':
+        specifier: workspace:*
+        version: link:../../monitor/client
       '@langwatch/monitor-contract':
         specifier: workspace:*
         version: link:../../monitor/contract
