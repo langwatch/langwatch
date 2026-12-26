@@ -8,6 +8,7 @@ import { createLogger, createWarnThrottle } from "@langwatch/observability";
 import type { AutomationSettlementLedgerRepository } from "../../../repositories/automation-settlement-ledger.repository.ts";
 import type { AutomationSettlementTraceRepository } from "../../../repositories/automation-settlement-read.repository.ts";
 import type { AutomationClock } from "../../../repositories/automation.repositories.ts";
+import { derivePersistCapDay, persistCapBucketInstant } from "../../../rules/persist-cap.rules.ts";
 import { isCustomerConfigurationRefusal } from "../../../rules/settlement-refusal.rules.ts";
 import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 import type { AutomationProjectDirectory } from "../../../services/automation.service.ts";
@@ -42,7 +43,8 @@ type PersistPage = {
   trigger: TriggerSummary;
   project: { id: string; name: string; slug: string };
   cap: number;
-  breachReported: boolean;
+  /** UTC days whose breach this page already reported; a replayed page can span several. */
+  breachReportedDays: Set<number>;
   unclaimed: string[];
   retryableFailures: unknown[];
   /** Traces the micro-batch matched in ClickHouse: not confirmed again in memory. */
@@ -107,7 +109,7 @@ export class TriggerSettlementPersistenceService {
       trigger,
       project,
       cap: await this.composition.automation.resolvePersistDailyCap(input.projectId),
-      breachReported: false,
+      breachReportedDays: new Set(),
       unclaimed: [],
       retryableFailures: [],
       confirmedByMicrobatch: new Set(input.confirmedTraceIds ?? []),
@@ -211,7 +213,7 @@ export class TriggerSettlementPersistenceService {
     }
 
     const unclaimed = UNCLAIMED_TRIGGER_ACTIONS.has(page.trigger.action);
-    if (!unclaimed && !(await this.allowedByDailyCeiling(page, traceId))) {
+    if (!unclaimed && !(await this.allowedByDailyCeiling(page, traceId, foldState.occurredAt))) {
       return;
     }
 
@@ -227,12 +229,21 @@ export class TriggerSettlementPersistenceService {
     if (!unclaimed) await this.claimDispatch(page, traceId);
   }
 
-  private async allowedByDailyCeiling(page: PersistPage, traceId: string): Promise<boolean> {
+  /**
+   * Counts the match against the UTC day its trace occurred (#8893), so a
+   * replayed backlog fills each past day's ceiling instead of today's.
+   */
+  private async allowedByDailyCeiling(
+    page: PersistPage,
+    traceId: string,
+    occurredAtMs: number,
+  ): Promise<boolean> {
+    const bucketAt = persistCapBucketInstant({ occurredAtMs, now: this.composition.clock.now() });
     const slot = await this.composition.automation.consumePersistCapSlot({
       projectId: page.projectId,
       triggerId: page.triggerId,
       dedupKey: `${page.projectId}/${page.triggerId}:persist:${traceId}`,
-      now: this.composition.clock.now(),
+      now: bucketAt,
       cap: page.cap,
     });
     if (slot.allowed) {
@@ -247,13 +258,13 @@ export class TriggerSettlementPersistenceService {
         count: slot.count,
         cap: slot.cap,
       },
-      "Automation passed its daily match ceiling — skipping this match for the UTC day",
+      "Automation passed its daily match ceiling — skipping this match for its trace's UTC day",
     );
-    if (page.breachReported) {
+    const day = derivePersistCapDay(bucketAt);
+    if (page.breachReportedDays.has(day)) {
       return false;
     }
-
-    page.breachReported = true;
+    page.breachReportedDays.add(day);
 
     try {
       await this.composition.automation.handlePersistCapBreach({
@@ -262,6 +273,7 @@ export class TriggerSettlementPersistenceService {
         count: slot.count,
         cap: slot.cap,
         skipped: slot.skipped,
+        day,
       });
     } catch (error) {
       this.capture(error, {

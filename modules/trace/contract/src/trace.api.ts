@@ -1244,8 +1244,11 @@ export interface TraceApi
     occurredSinceMs: number;
     occurredBeforeMs: number;
   }): Promise<TraceConversationPresence>;
-  /** The project's distinct traces over the last 24 hours. */
-  countTracesInLastDay(input: { projectId: string }): Promise<number>;
+  /**
+   * The project's distinct traces that occurred on one UTC day, `day` counted
+   * in whole days since the epoch (the automation ceiling's day).
+   */
+  countTracesOnUtcDay(input: { projectId: string; day: number }): Promise<number>;
   /**
    * A staff investigation's ingestion figures (ADR-202): one row per asked project, zeros when
    * nothing arrived in `[since, until)` (epoch ms). Refusals are counted per UTC day, so a range
