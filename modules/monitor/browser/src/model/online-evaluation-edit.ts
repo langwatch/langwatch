@@ -39,6 +39,7 @@ export type SavedMonitor = Pick<
   | "dailyCapUsd"
   | "evaluatorLabel"
   | "parameters"
+  | "updatedAt"
 > & {
   evaluator: Readonly<{
     id: string;

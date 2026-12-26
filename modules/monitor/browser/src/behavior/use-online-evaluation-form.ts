@@ -817,7 +817,7 @@ type SaveEditInput = Readonly<{
  * The online evaluation's stored settings, written back while How to judge is unchanged; a new
  * judge carries its own, so settings matching the old one would be refused as never used.
  */
-export function settingsOf({
+function settingsOf({
   monitor,
   isJudgeKept,
 }: {

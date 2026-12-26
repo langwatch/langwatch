@@ -174,7 +174,7 @@ export function QuerySource({
   const query = useQueryRows({ projectId, origin, start, own, variables, isShown });
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
   const { what, picks } = query;
-  const [opened] = useState(() => origin && sharedQueryOf({ origin, what }).opened);
+  const [opened] = useState(() => origin && sharedQueryOf({ origin, what }));
   useEffect(() => {
     if (origin) onQuery?.(sharedQueryOf({ origin, what, opened }));
     else onOwnQuery?.({ statement: what.statement, level: what.savedLevel });

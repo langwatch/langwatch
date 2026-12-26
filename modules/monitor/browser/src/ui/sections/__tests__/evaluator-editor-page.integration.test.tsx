@@ -115,6 +115,9 @@ vi.mock("@langwatch/dataset-client", () => ({
   },
 }));
 
+/** When an online evaluation was last changed: later with each write. */
+const savedAt = (writes: number) => new Date(Date.UTC(2026, 11, 20, 10, writes));
+
 /** Describe as the server answers the statements these tests write. */
 function describeStatement(query: string) {
   const [select = "", rest = ""] = query.split(/\sFROM\s+traces\b/i);
@@ -208,7 +211,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   : read(undefined),
             },
             templateSpanNames: { useQuery: () => read({ names: [] }) },
-            update: mutation("monitors.update", (input) => ({ id: input.id })),
+            patch: mutation("monitors.patch", (input) => ({
+              id: input.id,
+              updatedAt: savedAt(store.writes.length),
+            })),
           } as never,
           "monitorApi.monitors",
         ),
@@ -310,6 +316,7 @@ function monitorOf(overrides: Input = {}) {
     sample: 0.25,
     dailyCapUsd: 10,
     evaluatorLabel: null,
+    updatedAt: savedAt(0),
     ...overrides,
   };
 }
@@ -620,7 +627,7 @@ describe("given a new evaluator", () => {
     await setName("Polite answers");
     await save();
     await waitFor(() => expect(written("evaluators.create")).toHaveLength(1));
-    expect(written("monitors.update")).toEqual([]);
+    expect(written("monitors.patch")).toEqual([]);
   });
 
   /** @scenario "A new evaluator is saved" */
@@ -935,7 +942,7 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
   });
 
   /** @scenario "Saving a changed query changes the online evaluation" */
-  it("says so, and writes the query with the evaluation's other settings and no version", async () => {
+  it("says so, and writes the query alone and no version", async () => {
     renderSaved();
     await row("trace_1");
     expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument();
@@ -944,19 +951,50 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       "Saving also changes the online evaluation.",
     );
     await save();
-    await waitFor(() => expect(written("monitors.update")).toHaveLength(1));
-    expect(written("monitors.update")[0]).toMatchObject({
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(1));
+    expect(written("monitors.patch")[0]).toEqual({
+      projectId: "proj-1",
       id: "monitor_1",
-      name: "Support answers",
-      query: FILTERED,
-      sample: 0.25,
-      dailyCapUsd: 10,
-      evaluatorId: "evaluator_1",
+      revision: savedAt(0),
+      changes: { query: FILTERED, level: "trace", sample: 0.25, schedule: null, endRule: null },
     });
     expect(written("evaluators.update")).toEqual([]);
     await waitFor(() =>
       expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
     );
+  });
+
+  /** @scenario "A changed query is saved on the online evaluation as it was opened" */
+  it("saves on what it opened, then on its own last save", async () => {
+    renderSaved();
+    await row("trace_1");
+    await writeStatement(FILTERED);
+    await save();
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
+    );
+    fireEvent.change(screen.getByTestId("query-statement"), { target: { value: STATEMENT } });
+    await save();
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(2));
+    expect(written("monitors.patch").map(({ revision }) => revision)).toEqual([
+      savedAt(0),
+      savedAt(1),
+    ]);
+  });
+
+  /** @scenario "A query changed elsewhere since it was opened is not saved over" */
+  it("says the save failed, writes no evaluator and keeps the change on the page", async () => {
+    store.failNext = ["monitors.patch"];
+    const { host } = renderSaved();
+    await row("trace_1");
+    await setPrompt(`${PROMPT} Say why.`);
+    await writeStatement(FILTERED);
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(written("evaluators.update")).toEqual([]);
+    expect(screen.getByTestId("shared-query-changed")).toBeInTheDocument();
   });
 
   /** @scenario "Saving a changed judge writes a version" */

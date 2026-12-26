@@ -227,8 +227,22 @@ Feature: The evaluator editor
     When the member changes the query
     Then the query says saving also changes the online evaluation
     When the member saves
-    Then the online evaluation is saved with the new query and its other settings as they were
+    Then only the query is sent, so the online evaluation's other settings stay as they are
     And no evaluator version is written, as the judge did not change
+
+  @integration
+  Scenario: A changed query is saved on the online evaluation as it was opened
+    Given Test it reads an online evaluation's query
+    When the member changes the query and saves, then changes it again and saves
+    Then the first save names the time the evaluation was last changed when it was opened
+    And the second names the time of the first
+
+  @integration
+  Scenario: A query changed elsewhere since it was opened is not saved over
+    Given another member saved the online evaluation after the page opened on it
+    When the member saves a changed query and a changed prompt
+    Then the save is refused and says the online evaluation changed
+    And no evaluator version is written and the member's changes stay on the page
 
   @integration
   Scenario: A query of the member's own is never saved
