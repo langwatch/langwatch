@@ -7,17 +7,18 @@ function errorsUnder(error: Error): unknown[] {
   return [error.cause, ...reasons, ...errors];
 }
 
-/** The sentences of an error and of every error under it. */
-function sentencesOf(error: Error): string[] {
+/** The message and stack of an error and of every error under it. */
+function textsOf(error: Error): string[] {
   const seen = new Set<unknown>([error]);
-  const sentences: string[] = [];
+  const texts: string[] = [];
   for (const next of seen) {
-    if (typeof next === "string") sentences.push(next);
+    if (typeof next === "string") texts.push(next);
     if (!(next instanceof Error)) continue;
-    sentences.push(next.message);
+    // The stack keeps the message the error was made with, whatever it says now.
+    texts.push(next.message, next.stack ?? "");
     for (const under of errorsUnder(next)) seen.add(under);
   }
-  return sentences;
+  return texts;
 }
 
 /**
@@ -34,5 +35,5 @@ export function withholdWhere({
 }): Error {
   if (!(error instanceof Error)) return markForeignText(new Error(String(error)));
 
-  return sentencesOf(error).some(holds) ? markForeignText(error) : error;
+  return textsOf(error).some(holds) ? markForeignText(error) : error;
 }

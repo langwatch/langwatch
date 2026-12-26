@@ -56,7 +56,7 @@ export class HttpConnectorBlockChannel implements ConnectorBlockChannel {
         const refusal = new ConnectorBlockError({
           message: `The code runner answered the ${kind} block with HTTP ${response.status}: ${rawBody}`,
         });
-        throw markForeignText(refusal);
+        throw markForeignText(Object.assign(refusal, { httpStatus: response.status }));
       }
       return rawBody;
     } catch (error) {

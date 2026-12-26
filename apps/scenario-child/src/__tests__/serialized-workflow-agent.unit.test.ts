@@ -547,7 +547,9 @@ describe("SerializedWorkflowAgentAdapter", () => {
       const failure = await adapter.call(defaultInput).catch((error: unknown) => error);
 
       expect(String(failure)).toContain("Workflow crashed");
-      expect(JSON.stringify(NODE_LOG_SERIALIZERS.error(failure))).not.toContain("crashed");
+      const line = JSON.stringify(NODE_LOG_SERIALIZERS.error(failure));
+      expect(line).toContain('"httpStatus":500');
+      expect(line).not.toContain("crashed");
     });
 
     it("falls back to text when JSON parsing fails", async () => {

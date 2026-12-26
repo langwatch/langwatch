@@ -221,6 +221,22 @@ describe("given production code", () => {
         ]),
       ).toEqual([]);
     });
+
+    /** @scenario "The sentence of an error built on the spot is allowed" */
+    it("reports nothing when a helper reads it, and the caught error given to the same helper", () => {
+      expect(
+        report([
+          "const textOf = (error) => error.message;",
+          "const shortOf = (error) => textOf(error);",
+          'const built = new Error("configured limit");',
+          'logger.warn({ note: textOf(built), short: shortOf(built) }, "refused");',
+          'logger.warn({ note: textOf(new Error("limit")) }, "refused");',
+          "try { run(); } catch (error) {",
+          '  logger.warn({ note: shortOf(error) }, "failed");',
+          "}",
+        ]),
+      ).toEqual([["errorText", 7]]);
+    });
   });
 
   describe("when a span is given the error's message", () => {
@@ -251,8 +267,21 @@ describe("given production code", () => {
           "  span.recordException(error);",
           "  span.setStatus({ code: ERROR, message: error.message });",
           "}",
+          "function elsewhere(error) {",
+          "  auditSpan.recordException(error);",
+          "  // span.recordException(error) happens in the caller",
+          "  const later = () => span.recordException(error);",
+          "  span.setStatus({ code: ERROR, message: error.message });",
+          "}",
+          "function optional(error) {",
+          "  if (error) input.span?.recordException(error);",
+          "  input.span?.setStatus({ code: ERROR, message: error.message });",
+          "}",
         ]),
-      ).toEqual([["spanErrorText", 1]]);
+      ).toEqual([
+        ["spanErrorText", 1],
+        ["spanErrorText", 11],
+      ]);
     });
   });
 

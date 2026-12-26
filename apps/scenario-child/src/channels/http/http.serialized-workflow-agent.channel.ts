@@ -251,7 +251,7 @@ export class HttpSerializedWorkflowAgentChannel extends SerializedAgentChannel {
             errorMessage ? ` - ${errorMessage}` : ""
           }`,
         );
-        throw markForeignText(refusal);
+        throw markForeignText(Object.assign(refusal, { httpStatus: response.status }));
       }
 
       const result = JSON.parse(await response.text()) as {

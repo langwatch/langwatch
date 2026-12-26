@@ -39,6 +39,7 @@ describe("StepLogTail", () => {
         hosts: ["db opensesame-held", 3],
         nested: { inner: { dsn: "postgres://app:opensesame@db:5432/app" } },
         cause: new Error("refused opensesame-held"),
+        parsed: Object.assign(new SyntaxError("bad"), { code: "opensesame-held" }),
         attempts: 2,
       });
 

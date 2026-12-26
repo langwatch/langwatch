@@ -325,7 +325,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
         upstreamRequestId ?? "none"
       }): ${previewErrorBody(responseBody)}`,
     );
-    throw markForeignText(refusal);
+    throw markForeignText(Object.assign(refusal, { httpStatus: response.status }));
   }
 
   private async executeHttpRequest(

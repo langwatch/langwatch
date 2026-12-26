@@ -3,6 +3,7 @@
  * shimmed via `globalThis.fetch`.
  * Spec: specs/ai-governance/puller-framework/http-polling.feature
  */
+import { createLoggerFactory } from "@langwatch/observability";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
@@ -11,6 +12,7 @@ import type {
   GovernanceHttpResponse,
 } from "../../channels/governance-http.channel.ts";
 import { HttpPollingPullerAdapter } from "../../channels/http/http.polling.channel.ts";
+import { silentIngestionPullDiagnostics } from "../../features/ingestion-pull/services/ingestion-pull-log.service.ts";
 
 const VALID_CONFIG = {
   adapter: "http_polling" as const,
@@ -330,8 +332,13 @@ describe("HttpPollingPullerAdapter", () => {
       [401, "HTTP 401 (https://"],
       [503, "HTTP 503"],
     ])("logs a %i by its status", async (status, sentence) => {
-      const error = vi.fn();
-      const diagnostics = { info: vi.fn(), warn: vi.fn(), error, capture: vi.fn() };
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const logger = createLoggerFactory({ environment: "test" }).createLogger("http-poller");
+      const diagnostics = {
+        ...silentIngestionPullDiagnostics,
+        error: (message: string, context: Record<string, unknown>) =>
+          logger.error(context, message),
+      };
       const adapter = HttpPollingPullerAdapter.create({ http: new TestHttp(), diagnostics });
       responseQueue.push(...Array.from({ length: 3 }, () => ({ status, body: {} })));
 
@@ -340,10 +347,10 @@ describe("HttpPollingPullerAdapter", () => {
         adapter.validateConfig(VALID_CONFIG),
       );
 
-      const logged = error.mock.calls[0]?.[1].error;
-      expect(logged).toBeInstanceOf(Error);
-      expect(logged.message).toContain(sentence);
-      expect(logged.message).not.toContain("failed");
+      const line = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+      stdout.mockRestore();
+      expect(line).toContain("fetch failed (all retries exhausted)");
+      expect(line).toContain(`"message":"${sentence}`);
     });
 
     /** @scenario "A log line names an outbound address by its origin" */

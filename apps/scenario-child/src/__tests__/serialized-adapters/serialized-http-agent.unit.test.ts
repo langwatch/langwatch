@@ -203,6 +203,7 @@ describe("SerializedHttpAgentAdapter", () => {
       status: 500,
       statusText: "Internal Server Error",
       headers: new Headers(),
+      json: vi.fn(),
       text: vi.fn().mockResolvedValue("the agent crashed"),
     });
     const adapter = createMockHttpAgentAdapter({ config: defaultConfig });
@@ -210,7 +211,9 @@ describe("SerializedHttpAgentAdapter", () => {
     const failure = await adapter.call(defaultInput).catch((error: unknown) => error);
 
     expect(String(failure)).toContain("the agent crashed");
-    expect(JSON.stringify(NODE_LOG_SERIALIZERS.error(failure))).not.toContain("crashed");
+    const line = JSON.stringify(NODE_LOG_SERIALIZERS.error(failure));
+    expect(line).toContain('"httpStatus":500');
+    expect(line).not.toContain("crashed");
   });
 
   it("throws on HTTP error", async () => {

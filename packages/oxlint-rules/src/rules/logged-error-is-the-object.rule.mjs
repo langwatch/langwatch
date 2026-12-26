@@ -64,16 +64,41 @@ function isSpanCall({ context, node }) {
   return (
     SPAN_METHOD.test(callee.property.name) &&
     SPAN_NAME.test(lastName(callee.object) ?? "") &&
-    !(callee.property.name === "setStatus" && recordsItsError({ context, node }))
+    !(
+      callee.property.name === "setStatus" &&
+      recordsItsError({ context, node, span: callee.object })
+    )
   );
 }
 
-/** Beside `recordException` the exporter withholds a status whose text is not ours. */
-function recordsItsError({ context, node }) {
+/** Beside `recordException` on one span the exporter withholds a status that is not ours. */
+function recordsItsError({ context, node, span }) {
   let scope = node.parent;
-  while (scope.parent && !/Function/.test(scope.type)) scope = scope.parent;
+  while (scope.parent && !isFunction(scope)) scope = scope.parent;
+  const textOf = (each) => context.sourceCode.getText(unwrap(each));
 
-  return context.sourceCode.getText(scope).includes(".recordException(");
+  return callsUnder(scope.body).some((call) => {
+    const callee = unwrap(call.callee);
+    const isRecording =
+      callee.type === "MemberExpression" && callee.property.name === "recordException";
+
+    return isRecording && textOf(callee.object) === textOf(span);
+  });
+}
+
+function isFunction(node) {
+  return /Function/.test(node.type);
+}
+
+/** Every call under `node`, without those of the functions inside it. */
+function callsUnder(node) {
+  if (Array.isArray(node)) return node.flatMap(callsUnder);
+  if (typeof node?.type !== "string" || isFunction(node)) return [];
+  const inside = Object.entries(node)
+    .filter(([key]) => key !== "parent")
+    .flatMap(([, child]) => callsUnder(child));
+
+  return node.type === "CallExpression" ? [node, ...inside] : inside;
 }
 
 /** `{ raw }` and `{ upstreamMessage: message }`, never `{ length: raw.length }`. */
@@ -132,9 +157,23 @@ function isForeignError({ trail, node }) {
   const definition = definitionOf({ context, identifier: inner });
   if (definition?.type === "CatchClause") return definition.node.param === definition.name;
   if (trail.errorParameters.includes(definition?.name)) return true;
+  if (trail.builtParameters.includes(definition?.name)) return false;
 
   return (
     ERROR_NAME.test(name) && constantValue({ context, identifier: inner })?.type !== "NewExpression"
+  );
+}
+
+/** An error made with `new` here, or given to this helper by the code that made it. */
+function isBuiltHere({ trail, node }) {
+  const inner = unwrap(node);
+  if (inner?.type !== "Identifier") return inner?.type === "NewExpression";
+  const { context } = trail;
+  const definition = definitionOf({ context, identifier: inner });
+
+  return (
+    trail.builtParameters.includes(definition?.name) ||
+    constantValue({ context, identifier: inner })?.type === "NewExpression"
   );
 }
 
@@ -168,13 +207,15 @@ function helperGivesErrorText({ trail, call }) {
   const returned = helper.body.type === "BlockStatement" ? returnedBy(helper.body) : [helper.body];
 
   // The helper may name its parameter anything; what it is given here decides.
-  const errorParameters = helper.params.filter((_parameter, index) =>
-    isForeignError({ trail, node: call.arguments[index] }),
-  );
+  const parametersThat = (test) =>
+    helper.params.filter((_parameter, index) => test({ trail, node: call.arguments[index] }));
+  const inHelper = {
+    ...deeper({ trail }),
+    errorParameters: parametersThat(isForeignError),
+    builtParameters: parametersThat(isBuiltHere),
+  };
 
-  return returned.some((node) =>
-    holdsErrorText({ trail: deeper({ trail, errorParameters }), node }),
-  );
+  return returned.some((node) => holdsErrorText({ trail: inHelper, node }));
 }
 
 /** `String(error)`, `error.toString()`, a shortened `error.message.slice(0, 200)` or a helper. */
@@ -221,9 +262,9 @@ function partsOf(node) {
   return node.type === "TemplateLiteral" ? node.expressions : [];
 }
 
-/** One step further from the log call; a helper brings the parameters that hold an error. */
-function deeper({ trail, errorParameters = trail.errorParameters }) {
-  return { context: trail.context, depth: trail.depth + 1, errorParameters };
+/** One step further from the log call. */
+function deeper({ trail }) {
+  return { ...trail, depth: trail.depth + 1 };
 }
 
 /** Whether this value puts an error's own words into a string. */
@@ -287,7 +328,7 @@ export const loggedErrorIsTheObjectRule = defineRule({
 /** Which text a field of the call holds, if any. */
 function findingOf({ context, field, isLog }) {
   const value = field.type === "Property" ? field.value : (field.argument ?? field);
-  const trail = { context, depth: 0, errorParameters: [] };
+  const trail = { context, depth: 0, errorParameters: [], builtParameters: [] };
   if (holdsErrorText({ trail, node: value })) return isLog ? "errorText" : "spanErrorText";
 
   return isLog && holdsUnreadText({ field, value }) ? "unreadText" : undefined;

@@ -80,7 +80,7 @@ function errorValue({ error, redact }: { error: Error; redact: (text: string) =>
   if (!holdsForeignText(error)) return redact(String(error));
   const { stack: _stack, ...facts } = errorFacts(error);
 
-  return facts;
+  return redactValue({ value: facts, redact });
 }
 
 /** An object's fields; one whose getter throws is a mark, since a log line never fails a run. */

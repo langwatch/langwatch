@@ -22,11 +22,15 @@ class HandledRefusal extends TypeError {
   readonly reasons = [new Error("refused", { cause: new Error(`bad key ${KEY}`) })];
 }
 
+/** Its sentence was cleaned after the stack was written. */
+const cleaned = Object.assign(new TypeError(`refused ${KEY}`), { message: "refused" });
+
 describe("given a thrown value that goes into a log line", () => {
   describe("when its sentence, or the one under it, holds a key", () => {
     /** @scenario "An evaluator's error that holds a key is logged without its sentence" */
     it.each([
       ["its own", new TypeError(`refused ${KEY}`)],
+      ["its stack's", cleaned],
       ["its cause's", new TypeError("refused", { cause: new Error(`bad key ${KEY}`) })],
       ["a reason's", new HandledRefusal("refused")],
       [
