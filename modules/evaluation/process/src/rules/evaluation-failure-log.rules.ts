@@ -7,6 +7,7 @@ import {
   evaluatorFailureLogFieldsOf,
   type EvaluatorFailureLogFields,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 
 /** What an online evaluation's failure line carries: the evaluator, its upstream, the run. */
 export type EvaluationFailureLog = EvaluatorFailureLogFields & {
@@ -57,7 +58,21 @@ export function isSetupFailure(error: { code: string }): boolean {
   return SETUP_FAILURE_CODES.has(error.code);
 }
 
+/** A refusal the customer clears by a change of their own; no later attempt would. */
+export function isCustomerFixable(error: unknown): error is HandledError {
+  return HandledError.isHandled(error) && error.fault === "customer" && !error.retryable;
+}
+
 /** The caught error's stack with secrets and internal addresses taken out, for the log line. */
 export function scrubbedStackOf(error: unknown): { stack?: string } {
   return error instanceof Error && error.stack ? { stack: scrubbedErrorText(error.stack) } : {};
+}
+
+/**
+ * A refusal that a later attempt clears: an evaluator service or judge provider that is not up,
+ * or a run key whose grants the authz projection has not landed yet.
+ */
+export function isRetriedLater(error: HandledError): boolean {
+  if (!error.retryable) return false;
+  return error.code === "evaluator_execution_error" || error.code === "authz_grant_not_confirmed";
 }

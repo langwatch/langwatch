@@ -255,6 +255,19 @@ Feature: Weekly digest emails
     Then its totals are the sums of the series it kept, each shown as "at least"
     And a week whose series all fit shows its totals without "at least"
 
+  @unit @regression
+  Scenario: A person with more sessions than the digest keeps sees the count shown as a floor
+    Given a person's week that already holds as many coding-agent sessions as it keeps
+    When two more sessions send several facts each
+    Then their coding-agent row shows the kept session count as "at least", not one per fact
+    And a week whose sessions all fit counts a repeated session once, without "at least"
+
+  @unit @regression
+  Scenario: Sessions past the digest's cap do not count toward the busiest repository
+    Given a person's week that already keeps as many session repositories as it holds
+    When two more sessions send several facts naming another repository
+    Then the week's repository counts are unchanged, so the busiest repository stays the kept one
+
   @unit
   Scenario: Impersonating staff can see a person's email choice but not change it
     Given staff impersonating a person

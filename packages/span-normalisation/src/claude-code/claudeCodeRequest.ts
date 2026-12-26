@@ -4,7 +4,8 @@ import { capPayloadString } from "../tracePayloadCap.ts";
 import {
   buildToolDefinitionsMessage,
   contentToText,
-  requestMessageRole,
+  type RequestTurnMessage,
+  requestTurnToMessage,
 } from "./claudeCodeContent.ts";
 import { ClaudeCodeTruncatedRequestService } from "./claudeCodeTruncatedRequest.ts";
 
@@ -65,8 +66,8 @@ export class ClaudeCodeRequestService {
     return out;
   }
 
-  private buildInputMessages(parsed: RequestBody): { role: string; content: string }[] | null {
-    const out: { role: string; content: string }[] = [];
+  private buildInputMessages(parsed: RequestBody): RequestTurnMessage[] | null {
+    const out: RequestTurnMessage[] = [];
 
     if (parsed.system !== void 0) {
       const systemText = contentToText(parsed.system);
@@ -81,13 +82,10 @@ export class ClaudeCodeRequestService {
     }
 
     for (const message of parsed.messages) {
-      const role = requestMessageRole({ role: message.role, content: message.content });
-      const content = contentToText(message.content);
-      if (content.length === 0) {
-        continue;
+      const turn = requestTurnToMessage({ role: message.role, content: message.content });
+      if (turn !== null) {
+        out.push(turn);
       }
-
-      out.push({ role, content });
     }
 
     return out.length > 0 ? out : null;
@@ -129,18 +127,16 @@ export class ClaudeCodeRequestService {
    * @internal exported for ingest-time body derivation + unit testing
    */
   buildInputMessagesFromRequestBody(raw: unknown): { role: string; content: string }[] | null {
-    const parsed = this.tryParseRequestBody(raw);
-    if (parsed !== null) {
-      return this.buildInputMessages(parsed);
-    }
+    const { messages } = this.deriveClaudeRequestBody(raw);
 
-    return typeof raw === "string"
-      ? claudeCodeTruncatedRequestService.parseTruncatedMessages(raw)
-      : null;
+    return (
+      messages?.map(({ role, content, mixed }) => ({ role: mixed?.role ?? role, content })) ?? null
+    );
   }
 
+  /** The body's messages, mixed turns still marked as such, with its tool results by use id. */
   deriveClaudeRequestBody(raw: unknown): {
-    messages: { role: string; content: string }[] | null;
+    messages: RequestTurnMessage[] | null;
     toolResults: Map<string, string>;
   } {
     const parsed = this.tryParseRequestBody(raw);

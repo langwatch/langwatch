@@ -4,6 +4,7 @@
  * Tests the online evaluations list while the editor is on: each row's last seven days, runs,
  * cost a day, cap and status, and the way to its Results tab.
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
+ * @see modules/monitor/specs/monitor-model-shutdown-notice.feature
  */
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -34,7 +35,10 @@ const { state, calls } = vi.hoisted(() => ({
 
 type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
 /** The cache writes the list's status switch makes, and nothing more. */
-type ListUtils = { monitors: { getAllForProject: Written; getById: Written } };
+type ListUtils = {
+  monitors: { getAllForProject: Written; getById: Written };
+  evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
+};
 
 /** Records what a cache write leaves behind, applied to what the cache held. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
@@ -72,9 +76,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
               "utils.monitors",
             ),
+            evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
           },
           "utils",
         ),
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -113,6 +119,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         },
       },
       experiments: { getAllByProjectId: { useQuery: () => ({ data: [] }) } },
+      modelProvider: {
+        listAllForProjectForFrontend: {
+          useQuery: () => ({ data: [{ provider: "openai", enabled: true, customModels: null }] }),
+        },
+      },
     },
   };
 });
@@ -161,6 +172,8 @@ const editorOn = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}
     grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]),
     ...options,
   });
+
+const DAY = 24 * 60 * 60 * 1000;
 
 const rowOf = (id: string) => screen.getByTestId(`monitor-row-${id}`);
 
@@ -245,6 +258,24 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-created-mon_judge")).toHaveTextContent(
         /^3 Dec 2026$/,
       );
+    });
+
+    /** @scenario "An evaluation whose model shuts down within 30 days says so" */
+    it("says under its model that it shuts down soon", () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T10:00:00Z") });
+      const settings = { model: "openai/gpt-5.4-nano", prompt: "Is it polite?" };
+      const config = { evaluatorType: "langevals/llm_boolean", settings };
+      state.monitors = [
+        monitor({ evaluator: { id: "evaluator_model", type: "evaluator", config } }),
+        monitor({ id: "mon_plain", name: "Plain" }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      vi.useRealTimers();
+
+      expect(within(rowOf("mon_judge")).getByTestId("monitor-model-notice")).toHaveTextContent(
+        "GPT-5.4 Nano shuts down on 1 April 2027. Pick another model before then.",
+      );
+      expect(within(rowOf("mon_plain")).queryByTestId("monitor-model-notice")).toBeNull();
     });
 
     /** @scenario Each row names the model its evaluator calls beside the cost a day */
@@ -450,6 +481,41 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("None");
     });
 
+    /** @scenario An older evaluation without runs this week says it had no results */
+    it("says an older evaluation had no results this week", () => {
+      state.monitors = [monitor({ createdAt: new Date(Date.now() - 30 * DAY).toISOString() })];
+      state.summaries = [];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(screen.getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
+        "No results in the last 7 days",
+      );
+    });
+
+    /** @scenario An evaluation whose traces stopped coming says since when */
+    it("says since when an evaluation judged nothing, only while traces should come", () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T10:00:00Z") });
+      const quietAt = Date.now() - 3 * DAY;
+      const ids = { mon_quiet: {}, mon_off: { enabled: false }, mon_batch: { level: "batch" } };
+      state.monitors = [
+        ...Object.entries(ids).map(([id, overrides]) => monitor({ id, ...overrides })),
+        monitor({ id: "mon_live" }),
+      ];
+      state.summaries = [
+        ...Object.keys(ids).map((monitorId) => summary({ monitorId, lastRunAt: quietAt })),
+        summary({ monitorId: "mon_live", lastRunAt: Date.now() - 2 * 60 * 60 * 1000 }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      vi.useRealTimers();
+
+      expect(screen.getByTestId("monitor-quiet-mon_quiet")).toHaveTextContent(
+        "No results since 21 Dec",
+      );
+      for (const id of ["mon_off", "mon_batch", "mon_live"]) {
+        expect(screen.queryByTestId(`monitor-quiet-${id}`)).toBeNull();
+      }
+    });
+
     /** @scenario An evaluation that is not running says so instead of waiting for traces */
     it("says an evaluation is off or paused when it has no results", () => {
       state.monitors = [
@@ -515,7 +581,7 @@ describe("given the online evaluations editor is on", () => {
       const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByTestId("monitor-result-mon_judge")).toHaveTextContent(
-        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival",
       );
       unmount();
 
@@ -877,7 +943,13 @@ describe("given an evaluation that was paused automatically", () => {
     expect(calls.written).toHaveBeenCalledWith(
       "getById",
       { projectId: "proj-1", id: "mon_judge" },
-      { id: "mon_judge", enabled: true, autoPausedAt: null, autoPausedReason: null },
+      {
+        id: "mon_judge",
+        enabled: true,
+        autoPausedAt: null,
+        autoPausedReason: null,
+        autoPausedCause: null,
+      },
     );
   });
 });

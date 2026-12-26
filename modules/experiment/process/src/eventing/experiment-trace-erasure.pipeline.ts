@@ -25,6 +25,7 @@ import {
   EXPERIMENT_TRACE_ROWS_ERASED_EVENT_TYPE,
 } from "@langwatch/experiment-contract";
 import {
+  TRACE_ERASURE_OWNER_DELAY_MS,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
   type TraceErasureTracesMarkedEventData,
   traceErasureTracesMarkedEventDataSchema,
@@ -212,6 +213,7 @@ export function buildExperimentTraceErasurePipeline({
     .withPeerSubscriber("eraseTraceRows", {
       eventType: TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
       data: traceErasureTracesMarkedEventDataSchema,
+      options: { delay: TRACE_ERASURE_OWNER_DELAY_MS },
       handle: (marked, context) =>
         eraseMarkedTraces({
           marked,

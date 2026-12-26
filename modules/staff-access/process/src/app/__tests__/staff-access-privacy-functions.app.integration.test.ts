@@ -22,6 +22,8 @@ type World = ReturnType<typeof staffAccessWorld>;
 const ACME_PROJECT = `${ACME.id}_project`;
 const SET = "privacy.set_pii_model_scope";
 const READ = "privacy.pii_model_scope";
+const ESTIMATES = "privacy.pii_read_around_estimates";
+const KEEP_FREE = "privacy.set_pii_model_kept_free";
 
 function world(): World {
   return staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
@@ -34,7 +36,7 @@ async function caller({
 }: {
   w: World;
   scopes: Parameters<typeof requestBody>[0]["scopes"];
-  name: typeof SET | typeof READ;
+  name: typeof SET | typeof READ | typeof KEEP_FREE | typeof ESTIMATES;
 }) {
   const session = await redeemedSession({
     world: w,
@@ -100,7 +102,62 @@ describe("the PII model scope ops functions", () => {
     });
   });
 
+  describe("given a redeemed org:metadata session on ACME naming the estimates", () => {
+    /** @scenario "privacy.pii_read_around_estimates answers a project's counted days as numbers" */
+    it("answers the days of an ACME project, and refuses one of Globex", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:metadata"], name: ESTIMATES });
+
+      const { output } = await call({ projectId: ACME_PROJECT, days: 7 });
+      expect(output).toEqual({
+        items: ["2026-12-21", "2026-12-22"].map((day) =>
+          expect.objectContaining({ day, windows: 7, characters: 50_000 }),
+        ),
+        total: 2,
+        truncated: false,
+        nextCursor: null,
+      });
+      const asked = { projectId: ACME_PROJECT, days: 7, limit: 1 };
+      const first = await call(asked);
+      expect(first.output).toMatchObject({ items: [{ day: "2026-12-21" }], truncated: true });
+      const { nextCursor: cursor } = first.output as { nextCursor: string };
+      const second = await call({ ...asked, cursor });
+      expect(second.output).toMatchObject({ items: [{ day: "2026-12-22" }], truncated: false });
+      const other = call({ projectId: `${GLOBEX.id}_project`, days: 7 });
+      await expect(codeOf(other)).resolves.toBe("project_not_found");
+      await expect(codeOf(call({ projectId: ACME_PROJECT, days: 31 }))).resolves.toBe(
+        "staff_function_bad_input",
+      );
+    });
+  });
+
   describe("given a redeemed org:support session on ACME naming privacy.set_pii_model_scope", () => {
+    /** @scenario "privacy.set_pii_model_scope sets, keeps and takes away the patterns" */
+    it("passes the patterns on as given: set, left out or null", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: SET });
+      const readAround = {
+        mode: "count",
+        patterns: [
+          { named: "sign_off" },
+          { pattern: "Contact:", unit: "characters", before: 0, after: 60 },
+        ],
+      };
+
+      const answered = await call({ ...SCOPE_INPUT, readAround });
+      await call(SCOPE_INPUT);
+      await call({ ...SCOPE_INPUT, readAround: null });
+
+      expect(answered.output).toMatchObject({ readAround });
+      expect(w.state.privacy.writes.map((write) => write.readAround)).toEqual([
+        readAround,
+        undefined,
+        null,
+      ]);
+      const unknownMode = call({ ...SCOPE_INPUT, readAround: { ...readAround, mode: "compare" } });
+      await expect(codeOf(unknownMode)).resolves.toBe("staff_function_bad_input");
+    });
+
     /** @scenario "privacy.set_pii_model_scope writes the scope through data privacy after the audit row" */
     it("writes the scope for ACME's project after the audit row and answers the scope", async () => {
       const w = world();
@@ -196,6 +253,41 @@ describe("the PII model scope ops functions", () => {
 
       await expect(codeOf(call(SCOPE_INPUT))).resolves.toBe("staff_access_audit_unavailable");
       expect(w.state.privacy.writes).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed org:support session on ACME naming privacy.set_pii_model_kept_free", () => {
+    /** @scenario "privacy.set_pii_model_kept_free marks the approved organization after the audit row" */
+    it("marks ACME after the audit row and answers the mark", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: KEEP_FREE });
+
+      const answered = await call({ keptFree: true });
+
+      expect(answered.output).toEqual({ keptFree: true, onFreeList: true });
+      const [asked] = w.state.privacy.keptFree;
+      expect(w.state.privacy.keptFree).toEqual([
+        { organizationId: ACME.id, keptFree: true, auditRowsBefore: asked?.auditRowsBefore },
+      ]);
+      const [write] = writesOf(w);
+      expect(write).toMatchObject({
+        userId: OLIVIA,
+        metadata: { functionName: KEEP_FREE, reason: expect.any(String) },
+      });
+      expect(w.state.audit.indexOf(write!)).toBeLessThan(asked?.auditRowsBefore ?? 0);
+    });
+
+    /** @scenario "privacy.set_pii_model_kept_free takes no organization of its own" */
+    it("refuses an input that names an organization or no mark", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: KEEP_FREE });
+
+      for (const input of [{}, { keptFree: true, organizationId: GLOBEX.id }]) {
+        await expect(codeOf(call(input)), JSON.stringify(input)).resolves.toBe(
+          "staff_function_bad_input",
+        );
+      }
+      expect(w.state.privacy.keptFree).toEqual([]);
     });
   });
 

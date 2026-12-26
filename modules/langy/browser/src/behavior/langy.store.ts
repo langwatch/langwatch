@@ -503,6 +503,8 @@ const emptyConversationState = () => ({
   // pending id belongs to the fresh chat the warm was fired for, and the warm
   // hook re-warms (and re-mints) for whatever the panel points at next.
   pendingConversationId: null as string | null,
+  // Only the ask that started a chat takes its follow-ups; any other start or switch ends that.
+  askOrigin: null as LangyAskOrigin | null,
 });
 
 /**
@@ -532,7 +534,7 @@ const freshAsk = ({
   isModelPickedByUser: false,
   modelSeededForConversationId: null,
   ...emptyConversationState(),
-  // AFTER the spread: emptyConversationState() nulls `pendingPrompt` and `draftVisibility`.
+  // AFTER the spread: emptyConversationState() nulls these three.
   pendingPrompt: prompt.trim() || null,
   draftVisibility: PAGE_STARTED_VISIBILITY,
   askOrigin: askedFrom === void 0 ? null : { from: askedFrom, conversationId: null, at: now },
@@ -1044,7 +1046,6 @@ export const useLangyStore = defineSlice<LangyState>({
       set({
         activeConversationId: id,
         historyLoadConversationId: id,
-        askOrigin: null,
         // The pick belongs to the conversation being left behind; the one
         // being opened seeds its own from the durable record (or the
         // default) once its history lands.
@@ -1068,7 +1069,6 @@ export const useLangyStore = defineSlice<LangyState>({
       set((state) => ({
         activeConversationId: null,
         historyLoadConversationId: null,
-        askOrigin: null,
         // A new chat starts on a BLANK composer. Without this, the half-typed
         // text abandoned in the last conversation is still sitting there,
         // primed to be sent into the new one. (`resetForScope` already

@@ -23,7 +23,9 @@ import type { ProjectionRegistry } from "../projections/projectionRegistry.ts";
 import { ProjectionRouter } from "../projections/projectionRouter.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationConfig, EventSourcedQueueProcessor } from "../queues/index.ts";
+import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import { EventUtils } from "../utils/event.utils.ts";
 import type {
   EventOrderingOptions,
@@ -40,6 +42,8 @@ import {
 } from "./handoff/commandHandoff.ts";
 import {
   type FailedHandoff,
+  type HandoffRefusal,
+  handoffRefusalOf,
   HANDOFF_PROCESS_NAME,
   handoffLaneKindSchema,
   handoffMessageKey,
@@ -74,6 +78,8 @@ export class EventSourcingService<
   private readonly globalRegistry?: ProjectionRegistry<Event>;
   private readonly handoffStore?: ProcessStore;
   private readonly prepareEventForProjection: (event: EventType) => EventType;
+  private readonly eventStoreGate: EventStoreGate<EventType> | undefined;
+  private readonly eventAdmission: EventAdmission<EventType> | undefined;
 
   constructor({
     pipelineName,
@@ -91,6 +97,8 @@ export class EventSourcingService<
     globalQueue,
     globalJobRegistry,
     prepareEventForProjection,
+    eventStoreGate,
+    eventAdmission,
     commandRegistrations,
     globalRegistry,
     handoffStore,
@@ -109,6 +117,8 @@ export class EventSourcingService<
     this.globalRegistry = globalRegistry;
     this.handoffStore = handoffStore;
     this.prepareEventForProjection = prepareEventForProjection ?? ((event) => event);
+    this.eventStoreGate = eventStoreGate;
+    this.eventAdmission = eventAdmission;
 
     // Process composition opts into this production-safety warning. Eventing
     // deliberately does not inspect the host environment itself.
@@ -140,6 +150,7 @@ export class EventSourcingService<
       executionTarget,
       replayMarkerChecker,
       retentionPolicyResolver,
+      eventAdmission,
       aggregateHistory: async ({ tenantId, aggregateId, occurredAtMs }) => {
         const events = await eventStore.getEvents({
           aggregateId,
@@ -349,8 +360,30 @@ export class EventSourcingService<
           "event.types": [...new Set(events.map((e) => e.type))].join(","),
         },
       },
-      (span) => this.storeEventsWithinSpan(events, context, span),
+      (span) => this.storeAdmittedEvents(events, context, span),
     );
+  }
+
+  /** Stores what the pipeline's admission and gate let through; with neither, every event. */
+  private async storeAdmittedEvents(
+    produced: readonly EventType[],
+    context: EventStoreReadContext<EventType>,
+    span: Span,
+  ): Promise<void> {
+    EventUtils.validateTenantId(context, "storeEvents");
+    const events =
+      this.eventAdmission && produced.length > 0
+        ? await this.eventAdmission({ tenantId: String(context.tenantId), events: produced })
+        : produced;
+    if (events.length === 0 && produced.length > 0) return;
+    if (!this.eventStoreGate) return this.storeEventsWithinSpan(events, context, span);
+    await this.eventStoreGate({
+      tenantId: String(context.tenantId),
+      events,
+      store: async (admitted) => {
+        if (admitted.length > 0) await this.storeEventsWithinSpan(admitted, context, span);
+      },
+    });
   }
 
   /** The body of `storeEvents`'s active span: validate, enrich, persist, then dispatch. */
@@ -531,6 +564,8 @@ export class EventSourcingService<
         incrementEsHandoffTotal({
           pipelineName: this.pipelineName,
           laneKind: failure.kind,
+          laneName: failure.lane,
+          reason: handoffRefusalOf(failure.error),
           outcome,
         });
       }
@@ -568,7 +603,12 @@ export class EventSourcingService<
         now: nowEpochMs(),
       });
       this.logger.warn(
-        { pipelineName: this.pipelineName, aggregateId, lanes },
+        {
+          pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
+          aggregateId,
+          lanes,
+        },
         "Lanes failed to stage; recorded in the hand-off outbox for re-drive",
       );
       return "recorded";
@@ -576,6 +616,7 @@ export class EventSourcingService<
       this.logger.error(
         {
           pipelineName: this.pipelineName,
+          tenantId: context.tenantId,
           aggregateId,
           lanes,
           error: error instanceof Error ? error.message : String(error),
@@ -627,6 +668,8 @@ export class EventSourcingService<
     incrementEsHandoffTotal({
       pipelineName: this.pipelineName,
       laneKind: kind,
+      laneName: lane,
+      reason: "none",
       outcome: "redriven",
     });
   }
@@ -685,7 +728,7 @@ export class EventSourcingService<
           sender,
           pipeline: this.pipelineName,
           command,
-          record: (refused) => this.recordRefusedCommands(refused),
+          record: (request) => this.recordRefusedCommands(request),
           defaultDelayMs: this.queueManager.getCommandDefaultDelay(command),
           now: nowEpochMs,
         }),
@@ -697,7 +740,13 @@ export class EventSourcingService<
    * Records command sends a finished drain refused, one row per send, so the next process
    * stages them (specs/background/queue-drain-send-gate.feature). A throw means they were not.
    */
-  private async recordRefusedCommands(refused: readonly CommandHandoffPayload[]): Promise<void> {
+  private async recordRefusedCommands({
+    refused,
+    reason,
+  }: {
+    refused: readonly CommandHandoffPayload[];
+    reason: HandoffRefusal;
+  }): Promise<void> {
     if (!this.handoffStore || refused.length === 0) return;
     const traceCarrier: Record<string, string> = {};
     propagation.inject(otelContext.active(), traceCarrier);
@@ -724,7 +773,10 @@ export class EventSourcingService<
         incrementEsHandoffTotal({
           pipelineName: this.pipelineName,
           laneKind: HANDOFF_COMMAND_INTENT,
+          laneName: command,
+          reason,
           outcome: "unrecorded",
+          rows: sends.length,
         });
         this.logger.error(
           {
@@ -740,7 +792,10 @@ export class EventSourcingService<
       incrementEsHandoffTotal({
         pipelineName: this.pipelineName,
         laneKind: HANDOFF_COMMAND_INTENT,
+        laneName: command,
+        reason,
         outcome: "recorded",
+        rows: sends.length,
       });
       this.logger.warn(
         { pipelineName: this.pipelineName, command, sends: sends.length },
@@ -763,6 +818,8 @@ export class EventSourcingService<
     incrementEsHandoffTotal({
       pipelineName: this.pipelineName,
       laneKind: HANDOFF_COMMAND_INTENT,
+      laneName: refused.command,
+      reason: "none",
       outcome: "redriven",
     });
   }

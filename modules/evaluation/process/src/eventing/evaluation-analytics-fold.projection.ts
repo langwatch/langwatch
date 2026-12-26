@@ -11,6 +11,7 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
+  isAuditEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   type FoldProjectionOptions,
@@ -19,6 +20,7 @@ import {
   type FoldEventHandlers,
 } from "@langwatch/eventing";
 
+import { holdsLaterReport } from "../rules/evaluation-reported-again.rules.ts";
 import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
 import { type EvaluationAnalyticsData } from "./evaluation-analytics-row.projection.ts";
 
@@ -83,11 +85,14 @@ export class EvaluationAnalyticsFoldProjection
 
   override options: FoldProjectionOptions = {
     eventOrdering: "acceptedAt",
+    // An evaluation reported again keeps one idempotency key, and its latest result.
+    lastCopyWins: true,
     refoldOnStoreMiss: true,
     trustAbsentMiss: true,
     refoldOnOutOfOrder: false,
     readWindow: { widthMs: EVALUATION_ANALYTICS_READ_WINDOW_MS },
     coalesceMaxBatch: EVALUATION_ANALYTICS_COALESCE_MAX_BATCH,
+    enqueue: { filter: (event) => !isAuditEvaluationReport(event) },
   };
 
   constructor(deps: { store: FoldProjectionStore<EvaluationAnalyticsData> }) {
@@ -121,6 +126,11 @@ export class EvaluationAnalyticsFoldProjection
       costId: null,
       attributes: {},
     };
+  }
+
+  /** A replay hands over what the enqueue filter declines: an audit leaves the state alone. */
+  override apply(state: EvaluationAnalyticsData, event: { type: string }): EvaluationAnalyticsData {
+    return isAuditEvaluationReport(event) ? state : super.apply(state, event);
   }
 
   handleEvaluationScheduled(
@@ -181,6 +191,7 @@ export class EvaluationAnalyticsFoldProjection
     event: EvaluationReportedEvent,
     state: EvaluationAnalyticsData,
   ): EvaluationAnalyticsData {
+    if (holdsLaterReport({ run: state, reportedAt: event.occurredAt })) return state;
     return {
       ...state,
       evaluationId: event.data.evaluationId,

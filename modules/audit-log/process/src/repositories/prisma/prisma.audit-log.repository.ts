@@ -12,6 +12,7 @@ import {
   type RecordedAuditLogEntry,
   type RecordedSinceInput,
 } from "@langwatch/audit-log-contract";
+import { auditedProjectIds } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import { Prisma } from "@langwatch/prisma-client/generated";
 
@@ -52,6 +53,9 @@ const exportSelect = {
   userAgent: true,
   targetKind: true,
   targetId: true,
+  args: true,
+  before: true,
+  after: true,
 } as const;
 
 const auditLogExportEntriesSchema = auditLogExportEntrySchema.array();
@@ -125,11 +129,26 @@ export class PrismaAuditLogRepository
   }
 
   async findEntityHistory(input: ListAuditLogEntityHistoryInput): Promise<AuditLogHistoryEntry[]> {
+    const { entityId, exceptUserIds } = input;
     const entries = await this.prisma.auditLog.findMany({
       where: {
         projectId: input.projectId,
         action: { startsWith: input.actionPrefix },
-        OR: input.argumentNames.map((name) => ({ args: { path: [name], equals: input.entityId } })),
+        ...(entityId === undefined
+          ? {}
+          : {
+              OR: [
+                ...input.argumentNames.map((name) => ({
+                  args: { path: [name], equals: entityId },
+                })),
+                ...(input.includesTarget ? [{ targetId: entityId }] : []),
+              ],
+            }),
+        ...(input.succeededOnly ? { error: null } : {}),
+        // `notIn` alone would also drop the rows that name nobody.
+        ...(exceptUserIds
+          ? { AND: [{ OR: [{ userId: null }, { userId: { notIn: [...exceptUserIds] } }] }] }
+          : {}),
       },
       orderBy: { createdAt: "desc" },
       take: input.limit,
@@ -175,6 +194,11 @@ export class PrismaAuditLogRepository
       select: exportSelect,
     });
 
-    return auditLogExportEntriesSchema.parse(entries);
+    return auditLogExportEntriesSchema.parse(
+      entries.map(({ args, before, after, ...entry }) => ({
+        ...entry,
+        auditedProjectIds: auditedProjectIds({ ...entry, details: [args, before, after] }),
+      })),
+    );
   }
 }

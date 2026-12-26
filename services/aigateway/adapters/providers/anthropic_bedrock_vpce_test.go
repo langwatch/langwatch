@@ -45,6 +45,18 @@ func bfschemasNewCtx() *bfschemas.BifrostContext {
 	return bfschemas.NewBifrostContext(context.Background(), time.Time{})
 }
 
+// @scenario "A managed-Bedrock private endpoint is honored on the translated lane"
+func TestMessagesTranslated_BedrockVPCE_KeepsTheTextBesideAToolCall(t *testing.T) {
+	upstream := newBedrockUpstream(t, "application/json", []byte(converseWhole(converseText+","+converseCall, "tool_use")))
+	resp, err := newLocalRouter(t).Dispatch(context.Background(), vpceMessagesRequest(), vpceBedrockCred(upstream.server.URL))
+	require.NoError(t, err)
+	content := gjson.GetBytes(resp.Body, "content").Array()
+	require.Len(t, content, 2, string(resp.Body))
+	assert.Equal(t, "Let me look.", content[0].Get("text").String())
+	assert.Equal(t, "tool_use", content[1].Get("type").String())
+	assert.Equal(t, "look", content[1].Get("name").String())
+}
+
 func vpceMessagesRequest() *domain.Request {
 	return &domain.Request{
 		Type:  domain.RequestTypeMessages,

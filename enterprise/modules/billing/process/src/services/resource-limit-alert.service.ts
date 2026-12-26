@@ -20,7 +20,10 @@ type ResourceLimitAlertDependencies = Readonly<{
   cooldown: BillingCooldownCache;
   organizations: Pick<BillingUsageLimitOrganization, "findWithAdmins">;
   plans: Pick<SaaSPlanProviderService, "getActivePlan">;
-  notices: Pick<NotificationService, "sendSlackResourceLimitAlert" | "sendSlackSeatRequest">;
+  notices: Pick<
+    NotificationService,
+    "sendSlackResourceLimitAlert" | "sendSlackSeatRequest" | "sendSlackPiiNotChargeable"
+  >;
   errors: BillingErrorReporter;
 }>;
 
@@ -29,6 +32,9 @@ export class ResourceLimitAlertService {
   static create(dependencies: ResourceLimitAlertDependencies): ResourceLimitAlertService {
     return new ResourceLimitAlertService(dependencies);
   }
+
+  /** Organizations whose not chargeable notice is being sent, so two refusals send one. */
+  readonly #noticing = new Set<string>();
 
   private constructor(private readonly dependencies: ResourceLimitAlertDependencies) {}
 
@@ -73,6 +79,38 @@ export class ResourceLimitAlertService {
       errors.capture(error instanceof Error ? error : new Error(String(error)), {
         organizationId,
         limitType,
+      });
+      await cooldown.delete(cooldownKey);
+    }
+  }
+
+  /** Operators hear an admin accepted the PII price with no bill to charge; never throws. */
+  async notifyPiiNotChargeable(input: { organizationId: string }): Promise<void> {
+    if (!this.dependencies.isSaas || this.#noticing.has(input.organizationId)) return;
+    this.#noticing.add(input.organizationId);
+    try {
+      await this.#sendPiiNotChargeable(input);
+    } finally {
+      this.#noticing.delete(input.organizationId);
+    }
+  }
+
+  async #sendPiiNotChargeable({ organizationId }: { organizationId: string }): Promise<void> {
+    const { cooldown, plans, notices, errors } = this.dependencies;
+    const cooldownKey = `${organizationId}:pii_not_chargeable`;
+    if (await cooldown.find(cooldownKey)) return;
+    await cooldown.set(cooldownKey, true);
+    try {
+      const plan = await plans.getActivePlan(organizationId).catch(() => null);
+      const sent = await notices.sendSlackPiiNotChargeable({
+        organizationId,
+        planName: plan?.name ?? "unknown",
+      });
+      if (!sent) await cooldown.delete(cooldownKey);
+    } catch (error) {
+      logger.error({ error, organizationId }, "[billing] PII not chargeable notice failed");
+      errors.capture(error instanceof Error ? error : new Error(String(error)), {
+        organizationId,
       });
       await cooldown.delete(cooldownKey);
     }
