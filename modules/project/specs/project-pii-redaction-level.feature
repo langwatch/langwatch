@@ -19,6 +19,13 @@ Feature: A project's PII redaction level on the management API
     And the response carries the new name and the PII redaction level STRICT
 
   @unit
+  Scenario: A PII redaction level that is refused leaves the whole project as it was
+    Given a project of an organization LangWatch pays the PII model for
+    When the project is patched with a new name and another PII redaction level
+    Then the response is 409 pii_financing_acceptance_required
+    And neither the name nor the level is written
+
+  @unit
   Scenario: A PATCH without a PII redaction level leaves it alone
     Given a project in the credential's organization
     When the project is patched with only a new name

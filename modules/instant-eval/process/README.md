@@ -150,10 +150,10 @@ getJudgeLimits(): InstantEvalClassifierLimits;
 
 #### `priceOf`
 
-What judging these input tokens cost LangWatch and what the customer is charged, in USD.
+What a judgement cost LangWatch and what the customer is charged, in USD: its input tokens at the listed rate, or `costNanoUsd`, the summed cost of its calls, when it was routed.
 
 ```typescript
-priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
+priceOf(input: { inputTokens: number; costNanoUsd?: number }): { costUsd: number; priceUsd: number; };
 ```
 
 #### `recordSpendForHostedCalls`
@@ -161,7 +161,7 @@ priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
 Main's hosted-call recorder: a Connect licence's judgements, billed to the calling key. It throws where the spend spine is not registered, so the caller keeps the spend and retries.
 
 ```typescript
-recordSpendForHostedCalls(input: { projectId: string; virtualKeyId: string; inputTokens: number; requests: number; costUsd: number; priceUsd: number; occurredAt: Instant; }): Promise<void>;
+recordSpendForHostedCalls(input: { projectId: string; virtualKeyId: string; inputTokens: number; requests: number; costUsd: number; priceUsd: number; occurredAt: Instant; /** The caller's id for this spend, the same on a retry, so it is billed once. */ batchId?: string; }): Promise<void>;
 ```
 
 #### `findResultsByTrace`

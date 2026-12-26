@@ -3080,6 +3080,9 @@ importers:
       '@langwatch/instant-eval-judge-contract':
         specifier: workspace:*
         version: link:../../../../modules/instant-eval-judge/contract
+      '@langwatch/ksuid':
+        specifier: workspace:*
+        version: link:../../../../packages/ksuid
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../../packages/observability
@@ -7915,6 +7918,9 @@ importers:
       '@langwatch/feature-flag-contract':
         specifier: workspace:*
         version: link:../../feature-flag/contract
+      '@langwatch/handled-error':
+        specifier: workspace:*
+        version: link:../../../packages/handled-error
       '@langwatch/redaction':
         specifier: workspace:*
         version: link:../../../packages/redaction

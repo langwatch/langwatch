@@ -61,6 +61,7 @@ import {
   PiiRedactionSpendService,
 } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const PROJECT_ID = dataPrivacyTestGraph.projectId;
 const ORGANIZATION_ID = dataPrivacyTestGraph.organizationId;
@@ -354,6 +355,8 @@ function setup({
       selfHosted,
       entitlements,
       payers: PiiRedactionPayerService.create({ featureFlags, billing, now: () => Date.now() }),
+      financing: financingOverMemory({ featureFlags, selfHosted, now: () => Date.now() }).financing,
+      checkPayers: everyCheckPriced,
       spend,
       metrics: {
         modelFellBack: (reason, scope) => {

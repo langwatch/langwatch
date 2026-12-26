@@ -56,3 +56,17 @@ Feature: Scenario child execution contract stays private to the child
     Given a child process started without a stated egress policy
     When it reads the policy an HTTP target would be dialled through
     Then it fails by naming the variable instead of defaulting the fence open
+
+  # ---------------------------------------------------------------------------
+  # The answer the child writes
+  # ---------------------------------------------------------------------------
+
+  # The answer is one line on stdout, beside the child's log lines, and it can be
+  # longer than a pipe holds at once. A second writer would put its line inside
+  # it, and the parent would then read no answer at all.
+
+  @integration
+  Scenario: No log line lands inside the child's answer
+    Given a child process that logs and then answers
+    When the child process ends
+    Then its log lines were written by the thread that writes the answer
