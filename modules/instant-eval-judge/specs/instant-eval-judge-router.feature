@@ -109,7 +109,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: A pair names decision models only
     Given a route table pairing an LLM backend, or a pair member whose fallback is an LLM
     When the deployment starts
-    Then the table is refused as malformed, since an LLM's yes or no would always win the pair
+    Then the table is refused as malformed, since how sure an LLM says it is and a decision model's probability are not one scale
 
   @unit
   Scenario: A slot is picked by job, length bucket and arithmetic flag
@@ -287,6 +287,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an LLM that answers for a decision primary that is down is asked, only for the kinds that escalate
     And a guardrail is asked wherever the same check run directly is
     And a send's worst case counts the longer prompt only where the number is asked
+
+  @unit
+  Scenario: A model that already answered a question is not asked it again
+    Given a decision primary that is down and an LLM that answers in its place, unsure
+    When that LLM is also the escalation, or a fallback of an escalation that is down
+    Then its answer is kept and it is neither asked nor billed a second time
+    And only an escalation that was asked and failed is named by the routing
 
   @unit
   Scenario: How sure an LLM says it is never reaches a verdict
