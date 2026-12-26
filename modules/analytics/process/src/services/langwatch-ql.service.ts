@@ -29,7 +29,7 @@ import {
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
-  assertNoUnsupportedTableModifiers,
+  assertPlainStatementShapes,
   isScopingWindow,
   readableMemberWindows,
   scopeLangWatchQL,
@@ -375,7 +375,7 @@ export class LangWatchQLService {
       ...(timeWindow ? { timeWindow } : {}),
       awaitingTimeWindow: validation.awaitingTimeWindow,
     });
-    // An unwindowed pass is not scoped, so the FINAL/SAMPLE refusal runs here too.
+    // An unwindowed pass is not scoped, so the set-test and FINAL/SAMPLE refusals run here.
     const runSql = window
       ? scopeLangWatchQL({
           sql,
@@ -385,7 +385,7 @@ export class LangWatchQLService {
           projectIds: [project.id],
         })
       : sql;
-    if (!window) assertNoUnsupportedTableModifiers({ sql, views: this.views, database });
+    if (!window) assertPlainStatementShapes({ sql, views: this.views, database });
     return lwqlPassRun.runAs({
       executor: this.route.getExecutor({ executor: routed, tenantIds: [project.id], kind: "pass" }),
       sql: runSql,

@@ -166,6 +166,10 @@ describe("given a statement whose names the twin would break", () => {
   it.each([
     ["a column as database.view.column", `SELECT lwql.${VIEW}.Model FROM lwql.${VIEW}`],
     ["a WITH spelt like the view", `WITH ${VIEW} AS (SELECT 1 AS n) SELECT n FROM ${VIEW}`],
+    [
+      "a WITH spelt like the view in upper case",
+      `WITH ${VIEW.toUpperCase()} AS (SELECT 1 AS n) SELECT n FROM ${VIEW.toUpperCase()}`,
+    ],
     ["a SELECT alias spelt like the view", `SELECT count() AS ${VIEW} FROM ${VIEW}`],
     ["a quoted view name", `SELECT Model FROM \`${VIEW}\``],
     ["the view twice in one FROM, unaliased", `SELECT count() FROM ${VIEW} CROSS JOIN ${VIEW}`],

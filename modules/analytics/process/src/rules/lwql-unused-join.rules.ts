@@ -123,7 +123,7 @@ function unjoinedEdit({
     defaultDatabase: facts.database,
   });
   if (!unread.has(qualified)) return [];
-  if (written === undefined && facts.withNames.has(name.toLowerCase())) return [];
+  if (written === undefined && facts.withNames.has(name)) return [];
   const { start, end } = getSpan(table);
   const text = facts.sql.slice(start, end);
   // A quoted name ends in its quote, so it is left as written.
