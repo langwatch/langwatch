@@ -27,7 +27,7 @@ export type ErrorFacts = { type: string; message: string; stack?: string } & Rec
 const AI_SDK_MARKER = Symbol.for("vercel.ai.error");
 /** Set on an error whose sentence is another service's answer. */
 const RELAYED_MARKER = Symbol.for("langwatch.relayed-error");
-/** Set on an error of ours whose name or status is also a client's: its sentence quotes no input. */
+/** Set on an error of ours that has a client's name or a status: its sentence quotes no input. */
 const OWN_SENTENCE_MARKER = Symbol.for("langwatch.own-sentence");
 const MAX_CHAIN_DEPTH = 8;
 /** Redis commands whose arguments carry a password. */

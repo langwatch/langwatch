@@ -380,7 +380,7 @@ findRunVersions(input: FindRunDatasetVersionsInput): Promise<DatasetVersionRunLi
 
 |             |                                        |
 | ----------- | -------------------------------------- |
-| Declared at | `src/transport/dataset.rest.ts:153`    |
+| Declared at | `src/transport/dataset.rest.ts:154`    |
 | Base URL    | `/api/dataset`, twin `/api/v1/dataset` |
 | Addressing  | dated                                  |
 | Credential  | project                                |

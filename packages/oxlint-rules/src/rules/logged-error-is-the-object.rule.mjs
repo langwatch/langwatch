@@ -180,17 +180,17 @@ export const loggedErrorIsTheObjectRule = defineRule({
     errorText: {
       what: "This log line holds an error's message as text.",
       why: "The logger removes customer text only from an error object; a string goes out unchanged.",
-      fix: 'Pass the error itself: `logger.warn({ error }, "what failed")`.',
+      fix: 'Pass the error itself: `logger.warn({ error }, "what failed")`. See the `platform-primitives` skill.',
     },
     spanErrorText: {
       what: "This span holds an error's message as text.",
       why: "A span is stored and shown like a log line, and the message can quote customer text.",
-      fix: 'Set the error\'s type: `span.setAttribute("error.type", error.name)`.',
+      fix: 'Set the error\'s type: `span.setAttribute("error.type", error.name)`. See the `platform-primitives` skill.',
     },
     unreadText: {
       what: "This log line holds input or a provider's answer as it arrived.",
       why: "It is customer text, and the logger cannot see inside a string.",
-      fix: "Log its length and the ids beside it: `{ projectId, length: raw.length }`.",
+      fix: "Log its length and the ids beside it: `{ projectId, length: raw.length }`. See the `platform-primitives` skill.",
     },
   },
   create(context) {

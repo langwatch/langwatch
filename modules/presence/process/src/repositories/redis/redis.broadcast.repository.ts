@@ -275,7 +275,10 @@ export class RedisBroadcastRepository implements PresenceBroadcast, PresenceEmit
     if (!emitter || listenerCount === 0) return 0;
 
     const data = { event, timestamp: nowInstant().epochMilliseconds };
-    this.logger.debug({ tenantId, event, listenerCount, eventType }, "Emitting SSE event locally");
+    this.logger.debug(
+      { tenantId, eventLength: event.length, listenerCount, eventType },
+      "Emitting SSE event locally",
+    );
     emitter.emit(eventType, data);
     return listenerCount;
   }

@@ -21,7 +21,7 @@ const MARKER = "zq7marka";
 function refusingRedis() {
   const messages = new EventEmitter();
   const subscriber: IORedis = createApiFixture<IORedis>({
-    on: (event: string | symbol, handler: (...args: unknown[]) => void) => {
+    on: (event: string | symbol, handler: Parameters<EventEmitter["on"]>[1]) => {
       messages.on(event, handler);
       return subscriber;
     },

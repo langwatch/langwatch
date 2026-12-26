@@ -203,12 +203,16 @@ export class IngestionKeyRevokeIncompleteError extends HandledError {
   }
 }
 
+/** The log keeps the sentence of an error with a status only when it is marked as our own. */
+const OWN_SENTENCE: unique symbol = Symbol.for("langwatch.own-sentence");
+
 /**
  * A puller could not obtain the bearer its provider calls need. Three reasons
  * because they are three next actions: fill the credential in, fix it, or try
  * again. `message` names the status at most, never the provider's reply.
  */
 export class ProviderSignInError extends Error {
+  readonly [OWN_SENTENCE] = true;
   readonly reason: "not_configured" | "refused" | "malformed_response";
   /** The sign-in endpoint's status, when the failure had one. */
   readonly status: number | null;
@@ -219,8 +223,6 @@ export class ProviderSignInError extends Error {
   ) {
     super(message);
     this.name = "ProviderSignInError";
-    // The log keeps the sentence of an error with a status only when it is marked as our own.
-    Object.defineProperty(this, Symbol.for("langwatch.own-sentence"), { value: true });
     this.reason = params.reason;
     this.status = params.status ?? null;
   }

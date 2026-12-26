@@ -36,7 +36,7 @@ const POSTGRES_INPUT_STATE = /^(?:22|23|42|P0)[A-Z\d]{3}$/;
 /** The classes whose sentence quotes a value also where Prisma's driver gives them a kind. */
 const POSTGRES_VALUE_STATE = /^(?:22|P0)[A-Z\d]{3}$/;
 
-/** An error of a client that holds the request it sent or the answer it got, as nodemailer's text. */
+/** An error of a client that holds the request it sent or the answer it got, also as text. */
 export function carriesRequest(error: ForeignError): boolean {
   if (typeof error.response === "string" && error.response.length > 0) return true;
   return REQUEST_FIELDS.some((field) => isObject(error[field]));
