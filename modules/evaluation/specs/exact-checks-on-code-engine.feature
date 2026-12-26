@@ -7,8 +7,8 @@ Feature: Exact checks run on the code engine
   ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist`,
   `langevals/valid_format`, `ragas/context_precision`, `ragas/context_recall` and
   `ragas/context_f1` keep their type, settings and results. Each runs as a short Python
-  program written from its settings, in the NLP service's code sandbox. langevals answers only a
-  guardrail call, and a server whose sandbox cannot run the program.
+  program written from its settings, in the NLP service's code sandbox, guardrails included.
+  langevals answers only a streamed chunk, and a server whose sandbox cannot run the program.
 
   Rule: the code engine answers, with nothing for the customer to set up
 
@@ -72,11 +72,35 @@ Feature: Exact checks run on the code engine
       When the program is written
       Then the value is one string in it, and the program runs only the check
 
+  Rule: a guardrail runs as code too, and never passes unjudged
+
+    @unit
+    Scenario: A guardrail runs on the code engine within its own time
+      Given a guardrail on a request, on a response, or on an API call
+      When it runs an exact check
+      Then the code engine runs the program, and langevals is not called
+      And the code is stopped after 10 seconds, before the gateway's 12 seconds are over
+
+    @unit
+    Scenario: A guardrail whose check found no room in the sandbox follows its failure mode
+      Given a gateway guardrail that runs an exact check
+      When the code engine answers 503 because it has no room for the run
+      Then the check gives no verdict, and langevals is not called
+      And a guardrail that fails closed blocks the request
+      And one that fails open lets it through, listed as failed open
+
+    @integration
+    Scenario: A guardrail call whose check found no room in the sandbox does not pass
+      Given a project whose guardrail calls fail closed (ADR-282)
+      When a guardrail call runs an exact check, and the code engine has no room for it
+      Then the call answers 200 with passed false and a code
+
   Rule: langevals answers only where the code engine cannot
 
     @unit
-    Scenario: A guardrail call stays on langevals
-      When an exact check runs as a guardrail
+    Scenario: A streamed chunk stays on langevals
+      Given a gateway guardrail that reads each chunk of a streamed answer, and has 50 ms for it
+      When an exact check runs on a chunk
       Then langevals answers, and the code engine is not asked
 
     @unit

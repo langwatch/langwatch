@@ -3,10 +3,11 @@
  * Checking a call with a guardrail that names its evaluator and label itself.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
-import type {
-  EvaluationApi,
-  GuardrailCheckInput,
-  GuardrailCheckOutcome,
+import {
+  type EvaluationApi,
+  EvaluatorExecutionError,
+  type GuardrailCheckInput,
+  type GuardrailCheckOutcome,
 } from "@langwatch/evaluation-contract";
 import type { GatewayGuardrailResource } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -66,11 +67,14 @@ function checkerOf({
   guardrail = {},
   outcome = PASSED,
   hangs = false,
+  failure,
 }: {
   evaluator: SeededEvaluator;
   guardrail?: Partial<GatewayGuardrailResource>;
   outcome?: GuardrailCheckOutcome;
   hangs?: boolean;
+  /** What the evaluator's run throws, in place of an outcome. */
+  failure?: Error;
 }) {
   const ran: GuardrailCheckInput[] = [];
   const store = MemoryGatewayStore.create();
@@ -102,6 +106,7 @@ function checkerOf({
           );
           return { status: "stopped", by: "cancelled" };
         }
+        if (failure) throw failure;
         return outcome;
       },
     }),
@@ -417,6 +422,27 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
 
     expect(ran).toMatchObject([{ data: { input: "", output: REPLY.output } }]);
   });
+
+  /** @scenario "A guardrail whose check found no room in the sandbox follows its failure mode" */
+  it.each([
+    ["FAIL_CLOSED", { decision: "block", policies_triggered: ["gr-1"], failed_open: [] }],
+    ["FAIL_OPEN", { decision: "allow", failed_open: [{ id: "gr-1" }] }],
+  ] as const)(
+    "gives no pass to a check the sandbox had no room for, %s",
+    async (failureMode, verdict) => {
+      const { check, ran } = checkerOf({
+        evaluator: { versions: [builtIn("langevals/basic")] },
+        guardrail: { failureMode },
+        failure: new EvaluatorExecutionError("Evaluator cannot be reached", {
+          httpStatus: 503,
+          retryable: true,
+        }),
+      });
+
+      await expect(check()).resolves.toMatchObject({ status: "evaluated", verdict });
+      expect(ran).toMatchObject([{ evaluatorType: "langevals/basic" }]);
+    },
+  );
 
   /** @scenario "A slow evaluator follows the guardrail's failure mode" */
   it.each([

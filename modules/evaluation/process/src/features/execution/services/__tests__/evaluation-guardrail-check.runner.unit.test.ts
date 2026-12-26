@@ -10,6 +10,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
@@ -46,11 +47,13 @@ function hangsUntilAborted(input: { signal?: AbortSignal | undefined }): Promise
 }
 
 function guardrailsOver({
-  executeCode,
-  runWorkflow,
+  executeCode = unused("evaluators.executeCode"),
+  executeNative = unused("evaluators.executeNative"),
+  runWorkflow = unused("workflowExecutor.run"),
 }: {
-  executeCode: EvaluatorApi["executeCode"];
-  runWorkflow: EvaluationExecutionDeps["workflowExecutor"]["run"];
+  executeCode?: EvaluatorApi["executeCode"];
+  executeNative?: EvaluatorApi["executeNative"];
+  runWorkflow?: EvaluationExecutionDeps["workflowExecutor"]["run"];
 }) {
   const deps: EvaluationExecutionDeps = {
     runs: MemoryEvaluationRunRepository.create(),
@@ -64,6 +67,8 @@ function guardrailsOver({
     langevalsClient: { evaluate: unused("langevalsClient.evaluate") },
     evaluators: createApiFixture<EvaluatorApi>({
       executeCode,
+      executeNative,
+      augmentResult: ({ result }) => result,
       resolveWorkflowVersion: async () => ({ kind: "published" }),
     }),
     workflowExecutor: { run: runWorkflow },
@@ -136,6 +141,34 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
       );
     });
   });
+  describe("when the guardrail runs an exact check", () => {
+    /** @scenario "A guardrail runs on the code engine within its own time" */
+    it("runs its program, stopped after 10 seconds", async () => {
+      const executeNative = vi.fn<EvaluatorApi["executeNative"]>(async () => passing);
+      const { guardrails } = guardrailsOver({ executeNative });
+
+      const outcome = await guardrails.check({ ...check, evaluatorType: "langevals/basic" });
+
+      expect(outcome).toEqual({ status: "evaluated", result: passing });
+      expect(executeNative).toHaveBeenCalledWith(
+        expect.objectContaining({ exactCheck: expect.objectContaining({ timeoutMs: 10_000 }) }),
+      );
+    });
+
+    /** @scenario "A guardrail whose check found no room in the sandbox follows its failure mode" */
+    it("gives no result when the sandbox has no room, and does not ask langevals", async () => {
+      const { guardrails } = guardrailsOver({
+        executeNative: async () => {
+          throw new WorkflowExecutionFailedError({ meta: { upstreamStatus: 503 } });
+        },
+      });
+
+      await expect(
+        guardrails.check({ ...check, evaluatorType: "langevals/basic" }),
+      ).rejects.toMatchObject({ code: "evaluator_execution_error", httpStatus: 503 });
+    });
+  });
+
   describe("when the caller cancels a code evaluator guardrail", () => {
     /** @scenario "the caller's cancellation reaches the evaluator" */
     it("aborts the signal the code evaluator runs under", async () => {

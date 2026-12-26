@@ -1,3 +1,4 @@
+import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
@@ -38,11 +39,13 @@ function exactCheck({
   evaluatorType = "langevals/exact_match",
   data = DATA,
   isGuardrail = false,
+  guardrailDirection,
 }: {
   answer?: () => SingleEvaluationResult;
   evaluatorType?: ExactCheckType;
   data?: Record<string, unknown>;
   isGuardrail?: boolean;
+  guardrailDirection?: GuardrailCheckDirection;
 } = {}) {
   const { logger, lines } = createTestLogger();
   const codeRuns: NativeEvaluatorExecutionInput[] = [];
@@ -77,6 +80,7 @@ function exactCheck({
       droppedCategories: [],
       onlineEvaluation: undefined,
       isGuardrail,
+      guardrailDirection,
     });
   return { run, codeRuns, langevalsRuns, recorded, lines };
 }
@@ -199,10 +203,30 @@ describe("given a check of retrieved contexts", () => {
   });
 });
 
+describe("given a guardrail", () => {
+  /** @scenario "A guardrail runs on the code engine within its own time" */
+  it.each(["request", "response", undefined] as const)(
+    "runs the program and stops it after 10 seconds, direction %s",
+    async (guardrailDirection) => {
+      const { run, codeRuns, langevalsRuns } = exactCheck({
+        isGuardrail: true,
+        guardrailDirection,
+      });
+
+      expect(await run()).toEqual(PASSED);
+      expect(codeRuns).toMatchObject([{ exactCheck: { timeoutMs: 10_000 } }]);
+      expect(langevalsRuns).toEqual([]);
+    },
+  );
+});
+
 describe("given a call langevals answers", () => {
-  /** @scenario "A guardrail call stays on langevals" */
-  it("does not ask the code engine for a guardrail", async () => {
-    const { run, codeRuns } = exactCheck({ isGuardrail: true });
+  /** @scenario "A streamed chunk stays on langevals" */
+  it("does not ask the code engine for a streamed chunk", async () => {
+    const { run, codeRuns } = exactCheck({
+      isGuardrail: true,
+      guardrailDirection: "stream_chunk",
+    });
 
     expect(await run()).toEqual(FROM_LANGEVALS);
     expect(codeRuns).toEqual([]);

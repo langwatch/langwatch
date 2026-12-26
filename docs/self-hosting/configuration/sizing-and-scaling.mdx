@@ -260,6 +260,19 @@ To stop any single statement from a worker running too long, add `statement_time
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
+### Exact checks used as guardrails
+
+A guardrail that runs an exact match, basic rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. The more code runs at once, the longer it waits. On one CPU and 1 GiB:
+
+| Checks at once | Basic rule, typical and slowest 5% | SQL format, typical and slowest 5% |
+| -------------- | --------------------------------- | --------------------------------- |
+| 1              | 0.06 s, 0.07 s                    | 0.12 s, 0.14 s                    |
+| 8              | 0.7 s, 0.8 s                      | 1.3 s, 1.5 s                      |
+| 16             | 1.5 s, 2 s                        | 2.8 s, 3.7 s                      |
+| 32             | 3 s, 5 s                          | 5.5 s, 9 s                        |
+
+A check is stopped after 10 seconds. The guardrail then blocks the request, or lets it through if you set it to fail open. If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
+
 ### Horizontal Pod Autoscaler (HPA)
 
 ```yaml
