@@ -63,9 +63,10 @@ export class EvaluationRunClickHouseErasureRepository {
   async eraseTraces({
     tenantId,
     traceIds,
-    evaluationIds: knownIds = [],
+    evaluationIds: storedIds,
   }: TraceRunsErasure): Promise<void> {
     if (traceIds.length === 0) return;
+    const isJustStored = storedIds !== undefined;
     const clickhouse = await this.options.resolveQueryClient(tenantId);
     const params = { tenantId, traceIds: [...traceIds] };
     const found = await clickhouse.query<{ evaluationId: string }>({
@@ -82,7 +83,7 @@ export class EvaluationRunClickHouseErasureRepository {
     // In one order, so a retry mostly asks for the same chunks and finds their deletes. Rows gone
     // since can shift a chunk: its delete is sent again and finds no events left.
     const evaluationIds = [
-      ...new Set([...knownIds, ...found.rows.map((row) => row.evaluationId)]),
+      ...new Set([...(storedIds ?? []), ...found.rows.map((row) => row.evaluationId)]),
     ].toSorted();
     const eventLog = EventLogErasure.create({ client: clickhouse });
     for (let at = 0; at < evaluationIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
@@ -90,16 +91,18 @@ export class EvaluationRunClickHouseErasureRepository {
         tenantId,
         aggregateType: EVALUATION_AGGREGATE_TYPE,
         aggregateIds: evaluationIds.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES),
+        isJustStored,
       });
     }
-    await clickhouse.mutate({
-      mutations: TABLES.map((table) => ({
-        tenantId,
-        table,
-        change: "DELETE",
-        where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
-        params,
-      })),
-    });
+    const mutations = TABLES.map((table) => ({
+      tenantId,
+      table,
+      change: "DELETE",
+      where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+      params,
+    }));
+    await (isJustStored
+      ? clickhouse.sendMutations({ mutations })
+      : clickhouse.mutate({ mutations }));
   }
 }

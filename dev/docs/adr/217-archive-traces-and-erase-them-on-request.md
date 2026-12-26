@@ -248,20 +248,27 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
     delete that is done, or that was found running, is sent again only when rows it names were stored
     since. A server too slow to say so counts as none for 24 hours from when the delete was sent:
     sending again would end in the same question, and point 9 keeps late spans out. After that the
-    delete is sent again. Evaluation stores a run first and erases it
-    after, so a run stored in those 24 hours on such a server stays hidden until the erasure is
-    repeated (point 19). One the server reports as failing, or that ran for 24 hours, is an error and
-    spends deliveries. On a replicated server the replicas are asked together by
+    delete is sent again. ClickHouse keeps the last 100 finished mutations of a table, so an owner
+    that deletes for more aggregates than that can send some deletes again, which find no rows, and
+    rebuild those aggregates twice. Evaluation stores a late run first and erases it after: that
+    delete is always sent and not waited for (`sendMutations`), because an earlier one does not
+    cover the run and the replica asked may not hold it yet. One the server reports as failing, or
+    that ran for 24 hours, is an error and spends deliveries. On a replicated server the replicas are asked together by
     `CLICKHOUSE_CLUSTER`; without it, or when the server does not know that name, only the answering
     replica is asked, and the unknown name is logged as a warning. A managed server is asked alone
     too, because its app user may not query other replicas: the delete is in ClickHouse Keeper by
-    then, so the other replicas finish it.
+    then, so the other replicas finish it. Asked alone, a rebuild could still read the erased events
+    from a replica that is behind. So the rebuild is told which traces and events were erased and folds
+    none of them, whatever its read returns, and it reads with `apply_mutations_on_fly`, which also
+    leaves out what another chunk's delete in that replica's queue names.
 
     A rebuild deletes an aggregate's old row and stores a new one under the same key, so the check for
     rows stored since would delete the new one. Its delete carries the id of the marked event instead
     and is sent once for it (`mutateOnce`). The rebuild waits for that delete, and the owner's job waits
-    with it. The rebuild's job keeps its place in its aggregate's queue group while it waits or
-    retries, so live events of that aggregate fold after the rebuild and never onto the old row.
+    with it: for up to three minutes in its worker while no rebuild finishes, and from then on in the
+    queue. The rebuild's job keeps its place in its aggregate's queue group while it waits or retries,
+    and when its worker dies, so live events of that aggregate fold after the rebuild and never onto
+    the old row.
 
 21. **A failure is emailed and alerted.** The person who filed the request gets one email per try,
     for its first failure, asking them to press Retry. `trace_erasure_failures_total`, by owner,

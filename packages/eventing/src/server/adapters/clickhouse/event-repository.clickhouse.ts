@@ -340,11 +340,13 @@ export class EventingClickHouseEventRepository implements EventRepository {
     aggregateType,
     aggregateId,
     occurredAtFromMs: requestedFromMs,
+    shouldApplyDeletes = false,
   }: {
     tenantId: string;
     aggregateType: string;
     aggregateId: string;
     occurredAtFromMs?: number;
+    shouldApplyDeletes?: boolean;
   }): Promise<EventRecord[]> {
     try {
       const occurredAtFromMs = await this.occurredAtFloor({
@@ -373,6 +375,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
             AND AggregateId = {aggregateId:String}
             ${occurredAtFilter}
           ORDER BY EventTimestamp ASC, EventId ASC
+          ${shouldApplyDeletes ? "SETTINGS apply_mutations_on_fly = 1" : ""}
         `,
         query_params: {
           tenantId,

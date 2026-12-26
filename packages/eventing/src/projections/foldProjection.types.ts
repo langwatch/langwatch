@@ -57,6 +57,8 @@ export interface FoldProjectionDefinition<State, E extends Event = Event> {
     /** occurredAt (ms) of the event that triggered the re-fold, used to
      * lower-bound the event_log rehydration scan for time-local aggregates. */
     occurredAtMs?: number;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }) => Promise<Event[]>;
 
   // Loads aggregate's events up to and including upToEvent; bounding prevents

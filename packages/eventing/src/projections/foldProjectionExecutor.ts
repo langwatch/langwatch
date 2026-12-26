@@ -16,6 +16,7 @@ import {
   type EventLogPageCursor,
   eventLogPageCursorAfter,
 } from "../stores/event-log-page-order.ts";
+import { eventEraseScope, isErasedBy } from "../stores/eventEraseScope.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
 import {
   type AppliedArrival,
@@ -1065,12 +1066,22 @@ export class FoldProjectionExecutor {
       projectionName: projection.name,
       reason: "erasure",
     });
+    // The replica that answers may still have the erased events in its parts, and may not know of
+    // their delete yet: it is asked to apply the deletes it knows, and the rest is left out here.
     const history = await projection.eventLoader({
       tenantId: String(context.tenantId),
       aggregateId: context.aggregateId,
+      shouldApplyDeletes: true,
     });
     const consumes = projectionConsumes<E, Event>(projection);
-    const events = foldedCopies(projection, history.filter(consumes)).toSorted((a, b) =>
+    const erased = (context.erased ?? []).map(eventEraseScope);
+    const left = history
+      .filter(consumes)
+      .filter(
+        ({ id, data }) =>
+          !erased.some((scope) => isErasedBy({ scope, eventId: id, payload: data })),
+      );
+    const events = foldedCopies(projection, left).toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
     if (events.length === 0 && !projection.store.delete) {

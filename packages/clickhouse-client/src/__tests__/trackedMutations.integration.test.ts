@@ -7,7 +7,7 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { nanoid } from "nanoid";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { startTestClickHouseEndpoints } from "../clickhouse-test-endpoints.ts";
 import { ClickHouseQueryClient } from "../client.ts";
@@ -224,6 +224,38 @@ describe("ClickHouseQueryClient.mutate", () => {
         await release();
       }
     });
+
+    /** @scenario An ID that looks like a mark does not hide the delete */
+    it("finds the delete of ids written like a mark", async () => {
+      const looksLikeMarks = ["langwatch-mutation-0", `langwatch-mutation-${"a".repeat(32)}`];
+      await store(looksLikeMarks);
+      await hold();
+      try {
+        for (let ask = 0; ask < 2; ask++) {
+          await expect(
+            newWorker().mutate({ mutations: [deleteOf(looksLikeMarks)] }),
+          ).rejects.toBeInstanceOf(ClickHouseMutationRunningError);
+        }
+        expect(await sentDeletes()).toBe(1);
+      } finally {
+        await release();
+      }
+    });
+  });
+
+  /** @scenario A delete of rows stored just now is sent whatever was sent before */
+  it("sends a delete of rows stored just now and does not wait for it", async () => {
+    await store(["late"]);
+    await askUntilDone(deleteOf(["late"]));
+    await store(["late"]);
+    await hold();
+    try {
+      await newWorker().sendMutations({ mutations: [deleteOf(["late"])] });
+      expect(await sentDeletes()).toBe(2);
+    } finally {
+      await release();
+    }
+    await vi.waitFor(async () => expect(await storedTraces()).toEqual([]), { timeout: 20_000 });
   });
 
   describe("given a delete that finished", () => {

@@ -34,6 +34,7 @@ export function wireFoldEventLoaders<Stored extends Event>({
       aggregateType,
       anchorOccurredAtMs: ctx.occurredAtMs,
       everyCopy,
+      shouldApplyDeletes: ctx.shouldApplyDeletes,
     });
     return [...events].toSorted((a, b) => (a.occurredAt ?? 0) - (b.occurredAt ?? 0));
   };

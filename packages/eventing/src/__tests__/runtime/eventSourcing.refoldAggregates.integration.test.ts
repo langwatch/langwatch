@@ -220,6 +220,36 @@ describe("rebuilding a fold's aggregate after an erase (real Group Queue)", () =
     });
   });
 
+  describe("given the replica that answers still holds the erased event", () => {
+    /** @scenario "A rebuild leaves out the erased events its history read still returns" */
+    it("refolds the row without it", async () => {
+      const { runtime, eventStore, rows } = await sessionsHolding([
+        "trace-a",
+        "trace-erased",
+        "trace-b",
+      ]);
+
+      await runtime.refoldAggregates({
+        pipeline: "sessions",
+        tenantId: tenant,
+        aggregateIds: ["session-1"],
+        erasureId: "erasure-1",
+        erasedFrom: (aggregateId) =>
+          aggregateId === "session-1"
+            ? [{ traceIdPath: ["traceId"], traceIds: ["trace-erased"] }, { eventIds: ["e2"] }]
+            : [],
+      });
+
+      const log = await eventStore.getEvents({
+        aggregateId: "session-1",
+        context: { tenantId },
+        aggregateType: "session",
+      });
+      expect(log.map((event) => event.id)).toEqual(["e0", "e1", "e2"]);
+      expect(rows.rows.get("session-1")?.traceIds).toEqual(["trace-a"]);
+    });
+  });
+
   describe("given the delete of the old row still runs on the rebuild's first delivery", () => {
     /** @scenario "An event stored while the rebuild waits for its delete folds after it" */
     it("folds an event stored meanwhile only after the rebuild", async () => {

@@ -724,6 +724,7 @@ export class EventSourcing {
     await this.runListedWork({
       name: `refold:${pipeline}:${randomUUID()}`,
       timeoutMs: REFOLD_STANDSTILL_TIMEOUT_MS,
+      mustShrink: true,
       work: () => refold(rebuild),
     });
   }

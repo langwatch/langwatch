@@ -110,16 +110,19 @@ const eventLogClient: EventingClickHouseClient = {
     }),
 };
 
+const mutate: EventLogErasureClient["mutate"] = async ({ mutations }) => {
+  for (const { table, change, where, params } of mutations) {
+    await clickHouse({
+      sql: `ALTER TABLE ${table} ${change} WHERE ${where}`,
+      params,
+      settings: { mutations_sync: 2 },
+    });
+  }
+};
+
 const erasureClient: EventLogErasureClient = {
-  mutate: async ({ mutations }) => {
-    for (const { table, change, where, params } of mutations) {
-      await clickHouse({
-        sql: `ALTER TABLE ${table} ${change} WHERE ${where}`,
-        params,
-        settings: { mutations_sync: 2 },
-      });
-    }
-  },
+  mutate,
+  sendMutations: mutate,
   command: async ({ sql, params, settings }) => {
     await clickHouse({ sql, params, settings });
   },

@@ -772,6 +772,7 @@ export class ProjectionRouter<
     tenantId,
     aggregateIds,
     erasureId,
+    erasedFrom,
   }: OwnAggregatesRebuild): Promise<void> {
     if (aggregateIds.length === 0) return;
     const jobs = aggregateIds.map((aggregateId) => ({
@@ -779,6 +780,7 @@ export class ProjectionRouter<
       aggregateType: this.aggregateType,
       aggregateId,
       erasureId,
+      ...(erasedFrom && { erased: erasedFrom(aggregateId) }),
     }));
     for (const [projectionName, { definition: fold }] of this.foldProjections) {
       if (fold.key || fold.options?.disabled) continue;
@@ -814,6 +816,7 @@ export class ProjectionRouter<
       tenantId: createTenantId(job.tenantId),
       retentionPolicy,
       erasureId: job.erasureId,
+      erased: job.erased,
     };
     await this.getFoldProjection(projectionName).open(async (fold) => {
       const { refolded } = await this.foldExecutor.refoldRemaining(fold, context);

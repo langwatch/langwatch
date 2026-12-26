@@ -165,6 +165,7 @@ export class GroupQueueProducer<Payload extends Record<string, unknown>, Destina
   runListedWork<Result>(input: {
     name: string;
     timeoutMs: number;
+    mustShrink?: boolean;
     work: (list?: ListedRun) => Promise<Result>;
   }): Promise<Result> {
     return this.#processor.runListedWork(input);

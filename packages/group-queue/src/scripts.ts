@@ -2082,8 +2082,34 @@ const RELEASE_CLAIM_LUA =
 return gqReleaseClaimMarker(KEYS[1], ARGV[1], ARGV[2] or "")
 `;
 
+/** The held score, or one ahead of the group's first job where that one is older. */
+const HEAD_SCORE_HELPER_LUA = `
+local function gqHeadScore(jobsKey, heldScoreMs)
+  local first = redis.call("ZRANGE", jobsKey, 0, 0, "WITHSCORES")
+  return #first >= 2 and math.min(heldScoreMs, tonumber(first[2]) - 1) or heldScoreMs
+end
+`;
+
+/** Moves a claimed job to the head of its group in the claim's record, which a recovery reads. */
+const HOLD_PLACE_LUA =
+  "#!lua flags=allow-oom\n" +
+  CLAIMED_RECORD_HELPER_LUA +
+  HEAD_SCORE_HELPER_LUA +
+  `
+local activeKey   = KEYS[1]
+local claimedKey  = KEYS[2]
+local jobsKey     = KEYS[3]
+local stagedJobId = ARGV[1]
+local claimToken  = ARGV[2]
+if claimToken == "" or not gqOwnsClaim(claimedKey, activeKey, stagedJobId, claimToken) then return 0 end
+if redis.call("HEXISTS", claimedKey, "s:" .. stagedJobId) == 0 then return 0 end
+redis.call("HSET", claimedKey, "s:" .. stagedJobId, gqHeadScore(jobsKey, tonumber(ARGV[3])))
+return 1
+`;
+
 const RETRY_RESTAGE_LUA =
   "#!lua\n" +
+  HEAD_SCORE_HELPER_LUA +
   PENDING_INDEX_HELPER_LUA +
   BLOB_LEASE_HELPER_LUA +
   TTL_HELPER_LUA +
@@ -2158,10 +2184,7 @@ end
 local groupJobsKey = keyPrefix .. "group:" .. groupId .. ":jobs"
 local groupDataKey = keyPrefix .. "group:" .. groupId .. ":data"
 local jobScoreMs = dispatchAfterMs
-if heldScoreMs then
-  local first = redis.call("ZRANGE", groupJobsKey, 0, 0, "WITHSCORES")
-  jobScoreMs = #first >= 2 and math.min(heldScoreMs, tonumber(first[2]) - 1) or heldScoreMs
-end
+if heldScoreMs then jobScoreMs = gqHeadScore(groupJobsKey, heldScoreMs) end
 local inserted = redis.call("ZADD", groupJobsKey, jobScoreMs, newStagedJobId)
 gqMarkPending(keyPrefix, groupId)
 redis.call("HSET", groupDataKey, newStagedJobId, jobDataJson)
@@ -2716,6 +2739,7 @@ const restageAndBlockScript = new CachedLuaScript(RESTAGE_AND_BLOCK_LUA);
 /** Stored for an error with no message, so the record (and its `blockedAt`) is still written. */
 export const BLOCKED_WITHOUT_MESSAGE = "The job failed with an error that carried no message";
 const retryRestageScript = new CachedLuaScript(RETRY_RESTAGE_LUA);
+const holdPlaceScript = new CachedLuaScript(HOLD_PLACE_LUA);
 const claimGuardScript = new CachedLuaScript(CLAIM_GUARD_LUA);
 const releaseClaimScript = new CachedLuaScript(RELEASE_CLAIM_LUA);
 const deleteStrandedGroupScript = new CachedLuaScript(DELETE_STRANDED_GROUP_LUA);
@@ -3440,6 +3464,34 @@ export class GroupStagingScripts {
       calls: retries.map((retry) => this.retryRestageCall(retry)),
     });
     return settled.map(answeredOne);
+  }
+
+  /**
+   * Records a claimed job at `heldScoreMs`, or ahead of its group's first job, for a recovery to
+   * put it back under. @returns false when the claim is another worker's by now.
+   */
+  async holdPlace({
+    groupId,
+    stagedJobId,
+    claimToken,
+    heldScoreMs,
+  }: {
+    groupId: string;
+    stagedJobId: string;
+    claimToken: string;
+    heldScoreMs: number;
+  }): Promise<boolean> {
+    const held = await holdPlaceScript.run(
+      this.redis,
+      3,
+      `${this.keyPrefix}group:${groupId}:active`,
+      this.claimedKey(groupId),
+      `${this.keyPrefix}group:${groupId}:jobs`,
+      stagedJobId,
+      claimToken,
+      String(heldScoreMs),
+    );
+    return held === 1;
   }
 
   private retryRestageCall({

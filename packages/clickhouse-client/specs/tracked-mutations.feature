@@ -47,6 +47,12 @@ Feature: A long delete is sent once and waited for across retries
       When the second ID's own delete is asked for
       Then it is sent
 
+    @integration
+    Scenario: An ID that looks like a mark does not hide the delete
+      Given a delete that still runs, of IDs whose text looks like a delete's mark
+      When the same delete is asked for again
+      Then nothing is sent
+
     @unit
     Scenario: An ID listed for another column is not covered
       Given a delete that still runs, of some aggregates' events for some traces
@@ -64,6 +70,13 @@ Feature: A long delete is sent once and waited for across retries
       Given a delete that finished, and a row it names stored since
       When the same delete is asked for again
       Then a new delete is sent and the row is gone
+
+    # The replica that answers may not hold the row yet, so it is not asked whether one is left.
+    @integration
+    Scenario: A delete of rows stored just now is sent whatever was sent before
+      Given a delete that finished, and a row it names stored by the caller since
+      When the caller sends the delete for the row it stored
+      Then a new delete is sent, and the call ends without waiting for it
 
     @integration
     Scenario: A row stored while another worker's delete runs is deleted too

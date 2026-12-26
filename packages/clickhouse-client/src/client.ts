@@ -809,6 +809,11 @@ export class ClickHouseQueryClient {
     return this.mutations.runOnce(input);
   }
 
+  /** Sends the mutations of rows the caller has just stored, and does not wait for them. */
+  sendMutations(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
+    return this.mutations.sendAll(input);
+  }
+
   /** Sends nothing, and throws as {@link mutate} while what {@link mutateOnce} sent still runs. */
   settleMutations(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
     return this.mutations.settle(input);

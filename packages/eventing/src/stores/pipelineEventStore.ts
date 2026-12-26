@@ -153,7 +153,7 @@ export class PipelineEventStore implements OwnEventStore {
   readonly rebuild = async ({
     tenantId,
     aggregateIds,
-    erasureId,
+    ...erasure
   }: OwnAggregatesRebuild): Promise<void> => {
     this.#open("rebuild");
     if (aggregateIds.length === 0) return;
@@ -164,7 +164,7 @@ export class PipelineEventStore implements OwnEventStore {
         details: "cannot rebuild its own aggregates: this process's eventing does not refold.",
       });
     }
-    await refold({ pipeline: this.pipeline, tenantId, aggregateIds, erasureId });
+    await refold({ pipeline: this.pipeline, tenantId, aggregateIds, ...erasure });
   };
 
   #open(operation: OwnEventOperation): {

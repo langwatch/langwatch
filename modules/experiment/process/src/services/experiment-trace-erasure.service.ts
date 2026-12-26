@@ -1,4 +1,4 @@
-import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
+import type { EventingCommands, OwnAggregatesRebuild, OwnEventStore } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   isErasureRetried,
@@ -134,13 +134,14 @@ export class ExperimentTraceErasureService {
     const rowCells = await this.rows.findCellsOfTraces({ tenantId, traceIds });
     const aggregateIds = await this.#findRuns({ marked, events, rowCells });
     if (aggregateIds.length > 0) {
-      const { cells, eventIds } = await this.#findVerdicts({
+      const { cells, verdictIds } = await this.#findVerdicts({
         tenantId,
         traceIds,
         events,
         aggregateIds,
         rowCells,
       });
+      const eventIds = [...verdictIds.values()].flat();
       await events.erase({ tenantId, aggregateIds, eventIds });
       await this.rows.eraseVerdicts({ tenantId, cells });
       await events.erase({
@@ -149,7 +150,16 @@ export class ExperimentTraceErasureService {
         traceIdPath: RUN_EVENT_TRACE_ID_PATH,
         traceIds,
       });
-      await this.#rebuildRuns({ events, tenantId, runKeys: aggregateIds, erasureId });
+      await this.#rebuildRuns({
+        events,
+        tenantId,
+        runKeys: aggregateIds,
+        erasureId,
+        erasedFrom: (runKey) => [
+          { eventIds: verdictIds.get(runKey) ?? [] },
+          { traceIdPath: RUN_EVENT_TRACE_ID_PATH, traceIds },
+        ],
+      });
     }
     // Comments may quote the output; deleted before the rows, so a retry repeats it.
     await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
@@ -168,16 +178,18 @@ export class ExperimentTraceErasureService {
     tenantId,
     runKeys,
     erasureId,
+    erasedFrom,
   }: {
     events: RunEvents;
     tenantId: string;
     runKeys: readonly string[];
     erasureId: string;
+    erasedFrom: OwnAggregatesRebuild["erasedFrom"];
   }): Promise<void> {
     const deletes = { tenantId, runKeys, erasureId };
     await this.rows.settleStateDeletes(deletes);
     try {
-      await events.rebuild({ tenantId, aggregateIds: runKeys, erasureId });
+      await events.rebuild({ tenantId, aggregateIds: runKeys, erasureId, erasedFrom });
     } catch (error) {
       await this.rows.settleStateDeletes(deletes);
       throw error;
@@ -225,7 +237,7 @@ export class ExperimentTraceErasureService {
     return runKeys;
   }
 
-  /** The traces' cells in these runs, and the stored verdicts on them. */
+  /** The traces' cells in these runs, and by run the stored verdicts on them. */
   async #findVerdicts({
     tenantId,
     traceIds,
@@ -238,17 +250,20 @@ export class ExperimentTraceErasureService {
     events: RunEvents;
     aggregateIds: readonly string[];
     rowCells: readonly ExperimentRunCell[];
-  }): Promise<{ cells: ExperimentRunCell[]; eventIds: string[] }> {
+  }): Promise<{ cells: ExperimentRunCell[]; verdictIds: Map<string, string[]> }> {
     const cells = new Map(rowCells.map((cell) => [cellKey(cell), cell]));
-    const eventIds: string[] = [];
+    const verdictIds = new Map<string, string[]>();
     // One run at a time: a run's events are read whole.
     for (const aggregateId of aggregateIds) {
       const results = await events.read({ tenantId, aggregateId, accepts: isRunResult });
       for (const cell of cellsOfTraces({ results, traceIds })) cells.set(cellKey(cell), cell);
       const verdicts = results.filter(verdictOnCells({ cells: [...cells.values()] }));
-      eventIds.push(...verdicts.map((verdict) => verdict.id));
+      verdictIds.set(
+        aggregateId,
+        verdicts.map((verdict) => verdict.id),
+      );
     }
-    return { cells: [...cells.values()], eventIds };
+    return { cells: [...cells.values()], verdictIds };
   }
 
   #events(): RunEvents {

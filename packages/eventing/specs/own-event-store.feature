@@ -186,6 +186,26 @@ Feature: A pipeline's own event store
       And the old fold row and cache entry are deleted before the new state is written
       And the fold row and the fold cache hold the state folded from the two events left
 
+    # The replica that answers the read can be behind the one that reported the erase done.
+    @integration
+    Scenario: A rebuild leaves out events whose delete the server has not finished
+      Given a ClickHouse that still holds the erased events in its parts
+      When the history a rebuild folds is read
+      Then it holds only the events the erase leaves, while any other read still answers them all
+
+    # That replica may not know of the delete yet, and then it has nothing to apply.
+    @integration
+    Scenario: A rebuild leaves out the erased events its history read still returns
+      Given an erase that named one event by its trace and one by its ID
+      When the aggregate is rebuilt from a history that still holds both
+      Then its fold row holds neither
+
+    @unit
+    Scenario: Only a rebuild after an erase asks for a history without the deleted events
+      Given a fold with history in the event log
+      When it is rebuilt after an erase, and refolded for a late event
+      Then only the rebuild asks the log to leave out what an unfinished delete names
+
     # The old row still stands while its delete runs, and a live fold would build on it.
     @integration
     Scenario: An event stored while the rebuild waits for its delete folds after it

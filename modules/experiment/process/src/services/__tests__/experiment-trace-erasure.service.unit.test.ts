@@ -15,7 +15,7 @@ import {
   TRACE_ERASURE_OWNER_DELAY_MS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -246,7 +246,8 @@ async function ran({
     .build();
   const pipeline = eventing.runtime.register(processing);
   const service = ExperimentTraceErasureService.create({ rows, feedback });
-  service.bindRunEvents(eventing.ownEventStore(processing.metadata));
+  const runEvents = eventing.ownEventStore(processing.metadata);
+  service.bindRunEvents(runEvents);
   service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));
   service.connect(eventing.runtime.register(service.pipeline).commands);
 
@@ -290,7 +291,7 @@ async function ran({
       aggregateType: EXPERIMENT_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, left, erasureEvents };
+  return { service, runEvents, left, erasureEvents };
 }
 
 const foundFact = {
@@ -429,6 +430,23 @@ describe("ExperimentTraceErasureService", () => {
 
       expect(await left()).toEqual(LEFT_AFTER_ERASURE);
       expect(await erasureEvents()).toMatchObject([foundFact, erasedFact]);
+    });
+  });
+
+  describe("when the log still answers the erased events after their delete", () => {
+    /** @scenario A rebuilt run or session holds nothing of the erased traces while a replica is behind */
+    it("folds the runs again without the results and the verdicts on them", async () => {
+      const { service, runEvents, left } = await ran();
+      vi.spyOn(runEvents, "erase").mockResolvedValue(undefined);
+
+      await service.eraseMarkedTraces(delivery);
+
+      const { events, totals, looseOutputs } = await left();
+      expect(events).toEqual(ALL.events);
+      expect({ totals, looseOutputs }).toEqual({
+        totals: LEFT_AFTER_ERASURE.totals,
+        looseOutputs: LEFT_AFTER_ERASURE.looseOutputs,
+      });
     });
   });
 

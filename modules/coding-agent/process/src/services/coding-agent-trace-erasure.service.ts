@@ -121,7 +121,7 @@ export class CodingAgentTraceErasureService {
         traceIdPath: SESSION_EVENT_TRACE_ID_PATH,
         traceIds,
       });
-      await this.#rebuildSessions({ events, tenantId, sessionIds, erasureId });
+      await this.#rebuildSessions({ events, tenantId, traceIds, sessionIds, erasureId });
     }
     await this.rows.eraseTraces({ tenantId, traceIds });
   }
@@ -133,18 +133,25 @@ export class CodingAgentTraceErasureService {
   async #rebuildSessions({
     events,
     tenantId,
+    traceIds,
     sessionIds,
     erasureId,
   }: {
     events: SessionEvents;
     tenantId: string;
+    traceIds: readonly string[];
     sessionIds: readonly string[];
     erasureId: string;
   }): Promise<void> {
     const deletes = { tenantId, sessionIds, erasureId };
     await this.rows.settleSessionDeletes(deletes);
     try {
-      await events.rebuild({ tenantId, aggregateIds: sessionIds, erasureId });
+      await events.rebuild({
+        tenantId,
+        aggregateIds: sessionIds,
+        erasureId,
+        erasedFrom: () => [{ traceIdPath: SESSION_EVENT_TRACE_ID_PATH, traceIds }],
+      });
     } catch (error) {
       await this.rows.settleSessionDeletes(deletes);
       throw error;

@@ -16,6 +16,7 @@ const retention = createEventingRetentionConfiguration({ defaultRetentionDays: 4
 function repositoryWithErasure() {
   const command = vi.fn(async (_request: Record<string, unknown>) => undefined);
   const mutate = vi.fn<EventLogErasureClient["mutate"]>(async () => undefined);
+  const sendMutations = vi.fn<EventLogErasureClient["sendMutations"]>(async () => undefined);
   const query = vi.fn(async (_request: Record<string, unknown>) => ({
     rows: [{ name: "event_log_id_index" }],
   }));
@@ -23,7 +24,7 @@ function repositoryWithErasure() {
   const repository = EventingClickHouseEventRepository.create({
     resolveClient,
     retention,
-    erasureClient: { command, mutate, query },
+    erasureClient: { command, mutate, sendMutations, query },
   });
   const mutations = () => mutate.mock.calls.flatMap(([input]) => input.mutations);
   return { repository, mutations };

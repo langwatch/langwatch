@@ -14,17 +14,21 @@ const OF_AGGREGATES =
   "TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
   "AND AggregateId IN {aggregateIds:Array(String)}";
 
+interface EventLogMutations {
+  mutations: readonly {
+    tenantId: string;
+    table: string;
+    change: string;
+    where: string;
+    params: Record<string, string | readonly string[]>;
+  }[];
+}
+
 /** What an erase runs on: the routed client, which sends each delete once and waits for it. */
 export interface EventLogErasureClient extends EventLogRetentionClient {
-  mutate(input: {
-    mutations: readonly {
-      tenantId: string;
-      table: string;
-      change: string;
-      where: string;
-      params: Record<string, string | readonly string[]>;
-    }[];
-  }): Promise<void>;
+  mutate(input: EventLogMutations): Promise<void>;
+  /** Sends deletes of rows stored just now, without looking for earlier ones or waiting. */
+  sendMutations(input: EventLogMutations): Promise<void>;
 }
 
 const eventCountRowsSchema = z.array(
@@ -46,28 +50,34 @@ export class EventLogErasure {
 
   private constructor(private readonly client: EventLogErasureClient) {}
 
-  /** Deletes every event of these `aggregateType` aggregates on `tenantId`; answers the tables. */
+  /**
+   * Deletes every event of these `aggregateType` aggregates on `tenantId`; answers the tables.
+   * `isJustStored` sends the delete whatever was sent before, and does not wait for it.
+   */
   async eraseAggregates({
     tenantId,
     aggregateType,
     aggregateIds,
+    isJustStored = false,
   }: {
     tenantId: string;
     aggregateType: string;
     aggregateIds: readonly string[];
+    isJustStored?: boolean;
   }): Promise<string[]> {
     if (aggregateIds.length === 0) return [];
     assertErasable({ tenantId, aggregateType, aggregateIds });
     const tables = await this.heldTables({ tenantId });
-    await this.client.mutate({
-      mutations: tables.map((table) => ({
-        tenantId,
-        table,
-        change: "DELETE",
-        where: OF_AGGREGATES,
-        params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
-      })),
-    });
+    const mutations = tables.map((table) => ({
+      tenantId,
+      table,
+      change: "DELETE",
+      where: OF_AGGREGATES,
+      params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
+    }));
+    await (isJustStored
+      ? this.client.sendMutations({ mutations })
+      : this.client.mutate({ mutations }));
     return tables;
   }
 

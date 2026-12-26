@@ -69,6 +69,25 @@ Feature: GroupQueue re-runs a job that waits on other work, without spending an 
     Then the other job runs only after it succeeded
 
   @integration
+  Scenario: A job that keeps its place stays first while its body cannot be read
+    Given a job that keeps its place, has waited, and whose stored body fails to be read once
+    When another job of its group is due
+    Then the other job runs only after it
+
+  @integration
+  Scenario: A job that keeps its place goes ahead of a job older than any held score
+    Given a job that keeps its place, claimed, and a job of its group staged days ago
+    When the first job goes back to the group, or its claim is recorded for a recovery
+    Then it stands ahead of the older job
+
+  # A job that waits is claimed and staged again, so the run's counts change without an end.
+  @integration
+  Scenario: A listed run that may only shrink ends while its jobs come back to wait
+    Given a listed run of one job whose handler waits every time, told that only fewer jobs count
+    When no job of it finishes for the run's time limit
+    Then the run fails and says its work stopped draining
+
+  @integration
   Scenario: A wait's start survives a failed attempt in between
     Given a job that waits, then fails once, then waits again
     When the worker processes it

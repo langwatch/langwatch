@@ -330,6 +330,19 @@ describe("CodingAgentTraceErasureService", () => {
     });
   });
 
+  describe("when the log still answers the erased events after their delete", () => {
+    /** @scenario A rebuilt run or session holds nothing of the erased traces while a replica is behind */
+    it("rebuilds the sessions without them", async () => {
+      const { service, sessionEvents, left } = await received();
+      vi.spyOn(sessionEvents, "erase").mockResolvedValue(undefined);
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect((await left()).events).toEqual(ALL.events);
+      expect((await left()).sessions).toEqual(LEFT_AFTER_ERASURE.sessions);
+    });
+  });
+
   describe("when a retry marks the chunk for other owners only", () => {
     it("erases nothing and records nothing", async () => {
       const { service, left, facts } = await received();

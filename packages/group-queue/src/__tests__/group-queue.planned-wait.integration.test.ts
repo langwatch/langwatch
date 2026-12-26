@@ -1,16 +1,24 @@
 /** A job waiting on work still running elsewhere spends no attempt; specs/planned-wait.feature. */
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { createTestLogger } from "@langwatch/test-harness";
 import { nowEpochMs } from "@langwatch/time";
 import IORedis, { type Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
-import type { GroupQueueRuntimeDefinition, JobDelivery } from "../contracts.ts";
+import type {
+  GroupQueueContext,
+  GroupQueueContextMetadata,
+  GroupQueueRuntimeDefinition,
+  JobDelivery,
+} from "../contracts.ts";
 import { GroupQueueError } from "../errors.ts";
 import { GroupQueueProcessor, JOB_RETRY_CONFIG } from "../groupQueue.ts";
 import type * as PlannedWait from "../plannedWait.ts";
 import { PLANNED_WAIT_CONFIG } from "../plannedWait.ts";
+import { headOfGroupScore } from "../readyScore.ts";
 
 /** The wait rule's clock alone, moved ahead in one test as if hours of waiting had passed. */
 const waitClock = vi.hoisted(() => ({ aheadMs: 0 }));
@@ -27,17 +35,35 @@ vi.mock("../plannedWait.ts", async (importOriginal) => {
 type TestPayload = { id: string; groupId: string };
 type Run = { id: string; attempt: number; at: number };
 
+/** The process's log context, as the worker carries it onto a job: it names the run's list. */
+class TestQueueContext implements GroupQueueContext {
+  readonly storage = new AsyncLocalStorage<GroupQueueContextMetadata>();
+
+  capture(): GroupQueueContextMetadata | undefined {
+    return this.storage.getStore();
+  }
+
+  run<T>(metadata: GroupQueueContextMetadata | undefined, operation: () => Promise<T>): Promise<T> {
+    return this.storage.run(metadata ?? {}, operation);
+  }
+}
+
 /** Run n of job `waits` throws what `failures[n]` builds; every other run succeeds. */
 function startQueue({
   redis,
   onTestFinished,
   failures,
   keepsPlace,
+  onRun,
+  isListed = false,
 }: {
   redis: Redis;
   onTestFinished: (fn: () => Promise<void>) => void;
   failures: ((name: string) => Error)[];
   keepsPlace?: (payload: TestPayload) => boolean;
+  onRun?: (name: string, delivery: JobDelivery | undefined) => Promise<void>;
+  /** Consumes only the lists a listed run opens. */
+  isListed?: boolean;
 }) {
   const name = `{test/gqwait/${crypto.randomUUID().slice(0, 8)}}`;
   const runs: Run[] = [];
@@ -52,12 +78,16 @@ function startQueue({
     score: (payload) => stagedAt + (payload.id === "waits" ? 0 : 1),
     keepsPlace,
     process: async (payload, delivery?: JobDelivery) => {
+      await onRun?.(name, delivery);
       runs.push({ id: payload.id, attempt: delivery?.attempt ?? 0, at: nowEpochMs() });
       const failure = payload.id === "waits" ? left.shift() : undefined;
       if (failure) throw failure(name);
     },
   };
-  const queue = new GroupQueueProcessor<TestPayload>(definition, redis, { logger });
+  const queue = new GroupQueueProcessor<TestPayload>(definition, redis, {
+    logger,
+    ...(isListed && { context: new TestQueueContext(), dispatchListed: true }),
+  });
   onTestFinished(async () => {
     await queue.close().catch(() => {});
     const keys = await redis.keys(`${name}*`);
@@ -274,6 +304,65 @@ describe("GroupQueueProcessor - a job that waits on other work", () => {
         expect(runs.map(labelled)).toEqual(["waits@1", "waits@1", "waits@2", "other@1"]);
         expect(await redis.smembers(`${keyPrefix}blocked`)).toEqual([]);
       });
+    });
+  });
+
+  describe("given a job that keeps its place and runs for the first time", () => {
+    describe("when its handler starts", () => {
+      /** @scenario "A job that keeps its place comes back first after its worker died" */
+      it("is recorded at the head of its group already", async ({ onTestFinished }) => {
+        const recorded: number[] = [];
+        const { queue, runs } = startQueue({
+          redis,
+          onTestFinished,
+          failures: [],
+          keepsPlace: () => true,
+          onRun: async (queueName, delivery) => {
+            const claimed = `${queueName}:gq:group:group-a:claimed`;
+            recorded.push(Number(await redis.hget(claimed, `s:${delivery?.jobId}`)));
+          },
+        });
+        await queue.waitUntilReady();
+
+        await queue.send({ id: "waits", groupId: "group-a" });
+
+        await vi.waitFor(() => expect(runs).toHaveLength(1), { timeout: 30_000, interval: 50 });
+        expect(recorded[0]).toBeGreaterThan(0);
+        expect(recorded[0]).toBeLessThanOrEqual(headOfGroupScore());
+      });
+    });
+  });
+
+  describe("given a listed run whose job only waits", () => {
+    describe("when it may only shrink", () => {
+      /** @scenario "A listed run that may only shrink ends while its jobs come back to wait" */
+      it("stops draining, though the job is claimed and staged again all the time", async ({
+        onTestFinished,
+      }) => {
+        const { queue, runs } = startQueue({
+          redis,
+          onTestFinished,
+          failures: Array.from(
+            { length: 200 },
+            () => (queueName: string) => waitFor({ queueName, retryAfterMs: 1_000 }),
+          ),
+          keepsPlace: () => true,
+          isListed: true,
+        });
+        await queue.waitUntilReady();
+
+        await expect(
+          queue.runListedWork({
+            name: "refold",
+            timeoutMs: 4_000,
+            mustShrink: true,
+            work: () => queue.send({ id: "waits", groupId: "group-a" }),
+          }),
+        ).rejects.toThrow("stopped draining");
+
+        expect(runs.length).toBeGreaterThan(1);
+        expect(runs.length).toBeLessThan(10);
+      }, 60_000);
     });
   });
 

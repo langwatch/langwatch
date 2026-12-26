@@ -129,6 +129,14 @@ export class TrackedMutations {
   }
 
   /**
+   * Sends each without looking for an earlier one, and does not wait: for rows the caller has just
+   * stored, which no mutation sent before names and the replica asked may not hold yet.
+   */
+  async sendAll({ mutations }: { mutations: readonly TrackedMutation[] }): Promise<void> {
+    for (const mutation of mutations) await this.send(mutation);
+  }
+
+  /**
    * Sends nothing, and resolves once none of the mutations {@link runOnce} sent still runs. One
    * that is not listed was never sent or finished long ago.
    */
@@ -234,7 +242,8 @@ export class TrackedMutations {
       sql: `
         SELECT mutation_id AS id,
           command,
-          extract(command, '${MARK_PREFIX}[0-9a-f]+') AS mark,
+          -- The mark ends the statement: the ids before it can hold text that looks like one.
+          extractAll(command, '${MARK_PREFIX}[0-9a-f]{32}')[-1] AS mark,
           toUInt8(min(is_done)) AS isDone,
           -- A cluster can list one server twice, so servers are counted and not rows.
           toUInt32(uniqExact(hostName(), tcpPort())) AS replicas,

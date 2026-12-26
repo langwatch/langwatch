@@ -5,9 +5,10 @@
  * runs, their by-trace index rows and their events go; a kept trace's and another project's stay.
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import { vendorQueryClient } from "@langwatch/clickhouse-client/testing";
 import { generate } from "@langwatch/ksuid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { startMigratedClickHouse } from "../../../__tests__/support/monitor-performance.fixtures.ts";
 import {
@@ -28,6 +29,7 @@ const erased = `${tag}-erased`;
 const kept = `${tag}-kept`;
 
 let clickHouse: ClickHouseClient;
+let queryClient: ClickHouseQueryClient;
 let erasure: EvaluationRunClickHouseErasureRepository;
 
 const inputsProject = `test-evaluation-erasure-inputs-${tag}`;
@@ -126,7 +128,7 @@ const eventsOf = ({ tenantId, traceId }: { tenantId: string; traceId: string }) 
 describe.skipIf(!clickHouseUrl)("erasing evaluation's rows of traces (real ClickHouse)", () => {
   beforeAll(async () => {
     clickHouse = await startMigratedClickHouse();
-    const queryClient = vendorQueryClient({
+    queryClient = vendorQueryClient({
       vendor: clickHouse,
       indexes: [...EVALUATION_ID_INDEXES, ...EVALUATION_SECOND_ID_INDEXES],
     });
@@ -214,6 +216,42 @@ describe.skipIf(!clickHouseUrl)("erasing evaluation's rows of traces (real Click
       expect(await indexRowsOf({ tenantId: project, traceId: erased })).toBe(0);
       expect(await eventsOf({ tenantId: project, traceId: erased })).toBe(0);
     });
+
+    /** @scenario A late evaluation's delete is sent whatever was sent before */
+    it("sends new deletes for an evaluation stored since, and waits for none", async () => {
+      const late = { tenantId: project, traceId: erased };
+      await clickHouse.insert({
+        table: "evaluation_runs",
+        values: [run(late)],
+        format: "JSONEachRow",
+      });
+      await clickHouse.insert({ table: "event_log", values: [event(late)], format: "JSONEachRow" });
+      const waited = vi.spyOn(queryClient, "mutate");
+      const sent = vi.spyOn(queryClient, "sendMutations");
+
+      await erasure.eraseTraces({
+        tenantId: project,
+        traceIds: [erased],
+        evaluationIds: [`${project}:${erased}:evaluation`],
+      });
+
+      expect(waited).not.toHaveBeenCalled();
+      const tables = sent.mock.calls.flatMap(([{ mutations }]) => mutations.map((m) => m.table));
+      expect(tables).toEqual(
+        expect.arrayContaining([
+          "event_log",
+          "evaluation_runs",
+          "evaluation_runs_by_trace_id_index",
+        ]),
+      );
+      await vi.waitFor(
+        async () => {
+          expect(await runsOf(late)).toBe(0);
+          expect(await eventsOf(late)).toBe(0);
+        },
+        { timeout: 30_000, interval: 100 },
+      );
+    }, 60_000);
 
     it("keeps the project's other trace and the other project's same trace id", async () => {
       expect(await runsOf({ tenantId: project, traceId: kept })).toBe(1);

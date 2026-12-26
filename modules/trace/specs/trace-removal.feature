@@ -187,6 +187,12 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the attempt ends as a wait, and no failure is recorded
     And once the delete finished the next attempt erases the traces
 
+  @unit
+  Scenario: A rebuilt run or session holds nothing of the erased traces while a replica is behind
+    Given the deletes of the traces' events are done, and the server that answers still returns them
+    When the erasure job rebuilds the runs and sessions
+    Then their rows hold the other traces' events only
+
   @integration
   Scenario: A session's row is deleted once per erasure and a rebuilt one stays
     Given ClickHouse is slow to delete a coding agent session's row for an erasure
@@ -608,6 +614,14 @@ Feature: Archive traces and delete them forever (GDPR)
     Given an evaluation was recorded before its trace was deleted forever
     When it is stored after the deletion
     Then its run and its event are erased
+
+  # A delete sent before does not cover the run, and the replica asked may not hold the run yet.
+  @integration
+  Scenario: A late evaluation's delete is sent whatever was sent before
+    Given a trace whose evaluations were erased, and one more stored just now
+    When that evaluation is erased
+    Then new deletes are sent for its run and its event, without asking whether rows are left
+    And the evaluation does not wait for them
 
   @unit
   Scenario: A log record that arrives after its trace was deleted is dropped

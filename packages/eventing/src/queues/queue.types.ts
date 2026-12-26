@@ -194,6 +194,8 @@ export interface EventSourcedQueueProcessor<Payload extends Record<string, unkno
 export type ListedWork<Result> = Readonly<{
   name: string;
   timeoutMs: number;
+  /** For jobs that wait and come back: only fewer jobs or groups left than ever is progress. */
+  mustShrink?: boolean;
   /** `list` is absent where no queue runs the work: nothing then paces it. */
   work: (list?: ListedRun) => Promise<Result>;
 }>;
