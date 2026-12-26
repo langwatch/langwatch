@@ -21,6 +21,9 @@ type SsoAccountKey = Readonly<{ providerId: string; providerAccountId: string; i
 /** The address the provider asserted for the account it admitted, in this request. */
 type SsoAssertion = Readonly<{ providerId: string; providerAccountId: string; email: string }>;
 
+/** The session this request is minting, by the token its row is found under. */
+type MintedSession = Readonly<{ userId: string; token: string }>;
+
 type PendingToken = Readonly<{
   providerId: string;
   providerAccountId: string;
@@ -48,6 +51,7 @@ export class SessionCallbackEvidenceChannel {
     pendingToken: PendingToken | null;
     ssoAccountKey: SsoAccountKey | null;
     ssoAssertion: SsoAssertion | null;
+    mintedSession: MintedSession | null;
   }>();
 
   private constructor() {}
@@ -55,7 +59,13 @@ export class SessionCallbackEvidenceChannel {
   /** Opens the per-request slot; outside one, nothing is recorded or found. */
   runWithScope<T>(run: () => Promise<T>): Promise<T> {
     return this.scope.run(
-      { accepted: [], pendingToken: null, ssoAccountKey: null, ssoAssertion: null },
+      {
+        accepted: [],
+        pendingToken: null,
+        ssoAccountKey: null,
+        ssoAssertion: null,
+        mintedSession: null,
+      },
       run,
     );
   }
@@ -99,6 +109,17 @@ export class SessionCallbackEvidenceChannel {
       return [];
     }
     return [assertion.email];
+  }
+
+  recordMintedSession(session: MintedSession): void {
+    const slot = this.scope.getStore();
+    if (slot) slot.mintedSession = session;
+  }
+
+  /** The token of the session this request minted for the person: one, or none yet. */
+  findMintedSessionTokens({ userId }: { userId: string }): string[] {
+    const minted = this.scope.getStore()?.mintedSession;
+    return minted?.userId === userId ? [minted.token] : [];
   }
 
   /** The issuer the SSO plugin verified for this request's account: one entry, or none. */

@@ -20,6 +20,11 @@ export class DispatchError extends Error {
    * rate-limit code): a wait on its capacity, which spends no delivery attempt.
    */
   readonly rateLimited: boolean;
+  /**
+   * Something the delivery must check first could not be read, such as the project's privacy
+   * policy. It says nothing about the message, so the outbox waits without spending an attempt.
+   */
+  readonly awaitsCheck: boolean;
 
   constructor({
     message,
@@ -28,6 +33,7 @@ export class DispatchError extends Error {
     retryAfterMs,
     customerMessage,
     rateLimited = false,
+    awaitsCheck = false,
   }: {
     message: string;
     retryable: boolean;
@@ -35,6 +41,7 @@ export class DispatchError extends Error {
     retryAfterMs?: number;
     customerMessage?: string;
     rateLimited?: boolean;
+    awaitsCheck?: boolean;
   }) {
     super(message);
     this.name = "DispatchError";
@@ -43,6 +50,7 @@ export class DispatchError extends Error {
     this.retryAfterMs = retryAfterMs;
     this.customerMessage = customerMessage;
     this.rateLimited = rateLimited;
+    this.awaitsCheck = awaitsCheck;
   }
 }
 

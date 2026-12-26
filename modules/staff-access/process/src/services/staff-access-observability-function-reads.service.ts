@@ -92,7 +92,11 @@ export class StaffAccessObservabilityFunctionReadsService {
         query: metricRateQuery({ metric, rateSeconds }),
         ...range,
       });
-      const folded = foldSeries({ series, labels: declared.labels });
+      const folded = foldSeries({
+        series,
+        labels: declared.labels,
+        codeNames: declared.codeNames ?? [],
+      });
       const rows = folded.rows.map((row) => {
         const points = [...row.points.entries()].toSorted(([a], [b]) => a - b);
         return {

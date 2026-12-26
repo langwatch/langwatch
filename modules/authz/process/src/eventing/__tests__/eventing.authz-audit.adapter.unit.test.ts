@@ -4,6 +4,7 @@ import {
   GRANT_ATTACHED_EVENT_TYPE,
   GRANT_EVENT_SOURCES,
   GRANT_REVOKED_EVENT_TYPE,
+  GRANT_ROLE_CHANGED_EVENT_TYPE,
   GRANT_SOURCE_BRAID,
   PROJECT_READER_ROLE_KEY,
   ROLE_DEFINED_EVENT_TYPE,
@@ -17,6 +18,8 @@ import {
   type AuthzAuditRow,
 } from "../../repositories/authz-audit-trail.repository.ts";
 import type { LedgerBraidRow } from "../../repositories/authz-ledger-read.repository.ts";
+import { AuthzMemoryStore } from "../../repositories/memory/authz-memory.store.ts";
+import { MemoryAuthzLedgerReadRepository } from "../../repositories/memory/memory.authz-ledger-read.repository.ts";
 import type { AuthzGrantsEvent } from "../authz-grant.events.ts";
 import { EventingAuthzAuditAdapter } from "../authz-grant.subscriber.ts";
 
@@ -393,3 +396,91 @@ function revoked({ grantId, reason }: { grantId: string; reason: string }): Auth
     `evt_revoke_${grantId}`,
   );
 }
+
+describe("given two roles stamped by another server's clock just after their grant's events", () => {
+  const OVERSEER = "custom:role_overseer";
+  const READER = "custom:role_reader";
+
+  /** The rows about the right to look inside personal projects one event leaves. */
+  async function rightRowsAfter(happened: AuthzGrantsEvent, overseerName = "Overseer") {
+    const memory = AuthzMemoryStore.create();
+    const later = Temporal.Instant.fromEpochMilliseconds(OCCURRED_AT + 5);
+    for (const { id, name, permissions } of [
+      { id: "role_overseer", name: overseerName, permissions: ["personalProjects:view"] },
+      { id: "role_reader", name: "Reader", permissions: ["traces:view"] },
+    ]) {
+      memory.roleHeads.push({
+        id,
+        organizationId: TENANT_ID,
+        name,
+        description: null,
+        permissions,
+        kind: "custom",
+        occurredAt: later,
+        deletedAt: null,
+        updatedAt: later,
+      });
+    }
+    const reads = MemoryAuthzLedgerReadRepository.create({ memory });
+    const store = new RecordingAuditTrailStore();
+    const adapter = EventingAuthzAuditAdapter.create({
+      store,
+      viewerRights: {
+        findStoredGrant: async () => ({
+          principalType: "USER",
+          principalId: "user_vera",
+          roleKey: OVERSEER,
+          scopeType: "ORGANIZATION",
+        }),
+        findStoredRoles: (input) => reads.findStoredRoles(input),
+        findApiKeyName: async () => null,
+      },
+    });
+    await adapter.handler(happened);
+    return store.attempts
+      .filter(({ action }) => action.startsWith("personal_project."))
+      .map(({ action, targetId, metadata }) => [
+        action,
+        targetId,
+        metadata.roleId,
+        metadata.roleName,
+      ]);
+  }
+
+  const swapped = (from: string, to: string) =>
+    event(
+      {
+        type: GRANT_ROLE_CHANGED_EVENT_TYPE,
+        data: { grantId: "grant_1", from, to, actor: USER_ACTOR },
+      },
+      "grant_1",
+    );
+  const given = attached({
+    principal: { type: "user", id: "user_vera" },
+    roleKey: OVERSEER,
+    scope: { type: "ORGANIZATION", id: TENANT_ID },
+  });
+  const revoked = event(
+    { type: GRANT_REVOKED_EVENT_TYPE, data: { grantId: "grant_1", actor: USER_ACTOR } },
+    "grant_1",
+  );
+
+  /** @scenario PP30e The clocks of two servers hide no row */
+  it.each([
+    { what: "a gift", happened: given, action: "right_given" },
+    { what: "a revoke", happened: revoked, action: "right_taken" },
+    { what: "a swap onto the right", happened: swapped(READER, OVERSEER), action: "right_given" },
+    { what: "a swap off the right", happened: swapped(OVERSEER, READER), action: "right_taken" },
+  ])("writes one row for $what", async ({ happened, action }) => {
+    expect(await rightRowsAfter(happened)).toEqual([
+      [`personal_project.${action}`, "user_vera", "role_overseer", "Overseer"],
+    ]);
+  });
+
+  /** @scenario PP30 Giving and taking the right each leave a row */
+  it("names a role renamed before the row is written by its new name and its own id", async () => {
+    expect(await rightRowsAfter(given, "Support lead")).toEqual([
+      ["personal_project.right_given", "user_vera", "role_overseer", "Support lead"],
+    ]);
+  });
+});

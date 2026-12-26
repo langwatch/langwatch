@@ -43,6 +43,9 @@ const usage = `upgradelab: upgrade snapshots and matrix cells
   upgradelab produce -deployment cloud|hybrid|self-hosted [-tier S] [-shape typical] [-seed N] [-from-dir DIR] [-out DIR] [-force]
                                   main built and seeded, traffic, its worker paused so jobs queue, then every store captured
                                   into -out (default ${XDG_CACHE_HOME:-~/.cache}/langwatch/upgrade-snapshots/<key>); a cached key is skipped
+  upgradelab evaluators -from-dir DIR [-head-dir DIR] [-only TYPE,TYPE] [-seed N]
+                                  one saved evaluator of every type, judged on the old release with its Python evaluator service and
+                                  again on head without it; exit 1 when a type outside the known gaps changed (seed/evaluators.json)
 
 stores: -postgres URL   -clickhouse TARGET=URL (repeatable; TARGET is shared or private-<label>)   -redis URL   -objects URL
         -objects http(s)://host[:port]/<bucket>[?region=R&addressing=path|virtual]; credentials from AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
@@ -83,6 +86,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		code, err := cell.DrillCommand(ctx, args[1:], stdout)
 		if err != nil {
 			fmt.Fprintf(stderr, "upgradelab drill: %v\n", err)
+		}
+		return code
+	}
+	if len(args) > 0 && args[0] == "evaluators" {
+		code, err := cell.EvaluatorsCommand(ctx, args[1:], stdout)
+		if err != nil {
+			fmt.Fprintf(stderr, "upgradelab evaluators: %v\n", err)
 		}
 		return code
 	}

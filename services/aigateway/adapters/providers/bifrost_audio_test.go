@@ -63,7 +63,7 @@ func TestExtractTranscriptionUsage_DurationMeasure(t *testing.T) {
 	u := extractTranscriptionUsage(&bfschemas.BifrostTranscriptionResponse{Duration: &dur})
 	assert.InDelta(t, 2.51, u.AudioSeconds, 1e-9)
 
-	secs := 3
+	secs := float64(3)
 	u = extractTranscriptionUsage(&bfschemas.BifrostTranscriptionResponse{
 		Usage: &bfschemas.TranscriptionUsage{Type: "duration", Seconds: &secs},
 	})

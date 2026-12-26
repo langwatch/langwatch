@@ -93,6 +93,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
   let shared: ClickHouseClient;
   let ownDatabase = "";
   let sharedDatabase = "";
+  let sharedUrl = "";
   let password = "";
   let user = "";
 
@@ -224,6 +225,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
     if (!ownEndpoint || !sharedEndpoint) throw new Error("No migrated test databases");
     ownDatabase = ownEndpoint.database;
     sharedDatabase = sharedEndpoint.database;
+    sharedUrl = sharedEndpoint.url;
     const server = serverUrlOf(ownEndpoint.url);
     user = decodeURIComponent(server.username) || "default";
     password = decodeURIComponent(server.password);
@@ -355,6 +357,31 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
           sql: "SELECT count() AS n FROM trace_summaries WHERE TenantId = 'project_stranger'",
         }),
       ).toBe(0);
+      expect(await globexOnShared()).toEqual(globexBefore);
+    });
+  });
+
+  describe("given shared drops an insert equal to a recent one", () => {
+    /** @scenario "A copy that runs again writes the rows it has just deleted" */
+    it("holds ACME's rows after the same full copy back runs again", async () => {
+      // The window a Replicated table always has, and what our image pins in its profile.
+      await shared.command({
+        query:
+          "ALTER TABLE trace_analytics_rollup MODIFY SETTING non_replicated_deduplication_window = 100",
+      });
+      const pinned = createClient({
+        url: sharedUrl,
+        clickhouse_settings: {
+          compatibility: "25.10",
+          deduplicate_insert: "backward_compatible_choice",
+        },
+      });
+
+      await copyBack({ replaceExisting: true, target: pinned }).copy();
+      await copyBack({ replaceExisting: true, target: pinned }).copy();
+      await pinned.close();
+
+      expect(await acmeSpans()).toBe(7);
       expect(await globexOnShared()).toEqual(globexBefore);
     });
   });

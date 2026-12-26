@@ -30,6 +30,7 @@
   "dependencies": {
     "@langwatch/api": "workspace:*",
     "@langwatch/config": "workspace:*",
+    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/module": "workspace:*",

@@ -37,7 +37,11 @@ const monitorRestQueryWriteFields = {
   endRule: monitorEndRuleSchema
     .nullable()
     .optional()
-    .describe("When a conversation ends, at level conversation."),
+    .describe(
+      "When a conversation ends, at level conversation. A queried conversation with neither this " +
+        "nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule " +
+        "GET /api/v1/monitors/defaults?level=conversation answers.",
+    ),
   schedule: monitorScheduleSchema
     .nullable()
     .optional()
@@ -142,8 +146,21 @@ const monitorRestResponseSchemaDefinition = z.object({
   autoPausedAt: z
     .string()
     .nullable()
-    .describe("When the monitor paused itself because its evaluations mostly failed."),
-  autoPausedReason: z.string().nullable().describe("Why the monitor paused itself."),
+    .describe(
+      "When the monitor paused itself, because its evaluations mostly failed or because the " +
+        "privacy settings hide what its query reads; for the second, from around when it stopped " +
+        "judging. Null when it did not pause itself.",
+    ),
+  autoPausedReason: z.string().nullable().describe("Why the monitor paused itself, in words."),
+  autoPausedCause: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "The code of why the monitor paused itself: monitor_query_refused when the privacy settings " +
+        "hide what its query reads, else the code of its most common error, such as " +
+        "evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.",
+    ),
   evaluatorLabel: z
     .string()
     .nullable()
@@ -163,7 +180,7 @@ const monitorRestResponseSchemaDefinition = z.object({
     .nullable()
     .optional()
     .describe(
-      "While in the future, the online evaluation is stopped by its daily cap or a budget. The limit is checked again at this time, the next UTC midnight at the latest, and a budget still spent then stops it again.",
+      "While in the future, the online evaluation reads as stopped by its daily cap or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer: the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget still spent after this time stops it again.",
     ),
   matchPlan: monitorMatchPlanSchema
     .nullable()
@@ -207,7 +224,13 @@ export const monitorRestCreateInputSchema: MonitorRestCreateInputSchema =
 const monitorRestUpdateInputSchemaDefinition = z.object({
   name: z.string().min(1).optional(),
   enabled: z.boolean().optional(),
-  checkType: z.string().optional(),
+  checkType: z
+    .string()
+    .optional()
+    .describe(
+      "The evaluator's check type. Send it with a new evaluatorId, or the saved one is kept; " +
+        "GET /api/v1/monitors/defaults?evaluatorId= answers it.",
+    ),
   executionMode: monitorExecutionModeSchema.optional(),
   preconditions: monitorRestPreconditionsSchema.optional(),
   parameters: z.record(z.string(), z.json()).optional(),
