@@ -1,13 +1,15 @@
 /**
  * The Plain words view: one sentence over the statement's parts. Each condition and variable is
- * a token that opens the same controls the Variables tab has; "+ condition" and "+ variable"
- * end the sentence.
+ * a token that opens the same controls the Variables tab has; "Add condition" and "Add variable"
+ * follow the sentence.
  */
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Plus } from "lucide-react";
 import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import { periodNounOf } from "../../model/online-evaluation-batch.ts";
 import {
   canHoldQueryResult,
@@ -17,6 +19,7 @@ import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import {
   conditionLabel,
   conditionWords,
+  isApplicationCondition,
   variableLabel,
   variableSourceWords,
   withCondition,
@@ -28,6 +31,12 @@ import {
   type QueryParts,
   type QueryVariable,
 } from "../../model/online-evaluation-query-words.ts";
+import {
+  NO_PROJECT_FIELDS,
+  variableMappingSourcesOf,
+  withMappedVariable,
+  type ProjectFields,
+} from "../../model/online-evaluation-variable-mapping.ts";
 import { SentenceAddLink, SentenceToken } from "../elements/sentence-token.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import {
@@ -100,7 +109,8 @@ function VariableToken({
 
 /**
  * The level token: "Every trace" or "Every ended conversation", opening the level settings. It
- * stays open when the statement is beyond words: changing the level rewrites the statement.
+ * stays open when the statement is beyond words: changing the level rewrites the statement. The
+ * click that closes it reaches nothing behind it, and it hides once its word scrolls away.
  */
 function LevelToken({
   settings,
@@ -116,7 +126,8 @@ function LevelToken({
 }) {
   return (
     <Popover.Root
-      positioning={{ placement: "bottom-start" }}
+      modal
+      positioning={{ placement: "bottom-start", hideWhenDetached: true }}
       lazyMount
       unmountOnExit
       open={isOpen}
@@ -200,6 +211,8 @@ export function PlainWordsSentence({
   onChange,
   reading = { kind: "reads", words: "the judge reads" },
   levelSettings = TRACE_LEVEL,
+  projectFields = NO_PROJECT_FIELDS,
+  reservedNames = [],
 }: {
   parts: QueryParts;
   isEditable: boolean;
@@ -208,22 +221,37 @@ export function PlainWordsSentence({
   reading?: SentenceReading;
   /** The level the statement runs at and, for a conversation, when it ends. */
   levelSettings?: LevelSettingsValue;
+  /** The span names and metadata keys the project's traces carry, offered by Add variable. */
+  projectFields?: ProjectFields;
+  /** Names the judge already reads from the evaluation this one runs after. */
+  reservedNames?: readonly string[];
 }) {
   const disabled = !isEditable;
   const { level } = levelSettings;
+  const sources = variableMappingSourcesOf({
+    level,
+    fields: projectFields,
+    offersSpanOutputs: useMonitorHost().isEditorEnabled() === true,
+  });
   const [isLevelOpen, setIsLevelOpen] = useState(false);
   const endRuleIssueId = useId();
   const endRuleIssue = isLevelOpen ? undefined : closedEndRuleIssueOf(levelSettings);
-  const conditions = parts.conditions.map((condition, index) => (
-    <ConditionToken
-      key={`${index}:${condition.text}`}
-      parts={parts}
-      index={index}
-      disabled={disabled}
-      onChange={onChange}
-      level={level}
-    />
-  ));
+  const tokens = parts.conditions.map((condition, index) => ({
+    isApplication: isApplicationCondition(condition),
+    token: (
+      <ConditionToken
+        key={`${index}:${condition.text}`}
+        parts={parts}
+        index={index}
+        disabled={disabled}
+        onChange={onChange}
+        level={level}
+      />
+    ),
+  }));
+  // "from your live application" follows the item; every other condition follows "where".
+  const traffic = tokens.filter(({ isApplication }) => isApplication).map(({ token }) => token);
+  const conditions = tokens.filter(({ isApplication }) => !isApplication).map(({ token }) => token);
   const variables = parts.variables.map((variable, index) => (
     <VariableToken
       key={`${index}:${variable.name}`}
@@ -254,6 +282,13 @@ export function PlainWordsSentence({
         onOpenChange={setIsLevelOpen}
         issueId={endRuleIssue ? endRuleIssueId : undefined}
       />
+      {traffic.length > 0 && (
+        <>
+          {" "}
+          {joined(traffic)}
+          {(conditions.length > 0 || reading.kind === "query") && ","}
+        </>
+      )}
       {conditions.length > 0 && <> where {joined(conditions)}</>}
       {reading.kind === "reads" && variables.length > 0 && (
         <>
@@ -283,8 +318,14 @@ export function PlainWordsSentence({
         scope={level}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}
         trigger={
-          <SentenceAddLink type="button" disabled={disabled} data-testid="plain-add-condition">
-            + condition
+          <SentenceAddLink
+            type="button"
+            aria-label="Add condition"
+            disabled={disabled}
+            data-testid="plain-add-condition"
+          >
+            <Plus size={12} />
+            Condition
           </SentenceAddLink>
         }
       />
@@ -292,10 +333,25 @@ export function PlainWordsSentence({
         disabled={disabled}
         level={level}
         onPick={(source) => onChange(withVariable({ parts, source }))}
-        onPickSpanOutput={(words) => onChange(withSpanOutputVariable({ parts, words }))}
+        onPickSpanOutput={(words) =>
+          onChange(withSpanOutputVariable({ parts, words, reserved: reservedNames }))
+        }
+        sources={sources}
+        onPickMapping={(mapping) => {
+          const next = withMappedVariable({ parts, mapping, level, reserved: reservedNames });
+          if (next === parts) return false;
+          onChange(next);
+          return true;
+        }}
         trigger={
-          <SentenceAddLink type="button" disabled={disabled} data-testid="plain-add-variable">
-            + variable
+          <SentenceAddLink
+            type="button"
+            aria-label="Add variable"
+            disabled={disabled}
+            data-testid="plain-add-variable"
+          >
+            <Plus size={12} />
+            Variable
           </SentenceAddLink>
         }
       />

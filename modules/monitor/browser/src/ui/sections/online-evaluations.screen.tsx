@@ -22,12 +22,13 @@ import { Activity, Plus, Shield } from "lucide-react";
 import { LentDeleteNote } from "../../behavior/lent-follow-up.tsx";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
 import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluation-summaries.ts";
 import { useOnlineEvaluations } from "../../behavior/use-online-evaluations.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
+import type { AutoPausedPlan } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { isEditableInEditor } from "../../model/online-evaluation-edit.ts";
 import { onlineEvaluationListState } from "../../model/online-evaluation-list-state.ts";
 import type { OnlineEvaluationSummaryRow } from "../../model/online-evaluation-results-words.ts";
 import {
@@ -109,6 +110,7 @@ type MonitorTableProps = {
   legacy: { rows: readonly OnlineEvaluationRow[]; canViewAnalytics: boolean };
   projectSlug: string;
   canManage: boolean;
+  plan: AutoPausedPlan;
   onOpen: (href: string) => void;
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
@@ -141,7 +143,7 @@ function MonitorTable({ editorOn, summaries, legacy, onOpen, ...shared }: Monito
 
 /**
  * An experiment's evaluation is edited in its workbench. Any other opens in the editor when it is
- * on and writes that evaluation in full, else in the drawer.
+ * on, else in the drawer.
  */
 function openEdit({
   host,
@@ -197,6 +199,9 @@ export default function OnlineEvaluationsScreen() {
   });
 
   const actions = useMonitorRowActions({ monitorById, setEnabled: toggle.setEnabled });
+  const plan = useAutoPausedPlan({
+    enabled: (monitors.data ?? []).some((monitor) => !!monitor.autoPausedReason),
+  });
 
   const deleteMonitor = monitorApi.monitors.delete.useMutation({
     onSuccess: () => {
@@ -216,8 +221,7 @@ export default function OnlineEvaluationsScreen() {
     const experimentSlug = monitor.experimentId
       ? experimentSlugs.get(monitor.experimentId)
       : undefined;
-    const inEditor = editorOn && isEditableInEditor(monitor);
-    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn: inEditor });
+    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn });
   };
 
   const listState = onlineEvaluationListState({
@@ -283,6 +287,7 @@ export default function OnlineEvaluationsScreen() {
               legacy={{ rows, canViewAnalytics }}
               projectSlug={projectSlug}
               canManage={canManage}
+              plan={plan}
               onOpen={(href) => host.navigate(href)}
               onEdit={editMonitor}
               onReplicate={actions.replicate}

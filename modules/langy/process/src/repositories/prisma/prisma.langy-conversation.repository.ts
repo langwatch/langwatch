@@ -1,4 +1,5 @@
 import {
+  LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   langyTurnToolCallSchema,
@@ -407,6 +408,25 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     const rows = await this.prisma.langyConversationProjection.findMany({
       where: { projectId, ArchivedAt: null, Visibility: LANGY_CONVERSATION_VISIBILITY.TEAM },
       orderBy: [{ LastActivityAt: { sort: "desc", nulls: "last" } }, { ConversationId: "desc" }],
+      take: limit,
+      select: { ConversationId: true },
+    });
+    return rows.map((row) => row.ConversationId);
+  }
+
+  /** Served by the unique index on (projectId, conversationId); the rest filters its rows. */
+  async findRunConversationIds({
+    projectId,
+    sinceMs,
+    limit,
+  }: {
+    projectId: string;
+    sinceMs: number;
+    limit: number;
+  }): Promise<string[]> {
+    const rows = await this.prisma.langyConversationProjection.findMany({
+      where: { projectId, Origin: LANGY_CONVERSATION_ORIGIN.RUN, CreatedAt: { gte: sinceMs } },
+      orderBy: [{ CreatedAt: "desc" }, { ConversationId: "desc" }],
       take: limit,
       select: { ConversationId: true },
     });

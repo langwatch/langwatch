@@ -74,6 +74,7 @@ function inMemoryServer({ refuse = false }: { refuse?: boolean } = {}) {
       case "dashboardWidgets.list":
         return Promise.resolve([storedWidget(["application"])]);
       case "boards.create":
+      case "boards.createAtScope":
         return Promise.resolve({ id: "board-2", name: "Untitled dashboard" });
       case "dashboardWidgets.create":
         return Promise.resolve({ id: `widget-${calls.length}` });

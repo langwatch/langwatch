@@ -116,6 +116,85 @@ describe("NotificationService", () => {
     });
   });
 
+  describe("sendSlackPiiFinancingCap()", () => {
+    const passedCap = {
+      organizationId: "organization_acme",
+      alert: "cap" as const,
+      at: "2026-12-25T16:30Z",
+      month: "2026-12",
+      spentNanoUsd: 30_420_000_000,
+      capNanoUsd: 30_000_000_000,
+    };
+    const withPlanLimitChannel = () =>
+      createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+    /** @scenario "The cap notice tells operators who to contact" */
+    it("posts the organization, the time, the cost and what to do to the plan-limit channel", async () => {
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(passedCap)).resolves.toBe(true);
+
+      expect(mockSlackSend).toHaveBeenCalledTimes(1);
+      for (const told of [
+        "organization_acme",
+        "2026-12-25T16:30Z",
+        "$30.42",
+        "$30.00",
+        "release_pii_financing_cap_lifted",
+        "langwatch.privacy.pii_incomplete",
+      ]) {
+        expect(sentJson()).toContain(told);
+      }
+    });
+
+    /** @scenario "The early notice says the check still runs and how to keep it running" */
+    it("says before the cap that the check still runs, and which flag keeps it running", async () => {
+      const early = { ...passedCap, alert: "warning" as const, spentNanoUsd: 20_100_000_000 };
+
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(early)).resolves.toBe(true);
+
+      for (const told of ["$20.10", "nears its cap", "release_pii_financing_cap_lifted"]) {
+        expect(sentJson()).toContain(told);
+      }
+      expect(sentJson()).not.toContain("Stopped at");
+    });
+
+    /** @scenario "The cap notice tells operators who to contact" */
+    it("answers that nothing was sent without that channel, or when Slack refuses", async () => {
+      await expect(service.sendSlackPiiFinancingCap(passedCap)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
+
+      mockSlackSend.mockRejectedValueOnce(new Error("slack refused"));
+      await expect(withPlanLimitChannel().sendSlackPiiFinancingCap(passedCap)).resolves.toBe(false);
+    });
+  });
+
+  describe("sendSlackPiiNotChargeable()", () => {
+    const refused = { organizationId: "organization_acme", planName: "Launch" };
+
+    /** @scenario "The not chargeable notice says who to contact and on which plan" */
+    it("posts the organization and its plan to the plan-limit channel", async () => {
+      const withChannel = createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+      await expect(withChannel.sendSlackPiiNotChargeable(refused)).resolves.toBe(true);
+
+      expect(sentJson()).toContain("organization_acme");
+      expect(sentJson()).toContain("Launch");
+    });
+
+    /** @scenario "The not chargeable notice says who to contact and on which plan" */
+    it("answers that nothing was sent without that channel", async () => {
+      await expect(service.sendSlackPiiNotChargeable(refused)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
+    });
+  });
+
   describe("sendUsageLimitEmail()", () => {
     const emailParams = {
       to: "admin@acme.com",
@@ -197,7 +276,7 @@ describe("NotificationService", () => {
         await service.sendSlackPlanLimitAlert({ ...context, limitType });
 
         expect(sentTexts()).toEqual([expected]);
-        expect(sentJson()).toContain("https://app.langwatch.ai/admin#/organizations/org_1");
+        expect(sentJson()).toContain("https://app.langwatch.ai/ops/organizations?q=org_1");
       });
 
       /** @scenario "Plan limit alert still sends when the organization has no admin email" */

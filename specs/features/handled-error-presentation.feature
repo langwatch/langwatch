@@ -243,6 +243,7 @@ Feature: Handled errors — what the customer actually reads
     Then it is woven into the description
     But when it is absent, or of an unexpected type
     Then the description falls back rather than rendering the raw value
+    And a time, memory or scan refusal whose meta sets ignoresTimeRange is told only which limit it hit, with no time range or filter step
 
   @unit @bdd @handled-errors @presentation
   Scenario: The refusal names the reserved parameter the caller actually supplied

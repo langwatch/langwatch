@@ -3,6 +3,7 @@
  * Whose run rows a read answers, stated once and run against both backends: the memory twin
  * always, and Postgres when a test database is named at `LANGWATCH_TEST_DATABASE_URL`.
  * @see modules/insight/specs/insight-daily-run.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import { randomUUID } from "node:crypto";
@@ -19,7 +20,7 @@ import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { InsightDailyScheduleState } from "../../eventing/insight-daily-schedule.projection.ts";
-import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
+import { dailyScheduleId, insightBoardPointerId } from "../../rules/insight-daily-run.rules.ts";
 import {
   type InsightRunInFlightState,
   NO_RUN_STARTED,
@@ -66,6 +67,7 @@ function settled(overrides: Partial<InsightDailyScheduleState> = {}): InsightDai
     hour: null,
     timezone: null,
     maxInsights: null,
+    instructions: null,
     consecutiveSkips: 0,
     skipStreakSlot: null,
     lastRunId: "run-1",
@@ -75,6 +77,7 @@ function settled(overrides: Partial<InsightDailyScheduleState> = {}): InsightDai
     lastRunFiled: 2,
     lastRunRenewed: 1,
     lastRunConversationId: "conversation-1",
+    conversationId: "conversation-1",
     ...overrides,
   };
 }
@@ -425,6 +428,53 @@ function contractCases(backend: Backend): void {
       const decided = await backend.repositories().dailySchedules.findDecided({ take: 500 });
 
       expect(decided.find((row) => row.scheduleId === scheduleId)?.lastRun).toEqual(NEWER);
+    });
+  });
+
+  describe("when the person's schedules on two boards each kept a conversation", () => {
+    const TEMPLATE = { kind: "template", id: "llm-costs", name: "LLM costs" } as const;
+    const conversationOf = ({
+      userId = OWNER,
+      boardPointerId,
+      projectId = backend.projectId(),
+    }: {
+      userId?: string;
+      boardPointerId: string;
+      projectId?: string;
+    }) =>
+      backend.repositories().dailySchedules.findConversation({ projectId, userId, boardPointerId });
+
+    it("answers each board's conversation by the pointer an insight of that board holds", async () => {
+      await store({ conversationId: "conversation-dashboard" });
+      await store({
+        boardKind: TEMPLATE.kind,
+        boardId: TEMPLATE.id,
+        boardName: TEMPLATE.name,
+        conversationId: "conversation-template",
+      });
+      await store({ boardId: "dashboard-quiet", conversationId: null });
+
+      await expect(conversationOf({ boardPointerId: BOARD.id })).resolves.toBe(
+        "conversation-dashboard",
+      );
+      await expect(
+        conversationOf({ boardPointerId: insightBoardPointerId(TEMPLATE) }),
+      ).resolves.toBe("conversation-template");
+      await expect(conversationOf({ boardPointerId: "dashboard-quiet" })).resolves.toBeNull();
+      await expect(conversationOf({ boardPointerId: "dashboard-unknown" })).resolves.toBeNull();
+    });
+
+    it("answers another person's or another project's schedule to nobody", async () => {
+      await store({ userId: OTHER, conversationId: "conversation-other" });
+      await store({
+        projectId: backend.otherProjectId(),
+        conversationId: "conversation-elsewhere",
+      });
+
+      await expect(conversationOf({ boardPointerId: BOARD.id })).resolves.toBeNull();
+      await expect(conversationOf({ userId: OTHER, boardPointerId: BOARD.id })).resolves.toBe(
+        "conversation-other",
+      );
     });
   });
 

@@ -11,8 +11,15 @@ import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
 import { closestEvaluatorTypes, isValidEvaluatorType } from "./catalog";
+import { readFailOn } from "./failOn";
 
-type CreateEvaluatorOptions = { type?: string; code?: string; input?: string[] };
+type CreateEvaluatorOptions = {
+  type?: string;
+  code?: string;
+  input?: string[];
+  settings?: string;
+  failOn?: string;
+};
 
 /** Fails the command with a validation error before any network call. */
 const refuse = (message: string, fields: string[]): never => {
@@ -30,8 +37,26 @@ const parseCodeInput = (spec: string): { identifier: string; type: string } => {
   return { identifier, type };
 };
 
+/** The `--settings` JSON object. */
+const readSettings = (settings: string): Record<string, unknown> => {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(settings);
+  } catch {
+    // Refused below with every other value that is not an object.
+    void 0;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return refuse("--settings must be a JSON object", ["settings"]);
+  }
+  return parsed as Record<string, unknown>;
+};
+
 /** A built-in evaluator, its catalogue type checked before any network call. */
-const builtInEvaluatorBody = (name: string, type: string): CreateEvaluatorBody => {
+const builtInEvaluatorBody = (
+  name: string,
+  { type = "", settings, failOn }: CreateEvaluatorOptions,
+): CreateEvaluatorBody => {
   // A type slug the platform would reject fails HERE, before any network
   // round-trip, with the closest real slugs in the message and the same
   // reason shape the server's 422 carries (meta.field / expected / received).
@@ -57,7 +82,14 @@ const builtInEvaluatorBody = (name: string, type: string): CreateEvaluatorBody =
     });
     process.exit(1);
   }
-  return { name, config: { evaluatorType: type } };
+  return {
+    name,
+    config: {
+      evaluatorType: type,
+      ...(settings === undefined ? {} : { settings: readSettings(settings) }),
+    },
+    ...(failOn === undefined ? {} : { failOn: readFailOn(failOn) }),
+  };
 };
 
 /** A custom code evaluator: the program from a file, its inputs from the flags. */
@@ -96,9 +128,16 @@ export const createEvaluatorCommand = async (
       "input",
     ]);
   }
+  if (options.code !== void 0 && (options.settings !== void 0 || options.failOn !== void 0)) {
+    refuse("--settings and --fail-on are for a built-in --type; a code evaluator takes neither", [
+      "code",
+      "settings",
+      "failOn",
+    ]);
+  }
   const body =
     options.code === void 0
-      ? builtInEvaluatorBody(name, options.type ?? "")
+      ? builtInEvaluatorBody(name, options)
       : codeEvaluatorBody(name, options);
 
   await resolveCredentials();

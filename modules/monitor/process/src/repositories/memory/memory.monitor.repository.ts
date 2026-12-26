@@ -28,17 +28,24 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -46,14 +53,6 @@ function clearedWhenSwitched(enabled: boolean | undefined) {
 
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
-
-/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
-function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
-  return {
-    ...(input.systemCreated === false ? { systemCreated: false } : {}),
-    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
-  };
-}
 
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
@@ -88,6 +87,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
       monitors: made.filter((at) => since === undefined || at >= since).length,
       ...(made.length === 0 ? {} : { firstMonitorAt: Math.min(...made) }),
     };
+  }
+
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return countMonitorsByOwnModel({ rows: this.#rows, models });
   }
 
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
@@ -238,6 +241,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (!row?.enabled || row.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -245,6 +249,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: false,
       autoPausedAt: toDate(input.pausedAt),
       autoPausedReason: input.reason,
+      autoPausedCause: input.cause,
       updatedAt: toDate(nowInstant()),
     });
     return true;
@@ -301,6 +306,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ...NOT_AUTO_PAUSED,
       systemCreated: false,
       batchStartsAt: null,
+      evaluatorSince: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -384,6 +390,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       read?: MonitorRead;
@@ -417,7 +424,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
-      ...writtenMarks(input),
+      ...markColumnsOf(input),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),

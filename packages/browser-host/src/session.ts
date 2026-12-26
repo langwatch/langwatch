@@ -6,7 +6,12 @@ export type UiSessionStatus = "loading" | "authenticated" | "anonymous" | "offli
 export type UiScopeStatus = "loading" | "ready" | "unavailable";
 
 export type UiSessionScopeOrganization = Readonly<{ id: string; name?: string }>;
-export type UiSessionScopeTeam = Readonly<{ id: string; name?: string }>;
+export type UiSessionScopeTeam = Readonly<{
+  id: string;
+  name?: string;
+  /** Whether the team is one member's personal workspace, when the scope has read it. */
+  isPersonal?: boolean;
+}>;
 export type UiSessionScopeProject = Readonly<{
   id: string;
   slug: string;

@@ -1,8 +1,12 @@
 import {
+  allowedProxyHosts,
+  blockLocalHttpCalls,
   foldCacheTtlSeconds,
   Config,
+  isSaas,
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
+  nlpServiceUrl,
   type ConfigOf,
 } from "@langwatch/config";
 import { defineBrowserConfig } from "@langwatch/config/public-app-config";
@@ -41,6 +45,7 @@ export const { langevalsEndpoint } = Config.define((c) => ({
  */
 export const evaluationConfig = Config.define((c) => ({
   langevalsEndpoint,
+  nlpServiceUrl,
   stagingThresholdBytes: langevalsStagingThresholdBytes,
   stagingTtlSeconds: langevalsStagingTtlSeconds,
   evaluationMaxPayloadBytes: c.env("EVAL_MAX_PAYLOAD_BYTES", positiveInteger.default(16_000_000)),
@@ -67,6 +72,11 @@ export const evaluationConfig = Config.define((c) => ({
     positiveInteger.max(120).default(120),
   ),
   foldCacheTtlSeconds,
+  /** The address fence a judge reads a public image or audio clip behind (ADR-238 decision 9). */
+  blockLocalHttpCalls,
+  allowedProxyHosts,
+  /** LangWatch's own cloud, where those reads verify TLS. */
+  isSaas,
 }));
 
 export type EvaluationServerConfig = ConfigOf<typeof evaluationConfig>;

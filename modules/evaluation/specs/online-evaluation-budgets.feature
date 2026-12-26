@@ -133,6 +133,13 @@ Feature: Online evaluations spend within the gateway's budgets
     And no online_evaluation_resumed fact is recorded
 
   @unit
+  Scenario: A stop is ended only when the budgets of every model have room now
+    Given an evaluation marked stopped until 00:00 UTC, whose work calls two models
+    When the kept readings have room and a reading taken now says one model's budget is spent
+    Then the work is stopped
+    And no online_evaluation_resumed fact is recorded
+
+  @unit
   Scenario: A check that leaves out the judge's model ends no stop
     Given an evaluation marked stopped by a budget limited to its judge's provider
     When the check before a batch page, which names no model, lets the page through

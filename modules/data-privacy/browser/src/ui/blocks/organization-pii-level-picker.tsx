@@ -22,6 +22,7 @@ import {
   type OrganizationPiiLevel,
   PII_REDACTION_MODEL_NAME,
   type PiiRedactionModel,
+  stoppedUntilOf,
   STRICT_ACCEPTANCE_NOTE,
   STRICT_BILLED_NOTE,
   STRICT_GAPS,
@@ -211,12 +212,20 @@ function LevelCards({
 }
 
 /** What the picked level stores, with what Strict can still miss. */
-function LevelExample({ level }: { level: OrganizationPiiLevel }) {
+function LevelExample({
+  level,
+  stoppedUntil,
+}: {
+  level: OrganizationPiiLevel;
+  /** Strict is stopped until this day, so the example is what it stores after. */
+  stoppedUntil: string | undefined;
+}) {
+  const from = level === "strict" && stoppedUntil ? ` from ${stoppedUntil}` : "";
   return (
     <Card variant="nested" padding="md">
       <VStack align="stretch" gap={3}>
         <Text fontSize="xs" fontWeight="600" color="fg.muted">
-          What {LEVEL_LABELS[level]} stores, on a synthetic span
+          {`What ${LEVEL_LABELS[level]} stores${from}, on a synthetic span`}
         </Text>
         <PiiRedactionExample level={level} />
         <StrictGaps />
@@ -331,7 +340,7 @@ export function OrganizationPiiLevelPicker({
             onSwitchToModel={onSwitchToModel}
           />
         </RadioCard.Root>
-        {level && <LevelExample level={level} />}
+        {level && <LevelExample level={level} stoppedUntil={stoppedUntilOf(model)} />}
         {level === "strict" && !model.free && (
           <Text fontSize="xs" color="fg.muted">
             {awaitingAcceptance ? STRICT_ACCEPTANCE_NOTE : STRICT_BILLED_NOTE}

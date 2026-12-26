@@ -78,11 +78,11 @@ describe("createMcpServer's module graph", () => {
       expect(graph).toContain(ENTRY);
     });
 
-    /** @scenario "The generated evaluator catalogue is not on the boot path" */
-    it("leaves the generated evaluator catalogue off the boot path", () => {
-      const generated = [...graph].filter((file) => file.includes("evaluators.generated"));
+    /** @scenario "The evaluator catalogue is not on the boot path" */
+    it("leaves the evaluator catalogue off the boot path", () => {
+      const catalogue = [...graph].filter((file) => file.includes("evaluators.catalogue"));
 
-      expect(generated).toEqual([]);
+      expect(catalogue).toEqual([]);
     });
 
     /** @scenario "Tool handlers are not imported at the top of the registration module" */

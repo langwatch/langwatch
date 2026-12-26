@@ -17,6 +17,7 @@ export async function recordDraftTestCost({
   draft,
   userId,
   traceId,
+  datasetRow,
   result,
 }: {
   costs: Pick<EvaluationCostService, "recordEntry">;
@@ -24,6 +25,8 @@ export async function recordDraftTestCost({
   draft: OnlineEvaluationTestInput["draft"];
   userId: string;
   traceId: string;
+  /** A backtest's dataset row, named on the cost row in place of a trace. */
+  datasetRow?: Readonly<{ datasetId: string; rowId: string }>;
   result: SingleEvaluationResult;
 }): Promise<void> {
   const cost = result.status === "error" ? null : result.cost;
@@ -38,7 +41,9 @@ export async function recordDraftTestCost({
       referenceId: projectId,
       amount: cost.amount,
       currency: cost.currency,
-      extraInfo: { trace_id: traceId, user_id: userId },
+      extraInfo: datasetRow
+        ? { dataset_id: datasetRow.datasetId, dataset_row_id: datasetRow.rowId, user_id: userId }
+        : { trace_id: traceId, user_id: userId },
     });
   } catch (error) {
     logger.error(

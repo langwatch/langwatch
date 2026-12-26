@@ -354,7 +354,7 @@ Declared at `src/eventing/github-maintenance.pipeline.ts:42`.
 
 | Kind   | Leaf      | Environment variable       | Declared at                           |
 | ------ | --------- | -------------------------- | ------------------------------------- |
-| secret | `–`       | `GITHUB_LANGY_PRIVATE_KEY` | `src/app/github.app.ts:222`           |
+| secret | `–`       | `GITHUB_LANGY_PRIVATE_KEY` | `src/app/github.app.ts:224`           |
 | config | `appId`   | `GITHUB_LANGY_APP_ID`      | `../contract/src/github.config.ts:16` |
 | config | `host`    | `GITHUB_LANGY_HOST`        | `../contract/src/github.config.ts:17` |
 | config | `appSlug` | `GITHUB_LANGY_APP_SLUG`    | `../contract/src/github.config.ts:18` |

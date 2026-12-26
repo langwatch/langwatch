@@ -62,14 +62,18 @@ revokeAllTraceShares(projectId: string): Promise<void>;
 
 #### `pinTrace`
 
+In a closed personal project `by` must be able to see inside (ADR-272).
+
 ```typescript
-pinTrace(input: PinTraceInput): Promise<PinnedTrace>;
+pinTrace(input: PinTraceInput, by: { id: string }): Promise<PinnedTrace>;
 ```
 
 #### `unpinTrace`
 
+Held to the same as pinning.
+
 ```typescript
-unpinTrace(input: TracePinInput): Promise<void>;
+unpinTrace(input: TracePinInput, by: { id: string }): Promise<void>;
 ```
 
 #### `findTracePin`
@@ -205,13 +209,13 @@ type Output = {
 
 Contract `../contract/src/share.trpc.ts:50`, router `src/transport/share.trpc.ts:11`.
 
-| Procedure                    | Kind     | Gate                        | Input                             | Output            |
-| ---------------------------- | -------- | --------------------------- | --------------------------------- | ----------------- |
-| `share.listForResource`      | query    | Permission `traces:share`   | `shareListForResourceInputSchema` | inline            |
-| `share.createShare`          | mutation | Permission `traces:share`   | `shareCreateInputSchema`          | `shareLinkSchema` |
-| `share.revoke`               | mutation | Permission `traces:share`   | `shareRevokeInputSchema`          | inline            |
-| `share.countTraceShares`     | query    | Permission `project:manage` | `shareProjectInputSchema`         | inline            |
-| `share.revokeAllTraceShares` | mutation | Permission `project:update` | `shareProjectInputSchema`         | inline            |
+| Procedure                    | Kind     | Gate                                      | Input                             | Output            |
+| ---------------------------- | -------- | ----------------------------------------- | --------------------------------- | ----------------- |
+| `share.listForResource`      | query    | Permission `traces:share and traces:view` | `shareListForResourceInputSchema` | inline            |
+| `share.createShare`          | mutation | Permission `traces:share and traces:view` | `shareCreateInputSchema`          | `shareLinkSchema` |
+| `share.revoke`               | mutation | Permission `traces:share`                 | `shareRevokeInputSchema`          | inline            |
+| `share.countTraceShares`     | query    | Permission `project:manage`               | `shareProjectInputSchema`         | inline            |
+| `share.revokeAllTraceShares` | mutation | Permission `project:update`               | `shareProjectInputSchema`         | inline            |
 
 ```typescript
 // share.listForResource
