@@ -226,6 +226,31 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
   });
 
   /** @scenario "A send given up on is left to finish and its tokens are reported late" */
+  it("throws the caller's stop when it lands in the middle of the answer", async () => {
+    const stop = new AbortController();
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write('{"output": [');
+      setTimeout(() => stop.abort(new DOMException("stopped", "AbortError")), 50);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const channel = HttpInstantEvalLlmJudgeChannel.create({
+        keys: { openai_responses: "lw-openai" },
+        openAiOrigin: `http://127.0.0.1:${port}`,
+      });
+
+      const answer = channel.judge(request("openai_responses"), stop.signal);
+
+      await expect(answer).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  /** @scenario "A send given up on is left to finish and its tokens are reported late" */
   it("reports the tokens of a call past its timeout once the answer lands", async () => {
     agent
       .get("https://eu.api.openai.com")

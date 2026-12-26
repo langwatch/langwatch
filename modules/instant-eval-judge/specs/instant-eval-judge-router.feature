@@ -516,6 +516,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When its first model is asked
     Then it has 5 seconds where a fallback or the escalation can still be asked after it
     And it keeps its own timeout where the only ones named are switched off or asked beside it
+    And of two models asked side by side with one fallback, one is short and keeps the retry
+    And the other keeps its own timeout, so an answer after 5 seconds still counts
+
+  @unit
+  Scenario: A gate before a guardrail's first try leaves time for the second model
+    Given a guardrail whose route has a gate, and a gate that does not answer
+    When 2 seconds pass
+    Then the first model is asked for 3 seconds, the rest of the first try's 5 seconds
+    And the second model is asked after 5 seconds, with 7 of the 12 seconds left
 
   @unit
   Scenario: A guardrail asks at most two models in turn
@@ -677,6 +686,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given an LLM or Decisions call that passed its time limit, or whose caller stopped
     When the provider's answer lands while the send is still open
     Then its tokens are reported to the caller that gave up on it, once
+    And a stop by the caller in the middle of the answer is the caller's stop, not a failed answer
     And one that never lands is logged at error as unbilled
 
   @unit

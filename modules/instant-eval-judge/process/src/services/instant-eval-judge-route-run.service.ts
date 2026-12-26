@@ -43,7 +43,10 @@ import { isUnsureAnswer } from "../rules/instant-eval-judge-sureness.rules.ts";
 import { InstantEvalJudgeBackendSendService } from "./instant-eval-judge-backend-send.service.ts";
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import { InstantEvalJudgeGatedLegsService } from "./instant-eval-judge-gated-legs.service.ts";
-import { InstantEvalJudgeGuardrailTriesService } from "./instant-eval-judge-guardrail-tries.service.ts";
+import {
+  InstantEvalJudgeGuardrailTriesService,
+  type InstantEvalJudgeAsk,
+} from "./instant-eval-judge-guardrail-tries.service.ts";
 import type { InstantEvalScenarioLlmVerdictService } from "./instant-eval-scenario-llm-verdict.service.ts";
 
 export type InstantEvalJudgeRouteRunDeps = Readonly<{
@@ -168,8 +171,10 @@ export class InstantEvalJudgeRouteRunService {
       const leg = await this.ask({ backend: primary, questions, isFirstTry, next: escalateTo });
       return { primary: leg, tried: this.tries.state };
     }
-    const a = this.ask({ backend: primary, questions, skip: [pairWith], isFirstTry });
-    const b = this.ask({ backend: pairWith, questions, skip: [primary], isFirstTry });
+    const own = { backend: primary, skip: [pairWith], isFirstTry };
+    const isRetryHeld = this.tries.holdsRetry(own);
+    const a = this.ask({ ...own, questions });
+    const b = this.ask({ backend: pairWith, questions, skip: [primary], isFirstTry, isRetryHeld });
     // Both settle before a stop is rethrown, so a leg answering after the other stopped is billed.
     await Promise.allSettled([a, b]);
     return { primary: await a, pairWith: await b, tried: this.tries.state };
@@ -219,8 +224,9 @@ export class InstantEvalJudgeRouteRunService {
       logger: this.logger,
       flag: (flag) => this.flags.push(flag),
       ask: (input) => this.ask(input),
-      askGate: (input) => this.askOne({ ...input, limitMs: this.tries.shortLimitMs }),
+      askGate: (input) => this.askOne({ ...input, limitMs: this.tries.gateLimitMs }),
       isRetryLeft: () => this.tries.isRetryLeft,
+      holdsRetry: (ask) => this.tries.holdsRetry(ask),
       taskOf: (question) => this.scenario?.criterionText ?? question.instructions,
     }).ask(questions);
     const legs = asked.filter(isInstantEvalJudgeLegAnswered);
@@ -305,22 +311,14 @@ export class InstantEvalJudgeRouteRunService {
    * An LLM that answered only some questions leaves the rest to the next fallback.
    */
   private async ask({
-    backend,
     questions,
-    skip = [],
-    isFirstTry = false,
-    next,
-  }: {
-    backend: string;
-    questions: readonly InstantEvalQuestion[];
-    skip?: readonly string[];
-    isFirstTry?: boolean;
-    next?: string | undefined;
-  }): Promise<Leg> {
+    ...ask
+  }: InstantEvalJudgeAsk & { questions: readonly InstantEvalQuestion[] }): Promise<Leg> {
+    const { backend } = ask;
     let last: Leg = { outcome: "failed", reason: "classifier_provider_unavailable" };
     let answered: InstantEvalJudgeAnsweredLeg | undefined;
     let pending = questions;
-    for (const { candidate, limitMs } of this.tries.turnsOf({ backend, skip, isFirstTry, next })) {
+    for (const { candidate, limitMs } of this.tries.turnsOf(ask)) {
       const leg = await this.askOne({ backend: candidate, questions: pending, limitMs });
       last = leg;
       if (leg.outcome === "failed") {

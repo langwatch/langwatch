@@ -751,10 +751,14 @@ export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteR
 export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
 
 /**
- * How long a guardrail check may take in all, and its first send while a fallback is left to ask.
- * The data plane waits 16 s for the check, so this limit ends it first (ADR-190 decision 18).
+ * How long a guardrail check may take in all, and its first send while a retry is free for it. A
+ * gate's send comes out of the first send's time. The data plane waits 16 s (ADR-190 decision 18).
  */
-export const GUARDRAIL_JUDGE_LIMITS = { totalMs: 12_000, firstSendMs: 5_000 } as const;
+export const GUARDRAIL_JUDGE_LIMITS = {
+  totalMs: 12_000,
+  firstSendMs: 5_000,
+  gateSendMs: 2_000,
+} as const;
 
 /** A short text for a table read: whether search routes does not depend on the text. */
 export const INSTANT_EVAL_ROUTING_PROBE_TEXT = "x";
