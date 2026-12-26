@@ -66,3 +66,11 @@ Feature: The framework caches every read in the browser, so no module or screen 
     Given a read sent with the background context
     When it goes out beside an ordinary read
     Then only the polling read carries the background-read header
+
+  @unit
+  Scenario: A read whose input is too long for a URL is sent in a body
+    Given a read sent with the long input context
+    When its input is longer than the 16 KB a server takes in a URL
+    Then it goes out as a POST with the input in its body
+    And it gives up after the same time as any other read
+    And a write sent with that context is sent as any write

@@ -1,6 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import type * as observabilityModule from "@langwatch/observability";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UsageWarningService } from "../usage-warning.service.ts";
+
+/** The application's logger with its filter, at a level that writes every line. */
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observabilityModule>();
+  return { ...actual, ...actual.createLoggerFactory({ environment: "test", level: "debug" }) };
+});
 
 const ORG = {
   id: "org-1",
@@ -69,6 +76,37 @@ describe("UsageWarningService", () => {
           { id: "project-2", name: "Sales", messageCount: 0 },
         ],
       });
+    });
+  });
+
+  describe("when the mail server refuses an address", () => {
+    const refusal = () =>
+      Object.assign(new Error("550 priya@acme.example is not a mailbox"), {
+        responseCode: 550,
+        response: "550 priya@acme.example is not a mailbox",
+      });
+    const reached = { user: { id: "user-2", name: "Ana", email: "ana@acme.example" } };
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** @scenario "A warning email that could not be sent is logged without its address" */
+    it.each([
+      ["every", ORG.members],
+      ["one", [...ORG.members, reached]],
+    ])("logs whom it did not reach by id when %s admin is refused", async (_who, members) => {
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const options = baseOptions();
+      options.organizations.findWithAdmins.mockResolvedValue({ ...ORG, members });
+      options.emails.sendUsageLimitEmail.mockRejectedValueOnce(refusal());
+
+      await Promise.allSettled([UsageWarningService.create(options).send(DECISION)]);
+
+      const written = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+      expect(written).toContain("Failed to send usage limit warning email");
+      expect(written).toContain('"failedUserIds":["user-1"]');
+      expect(written).not.toContain("priya@acme.example");
     });
   });
 

@@ -63,6 +63,7 @@ export type CodeStepId =
   | "licensing:copy-organization-licenses"
   | "model-provider:seal-plaintext-custom-keys"
   | "monitor:move-to-queries"
+  | "monitor:move-retired-evaluators"
   | "nurturing:replay-user-erasure-marks"
   | "nurturing:replay-identity-erasure-marks"
   | "nurturing:replay-virtual-keys"

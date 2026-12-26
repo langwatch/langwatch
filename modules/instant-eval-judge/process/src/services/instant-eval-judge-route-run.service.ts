@@ -25,9 +25,11 @@ import type {
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
 import {
-  instantEvalJudgeComparedIdsOf,
+  instantEvalJudgeComparedIdsOn,
+  instantEvalJudgeComparedOf,
   instantEvalJudgeSurerLegOf,
   instantEvalJudgeUnsureQuestionsOf,
+  type InstantEvalJudgeCompared,
 } from "../rules/instant-eval-judge-compared.rules.ts";
 import {
   instantEvalJudgeLongestTextOf,
@@ -150,8 +152,8 @@ export class InstantEvalJudgeRouteRunService {
       const { gate, escalateTo } = this.plan;
       // The table refuses a gate with no escalation at boot; without one the plan runs ungated.
       if (gate && escalateTo) return await this.judgeGated({ questions, gate, escalateTo });
-      const comparedIds = instantEvalJudgeComparedIdsOf({ plan: this.plan, questions });
-      const firstSend = await (first ?? this.firstLeg({ questions, comparedIds }));
+      const compared = instantEvalJudgeComparedOf({ plan: this.plan, questions });
+      const firstSend = await (first ?? this.firstLeg({ questions, compared }));
       return await this.judgeLegs({ questions, firstSend });
     } catch (error) {
       if (!this.isPaid()) throw error;
@@ -169,13 +171,13 @@ export class InstantEvalJudgeRouteRunService {
    */
   async firstLeg({
     questions,
-    comparedIds,
+    compared,
   }: {
     questions: readonly InstantEvalQuestion[];
-    comparedIds: ReadonlySet<string>;
+    compared: InstantEvalJudgeCompared;
   }): Promise<InstantEvalJudgeFirstLeg> {
     const { primary, pairWith, escalateTo } = this.plan;
-    const send = { questions, comparedIds, isFirstTry: true };
+    const send = { questions, compared, isFirstTry: true };
     if (!pairWith) {
       const leg = await this.ask({ ...send, backend: primary, next: escalateTo });
       return { primary: leg, tried: this.tries.state };
@@ -255,8 +257,8 @@ export class InstantEvalJudgeRouteRunService {
     if (first.outcome === "failed" || questions.some((q) => first.answers.has(q.id))) return first;
     const { primary } = this.plan;
     this.flags.push(`${primary}_failed:classifier_provider_unavailable`);
-    const comparedIds = instantEvalJudgeComparedIdsOf({ plan: this.plan, questions });
-    return this.ask({ backend: primary, questions, comparedIds, skip: [primary] });
+    const compared = instantEvalJudgeComparedOf({ plan: this.plan, questions });
+    return this.ask({ backend: primary, questions, compared, skip: [primary] });
   }
 
   private async escalateUnsure({
@@ -274,11 +276,13 @@ export class InstantEvalJudgeRouteRunService {
       this.flags.push("escalation_skipped");
       return this.result({ questions, legs: [first] });
     }
-    // The escalation's fallbacks never ask a backend again that already answered or failed.
+    // The escalation's fallbacks never ask the primary again, nor a backend what it answered.
+    const hasAnsweredAll = (name: string) => unsure.every(({ id }) => answeredBy.get(id) === name);
     const second = await this.ask({
       backend: escalateTo,
       questions: unsure,
-      skip: [primary, ...answeredBy],
+      skip: [primary, ...new Set([...answeredBy.values()].filter(hasAnsweredAll))],
+      answeredBy,
       isAnswerKept: true,
     });
     const escalated = second.outcome === "answered" ? second.answers.size : 0;
@@ -305,25 +309,33 @@ export class InstantEvalJudgeRouteRunService {
 
   /**
    * A backend, then its enabled fallbacks, leaving out those in `skip`; the last failure otherwise.
-   * An LLM that answered only some questions leaves the rest to the next fallback.
+   * An LLM that answered only some questions leaves the rest to the next fallback, and so does any
+   * backend of an escalation, whose questions have no later leg to go to.
    */
   private async ask({
     questions,
-    comparedIds,
+    compared,
+    answeredBy,
     ...ask
   }: InstantEvalJudgeAsk & {
     questions: readonly InstantEvalQuestion[];
     /** The questions whose answers the run compares; an escalation's are compared with nothing. */
-    comparedIds?: ReadonlySet<string>;
+    compared?: InstantEvalJudgeCompared;
+    /** An escalation's: the backend that already answered a question, not asked it again. */
+    answeredBy?: ReadonlyMap<string, string>;
   }): Promise<Leg> {
     const { backend } = ask;
     let last: Leg = { outcome: "failed", reason: "classifier_provider_unavailable" };
     let answered: InstantEvalJudgeAnsweredLeg | undefined;
     let pending = questions;
     for (const { candidate, limitMs } of this.tries.turnsOf(ask)) {
+      const asked = pending.filter(({ id }) => answeredBy?.get(id) !== candidate);
+      if (asked.length === 0) continue;
+      const comparedIds =
+        compared && instantEvalJudgeComparedIdsOn({ compared, backend: candidate });
       const leg = await this.askOne({
         backend: candidate,
-        questions: pending,
+        questions: asked,
         limitMs,
         ...(comparedIds ? { comparedIds } : {}),
       });
@@ -335,8 +347,11 @@ export class InstantEvalJudgeRouteRunService {
       }
       if (candidate !== backend) this.flags.push(`fallback:${backend}->${candidate}`);
       answered = instantEvalJudgeLegsJoined({ first: answered, next: leg });
-      pending = pending.filter((question) => !leg.answers.has(question.id));
-      if (pending.length === 0 || !this.isLlm(candidate)) return answered;
+      const isRestLeft = answeredBy !== undefined || this.isLlm(candidate);
+      pending = pending.filter(
+        (question) => !leg.answers.has(question.id) && (isRestLeft || !asked.includes(question)),
+      );
+      if (pending.length === 0) return answered;
     }
     return answered ?? last;
   }

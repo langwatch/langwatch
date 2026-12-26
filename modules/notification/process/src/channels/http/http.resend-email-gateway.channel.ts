@@ -154,7 +154,7 @@ export class ResendEmailGatewayChannel extends EmailGateway {
         // logged. The status identifies the failure class. It still has to be
         // cancelled, or undici keeps the connection out of the pool.
         await response.body?.cancel().catch(() => void 0);
-        throw new Error(`Resend responded ${response.status} ${response.statusText}`);
+        throw new Error(`Resend responded ${response.status}`);
       }
 
       const data = (await response.json()) as { id?: string };

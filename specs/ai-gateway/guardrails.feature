@@ -66,14 +66,32 @@ Feature: Guardrails wrap every gateway dispatch
       And the redaction is transparent to the client (no error, no warning header)
       And the OTel trace has `langwatch.guardrail.post.verdict=modify`
 
-    @integration @unimplemented
-    Scenario: content-block responses skip post-evaluation
-      Given the upstream returns a tool_calls response (no text)
-      When the post-guardrail would otherwise run
-      Then the guardrail is NOT invoked on the tool_calls payload
-      And the OTel trace has `langwatch.guardrail.post.skipped=no_text`
-      # Deny / modify decisions on structured output go through `pre` or a
-      # dedicated content-aware guardrail; post-response only evaluates text.
+    @unit
+    Scenario: a response guardrail reads the text and the tool calls of every format
+      Given the same answer from /v1/chat/completions, /v1/responses, /v1/messages and Gemini's generateContent
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text of the answer, then the name and the arguments of each tool call
+      And it gets every choice of an answer with more than one
+      And it gets no reasoning, id or token count
+
+    @unit
+    Scenario: a part of an answer the gateway does not know is judged as it came
+      Given an answer with a text and a part of another kind, such as a web search the provider ran
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text, then the JSON of that part
+      And only reasoning is left out
+
+    @unit
+    Scenario: a streamed answer is read as the same answer in one piece
+      Given an answer that arrived as a stream of pieces
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text it would get had the answer not been streamed
+
+    @unit
+    Scenario: an answer the gateway cannot read is judged as it came
+      Given an answer with no text or tool call the gateway knows, or one it cannot read to its end
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the whole body
 
     @integration @unimplemented
     Scenario: post-guardrail fires on /v1/chat/completions AND /v1/messages

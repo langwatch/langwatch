@@ -26,10 +26,11 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
   };
   const evaluate = vi.fn(async () =>
     evaluatorAnswer === "skipped"
-      ? { status: "skipped" as const, details: "Input has less than 7 words" }
+      ? { status: "skipped" as const, details: "Nothing to judge" }
       : { status: "processed" as const, passed: true },
   );
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
@@ -49,7 +50,10 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -57,7 +61,6 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
   return { service, evaluate };
@@ -72,7 +75,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "lingua/language_detection",
+        evaluatorType: "ragas/rubrics_based_scoring",
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
@@ -94,7 +97,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "lingua/language_detection",
+        evaluatorType: "ragas/rubrics_based_scoring",
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
@@ -104,7 +107,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       });
 
       expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ status: "skipped", details: "Input has less than 7 words" });
+      expect(result).toMatchObject({ status: "skipped", details: "Nothing to judge" });
       expect(result).not.toHaveProperty("notEvaluatable");
     });
   });

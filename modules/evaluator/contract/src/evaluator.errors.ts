@@ -10,8 +10,8 @@ export class EvaluatorNotFoundError extends NotFoundError {
 
 export class EvaluatorInvalidTypeError extends HandledError {
   declare readonly code: "evaluator_invalid_type";
-  constructor(type: string) {
-    super("evaluator_invalid_type", `Unsupported evaluator type: ${type}`, {
+  constructor(type: string, message = `Unsupported evaluator type: ${type}`) {
+    super("evaluator_invalid_type", message, {
       httpStatus: 400,
       meta: { type },
       fault: "customer",
@@ -339,6 +339,8 @@ export const CODE_ENGINE_ERROR_TYPES = {
   raised: "CodeRaised",
   resultInvalid: "CodeResultInvalid",
   engineFailed: "CodeEngineFailed",
+  /** The code never started: too many code runs were in progress, so the run can be sent again. */
+  busy: "CodeRunnerBusy",
 } as const;
 
 /** A code evaluator's failed run outside the code engine. */

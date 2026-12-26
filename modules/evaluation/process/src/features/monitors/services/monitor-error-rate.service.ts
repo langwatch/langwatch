@@ -176,7 +176,7 @@ export class MonitorErrorRateService {
       const topError = top?.message ?? null;
       const topCause = top?.cause ?? null;
       logger.warn(
-        { ...key, ...counts, topError, topCause },
+        { ...key, ...counts, topCause },
         "most of a monitor's recent evaluations errored; recording it so the monitor pauses",
       );
       await this.deps.lifecycle.monitorErrorRateExceeded({

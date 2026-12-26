@@ -7,6 +7,7 @@
 import {
   keyCredentialOfRequest,
   keyDoorPrincipalOfRequest,
+  keyPrincipalOfApiKey,
   principalOfCredential,
   credentialPrincipalOf,
   recordKeyCredential,
@@ -89,6 +90,23 @@ describe("reading the API key a request arrived with", () => {
     organizationId: "organization-1",
     isStaffAccessKey: true,
   };
+
+  describe("given a team conversation's key a project door resolved", () => {
+    it("keeps the mark on the key-door principal", () => {
+      expect(
+        keyPrincipalOfApiKey({
+          type: "apiKey",
+          apiKeyId: "key_team",
+          userId: null,
+          organizationId: "organization-1",
+          ingestSourceType: null,
+          ingestionTemplateId: null,
+          isLangyTeamKey: true,
+          project: PROJECT as never,
+        }),
+      ).toMatchObject({ userId: null, isLangyTeamKey: true });
+    });
+  });
 
   describe("given a staff key the gate admitted with spend approval", () => {
     it("carries the approval on the key", () => {

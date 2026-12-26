@@ -1,6 +1,7 @@
 import type { LangyRepositories } from "../langy-repositories.registry.ts";
 import { LangyMemoryStore } from "./langy-memory.store.ts";
 import { LangyAnalyticsEventMemoryRepository } from "./memory.langy-analytics-event.repository.ts";
+import { MemoryLangyConversationEventRepository } from "./memory.langy-conversation-event.repository.ts";
 import { MemoryLangyConversationProjectionRepository } from "./memory.langy-conversation-projection.repository.ts";
 import { MemoryLangyConversationTurnProjectionRepository } from "./memory.langy-conversation-turn-projection.repository.ts";
 import { MemoryLangyConversationRepository } from "./memory.langy-conversation.repository.ts";
@@ -66,6 +67,7 @@ export class MemoryLangyRepositories {
         }),
       },
       uiActions: MemoryLangyUiActionRepository.create(store),
+      conversationEvents: MemoryLangyConversationEventRepository.create(),
       analyticsEvents: LangyAnalyticsEventMemoryRepository.create(store),
       rateLimits: MemoryLangyRateLimitRepository.create(),
     };

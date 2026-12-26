@@ -26,6 +26,8 @@ export interface AggregateEventsReadInput {
   tenantId: TenantId;
   aggregateType: AggregateType;
   aggregateId: string;
+  /** Skips events that occurred before this time; one stored with no occurred time is kept. */
+  occurredAtFromMs?: number;
 }
 
 /** Many streams of one aggregate type, each named by its tenant and id. */
@@ -86,10 +88,15 @@ export class EventLogReadSeat<EventType extends Event = Event> implements EventR
   }
 
   async findAggregateEvents(input: AggregateEventsReadInput): Promise<readonly EventType[]> {
-    const { tenantId, aggregateType, aggregateId } = input;
+    const { tenantId, aggregateType, aggregateId, occurredAtFromMs } = input;
     EventUtils.validateTenantId({ tenantId }, "EventLogReadSeat.findAggregateEvents");
     if (String(aggregateId).trim().length === 0) return [];
-    const records = await this.repository.getEventRecords({ tenantId, aggregateType, aggregateId });
+    const records = await this.repository.getEventRecords({
+      tenantId,
+      aggregateType,
+      aggregateId,
+      ...(occurredAtFromMs ? { occurredAtFromMs } : {}),
+    });
     return deduplicateEvents(
       records.map((record) => recordToEvent<EventType>(record, aggregateId)),
     );

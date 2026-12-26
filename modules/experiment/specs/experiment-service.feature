@@ -12,6 +12,12 @@ Feature: Experiment service boundary
     When another experiment is saved with that requested slug
     Then the service allocates the next numeric slug
 
+  @integration
+  Scenario: A workbench saved without an id gets an experiment id
+    Given a workbench setup that names no experiment id
+    When it is saved as a new experiment
+    Then the experiment's id starts with "experiment_", like every other experiment's
+
   @unit
   Scenario: Archived experiments cannot be resurrected
     Given an experiment is archived

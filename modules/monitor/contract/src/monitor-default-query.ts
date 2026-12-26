@@ -43,6 +43,49 @@ export const MONITOR_DEFAULT_END_RULE: MonitorEndRule = {
   quietMinutes: MONITOR_DEFAULT_QUIET_MINUTES,
 };
 
+/**
+ * The conditions the editor says in words, one of each kind an item offers, for whoever writes a
+ * statement on a member's behalf. The editor's tests read every one back.
+ */
+export const MONITOR_CONDITION_EXAMPLES: Readonly<
+  Record<MonitorQueryItem, readonly Readonly<{ asks: string; text: string }>[]>
+> = {
+  trace: [
+    { asks: "a metadata key", text: "Attributes['metadata.plan'] = 'enterprise'" },
+    { asks: "a model", text: "has(Models, 'openai/gpt-5')" },
+    { asks: "the trace's name", text: "TraceName = 'checkout'" },
+    { asks: "cost in USD", text: "TotalCost > 0.5" },
+    { asks: "duration in milliseconds", text: "TotalDurationMs > 10000" },
+    { asks: "words in the input", text: "positionCaseInsensitive(CapturedInput, 'refund') > 0" },
+    { asks: "words in the output", text: "positionCaseInsensitive(CapturedOutput, 'sorry') > 0" },
+    { asks: "a span", text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanName = 'search')" },
+    {
+      asks: "a tool called",
+      text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanAttributes['langwatch.span.type'] = 'tool' AND SpanName = 'transfer_to_human')",
+    },
+    {
+      asks: "another evaluation that failed, or Passed = 1 for one that passed",
+      text: "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0)",
+    },
+    {
+      asks: "another evaluation's category",
+      text: "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Label = 'angry')",
+    },
+  ],
+  conversation: [
+    {
+      asks: "a metadata key",
+      text: "TraceId IN (SELECT TraceId FROM traces WHERE Attributes['metadata.plan'] = 'enterprise')",
+    },
+    { asks: "a model", text: "has(Models, 'openai/gpt-5')" },
+    { asks: "how many traces it has", text: "TraceCount > 5" },
+    { asks: "a user", text: "UserId = 'user_1'" },
+    { asks: "a customer", text: "CustomerId = 'customer_1'" },
+    { asks: "a label", text: "has(Labels, 'vip')" },
+    { asks: "that it had an error", text: "HasError = 1" },
+  ],
+};
+
 /** The two conditions that bound a batch statement by its window. */
 export function monitorPeriodConditionsOf(item: MonitorQueryItem): readonly string[] {
   // A trace is in a window by its own time, a conversation by its last trace's.

@@ -559,6 +559,19 @@ Feature: Team and private Langy conversations
       And the key reaches no other project
       And no person owns the key
 
+    @integration
+    Scenario: A team turn's key is refused its project's traces and timeseries
+      Given the key minted for a team conversation, which no person owns
+      When its turn reads a trace, searches traces or asks for an analytics timeseries
+      Then each is refused as "permission_denied" and nothing is read
+      And a service key with the same permissions is answered
+
+    @unit
+    Scenario: A team conversation's key names the conversation its cards show in
+      When a team member sends messages in two team conversations of one project
+      Then each conversation has its own key, reused by later turns while at least an hour of it is left
+      And a card its key asks for shows in that conversation, on the turn running now
+
     @unit
     Scenario: A team turn never runs on a worker started with a person's key
       Given Langy's worker for a team conversation was started with a team member's own key
@@ -857,11 +870,24 @@ Feature: Team and private Langy conversations
       Then no team conversation is listed
       And New chat offers no team conversation
 
-    @unit @unimplemented
+    @integration
     Scenario: A lite member cannot read or start team conversations
       Given a lite member of the project
-      When they ask for the messages of a team conversation, or to start one
-      Then both requests are refused
+      When they ask for the messages of a team conversation, to write in it, or to start one
+      Then every request is refused
+
+    @integration
+    Scenario: A wider custom role does not put a Lite member on the team
+      Given a custom role that lists every permission of the project's team
+      When a person on a Lite seat and a Member both hold it
+      Then the Member is on the team and reads its conversations
+      And the person on the Lite seat is refused them
+
+    @integration
+    Scenario: A person moved to a Lite seat no longer opens the team conversations they wrote in
+      Given a person on a Lite seat who wrote in a team conversation before
+      When they ask for their conversations or for its messages
+      Then both requests are refused, since a Lite seat has no Langy
 
   # Proposed in ADR-232, decision 14: waits for the product owner's sign-off. A folder sits on one
   # person's machine and a team conversation has no owner, so a folder connects to a private
