@@ -115,6 +115,14 @@ export const LLM_JUDGE_EVALUATOR_TYPES = [
 export const isLlmJudgeEvaluator = (evaluatorType: string): boolean =>
   (LLM_JUDGE_EVALUATOR_TYPES as readonly string[]).includes(evaluatorType);
 
+/** Whether a saved evaluator is edited on its own page: an LLM judge, code or PII detection. */
+export function hasEvaluatorPage({ type, config }: { type?: string; config: unknown }): boolean {
+  if (type === "code") return true;
+  const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
+  if (typeof evaluatorType !== "string") return false;
+  return isLlmJudgeEvaluator(evaluatorType) || evaluatorType === PII_DETECTION_EVALUATOR;
+}
+
 /*
  * Retired evaluators: built-in ones no longer in the catalogue, each with the judge its id and
  * settings now mean (ADR-286). The upgrade's move writes that judge; a call by the old id runs it.

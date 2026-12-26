@@ -13,6 +13,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
+  type CodeEvaluatorConfig,
   type EvaluatorApi,
   type EvaluatorTypes,
   PII_DETECTION_EVALUATOR,
@@ -192,6 +193,8 @@ type RunEvaluationParams = {
   workflowId?: string | null;
   evaluatorId?: string | null;
   evaluatorVersion?: number | null;
+  /** A draft's code, run in place of a saved version's. */
+  unsavedCode?: CodeEvaluatorConfig | undefined;
   parentCausalityDepth?: number;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
