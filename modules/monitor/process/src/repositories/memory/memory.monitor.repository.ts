@@ -31,6 +31,7 @@ import {
   type MonitorsOfEvaluatorInput,
   type MonitorModelCount,
   type MonitorModelRunQuery,
+  type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
@@ -108,9 +109,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return countMonitorsByOwnModel({ rows: this.#rows, models });
   }
 
-  async findWithPromptTags(): Promise<MonitorPromptRow[]> {
+  async findWithPromptTags({
+    afterMonitorId = "",
+    limit,
+  }: MonitorPromptConditionsQuery): Promise<MonitorPromptRow[]> {
     return this.#rows
+      .filter(({ id }) => id > afterMonitorId)
       .filter(({ parameters }) => JSON.stringify(parameters ?? null).includes("{%"))
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
       .map((row) => this.#withEvaluator(row))
       .map((row) => ({
         monitorId: row.id,

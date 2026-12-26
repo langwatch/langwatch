@@ -41,13 +41,12 @@ export class StaffAccessJudgePromptReadsService {
     const after = cursor === undefined ? undefined : judgeAfter(cursor);
     const evaluators = await this.evaluatorsAfter({ after, limit: limit + 1 });
     const readsMonitors = after === undefined || evaluators.length <= limit;
-    const monitors = readsMonitors ? await this.deps.monitors.findPromptConditions() : [];
+    const monitors = readsMonitors
+      ? await this.monitorsAfter({ after, limit: limit + 1 - evaluators.length })
+      : [];
     const rows = [
       ...evaluators.map((row) => ({ kind: "evaluator" as const, ...row })),
-      ...monitors
-        .filter(({ monitorId }) => after?.kind !== "monitor" || monitorId > after.id)
-        .toSorted((a, b) => (a.monitorId < b.monitorId ? -1 : 1))
-        .map((row) => ({ kind: "monitor" as const, ...row })),
+      ...monitors.map((row) => ({ kind: "monitor" as const, ...row })),
     ];
     const items = rows.slice(0, limit);
     const last = items.at(-1);
@@ -73,6 +72,18 @@ export class StaffAccessJudgePromptReadsService {
     if (after === undefined) return this.deps.evaluators.findPromptConditions({});
     if (after.kind === "monitor") return [];
     return this.deps.evaluators.findPromptConditions({ afterEvaluatorId: after.id, limit });
+  }
+
+  private async monitorsAfter({
+    after,
+    limit,
+  }: {
+    after: JudgeKey | undefined;
+    limit: number;
+  }): Promise<MonitorPromptConditions[]> {
+    if (after === undefined) return this.deps.monitors.findPromptConditions({});
+    const afterMonitorId = after.kind === "monitor" ? after.id : undefined;
+    return this.deps.monitors.findPromptConditions({ afterMonitorId, limit });
   }
 }
 

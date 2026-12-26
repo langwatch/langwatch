@@ -8,6 +8,7 @@ import type {
   MonitorModelRun,
   MonitorModelRunQuery,
   MonitorPromptConditions,
+  MonitorPromptConditionsQuery,
 } from "@langwatch/monitor-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -217,6 +218,17 @@ export const MONITOR_PROMPT_CONDITIONS: MonitorPromptConditions[] = [
     tags: { closedConditions: 0, unclosedConditions: 2, otherTags: 1 },
   },
 ];
+
+/** The monitors after one, as the monitor store pages them. */
+export async function monitorPromptConditionsAfter({
+  afterMonitorId = "",
+  limit,
+}: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]> {
+  return MONITOR_PROMPT_CONDITIONS.filter(({ monitorId }) => monitorId > afterMonitorId).slice(
+    0,
+    limit,
+  );
+}
 
 /** What runs by itself on GPT-5 and GPT-5.4 nano, for models.shutdown_projects. */
 export const modelRunPeers = {

@@ -16,6 +16,7 @@ import type {
   MonitorsOfEvaluatorInput,
   MonitorModelCount,
   MonitorModelRunQuery,
+  MonitorPromptConditionsQuery,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
@@ -166,6 +167,6 @@ export interface MonitorRepository {
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
   /** Enabled evaluations and guardrails naming the models or the evaluators, oldest first. */
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRunRow[]>;
-  /** Every monitor with a `{%` in its own settings, enabled or not. */
-  findWithPromptTags(): Promise<MonitorPromptRow[]>;
+  /** Monitors with a `{%` in their own settings, enabled or not, by id. */
+  findWithPromptTags(input: MonitorPromptConditionsQuery): Promise<MonitorPromptRow[]>;
 }

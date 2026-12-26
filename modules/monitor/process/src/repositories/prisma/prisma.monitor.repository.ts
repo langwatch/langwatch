@@ -21,6 +21,7 @@ import {
   type MonitorMatchPlan,
   type MonitorModelCount,
   type MonitorModelRunQuery,
+  type MonitorPromptConditionsQuery,
   type MonitorModelSettings,
   type MonitorUsageCount,
   monitorEndRuleSchema,
@@ -262,7 +263,10 @@ export class PrismaMonitorRepository
     `;
   }
 
-  async findWithPromptTags(): Promise<MonitorPromptRow[]> {
+  async findWithPromptTags({
+    afterMonitorId = "",
+    limit,
+  }: MonitorPromptConditionsQuery): Promise<MonitorPromptRow[]> {
     return this.database.$queryRaw<MonitorPromptRow[]>`
       SELECT m."id" AS "monitorId", m."projectId", m."enabled", m."checkType", m."parameters",
         m."evaluatorId", m."evaluatorLabel",
@@ -271,7 +275,8 @@ export class PrismaMonitorRepository
             'engine', e."engine", 'workflowId', e."workflowId") END AS "evaluator"
       FROM "Monitor" m
       LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
-      WHERE POSITION('{%' IN m."parameters"::text) > 0
+      WHERE m."id" > ${afterMonitorId} AND POSITION('{%' IN m."parameters"::text) > 0
+      ORDER BY m."id" ${limit === undefined ? Prisma.empty : Prisma.sql`LIMIT ${limit}`}
       ${skipTenantCheck({
         // Staff read which monitors hold a condition in a prompt of their own (ADR-202)
         SKIP_TENANT_CHECK: true,

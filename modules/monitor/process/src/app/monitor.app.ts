@@ -47,6 +47,7 @@ import {
   type MonitorModelRun,
   type MonitorModelRunQuery,
   type MonitorPromptConditions,
+  type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
@@ -522,8 +523,8 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.findEnabledOnModels(input);
   }
 
-  findPromptConditions(): Promise<MonitorPromptConditions[]> {
-    return this.#monitors.findPromptConditions();
+  findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]> {
+    return this.#monitors.findPromptConditions(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

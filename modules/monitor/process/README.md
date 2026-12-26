@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:94`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:99`; nothing else in this package is public.
 
 #### `list`
 
@@ -300,10 +300,10 @@ findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
 
 #### `findPromptConditions`
 
-Monitors whose own judge prompt holds `{% %}` tags, in every project (staff).
+Monitors whose own judge prompt holds `{% %}` tags, in every project, by id (staff).
 
 ```typescript
-findPromptConditions(): Promise<MonitorPromptConditions[]>;
+findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]>;
 ```
 
 ## REST transport

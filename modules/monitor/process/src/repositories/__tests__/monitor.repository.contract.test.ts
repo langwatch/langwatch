@@ -301,7 +301,7 @@ function contractCases(backend: Backend): void {
       });
       await repository.create({ ...creation(), parameters: { prompt: "Is it right?" } });
 
-      const found = (await repository.findWithPromptTags()).filter(
+      const found = (await repository.findWithPromptTags({})).filter(
         ({ projectId }) => projectId === backend.projectId(),
       );
 
@@ -320,6 +320,12 @@ function contractCases(backend: Backend): void {
           },
         ]),
       );
+      const [first = "", second] = [alone.id, paused.id].toSorted((a, b) => (a < b ? -1 : 1));
+      const next = await repository.findWithPromptTags({ afterMonitorId: first, limit: 1 });
+      const ids = found.map(({ monitorId }) => monitorId);
+      expect(ids).toEqual([first, second]);
+      expect(next).toHaveLength(1);
+      expect(next.every(({ monitorId }) => monitorId > first)).toBe(true);
     });
   });
 

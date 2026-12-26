@@ -261,6 +261,12 @@ Feature: Platform ops functions
     Then the answer names that organization as not read
     And the projects of the other two are answered
 
+  @unit
+  Scenario: models.shutdown_projects reads at most eight organizations at once when reads fail
+    Given a page with twenty organizations whose traces cannot be read, and slow evaluation reads
+    When the agent calls "models.shutdown_projects"
+    Then at most eight evaluation reads run at the same time
+
   @integration
   Scenario: models.shutdown_projects counts topic clustering once when an online evaluation took it over
     Given a project whose topics come from an online evaluation, on a default model that shuts down

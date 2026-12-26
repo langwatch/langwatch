@@ -390,10 +390,13 @@ export class StaffAccessModelShutdownProjectsService {
     projectIds: string[];
     window: Window;
   }): Promise<Map<string, ProjectActivity>> {
-    const [traces, evaluations] = await Promise.all([
+    const reads = [
       this.deps.traces.countIngestionByProject({ projectIds, ...window }),
       this.deps.evaluations.findLastEvaluations({ projectIds, ...window }),
-    ]);
+    ] as const;
+    // A failed read waits for the other, so the organization keeps its slot until both end.
+    await Promise.allSettled(reads);
+    const [traces, evaluations] = await Promise.all(reads);
     const active = new Map<string, ProjectActivity>();
     for (const projectId of projectIds) {
       const lastTraceAt = traces.find((row) => row.projectId === projectId)?.lastTraceAt ?? null;

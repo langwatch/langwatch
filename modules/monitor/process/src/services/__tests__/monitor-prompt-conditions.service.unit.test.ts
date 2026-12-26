@@ -93,7 +93,13 @@ describe("the tags in a monitor's own judge prompt", () => {
           inFlight -= 1;
           return known.findById(input);
         },
-        atLabelOrLatest: (input) => known.atLabelOrLatest(input),
+        atLabelOrLatest: async (input) => {
+          inFlight += 1;
+          most = Math.max(most, inFlight);
+          await Promise.resolve();
+          inFlight -= 1;
+          return known.atLabelOrLatest(input);
+        },
       },
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
     });
@@ -106,6 +112,8 @@ describe("the tags in a monitor's own judge prompt", () => {
 
     await expect(service.promptConditionsOf(rows)).resolves.toHaveLength(300);
     expect(reads).toHaveLength(30);
+    expect(known.versionReads).toHaveLength(30);
+    expect(new Set(known.versionReads.map(([id, label]) => `${id} ${label}`)).size).toBe(30);
     expect(most).toBeLessThanOrEqual(8);
   });
 });

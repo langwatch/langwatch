@@ -52,6 +52,11 @@ export type MonitorModelRunQuery = Readonly<{
   evaluatorIds: readonly string[];
 }>;
 
+export type MonitorPromptConditionsQuery = Readonly<{
+  afterMonitorId?: string;
+  limit?: number;
+}>;
+
 /** One monitor that runs a judge on its own settings, and the `{% %}` tags they hold. */
 export type MonitorPromptConditions = Readonly<{
   projectId: string;
@@ -187,8 +192,8 @@ export interface MonitorApi {
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
   /** Enabled monitors on the models or the evaluators, in every project, oldest first (staff). */
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
-  /** Monitors whose own judge prompt holds `{% %}` tags, in every project (staff). */
-  findPromptConditions(): Promise<MonitorPromptConditions[]>;
+  /** Monitors whose own judge prompt holds `{% %}` tags, in every project, by id (staff). */
+  findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");
