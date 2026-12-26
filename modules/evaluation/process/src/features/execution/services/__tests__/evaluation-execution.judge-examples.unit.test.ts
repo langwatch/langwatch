@@ -72,6 +72,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unreachable },
@@ -106,7 +107,6 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
     llmJudge: EvaluationLlmJudgeService.create({
