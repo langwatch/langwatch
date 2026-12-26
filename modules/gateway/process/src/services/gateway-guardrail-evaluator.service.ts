@@ -133,6 +133,22 @@ export class GatewayGuardrailEvaluatorService {
     return { variables: chosen, detectsPii: engine.detectsPii };
   }
 
+  /** Whether a saved guardrail's evaluator detects personal data at its label today. */
+  async runsPii({
+    projectId,
+    evaluatorId,
+    evaluatorLabel,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    evaluatorLabel: string | null;
+  }): Promise<boolean> {
+    const found = await this.deps.evaluators.findById({ id: evaluatorId, projectId });
+    if (!found || found.archivedAt) return false;
+    const label = evaluatorLabel;
+    return detectsPii(await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label }));
+  }
+
   /**
    * The version a check runs. Its engine and its variables are read again, because a label can move
    * after a save to a version that is too slow, or that reads something the guardrail does not map.

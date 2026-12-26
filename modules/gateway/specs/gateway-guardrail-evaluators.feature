@@ -142,7 +142,7 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A guardrail on PII detection is saved when its plan is not known
-      Given a project whose plan cannot be read, or a server with no PII model
+      Given a project whose plan cannot be read or whose price no admin accepted, or a server with no PII model
       When a guardrail is created on PII detection
       Then it is saved, and each of its checks asks again whether it is paid for
 
@@ -157,6 +157,13 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given an evaluator whose latest version is a decision judge and whose "production" detects PII
       And a project whose plan does not include PII detection
       Then a guardrail at "production" is refused and one at the latest version is saved
+      And moving only the label of the saved one to "production" is refused too
+
+    @unit
+    Scenario: A guardrail that detects PII already moves without its plan
+      Given a guardrail on PII detection in a project whose plan ended
+      When it is moved to another evaluator or label that detects PII too
+      Then the edit is saved
 
     @integration
     Scenario: The drawer shows the price before a guardrail starts PII detection
@@ -167,9 +174,16 @@ Feature: A gateway guardrail runs an evaluator at a label
       And closing the question writes nothing and keeps the drawer open
 
     @integration
+    Scenario: The drawer asks the price by the version at the label
+      Given an evaluator whose latest version is a decision judge and whose "production" detects PII
+      When a new guardrail at "production" is saved, or only the label of one is changed to it
+      Then the price is asked before anything is written
+
+    @integration
     Scenario: The drawer asks no price for other edits
       Given the editor flag is on
-      When a guardrail on a decision judge is saved, or a PII guardrail is only renamed
+      When a guardrail on a decision judge is saved, a PII guardrail is only renamed
+      Or one that detects PII already is moved to a version that does too
       Then no price is asked
 
   Rule: Running it

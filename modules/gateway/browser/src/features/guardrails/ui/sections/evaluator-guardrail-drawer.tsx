@@ -72,7 +72,12 @@ export function EvaluatorGuardrailDrawer({
       failureMode: values.failureMode,
     };
     price.ask({
-      startsPii: startsPiiDetection({ guardrail, version, choice: values }),
+      startsPii: startsPiiDetection({
+        guardrail,
+        savedVersion: form.savedVersion,
+        version,
+        choice: values,
+      }),
       run: () => void save(write),
     });
   };

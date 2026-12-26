@@ -431,14 +431,16 @@ describe("GatewayGuardrailService", () => {
     });
 
     /** @scenario "A guardrail on PII detection is saved when its plan is not known" */
-    it.each<PiiEvaluationAccess>([{ kind: "not_configured" }, { kind: "unknown" }])(
-      "saves one when the access is $kind",
-      async (piiAccess) => {
-        const { create } = catalogueWith({ seeds: SEEDS, piiAccess });
+    it.each<[string, PiiEvaluationAccess]>([
+      ["no PII model", { kind: "not_configured" }],
+      ["a plan that cannot be read", { kind: "unknown" }],
+      ["a price no admin accepted", { kind: "not_paid", reason: "price_not_accepted" }],
+      ["a plan that cannot be charged", { kind: "not_paid", reason: "not_chargeable" }],
+    ])("saves one with %s", async (_name, piiAccess) => {
+      const { create } = catalogueWith({ seeds: SEEDS, piiAccess });
 
-        await expect(create({ evaluatorId: "pii" })).resolves.toMatchObject({ evaluatorId: "pii" });
-      },
-    );
+      await expect(create({ evaluatorId: "pii" })).resolves.toMatchObject({ evaluatorId: "pii" });
+    });
 
     /** @scenario "The other edits of a PII guardrail ask nothing about its plan" */
     it.each([{ name: "Renamed" }, { direction: "POST" }, { failureMode: "FAIL_OPEN" }] as const)(
@@ -457,15 +459,33 @@ describe("GatewayGuardrailService", () => {
 
     /** @scenario "PII detection is read at the guardrail's label" */
     it("needs the plan only at the label whose version detects it", async () => {
-      const { create } = catalogueWith({ seeds: SEEDS, piiAccess: NO_PLAN });
+      const { create, edit, service } = catalogueWith({ seeds: SEEDS, piiAccess: NO_PLAN });
 
       await expect(
         create({ evaluatorId: "moved", evaluatorLabel: "production" }),
       ).rejects.toMatchObject({ code: "pii_model_plan_required" });
-      await expect(create({ evaluatorId: "moved" })).resolves.toMatchObject({
-        evaluatorId: "moved",
+      const { id } = await create({ evaluatorId: "moved" });
+      await expect(edit({ id, evaluatorLabel: "production" })).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+      });
+      expect(await service().findById({ id, projectId: PROJECT_ID })).toMatchObject({
+        evaluatorLabel: null,
       });
     });
+
+    /** @scenario "A guardrail that detects PII already moves without its plan" */
+    it.each([{ evaluatorId: "pii" }, { evaluatorLabel: "production" }])(
+      "moves one to %o after the plan ended",
+      async (change) => {
+        const { create, edit, plan } = catalogueWith({
+          seeds: { ...SEEDS, both: { versions: [pii, pii], labels: { production: 1 } } },
+        });
+        const { id } = await create({ evaluatorId: "both" });
+        plan.access = NO_PLAN;
+
+        await expect(edit({ id, ...change })).resolves.toMatchObject(change);
+      },
+    );
   });
 
   describe("when an edit or an archive cannot be announced", () => {

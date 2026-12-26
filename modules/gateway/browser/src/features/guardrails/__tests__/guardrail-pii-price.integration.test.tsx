@@ -28,6 +28,8 @@ vi.mock("@langwatch/browser-host/lent", async (original) => ({
 const state = vi.hoisted(() => ({
   evaluators: [] as unknown[],
   guardrails: [] as unknown[],
+  /** By label, whether the version there detects personal data. */
+  atLabel: {} as Record<string, boolean>,
   create: vi.fn(),
   update: vi.fn(),
 }));
@@ -51,7 +53,21 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
       gatewayGuardrails: {
         list: read(() => state.guardrails),
         evaluators: read(() => state.evaluators),
-        evaluatorAtLabel: read(() => undefined),
+        evaluatorAtLabel: {
+          useQuery: (
+            { evaluatorId, label }: { evaluatorId: string; label: string | null },
+            { enabled }: { enabled: boolean },
+          ) => ({
+            data:
+              enabled && label !== null
+                ? evaluator(evaluatorId, state.atLabel[label] === true)
+                : undefined,
+            isLoading: false,
+            isError: false,
+            error: null,
+            refetch: vi.fn(),
+          }),
+        },
         create: mutation(state.create),
         update: mutation(state.update),
         archive: mutation(vi.fn()),
@@ -71,7 +87,7 @@ const evaluator = (id: string, detectsPii: boolean) => ({
   engineKind: detectsPii ? "specialised" : "decision",
   detectsPii,
   refusal: null,
-  labels: [],
+  labels: Object.keys(state.atLabel),
   fields: [{ name: "input", isOptional: true }],
 });
 
@@ -116,6 +132,7 @@ beforeEach(() => {
   for (const write of [state.create, state.update]) write.mockReset();
   state.create.mockImplementation(async (input: object) => ({ id: "gr-new", ...input }));
   state.update.mockImplementation(async (input: object) => input);
+  state.atLabel = {};
   state.evaluators = [evaluator("ev-pii", true), evaluator("ev-tone", false)];
   state.guardrails = [];
 });
@@ -168,6 +185,52 @@ describe("given the guardrail drawer", () => {
     expect(state.create).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(await field("name")).toHaveValue("Block PII");
+  });
+
+  describe("when the label's version detects personal data and the latest does not", () => {
+    beforeEach(() => {
+      state.atLabel = { production: true };
+      state.evaluators = [evaluator("ev-moved", false)];
+    });
+
+    /** @scenario "The drawer asks the price by the version at the label" */
+    it("asks the price of a new guardrail at the label", async () => {
+      const { user } = await openDrawer();
+      await user.type(await field("name"), "Block PII");
+      await user.selectOptions(await field("evaluator"), "ev-moved");
+      await user.selectOptions(await field("label"), "production");
+      await user.click(await field("submit"));
+
+      await screen.findByTestId("pii-price-question");
+      expect(state.create).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The drawer asks the price by the version at the label" */
+    it("asks the price when only the label changes", async () => {
+      state.guardrails = [guardrail({ evaluatorId: "ev-moved" })];
+      const { user } = await openDrawer("gr-1");
+      await user.selectOptions(await field("label"), "production");
+      await user.click(await field("submit"));
+
+      await screen.findByTestId("pii-price-question");
+      expect(state.update).not.toHaveBeenCalled();
+    });
+  });
+
+  /** @scenario "The drawer asks no price for other edits" */
+  it.each([
+    { from: null, to: "production" },
+    { from: "production", to: "staging" },
+  ])("asks nothing when a PII guardrail moves from $from to $to", async ({ from, to }) => {
+    state.atLabel = { production: true, staging: true };
+    state.evaluators = [evaluator("ev-pii", true)];
+    state.guardrails = [guardrail({ evaluatorLabel: from })];
+    const { user, onClose } = await openDrawer("gr-1");
+    await user.selectOptions(await field("label"), to);
+    await user.click(await field("submit"));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(state.update.mock.calls[0]?.[0]).toMatchObject({ evaluatorLabel: to });
   });
 
   /** @scenario "The drawer asks no price for other edits" */

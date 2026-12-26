@@ -275,7 +275,9 @@ export class GatewayGuardrailService {
       variables: variables ?? (isSameEvaluator ? (existing.variables ?? undefined) : undefined),
     });
     const isSameVersion = isSameEvaluator && label === existing.evaluatorLabel;
-    if (checked.detectsPii && !isSameVersion) await this.piiPlan.assertIncluded(input);
+    const startsPii =
+      checked.detectsPii && !isSameVersion && !(await this.guardrailEvaluators.runsPii(existing));
+    if (startsPii) await this.piiPlan.assertIncluded(input);
     return { ...input, variables: checked.variables };
   }
 
