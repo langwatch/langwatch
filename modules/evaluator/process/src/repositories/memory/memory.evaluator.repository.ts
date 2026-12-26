@@ -9,13 +9,17 @@ import {
   type EvaluatorCopy,
   type EvaluatorEngine,
   type EvaluatorModelCount,
+  type EvaluatorModelUse,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
-import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
+import {
+  countEvaluatorsByModel,
+  findEvaluatorModelUses,
+} from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -116,6 +120,20 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       ...this.#labelledVersionsOf(row.id).map(({ type, config }) => ({ ...row, type, config })),
     ]);
     return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    const rows = [...this.#rows.values()].flatMap((row) => [
+      { ...row, label: null },
+      ...this.#labels
+        .filter((label) => label.evaluatorId === row.id)
+        .flatMap(({ label, versionId }) =>
+          this.#versions
+            .filter((version) => version.id === versionId)
+            .map(({ type, config }) => ({ ...row, type, config, label })),
+        ),
+    ]);
+    return findEvaluatorModelUses({ rows, models });
   }
 
   async findPinnedWorkflowVersionIds(): Promise<string[]> {

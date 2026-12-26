@@ -113,6 +113,21 @@ export type EvaluatorModelCount = Readonly<{
   evaluators: number;
 }>;
 
+/**
+ * One evaluator saved on one model: at its latest version, or at the version a deploy label points
+ * to. `runsModelAtLabel` says whether a caller that pins a label, or none, runs the model.
+ */
+export type EvaluatorModelUse = Readonly<{
+  model: string;
+  projectId: string;
+  evaluatorId: string;
+  isLatest: boolean;
+  /** Labels whose version is on the model. */
+  labels: readonly string[];
+  /** The evaluator's other labels, whose versions are not. */
+  otherLabels: readonly string[];
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
@@ -129,6 +144,11 @@ export interface EvaluatorApi {
 
   /** Unarchived evaluators saved on any of the models, across every project (staff reads). */
   countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /**
+   * Evaluators saved on any of the models, across every project (staff reads). Archived ones are
+   * included, because an online evaluation or a guardrail still on one runs it.
+   */
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
   /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
   findPinnedWorkflowVersionIds(): Promise<string[]>;
   /** Every evaluator in the project. */

@@ -235,6 +235,37 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when staff read what runs by itself on a model", () => {
+    /** @scenario "What runs by itself on a model is read across every project" */
+    it("answers the enabled ones on the model or the evaluator, and says which are guardrails", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      const evaluatorId = backend.judgeId();
+      await repository.create({ ...withoutEvaluator, parameters: { model } });
+      await repository.create({ ...creation({ evaluatorId }), evaluatorLabel: "production" });
+      await repository.create(creation({ evaluatorId, executionMode: "AS_GUARDRAIL" }));
+      await repository.create(creation({ evaluatorId, executionMode: "MANUALLY" }));
+      await repository.create({ ...creation({ evaluatorId }), enabled: false });
+
+      const found = await repository.findEnabledOnModels({
+        models: [model],
+        evaluatorIds: [evaluatorId],
+      });
+
+      const projectId = backend.projectId();
+      const unlabelled = { projectId, evaluatorId, evaluatorLabel: null, ownModels: [] };
+      expect(found).toHaveLength(3);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          { ...unlabelled, evaluatorId: null, isGuardrail: false, ownModels: [model] },
+          { ...unlabelled, evaluatorLabel: "production", isGuardrail: false },
+          { ...unlabelled, isGuardrail: true },
+        ]),
+      );
+    });
+  });
+
   describe("when the usage report counts monitors", () => {
     it("counts the named projects only, and dates the first", async () => {
       const projectIds = [backend.projectId()];

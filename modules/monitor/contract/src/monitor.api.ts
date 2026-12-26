@@ -41,6 +41,24 @@ export type MonitorModelCount = Readonly<{
   monitors: number;
 }>;
 
+/** Models, and the evaluators a caller knows run one of them. */
+export type MonitorModelRunQuery = Readonly<{
+  models: readonly string[];
+  evaluatorIds: readonly string[];
+}>;
+
+/** An enabled monitor that runs one of the asked models, or one of the asked evaluators. */
+export type MonitorModelRun = Readonly<{
+  projectId: string;
+  evaluatorId: string | null;
+  /** The deploy label it runs its evaluator at; null runs the latest. */
+  evaluatorLabel: string | null;
+  /** False for an online evaluation, true for a guardrail a call asks for. */
+  isGuardrail: boolean;
+  /** The asked models its own settings run; empty when its saved evaluator's settings apply. */
+  ownModels: readonly string[];
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many monitors were made, since `since` where one is given, and when the
@@ -147,6 +165,8 @@ export interface MonitorApi {
   moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
   /** Monitors with no saved evaluator whose own settings name a model, in every project. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  /** Enabled monitors on the models or the evaluators, across every project (staff reads). */
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

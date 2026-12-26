@@ -19,6 +19,8 @@ import {
   type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorModelCount,
+  type MonitorModelRun,
+  type MonitorModelRunQuery,
   type MonitorModelSettings,
   type MonitorUsageCount,
   monitorEndRuleSchema,
@@ -34,7 +36,10 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
-import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
+import {
+  countMonitorsByOwnModel,
+  monitorModelRunOf,
+} from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -142,6 +147,7 @@ function queryColumns(input: {
 }
 
 type MonitorModelRow = MonitorModelSettings & { projectId: string };
+type MonitorModelRunRow = Parameters<typeof monitorModelRunOf>[0]["row"];
 
 /** The monitor delegate, plus the raw read the batch clock makes across projects. */
 export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
@@ -204,6 +210,32 @@ export class PrismaMonitorRepository
       })}
     `;
     return countMonitorsByOwnModel({ rows, models });
+  }
+
+  async findEnabledOnModels({
+    models,
+    evaluatorIds,
+  }: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
+    const rows = await this.database.$queryRaw<MonitorModelRunRow[]>`
+      SELECT m."projectId", m."evaluatorId", m."evaluatorLabel", m."parameters",
+        m."executionMode"::text AS "executionMode",
+        CASE WHEN e."id" IS NOT NULL
+          THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
+      FROM "Monitor" m
+      LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
+      WHERE m."enabled"
+        AND m."executionMode" IN ('ON_MESSAGE', 'AS_GUARDRAIL')
+        AND (
+          m."evaluatorId" = ANY(${[...evaluatorIds]}::text[])
+          OR ARRAY[m."parameters"->>'model', m."parameters"->>'embeddings_model']
+            && ${[...models]}::text[]
+        )
+      ${skipTenantCheck({
+        // Staff read which projects run a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => monitorModelRunOf({ row, models }));
   }
 
   /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */

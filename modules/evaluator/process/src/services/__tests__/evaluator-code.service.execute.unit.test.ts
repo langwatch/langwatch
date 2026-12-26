@@ -50,6 +50,7 @@ function unusedRepository(): EvaluatorRepository {
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
     countByModel: notUsedHere,
+    findModelUses: notUsedHere,
     findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,

@@ -14,6 +14,8 @@ import type {
   MonitorUpdateInput,
   MonitorWithEvaluator,
   MonitorModelCount,
+  MonitorModelRun,
+  MonitorModelRunQuery,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
@@ -144,4 +146,6 @@ export interface MonitorRepository {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
   /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  /** Enabled online evaluations and guardrails on the models or the evaluators. */
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
 }

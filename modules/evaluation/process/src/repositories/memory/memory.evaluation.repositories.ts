@@ -18,6 +18,7 @@ import {
   type EvaluatorTypeVersionRead,
   type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
+  type ProjectLastRunRow,
 } from "../monitor-performance.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { MemoryEvaluationBackfillRepository } from "./memory.evaluation-backfill.repository.ts";
@@ -56,6 +57,18 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
     return [...new Set(input.tenantIds)].flatMap((tenantId) =>
       this.findTenantOutcomeRows({ ...input, tenantId }),
     );
+  }
+
+  async findLastRunRows(
+    input: Omit<EvaluatorOutcomeRowQuery, "limitPerTenant">,
+  ): Promise<ProjectLastRunRow[]> {
+    return [...new Set(input.tenantIds)].flatMap((tenantId) => {
+      const times = this.runs
+        .findTenantRuns({ tenantId })
+        .map((run) => run.scheduledAt ?? run.createdAt)
+        .filter((at) => at >= input.since && at < input.until);
+      return times.length === 0 ? [] : [{ tenantId, lastRunAt: Math.max(...times) }];
+    });
   }
 
   private findTenantOutcomeRows(

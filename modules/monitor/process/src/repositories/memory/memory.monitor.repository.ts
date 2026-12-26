@@ -29,13 +29,18 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   type MonitorModelCount,
+  type MonitorModelRun,
+  type MonitorModelRunQuery,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
-import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
+import {
+  countMonitorsByOwnModel,
+  monitorModelRunOf,
+} from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -91,6 +96,24 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
   async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
     return countMonitorsByOwnModel({ rows: this.#rows, models });
+  }
+
+  async findEnabledOnModels({
+    models,
+    evaluatorIds,
+  }: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
+    return this.#rows
+      .filter((row) => row.enabled && row.executionMode !== "MANUALLY")
+      .map((row) => this.#withEvaluator(row))
+      .flatMap((row) => {
+        const evaluatorId = row.evaluatorId ?? null;
+        const run = monitorModelRunOf({
+          row: { ...row, evaluatorId, evaluatorLabel: row.evaluatorLabel ?? null },
+          models,
+        });
+        const isAsked = evaluatorId !== null && evaluatorIds.includes(evaluatorId);
+        return isAsked || run.ownModels.length > 0 ? [run] : [];
+      });
   }
 
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {

@@ -32,6 +32,7 @@ import {
   type EvaluatorHistoryEntry,
   type EvaluatorIdOrSlugInput,
   type EvaluatorModelCount,
+  type EvaluatorModelUse,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
@@ -322,6 +323,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
     return this.#dependencies.evaluators.countByModel(input);
+  }
+
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    return this.#dependencies.evaluators.findModelUses(input);
   }
 
   findPinnedWorkflowVersionIds(): Promise<string[]> {

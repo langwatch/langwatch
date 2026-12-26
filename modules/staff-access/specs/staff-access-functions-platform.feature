@@ -235,6 +235,46 @@ Feature: Platform ops functions
     Then only the models already shut down are answered
 
   @integration
+  Scenario: models.shutdown_projects answers the active projects that run a model that shuts down
+    Given a redeemed "ops:read" session naming "models.shutdown_projects" on 10 March 2027
+    And online evaluations, guardrails, gateway guardrails, a published workflow and a daily topic clustering run on GPT-5, which shut down on 11 December 2026, or on GPT-5.4 nano, which shuts down on 1 April 2027
+    And an online evaluation is pinned to a deploy label whose version is on another model
+    And an archived project has an online evaluation on GPT-5
+    When the agent calls "models.shutdown_projects"
+    Then each project and model carries its shutdown date, how many of each kind run on it, the plan and whether it is paid, and the last trace and evaluation times
+    And the online evaluation on another version and the archived project are not counted
+    And no name, prompt text or evaluator setting
+
+  @integration
+  Scenario: models.shutdown_projects reads a page's projects only and leaves out the quiet ones
+    Given a redeemed "ops:read" session naming "models.shutdown_projects"
+    And the first project on a model had no trace and no evaluation in the last 30 days
+    When the agent calls "models.shutdown_projects" one project at a time
+    Then the first page is empty and carries a cursor, and the next page carries the next project
+    And each page read the traces of its own project only
+
+  @integration
+  Scenario: models.shutdown_projects counts topic clustering once when an online evaluation took it over
+    Given a project whose topics come from an online evaluation, on a default model that shuts down
+    When the agent calls "models.shutdown_projects"
+    Then the project carries one topic clustering, not two
+
+  @integration
+  Scenario: models.shutdown_projects leaves out a topic clustering that has not run lately
+    Given a project whose default model shuts down and whose daily topic clustering last ran two months ago
+    When the agent calls "models.shutdown_projects"
+    Then the project is not answered for its topic clustering
+
+  @integration
+  Scenario: What runs by itself on a model is read across every project
+    Given enabled and paused online evaluations and guardrails, on a model of their own or a saved evaluator's
+    And guardrails attached to a working, a revoked and an expired gateway key, and one attached to none
+    And a workflow whose published version is not its latest one
+    When each module answers what runs on that model
+    Then the paused, the unattached and the unpublished ones are left out
+    And an evaluator answers which deploy labels run the model and which do not
+
+  @integration
   Scenario: Saved models are counted across every project from what still runs
     Given evaluators, an evaluator with a labelled older version, a prompt with a tagged older version, workflows in the current and older formats, an evaluator pinned to an older workflow version and a default model config saved on a model
     And an archived evaluator, a deleted prompt and an archived workflow on it, and an old untagged prompt version

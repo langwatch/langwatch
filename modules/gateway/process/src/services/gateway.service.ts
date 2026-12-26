@@ -5,6 +5,7 @@ import {
   createGatewayBudgetInputSchema,
   resetGatewayBudgetInputSchema,
   updateGatewayBudgetInputSchema,
+  type GatewayAttachedGuardrail,
   type GatewayBudgetCheckInput,
   type GatewayBudgetCheckResult,
   type GatewayBudgetDetail,
@@ -324,6 +325,12 @@ export class GatewayService {
 
   cacheRuleArchive(input: ArchiveGatewayCacheRuleInput): Promise<GatewayCacheRuleResource> {
     return this.cacheRules.archive(input);
+  }
+
+  findAttachedGuardrails(input: {
+    evaluatorIds: readonly string[];
+  }): Promise<GatewayAttachedGuardrail[]> {
+    return this.guardrails.findAttached(input);
   }
 
   guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {

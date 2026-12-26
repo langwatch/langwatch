@@ -1,5 +1,6 @@
 import {
   type MonitorModelCount,
+  type MonitorModelRun,
   type MonitorModelSettings,
   monitorModelsOf,
 } from "@langwatch/monitor-contract";
@@ -22,4 +23,23 @@ export function countMonitorsByOwnModel({
     }
   }
   return [...counts.values()];
+}
+
+/** The monitor as staff read which model it runs, keeping only the asked models. */
+export function monitorModelRunOf({
+  row,
+  models,
+}: {
+  row: MonitorModelSettings &
+    Omit<MonitorModelRun, "isGuardrail" | "ownModels"> & { executionMode: string };
+  models: readonly string[];
+}): MonitorModelRun {
+  const { models: named, isOwn } = monitorModelsOf(row);
+  return {
+    projectId: row.projectId,
+    evaluatorId: row.evaluatorId,
+    evaluatorLabel: row.evaluatorLabel,
+    isGuardrail: row.executionMode === "AS_GUARDRAIL",
+    ownModels: isOwn ? named.filter((model) => models.includes(model)) : [],
+  };
 }

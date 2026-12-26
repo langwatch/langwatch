@@ -97,6 +97,7 @@ import { StaffAccessFunctionService } from "../services/staff-access-function.se
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
+import { StaffAccessModelShutdownProjectsService } from "../services/staff-access-model-shutdown-projects.service.ts";
 import { StaffAccessModelShutdownReadsService } from "../services/staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
@@ -355,6 +356,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
             modelProviders: dependencies.modelProviders,
             projects: dependencies.projects,
           }),
+          modelShutdownProjects: StaffAccessModelShutdownProjectsService.create(dependencies),
           billing: dependencies.billing,
           lease,
         }),

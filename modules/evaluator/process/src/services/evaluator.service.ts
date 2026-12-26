@@ -9,6 +9,7 @@ import {
   standardEvaluatorOutputFields,
   type Evaluator,
   type EvaluatorModelCount,
+  type EvaluatorModelUse,
   type EvaluatorCreateInput,
   type EvaluatorField,
   type EvaluatorHistoryEntry,
@@ -142,6 +143,10 @@ export class EvaluatorService {
 
   countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
     return this.options.repository.countByModel(input);
+  }
+
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    return this.options.repository.findModelUses(input);
   }
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {

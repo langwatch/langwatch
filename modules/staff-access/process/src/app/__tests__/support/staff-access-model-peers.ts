@@ -1,3 +1,8 @@
+import type { EvaluatorModelUse } from "@langwatch/evaluator-contract";
+import type { GatewayAttachedGuardrail } from "@langwatch/gateway-contract";
+import type { MonitorModelRun, MonitorModelRunQuery } from "@langwatch/monitor-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
+
 /**
  * What is saved on GPT-5 (shut down 11 December 2026), GPT-5.4 nano (1 April 2027) and
  * GPT-5.4, which has no shutdown date, as the owning modules count it for models.shutdown_usage.
@@ -44,4 +49,117 @@ export const modelPeers = {
     ),
   defaults: async ({ models }: { models: readonly string[] }) =>
     asked([{ model: "openai/gpt-5.4-nano", organizationId: "org_initech", configs: 1 }], models),
+};
+
+export type ModelRunState = {
+  /** Projects with no trace and no evaluation. */
+  quiet: Set<string>;
+  traceAsks: string[][];
+  monitorAsks: MonitorModelRunQuery[];
+  workflowAsks: { publishedOnly?: boolean }[];
+};
+
+export function modelRunState(): ModelRunState {
+  return { quiet: new Set(), traceAsks: [], monitorAsks: [], workflowAsks: [] };
+}
+
+const NANO = "openai/gpt-5.4-nano";
+const RUNS: EvaluatorModelUse[] = [
+  {
+    model: NANO,
+    projectId: PROJECTS.acme,
+    evaluatorId: "judge_labelled",
+    isLatest: false,
+    labels: ["production"],
+    otherLabels: [],
+  },
+  {
+    model: NANO,
+    projectId: PROJECTS.acme,
+    evaluatorId: "judge_latest",
+    isLatest: true,
+    labels: [],
+    otherLabels: ["staging"],
+  },
+  {
+    model: "openai/gpt-5",
+    projectId: PROJECTS.globex,
+    evaluatorId: "judge_gateway",
+    isLatest: true,
+    labels: [],
+    otherLabels: [],
+  },
+  {
+    model: "openai/gpt-5",
+    projectId: ARCHIVED_PROJECT,
+    evaluatorId: "judge_archived",
+    isLatest: true,
+    labels: [],
+    otherLabels: [],
+  },
+];
+
+const online = (evaluatorId: string, evaluatorLabel: string | null): MonitorModelRun => ({
+  projectId: PROJECTS.acme,
+  evaluatorId,
+  evaluatorLabel,
+  isGuardrail: false,
+  ownModels: [],
+});
+
+const MONITORS: MonitorModelRun[] = [
+  online("judge_labelled", "production"),
+  online("judge_labelled", null),
+  online("judge_latest", null),
+  online("judge_latest", "staging"),
+  { ...online("judge_own", null), isGuardrail: true, ownModels: [NANO] },
+  { ...online("judge_archived", null), projectId: ARCHIVED_PROJECT },
+];
+
+const GUARDRAILS: GatewayAttachedGuardrail[] = [
+  {
+    projectId: PROJECTS.globex,
+    evaluatorId: "judge_gateway",
+    evaluatorLabel: null,
+    usesMonitor: false,
+  },
+  {
+    projectId: PROJECTS.globex,
+    evaluatorId: "judge_gateway",
+    evaluatorLabel: null,
+    usesMonitor: true,
+  },
+  { projectId: PROJECTS.acme, evaluatorId: "judge_own", evaluatorLabel: null, usesMonitor: true },
+];
+
+/** What runs by itself on GPT-5 and GPT-5.4 nano, for models.shutdown_projects. */
+export const modelRunPeers = {
+  evaluators: async ({ models }: { models: readonly string[] }) => asked(RUNS, models),
+  monitors: (state: ModelRunState) => async (input: MonitorModelRunQuery) => {
+    state.monitorAsks.push(input);
+    return MONITORS;
+  },
+  guardrails: async ({ evaluatorIds }: { evaluatorIds: readonly string[] }) =>
+    GUARDRAILS.filter(({ evaluatorId }) => evaluatorIds.includes(evaluatorId)),
+  ingestion:
+    (state: ModelRunState): TraceApi["countIngestionByProject"] =>
+    async ({ projectIds }) => {
+      // The trace store refuses a read over projects of more than one organization.
+      if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
+        throw new Error("a trace count spans organizations");
+      }
+      state.traceAsks.push([...projectIds]);
+      return projectIds.map((projectId) => ({
+        projectId,
+        traces: state.quiet.has(projectId) ? 0 : 42,
+        lastTraceAt: state.quiet.has(projectId) ? null : Date.parse("2026-11-02T09:30:00Z"),
+        planLimitRefusals: 3,
+      }));
+    },
+  lastEvaluations:
+    (state: ModelRunState) =>
+    async ({ projectIds, until }: { projectIds: readonly string[]; until: number }) =>
+      projectIds
+        .filter((projectId) => projectId === PROJECTS.acme && !state.quiet.has(projectId))
+        .map((projectId) => ({ projectId, lastEvaluationAt: until - 3_600_000 })),
 };

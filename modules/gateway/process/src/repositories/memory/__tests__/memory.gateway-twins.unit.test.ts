@@ -307,6 +307,34 @@ describe("memory gateway twins", () => {
     expect((await guardrails.findAll(PROJECT)).map((row) => row.id)).toEqual([post.id]);
   });
 
+  /** @scenario "What runs by itself on a model is read across every project" */
+  it("answers the guardrails on an evaluator that a working, unexpired key attaches", async () => {
+    const store = MemoryGatewayStore.create();
+    const guardrails = MemoryGatewayGuardrailRepository.create(store);
+    const keys = MemoryGatewayVirtualKeyRepository.create(store);
+    const now = nowInstant();
+    const attach = async (id: string, expiresAt?: typeof now) => {
+      const guardrail = await guardrails.create({
+        projectId: PROJECT,
+        name: id,
+        evaluatorId: "ev_1",
+        ...ON_MONITOR,
+        direction: "PRE",
+        actorUserId: "usr_1",
+      });
+      const config = { guardrailAttachments: [{ direction: "PRE", guardrailIds: [guardrail.id] }] };
+      await keys.create({ ...keyInput(id), config, ...(expiresAt ? { expiresAt } : {}) });
+    };
+    await attach("vk_live", now.add({ hours: 1 }));
+    await attach("vk_expired", now.subtract({ hours: 1 }));
+    await attach("vk_revoked");
+    await keys.revoke({ id: "vk_revoked", organizationId: ORG, revokedById: "usr_1" });
+
+    await expect(guardrails.findAttached({ evaluatorIds: ["ev_1"], now })).resolves.toEqual([
+      { projectId: PROJECT, evaluatorId: "ev_1", evaluatorLabel: null, usesMonitor: true },
+    ]);
+  });
+
   it("writes a cache rule with its change event and audit row, and pages by priority", async () => {
     const changes = MemoryGatewayChangeEventsRepository.create();
     const store = MemoryGatewayStore.create();

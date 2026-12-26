@@ -13,6 +13,7 @@ import {
   type EvaluatorCopy,
   type EvaluatorEngine,
   type EvaluatorModelCount,
+  type EvaluatorModelUse,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -27,7 +28,10 @@ import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
-import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
+import {
+  countEvaluatorsByModel,
+  findEvaluatorModelUses,
+} from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -337,6 +341,33 @@ export class PrismaEvaluatorRepository
       })}
     `;
     return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    if (models.length === 0) return [];
+    const rows = await this.database.$queryRaw<(EvaluatorModelRow & { label: string | null })[]>`
+      WITH saved AS (
+        SELECT "id", "projectId", NULL::text AS "label", "type", "config" FROM "Evaluator"
+        UNION ALL
+        SELECT e."id", e."projectId", l."label", v."type", v."config"
+        FROM "EvaluatorVersionLabel" l
+        JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+        JOIN "Evaluator" e ON e."id" = l."evaluatorId"
+      )
+      SELECT * FROM saved
+      WHERE "id" IN (
+        SELECT "id" FROM saved
+        WHERE ARRAY[
+          "config"->'settings'->>'model', "config"->'settings'->>'embeddings_model',
+          "config"->>'model', "config"->>'embeddings_model'
+        ] && ${[...models]}::text[]
+      )
+      ${skipTenantCheck({
+        // Staff read which projects run a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return findEvaluatorModelUses({ rows, models });
   }
 
   async findPinnedWorkflowVersionIds(): Promise<string[]> {

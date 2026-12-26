@@ -98,6 +98,71 @@ function contractCases(backend: Backend): void {
       );
     });
 
+    /** @scenario "What runs by itself on a model is read across every project" */
+    it("names each evaluator on the model with the labels that run it and those that do not", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const onModel = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings: { model } },
+        });
+      const elsewhere = await onModel("use-elsewhere", backend.otherProjectId());
+      const labelled = await onModel("use-labelled");
+      const move = (settings: { model: string }) =>
+        repository.update({
+          id: labelled.id,
+          projectId: backend.projectId(),
+          data: { config: { settings } },
+        });
+      const versionIds = async () =>
+        (
+          await repository.findVersions({
+            projectId: backend.projectId(),
+            evaluatorId: labelled.id,
+          })
+        ).map((version) => version.id);
+      const label = async (name: string, versionId: string | undefined) =>
+        repository.assignLabel({
+          projectId: backend.projectId(),
+          evaluatorId: labelled.id,
+          label: name,
+          versionId: versionId ?? "",
+          actorId: null,
+        });
+      const [first] = await versionIds();
+      await label("production", first);
+      await move({ model: "openai/gpt-6-luna" });
+      const [second] = (await versionIds()).filter((versionId) => versionId !== first);
+      await label("staging", second);
+
+      const uses = await repository.findModelUses({ models: [model] });
+
+      expect(uses).toHaveLength(2);
+      expect(uses).toEqual(
+        expect.arrayContaining([
+          {
+            model,
+            projectId: backend.projectId(),
+            evaluatorId: labelled.id,
+            isLatest: false,
+            labels: ["production"],
+            otherLabels: ["staging"],
+          },
+          {
+            model,
+            projectId: backend.otherProjectId(),
+            evaluatorId: elsewhere.id,
+            isLatest: true,
+            labels: [],
+            otherLabels: [],
+          },
+        ]),
+      );
+    });
+
     /** @scenario "Saved models are counted across every project from what still runs" */
     it("names the workflow versions evaluators and labelled versions are pinned to", async () => {
       const repository = backend.repository();
