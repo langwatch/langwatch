@@ -354,6 +354,7 @@ describe("given an open batch", () => {
     const [first, second] = screen.getAllByTestId("review-item");
     expect(first).toHaveTextContent("Agreed by Ann");
     expect(second).toHaveTextContent("Corrected by Ann");
+    expect(within(second!).getByRole("button", { name: "Open result 2" })).toBeEnabled();
     expect(screen.getByTestId("review-progress")).toHaveTextContent(
       "2 of 25 reviewed. 18 more before you can finish.",
     );

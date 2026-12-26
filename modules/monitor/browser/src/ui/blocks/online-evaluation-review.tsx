@@ -135,7 +135,7 @@ function ReviewItemRow({
     <ListTable.Row onActivate={onOpen} data-testid="review-item" aria-current={isOpened}>
       <ListTable.Cell>
         <Text textStyle="sm" fontWeight={isOpened ? "semibold" : "normal"}>
-          <ListTable.RowAction onActivate={onOpen} aria-label={`Open result ${position}`}>
+          <ListTable.RowAction onActivate={onOpen} label={`Open result ${position}`}>
             {position}
           </ListTable.RowAction>
         </Text>
