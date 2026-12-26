@@ -28,9 +28,6 @@
       "path": "../../../packages/redaction/tsconfig.build.json"
     },
     {
-      "path": "../../evaluation/contract/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {
@@ -43,10 +40,16 @@
       "path": "../../evaluator/contract/tsconfig.build.json"
     },
     {
+      "path": "../../evaluation/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../dataset/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/config/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/authorization/tsconfig.build.json"
     },
     {
       "path": "../../analytics/contract/tsconfig.build.json"
