@@ -83286,7 +83286,9 @@ If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.obje
 
 <Warning>
   Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
-  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence. Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
+  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence, then check the result with `SHOW CREATE TABLE`.
+
+  Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
 </Warning>
 
 ### PostgreSQL
