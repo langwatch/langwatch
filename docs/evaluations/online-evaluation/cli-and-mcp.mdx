@@ -53,7 +53,8 @@ The answer has the variables the query gives the evaluator, about how many conve
 Run the query yourself with a `LIMIT` to read a few of the traces it picks. The end rule, the conditions of `--only-when` and a batch's window are not part of the query, so they are not applied here.
 
 ```bash
-langwatch query run --sql-file sample.sql   # your query, with LIMIT 5 at the end
+(cat conversations.sql; echo "LIMIT 5") > sample.sql
+langwatch query run --sql-file sample.sql
 ```
 </Step>
 
@@ -90,7 +91,7 @@ Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dail
 
 ## Start from a template
 
-`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match with a daily cap of 1 USD.
+`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone costs nothing and has no cap.
 
 ```bash
 langwatch monitor apply-template task-resolved
@@ -208,11 +209,11 @@ langwatch monitor update <monitorId> --enabled false
 
 There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
 
-A change of query or level, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+A change of query, level or conditions, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
 
 ## Change the evaluator, and go back
 
-Each change to an evaluator saves a new version. An online evaluation runs the latest one, or the version a label points at.
+Each update that changes something saves a new version. An online evaluation runs the latest one, or the version a label points at.
 
 ```bash
 langwatch evaluator update <evaluatorId> --settings '{"model":"openai/gpt-6-luna","prompt":"..."}' \
@@ -222,14 +223,14 @@ langwatch evaluator restore <evaluatorId> 2
 langwatch evaluator deploy <evaluatorId> production --version 2
 ```
 
-`restore` saves the old version again as the newest one. It does not move a label.
+`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, nothing is saved and the answer says so. A restore does not move a label.
 
 ## Read the results
 
 Results are in `evaluations`. `EvaluatorId` holds the id of the monitor:
 
 ```bash
-langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
+langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
 ```
 
 ## When a query is refused

@@ -99,6 +99,23 @@ export async function setEvaluatorLabel(params: {
   ) as Promise<{ label: string; version: number }>;
 }
 
+/**
+ * Writes a whole older version back as the newest one. `saved` is false when the evaluator already
+ * was that version.
+ */
+export async function restoreEvaluatorVersion(params: {
+  id: string;
+  version: number;
+  commitMessage?: string;
+}): Promise<{ saved: boolean; restoredVersion: number; evaluator: EvaluatorSummary }> {
+  const { id, version, commitMessage } = params;
+  return makeRequest(
+    "POST",
+    `/api/v1/evaluators/${encodeURIComponent(id)}/versions/${version}/restore`,
+    commitMessage ? { commitMessage } : {},
+  ) as Promise<{ saved: boolean; restoredVersion: number; evaluator: EvaluatorSummary }>;
+}
+
 /** Creates a new evaluator. */
 export async function createEvaluator(data: {
   name: string;

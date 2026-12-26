@@ -43,14 +43,19 @@ const RULE_WORDS: Record<MonitorPrecondition["rule"], string> = {
   matches_regex: "matches",
 };
 
+/** An old row can hold any JSON list, so an entry is checked before it is read. */
+const conditionLabel = (condition: MonitorPrecondition | null): string => {
+  if (typeof condition?.field !== "string" || typeof condition.rule !== "string") {
+    return "a condition that cannot be read";
+  }
+  const { field, key, subkey, rule, value } = condition;
+  const read = [field, key, subkey].filter(Boolean).join(".");
+  return `${read} ${RULE_WORDS[rule] ?? rule} "${value}"`;
+};
+
 /** The "Only when" conditions in one line, such as `metadata.value.plan is "pro"`. */
 export const onlyWhenLabel = (conditions: readonly MonitorPrecondition[]): string =>
-  conditions
-    .map(({ field, key, subkey, rule, value }) => {
-      const read = [field, key, subkey].filter(Boolean).join(".");
-      return `${read} ${RULE_WORDS[rule] ?? rule} "${value}"`;
-    })
-    .join(" and ");
+  conditions.map(conditionLabel).join(" and ");
 
 /** Label and value of each query field that is set; the query itself last, on its own lines. */
 export const queryFieldLines = (monitor: MonitorQueryRow): string[] => {

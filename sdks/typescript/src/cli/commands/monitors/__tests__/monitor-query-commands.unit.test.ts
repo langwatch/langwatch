@@ -774,6 +774,35 @@ describe("--only-when", () => {
   });
 
   /** @scenario Set the conditions a match must also meet */
+  it("refuses conditions alone on a saved batch, and still clears them", async () => {
+    const api = platform({
+      "GET /api/v1/monitors/monitor_1": () => ({ body: savedMonitor({ level: "batch" }) }),
+    });
+
+    const onlyWhen = JSON.stringify([VIP]);
+    const error = await failureOf(() => updateMonitorCommand("monitor_1", { onlyWhen }));
+
+    expect(error).toMatchObject({ code: "validation_error", meta: { fields: ["onlyWhen"] } });
+    expect(api.patched()).toBeUndefined();
+    await updateMonitorCommand("monitor_1", { onlyWhen: "none" });
+    expect(api.patched()).toEqual({ preconditions: [] });
+  });
+
+  /** @scenario Set the conditions a match must also meet */
+  it("shows a monitor whose saved condition cannot be read", async () => {
+    const preconditions = [null, VIP];
+    platform({
+      "GET /api/v1/monitors/monitor_1": () => ({
+        body: savedMonitor({ preconditions, createdAt: "2026-12-01T00:00:00Z" }),
+      }),
+    });
+
+    expect(printedOf(await getMonitorCommand("monitor_1"))).toContain(
+      'a condition that cannot be read and metadata.labels contains "vip"',
+    );
+  });
+
+  /** @scenario Set the conditions a match must also meet */
   it.each([
     ["text that is not JSON", { onlyWhen: "vip" }],
     ["one condition outside a list", { onlyWhen: JSON.stringify(VIP) }],
@@ -818,6 +847,23 @@ describe("--disabled", () => {
 
     expect(api.bodyOf("POST /api/v1/monitors/monitor_1/toggle")).toEqual({ enabled: false });
     expect(dataOf(result).enabled).toBe(false);
+    expect(printedOf(result)).toContain("it may have judged a few items");
+  });
+
+  /** @scenario Create a monitor switched off */
+  it("keeps the id and how to stop it when switching it off fails", async () => {
+    platform({
+      "POST /api/v1/monitors": () => ({ status: 201, body: savedMonitor({ enabled: true }) }),
+      "POST /api/v1/monitors/monitor_1/toggle": () => ({ status: 500, body: { error: "down" } }),
+    });
+    const flags = { evaluatorId: "evaluator_1", disabled: true };
+
+    const error = await failureOf(() => createMonitorCommand("Helpful", flags));
+
+    expect(error).toMatchObject({
+      meta: { monitorId: "monitor_1", next: "langwatch monitor update monitor_1 --enabled false" },
+    });
+    expect(error.message).toContain("may be running");
   });
 });
 
@@ -854,6 +900,19 @@ describe("the template commands", () => {
     expect(printed).toContain("search_orders");
     expect(printed).toContain("langwatch monitor apply-template");
     expect(dataOf(result)).toMatchObject({ templates, spanNames: [{ name: "search_orders" }] });
+  });
+
+  /** @scenario List the templates */
+  it("lists the templates when the tool spans cannot be read", async () => {
+    platform({
+      "GET /api/v1/monitors/template-span-names": () => ({ status: 500, body: { error: "down" } }),
+    });
+    vi.spyOn(EvaluatorsApiService.prototype, "listTemplates").mockResolvedValue(templates as never);
+
+    const result = await listMonitorTemplatesCommand();
+
+    expect(dataOf(result)).toMatchObject({ spanNames: null });
+    expect(printedOf(result)).toMatch(/task-resolved[\s\S]*could not be read/);
   });
 
   /** @scenario Turn a template on */
@@ -894,6 +953,7 @@ describe("the template commands", () => {
     const error = await failureOf(() => applyMonitorTemplateCommand("required-tool-called", {}));
 
     expect(error.code).toBe("monitor_template_needs_span");
+    expect(error.suggestions?.[0]).toContain("Pass --span <name>");
   });
 });
 

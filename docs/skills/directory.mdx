@@ -724,7 +724,7 @@ langwatch monitor create --help
 
 With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
 
-A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once, with a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
 
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
@@ -787,7 +787,7 @@ The task is complete only when the created monitor appears with the intended eva
 
 ## Change the Evaluator
 
-Every `langwatch evaluator update` saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` saves an old one again as the newest. Labels do not move by themselves.
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
 
 ## Add a Guardrail
 
@@ -818,11 +818,11 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real result appears. `EvaluatorId` is the monitor's id:
+3. Wait for a completed result of that trace. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
-   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
+   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>' AND Status = 'processed'"
    ```
 
 For a guardrail:
@@ -4557,7 +4557,7 @@ langwatch monitor create --help
 
 With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
 
-A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once, with a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
 
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
@@ -4620,7 +4620,7 @@ The task is complete only when the created monitor appears with the intended eva
 
 ## Change the Evaluator
 
-Every `langwatch evaluator update` saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` saves an old one again as the newest. Labels do not move by themselves.
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
 
 ## Add a Guardrail
 
@@ -4651,11 +4651,11 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real result appears. `EvaluatorId` is the monitor's id:
+3. Wait for a completed result of that trace. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
-   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
+   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>' AND Status = 'processed'"
    ```
 
 For a guardrail:

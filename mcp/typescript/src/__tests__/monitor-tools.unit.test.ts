@@ -549,11 +549,28 @@ describe("preconditions", () => {
   it("refuses them at batch level", async () => {
     const batch = { level: "batch", schedule: { cron: "0 9 * * 1" }, preconditions: [VIP] };
 
-    for (const answer of [await create(batch), await call("platform_check_monitor_query", batch)]) {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ level: "batch" });
+    const change = { id: "monitor_1", preconditions: [VIP] };
+
+    for (const answer of [
+      await create(batch),
+      await call("platform_check_monitor_query", batch),
+      await call("platform_update_monitor", change),
+    ]) {
       expect(answer.isError).toBe(true);
       expect(answer.text).toContain("Put the condition in the query");
     }
     expect(created()).toBeUndefined();
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toBeUndefined();
+  });
+
+  /** @scenario Agent sets the conditions a match must also meet */
+  it("shows a monitor whose saved condition cannot be read", async () => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ preconditions: [null] });
+
+    const { text } = await call("platform_get_monitor", { id: "monitor_1" });
+
+    expect(text).toContain("- Only when: a condition that cannot be read");
   });
 });
 
@@ -576,6 +593,19 @@ describe("platform_create_monitor with enabled false", () => {
 
     expect(bodyOf("POST /api/v1/monitors/monitor_1/toggle")).toEqual({ enabled: false });
     expect(text).toContain("- Status: disabled");
+    expect(text).toContain("it may have judged a few items");
+  });
+
+  /** @scenario Agent creates an online evaluation switched off */
+  it("keeps the id and how to stop it when switching it off fails", async () => {
+    answers["POST /api/v1/monitors"] = () => saved({ enabled: true });
+
+    const { text, isError } = await create({ enabled: false });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("(id: monitor_1)");
+    expect(text).toContain("it may be running");
+    expect(text).toContain('platform_update_monitor with id "monitor_1" and enabled false');
   });
 });
 
@@ -603,6 +633,26 @@ describe("the template tools", () => {
     expect(applied.text).toContain("monitor: monitor_9, evaluator: evaluator_9");
     expect(applied.text).toContain("enabled false");
   });
+
+  /** @scenario Agent turns a template on */
+  it("lists the templates without the tool spans, and says where to find a missing one", async () => {
+    answers["GET /api/v1/evaluators/templates"] = () => [
+      { id: "task-resolved", name: "Task resolved", question: "Was it?", level: "conversation" },
+    ];
+    answers["POST /api/v1/monitors/templates/apply"] = () => {
+      throw new LangWatchApiError("Name the span.", 422, "", {
+        code: "monitor_template_needs_span",
+      });
+    };
+
+    const listed = await call("platform_list_monitor_templates", {});
+    const applied = await call("platform_apply_monitor_template", { templateId: "tool" });
+
+    expect(listed.text).toContain("task-resolved: Task resolved (conversation)");
+    expect(listed.text).toContain("could not be read");
+    expect(applied.isError).toBe(true);
+    expect(applied.text).toContain("Send span with a tool span name");
+  });
 });
 
 describe("the evaluator version tools", () => {
@@ -616,10 +666,17 @@ describe("the evaluator version tools", () => {
     labels: [{ label: "production", version: 3 }],
   };
   const evaluatorId = OLD.id;
+  const RESTORE = "POST /api/v1/evaluators/evaluator_1/versions/1/restore";
+  const restore = () => call("platform_restore_evaluator_version", { evaluatorId, version: 1 });
 
   beforeEach(() => {
     answers["GET /api/v1/evaluators/evaluator_1"] = () => OLD;
     answers["PUT /api/v1/evaluators/evaluator_1"] = () => ({ ...OLD, version: 4 });
+    answers[RESTORE] = () => ({
+      saved: true,
+      restoredVersion: 1,
+      evaluator: { ...OLD, version: 4 },
+    });
   });
 
   /** @scenario Agent works with the versions of an evaluator */
@@ -635,21 +692,38 @@ describe("the evaluator version tools", () => {
 
     const listed = await call("platform_list_evaluator_versions", { evaluatorId });
     const read = await call("platform_get_evaluator", { idOrSlug: evaluatorId, version: 1 });
-    const restored = await call("platform_restore_evaluator_version", { evaluatorId, version: 1 });
+    const restored = await restore();
     const labelled = await call("platform_set_evaluator_label", moved);
 
     expect(listed.text).toContain("- 3 [production] no message");
     expect(sent.some(({ path }) => path.endsWith("/evaluator_1?version=1"))).toBe(true);
     expect(read.text).toContain("**Labels**: production → 3");
-    expect(bodyOf("PUT /api/v1/evaluators/evaluator_1")).toEqual({
-      config: OLD.config,
-      failOn: OLD.failOn,
-      decisionAsks: OLD.decisionAsks,
-      commitMessage: "Restored version 1",
-    });
+    expect(bodyOf(RESTORE)).toEqual({});
     expect(restored.text).toContain("saved again as version 4");
     expect(restored.text).toContain("Labels did not move: production → 3");
     expect(labelled.text).toContain("production now points at version 4");
+  });
+
+  /** @scenario "A client says when a restore saved nothing" */
+  it("says the evaluator already is that version", async () => {
+    answers[RESTORE] = () => ({ saved: false, restoredVersion: 1, evaluator: OLD });
+
+    const { text, isError } = await restore();
+
+    expect(isError).toBe(false);
+    expect(text).toContain("already the same as version 1, so nothing was saved");
+  });
+
+  /** @scenario "A client stops when the server restored another version" */
+  it("fails on another version, and on a LangWatch without the restore", async () => {
+    answers[RESTORE] = () => ({ saved: true, restoredVersion: 3, evaluator: OLD });
+    const other = await restore();
+    delete answers[RESTORE];
+    const missing = await restore();
+
+    expect(other.isError && missing.isError).toBe(true);
+    expect(other.text).toContain("asked for version 1, but LangWatch restored version 3");
+    expect(missing.text).toContain("cannot restore evaluator versions yet, so nothing was saved");
   });
 
   /** @scenario Agent gives a decision model judge extra questions */

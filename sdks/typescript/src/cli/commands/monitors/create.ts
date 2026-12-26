@@ -35,6 +35,8 @@ type CreatedMonitor = MonitorQueryRow & {
   enabled?: boolean;
   sample?: number;
   platformUrl?: string;
+  /** What else to know about how it was saved. */
+  note?: string;
 };
 
 type CreateMonitorFlags = MonitorQueryFlags & {
@@ -127,6 +129,31 @@ const planCreate = async (
   return { body, scope: plan.scope };
 };
 
+const RAN_BRIEFLY =
+  "This LangWatch started it before it could be switched off, so it may have judged a few items";
+
+/**
+ * An older LangWatch reads no `enabled` on a create and starts the monitor, so it is switched off
+ * after. When that fails, the error keeps the id: the monitor exists and may be running.
+ */
+const switchOff = async (
+  created: CreatedMonitor,
+  service: MonitorsApiService,
+): Promise<CreatedMonitor> => {
+  try {
+    await service.toggle(created.id, false);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const next = `langwatch monitor update ${created.id} --enabled false`;
+    const message = `"${created.name}" was created (${created.id}) but could not be switched off, so it may be running. Do not create it again. Switch it off: ${next}\n${reason}`;
+    throw Object.assign(
+      new Error(message),
+      commandValidationError(message, { monitorId: created.id, next }),
+    );
+  }
+  return { ...created, enabled: false, note: RAN_BRIEFLY };
+};
+
 /** The table of a created monitor, and how to switch on one saved switched off. */
 const printCreated = (
   monitor: CreatedMonitor & { scope: MonitorScope },
@@ -146,8 +173,9 @@ const printCreated = (
   }
   for (const line of queryFieldLines(monitor)) console.log(line);
   if (monitor.platformUrl) {
-    console.log(`  ${chalk.bold("View:")}  ${chalk.underline(monitor.platformUrl)}`);
+    console.log(`  ${chalk.bold("View:")}      ${chalk.underline(monitor.platformUrl)}`);
   }
+  if (monitor.note) console.log(`  ${chalk.yellow("Note:")}      ${monitor.note}`);
   if (isDisabled) {
     const next = `langwatch monitor update ${monitor.id} --enabled true`;
     console.log(`  ${chalk.gray("Switch on:")} ${chalk.cyan(next)}`);
@@ -191,10 +219,8 @@ export const createMonitorCommand = async (
     }
 
     const created = (await response.json()) as CreatedMonitor;
-    // An older LangWatch reads no `enabled` here and starts it, so it is switched off after.
     const isStarted = options.disabled === true && created.enabled !== false;
-    if (isStarted) await service.toggle(created.id, false);
-    monitor = { ...created, ...(isStarted ? { enabled: false } : {}), scope };
+    monitor = { ...(isStarted ? await switchOff(created, service) : created), scope };
 
     spinner.succeed(`Monitor "${monitor.name}" created (${monitor.id})`);
   } catch (error) {

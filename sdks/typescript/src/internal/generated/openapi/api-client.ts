@@ -753,6 +753,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evaluators/{evaluatorId}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an evaluator version
+         * @description Save an older version whole as the latest one: name, settings, failing answers, extra questions and workflow. Nothing is merged, and nothing is saved when the evaluator already is that version (`saved: false`). Deploy labels do not move.
+         */
+        post: operations["postApiEvaluatorsVersionRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evaluators/{evaluatorId}/labels/{label}": {
         parameters: {
             query?: never;
@@ -10889,6 +10909,158 @@ export interface operations {
                             label: string;
                             version: number;
                         }[];
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
+    postApiEvaluatorsVersionRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The evaluator id. */
+                evaluatorId: string;
+                /** @description The version number to restore. */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description A note kept on the version this saves. Left out, it says "Restored version N". */
+                    commitMessage?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description False when the evaluator already was that version, so no new version was saved. */
+                        saved: boolean;
+                        /** @description The version number whose content is now the latest. */
+                        restoredVersion: number;
+                        /** @description The evaluator as it now stands, at its latest version. */
+                        evaluator: {
+                            id: string;
+                            projectId: string;
+                            name: string;
+                            slug: string | null;
+                            type: string;
+                            config: {
+                                [key: string]: unknown;
+                            } | null;
+                            workflowId: string | null;
+                            copiedFromEvaluatorId: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                            fields: {
+                                identifier: string;
+                                type: string;
+                                optional?: boolean;
+                            }[];
+                            outputFields: {
+                                identifier: string;
+                                type: string;
+                                optional?: boolean;
+                            }[];
+                            workflowName?: string;
+                            workflowIcon?: string;
+                            /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                            failOn?: string[] | null;
+                            /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                            decisionAsks?: {
+                                questions?: ({
+                                    id: string;
+                                    /** @constant */
+                                    kind: "boolean";
+                                    instructions: string;
+                                } | {
+                                    id: string;
+                                    /** @constant */
+                                    kind: "score";
+                                    instructions: string;
+                                    /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                                    range: {
+                                        min: number;
+                                        max: number;
+                                    };
+                                } | {
+                                    id: string;
+                                    /** @constant */
+                                    kind: "category";
+                                    instructions: string;
+                                    options: {
+                                        name: string;
+                                        /** @default  */
+                                        description: string;
+                                    }[];
+                                })[];
+                                reasons?: {
+                                    options: {
+                                        name: string;
+                                        /** @default  */
+                                        description: string;
+                                    }[];
+                                    /**
+                                     * @default fail
+                                     * @constant
+                                     */
+                                    askWhen: "fail";
+                                };
+                            } | null;
+                            /** @description The version this response shows: the latest, unless a label or a version was asked for. */
+                            version: number | null;
+                            /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
+                            labels: {
+                                label: string;
+                                version: number;
+                            }[];
+                            /** @description The user who created the evaluator. Null when an API key created it, or it predates creators being recorded. */
+                            createdBy: {
+                                id: string;
+                                name: string | null;
+                            } | null;
+                            /** @description The user who changed the evaluator last. Null when an API key changed it. */
+                            updatedBy: {
+                                id: string;
+                                name: string | null;
+                            } | null;
+                            /** Format: uri */
+                            platformUrl: string;
+                        };
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
                     };
                 };
             };

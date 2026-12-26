@@ -137,8 +137,11 @@ export const createEvaluatorCommand = async (
   return {
     data: evaluator,
     table: () => {
+      const next = `langwatch monitor create "${evaluator.name}" --evaluator-id ${evaluator.id}`;
+      console.log(`  ${chalk.gray("ID:")}            ${chalk.green(evaluator.id)}`);
+      console.log(`  ${chalk.gray("Judge traffic:")} ${chalk.cyan(next)}`);
       if (evaluator.platformUrl) {
-        console.log(`  ${chalk.bold("View:")}  ${chalk.underline(evaluator.platformUrl)}`);
+        console.log(`  ${chalk.bold("View:")}          ${chalk.underline(evaluator.platformUrl)}`);
       }
     },
   };

@@ -39,7 +39,12 @@ const RULE_WORDS: Record<MonitorPrecondition["rule"], string> = {
   matches_regex: "matches",
 };
 
-function conditionLabel({ field, key, subkey, rule, value }: MonitorPrecondition): string {
+/** An old row can hold any JSON list, so an entry is checked before it is read. */
+function conditionLabel(condition: MonitorPrecondition | null): string {
+  if (typeof condition?.field !== "string" || typeof condition.rule !== "string") {
+    return "a condition that cannot be read";
+  }
+  const { field, key, subkey, rule, value } = condition;
   const read = [field, key, subkey].filter(Boolean).join(".");
   return `${read} ${RULE_WORDS[rule] ?? rule} "${value}"`;
 }

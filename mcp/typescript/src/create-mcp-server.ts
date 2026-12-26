@@ -1377,7 +1377,7 @@ function registerEvaluatorTools(server: McpServer): void {
 
   server.tool(
     "platform_restore_evaluator_version",
-    "Save an older version of an evaluator again as its newest one. Labels stay where they are.",
+    "Bring a whole older version of an evaluator back as its newest one: name, settings, failing answers, extra questions and workflow. Says when nothing changed. Labels stay where they are.",
     {
       evaluatorId: z.string().describe("The evaluator ID"),
       version: z.number().int().positive().describe("The version to save again"),
@@ -1386,7 +1386,7 @@ function registerEvaluatorTools(server: McpServer): void {
     withToolLogging("platform_restore_evaluator_version", async (params) => {
       requireApiKey();
       const { handleRestoreEvaluatorVersion } = await import("./tools/evaluator-versions.ts");
-      return { content: [{ type: "text", text: await handleRestoreEvaluatorVersion(params) }] };
+      return handleRestoreEvaluatorVersion(params);
     }),
   );
 
@@ -2345,7 +2345,7 @@ function registerMonitorTools(server: McpServer): void {
 
   server.tool(
     "platform_apply_monitor_template",
-    "Turn a template on: it saves the evaluator and an online evaluation, which runs at once on every match with a daily cap of 1 USD.",
+    "Turn a template on: it saves the evaluator and an online evaluation, which runs at once on every match. One that calls a model gets a daily cap of 1 USD.",
     {
       templateId: z.string().describe("A template id from platform_list_monitor_templates"),
       span: z.string().optional().describe("The tool span to judge, for a template that needs one"),

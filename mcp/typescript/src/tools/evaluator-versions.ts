@@ -1,9 +1,10 @@
 import {
-  getEvaluator,
   listEvaluatorVersions,
+  restoreEvaluatorVersion,
   setEvaluatorLabel,
-  updateEvaluator,
 } from "../langwatch-api-evaluators.ts";
+import { LangWatchApiError } from "../langwatch-api.ts";
+import { monitorToolError, monitorToolText, type MonitorToolResult } from "./create-monitor.ts";
 
 /** Handles platform_list_evaluator_versions: newest first, with the labels on each. */
 export async function handleListEvaluatorVersions(params: {
@@ -20,31 +21,49 @@ export async function handleListEvaluatorVersions(params: {
   ].join("\n");
 }
 
-/** Handles platform_restore_evaluator_version: the old content saved as a new version. */
+/** Whether an older LangWatch answered, which has no restore: the refusals of ours are named. */
+function isRestoreUnknown(error: unknown): boolean {
+  if (!(error instanceof LangWatchApiError) || error.status !== 404) return false;
+  return !/^(evaluator|workflow)_/.test(error.code ?? "");
+}
+
+/** Handles platform_restore_evaluator_version: the whole old version, back as the newest one. */
 export async function handleRestoreEvaluatorVersion(params: {
   evaluatorId: string;
   version: number;
   commitMessage?: string;
-}): Promise<string> {
-  const { evaluatorId, version } = params;
-  const old = await getEvaluator(evaluatorId, { version });
-  const restored = await updateEvaluator({
-    id: evaluatorId,
-    config: old.config ?? {},
-    commitMessage: params.commitMessage ?? `Restored version ${version}`,
-    ...(old.failOn === undefined ? {} : { failOn: old.failOn }),
-    ...(old.decisionAsks === undefined ? {} : { decisionAsks: old.decisionAsks }),
-  });
-  const saved = restored.version ? ` as version ${restored.version}` : "";
-  const labels = restored.labels ?? [];
-  return [
-    `Version ${version} of "${restored.name}" (id: ${restored.id}) is saved again${saved}, now the latest.`,
-    ...(labels.length > 0
-      ? [
-          `Labels did not move: ${labels.map((row) => `${row.label} → ${row.version}`).join(", ")}. Move one with platform_set_evaluator_label.`,
-        ]
-      : []),
-  ].join("\n");
+}): Promise<MonitorToolResult> {
+  const { evaluatorId: id, version, commitMessage } = params;
+  let answer: Awaited<ReturnType<typeof restoreEvaluatorVersion>>;
+  try {
+    answer = await restoreEvaluatorVersion({ id, version, commitMessage });
+  } catch (error) {
+    if (!isRestoreUnknown(error)) throw error;
+    return monitorToolError(
+      `this LangWatch cannot restore evaluator versions yet, so nothing was saved. Read the old version with platform_get_evaluator and version ${version}.`,
+    );
+  }
+  const { saved, restoredVersion, evaluator } = answer;
+  if (restoredVersion !== version) {
+    return monitorToolError(
+      `asked for version ${version}, but LangWatch restored version ${restoredVersion}. See what is saved now with platform_list_evaluator_versions.`,
+    );
+  }
+  if (!saved) {
+    return monitorToolText(
+      `"${evaluator.name}" (id: ${evaluator.id}) is already the same as version ${version}, so nothing was saved.`,
+    );
+  }
+  const now = evaluator.version ? ` as version ${evaluator.version}` : "";
+  const labels = (evaluator.labels ?? []).map((row) => `${row.label} → ${row.version}`);
+  return monitorToolText(
+    [
+      `Version ${version} of "${evaluator.name}" (id: ${evaluator.id}) is saved again${now}, now the latest.`,
+      ...(labels.length > 0
+        ? [`Labels did not move: ${labels.join(", ")}. Move one with platform_set_evaluator_label.`]
+        : []),
+    ].join("\n"),
+  );
 }
 
 /** Handles platform_set_evaluator_label: which version runs where the label is followed. */

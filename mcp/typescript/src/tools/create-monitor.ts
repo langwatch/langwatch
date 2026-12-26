@@ -137,6 +137,20 @@ export async function readMonitorDefaults(params: {
   }
 }
 
+/**
+ * An older LangWatch reads no `enabled` on a create and starts it, so it is switched off after.
+ * Answers undefined when that worked, else what to tell the agent: the monitor may be running.
+ */
+async function switchOff({ id, name }: { id: string; name: string }): Promise<string | undefined> {
+  try {
+    await toggleMonitor({ id, enabled: false });
+    return undefined;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return `"${name}" was created (id: ${id}) but could not be switched off, so it may be running. Do not create it again. Call platform_update_monitor with id "${id}" and enabled false. ${reason}`;
+  }
+}
+
 /** Handles the platform_create_monitor MCP tool. */
 export async function handleCreateMonitor(params: CreateMonitorParams): Promise<MonitorToolResult> {
   const { query: _query, endRule: _endRule, ...rest } = params;
@@ -155,9 +169,10 @@ export async function handleCreateMonitor(params: CreateMonitorParams): Promise<
 
   const { judges, ...fields } = plan;
   const monitor = await createMonitor({ ...rest, checkType, ...fields });
-  // An older LangWatch reads no `enabled` here and starts it, so it is switched off after.
-  if (params.enabled === false && monitor.enabled) {
-    await toggleMonitor({ id: monitor.id, enabled: false });
+  const isStarted = params.enabled === false && monitor.enabled !== false;
+  if (isStarted) {
+    const failed = await switchOff(monitor);
+    if (failed) return monitorToolError(failed);
     monitor.enabled = false;
   }
   return monitorToolText(
@@ -168,6 +183,11 @@ export async function handleCreateMonitor(params: CreateMonitorParams): Promise<
       ...monitorRunLines(monitor),
       ...monitorQueryLines(monitor),
       ...(monitor.platformUrl ? [`- View: ${monitor.platformUrl}`] : []),
+      ...(isStarted
+        ? [
+            "This LangWatch started it before it could be switched off, so it may have judged a few items.",
+          ]
+        : []),
       ...(monitor.enabled === false
         ? [
             `It is switched off. To start it, call platform_update_monitor with id "${monitor.id}" and enabled true.`,

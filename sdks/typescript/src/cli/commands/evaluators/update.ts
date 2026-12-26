@@ -37,6 +37,22 @@ const codeConfigOf = ({ code, input, settings }: UpdateEvaluatorOptions) => {
   };
 };
 
+/** Flags of another kind of evaluator would be saved and never read, so they are refused. */
+const refuseOtherKind = (type: string, { code, input, settings }: UpdateEvaluatorOptions) => {
+  if (type !== "code" && (code !== undefined || input?.length)) {
+    const own = type === "workflow" ? "change its workflow instead" : "change it with --settings";
+    refuse(`--code and --input are for a code evaluator; this one is not, so ${own}`, [
+      "code",
+      "input",
+    ]);
+  }
+  if (type === "code" && settings !== undefined) {
+    refuse("--settings is for a built-in evaluator; change a code one with --code and --input", [
+      "settings",
+    ]);
+  }
+};
+
 /** The extra questions to save; `none` clears them. */
 const decisionAsksUpdate = (value: string | undefined): UpdateEvaluatorBody["decisionAsks"] => {
   if (value === undefined) return undefined;
@@ -61,10 +77,9 @@ export const updateEvaluatorCommand = async (
 
   const resolveSpinner = createSpinner(`Finding evaluator "${idOrSlug}"...`).start();
 
-  let evaluatorId: string;
+  let evaluator: EvaluatorResponse;
   try {
-    const evaluator = await service.get(idOrSlug);
-    evaluatorId = evaluator.id;
+    evaluator = await service.get(idOrSlug);
     resolveSpinner.succeed(`Found evaluator "${evaluator.name}"`);
   } catch (error) {
     failSpinner({
@@ -74,6 +89,8 @@ export const updateEvaluatorCommand = async (
     });
     process.exit(1);
   }
+
+  refuseOtherKind(evaluator.type, options);
 
   const updateSpinner = createSpinner(`Updating evaluator...`).start();
 
@@ -95,7 +112,7 @@ export const updateEvaluatorCommand = async (
       };
     }
 
-    updated = await service.update(evaluatorId, body);
+    updated = await service.update(evaluator.id, body);
 
     updateSpinner.succeed(
       `Updated evaluator "${chalk.cyan(updated.name)}" ${chalk.gray(`(slug: ${updated.slug ?? "—"})`)}`,

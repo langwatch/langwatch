@@ -35,6 +35,18 @@ function printVersioning(
   }
 }
 
+/** The extra questions a decision model judge answers, and the reasons it can give. */
+const printDecisionAsks = (asks: EvaluatorResponse["decisionAsks"]): void => {
+  if (!asks) return;
+  console.log();
+  if (asks.questions?.length) console.log(chalk.bold("  Extra questions:"));
+  for (const { id, kind, instructions } of asks.questions ?? []) {
+    console.log(`    ${chalk.green("•")} ${id} (${kind}): ${instructions}`);
+  }
+  const reasons = asks.reasons?.options.map(({ name }) => name) ?? [];
+  if (reasons.length > 0) console.log(`  ${chalk.gray("Reasons:")} ${reasons.join(", ")}`);
+};
+
 const formatEvaluatorDetails = (evaluator: EvaluatorResponse): void => {
   const config = evaluator.config as
     | { evaluatorType?: string; settings?: Record<string, unknown> }
@@ -72,6 +84,8 @@ const formatEvaluatorDetails = (evaluator: EvaluatorResponse): void => {
     console.log();
     console.log(`  ${chalk.gray("Fails on:")} ${evaluator.failOn.join(", ")}`);
   }
+
+  printDecisionAsks(evaluator.decisionAsks);
 
   if (evaluator.outputFields.length > 0) {
     console.log();

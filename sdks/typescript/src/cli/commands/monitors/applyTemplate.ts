@@ -2,6 +2,7 @@ import chalk from "chalk";
 
 import { resolveControlPlaneUrl } from "@/cli/utils/governance/resolveEndpoint";
 import { type AppliedMonitorTemplates, MonitorsApiService } from "@/client-sdk/services/monitors";
+import { isLangWatchHandledError } from "@/internal/api/errors";
 
 import { resolveCredentials } from "../../utils/apiKey";
 import type { CommandResult } from "../../utils/output";
@@ -15,7 +16,23 @@ interface ApplyTemplateFlags {
   decisionModel?: string;
 }
 
-/** Turns a template on: an evaluator and a running monitor with a 1 USD daily cap. */
+/** What to run next for the refusals this command can answer. */
+const HINTS: Record<string, string> = {
+  monitor_template_needs_span:
+    "Pass --span <name>. The names are listed by: langwatch monitor templates",
+  evaluator_template_not_found: "See the ids: langwatch monitor templates",
+};
+
+const withHint = (error: unknown): unknown => {
+  const hint = isLangWatchHandledError(error) ? HINTS[error.code] : undefined;
+  if (!hint || !isLangWatchHandledError(error)) return error;
+  return Object.assign(error, { suggestions: [hint, ...(error.suggestions ?? [])] });
+};
+
+/**
+ * Turns a template on: an evaluator and a running monitor. One that calls a model gets a daily cap
+ * of 1 USD.
+ */
 export const applyMonitorTemplateCommand = async (
   templateId: string,
   { span, llmJudgeModel, decisionModel }: ApplyTemplateFlags,
@@ -39,7 +56,7 @@ export const applyMonitorTemplateCommand = async (
     created = first;
     spinner.succeed(`"${created.name}" is on (${created.monitorId})`);
   } catch (error) {
-    failSpinner({ spinner, error, action: "turn the template on" });
+    failSpinner({ spinner, error: withHint(error), action: "turn the template on" });
     process.exit(1);
   }
 

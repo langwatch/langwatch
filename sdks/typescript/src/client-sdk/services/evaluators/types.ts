@@ -31,6 +31,10 @@ export type EvaluatorVersionSelector = { label?: string; version?: number };
 export type EvaluatorVersionsResponse =
   paths["/api/v1/evaluators/{evaluatorId}/versions"]["get"]["responses"]["200"]["content"]["application/json"];
 
+/** What a restore answers: whether a new version was saved, and which one it was made from. */
+export type EvaluatorRestoreResponse =
+  paths["/api/v1/evaluators/{evaluatorId}/versions/{version}/restore"]["post"]["responses"]["200"]["content"]["application/json"];
+
 /** A deploy label after it was moved. */
 export type EvaluatorLabelResponse =
   paths["/api/v1/evaluators/{evaluatorId}/labels/{label}"]["put"]["responses"]["200"]["content"]["application/json"];

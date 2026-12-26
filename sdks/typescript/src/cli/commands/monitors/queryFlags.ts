@@ -145,6 +145,9 @@ export const readDailyCap = (value: string | undefined): number | null | undefin
 const ONLY_WHEN_SHAPE =
   '--only-when must be a JSON list of conditions, such as [{"field":"metadata.labels","rule":"contains","value":"vip"}], or none';
 
+export const ONLY_WHEN_AT_BATCH =
+  "--only-when is not read at batch level. Put the condition in the query instead";
+
 const isCondition = (value: unknown): value is MonitorPrecondition =>
   typeof value === "object" &&
   value !== null &&
@@ -169,9 +172,7 @@ export const readOnlyWhen = ({
     return refuseFlag(ONLY_WHEN_SHAPE, ["onlyWhen"]);
   }
   if (level === "batch" && conditions.length > 0) {
-    refuseFlag("--only-when is not read at batch level. Put the condition in the query instead", [
-      "onlyWhen",
-    ]);
+    refuseFlag(ONLY_WHEN_AT_BATCH, ["onlyWhen"]);
   }
   return conditions;
 };

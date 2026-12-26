@@ -150,23 +150,27 @@ Feature: Online Evaluation Monitor CLI Commands
     Then the check counts with them, and the create and the update save them
     And "langwatch monitor get" shows them in words, and --only-when none removes them
     And a value that is not such a list, or a condition at level batch, is refused before any request
+    And an update that only sends conditions to a saved batch is refused, and saves nothing
+    And a saved condition that cannot be read does not stop "langwatch monitor get"
 
   @unit
   Scenario: Create a monitor switched off
     When I run "langwatch monitor create" with --disabled
     Then it is saved switched off, and I see the command that starts it
-    And an older LangWatch that starts it anyway is asked to switch it off
+    And an older LangWatch that starts it anyway is asked to switch it off, and I read that it ran
+    And when that fails the error keeps the id, says it may be running and has the command to stop it
 
   @unit
   Scenario: List the templates
     When I run "langwatch monitor templates"
     Then I see each template's id, what it asks and whether it needs a span, and the project's tool spans
+    And when the tool spans cannot be read I still see the templates, and that the spans are missing
 
   @unit
   Scenario: Turn a template on
     When I run "langwatch monitor apply-template" with an id and --span
     Then I see the ids of the monitor and the evaluator, and the command that switches it off
-    And a template that needs a span and got none is refused by the platform's own error
+    And a template that needs a span and got none is refused by the platform's own error, with the flag to pass
 
   @unit
   Scenario: Check a query with a mistake

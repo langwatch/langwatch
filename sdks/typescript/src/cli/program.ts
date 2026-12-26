@@ -1667,7 +1667,7 @@ function registerEvaluatorCommands(program: Command): void {
     evaluatorCmd
       .command("restore <idSlugOrName> <version>")
       .description(
-        "Save an older version again as the newest one (list them with `evaluator versions`)",
+        "Bring a whole older version back as the newest one (list them with `evaluator versions`)",
       )
       .option("--commit-message <message>", 'What changed (default: "Restored version <version>")')
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
@@ -5128,7 +5128,7 @@ function registerMonitorCommands(program: Command): void {
     monitorCmd
       .command("apply-template <templateId>")
       .description(
-        "Turn a template on: it saves the evaluator and an online evaluation, running at once with a 1 USD daily cap",
+        "Turn a template on: it saves the evaluator and an online evaluation, running at once. One that calls a model gets a 1 USD daily cap",
       )
       .option(
         "--span <name>",

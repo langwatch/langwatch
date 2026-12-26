@@ -13,6 +13,7 @@ import type {
   DeleteEvaluatorResponse,
   EvaluatorLabelResponse,
   EvaluatorResponse,
+  EvaluatorRestoreResponse,
   EvaluatorTemplate,
   EvaluatorVersionSelector,
   EvaluatorVersionsResponse,
@@ -144,6 +145,28 @@ export class EvaluatorsApiService {
     );
     return unwrapApiResult({
       operation: `list versions of evaluator "${id}"`,
+      data,
+      error,
+      response,
+      onError: this.handleApiError.bind(this),
+    });
+  }
+
+  /**
+   * Writes a whole older version back as the newest one: its settings replace the current ones.
+   * `saved` is false when the evaluator already was that version.
+   */
+  async restoreVersion(
+    id: string,
+    version: number,
+    body: { commitMessage?: string } = {},
+  ): Promise<EvaluatorRestoreResponse> {
+    const { data, error, response } = await this.apiClient.POST(
+      "/api/v1/evaluators/{evaluatorId}/versions/{version}/restore",
+      { params: { path: { evaluatorId: id, version } }, body },
+    );
+    return unwrapApiResult({
+      operation: `restore version ${version} of evaluator "${id}"`,
       data,
       error,
       response,
