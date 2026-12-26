@@ -250,3 +250,10 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     When one of them is erased before its verdict is kept
     Then only the other trace's row is stored
     And a row whose clean-up fails after it was written is not listed
+
+  @unit
+  Scenario: A failed look for erased traces keeps the page's paid verdicts
+    Given a page whose traces were judged
+    When the look for erased traces fails once before the verdicts are stored
+    Then the verdicts are stored and none reads as interrupted
+    And the row of a trace erased meanwhile is deleted after the write

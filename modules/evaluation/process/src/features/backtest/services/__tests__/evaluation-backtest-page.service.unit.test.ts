@@ -372,6 +372,29 @@ describe("Feature: Judging a background backtest", () => {
     expect((await opened.rowsOf(backtestId)).map((row) => row.rowId)).toEqual(["trace-a"]);
   });
 
+  /** @scenario "A failed look for erased traces keeps the page's paid verdicts" */
+  it("keeps the verdicts when the look for erased traces fails once after the calls", async () => {
+    const traces = ["a", "b"].map((id) => judgedTraceOf(`trace-${id}`));
+    const opened = harness({ traces, erasedWhileJudged: ["trace-b"] });
+    opened.world.onTracesJudged = () => {
+      opened.world.isErasureLookupDown = true;
+    };
+    const store = opened.rows.upsertRows.bind(opened.rows);
+    vi.spyOn(opened.rows, "upsertRows").mockImplementation(async (input) => {
+      opened.world.isErasureLookupDown = false;
+      await store(input);
+    });
+    const { backtestId } = await opened.start({
+      source: { kind: "traces", window: { days: 7 }, limit: 200 },
+    });
+    await opened.ended(backtestId);
+
+    const range = { projectId: PROJECT_ID, backtestId, start: 0, end: 2 };
+    expect(await opened.rows.findBetween(range)).toMatchObject([
+      { rowId: "trace-a", status: "processed" },
+    ]);
+  });
+
   it("answers a picked trace the query no longer finds as skipped, in its own place", async () => {
     const traces = ["a", "b", "c"].map((id) => judgedTraceOf(`trace-${id}`));
     const opened = harness({ traces, gone: ["trace-b"] });

@@ -170,34 +170,33 @@ export class EvaluationBacktestPageService {
 
   /**
    * Stores the rows, except those of traces erased meanwhile: looked up before the write, so
-   * their text is not stored, and again after it, whichever came first (ADR-217).
+   * their text is not stored, and again after it, whichever came first (ADR-217). A first lookup
+   * that fails stores them all: a paid verdict is not lost, and reads leave erased traces out.
    */
   private async keep({
     rows,
     ...run
   }: Parameters<EvaluationBacktestRowRepository["upsertRows"]>[0]): Promise<void> {
     const { projectId } = run;
-    const kept = await this.withoutErased({ projectId, rows });
+    const kept = await this.withoutErased({ projectId, rows }).catch(() => rows);
     await this.deps.rows.upsertRows({ ...run, rows: kept });
-    await this.withoutErased({ projectId, rows: kept });
+    const left = new Set(await this.withoutErased({ projectId, rows }));
+    const traceIds = rows.filter((row) => !left.has(row)).flatMap(({ traceId }) => traceId ?? []);
+    if (traceIds.length > 0) await this.deps.rows.eraseTraces({ tenantId: projectId, traceIds });
   }
 
-  /** The rows whose trace was not erased; what is stored for the others is deleted. */
-  private async withoutErased({
+  /** The rows whose trace was not erased. */
+  private withoutErased({
     projectId,
     rows,
   }: {
     projectId: string;
     rows: readonly EvaluationBacktestRunRow[];
   }): Promise<EvaluationBacktestRunRow[]> {
-    const kept = await this.deps.erasedTraces.withoutErased(rows, ({ traceId }) => ({
+    return this.deps.erasedTraces.withoutErased(rows, ({ traceId }) => ({
       tenantId: projectId,
       traceId,
     }));
-    const left = new Set(kept);
-    const traceIds = rows.filter((row) => !left.has(row)).flatMap(({ traceId }) => traceId ?? []);
-    if (traceIds.length > 0) await this.deps.rows.eraseTraces({ tenantId: projectId, traceIds });
-    return kept;
   }
 
   private record({

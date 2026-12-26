@@ -81,6 +81,8 @@ export type BacktestWorld = {
   traceStarts: Readonly<Record<string, number>>;
   /** Whether the owner's list of erased traces cannot be read. */
   isErasureLookupDown: boolean;
+  /** Called once a page of traces was judged, before its verdicts are kept. */
+  onTracesJudged: () => void;
   /** Awaited by each read of the dataset. */
   onDatasetRead: () => Promise<void>;
   flag: boolean;
@@ -104,6 +106,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     erasedWhileJudged: [],
     traceStarts: {},
     isErasureLookupDown: false,
+    onTracesJudged: () => {},
     onDatasetRead: async () => {},
     flag: true,
     budget: { decision: "allow" },
@@ -292,6 +295,7 @@ function listedTraceBacktest({
     );
     await run?.beforeCalls(found.map((trace) => trace.traceId));
     for (const traceId of world.erasedWhileJudged) erased.add(traceId);
+    world.onTracesJudged();
     return {
       window: { from: "2026-12-17T00:00:00Z", to: "2026-12-24T00:00:00Z" },
       rows: found.map((trace) => ({ ...trace, previous: null, agrees: null })),
