@@ -1382,6 +1382,11 @@ describe("given a priced model", () => {
     expect(screen.getByRole("combobox", { name: "Model" })).toHaveTextContent(
       "Pick a decision model",
     );
+    expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
+    await pickModel(/LangWatch Instant/);
+    await waitFor(() => expect(screen.getByTestId("test-plan")).toHaveTextContent("to run"), {
+      timeout: 3000,
+    });
   });
 
   /** @scenario "The cost strip prices no LLM judge model the project cannot call" */

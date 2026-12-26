@@ -269,9 +269,10 @@ function testEstimateOf({
   if (estimate.status !== "estimated") return {};
   const { matched, window, costPerCallUsd } = estimate.estimate;
   const isWholeCount = window.days === 7 && !matched.isAtLeast;
+  const isPriced = estimate.engine === engine && !estimate.withheld;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(estimate.engine === engine && costPerCallUsd !== null ? { costPerCallUsd } : {}),
+    ...(isPriced && costPerCallUsd !== null ? { costPerCallUsd } : {}),
   };
 }
 

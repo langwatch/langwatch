@@ -179,6 +179,7 @@ Feature: What to evaluate in the online evaluation editor
     When the Decision model engine is picked and no model is chosen yet
     Then the cost reads "None yet" and the strip says to pick a decision model
     And no price per 1,000 shows beside the model, which still reads "Pick a decision model"
+    And Test it shows what a run costs only once a model is picked
 
   @integration
   Scenario: The cost strip prices no LLM judge model the project cannot call
