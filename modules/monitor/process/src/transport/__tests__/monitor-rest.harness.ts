@@ -8,6 +8,8 @@ import {
   createRestRuntime,
   canonicalErrorResponse,
   projectRequestContext,
+  recordProjectCredential,
+  type RestConfirmationGate,
 } from "@langwatch/api/rest";
 import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -50,6 +52,8 @@ export function mountMonitorRest(
     modelProviders?: ModelProviderApi;
     /** Which route permissions the member holds; all of them when absent. */
     holds?: (permission: string) => boolean;
+    /** The key every request carries, and where its clicks are kept; a member's when absent. */
+    key?: { isLangy: boolean; confirmations: RestConfirmationGate };
   } = {},
 ) {
   const recoverySwitch = new FakeRecoverySwitch();
@@ -71,8 +75,21 @@ export function mountMonitorRest(
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     audit: { record: () => {} },
+    ...(options.key ? { confirmations: options.key.confirmations } : {}),
     identity: {
-      authenticate: ({ permission }) => {
+      authenticate: ({ permission, request }) => {
+        if (options.key) {
+          recordProjectCredential(request, {
+            type: "apiKey",
+            apiKeyId: "key-1",
+            userId: "user-1",
+            organizationId: "organization-1",
+            ingestSourceType: null,
+            ingestionTemplateId: null,
+            ...(options.key.isLangy ? { isLangySessionKey: true } : {}),
+            project: { ...TEST_PROJECT, teamId: "team-1" } as never,
+          });
+        }
         if (options.holds && !options.holds(permission)) {
           const scope = { type: "project" as const, id: TEST_PROJECT.id };
           throw new PermissionDeniedError({ permission, scope, denialReason: "no-grant" });

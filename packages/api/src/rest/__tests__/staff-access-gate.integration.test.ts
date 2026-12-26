@@ -139,6 +139,11 @@ const router = defineRestRouter(ItemsApi)
   .keepsRecords()
   .withPermission("evaluations:create")
   .spends()
+  .confirmsSpending({
+    resource: "item",
+    action: "run",
+    starts: async () => ({ name: null }),
+  })
   .withOutput(z.object({ started: z.boolean() }))
   .handle(async ({ app }) => {
     await app.run();
@@ -422,13 +427,14 @@ describe("the staff access gate", () => {
       expect(finished).toEqual([{ status: 200, errorCode: null, durationMs: expect.any(Number) }]);
     });
 
+    /** @scenario "Staff access is not refused for switching something on" */
     it("tells the gate the route spends on a route marked as starting a run", async () => {
       await call({ gate: recordingGate(), method: "POST", path: "/run" });
 
       expect(order).toEqual(["admit", "handler", "audit", "finish"]);
-      expect(admitted.map(({ operation, spends }) => ({ operation, spends }))).toEqual([
-        { operation: "items.run", spends: true },
-      ]);
+      expect(
+        admitted.map(({ operation, spends, confirms }) => ({ operation, spends, confirms })),
+      ).toEqual([{ operation: "items.run", spends: true, confirms: false }]);
     });
 
     it("names the approved staff access on the route's audit row", async () => {

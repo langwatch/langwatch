@@ -67,6 +67,9 @@ export {
   type RestConfirmationGate,
   type RestConfirmationReceipt,
   type RestConfirmationRequest,
+  type RestConfirmationTarget,
+  type RestSpendingConfirmation,
+  type RestSpendingStart,
 } from "./confirmation.ts";
 export {
   bindStaffAccessGate,

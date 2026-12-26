@@ -1876,6 +1876,7 @@ async function servedAnswer<Api>({
         // After every permission check and inside the trail, so a refusal is recorded too.
         const receipt = await confirmMarkedRequest({
           mark: route.confirmation,
+          spending: route.spendingConfirmation,
           gate: ports.confirmations,
           servedDoors: ports.servedDoors === true,
           credential,

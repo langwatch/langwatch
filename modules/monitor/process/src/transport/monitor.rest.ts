@@ -11,6 +11,7 @@ import {
   projectRequestContext,
   type RestConfirmation,
   type RestDoorCredential,
+  type RestSpendingConfirmation,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
@@ -30,12 +31,18 @@ import {
   monitorRestToggleInputSchema,
   monitorRestUpdateInputSchema,
   type Monitor,
+  type MonitorCreateInput,
   type MonitorRestResponse,
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
 import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
+import {
+  dailyLimitSentence,
+  templatesCost,
+  templatesTitle,
+} from "../rules/monitor-spending-card.rules.ts";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -50,6 +57,85 @@ function monitorConfirmation(action: "delete" | "disable"): RestConfirmation<Mon
     idParam: "id",
     ...(action === "disable" ? { when: (input) => input.enabled === false } : {}),
     name: async ({ app, projectId, id }) => (await app.findById({ id, projectId }))?.name,
+  };
+}
+
+/** A create as the application takes it. */
+function createInputOf({
+  input,
+  projectId,
+}: {
+  input: z.infer<typeof monitorRestCreateInputSchema>;
+  projectId: string;
+}): MonitorCreateInput {
+  return {
+    projectId,
+    name: input.name,
+    checkType: input.checkType,
+    executionMode: input.executionMode,
+    preconditions: input.preconditions,
+    parameters: input.parameters,
+    mappings: input.mappings,
+    sample: input.sample,
+    ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
+    level: input.level,
+    ...(input.threadIdleTimeout === undefined
+      ? {}
+      : { threadIdleTimeout: input.threadIdleTimeout }),
+    ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+    ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+    ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+  };
+}
+
+/** Asks before a create that would be saved and switched on. */
+const createSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "monitor",
+  action: "create",
+  starts: async ({ app, projectId, input }) => {
+    const { name, starts, dailyCapUsd } = await app.previewCreate(
+      createInputOf({ input: monitorRestCreateInputSchema.parse(input), projectId }),
+    );
+    return starts ? { name, cost: dailyLimitSentence(dailyCapUsd) } : null;
+  },
+};
+
+const applyTemplatesBodySchema = monitorApplyTemplatesInputSchema.omit({ projectId: true });
+
+const applyTemplatesSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "templates",
+  action: "enable",
+  starts: async ({ app, projectId, input }) => {
+    const { names, dailyCapUsd } = await app.previewTemplates({
+      ...applyTemplatesBodySchema.parse(input),
+      projectId,
+    });
+    return {
+      ...(names.length === 1 ? { resource: "template" } : {}),
+      name: templatesTitle(names),
+      ...templatesCost({ count: names.length, dailyCapUsd }),
+    };
+  },
+};
+
+/** Asks only when the call turns on a monitor that is off, with the cap it would then have. */
+function enableSpends(call: "update" | "toggle"): RestSpendingConfirmation<MonitorApi> {
+  return {
+    resource: "monitor",
+    action: "enable",
+    starts: async ({ app, projectId, input }) => {
+      if (input.enabled !== true) return null;
+      const { id } = monitorRestIdParamsSchema.parse(input);
+      const { name, starts, dailyCapUsd } = await app.previewEnable({
+        id,
+        projectId,
+        // A toggle saves nothing else, so it has nothing to be refused for.
+        ...(call === "update" ? { changes: monitorRestUpdateInputSchema.parse(input) } : {}),
+      });
+      return starts ? { name, recordId: id, cost: dailyLimitSentence(dailyCapUsd) } : null;
+    },
   };
 }
 
@@ -176,8 +262,9 @@ export function createMonitorsRest(): Readonly<{
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(applyTemplatesSpends)
       .withAudit("monitors.applyTemplates")
-      .withInput(monitorApplyTemplatesInputSchema.omit({ projectId: true }))
+      .withInput(applyTemplatesBodySchema)
       .withPermission("evaluations:create")
       .withOutput(monitorAppliedTemplatesSchema)
       .withStatus(201)
@@ -216,6 +303,7 @@ export function createMonitorsRest(): Readonly<{
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(createSpends)
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
       .withPermission("evaluations:create")
@@ -231,25 +319,8 @@ export function createMonitorsRest(): Readonly<{
           app,
           projectSlug: project.projectSlug,
           monitor: await app.create({
+            ...createInputOf({ input, projectId: scope.id }),
             ...monitorWriterOf(actor),
-            projectId: scope.id,
-            name: input.name,
-            checkType: input.checkType,
-            executionMode: input.executionMode,
-            preconditions: input.preconditions,
-            parameters: input.parameters,
-            mappings: input.mappings,
-            sample: input.sample,
-            ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
-            level: input.level,
-            ...(input.threadIdleTimeout === undefined
-              ? {}
-              : { threadIdleTimeout: input.threadIdleTimeout }),
-            ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
-            ...(input.query === undefined ? {} : { query: input.query }),
-            ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
-            ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
-            ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
           }),
         }),
       )
@@ -263,6 +334,7 @@ export function createMonitorsRest(): Readonly<{
       .withPermission("evaluations:update")
       // An update that switches the monitor off is a disable, and the toggle's click covers it.
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(enableSpends("update"))
       .withOutput(monitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
@@ -289,6 +361,7 @@ export function createMonitorsRest(): Readonly<{
       .withInput(monitorRestToggleInputSchema)
       .withPermission("evaluations:update")
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(enableSpends("toggle"))
       .withOutput(monitorRestToggledSchema)
       .withDocs({
         tags: ["Monitors"],
