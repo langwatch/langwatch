@@ -65,6 +65,22 @@ describe("given a thrown value that goes into a log line", () => {
     });
   });
 
+  describe("when its stack holds a very long run of newlines", () => {
+    it("reads the text around them, and quickly", () => {
+      const run = "\n".repeat(200_000);
+      const error = new Error("refused");
+      error.stack = `Error: refused${run}${KEY}${run}    at open (/app/refuse.ts:1:1)`;
+      const read: string[] = [];
+      const startedAt = performance.now();
+
+      withholdWhere({ error, holds: (text) => read.push(text) === 0 });
+
+      expect(performance.now() - startedAt).toBeLessThan(1_000);
+      expect(read.at(-1)).toContain(KEY);
+      expect(read.at(-1)).not.toContain("refuse.ts");
+    });
+  });
+
   describe("when the value is no error", () => {
     it("withholds it, since nothing says whose text it is", () => {
       expect(logged("my card is blocked")).not.toContain("my card is blocked");
