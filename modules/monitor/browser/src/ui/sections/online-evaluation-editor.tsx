@@ -31,6 +31,7 @@ import {
 } from "../../behavior/use-online-evaluation-form.ts";
 import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
+import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePromptCacheShare } from "../../behavior/use-prompt-cache-share.ts";
 import { useTestReads } from "../../behavior/use-test-reads.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
@@ -77,6 +78,7 @@ import { EditorCrumbs } from "../elements/editor-crumbs.tsx";
 import { SaveIssues } from "../elements/save-issues.tsx";
 import { SectionRule } from "../elements/section-rule.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
@@ -470,6 +472,14 @@ function batchOverlapNoteFor(what: WhatToEvaluate): string | undefined {
   return batchOverlapNoteOf({ schedule: what.schedule, item: what.level });
 }
 
+/** Whether Save would go through and needs a yes to the PII price first. */
+function asksPrice({
+  canSave,
+  asksPiiPrice,
+}: Pick<ReturnType<typeof useOnlineEvaluationForm>, "canSave" | "asksPiiPrice">): boolean {
+  return canSave && asksPiiPrice;
+}
+
 /** What to know before saving an evaluation set up before this editor. */
 function SaveNotes({ notes }: { notes: readonly string[] }) {
   if (notes.length === 0) return null;
@@ -612,7 +622,7 @@ export function OnlineEvaluationEditor({
     hasMore: hasFollowUps && followUps.isChanged,
   });
 
-  const onSave = () => {
+  const save = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
     if (origin && form.isJudgeChanged && form.canSave) {
       setIsVersionOpen(true);
@@ -621,6 +631,8 @@ export function OnlineEvaluationEditor({
     void form.save();
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
+  const piiPrice = usePiiPriceConfirm();
+  const onSave = () => piiPrice.ask({ isPii: asksPrice(form), run: save });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>
@@ -766,6 +778,7 @@ export function OnlineEvaluationEditor({
           />
         </Flex>
 
+        <PiiPriceDialog projectId={projectId} asked={piiPrice} />
         {form.keepsEvaluator && origin?.evaluatorId && (
           <VersionDialogs
             projectId={projectId}

@@ -169,6 +169,11 @@ export function monitorApiModule() {
           } as never,
           "monitorApi.evaluations",
         ),
+        plan: { getActivePlan: { useQuery: () => answered({ type: "FREE" }) } } as never,
+        currency: {
+          billedCurrency: { useQuery: () => answered(undefined) },
+          detectCurrency: { useQuery: () => answered({ currency: "USD" }) },
+        } as never,
         dataPrivacy: createApiFixture(
           {
             getPiiRedactionLevel: { useQuery: () => answered({ level: "ESSENTIAL" }) },

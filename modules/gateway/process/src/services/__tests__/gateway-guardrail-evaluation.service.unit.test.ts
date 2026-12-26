@@ -50,6 +50,12 @@ const answersAfter =
   () =>
     new Promise((resolve) => setTimeout(() => resolve(result), ms));
 
+/** What a guardrail with each failure mode answers when its monitors cannot be read. */
+type FailureModeRow = {
+  failureMode: GatewayGuardrailFailureMode;
+  expected: Record<string, unknown>;
+};
+
 /** The module's own repository over the named live guardrails of the project. */
 function guardrailsOf({
   rows,
@@ -724,6 +730,87 @@ describe("GatewayGuardrailEvaluationService", () => {
       expect(checked).toEqual([
         expect.objectContaining({ evaluatorType: "code/evaluator_code", evaluatorVersion: 3 }),
       ]);
+    });
+  });
+
+  describe("when a guardrail's evaluator has no enabled monitor", () => {
+    /** @scenario "the gateway allows a request whose PII detection is switched off" */
+    it.each([
+      { evaluator: "switched-off PII detection", isSwitchedOff: true, decision: "allow" },
+      { evaluator: "any other evaluator", isSwitchedOff: false, decision: "block" },
+    ])("answers $decision for $evaluator", async ({ isSwitchedOff, decision }) => {
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [{ name: "check", evaluatorId: "evaluator_check", failureMode: "FAIL_CLOSED" }],
+        }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
+        monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors: async () => [] }),
+        evaluations: createApiFixture<EvaluationApi>({
+          isPiiGuardrailSwitchedOff: async ({ evaluatorId }) =>
+            isSwitchedOff && evaluatorId === "evaluator_check",
+        }),
+      });
+
+      const answer = await service.check(checkOf({ names: ["check"], direction: "request" }));
+
+      expect(answer).toMatchObject({ status: "evaluated", verdict: { decision } });
+    });
+
+    /** @scenario "a guardrail whose monitor cannot be read follows its failure mode" */
+    it.each<FailureModeRow>([
+      {
+        failureMode: "FAIL_OPEN",
+        expected: { status: "evaluated", verdict: { decision: "allow" } },
+      },
+      { failureMode: "FAIL_CLOSED", expected: { status: "deadline_exceeded" } },
+    ])("answers $expected.status for $failureMode when the lookup fails", async (row) => {
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [{ name: "lost", evaluatorId: "lost", failureMode: row.failureMode }],
+        }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
+        monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors: async () => [] }),
+        evaluations: createApiFixture<EvaluationApi>({
+          isPiiGuardrailSwitchedOff: async () => {
+            throw new Error("the monitors cannot be read");
+          },
+        }),
+      });
+
+      const answer = await service.check(checkOf({ names: ["lost"], direction: "request" }));
+
+      expect(answer).toMatchObject(row.expected);
+    });
+
+    /** @scenario "a block wins over a guardrail whose monitor is still being read" */
+    it("answers the other guardrail's block while the lookup never answers", async () => {
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [
+            { name: "lost", evaluatorId: "lost", failureMode: "FAIL_CLOSED" },
+            { name: "judge", evaluatorId: "judge", failureMode: "FAIL_CLOSED" },
+          ],
+        }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
+        monitors: createApiFixture<MonitorApi>({
+          listEnabledGuardrailMonitors: async () => [
+            { id: "mon-judge", evaluatorId: "judge", checkType: "judge", parameters: {} },
+          ],
+        }),
+        evaluations: createApiFixture<EvaluationApi>({
+          isPiiGuardrailSwitchedOff: () => new Promise<boolean>(() => {}),
+          checkGuardrail: async () => ({ status: "evaluated", result: failing }),
+        }),
+      });
+
+      const answer = await service.check(
+        checkOf({ names: ["lost", "judge"], direction: "request" }),
+      );
+
+      expect(answer).toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "block", reason: "PII detected" },
+      });
     });
   });
 

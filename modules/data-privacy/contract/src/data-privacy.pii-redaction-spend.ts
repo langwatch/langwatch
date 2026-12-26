@@ -30,6 +30,10 @@ export const PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS = 8_000;
 /** The published price: 0.00005 dollars per 100 characters sent to the model. */
 export const PII_REDACTION_NANO_USD_PER_CHARACTER = 500;
 
+/** The same price in dollars per million characters, the unit the pages quote it in. */
+export const PII_REDACTION_USD_PER_MILLION_CHARACTERS =
+  (PII_REDACTION_NANO_USD_PER_CHARACTER * 1_000_000) / 1_000_000_000;
+
 /** The rate identity a priced call carries, so a replay is told from a re-rating. */
 export const PII_REDACTION_RATE_VERSION = `pii_redaction@${PII_REDACTION_NANO_USD_PER_CHARACTER}nano_per_char`;
 

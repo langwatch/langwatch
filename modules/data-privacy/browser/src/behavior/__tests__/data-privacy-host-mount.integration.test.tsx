@@ -30,12 +30,17 @@ vi.mock("../data-privacy-api.ts", async () => {
 });
 
 const credits = vi.hoisted(() => ({ summary: vi.fn() }));
-const billed = vi.hoisted(() => ({ currency: vi.fn() }));
+const billed = vi.hoisted(() => ({ currency: vi.fn(), detected: vi.fn() }));
 
 vi.mock("@langwatch/enterprise-billing-client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   creditsClient: { credits: { summary: { useQuery: credits.summary } } },
-  currencyClient: { currency: { billedCurrency: { useQuery: billed.currency } } },
+  currencyClient: {
+    currency: {
+      billedCurrency: { useQuery: billed.currency },
+      detectCurrency: { useQuery: billed.detected },
+    },
+  },
 }));
 
 const noRefetch = async () => ({});
@@ -43,6 +48,12 @@ const noRefetch = async () => ({});
 beforeEach(() => {
   billed.currency.mockReset();
   billed.currency.mockReturnValue({ isLoading: false, data: undefined, refetch: noRefetch });
+  billed.detected.mockReset();
+  billed.detected.mockReturnValue({
+    isLoading: false,
+    data: { currency: "USD", country: "US" },
+    refetch: noRefetch,
+  });
 });
 
 class TestScope extends UiScope {
@@ -173,6 +184,27 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       renderOnCloud();
 
       expect(screen.getByTestId("currency")).toHaveTextContent("EUR");
+    });
+  });
+
+  describe("when no subscription names a currency", () => {
+    /** @scenario "The price currency is the subscription's, else the one detected for the reader" */
+    it.each(["EUR", "USD"] as const)("reads the detected %s", (currency) => {
+      api.activePlan.mockReturnValue({
+        isLoading: false,
+        isError: false,
+        data: { type: "FREE" },
+        refetch: noRefetch,
+      });
+      billed.detected.mockReturnValue({
+        isLoading: false,
+        data: { currency, country: "NL" },
+        refetch: noRefetch,
+      });
+
+      renderOnCloud();
+
+      expect(screen.getByTestId("currency")).toHaveTextContent(currency);
     });
   });
 

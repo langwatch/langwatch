@@ -33,7 +33,10 @@ const { state, calls } = vi.hoisted(() => ({
   },
 }));
 
-type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
+type Written = {
+  setData: (input: unknown, update: (held: unknown) => unknown) => void;
+  invalidate: () => void;
+};
 /** The cache writes the list's status switch makes, and nothing more. */
 type ListUtils = {
   monitors: { getAllForProject: Written; getById: Written };
@@ -42,6 +45,7 @@ type ListUtils = {
 
 /** Records what a cache write leaves behind, applied to what the cache held. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
+  invalidate: () => {},
   setData: (input, update) => calls.written(name, input, update(held)),
 });
 
@@ -81,6 +85,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           "utils",
         ),
       plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
+      currency: {
+        billedCurrency: { useQuery: () => ({ data: undefined, isLoading: false }) },
+        detectCurrency: { useQuery: () => ({ data: { currency: "USD" }, isLoading: false }) },
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -96,6 +104,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(vi.fn()),
       },
       evaluations: {
+        availableEvaluators: { useQuery: () => ({ data: {} }) },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
             if (options.enabled) calls.performanceQuery(input);
@@ -951,5 +960,55 @@ describe("given an evaluation that was paused automatically", () => {
         autoPausedCause: null,
       },
     );
+  });
+});
+
+describe("given PII detection in the list", () => {
+  const pii = (overrides: Record<string, unknown>) =>
+    monitor({ checkType: "presidio/pii_detection", ...overrides });
+
+  /** @scenario "PII detection that is on without a yes offers its price again" */
+  it("offers the price of one that is on without a yes, and saves the yes", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: true })];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    await user.click(
+      within(rowOf("mon_judge")).getByRole("button", { name: /^Confirm the price of/ }),
+    );
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+      confirmsPiiPrice: true,
+    });
+  });
+
+  /** @scenario "PII detection that is on without a yes offers its price again" */
+  it("offers nothing once somebody said yes", () => {
+    state.monitors = [pii({ enabled: true, piiPriceConfirmedAt: "2026-12-26T10:00:00.000Z" })];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    expect(screen.queryByRole("button", { name: /^Confirm the price of/ })).toBeNull();
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("says on the switch that a guardrail that is off checks nothing", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: false, executionMode: "AS_GUARDRAIL" })];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    await user.hover(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
+
+    expect(
+      await screen.findByText(
+        "Off. This guardrail checks nothing and lets everything through.",
+        undefined,
+        { timeout: 2_000 },
+      ),
+    ).toBeInTheDocument();
   });
 });

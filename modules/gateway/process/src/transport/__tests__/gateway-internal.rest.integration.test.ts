@@ -127,6 +127,7 @@ function testGuardrails(options?: {
           ? await options.runEvaluator()
           : { status: "processed", passed: true },
       }),
+      isPiiGuardrailSwitchedOff: async () => false,
     },
   });
 }
