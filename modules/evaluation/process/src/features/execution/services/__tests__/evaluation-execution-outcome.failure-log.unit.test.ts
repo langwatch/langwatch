@@ -87,7 +87,7 @@ describe("given an online evaluation that fails", () => {
         code: "evaluator_execution_error",
         errorType: "EvaluatorExecutionError",
         upstreamStatus: 500,
-        error: expect.any(EvaluatorExecutionError),
+        error: { type: "EvaluatorExecutionError", stack: expect.any(String) },
       });
     });
   });
