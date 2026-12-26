@@ -1,6 +1,6 @@
 /**
- * Extension points monitor's online evaluation editor and list host, lent by peers (§10.1).
- * Automation lends the follow-up actions block and the delete prompt's note.
+ * Extension points monitor's online evaluation editor and list host, lent by peers (§10.1), and
+ * the PII price question monitor lends. Automation lends the follow-up actions and the notes.
  */
 import { uiTokens } from "@langwatch/module";
 
@@ -34,6 +34,20 @@ export type OnlineEvaluationFollowUpActionsProps = {
 export const OnlineEvaluationFollowUpActionsToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationFollowUpActionsProps>("onlineEvaluationFollowUpActions");
+
+/** The yes to the price as a save carries it; empty where PII detection has no price. */
+export type PiiPriceAnswer = { confirmsPiiPrice?: true };
+
+/** The price of PII detection, asked before a peer's form saves one that is on. */
+export type PiiPriceQuestionProps = {
+  projectId: string;
+  /** Called at once where there is no price to agree to. */
+  onConfirm: (answer: PiiPriceAnswer) => void;
+  onClose: () => void;
+};
+
+export const PiiPriceQuestionToken =
+  uiTokens("monitor").component<PiiPriceQuestionProps>("piiPriceQuestion");
 
 /** The evaluator page: How to judge beside Test it, with its own header and Save. */
 export type EvaluatorEditorPageProps = {

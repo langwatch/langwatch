@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   bootIsolatedLiveWorker,
   liveStoresConfigured,
-  type LiveWorker,
+  type IsolatedLiveWorker,
 } from "./worker-live.fixture.ts";
 import {
   EVALUATOR_STEP,
@@ -48,7 +48,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 describe.skipIf(!liveStoresConfigured)(
   "given a self-hosted install upgrading from the previous release",
   () => {
-    let worker: LiveWorker | undefined;
+    let worker: IsolatedLiveWorker | undefined;
     let seeded: Awaited<ReturnType<typeof seedPreviousRelease>>;
     let first: Awaited<ReturnType<typeof runBothSteps>>;
     let lastPassAt = 0;
@@ -62,7 +62,7 @@ describe.skipIf(!liveStoresConfigured)(
           PII_REDACTION_MODEL_ENDPOINT: "http://127.0.0.1:9/pii",
         },
       });
-      seeded = await seedPreviousRelease(worker.application);
+      seeded = await seedPreviousRelease(worker);
       first = await runBothSteps({
         application: worker.application,
         organizationId: seeded.organizationId,
@@ -76,7 +76,7 @@ describe.skipIf(!liveStoresConfigured)(
 
     describe("when an operator runs both online evaluation move steps", () => {
       /** @scenario "Every langevals online evaluation is moved or left with a reason on upgrade" */
-      it("moves every evaluator or leaves it with a reason, and every query maps or is left", () => {
+      it("moves every evaluator or leaves it with a reason, and every query maps or is left", async () => {
         const waits = first.report.items.some(
           ({ engine }) =>
             engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
@@ -102,9 +102,16 @@ describe.skipIf(!liveStoresConfigured)(
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
               : ["mapped", "already_has_query"].includes(item.query.outcome);
-          return !engineExplained || !queryExplained || !item.enabled;
+          const keepsState = item.enabled || item.checkTypeBefore === PII_TYPE;
+          return !engineExplained || !queryExplained || !keepsState;
         });
         expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
+        const switchedOff = await worker?.application
+          .service(MonitorApi)
+          .list({ projectId: seeded.projectId });
+        expect(
+          switchedOff?.filter(({ enabled }) => !enabled).map(({ checkType }) => checkType),
+        ).toEqual([PII_TYPE]);
         const judges = others.filter((item) => item.checkTypeBefore === "langevals/llm_boolean");
         expect(
           judges.filter((item) => item.query.outcome === "left").map((item) => item.query.reason),

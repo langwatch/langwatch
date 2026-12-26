@@ -26,6 +26,7 @@ import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
 import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluation-summaries.ts";
 import { useOnlineEvaluations } from "../../behavior/use-online-evaluations.ts";
+import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import type { AutoPausedPlan } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -42,6 +43,7 @@ import {
 } from "../blocks/online-evaluations-table.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 
 const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
 
@@ -115,6 +117,7 @@ type MonitorTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
+  onConfirmPrice: (monitorId: string) => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -198,7 +201,12 @@ export default function OnlineEvaluationsScreen() {
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
 
-  const actions = useMonitorRowActions({ monitorById, setEnabled: toggle.setEnabled });
+  const piiPrice = usePiiPriceConfirm();
+  const actions = useMonitorRowActions({
+    monitorById,
+    setEnabled: toggle.setEnabled,
+    askPrice: piiPrice.ask,
+  });
   const plan = useAutoPausedPlan({
     enabled: (monitors.data ?? []).some((monitor) => !!monitor.autoPausedReason),
   });
@@ -292,11 +300,14 @@ export default function OnlineEvaluationsScreen() {
               onEdit={editMonitor}
               onReplicate={actions.replicate}
               onToggle={actions.toggle}
+              onConfirmPrice={actions.confirmPrice}
               onDelete={actions.confirmDelete}
             />
           </VStack>
         </FullWidthListPageContent>
       )}
+
+      <PiiPriceDialog projectId={projectId} asked={piiPrice} />
 
       {actions.copyMonitor && (
         <MonitorReplicateDialog
