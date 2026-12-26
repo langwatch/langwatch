@@ -8,6 +8,7 @@ import {
  */
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 
+import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
 
@@ -50,6 +51,7 @@ export function useOnlineEvaluationEstimate({
   parses,
   engine,
   sample,
+  preconditions,
 }: {
   projectId: string;
   statement: string;
@@ -61,8 +63,16 @@ export function useOnlineEvaluationEstimate({
   engine?: EstimatedEngine | undefined;
   /** The share of matches judged, 0 to 1. */
   sample?: number | undefined;
+  /** The conditions under Only when a match must also meet to be judged. */
+  preconditions?: readonly CheckedCondition[] | undefined;
 }): CostEstimate {
-  const draft = JSON.stringify({ statement, level, engine: engine ?? null, sample: sample ?? 1 });
+  const draft = JSON.stringify({
+    statement,
+    level,
+    engine: engine ?? null,
+    sample: sample ?? 1,
+    preconditions,
+  });
   const debounced = useDebouncedValue({
     value: draft,
     delayMs: ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS,
@@ -72,6 +82,7 @@ export function useOnlineEvaluationEstimate({
     level: MonitorQueryLevel;
     engine: EstimatedEngine | null;
     sample: number;
+    preconditions?: CheckedCondition[];
   };
   const isSettled = parses && debounced === draft && statement.trim().length > 0;
 
@@ -82,6 +93,7 @@ export function useOnlineEvaluationEstimate({
       query: settled.statement.trim(),
       engine: settled.engine ?? UNPICKED_ENGINE,
       ...(settled.sample < 1 ? { sample: settled.sample } : {}),
+      ...(settled.preconditions ? { preconditions: settled.preconditions } : {}),
     },
     { enabled: isSettled },
   );

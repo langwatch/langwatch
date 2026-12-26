@@ -32,7 +32,7 @@ const INSTANT_EVAL_JUDGE_BACKEND_KINDS = [
 ] as const;
 export type InstantEvalJudgeBackendKind = (typeof INSTANT_EVAL_JUDGE_BACKEND_KINDS)[number];
 
-/** The kinds that answer as an LLM: one question per call, taken as sure. */
+/** The kinds that answer as an LLM: one question per call, asked how sure it is when compared. */
 export const INSTANT_EVAL_JUDGE_LLM_KINDS = [
   "anthropic_messages",
   "openai_responses",
@@ -182,7 +182,8 @@ const routeEntrySchema = z
     escalateTo: z.string().min(1).optional(),
     /**
      * Escalate when the answer's sureness is below it. Yes or no: |2p - 1|, so 0.7 escalates
-     * 0.15 < p < 0.85. A score or a category: its kind's sureness rule, also from 0 to 1.
+     * 0.15 < p < 0.85. A score or a category: its kind's sureness rule, also from 0 to 1. An LLM
+     * primary, any kind: how sure it says it is, 50 or less as 0 and 100 as 1.
      */
     threshold: z.number().gt(0).lte(1).optional(),
     pairWith: z.string().min(1).optional(),
@@ -600,8 +601,8 @@ function pairMembersOf({
 }
 
 /**
- * An LLM answers yes or no, a probability of one or zero, so it would always win a pair's
- * confidence pick; pairs are for decision models, and an LLM only escalates.
+ * How sure an LLM says it is and a decision model's probability are not one scale, so a pair's
+ * pick could not compare them; pairs are for decision models.
  */
 function isLlmBackendOf(table: RouteTableShape) {
   return (name: string): boolean => {
@@ -609,7 +610,7 @@ function isLlmBackendOf(table: RouteTableShape) {
   };
 }
 
-/** Whether a backend answers as an LLM: one question per call, taken as sure. */
+/** Whether a backend answers as an LLM: one question per call. */
 export function isInstantEvalJudgeLlmBackend({
   backend,
   table,

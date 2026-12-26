@@ -40,6 +40,7 @@ import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
@@ -47,6 +48,7 @@ import { describe, expect, it } from "vitest";
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
 import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
 import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
+import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import {
   EvaluationEditorFlagService,
   ONLINE_EVALUATIONS_EDITOR_FLAG,
@@ -62,7 +64,11 @@ import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.s
 const OWN_DECISION_MODEL =
   DECISION_MODELS.find(({ id }) => isOwnDecisionModelId(id))?.id ?? "no own decision model";
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
-const VIEWER = { canSeeCosts: true, catalogue: { permissions: ["traces:view"] } } as const;
+const VIEWER = {
+  canSeeCosts: true,
+  canSeeCapturedInput: true,
+  catalogue: { permissions: ["traces:view"] },
+} as const;
 
 type Condition = MonitorMatchPlan["conditions"][number];
 
@@ -195,7 +201,10 @@ function serviceOf({
   searchCall = async () => ({ outcome: "routed", ceilingNanoUsd: 1_000 }),
   judgeEstimate = async ({ route }) =>
     route ? { outcome: "estimated", priceUsd: 0.0042, judgedTokens: 321 } : { outcome: "unrouted" },
+  inputs = {},
 }: {
+  /** Each trace's captured input, which a kept condition reads. */
+  inputs?: Record<string, string>;
   analytics?: ReturnType<typeof analyticsOf>;
   plan?: MonitorMatchPlan;
   issues?: { field: "query"; code: string; message: string }[];
@@ -279,6 +288,22 @@ function serviceOf({
         isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
       }),
       projects,
+    }),
+    preconditions: EvaluationDraftPreconditionService.create({
+      traces: createApiFixture<TraceApi>({
+        findSummary: async ({ traceId }) =>
+          ({
+            attributes: {},
+            models: [],
+            occurredAt: 0,
+            totalDurationMs: 0,
+            containsErrorStatus: false,
+            computedInput: inputs[traceId] ?? null,
+            computedOutput: null,
+          }) as never,
+        getEvaluationSpans: async () => [],
+        getEvaluationEvents: async () => [],
+      }),
     }),
     cache,
     now: () => (nowMs ? Temporal.Instant.fromEpochMilliseconds(nowMs.value) : NOW),
@@ -1616,6 +1641,52 @@ describe("OnlineEvaluationEstimateService", () => {
     });
     const { service } = serviceOf({ analytics, cache: hanging });
     const estimate = validOf(await service.estimate(inputOf(), BY));
+    expect(estimate.matched.perDay).toBe(200);
+  });
+});
+
+describe("given a draft that kept conditions from its earlier setup", () => {
+  const preconditions: OnlineEvaluationEstimateInput["preconditions"] = [
+    { field: "input", rule: "contains", value: "order" },
+  ];
+  const inputs = { t1: "my order", t2: "hello", t3: "hi", t4: "order 12" };
+  const sampleRows = Object.keys(inputs).map((TraceId) => ({ TraceId }));
+
+  /** @scenario "The estimate counts only the matches the kept conditions let through" */
+  it("counts the matches that meet them, once for the cache", async () => {
+    const analytics = analyticsOf({ matched: 4, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    const again = validOf(await service.estimate(inputOf({ preconditions }), BY));
+    const without = validOf(await service.estimate(inputOf(), BY));
+
+    expect(estimate.matched.perDay).toBeCloseTo(2 / 7);
+    expect(estimate.calls.perDay).toBeCloseTo(2 / 7);
+    expect(again.matched).toEqual(estimate.matched);
+    expect(analytics.passes.filter((pass) => pass.pass.kind === "keys")).toHaveLength(1);
+    expect(without.matched.perDay).toBeCloseTo(4 / 7);
+  });
+
+  /** @scenario "The estimate counts only the matches the kept conditions let through" */
+  it("applies the share the checked matches give to the rest", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
+
+    expect(estimate.matched).toEqual({ perDay: 100, isAtLeast: false });
+  });
+
+  /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */
+  it("counts every match at batch level", async () => {
+    const analytics = analyticsOf({ matched: 1_400, sampleRows });
+    const { service } = serviceOf({ analytics, inputs });
+
+    const estimate = validOf(
+      await service.estimate(inputOf({ level: "batch", preconditions }), BY),
+    );
+
     expect(estimate.matched.perDay).toBe(200);
   });
 });

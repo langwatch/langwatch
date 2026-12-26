@@ -41,6 +41,8 @@ export interface InstantEvalLlmJudgeRequest {
   readonly question: InstantEvalQuestion;
   readonly text: string;
   readonly timeoutMs: number;
+  /** Asks the model how sure it is, in the same call; absent, the prompt says nothing of it. */
+  readonly asksSureness?: boolean;
   /** From the route table's backend; absent, the request names no effort. */
   readonly reasoningEffort?: InstantEvalJudgeReasoningEffort;
   /** From the route table's backend; absent, the leg's default output cap. */
@@ -48,12 +50,17 @@ export interface InstantEvalLlmJudgeRequest {
 }
 
 /**
- * The question's answer (`verdict` for yes or no, `score`, or `label`) with the tokens it billed,
- * or a skip; a skip after a send still bills its tokens. `isUsageUnread`: the call went out but no
- * usage came back (a timeout or a lost socket), so what the provider charged is unknown.
+ * The question's answer with the tokens it billed, or a skip, which after a send still bills its
+ * own. `isUsageUnread`: the call went out and no usage came back, so its charge is unknown.
+ * `statedPercent`: how sure the model said it is, 0 to 100, for the router alone.
  */
 export type InstantEvalLlmJudgeAnswer =
-  | (Readonly<{ outcome: "answered"; inputTokens: number; outputTokens: number }> &
+  | (Readonly<{
+      outcome: "answered";
+      inputTokens: number;
+      outputTokens: number;
+      statedPercent?: number;
+    }> &
       InstantEvalLlmJudgeValue)
   | Readonly<{
       outcome: "skipped";

@@ -42,6 +42,22 @@ Feature: Cost strip for a draft online evaluation
       Then the draft matches 200 traces a day
       And it makes 50 judge calls a day
 
+    # A moved evaluation still answers to the conditions it kept, after its query matches (ADR-274).
+    @unit
+    Scenario: The estimate counts only the matches the kept conditions let through
+      Given the draft matches 4 traces in the last 7 days and keeps the condition input contains "order"
+      And 2 of the 4 hold "order"
+      When the viewer asks for the estimate
+      Then the matched traces and the judge calls count the 2
+      And of more matches than are checked, the share that met the conditions stands for the rest
+      And asking again reads no trace again
+
+    @unit
+    Scenario: A batch's estimate leaves the kept conditions out, as it runs
+      Given a batch-level draft with a kept condition
+      When the viewer asks for the estimate
+      Then every match counts
+
     @unit
     Scenario: A count that reaches its cap reads as a floor
       Given the draft matches more than 1,000,000 traces in the window

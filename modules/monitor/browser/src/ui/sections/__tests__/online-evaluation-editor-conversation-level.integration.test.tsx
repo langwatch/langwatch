@@ -300,15 +300,12 @@ describe("given a new online evaluation", () => {
   });
 
   /** @scenario "The end settings say they are all about when a conversation ends" */
-  it("titles the end settings and explains them in one line", async () => {
+  it("titles the end settings and lists the ways to end", async () => {
     renderNew();
     await user().click(screen.getByTestId("plain-level"));
     const settings = await screen.findByTestId("level-settings");
     await user().click(within(settings).getByText("Conversation"));
     expect(within(settings).getByText("When a conversation ends")).toBeInTheDocument();
-    expect(within(settings).getByTestId("end-rule-intro")).toHaveTextContent(
-      "Each conversation is judged once, when it ends. It ends at the first of these:",
-    );
     expect(within(settings).getByLabelText("Ends when a trace marks it ended")).toBeInTheDocument();
     expect(within(settings).getByLabelText("Ends after quiet minutes")).toBeInTheDocument();
     const quiet = within(settings).getByTestId("end-rule-quiet");
@@ -323,7 +320,7 @@ describe("given a new online evaluation", () => {
     await openTab("Query");
     const traceStatement = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
     await pickLevel("Conversation");
-    await openTab("Plain words");
+    await openTab("Simple");
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
       "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation.",
     );

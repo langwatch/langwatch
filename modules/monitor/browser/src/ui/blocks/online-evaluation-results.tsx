@@ -31,6 +31,7 @@ import {
   headlineOf,
   judgedNounOf,
   lateTracesWordsOf,
+  matchedPassRateOf,
   momentOf,
   notJudgedWordsOf,
   type MatchReading,
@@ -207,16 +208,18 @@ function barTopOf(results: OnlineEvaluationResults): number | undefined {
   return undefined;
 }
 
+const middleOf = ({ series }: OnlineEvaluationResults) => Math.floor((series.length - 1) / 2);
+
 /** The first, middle and last bucket's labels, each once. */
 function axisOf({ results, label }: { results: OnlineEvaluationResults; label: LabelOf }) {
   const { series } = results;
-  const picks = [series[0], series[Math.floor((series.length - 1) / 2)], series.at(-1)];
+  const picks = [series[0], series[middleOf(results)], series.at(-1)];
   return [...new Set(picks.flatMap((point) => (point ? [label(point.start)] : [])))];
 }
 
 function LabelShares({ results }: { results: OnlineEvaluationResults }) {
   return (
-    <Card title="Share of labels" description="Most common first" padding="lg">
+    <Card title="Share of labels" padding="lg">
       <VStack align="stretch" gap={2.5} data-testid="results-label-share">
         {results.totals.labels.map((entry) => (
           <HStack
@@ -287,7 +290,6 @@ function FailureReasons({
     >
       <Card
         title={`Why some ${judgedNounOf(level).many} were not judged`}
-        description="Most frequent first"
         padding="none"
         footer={
           hidden > 0 ? (
@@ -382,7 +384,7 @@ function ScoreSpread({
   }));
   const mid = (histogram.min + histogram.max) / 2;
   return (
-    <Card title="Score spread" description="Ten equal bins, lowest to highest score" padding="lg">
+    <Card title="Score spread" padding="lg">
       <DailyBarChart
         bars={bars}
         axis={[formatScore(histogram.min), formatScore(mid), formatScore(histogram.max)]}
@@ -522,6 +524,67 @@ function resultTilesOf({
   return { headline: headlineOf({ metric, totals, matches, level }), judged: totals.runs };
 }
 
+/** The tiles over the chart; an evaluation led by its matches also names the rate it charts. */
+function ResultTiles({
+  results,
+  matches,
+  level,
+  counted,
+  noHeadline,
+  canViewCost,
+  onHintClick,
+}: {
+  results: OnlineEvaluationResults;
+  matches: MatchReading | undefined;
+  level: string | undefined;
+  counted: TopicTiles | "unavailable" | null;
+  noHeadline: string;
+  canViewCost: boolean;
+  /** Goes to the reasons some were not judged; absent when none was given. */
+  onHintClick: (() => void) | undefined;
+}) {
+  const { totals } = results;
+  const pending = counted === "unavailable" ? "Unavailable" : "Loading";
+  const tiles = counted === "unavailable" ? null : counted;
+  const passRate = matchedPassRateOf({ results, matches });
+  const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
+  return (
+    <StatTileGrid columns={passRate ? 4 : 3}>
+      <StatTile
+        label={tiles?.headline?.label ?? "Result"}
+        hint={tiles?.headline?.hint}
+        data-testid="results-headline"
+      >
+        <StatTileFigure muted={!tiles?.headline}>
+          {tiles ? (tiles.headline?.value ?? noHeadline) : pending}
+        </StatTileFigure>
+      </StatTile>
+      {passRate && (
+        <StatTile label={passRate.label} hint={passRate.hint} data-testid="results-pass-rate">
+          <StatTileFigure>{passRate.value}</StatTileFigure>
+        </StatTile>
+      )}
+      <StatTile
+        label="Judged"
+        hint={notJudgedWordsOf({ totals, level })}
+        onHintClick={onHintClick}
+        data-testid="results-runs"
+      >
+        <StatTileFigure muted={!tiles}>
+          {tiles ? formatCount(tiles.judged) : pending}
+        </StatTileFigure>
+      </StatTile>
+      <StatTile
+        label="Cost"
+        hint={cost.known ? undefined : costHintOf({ canViewCost })}
+        data-testid="results-cost"
+      >
+        <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
+      </StatTile>
+    </StatTileGrid>
+  );
+}
+
 export function OnlineEvaluationResultsBody({
   results,
   canViewCost,
@@ -601,9 +664,6 @@ export function OnlineEvaluationResultsBody({
 
   const counted =
     topicTiles === undefined ? resultTilesOf({ results, matches, level }) : topicTiles;
-  const pending = counted === "unavailable" ? "Unavailable" : "Loading";
-  const tiles = counted === "unavailable" ? null : counted;
-  const cost = costWordsOf({ costUsd: totals.costUsd, canViewCost });
   const label = labelOfResults({ results, timeZone });
   const chart = chartOf({ results, label });
   const drawn = new Set(chart.points.map((point) => point.label));
@@ -630,41 +690,22 @@ export function OnlineEvaluationResultsBody({
 
   return (
     <VStack align="stretch" gap={4}>
-      <StatTileGrid columns={3}>
-        <StatTile
-          label={tiles?.headline?.label ?? "Result"}
-          hint={tiles?.headline?.hint}
-          data-testid="results-headline"
-        >
-          <StatTileFigure muted={!tiles?.headline}>
-            {tiles ? (tiles.headline?.value ?? noHeadline) : pending}
-          </StatTileFigure>
-        </StatTile>
-        <StatTile
-          label="Judged"
-          hint={notJudgedWordsOf({ totals, level })}
-          onHintClick={scrollToReasons}
-          data-testid="results-runs"
-        >
-          <StatTileFigure muted={!tiles}>
-            {tiles ? formatCount(tiles.judged) : pending}
-          </StatTileFigure>
-        </StatTile>
-        <StatTile
-          label="Cost"
-          hint={cost.known ? "in this window" : costHintOf({ canViewCost })}
-          data-testid="results-cost"
-        >
-          <StatTileFigure muted={!cost.known}>{cost.text}</StatTileFigure>
-        </StatTile>
-      </StatTileGrid>
+      <ResultTiles
+        results={results}
+        matches={topicTiles === undefined ? matches : undefined}
+        level={level}
+        counted={counted}
+        noHeadline={noHeadline}
+        canViewCost={canViewCost}
+        onHintClick={scrollToReasons}
+      />
       <LateTraces lateTraces={results.lateTraces} />
       {quietNotice}
 
       {topicTiles === undefined && (
         <Card
           title={chart.title}
-          description={openBar ? `${reads}, click a bar to open those traces` : reads}
+          description={reads}
           padding="lg"
           actions={
             tracesHrefOf && (
@@ -679,6 +720,7 @@ export function OnlineEvaluationResultsBody({
           <DailyBarChart
             bars={bars}
             axis={axisOf({ results, label })}
+            axisMiddleBar={middleOf(results)}
             summary={`${chart.title} ${per}: ${bars.map((bar) => bar.title).join(", ")}.`}
             height="160px"
             colorPalette="blue"

@@ -7,7 +7,7 @@
  */
 import { MONITOR_MOVED_QUERY } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -311,17 +311,40 @@ describe("given a moved code evaluator whose mappings hold a field it does not d
 });
 
 describe("given a moved evaluation with a kept condition", () => {
-  /** @scenario "Test it says when it does not apply the kept conditions" */
-  it("says Test it leaves the conditions out, only while there is one", async () => {
+  /** @scenario "Test it and the estimate apply the kept conditions" */
+  it("sends the condition with the list, the test, the backtest and the estimate", async () => {
     await open(saved(JUDGE, { preconditions: KEPT }));
-    expect(screen.getByTestId("test-kept-conditions")).toHaveTextContent(
-      "Test it does not apply the conditions under Only when",
-    );
+    expect(wrote("preview").at(-1)).toMatchObject({ preconditions: KEPT });
+    expect(wrote("estimate").at(-1)).toMatchObject({ preconditions: KEPT });
+
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("test")).toHaveLength(1));
+    expect(wrote("test")[0]).toMatchObject({ draft: { preconditions: KEPT } });
+
+    await user().click(screen.getByTestId("backtest-tab"));
+    await user().click(await screen.findByTestId("run-backtest"));
+    await waitFor(() => expect(wrote("backtestOnTraces")).toHaveLength(1));
+    expect(wrote("backtestOnTraces")[0]).toMatchObject({ draft: { preconditions: KEPT } });
+    expect(wrote("backtestList").at(-1)).toMatchObject({ preconditions: KEPT });
   });
 
-  /** @scenario "Test it says when it does not apply the kept conditions" */
-  it("says nothing of conditions when none was kept", async () => {
-    await open(saved(JUDGE));
-    expect(screen.queryByTestId("test-kept-conditions")).toBeNull();
+  /** @scenario "Test it and the estimate apply the kept conditions" */
+  it("sends an edited value, and nothing while it is empty", async () => {
+    await open(saved(JUDGE, { preconditions: KEPT }));
+    const value = within(screen.getByTestId("only-when")).getByLabelText("Condition 1 value");
+    fireEvent.change(value, { target: { value: "gold" } });
+    await pause();
+    const edited = [{ ...KEPT[0], value: "gold" }];
+    expect(wrote("preview").at(-1)).toMatchObject({ preconditions: edited });
+    await waitFor(() => expect(wrote("estimate").at(-1)).toMatchObject({ preconditions: edited }), {
+      timeout: 3000,
+    });
+
+    fireEvent.change(value, { target: { value: "" } });
+    await pause();
+    expect(wrote("preview").at(-1)).not.toHaveProperty("preconditions");
+    await waitFor(() => expect(wrote("estimate").at(-1)).not.toHaveProperty("preconditions"), {
+      timeout: 3000,
+    });
   });
 });

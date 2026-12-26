@@ -9,6 +9,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { Temporal } from "@langwatch/time";
+import { checkPreconditionsSchema } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { evaluationInputsPreviewSchema } from "./evaluation-inputs-preview.ts";
@@ -172,6 +173,8 @@ const onlineEvaluationDraftSchemaDefinition = z
     mappings: evaluationRunMappingsSchema.optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /** The conditions a match must also meet, as a live run checks them; never at batch level. */
+    preconditions: checkPreconditionsSchema.optional(),
     /** At batch level, the schedule whose latest closed window a test reads; absent, a day. */
     schedule: z
       .object({
@@ -217,6 +220,7 @@ const onlineEvaluationTestPreviewInputSchemaDefinition = z
     level: onlineEvaluationDraftSchemaDefinition.shape.level.default("trace"),
     query: onlineEvaluationDraftSchemaDefinition.shape.query,
     schedule: onlineEvaluationDraftSchemaDefinition.shape.schedule,
+    preconditions: onlineEvaluationDraftSchemaDefinition.shape.preconditions,
     /** The draft's own mappings and evaluator, listed when the query selects no variable. */
     mapped: z
       .object({
@@ -258,6 +262,8 @@ const onlineEvaluationTestPreviewSchemaDefinition = z.object({
   traces: z.array(onlineEvaluationTestPreviewTraceSchema),
   /** Whether the query matched more traces than the preview lists. */
   hasMore: z.boolean(),
+  /** The matches the conditions were checked on, when others went unchecked and too few met. */
+  checkedMatches: z.number().int().positive().optional(),
 });
 export interface OnlineEvaluationTestPreviewSchema extends Named<
   typeof onlineEvaluationTestPreviewSchemaDefinition
@@ -486,6 +492,8 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
     projectId: z.string().min(1),
     level: z.enum(["trace", "conversation", "batch"]),
     query: z.string().trim().min(1).max(20_000),
+    /** The conditions a match must also meet, as a live run checks them; never at batch level. */
+    preconditions: checkPreconditionsSchema.optional(),
     /** The share of matches judged, 0 to 1; absent judges every match. */
     sample: z.number().min(0).max(1).optional(),
     engine: onlineEvaluationEstimateEngineSchema,
