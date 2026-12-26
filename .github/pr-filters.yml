@@ -97,6 +97,7 @@ nlp:
   - ".github/pr-filters.yml"
 langevals:
   - "services/langevals/**"
+  - "modules/evaluator/contract/src/__tests__/fixtures/exact-check-verdicts.json"
   - "modules/model-provider/contract/src/catalog/model-catalog*.json"
   - "infra/docker/Dockerfile.langevals"
   - "infra/docker/Dockerfile.langevals.lambda"

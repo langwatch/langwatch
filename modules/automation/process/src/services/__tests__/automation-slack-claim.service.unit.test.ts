@@ -16,10 +16,16 @@ function claimRig() {
   const stored: { row: Trigger; isReadable: boolean } = { row: before, isReadable: true };
   const claim = { isHeld: true };
   const held = new Set([JSON.stringify(before.actionParams)]);
+  const released: string[] = [];
+  /** What another writer does right after the row is read. */
+  const meanwhile: { act: () => void } = { act: () => undefined };
   const claims = AutomationSlackClaimService.create({
     slackConnections: {
       updateConnectionClaim: async ({ before: from, after }) => {
-        if (from?.active) held.delete(JSON.stringify(from.actionParams));
+        if (from?.active) {
+          held.delete(JSON.stringify(from.actionParams));
+          released.push(JSON.stringify(from.actionParams));
+        }
         if (after?.active) held.add(JSON.stringify(after.actionParams));
         claim.isHeld = after?.active ?? false;
       },
@@ -27,11 +33,13 @@ function claimRig() {
     triggers: {
       findById: async () => {
         if (!stored.isReadable) throw new Error("the row could not be read");
-        return stored.row;
+        const { row } = stored;
+        meanwhile.act();
+        return row;
       },
     },
   });
-  return { before, stored, claim, held, claims };
+  return { before, stored, claim, held, released, meanwhile, claims };
 }
 
 describe("AutomationSlackClaimService.releasingFirst", () => {
@@ -76,6 +84,29 @@ describe("AutomationSlackClaimService.releasingFirst", () => {
     });
 
     expect([...held]).toEqual([]);
+  });
+
+  /** @scenario "An automation switched on again while its old connection is released keeps its claim" */
+  it("releases nothing of a row switched on again after it was read", async () => {
+    const { before, stored, held, released, meanwhile, claims } = claimRig();
+    const moved = { ...before, actionParams: { slackIntegrationId: "slack-2" } };
+    const movedClaim = JSON.stringify(moved.actionParams);
+    meanwhile.act = () => {
+      stored.row = moved;
+      held.add(movedClaim);
+    };
+
+    await claims.releasingFirst({
+      before,
+      released: { ...before, active: false },
+      write: async () => {
+        stored.row = { ...moved, active: false };
+        return stored.row;
+      },
+    });
+
+    expect(released).not.toContain(movedClaim);
+    expect([...held]).toEqual([movedClaim]);
   });
 
   it("keeps it released after a change that is written, when the row cannot be read", async () => {
