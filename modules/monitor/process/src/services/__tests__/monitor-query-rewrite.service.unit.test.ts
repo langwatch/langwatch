@@ -13,7 +13,11 @@ import type {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
-import { queryRewriteSystemPrompt } from "../../rules/monitor-query-rewrite.rules.ts";
+import {
+  isSameStatement,
+  queryRewriteSystemPrompt,
+  rewrittenItemOf,
+} from "../../rules/monitor-query-rewrite.rules.ts";
 import { MonitorQueryRewriteService } from "../monitor-query-rewrite.service.ts";
 
 const STATEMENT =
@@ -90,6 +94,12 @@ const UNKNOWN_COLUMN = {
   code: "query_unknown_column",
   message: "Unknown column Cost.",
   at: { line: 5, column: 7 },
+} as const;
+
+const UNKNOWN_FUNCTION = {
+  field: "query",
+  code: "query_unknown_function",
+  message: "Unknown function price.",
 } as const;
 
 /** An error as the model library throws it, told apart by its name. */
@@ -173,23 +183,26 @@ describe("MonitorQueryRewriteService.rewrite()", () => {
 
   /** @scenario "A statement refused twice is answered as refused, with the reasons" */
   it.each([
-    ["another refused statement", edited(`${STATEMENT}\n  AND Price > 1`)],
-    ["the statement as it was", edited(STATEMENT)],
-  ])("answers the reasons and no statement when the second try is %s", async (_case, second) => {
-    const { service, generateStructured } = serviceWith({
-      answers: [edited(`${STATEMENT}\n  AND Cost > 1`), second],
-      descriptions: [
-        { valid: false, issues: [UNKNOWN_COLUMN] },
-        { valid: false, issues: [UNKNOWN_COLUMN] },
-      ],
-    });
+    ["another refused statement", edited(`${STATEMENT}\n  AND price() > 1`), UNKNOWN_FUNCTION],
+    ["the statement as it was", edited(STATEMENT), UNKNOWN_COLUMN],
+  ])(
+    "answers the last reasons and no statement when the second try is %s",
+    async (_case, second, reason) => {
+      const { service, generateStructured } = serviceWith({
+        answers: [edited(`${STATEMENT}\n  AND Cost > 1`), second],
+        descriptions: [
+          { valid: false, issues: [UNKNOWN_COLUMN] },
+          { valid: false, issues: [UNKNOWN_FUNCTION] },
+        ],
+      });
 
-    await expect(service.rewrite(INPUT)).resolves.toEqual({
-      outcome: "refused",
-      issues: [UNKNOWN_COLUMN],
-    });
-    expect(generateStructured).toHaveBeenCalledTimes(2);
-  });
+      await expect(service.rewrite(INPUT)).resolves.toEqual({
+        outcome: "refused",
+        issues: [reason],
+      });
+      expect(generateStructured).toHaveBeenCalledTimes(2);
+    },
+  );
 
   /** @scenario "A request the statement already answers, or none can, changes nothing" */
   it.each([
@@ -201,6 +214,19 @@ describe("MonitorQueryRewriteService.rewrite()", () => {
 
     await expect(service.rewrite(INPUT)).resolves.toEqual({ outcome: "unchanged", reason });
     expect(described).toEqual([]);
+  });
+
+  /** @scenario "Spacing inside quoted text is part of what a statement asks" */
+  it("answers a statement that only changes the spacing of a quoted value", async () => {
+    const spaced = STATEMENT.replace("'chat'", "'chat  bot'");
+    const { service } = serviceWith({
+      answers: [edited(STATEMENT.replace("'chat'", "'chat bot'"))],
+    });
+
+    await expect(service.rewrite({ ...INPUT, query: spaced })).resolves.toEqual({
+      outcome: "rewritten",
+      query: STATEMENT.replace("'chat'", "'chat bot'"),
+    });
   });
 
   /** @scenario "Langy reads the project's own names" */
@@ -285,6 +311,40 @@ describe("MonitorQueryRewriteService.rewrite()", () => {
       issues: [{ field: "query", code: "query_fields_unavailable" }],
     });
     expect(generateStructured).not.toHaveBeenCalled();
+  });
+});
+
+describe("isSameStatement()", () => {
+  /** @scenario "Spacing inside quoted text is part of what a statement asks" */
+  it.each([
+    ["line breaks alone", "SELECT a\nFROM traces;", "SELECT a  FROM traces", true],
+    ["a value's spacing", "WHERE a = 'x  y'", "WHERE a = 'x y'", false],
+    [
+      "a value's spacing after an escaped quote",
+      "WHERE a = 'it\\'s  y'",
+      "WHERE a = 'it\\'s y'",
+      false,
+    ],
+    ["a quoted name's spacing", 'SELECT "x  y"', 'SELECT "x y"', false],
+    ["a condition a comment swallows", "WHERE a -- b\nAND c", "WHERE a -- b AND c", false],
+  ])("compares %s", (_case, left, right, isSame) => {
+    expect(isSameStatement(left, right)).toBe(isSame);
+  });
+});
+
+describe("rewrittenItemOf()", () => {
+  /** @scenario "A batch is read as the view its own FROM names" */
+  it.each([
+    ["traces", "SELECT TraceId FROM traces WHERE CapturedInput = 'from conversations'", "trace"],
+    [
+      "traces with a nested query",
+      "SELECT TraceId FROM traces WHERE TraceId IN (SELECT TraceId FROM conversations)",
+      "trace",
+    ],
+    ["traces under a comment", "-- from conversations\nSELECT TraceId FROM traces", "trace"],
+    ["conversations", "SELECT TraceId, ConversationId\nFROM conversations", "conversation"],
+  ] as const)("reads a batch over %s", (_view, query, item) => {
+    expect(rewrittenItemOf({ level: "batch", query })).toBe(item);
   });
 });
 

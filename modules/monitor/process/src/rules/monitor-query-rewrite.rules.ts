@@ -8,6 +8,7 @@ import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import {
   MONITOR_CONDITION_EXAMPLES,
   monitorPeriodConditionsOf,
+  readsConversationsView,
   type MonitorQueryIssue,
   type MonitorQueryItem,
   type MonitorQueryLevel,
@@ -50,7 +51,7 @@ export function rewrittenItemOf({
   query: string;
 }): MonitorQueryItem {
   if (level !== "batch") return level;
-  return /\bfrom\s+conversations\b/i.test(query) ? "conversation" : "trace";
+  return readsConversationsView(query) ? "conversation" : "trace";
 }
 
 function viewLines(schema: LangWatchQLSchema): string[] {
@@ -185,9 +186,16 @@ export function draftedStatementOf(draft: QueryRewriteDraft): string {
   return draft.query.replace(/;\s*$/, "").trimEnd();
 }
 
-/** Whether two statements say the same: spacing and a closing semicolon set aside. */
+/** Spacing, or what holds its own: quoted text and comments, a line comment to its line's end. */
+const SPACING_AND_KEPT =
+  /'(?:[^'\\]|\\.|'')*'|`(?:[^`]|``)*`|"(?:[^"]|"")*"|(?:--|#)[^\n]*\n?|\/\*[\s\S]*?\*\/|\s+/g;
+
+/** Whether two statements say the same: a closing semicolon and spacing outside quotes aside. */
 export function isSameStatement(left: string, right: string): boolean {
   const comparable = (statement: string) =>
-    statement.replace(/;\s*$/, "").replace(/\s+/g, " ").trim();
+    statement
+      .replace(/;\s*$/, "")
+      .replace(SPACING_AND_KEPT, (part) => (part.trim() === "" ? " " : part))
+      .trim();
   return comparable(left) === comparable(right);
 }
