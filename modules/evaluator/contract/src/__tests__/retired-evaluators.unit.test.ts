@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { preconditionMatchInputSchema } from "../evaluation-types.ts";
 import {
   AVAILABLE_EVALUATORS,
   evaluatorOwnSettingsOf,
@@ -87,6 +88,16 @@ describe("the retired evaluators table", () => {
     });
     expect(savedEvaluatorSettingsOf({ evaluatorType })).toEqual({});
     expect(evaluatorOwnSettingsOf({ evaluatorType, settings: {} })).toEqual({ kind: "none" });
+  });
+
+  /** @scenario "A check the upgrade has not moved can be tried out" */
+  it("matches preconditions for a retired id, not for an unknown one", () => {
+    const accepts = (evaluatorType: string) =>
+      preconditionMatchInputSchema.validate({ evaluatorType, preconditions: [] });
+
+    expect(accepts(LANGUAGE_DETECTION)).toBe(true);
+    expect(accepts("custom/abc")).toBe(true);
+    expect(accepts("legacy/never_existed")).toBe(false);
   });
 
   it("leaves the top level of a current evaluator alone", () => {

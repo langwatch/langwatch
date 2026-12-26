@@ -19,7 +19,10 @@ import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 
 type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
-  /** The hosted product, where LangWatch Instant always answers. */
+  /**
+   * The hosted product, where LangWatch Instant answers when the project has no model of its own
+   * for Instant Evals.
+   */
   isSaas: boolean;
 }>;
 

@@ -213,7 +213,7 @@
     "monitor:move-retired-evaluators": {
       "status": "pending",
       "seed": "unplanned",
-      "note": "needs saved lingua/language_detection evaluators, their language in the config or on the online evaluation, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over live stores meanwhile"
+      "note": "needs saved lingua/language_detection evaluators, their language in the config or on the online evaluation, as the previous release wrote them (the case in evaluators.json names no language); apps/worker worker-online-evaluations-move.integration.test.ts runs it over live stores meanwhile"
     },
     "monitor:move-to-queries": {
       "status": "seeded",

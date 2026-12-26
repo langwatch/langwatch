@@ -105,3 +105,21 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a saved "lingua/language_detection" evaluator with an expected language
     When its settings are read for the editor
     Then the editor shows the four settings it was saved with
+
+  @integration
+  Scenario: The evaluator drawer shows the language a check keeps at the top level of its config
+    Given a saved "lingua/language_detection" evaluator with its expected language outside "settings"
+    When a person opens it in the evaluator drawer
+    Then the form shows that language
+
+  @integration
+  Scenario: The old edit page still shows a check the upgrade has not moved
+    Given an online evaluation that still names "lingua/language_detection"
+    When a person opens its old edit page
+    Then the page shows its settings and does not call the evaluator unavailable
+
+  @unit
+  Scenario: A check the upgrade has not moved can be tried out
+    Given the old edit page of an online evaluation that still names "lingua/language_detection"
+    When it asks for matching traces or runs the check on one
+    Then the id is accepted, and an id the product never had is still refused

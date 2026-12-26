@@ -37,7 +37,7 @@ Create an evaluator from the **Replies in the right language** template. It is a
 
 `lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. From then on the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
 
-- **Model:** [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install, the project's first [own decision model](/features/instant-evals/own-model), or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
 - **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
 - **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
 - **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.

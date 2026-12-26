@@ -89,7 +89,10 @@ export interface EvaluationExecutionDeps {
   privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
-  /** The hosted product, where a retired evaluator's judge runs on LangWatch Instant. */
+  /**
+   * The hosted product, where LangWatch Instant answers when the project has no model of its own
+   * for Instant Evals.
+   */
   isSaas: boolean;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
   judgeRouting: EvaluationJudgeRouting;
