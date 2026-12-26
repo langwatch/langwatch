@@ -31,6 +31,7 @@ import type {
   LangWatchQLCaller,
   LangWatchQLExecuteInput,
   LangWatchQLPassInput,
+  LangWatchQLRateBudget,
   LangWatchQLProtections,
   LangWatchQLQueryResult,
   LangWatchQLRunCaller,
@@ -44,7 +45,10 @@ import type {
   LangWatchQLAppFunctionCall,
   LangWatchQLJudgementCall,
 } from "./features/lwql/langwatch-ql-app-functions.ts";
-import type { LangWatchQLStatementDescription } from "./features/lwql/langwatch-ql-statement-description.ts";
+import type {
+  LangWatchQLStatementDescription,
+  LangWatchQLStatementSaver,
+} from "./features/lwql/langwatch-ql-statement-description.ts";
 import type { QueryReference } from "./features/lwql/query-reference.ts";
 
 /** A persisted custom-chart-playground widget, parsed from its CustomGraph row. */
@@ -126,15 +130,16 @@ export interface AnalyticsApi {
     input: AnalyticsEvaluationRollupAppendBatchInput,
   ): Promise<void>;
   /**
-   * When the project's newest trace or evaluation since `since` occurred, from the analytics
-   * tables this module owns; empty when none did. The graph-alert heartbeat reads it.
-   * `excludeOrigins` leaves out traces of those origins; an evaluation read ignores it.
+   * When the project's newest trace or evaluation since `since` occurred; empty when none did.
+   * `excludeOrigins` leaves out traces of those origins, `excludeConversationIds` Langy's own
+   * traces of those conversations; an evaluation read ignores both.
    */
   findLastOccurredAt(input: {
     readonly projectId: string;
     readonly source: AnalyticsMetricSource;
     readonly since: Instant;
     readonly excludeOrigins?: readonly string[];
+    readonly excludeConversationIds?: readonly string[];
   }): Promise<Instant[]>;
   isLangWatchQLAvailable(): boolean;
   /**
@@ -180,13 +185,28 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
-   * Judges a stored statement as the project's own jobs run it, then describes it: its view, its
-   * WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a
-   * `valid: false` answer with the issues, never a throw (ADR-235).
+   * Judges a stored statement under the project's own view, or as its own runs are judged
+   * (`isBackgroundRun`), less the cost a `saver` may not see. Describes its view, WHERE and
+   * projection without ClickHouse; a refusal is `valid: false`, never a throw (ADR-235).
    */
   describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string }>,
+    input: Readonly<{
+      projectId: string;
+      sql: string;
+      saver?: LangWatchQLStatementSaver;
+      isBackgroundRun?: boolean;
+    }>,
   ): Promise<LangWatchQLStatementDescription>;
+  /**
+   * The attribute keys whose absence alone empties a statement's result, and that no row of the
+   * project since `since` carries: a filter requires the key, or such keys are all it shows. Empty
+   * on any doubt: a key only excluded or a fallback, one not traced, no rows, a read past its cap.
+   */
+  findLangWatchQLUnseenAttributes(input: {
+    projectId: string;
+    sql: string;
+    since: Instant;
+  }): Promise<string[]>;
   /**
    * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every
    * project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged
@@ -212,6 +232,11 @@ export interface AnalyticsApi {
    * over conversations is bound far below one over traces.
    */
   langWatchQLKeyCapFor(input: { appFunctions: readonly LangWatchQLAppFunctionCall[] }): number;
+  /**
+   * Whether running this statement might call a judge model, which is paid for: a text test
+   * that may say yes for one that judges nothing. For a caller that must spend nothing.
+   */
+  mightJudgeLangWatchQL(input: { sql: string }): boolean;
   executeLangWatchQL(input: LangWatchQLExecuteInput): Promise<LangWatchQLQueryResult>;
   /**
    * Proves each project exists and holds `analytics:view` for the member, so a widget never
@@ -236,7 +261,9 @@ export interface AnalyticsApi {
    * run is counted, for a caller that runs passes on a member's behalf.
    * Throws LangWatchQLRateLimitedError past the limit.
    */
-  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void>;
+  assertLangWatchQLWithinBounds(
+    input: Readonly<{ projectId: string; budget?: LangWatchQLRateBudget }>,
+  ): Promise<void>;
   /**
    * The extraction half of a judged plan: the same page with every judged
    * column holding the text that would be judged rather than a verdict. No
@@ -268,6 +295,14 @@ export interface AnalyticsApi {
    * session nor a credential to resolve.
    */
   resolveProjectProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections>;
+  /**
+   * The project's own view without the tools gate, only for a saved alert, automation or online
+   * evaluation running in the background, never a query a person sends, previews or saves.
+   * Temporary: remove once background runs apply the tools gate.
+   */
+  resolveSavedBackgroundQueryProtections(
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections>;
   /** The deep link back to the Workbench editor for a saved chart in this project. */

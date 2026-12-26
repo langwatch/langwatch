@@ -3,7 +3,8 @@ Feature: An outbox message refused for want of capacity waits instead of dying
   A process-manager outbox message is delivered at least once and retired as
   dead after its delivery attempts run out. Some refusals say nothing about the
   message: ClickHouse had no statement slot for it ("Too many queries in
-  flight") or ran out of memory, or the receiver rate-limited it (HTTP 429).
+  flight") or ran out of memory, the receiver rate-limited it (HTTP 429), or a
+  store the delivery must check first did not answer.
   Those clear as the load drains, so they spend no delivery attempt, and the
   messages one burst refused come back spread out rather than together.
 
@@ -53,6 +54,13 @@ Feature: An outbox message refused for want of capacity waits instead of dying
     Given the handler fails with a retryable error whose cause is an HTTP 429 refusal
     Then the message waits without spending its attempt
     But a wrapper that refused a retry still retires the message
+
+  @unit
+  Scenario: A delivery that could not read what it must check first is never dead-lettered
+    Given the handler cannot read the project's privacy policy more times than the message's delivery attempts
+    When the policy can be read again
+    Then the message is delivered
+    And each wait was at least thirty seconds and spent no attempt
 
   @unit
   Scenario: A failure that is not about capacity still spends its attempts

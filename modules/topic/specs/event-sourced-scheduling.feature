@@ -21,6 +21,46 @@ Feature: Event-sourced topic clustering scheduling
     And the run outcome is recorded on the project's durable state
     And the next wake is scheduled at the project's next daily slot
 
+  @unit
+  Scenario: A project whose organization nobody stands in clusters nothing
+    Given the only member of the project's organization is suspended
+    When a clustering page is dispatched, the first of a run or a continuation
+    Then no page runs
+    And the run ends as skipped for a suspended organization, with its window left open
+    And a run asked once the suspension is lifted starts at once
+
+  @unit
+  Scenario: A skipped run that cannot be recorded is retried
+    Given the only member of the project's organization is suspended
+    And ending the run as skipped cannot be recorded
+    When a clustering page is dispatched
+    Then the dispatch fails, so the outbox retries it and the run does not stay open
+
+  @unit
+  Scenario: A clustering page waits when the organization's standing cannot be read
+    Given the standing of the project's organization cannot be read
+    When a clustering page is dispatched
+    Then no page runs and the outbox retries it
+
+  @unit
+  Scenario: A clustering run fails when the standing stays unreadable to the last attempt
+    Given the standing of the project's organization cannot be read on any attempt
+    When the last attempt of a clustering page is dispatched
+    Then no page runs and the run is recorded as failed, which frees its slot
+
+  @unit
+  Scenario: A run suspended between pages reads as skipped and keeps what it found
+    Given a clustering walk that sorted traces on its first page
+    When the organization is suspended before the second page
+    Then the run reads as skipped for a suspended organization in its history and its status
+    And the history keeps the traces and topics the first page found
+
+  @integration
+  Scenario: The daily clustering resumes once the organization stands again
+    Given a daily run was passed over while nobody in the organization stood
+    When somebody stands again and the next daily wake comes due
+    Then the clustering runs from the schedule the project already had
+
   Scenario: Each project keeps a stable daily slot spread across the fleet
     Given two projects with clustering processes
     Then their daily slots differ according to their project identity
@@ -92,6 +132,13 @@ Feature: Event-sourced topic clustering scheduling
     Given the clustering service refused a page because the model provider has no API key
     When the page fails
     Then the failure carries the provider-key-missing code, not the provider-authentication code
+    And it is marked as something the customer can resolve
+
+  @unit
+  Scenario: A model endpoint the outbound policy refuses, named by the clustering service, is the customer's to fix
+    Given the clustering service refused a page because the outbound policy refused the model endpoint
+    When the page fails
+    Then the failure carries the provider-endpoint-refused code
     And it is marked as something the customer can resolve
 
   @unit

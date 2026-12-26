@@ -10,7 +10,7 @@ import {
   type PiiRedactionSpendPricedEventData,
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import type { BillingApi, PiiChargeability } from "@langwatch/enterprise-billing-contract";
 import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
@@ -64,6 +64,12 @@ type DataPrivacyOverMemoryOrganization = {
   selfHosted?: boolean;
   /** Whether it is on the PII redaction free list. */
   freeListed?: boolean;
+  /** More release flags that are on for it. */
+  flags?: readonly string[];
+  /** Whether an admin already accepted the PII price. */
+  accepted?: boolean;
+  /** Billing's answer to whether PII can be charged to it. */
+  chargeability?: () => Promise<PiiChargeability>;
   /** Whether the deployment names a PII model at all. */
   modelConfigured?: boolean;
   /** Whether the model's channel splits; an HTTP endpoint answers one request at a time. */
@@ -137,14 +143,19 @@ function peersOf({
   paid = true,
   selfHosted = false,
   freeListed = false,
+  flags = [],
+  accepted = false,
+  chargeability = async () => "chargeable",
   planRead,
 }: DataPrivacyOverMemoryOrganization) {
   const flagReads: string[] = [];
+  const acceptance = { accepted };
+  const notChargeable: string[] = [];
   const dependencies = {
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (key) => {
         flagReads.push(key);
-        return freeListed && key === FREE_FLAG;
+        return (freeListed && key === FREE_FLAG) || flags.includes(key);
       },
     }),
     permissions: createApiFixture<AuthzApi>({
@@ -156,12 +167,19 @@ function peersOf({
       planRead,
     }),
     organizations: createApiFixture<OrganizationApi>({
-      isPiiRedactionModelAccepted: async () => false,
+      isPiiRedactionModelAccepted: async () => acceptance.accepted,
+      recordPiiRedactionModelAcceptance: async () => {
+        acceptance.accepted = true;
+      },
     }),
-    // Credits are never released here (the flag answers off), so billing is never asked.
-    billing: createApiFixture<BillingApi>(),
+    billing: createApiFixture<BillingApi>({
+      getPiiChargeability: chargeability,
+      noticePiiNotChargeable: async ({ organizationId }) => {
+        notChargeable.push(organizationId);
+      },
+    }),
   };
-  return { dependencies, flagReads };
+  return { dependencies, flagReads, notChargeable };
 }
 
 /** Connects the module's spend pipeline to a memory store; reads back its priced facts. */
@@ -226,5 +244,7 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     mostCallsAtOnce: model.mostCallsAtOnce,
     presidioCalls: () => presidio.batches.filter((batch) => batch.texts.length > 0),
     flagReads: peers.flagReads,
+    /** The organizations operators were told cannot be charged. */
+    notChargeable: peers.notChargeable,
   };
 }

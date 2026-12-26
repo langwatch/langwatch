@@ -59,8 +59,13 @@ import type {
 } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import type {
+  TraceApi,
+  TraceErasureRepeatAnswer,
+  TraceErasureRepeatInput,
+} from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
+import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { MemoryStaffAccessChannels } from "../../../channels/memory/memory.staff-access.channels.ts";
 import type { StaffAccessChannels, TempoTarget } from "../../../channels/staff-access.channels.ts";
@@ -71,6 +76,7 @@ import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
+import { modelPeers } from "./staff-access-model-peers.ts";
 import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
@@ -229,6 +235,11 @@ export function staffAccessWorld({
       discoveries: [] as Parameters<OpsApi["discoverAggregates"]>[0][],
       starts: [] as (Parameters<OpsApi["startReplay"]>[0] & { auditRowsBefore: number })[],
     },
+    /** What trace answers about each organization's finished erasures, and every ask it got. */
+    erasures: {
+      left: new Map<string, TraceErasureRepeatAnswer>(),
+      asks: [] as (TraceErasureRepeatInput & { auditRowsBefore: number })[],
+    },
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease, platform: state.platform });
@@ -350,7 +361,7 @@ export function staffAccessWorld({
   });
 
   const copy = copyCatalog();
-  const platformMonitors = platformPeers.monitors();
+  const platformMonitors = platformPeers.monitors(state.platform);
   const summaries = [ACME, GLOBEX, INITECH, ...extraOrganizations].map((organization) => ({
     ...organization,
     createdAt: Temporal.Instant.from("2025-01-01T00:00:00Z"),
@@ -507,7 +518,13 @@ export function staffAccessWorld({
     channels: { ...channels, tempo },
     resources: new ResourceScope(),
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
-    config: { publicBaseUrl, prometheusQueryEndpoint: undefined, tempoQueryEndpoint: undefined },
+    config: {
+      publicBaseUrl,
+      prometheusQueryEndpoint: undefined,
+      tempoQueryEndpoint: undefined,
+      logReaderEndpoint: undefined,
+      logReaderTokenFile: undefined,
+    },
     dependencies: {
       ops,
       langy: langyStandIn(state.platform),
@@ -558,6 +575,7 @@ export function staffAccessWorld({
       }),
       modelProviders: createApiFixture<ModelProviderApi>({
         ...providerPeers.modelProviders(state.providers),
+        countDefaultsByModel: modelPeers.defaults,
         findResolvedDefault: async ({ projectId, featureKey }) => {
           state.modelDefaultAsks.push(`${projectId}/${featureKey}`);
           const model = state.modelDefaults.get(`${projectId}/${featureKey}`);
@@ -566,6 +584,17 @@ export function staffAccessWorld({
       }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
+        repeatErasures: async (input) => {
+          state.erasures.asks.push({ ...input, auditRowsBefore: state.audit.length });
+          return (
+            state.erasures.left.get(input.organizationId) ?? {
+              checkedTraces: 0,
+              projects: [],
+              requests: [],
+              nextCursor: null,
+            }
+          );
+        },
         countIngestionByProject: async ({ projectIds }) => {
           // The trace store refuses a read over projects of more than one organization.
           if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
@@ -632,12 +661,14 @@ export function staffAccessWorld({
       evaluators: copy.evaluators,
       monitors: createApiFixture<MonitorApi>({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
+        countByOwnModel: modelPeers.monitors,
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
         findUnreadableQuerySettings: (input) => copy.monitors.findUnreadableQuerySettings(input),
       }),
       prompts: copy.prompts,
+      workflows: createApiFixture<WorkflowApi>({ countByModel: modelPeers.workflows }),
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
         previewSuspension: async (input) => (await accountSuspensions()).previewSuspension(input),

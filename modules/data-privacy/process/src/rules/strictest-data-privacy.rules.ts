@@ -87,17 +87,23 @@ function strictestPii(
 
 /**
  * A field rule sends less to the model, so it survives only when every member has one, as the
- * union of their fields; a category stays skipped only when every member skips it.
+ * union of their fields; a category stays skipped only when every member skips it, and patterns
+ * apply only when every member has the same ones.
  */
 function strictestModelScope(
   settings: readonly ResolvedDataPrivacy["pii"][],
-): Pick<ResolvedDataPrivacy["pii"], "fields" | "skipCategories"> {
+): Pick<ResolvedDataPrivacy["pii"], "fields" | "skipCategories" | "readAround"> {
   const fieldLists = settings.map((setting) => setting.fields ?? []);
   const fields = fieldLists.every((list) => list.length > 0) ? union(fieldLists) : [];
   const skipCategories = intersection(settings.map((setting) => setting.skipCategories ?? []));
+  const readAround = settings[0]?.readAround;
+  const isShared = settings.every(
+    (setting) => JSON.stringify(setting.readAround) === JSON.stringify(readAround),
+  );
   return {
     ...(fields.length > 0 ? { fields } : {}),
     ...(skipCategories.length > 0 ? { skipCategories } : {}),
+    ...(readAround && isShared ? { readAround } : {}),
   };
 }
 

@@ -105,6 +105,8 @@ export const evaluatorResultEventDataSchema = z.object({
   duration: z.number().nullable().optional(),
   /** What a failed evaluator's frame showed (ARCHITECTURE §9): its error type, trace and code. */
   errorType: z.string().nullable().optional(),
+  /** Why it failed, when the place that failed said so. */
+  reason: z.string().nullable().optional(),
   traceback: z.array(z.string()).nullable().optional(),
   domainError: z
     .custom<SerializedHandledError>((value) => typeof value === "object" && value !== null)

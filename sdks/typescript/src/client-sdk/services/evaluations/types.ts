@@ -43,6 +43,12 @@ export type EvaluateOptions = {
   settings?: Record<string, unknown>;
   /** Whether to run as a guardrail (affects error handling) */
   asGuardrail?: boolean;
+  /**
+   * Thread whose stored turns a guardrail judges. Needs a `traces:view` key and LangWatch 3.38.0 or
+   * later with the new online evaluations editor on; other servers ignore it, so alone it can pass
+   * unjudged. Always send the newest message in `data`, or the whole list as `conversation`.
+   */
+  threadId?: string;
 };
 
 /**
@@ -55,6 +61,7 @@ export type EvaluateRequest = {
   data: Record<string, unknown>;
   settings?: Record<string, unknown>;
   as_guardrail?: boolean;
+  thread_id?: string;
 };
 
 /**
