@@ -499,6 +499,8 @@ export function useEvaluatorForm({
     hasAttempted,
     save,
     isSaving,
+    /** Whether a new evaluator is being written; its page then opens without later edits. */
+    isCreating: isSaving && saved === undefined,
     isJudgeChanged,
     changedQueries,
     /** Labels an earlier save still has to move. */

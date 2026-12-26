@@ -10,6 +10,13 @@ Feature: Adding rows another screen holds to a dataset
     And expected_answer and label are filled with expected_output
     And with expected_answer, when expected_output is one of the row's variables
     And a column with no value named like it stays empty
+    And of the values Input and input, each fills the column with its own name
+
+  @unit
+  Scenario: A value named like a field every row has gets a column of its own
+    Given rows holding values named id and selected
+    When a dataset is made for them
+    Then its columns are id_ and selected_, filled with those values
 
   @integration
   Scenario: Handed rows are added to the picked dataset
@@ -22,6 +29,18 @@ Feature: Adding rows another screen holds to a dataset
     Given the drawer was opened with a row and the dataset has a column question
     When the member picks input for question
     Then the row is added with the input as its question
+
+  @integration
+  Scenario: Picking a value keeps the other cells and the deselected rows
+    Given the drawer was opened with two rows and the second is deselected
+    When the member picks input for question
+    Then only the first row is added, with a cell changed before still changed
+
+  @integration
+  Scenario: Editing the columns keeps what was mapped
+    Given the member picked input for question and deselected a row
+    When they open Edit Columns and come back
+    Then question is still filled with input and the row is still deselected
 
   @integration
   Scenario: A new dataset for handed rows starts with their columns

@@ -23,8 +23,13 @@ export function EditableName({
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const edit = useRef<HTMLButtonElement>(null);
+  // Set by a key alone: leaving with Tab or a click has already moved the focus.
+  const isLeftByKey = useRef(false);
   useEffect(() => {
     if (isEditing) field.current?.focus();
+    else if (isLeftByKey.current) edit.current?.focus();
+    isLeftByKey.current = false;
   }, [isEditing]);
   const isField = isEditing || name.trim() === "" || !!nameError;
   if (!isField) {
@@ -36,6 +41,7 @@ export function EditableName({
           </PageLayout.Heading>
         </Box>
         <IconButton
+          ref={edit}
           size="xs"
           variant="ghost"
           color="fg.muted"
@@ -68,7 +74,11 @@ export function EditableName({
           onFocus={() => setIsEditing(true)}
           onBlur={() => setIsEditing(false)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === "Escape") setIsEditing(false);
+            const isLeaving = event.key === "Enter" || event.key === "Escape";
+            // These keys also pick or drop a character while one is being composed.
+            if (!isLeaving || event.nativeEvent.isComposing) return;
+            isLeftByKey.current = true;
+            setIsEditing(false);
           }}
           data-testid="evaluation-name"
         />

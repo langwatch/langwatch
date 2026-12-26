@@ -204,17 +204,19 @@ export function testCutNoteOf(cutToDays: number | null | undefined): string | un
 /** How many examples are judged at once over every request of a run. */
 const JUDGED_AT_ONCE = 10;
 const REQUESTS_AT_ONCE = 5;
+/** How many requests a run is split over before they grow. */
 const MOST_REQUESTS = 10;
 
 /**
  * A run's examples split over requests: one each while there are few, so a verdict shows as soon
- * as it is there. More share a request, as each one reads the query again.
+ * as it is there. More share a request, as each one reads the query again, up to what is judged
+ * at once.
  */
 export function testRequestsOf<Row>(rows: readonly Row[]): {
   requests: Row[][];
   atOnce: number;
 } {
-  const size = Math.max(1, Math.ceil(rows.length / MOST_REQUESTS));
+  const size = Math.min(JUDGED_AT_ONCE, Math.max(1, Math.ceil(rows.length / MOST_REQUESTS)));
   const requests: Row[][] = [];
   for (let start = 0; start < rows.length; start += size) {
     requests.push(rows.slice(start, start + size));

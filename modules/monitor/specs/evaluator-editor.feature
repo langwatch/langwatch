@@ -33,8 +33,16 @@ Feature: The evaluator editor
     And code gives the parameters of its __call__, without self
     And code with several classes gives those of the first, which is the one that runs
     And code that takes **kwargs keeps its saved inputs beside the parameters it names
+    And a name in a parameter's type or default is not one
     And PII detection gives input and output
     And a prompt that names no variable gives input and output, as the judge is sent both
+
+  @unit
+  Scenario: Code that takes nothing cannot be saved
+    Given a code evaluator saved with the input output
+    When its __call__ is changed to take only self
+    Then the code asks for a variable to read
+    And code whose __call__ cannot be read keeps the inputs it was saved with
 
   @integration
   Scenario: Typing a variable in the prompt adds its column
@@ -61,6 +69,7 @@ Feature: The evaluator editor
     Then input reads the input column and output reads nothing until a column is picked
     And the expected answer reads expected_output, unless a variable already reads it
     And a column picked by hand is kept while the dataset has it
+    And a cell a row does not have is empty, whatever its column is named
 
   @integration
   Scenario: Rows come from a dataset
@@ -78,6 +87,18 @@ Feature: The evaluator editor
   Scenario: A cell is edited and the row judged as edited
     When the member changes a cell and presses Run
     Then the row is judged on the changed text
+
+  @integration
+  Scenario: A cell closed with Escape keeps the focus
+    When the member opens a cell and presses Escape
+    Then the cell has the focus
+    And leaving it with Tab moves the focus on
+
+  @unit
+  Scenario: A long list of rows is judged whole
+    Given more than 100 rows
+    When the member presses Run
+    Then every row is judged, at most 10 at once
 
   @integration
   Scenario: Rows are typed by hand
@@ -212,6 +233,18 @@ Feature: The evaluator editor
     Then the evaluator is written with its judge and the page becomes that evaluator's page
 
   @integration
+  Scenario: A name is typed with an input method
+    When Enter picks a character while the name is being typed
+    Then the name stays a field
+    And the next Enter closes it, with the focus on Edit name
+
+  @integration
+  Scenario: A new evaluator is not edited while it is written
+    When the member saves a new evaluator
+    Then its name and its judge cannot be changed until it is written
+    And they can be again when the save fails
+
+  @integration
   Scenario: What was tested stays after the first save
     Given a new evaluator with typed rows that were judged
     When the member saves it
@@ -262,6 +295,11 @@ Feature: The evaluator editor
     Given the version is written and moving the label fails
     When the member saves again
     Then the label is moved and no second version is written
+
+  @integration
+  Scenario: Leaving with a label left to move asks first
+    Given the version is written and moving the label fails
+    Then leaving the page asks first, until the label is moved
 
   @integration
   Scenario: A label left to move follows a save that only renames

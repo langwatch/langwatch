@@ -19,10 +19,17 @@ export function EditableCell({
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const cell = useRef<HTMLDivElement>(null);
+  // Set by Escape alone: leaving with Tab or a click has already moved the focus.
+  const isLeftByKey = useRef(false);
   useEffect(() => {
-    if (!isEditing) return;
-    field.current?.focus();
-    field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+    if (isEditing) {
+      field.current?.focus();
+      field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+    } else if (isLeftByKey.current) {
+      isLeftByKey.current = false;
+      cell.current?.focus();
+    }
   }, [isEditing]);
   if (isEditing) {
     return (
@@ -37,7 +44,9 @@ export function EditableCell({
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => setIsEditing(false)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") setIsEditing(false);
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          isLeftByKey.current = true;
+          setIsEditing(false);
         }}
         data-testid={testId}
       />
@@ -45,6 +54,7 @@ export function EditableCell({
   }
   return (
     <Box
+      ref={cell}
       as="button"
       width="full"
       minHeight="40px"

@@ -70,10 +70,16 @@ vi.mock("@langwatch/dataset-client", () => ({
 }));
 vi.mock("@langwatch/design-system/toaster", () => ({ toaster: { create: vi.fn() } }));
 
+import { useRowsToDatasetDraftStore } from "../../../../behavior/rows-to-dataset-draft.store.ts";
 import { AddDatasetRecordDrawer } from "../add-dataset-record-drawer.tsx";
 
 const ROWS: readonly DatasetRowValues[] = [
   { input: "Where is my order?", output: "It ships today.", expected_output: "pass" },
+];
+
+const TWO_ROWS: readonly DatasetRowValues[] = [
+  ...ROWS,
+  { input: "Refund me", output: "No.", expected_output: "fail" },
 ];
 
 function renderDrawer(readRows?: () => readonly DatasetRowValues[]) {
@@ -91,6 +97,7 @@ const entriesAdded = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useRowsToDatasetDraftStore.getState().clear();
   harness.tracesRead = [];
   harness.createRecord.mockResolvedValue(undefined);
 });
@@ -120,6 +127,33 @@ describe("given the drawer was opened with a row", () => {
     await addRow();
     await waitFor(() => expect(harness.createRecord).toHaveBeenCalled());
     expect(entriesAdded()[0]).toMatchObject({ question: "Where is my order?" });
+  });
+
+  /** @scenario "Picking a value keeps the other cells and the deselected rows" */
+  it("leaves a deselected row out after another value is picked", async () => {
+    renderDrawer(() => TWO_ROWS);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select row 2" }));
+    fireEvent.change(screen.getByLabelText("Value for question"), { target: { value: "input" } });
+    await addRow();
+    await waitFor(() => expect(harness.createRecord).toHaveBeenCalled());
+    expect(entriesAdded()).toEqual([
+      expect.objectContaining({ question: "Where is my order?", output: "It ships today." }),
+    ]);
+  });
+
+  /** @scenario "Editing the columns keeps what was mapped" */
+  it("comes back from Edit Columns with the same mapping and rows", async () => {
+    const { unmount } = renderDrawer(() => TWO_ROWS);
+    fireEvent.change(await screen.findByLabelText("Value for question"), {
+      target: { value: "input" },
+    });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select row 2" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit Columns" }));
+    expect(harness.openDrawer).toHaveBeenCalled();
+    unmount();
+    renderDrawer(() => TWO_ROWS);
+    expect(await screen.findByLabelText("Value for question")).toHaveValue("input");
+    expect(screen.getByRole("button", { name: /Add 1 row/ })).toBeEnabled();
   });
 
   /** @scenario "A new dataset for handed rows starts with their columns" */

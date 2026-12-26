@@ -17,8 +17,10 @@ import { type SubmitHandler, useForm } from "react-hook-form";
 
 import { useDatasets } from "../../../behavior/reads/use-project-reads.ts";
 import { useTracesWithSpans } from "../../../behavior/reads/use-trace-mapping-reads.ts";
+import { useRowsToDatasetDraftStore } from "../../../behavior/rows-to-dataset-draft.store.ts";
 import { useLocalStorageSelectedDataSetId } from "../../../behavior/use-local-storage-selected-dataset-id.ts";
 import { useOrganizationTeamProject } from "../../../behavior/use-organization-team-project.ts";
+import { useRowsToDataset } from "../../../behavior/use-rows-to-dataset.ts";
 import {
   useCreateDatasetRecord,
   useInvalidateDatasets,
@@ -129,6 +131,12 @@ function datasetToSaveOf({
   return rows && { columnTypes: columnsForRows(rows) };
 }
 
+/** The dataset handed rows were on when another drawer took this one's place. */
+function heldDatasetIdOf(rows: readonly DatasetRowValues[] | undefined): string | undefined {
+  const { draft } = useRowsToDatasetDraftStore.getState();
+  return rows !== undefined && draft?.rows === rows ? draft.datasetId : undefined;
+}
+
 /** Said when the address names rows the page no longer holds, such as after a reload. */
 function RowsGone() {
   return (
@@ -151,6 +159,8 @@ export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
   // back closes the drawer outright.
   const { goBack, openDrawer } = useDrawer();
 
+  const rows = props.isFromRows ? props.readRows?.() : undefined;
+
   // Selected Dataset ID - Local Storage
   const {
     selectedDataSetId: localStorageDatasetId,
@@ -166,7 +176,7 @@ export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
     setValue,
   } = useForm<FormValues>({
     defaultValues: {
-      datasetId: props.datasetId || localStorageDatasetId,
+      datasetId: heldDatasetIdOf(rows) || props.datasetId || localStorageDatasetId,
     },
   });
 
@@ -180,7 +190,11 @@ export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
     [props.selectedTraceIds, props.traceId],
   );
 
-  const rows = props.isFromRows ? props.readRows?.() : undefined;
+  const handed = useRowsToDataset({
+    rows,
+    datasetId,
+    columns: selectedDataset?.columnTypes ?? [],
+  });
 
   // Fetch traces with spans data. Reviewer corrections apply here so a dataset
   // record carries exactly what the reviewer corrected.
@@ -193,10 +207,12 @@ export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
   // Dataset's editor is its own routed drawer: go there, and come back to the dataset it saved.
   const openDatasetEditor = (dataset?: EditedDataset) => {
     const datasetToSave = datasetToSaveOf({ dataset, rows });
+    if (rows) handed.keep();
     openDrawer(AddOrEditDatasetRoutedDrawerToken, {
       ...(datasetToSave ? { datasetToSave } : {}),
       onSuccess: (saved) => {
         rememberCreatedDataset(saved.datasetId);
+        handed.moveTo(saved.datasetId);
         invalidateDatasets();
       },
       onClose: goBack,
@@ -206,13 +222,14 @@ export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
   const waitForFloatingLangy = useFloatingLangyAtOpen();
 
   const handleOnClose = () => {
+    handed.clear();
     goBack();
     reset();
   };
 
   // State for editable row data
   const [editableRowData, setEditableRowData] = useState<DatasetRecordEntry[]>([]);
-  const rowsToAdd = editableRowData.filter((row) => row.selected);
+  const rowsToAdd = (rows ? handed.entries : editableRowData).filter((row) => row.selected);
   const columnTypes = selectedDataset?.columnTypes;
 
   const onSubmit: SubmitHandler<FormValues> = async (_data) => {
@@ -231,6 +248,7 @@ export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
           // Whoever opened the drawer gets told the records landed, so a flow
           // that led here can finish itself off.
           props.onSuccess?.();
+          handed.clear();
           // The annotation queue's hand-off is the one flow whose next step
           // outlives this drawer: the walk is over, and the celebration it
           // crowns waits on the records actually landing.
@@ -313,12 +331,13 @@ export function AddDatasetRecordDrawer(props: UiAddDatasetRecordDrawerProps) {
             {props.isFromRows && !rows && <RowsGone />}
             {selectedDataset && rows && (
               <RowValuesMapping
-                key={selectedDataset.id}
-                rows={rows}
+                names={handed.names}
                 columns={selectedDataset.columnTypes ?? []}
-                rowData={rowDataFromDataset}
+                columnValues={handed.columnValues}
+                rowData={handed.entries}
+                onPick={handed.pick}
                 onEditColumns={() => openDatasetEditor(selectedDataset)}
-                onRowDataChange={setRowDataFromDataset}
+                onRowDataChange={handed.change}
                 editorPortalRef={editorPortalRef}
               />
             )}

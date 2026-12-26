@@ -99,3 +99,4 @@ Feature: Test an unsaved evaluator on rows
   Scenario: Testing an evaluator on rows needs managing evaluations and viewing traces
     Then the route asks evaluations:manage and traces:view before it runs
     And it is marked as spending and running code
+    And a member without either is refused and nothing runs

@@ -73,11 +73,12 @@ export function rowsOfRecords({
 }): JudgeTestRow[] {
   return records.map(({ id, entry }) => {
     const cells = (entry ?? {}) as Record<string, unknown>;
-    const values = Object.entries(columns).map(([variable, column]) => [variable, cells[column]]);
+    const cellOf = (column: string) => (Object.hasOwn(cells, column) ? cells[column] : undefined);
+    const values = Object.entries(columns).map(([variable, column]) => [variable, cellOf(column)]);
     return {
       id,
       values: Object.fromEntries(values) as Record<string, unknown>,
-      expected: expectedColumn === "" ? "" : cellTextOf(cells[expectedColumn]),
+      expected: expectedColumn === "" ? "" : cellTextOf(cellOf(expectedColumn)),
     };
   });
 }

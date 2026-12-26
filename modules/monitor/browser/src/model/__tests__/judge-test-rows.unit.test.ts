@@ -88,6 +88,16 @@ describe("given a dataset picked for Test it", () => {
     });
     expect(rows).toEqual([{ id: "record_1", values: { input: "Hi" }, expected: "true" }]);
   });
+
+  /** @scenario "A dataset column is matched to each variable by name" */
+  it("reads a cell the row does not have as empty, whatever its column is named", () => {
+    const [row] = rowsOfRecords({
+      records: [{ id: "record_1", entry: { input: "Hi" } }],
+      columns: { constructor: "constructor" },
+      expectedColumn: "toString",
+    });
+    expect(row).toEqual({ id: "record_1", values: { constructor: undefined }, expected: "" });
+  });
 });
 
 describe("given a row read from a trace", () => {

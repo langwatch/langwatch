@@ -12,46 +12,32 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { nowInstant } from "@langwatch/time";
-import type { DatasetRowValues } from "@langwatch/trace-client";
-import { Fragment, type RefObject, useEffect, useRef, useState } from "react";
+import { Fragment, type RefObject } from "react";
 import { ArrowRight } from "react-feather";
 
-import {
-  type ColumnValues,
-  columnValuesOf,
-  entriesOfRows,
-  valueNamesOf,
-} from "../../../model/dataset/row-values.ts";
+import type { ColumnValues } from "../../../model/dataset/row-values.ts";
 import { DatasetRowsPreview } from "../../blocks/dataset/dataset-rows-preview.tsx";
 
 export function RowValuesMapping({
-  rows,
+  names,
   columns,
+  columnValues,
   rowData,
+  onPick,
   onEditColumns,
   onRowDataChange,
   editorPortalRef,
 }: {
-  rows: readonly DatasetRowValues[];
+  /** The names of the values the rows hold. */
+  names: readonly string[];
   columns: DatasetColumns;
+  columnValues: ColumnValues;
   rowData: DatasetRecordEntry[];
+  onPick: (pick: { column: string; name: string }) => void;
   onEditColumns: () => void;
   onRowDataChange: (entries: DatasetRecordEntry[]) => void;
   editorPortalRef: RefObject<HTMLDivElement | null>;
 }) {
-  const [picks, setPicks] = useState<ColumnValues>({});
-  const names = valueNamesOf(rows);
-  const columnValues = columnValuesOf({ columns, names, picks });
-  const filledWith = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    const filling = JSON.stringify([rows, columnValues]);
-    if (filledWith.current === filling) return;
-    filledWith.current = filling;
-    onRowDataChange(entriesOfRows({ rows, columnValues, now: nowInstant().epochMilliseconds }));
-  });
-
   return (
     <Box width="full" paddingY={4}>
       <HStack width="full" gap="16" align="start">
@@ -66,9 +52,7 @@ export function RowValuesMapping({
                   <NativeSelect.Field
                     aria-label={`Value for ${column}`}
                     value={columnValues[column] ?? ""}
-                    onChange={(event) =>
-                      setPicks((held) => ({ ...held, [column]: event.target.value }))
-                    }
+                    onChange={(event) => onPick({ column, name: event.target.value })}
                   >
                     <option value="">Leave empty</option>
                     {names.map((name) => (

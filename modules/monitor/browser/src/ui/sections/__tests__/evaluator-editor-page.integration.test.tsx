@@ -36,6 +36,10 @@ const store = vi.hoisted(() => ({
   testFails: false,
   /** A row whose test answers only once `until` does. */
   held: undefined as { rowId: string; until: Promise<void> } | undefined,
+  /** A write that answers only once this does. */
+  writesUntil: undefined as Promise<void> | undefined,
+  /** Whether leaving the page would ask first. */
+  asksToLeave: () => false,
   previewed: [] as { query: string }[],
   previewFails: false,
   datasetFails: false,
@@ -50,7 +54,10 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
-  UnsavedChangesGuard: () => null,
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    store.asksToLeave = hasUnsavedChanges;
+    return null;
+  },
 }));
 
 const DATASET = {
@@ -168,6 +175,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     useMutation: () => ({
       mutateAsync: async (input: Input) => {
         store.writes.push({ procedure, input });
+        await store.writesUntil;
         if (store.failNext.includes(procedure)) {
           store.failNext = store.failNext.filter((failing) => failing !== procedure);
           throw new Error("write_failed");
@@ -322,6 +330,7 @@ beforeEach(() => {
   store.tested = [];
   store.testFails = false;
   store.held = undefined;
+  store.writesUntil = undefined;
   store.previewed = [];
   store.previewFails = false;
   store.datasetFails = false;
@@ -511,6 +520,19 @@ describe("given a new evaluator", () => {
     });
   });
 
+  /** @scenario "A cell closed with Escape keeps the focus" */
+  it("gives the focus back to the cell on Escape, and leaves it alone on Tab", async () => {
+    renderNew();
+    const testId = "judge-test-cell-trace_2-output";
+    await user().click(await screen.findByTestId(testId));
+    await user().keyboard("{Escape}");
+    expect(screen.getByTestId(testId)).toHaveFocus();
+    expect(screen.getByTestId(testId)).toHaveTextContent("I help with orders.");
+    await user().click(screen.getByTestId(testId));
+    await user().tab();
+    expect(screen.getByTestId(testId)).not.toHaveFocus();
+  });
+
   /** @scenario "Rows are typed by hand" */
   it("judges a typed row and compares it with the expected answer", async () => {
     renderNew();
@@ -606,6 +628,40 @@ describe("given a new evaluator", () => {
       type: "evaluator",
       config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: PROMPT } },
     });
+  });
+
+  /** @scenario "A name is typed with an input method" */
+  it("keeps the name field open while a character is being composed", async () => {
+    renderNew();
+    const field = await screen.findByTestId("evaluation-name");
+    await user().click(field);
+    fireEvent.change(field, { target: { value: "回答" } });
+    fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+    expect(screen.getByTestId("evaluation-name")).toHaveValue("回答");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(await screen.findByTestId("evaluation-title")).toHaveTextContent("回答");
+    expect(screen.getByTestId("edit-evaluation-name")).toHaveFocus();
+  });
+
+  /** @scenario "A new evaluator is not edited while it is written" */
+  it("closes the name and the judge until the evaluator is written or refused", async () => {
+    let answer = () => {};
+    store.writesUntil = new Promise((resolve) => {
+      answer = resolve;
+    });
+    store.failNext = ["evaluators.create"];
+    const { host } = renderNew();
+    await setPrompt(PROMPT);
+    await setName("Answers the question");
+    const isClosed = (testId: string) => screen.getByTestId(testId).closest("[inert]") !== null;
+    expect(isClosed("judge-prompt")).toBe(false);
+    await save();
+    await waitFor(() => expect(isClosed("judge-prompt")).toBe(true));
+    expect(isClosed("evaluation-title")).toBe(true);
+    answer();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    await waitFor(() => expect(isClosed("judge-prompt")).toBe(false));
+    expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(PROMPT);
   });
 
   /** @scenario "What was tested stays after the first save" */
@@ -932,6 +988,24 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await save();
     await waitFor(() => expect(written("evaluators.assignLabel")).toHaveLength(2));
     expect(written("evaluators.update")).toHaveLength(1);
+  });
+
+  /** @scenario "Leaving with a label left to move asks first" */
+  it("asks before leaving until the label is moved", async () => {
+    store.failNext = ["evaluators.assignLabel"];
+    const { host } = renderSaved();
+    await setPrompt(PROMPT + " Say why.");
+    await save();
+    await user().click(await screen.findByTestId("move-label-production"));
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    await waitFor(() => expect(store.asksToLeave()).toBe(true));
+    await waitFor(() =>
+      expect(screen.queryByTestId("save-evaluator-dialog")).not.toBeInTheDocument(),
+    );
+    await save();
+    await waitFor(() => expect(written("evaluators.assignLabel")).toHaveLength(2));
+    await waitFor(() => expect(store.asksToLeave()).toBe(false));
   });
 
   /** @scenario "A label left to move follows a save that only renames" */

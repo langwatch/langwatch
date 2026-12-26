@@ -266,7 +266,7 @@ export function EvaluatorEditor({
   const unsaved = useUnsavedChanges({
     written: form.writtenAs,
     persisted: form.persistedAs,
-    isFollowUpChanged: false,
+    hasMore: form.pendingLabels.length > 0,
   });
   const uses = saved
     ? evaluatorUsesOf({
@@ -302,12 +302,14 @@ export function EvaluatorEditor({
               ...(saved ? [] : [{ href: `${listHref}/new`, label: "New evaluator" }]),
             ]}
           >
-            <EditableName
-              name={form.name}
-              onChange={form.setName}
-              nameError={form.hasAttempted ? form.issues.name : undefined}
-              placeholder="Name this evaluator"
-            />
+            <Box display="contents" inert={form.isCreating}>
+              <EditableName
+                name={form.name}
+                onChange={form.setName}
+                nameError={form.hasAttempted ? form.issues.name : undefined}
+                placeholder="Name this evaluator"
+              />
+            </Box>
             <VersionBadges latest={versions.latest} labels={versions.labels} />
           </EditorCrumbs>
           <HStack gap={1}>
@@ -337,6 +339,7 @@ export function EvaluatorEditor({
         >
           <Box
             ref={formPane}
+            inert={form.isCreating}
             display={isTestWide ? { base: "block", lg: "none" } : "block"}
             overflowY="auto"
             minHeight={0}

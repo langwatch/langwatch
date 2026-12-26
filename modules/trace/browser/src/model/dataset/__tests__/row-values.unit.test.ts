@@ -57,6 +57,49 @@ describe("filling a dataset's columns from rows of values", () => {
     });
   });
 
+  /** @scenario "A value fills the column named like it" */
+  it("prefers the value with the column's exact name", () => {
+    const names = ["Input", "input"];
+    expect(columnValuesOf({ columns: columnsNamed("input", "Input"), names, picks: {} })).toEqual({
+      input: "input",
+      Input: "Input",
+    });
+  });
+
+  /** @scenario "A value named like a field every row has gets a column of its own" */
+  it("stores a value named id or selected in a column of another name", () => {
+    const rows = [{ id: "order-7", selected: "yes", output: "Done." }];
+    const columns = columnsForRows(rows);
+    expect(columns.map(({ name }) => name)).toEqual(["id_", "selected_", "output"]);
+    const columnValues = columnValuesOf({
+      columns,
+      names: ["id", "selected", "output"],
+      picks: {},
+    });
+    expect(entriesOfRows({ rows, columnValues, now: 7 })).toEqual([
+      { id: "7-0", selected: true, id_: "order-7", selected_: "yes", output: "Done." },
+    ]);
+  });
+
+  /** @scenario "Picking a value keeps the other cells and the deselected rows" */
+  it("refills only the columns whose value changed", () => {
+    const filled = { question: "", output: "output" };
+    const entries = entriesOfRows({ rows: ROWS, columnValues: filled, now: 7 }).map((entry) => ({
+      ...entry,
+      output: "Edited",
+      selected: false,
+    }));
+    const columnValues = { question: "input", output: "output", score: "constructor" };
+    const held = { picks: {}, filled, entries };
+    expect(entriesOfRows({ rows: ROWS, columnValues, held, now: 9 })[1]).toEqual({
+      id: "7-1",
+      selected: false,
+      question: "Refund me",
+      output: "Edited",
+      score: "",
+    });
+  });
+
   it("keeps a pick over the name, an emptied column included", () => {
     const columns = columnsNamed("input", "output");
     const picks = { input: "output", output: "" };

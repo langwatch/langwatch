@@ -80,14 +80,20 @@ describe("given an evaluator edited on its own page", () => {
     ]);
   });
 
-  it("asks code that takes nothing for a variable to read", () => {
+  /** @scenario "Code that takes nothing cannot be saved" */
+  it("asks code that takes nothing for a variable to read, saved with inputs or not", () => {
     const judge: JudgeDraft = {
       ...DEFAULT_JUDGE,
       engine: "code",
       code: "class Code:\n    def __call__(self):\n        return {}\n",
     };
-    expect(evaluatorIssuesOf({ judge, variables: variablesReadBy({ judge }) })).toEqual([
-      { field: "code", message: "Give __call__ at least one variable to read." },
-    ]);
+    const saved = { type: "code", config: { inputs: [{ identifier: "output", type: "str" }] } };
+    for (const base of [undefined, saved]) {
+      expect(evaluatorIssuesOf({ judge, variables: variablesReadBy({ judge, base }) })).toEqual([
+        { field: "code", message: "Give __call__ at least one variable to read." },
+      ]);
+    }
+    const unread = { ...judge, code: "class Code:\n    pass\n" };
+    expect(variablesReadBy({ judge: unread, base: saved })).toEqual(["output"]);
   });
 });

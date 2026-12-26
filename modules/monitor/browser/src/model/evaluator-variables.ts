@@ -5,7 +5,11 @@
  */
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 
-import { codeParametersOf, takesAnyVariable } from "./online-evaluation-code-names.ts";
+import {
+  codeParametersOf,
+  isCallFollowed,
+  takesAnyVariable,
+} from "./online-evaluation-code-names.ts";
 import {
   codeInputsOf,
   judgeIssuesOf,
@@ -41,8 +45,8 @@ export function variablesReadBy({
 }): string[] {
   if (judge.engine === "code") {
     const parameters = codeParametersOf(judge.code);
-    const isOpen = parameters.length === 0 || takesAnyVariable(judge.code);
-    return isOpen ? [...new Set([...parameters, ...codeInputsOf(base)])] : parameters;
+    const isClosed = isCallFollowed(judge.code) && !takesAnyVariable(judge.code);
+    return isClosed ? parameters : [...new Set([...parameters, ...codeInputsOf(base)])];
   }
   if (judge.engine !== "llm_judge" && judge.engine !== "decision") return DEFAULT_VARIABLES;
   const named = [...new Set(promptVariablesOf(judgePromptText(judge)))];

@@ -583,7 +583,7 @@ export function OnlineEvaluationEditor({
   const unsaved = useUnsavedChanges({
     written: form.written,
     persisted: form.persisted,
-    isFollowUpChanged: hasFollowUps && followUps.isChanged,
+    hasMore: hasFollowUps && followUps.isChanged,
   });
 
   const onSave = () => {

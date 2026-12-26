@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  codeParametersOf,
   codeWithRename,
   isReservedInPython,
   namesInUseOf,
@@ -128,6 +129,19 @@ describe("a query variable renamed in a code judge", () => {
     expect(codeWithRename({ code, rename: RENAME })).toBe(code);
     const other = codeOf({ variable: "question", lines: ["return output"] });
     expect(codeWithRename({ code: other, rename: RENAME })).toBe(other);
+  });
+});
+
+describe("the variables a code judge takes", () => {
+  /** @scenario "The variables are the ones the judge reads" */
+  it.each([
+    ['output: str = "x" * LIMIT', ["output"]],
+    ["output=max(1, LIMIT), policy: dict[str, int] = BASE | {}", ["output", "policy"]],
+    ["key=lambda left, right: left * right, *, output", ["key", "output"]],
+    ["output, **kwargs", ["output"]],
+  ])("reads the parameters of %j and no name in a default", (parameters, taken) => {
+    const code = `class Code:\n    def __call__(self, ${parameters}):\n        return output\n`;
+    expect(codeParametersOf(code)).toEqual(taken);
   });
 });
 

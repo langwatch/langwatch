@@ -78,4 +78,14 @@ describe("given the examples of a run", () => {
     expect(testCountOf({ value: "20", fallback: 5 })).toBe(20);
     expect(testCountOf({ value: "many", fallback: 5 })).toBe(5);
   });
+
+  /** @scenario "A long list of rows is judged whole" */
+  it("still judges every row past a hundred, at most 10 at once", () => {
+    for (const count of [101, 750]) {
+      const { requests, atOnce } = testRequestsOf(rows(count));
+      expect(requests.flat()).toEqual(rows(count));
+      expect((requests[0]?.length ?? 0) * atOnce).toBeLessThanOrEqual(10);
+      expect(atOnce).toBeGreaterThanOrEqual(1);
+    }
+  });
 });
