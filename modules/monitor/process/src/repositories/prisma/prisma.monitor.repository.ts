@@ -15,6 +15,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   MonitorNotFoundError,
   type MonitorEndRule,
   type MonitorMatchPlan,
@@ -35,6 +36,7 @@ import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
+import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -67,6 +69,7 @@ const guardrailSelect = {
   parameters: true,
   evaluatorLabel: true,
   mappings: true,
+  piiPriceConfirmedAt: true,
   evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
@@ -187,6 +190,27 @@ export class PrismaMonitorRepository
     });
 
     return rows.map(mapMonitorWithEvaluator).toSorted(compareMonitorsForList);
+  }
+
+  async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
+    const { projectId, evaluatorId } = input;
+    return this.prisma.monitor.findMany({
+      where: { projectId, evaluatorId },
+      select: { id: true, name: true },
+      orderBy: { id: "asc" },
+    });
+  }
+
+  async findGuardrailsByEvaluator(
+    input: MonitorsOfEvaluatorInput,
+  ): Promise<MonitorWithEvaluator[]> {
+    const { projectId, evaluatorId } = input;
+    const rows = await this.prisma.monitor.findMany({
+      where: { projectId, evaluatorId, executionMode: "AS_GUARDRAIL" },
+      include: { evaluator: true },
+      orderBy: { id: "asc" },
+    });
+    return rows.map(mapMonitorWithEvaluator);
   }
 
   async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
@@ -347,11 +371,15 @@ export class PrismaMonitorRepository
     return row?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput): Promise<void> {
+  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     await whenPresent(input.id, () =>
       this.prisma.monitor.update({
         where: { id: input.id, projectId: input.projectId },
-        data: { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) },
+        data: {
+          enabled: input.enabled,
+          ...clearedWhenSwitched(input.enabled),
+          ...piiSwitchOf(input),
+        },
       }),
     );
   }
@@ -388,6 +416,8 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -412,6 +442,7 @@ export class PrismaMonitorRepository
         systemCreated: input.systemCreated ?? false,
         batchStartsAt: input.batchStartsAt ?? null,
         preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
+        ...piiSwitchOf(input),
         ...queryColumns(input),
       },
     });
@@ -481,10 +512,12 @@ export class PrismaMonitorRepository
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    switchOff?: true;
   }): Promise<boolean> {
     const revision = toDate(input.revision);
     const { query, queryOnlyPreconditions } = input;
-    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor.
+    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor. A
+    // switch-off is one: a save that read the monitor on must not switch it on again.
     const { count } = await this.prisma.monitor.updateMany({
       where: {
         id: input.id,
@@ -496,7 +529,8 @@ export class PrismaMonitorRepository
       },
       data: {
         checkType: input.checkType,
-        updatedAt: revision,
+        updatedAt: input.switchOff ? toDate(switchOffRevisionOf(input.revision)) : revision,
+        ...(input.switchOff ? { enabled: false, piiPriceConfirmedAt: null } : {}),
         ...(queryOnlyPreconditions
           ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }
           : {}),
@@ -537,6 +571,8 @@ export class PrismaMonitorRepository
       evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -598,6 +634,8 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -614,6 +652,7 @@ export class PrismaMonitorRepository
       enabled: input.enabled,
       executionMode: input.executionMode,
       ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
     };
 
     const where = { experimentId: input.experimentId, projectId: input.projectId };

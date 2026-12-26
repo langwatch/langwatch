@@ -299,6 +299,31 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And an evaluation outside a guardrail still fails with pii_model_plan_required
 
     @integration
+    Scenario: A switched-off PII guardrail lets text through
+      Given a saved PII evaluator whose only guardrail is switched off, and an online evaluation of it that is on
+      When the guardrails API is called with the guardrail's slug or with "evaluators/" and the evaluator's
+      Then the answer is skipped with passed true, whatever the text and with the editor flag on or off
+      And nothing runs and nothing is billed
+
+    @integration
+    Scenario: A PII evaluator with a guardrail still on runs
+      Given a saved PII evaluator with one guardrail on and one off, or with none
+      When the guardrails API is called with the evaluator's slug
+      Then the evaluator runs
+
+    @integration
+    Scenario: A switched-off guardrail is judged by the evaluator it runs now
+      Given a switched-off guardrail whose evaluator was changed since, from PII detection to an LLM judge or the other way round
+      When the gateway asks whether it lets text through
+      Then it does only when the evaluator is PII detection now
+
+    @integration
+    Scenario: Another evaluator called by its slug ignores its switched-off guardrails
+      Given a saved evaluator that is not PII detection, whose only guardrail is switched off
+      When the guardrails API is called with the evaluator's slug
+      Then the evaluator runs
+
+    @integration
     Scenario: Another evaluator's guardrail that errors still passes
       Given an exact match guardrail whose evaluator errors
       When the guardrails API runs it

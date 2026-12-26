@@ -1165,6 +1165,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
       batchStartsAt: "omit", // the batch clock's first window, internal to it (ADR-266)
       evaluatorSince: "omit", // read by a backtest alone, to leave out older verdicts (ADR-244)
+      piiEnabledAt: "omit", // read by the upgrade's move alone (ADR-274)
+      piiPriceConfirmedAt: "omit", // read before a PII check runs (ADR-274)
       preconditionsAfterQuery: "omit", // whether a match answers to the preconditions (ADR-274)
     },
   }),
