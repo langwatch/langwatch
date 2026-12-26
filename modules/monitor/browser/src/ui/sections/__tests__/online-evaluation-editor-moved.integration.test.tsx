@@ -329,6 +329,26 @@ describe("given a moved evaluation with a kept condition", () => {
     expect(wrote("backtestList").at(-1)).toMatchObject({ preconditions: KEPT });
   });
 
+  /** @scenario "Conditions no run can read show under Only when and judge nothing" */
+  it("shows a stored {} and sends a condition no trace meets, until it is removed", async () => {
+    await open(saved(JUDGE, { preconditions: {}, preconditionsAfterQuery: true }));
+    const block = within(screen.getByTestId("only-when"));
+    expect(block.getByTestId("only-when-note")).toHaveTextContent(
+      "This condition cannot be read, so nothing is judged. Remove it to judge everything the query matches.",
+    );
+    const unmet = [{ field: "traces.error", rule: "is", value: "query_only" }];
+    expect(wrote("preview").at(-1)).toMatchObject({ preconditions: unmet });
+    expect(wrote("estimate").at(-1)).toMatchObject({ preconditions: unmet });
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual({});
+
+    await user().click(block.getByRole("button", { name: "Remove" }));
+    await pause();
+    expect(screen.queryByTestId("only-when")).toBeNull();
+    expect(wrote("preview").at(-1)).not.toHaveProperty("preconditions");
+  });
+
   /** @scenario "Test it and the estimate apply the kept conditions" */
   it("sends an edited value, and nothing while it is empty", async () => {
     await open(saved(JUDGE, { preconditions: KEPT }));

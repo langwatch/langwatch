@@ -24,6 +24,7 @@ import {
   withConditionField,
   type ConditionsApply,
   type KeptCondition,
+  type KeptConditions,
 } from "../../model/online-evaluation-preconditions.ts";
 
 function ConditionSelect({
@@ -140,19 +141,29 @@ const APPLY_NOTES: Readonly<Record<ConditionsApply, string | undefined>> = {
   batch: "A batch judges everything the query matches, so they do not apply at Batch level.",
 };
 
+/** The same for a stored condition no run can read, which no trace meets. */
+const UNREADABLE_NOTES: Readonly<Record<ConditionsApply, string | undefined>> = {
+  applied:
+    "This condition cannot be read, so nothing is judged. Remove it to judge everything the query matches.",
+  not_yet: "This condition cannot be read. Once you save, nothing is judged until you remove it.",
+  batch: APPLY_NOTES.batch,
+};
+
 export function OnlyWhenConditions({
-  conditions,
+  kept,
   onChange,
   issue,
   apply,
 }: {
-  conditions: readonly KeptCondition[];
+  kept: KeptConditions;
   onChange: (conditions: readonly KeptCondition[]) => void;
   /** What stops these conditions from saving, shown once Save was pressed. */
   issue: string | undefined;
   apply: ConditionsApply;
 }) {
   const errorId = useId();
+  const conditions = kept.kind === "list" ? kept.conditions : [];
+  const note = (kept.kind === "list" ? APPLY_NOTES : UNREADABLE_NOTES)[apply];
   const replace = (index: number, next: KeptCondition) =>
     onChange(conditions.map((condition, at) => (at === index ? next : condition)));
   const remove = (index: number) => onChange(conditions.filter((_, at) => at !== index));
@@ -163,12 +174,12 @@ export function OnlyWhenConditions({
           Only when
         </Text>
         <Button size="xs" variant="ghost" onClick={() => onChange([])}>
-          Remove all
+          {kept.kind === "list" ? "Remove all" : "Remove"}
         </Button>
       </HStack>
-      {APPLY_NOTES[apply] && (
+      {note && (
         <Text textStyle="xs" color="fg.muted" marginBottom={2} data-testid="only-when-note">
-          {APPLY_NOTES[apply]}
+          {note}
         </Text>
       )}
       <VStack align="stretch" gap={2}>

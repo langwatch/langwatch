@@ -1707,6 +1707,36 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     expect(await previewWith(manyOf(300, () => true))).not.toHaveProperty("checkedMatches");
   });
 
+  /** @scenario "The kept conditions are checked on 200 matches at most" */
+  it("checks 200 traces when a statement that repeats its rows gave more", async () => {
+    const ids = Array.from(
+      { length: 301 },
+      (_, index) => `trace-${String(index).padStart(3, "0")}`,
+    );
+    const rows = Object.fromEntries(ids.map((id) => [id, { input: "hello", output: "" }]));
+    const [first = "", ...rest] = ids;
+    const keyRows = [...Array.from({ length: 100 }, () => first), ...rest];
+    const { service } = harness({ traces: rows, keyRows });
+
+    const preview = await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+
+    expect(preview).toMatchObject({ traces: [], hasMore: true, checkedMatches: 200 });
+  });
+
+  /** @scenario "Conditions no run can read list nothing, and no trace is read for them" */
+  it("lists nothing for the condition no trace meets", async () => {
+    const { service, runs } = harness({ traces });
+    const unmet: typeof preconditions = [
+      { field: "traces.error", rule: "is", value: "query_only" },
+    ];
+
+    const input = { ...previewOf(), preconditions: unmet };
+    expect((await service.preview({ input, by: USER })).traces).toEqual([]);
+    const tested = await service.test({ input: inputOf({ preconditions: unmet }), by: USER });
+    expect(tested.traces).toEqual([]);
+    expect(runs).toEqual([]);
+  });
+
   /** @scenario "A batch is tested without the kept conditions, as it runs" */
   it("judges every match at batch level", async () => {
     const { service } = harness({ traces });
