@@ -1,12 +1,13 @@
 /**
  * How a monitor save checks its check type: built-in evaluators against their settings schema, the
- * rest on their type alone, `langwatch/query` (ADR-247) and `langwatch/topic_clustering` (ADR-262)
- * included: their settings live on the evaluator, which validates them.
+ * rest on their type alone: query (ADR-247) and topic clustering (ADR-262), whose settings the
+ * evaluator validates, and a retired evaluator (ADR-286), which runs as its judge.
  */
 import {
   AVAILABLE_EVALUATORS,
   evaluatorsSchema,
   type EvaluatorTypes,
+  isRetiredEvaluatorType,
   QUERY_EVALUATOR_TYPE,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
@@ -22,6 +23,7 @@ export function monitorCheckKindOf(checkType: string): MonitorCheckKind {
     checkType === QUERY_EVALUATOR_TYPE ||
     checkType === TOPIC_CLUSTERING_EVALUATOR_TYPE ||
     checkType === "workflow" ||
+    isRetiredEvaluatorType(checkType) ||
     checkType.startsWith("code/") ||
     checkType.startsWith("custom/");
   if (isTypeOnly) return "type_only";

@@ -103,7 +103,6 @@ func NewRouter(deps RouterDeps) http.Handler {
 			s.Post("/execute_sync", executeSyncHandler(deps.App))
 			s.Post("/execute", executeStreamHandler(deps.App, deps.StreamHeartbeat, deps.StreamIdleTimeout))
 		})
-		g.Post("/evaluators/lingua/language_detection/evaluate", languageDetectionHandler)
 		g.HandleFunc("/proxy/v1/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
 		g.HandleFunc("/proxy/v1beta/*", proxyPassthroughHandler(deps.PlaygroundProxy, deps.ModelCatalog))
 	})

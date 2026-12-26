@@ -490,7 +490,7 @@ export class IngestionSourceService {
         "Failed to sync ingestion pull process; boot reconciliation will retry",
         {
           sourceId: source.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
       );
     }

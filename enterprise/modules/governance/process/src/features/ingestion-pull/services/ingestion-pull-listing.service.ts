@@ -204,7 +204,7 @@ export class IngestionPullListingService {
     return result;
   }
 
-  /** The message goes to the log only: the durable event carries a reason code, never provider text. */
+  /** The error goes to the log only: the durable event carries a reason code, never provider text. */
   private retryOrGiveUp({
     error,
     execution,
@@ -219,7 +219,7 @@ export class IngestionPullListingService {
       requestId: execution.listing.requestId,
       attempt: execution.attempt,
       errorType: error instanceof Error ? error.name : typeof error,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     };
     if (execution.attempt >= this.deps.maxAttempts) {
       this.deps.logger.warn(context, `${what} listing failed; attempts spent`);

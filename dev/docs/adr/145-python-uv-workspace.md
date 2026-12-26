@@ -53,7 +53,7 @@ workspace build otherwise lands in the root `dist/`.
 
 **`services/langevals` stays out deliberately.** A uv workspace resolves every
 member into one lockfile, and the evaluator packages are a dependency zoo
-(ragas, presidio, lingua and friends) with a prerelease cadence of their own;
+(ragas, presidio and friends) with a prerelease cadence of their own;
 forcing them into the SDK's resolution would let an evaluator pin veto an SDK
 upgrade and vice versa. It is already its own multi-package workspace and
 keeps its own lock. Revisit if its dependency surface ever shrinks.

@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import { createLogger } from "@langwatch/observability";
 
+import { CLUSTER_HOSTS } from "./cluster-replicas.ts";
 import { settingsUnknownToManagedServer } from "./managed-server.settings.ts";
 import { mergeTreeEngineOf } from "./merge-tree-engine.ts";
 
@@ -694,13 +695,8 @@ export function gooseVersionSyncStatement({
   return `SYSTEM SYNC REPLICA ON CLUSTER ${config.clusterName} ${config.database}.goose_db_version LIGHTWEIGHT`;
 }
 
-/**
- * The most replicas any shard of the cluster has. A Replicated database also lists a cluster under
- * its own name (rows with database_shard_name set), so a same-named one counted each replica twice;
- * the server's configured rows win, and the database's count only when it is the sole definition.
- */
-const CLUSTER_REPLICAS_QUERY = `SELECT toUInt32(if(countIf(database_shard_name = '') > 0,
-    countIf(database_shard_name = ''), count())) AS replicas FROM system.clusters
+/** The most replicas any shard of the cluster has. */
+const CLUSTER_REPLICAS_QUERY = `SELECT toUInt32(${CLUSTER_HOSTS}) AS replicas FROM system.clusters
   WHERE cluster = {cluster:String} GROUP BY shard_num ORDER BY replicas DESC LIMIT 1`;
 
 async function readClusterReplicas({
@@ -1289,7 +1285,7 @@ export async function runMigrations(options: GooseOptions = {}): Promise<void> {
   } catch (error) {
     if (error instanceof MigrationError) {
       logger.error(
-        { phase: error.phase, error },
+        { phase: error.phase, replicas: describeTooFewReplicas(error.cause) ?? undefined, error },
         `ClickHouse migration failed in ${error.phase} phase`,
       );
     } else {

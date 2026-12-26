@@ -76,7 +76,7 @@ export class HttpDatabricksServingEndpointChannel implements DatabricksServingEn
     if (response.ok) return;
     throw new KillSwitchPlatformError({
       code: httpPlatformCodeOf(response.status),
-      message: `Databricks answered HTTP ${response.status} ${response.statusText} to ${path}`,
+      message: `Databricks answered HTTP ${response.status} to ${path}`,
     });
   }
 }

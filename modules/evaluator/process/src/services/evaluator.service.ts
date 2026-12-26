@@ -32,6 +32,7 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import {
+  assertNotRetired,
   builtInEvaluatorWithFields,
   codeEvaluatorWithFields,
 } from "../rules/evaluator-fields.rules.ts";
@@ -177,6 +178,8 @@ export class EvaluatorService {
     if (parsed.data === "code") {
       codeEvaluatorConfigSchema.parse(config);
     }
+    // A copy carries its source as it is, a check the upgrade has not moved yet included.
+    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({

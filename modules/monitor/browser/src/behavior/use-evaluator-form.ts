@@ -15,7 +15,6 @@ import {
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
-import { keptConditionsOf, sentConditionsOf } from "../model/online-evaluation-preconditions.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
@@ -27,7 +26,6 @@ import {
   judgeAnswersOf,
   levelFieldsOf,
   sentEndRuleOf,
-  settingsOf,
   withoutFilledModel,
 } from "./use-online-evaluation-form.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
@@ -41,6 +39,8 @@ export type SavedEvaluator = Readonly<{
   base: JudgeBase;
 }>;
 
+type Revision = EditOrigin["monitor"]["updatedAt"];
+
 /** An online evaluation's query as it stands under Test it. */
 export type SharedQuery = Readonly<{
   origin: EditOrigin;
@@ -48,6 +48,8 @@ export type SharedQuery = Readonly<{
   fields: ReturnType<typeof levelFieldsOf> & { endRule: ReturnType<typeof sentEndRuleOf> };
   /** The same fields as the page opened on them. */
   opened: string;
+  /** When the online evaluation was last changed, as the page opened on it; a save holds to it. */
+  revision: Revision;
   isConfirmed: boolean;
   /** Whether its check answered that it cannot be saved, rather than not answering yet. */
   isWrong: boolean;
@@ -61,7 +63,7 @@ export function sharedQueryOf({
 }: {
   origin: EditOrigin;
   what: WhatToEvaluate;
-  opened?: string | undefined;
+  opened?: Pick<SharedQuery, "opened" | "revision"> | undefined;
 }): SharedQuery {
   const fields = {
     ...levelFieldsOf({ what, sample: origin.monitor.sample }),
@@ -70,7 +72,8 @@ export function sharedQueryOf({
   return {
     origin,
     fields,
-    opened: opened ?? JSON.stringify(fields),
+    opened: opened?.opened ?? JSON.stringify(fields),
+    revision: opened?.revision ?? origin.monitor.updatedAt,
     isConfirmed: what.isConfirmed,
     isWrong: isQueryWrong(what),
     variables: what.parts.variables.map(({ name }) => name),
@@ -93,12 +96,14 @@ type SavedEvaluatorResult = Readonly<{
 
 type Failed = (failure: { error: unknown; fallbackTitle: string; title?: string }) => void;
 
+type WrittenQuery = Readonly<{ fields: string; query: string; revision: Revision }>;
+
 /** What earlier saves of this visit wrote, part by part. */
 type Written = Readonly<{
   name: string | undefined;
   write: JudgeWrite | undefined;
-  /** Each online evaluation's fields as last saved, by id. */
-  queries: Readonly<Record<string, string>>;
+  /** Each online evaluation's fields as last saved, and when, by id. */
+  queries: Readonly<Record<string, WrittenQuery>>;
   /** Labels still to move to the version already written. */
   pending: Readonly<{ version: number; labels: readonly string[] }> | undefined;
 }>;
@@ -112,7 +117,7 @@ function useSaveApi() {
     create: monitorApi.evaluators.create.useMutation(),
     update: monitorApi.evaluators.update.useMutation(),
     assignLabel: monitorApi.evaluators.assignLabel.useMutation(),
-    updateMonitor: monitorApi.monitors.update.useMutation(),
+    patchMonitor: monitorApi.monitors.patch.useMutation(),
   };
 }
 
@@ -123,51 +128,53 @@ type SaveCalls = Readonly<{
   onFailed: Failed;
 }>;
 
-/** Writes one online evaluation's query; false when it failed. */
+/**
+ * Writes one online evaluation's query alone, on the evaluation as this page read or last saved
+ * it, so an edit made elsewhere since is never written over; undefined when it failed.
+ */
 async function saveQuery({
   calls: { api, projectId, onFailed },
-  query: { origin, fields },
+  query: { origin, fields, revision },
+  written,
 }: {
   calls: SaveCalls;
   query: SharedQuery;
-}): Promise<boolean> {
-  const { monitor } = origin;
+  written: WrittenQuery | undefined;
+}): Promise<WrittenQuery | undefined> {
+  const { id, name } = origin.monitor;
+  const isReadSince = !written || revision > written.revision;
   try {
-    await api.updateMonitor.mutateAsync({
+    const { updatedAt } = await api.patchMonitor.mutateAsync({
       projectId,
-      id: monitor.id,
-      name: monitor.name,
-      checkType: monitor.checkType,
-      settings: settingsOf({ monitor, isJudgeKept: true }),
-      executionMode: "ON_MESSAGE",
-      ...fields,
-      dailyCapUsd: monitor.dailyCapUsd ?? null,
-      evaluatorLabel: monitor.evaluatorLabel ?? null,
-      preconditions: sentConditionsOf(keptConditionsOf(origin)),
-      mappings: monitor.mappings ?? null,
-      evaluatorId: origin.evaluatorId,
+      id,
+      revision: isReadSince ? revision : written.revision,
+      changes: fields,
     });
+    void api.utils.monitors.getById.invalidate({ projectId, id });
+    return { fields: JSON.stringify(fields), query: fields.query, revision: updatedAt };
   } catch (error) {
-    onFailed({ error, fallbackTitle: `Couldn't save the query of ${monitor.name}` });
-    return false;
+    onFailed({ error, fallbackTitle: `Couldn't save the query of ${name}` });
+    return undefined;
   }
-  void api.utils.monitors.getById.invalidate({ projectId, id: monitor.id });
-  return true;
 }
 
 /** Writes the queries changed under Test it, in turn; false when one failed. */
 async function saveQueries({
   calls,
   queries,
+  written,
   onWritten,
 }: {
   calls: SaveCalls;
   queries: readonly SharedQuery[];
-  onWritten: (query: SharedQuery) => void;
+  written: Written["queries"];
+  onWritten: (saved: Readonly<{ id: string; query: WrittenQuery }>) => void;
 }): Promise<boolean> {
   for (const query of queries) {
-    if (!(await saveQuery({ calls, query }))) return false;
-    onWritten(query);
+    const { id } = query.origin.monitor;
+    const saved = await saveQuery({ calls, query, written: written[id] });
+    if (!saved) return false;
+    onWritten({ id, query: saved });
   }
   if (queries.length > 0) {
     await refreshOnlineEvaluationList({
@@ -308,7 +315,7 @@ function changedQueriesOf({
 }): SharedQuery[] {
   return queries.filter(
     ({ origin, fields, opened }) =>
-      JSON.stringify(fields) !== (written[origin.monitor.id] ?? opened),
+      JSON.stringify(fields) !== (written[origin.monitor.id]?.fields ?? opened),
   );
 }
 
@@ -386,11 +393,9 @@ function useSaveEvaluator({
     saveQueries({
       calls,
       queries,
-      onWritten: ({ origin, fields }) =>
-        setWritten((current) => ({
-          ...current,
-          queries: { ...current.queries, [origin.monitor.id]: JSON.stringify(fields) },
-        })),
+      written: written.queries,
+      onWritten: ({ id, query }) =>
+        setWritten((current) => ({ ...current, queries: { ...current.queries, [id]: query } })),
     });
   return { written, saveNew, saveExisting, saveChangedQueries };
 }
@@ -503,6 +508,8 @@ export function useEvaluatorForm({
     isCreating: isSaving && saved === undefined,
     isJudgeChanged,
     changedQueries,
+    /** The queries this page saved, and when, by online evaluation. */
+    savedQueries: written.queries,
     /** Labels an earlier save still has to move. */
     pendingLabels: written.pending?.labels ?? [],
     /** Whether Save would write anything. */

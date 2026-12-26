@@ -1613,7 +1613,7 @@ LWQL_POSTGRES_READER_PASSWORD
   per node core: eight on an 8-vCPU node, sixty-four on a 64-vCPU one.
 
   That matters because the pool is not cheap. Each worker lazily loads its OWN
-  copy of every local model it serves (PII detection, language detection), so
+  copy of every local model it serves (PII detection), so
   resident memory grows by roughly 2.1Gi per worker as traffic round-robins
   across the pool, until every worker holds every model. Measured on a 1-CPU
   container on an 8-vCPU node: 11Gi and still climbing, having OOM-killed at

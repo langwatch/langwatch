@@ -22,6 +22,8 @@ export interface OrganizationMoveRecord {
   readonly recordedLabel: string | null;
   /** When the copy the move builds on began; null where no full copy ended for its direction. */
   readonly copiedSince: Instant | null;
+  /** When it last switched under this label, until a move the other way records its own copy. */
+  readonly switchedAt: Instant | null;
   readonly note: string | null;
 }
 
@@ -56,6 +58,9 @@ export type OrganizationMoveClient = OrganizationMoveRows & {
   $transaction<Result>(run: (client: OrganizationMoveRows) => Promise<Result>): Promise<Result>;
 };
 
+/** The note of a move that ended, whose row nothing changes until the next one. */
+const SWITCHED = "Switched";
+
 const recordSchema = z.object({
   number: z.number().int(),
   phase: z.enum(["open", "held"]),
@@ -64,6 +69,7 @@ const recordSchema = z.object({
   direction: z.enum(["out", "back"]).nullable(),
   recordedLabel: z.string().nullable(),
   copiedSince: z.date().transform(fromDate).nullable(),
+  switchedAt: z.date().transform(fromDate).nullable(),
   note: z.string().nullable(),
 });
 
@@ -115,6 +121,8 @@ export class OrganizationMoveLedger {
     const rows = await this.options.prisma.$queryRaw<unknown[]>(Prisma.sql`
       SELECT COALESCE(m."number", 0) AS "number", COALESCE(m."phase", 'open') AS "phase",
              m."writeDatabase", m."writeRole", m."direction", m."copiedSince", m."note",
+             CASE WHEN m."note" = ${SWITCHED} AND m."copiedSince" IS NULL
+               AND m."label" = ${this.options.label} THEN m."updatedAt" END AS "switchedAt",
              o."privateClickHouseLabel" AS "recordedLabel"
       FROM "Organization" o
       LEFT JOIN "ClickHouseServerMove" m ON m."organizationId" = ${this.options.organizationId}
@@ -267,7 +275,7 @@ export class OrganizationMoveLedger {
         UPDATE "ClickHouseServerMove"
         SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "writeRole" = NULL,
             "returnRole" = NULL, "direction" = NULL, "copiedSince" = NULL, "heldSince" = NULL,
-            "heldUntil" = NULL, "note" = 'Switched', "updatedAt" = ${DATABASE_NOW}
+            "heldUntil" = NULL, "note" = ${SWITCHED}, "updatedAt" = ${DATABASE_NOW}
         WHERE "organizationId" = ${organizationId} AND "number" = ${number}
           AND "phase" = 'held' AND "heldUntil" > ${DATABASE_CLOCK}
       `);

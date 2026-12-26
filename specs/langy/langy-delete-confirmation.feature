@@ -18,6 +18,12 @@ Feature: Removing something with Langy needs a confirmation click
     And a card asks the person "Delete evaluator "Toxicity check" (…city)?" with the options Yes and No
     And the evaluator still exists
 
+  @regression @unit
+  Scenario: The panel reads the waiting card from the process that serves it
+    Given Langy tried to delete the evaluator and a card is waiting
+    When the panel asks the api, which only sends on the conversation's pipeline, for its cards
+    Then the api answers with the waiting card and its options Yes and No
+
   @integration
   Scenario: A click on Yes lets the same delete run once
     Given the person clicked Yes on the card for the evaluator
@@ -142,6 +148,27 @@ Feature: Removing something with Langy needs a confirmation click
     Then the evaluator is deleted
     And no card is shown
 
+  @regression @unit
+  Scenario: Langy asks for the click in a team conversation too
+    Given a team conversation, whose key no person owns
+    When Langy deletes the evaluator
+    Then the request is refused with langy_confirmation_required
+    And the card is shown on the turn that is running in that conversation
+    And once a person clicks Yes, the same delete runs
+
+  @regression @unit
+  Scenario: A team conversation's card shows on the turn running now
+    Given a team conversation whose key was replaced while Langy's worker kept the older one
+    When Langy deletes the evaluator in a later turn
+    Then the card is shown on that later turn, not on the one the older key was made for
+
+  @regression @unit
+  Scenario: A team conversation's key that lost its conversation is refused
+    Given a team conversation's key with no record of its conversation
+    When Langy deletes the evaluator
+    Then the request is refused with langy_confirmation_required
+    And nothing is deleted
+
   @unit
   Scenario: A waiting card is not shown twice
     Given a card is waiting for the evaluator
@@ -155,6 +182,28 @@ Feature: Removing something with Langy needs a confirmation click
     When the person clicks Yes on the card
     Then the card is still answerable
     And Langy's next turn, with a new key in the same conversation, deletes the evaluator
+
+  @integration
+  Scenario: A click while the turn still runs starts the next turn once it ends
+    Given the turn that showed the card is still running
+    When the person clicks Yes on the card
+    Then the click is recorded at once, for that card only
+    And it waits at the end of the thread as queued, starting no second turn
+    And when the turn ends, one follow-up turn carries the click
+    And a second click on the card adds nothing
+
+  @integration
+  Scenario: A click made before Stop waits for Send now
+    Given the person clicked Yes while the turn runs
+    When they press Stop, whether or not the click was recorded yet
+    Then the follow-up is not sent on its own
+
+  @integration
+  Scenario: A click the running turn is waiting on starts no turn
+    Given Langy asked with its question tool and the turn waits for the answer
+    When the person picks an option
+    Then the answer goes back to the tool
+    And no follow-up turn is queued
 
   @unit
   Scenario: A click on a card that stopped waiting is sent as a message and still counts

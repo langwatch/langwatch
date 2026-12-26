@@ -17,7 +17,7 @@ import {
   queryEngineOfSettings,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "./evaluator-engine.ts";
-import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
+import { AVAILABLE_EVALUATORS, findEvaluatorDefinitions } from "./evaluators.ts";
 
 const JUDGE_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail: "langevals/llm_boolean",
@@ -110,7 +110,7 @@ export function deriveEvaluatorEngine({
   if (
     type !== "evaluator" ||
     !evaluatorType ||
-    !Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+    findEvaluatorDefinitions(evaluatorType).length === 0
   ) {
     return { kind: "unknown_evaluator_type", evaluatorType };
   }

@@ -1,12 +1,17 @@
+/** The fields an evaluator reads and answers with, and the types a new one may name. */
 import {
-  AVAILABLE_EVALUATORS,
   codeEvaluatorConfigSchema,
-  evaluatorConfigSchema,
-  fieldType,
-  standardEvaluatorOutputFields,
   type Evaluator,
+  type EvaluatorConfig,
+  evaluatorConfigSchema,
   type EvaluatorField,
+  EvaluatorInvalidTypeError,
   type EvaluatorWithFields,
+  fieldType,
+  findEvaluatorDefinitions,
+  isRetiredEvaluatorType,
+  refusedEvaluatorTypeMessage,
+  standardEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
 
 function evaluatorResultFieldType(identifier: string): string {
@@ -16,7 +21,7 @@ function evaluatorResultFieldType(identifier: string): string {
   return "str";
 }
 
-/** A code evaluator with the inputs and outputs its config declares. */
+/** A code evaluator with the fields its own config declares. */
 export function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
   const config = codeEvaluatorConfigSchema.safeParse(evaluator.config);
 
@@ -27,16 +32,14 @@ export function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFiel
   };
 }
 
-/** A catalogue evaluator with the fields its definition reads and answers. */
+/** A built-in evaluator with the fields its catalogue entry names. */
 export function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
   const evaluatorConfig = evaluatorConfigSchema.safeParse(evaluator.config);
   const evaluatorType =
     evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
       ? evaluatorConfig.data.evaluatorType
       : undefined;
-  const definition = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS]
-    : undefined;
+  const [definition] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
   const fields: EvaluatorField[] = definition
     ? [
         ...definition.requiredFields.map((identifier) => ({
@@ -62,4 +65,10 @@ export function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithF
     fields,
     outputFields: outputFields.length ? outputFields : [...standardEvaluatorOutputFields],
   };
+}
+
+/** A new evaluator cannot name a retired id; its template asks the same question (ADR-286). */
+export function assertNotRetired({ evaluatorType }: EvaluatorConfig): void {
+  if (typeof evaluatorType !== "string" || !isRetiredEvaluatorType(evaluatorType)) return;
+  throw new EvaluatorInvalidTypeError(evaluatorType, refusedEvaluatorTypeMessage(evaluatorType));
 }

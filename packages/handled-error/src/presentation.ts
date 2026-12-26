@@ -1419,6 +1419,10 @@ const presentations = {
     describe: () =>
       "This evaluation runs with its evaluator's settings. Change them on the evaluator instead.",
   },
+  monitor_changed: {
+    title: "This online evaluation changed since you opened it",
+    describe: () => "Your change was not saved. Reload the page, then make it again.",
+  },
   monitor_not_found: {
     title: "Online evaluation not found",
     describe: () => "It may have been deleted. Reload the list and pick another one.",
@@ -7453,6 +7457,10 @@ const presentations = {
   virtual_key_provider_credential_destination_refused: {
     title: "The gateway does not call that address",
     describe: () => OUTBOUND_REFUSAL_REMEDY,
+  },
+  virtual_key_changed: {
+    title: "This virtual key changed in the meantime",
+    describe: () => "Someone saved this key after you opened it. Check it and try again.",
   },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the

@@ -86,7 +86,26 @@ const KEYS: Record<string, RestResolvedProjectCredential> = {
     ingestionTemplateId: null,
     project: PROJECT,
   },
+  team: ownerlessKey("team-key", { isLangyTeamKey: true }),
+  service: ownerlessKey("service-key"),
 };
+
+/** A key no person owns: a team conversation's, or a project's own. */
+function ownerlessKey(
+  apiKeyId: string,
+  marks: { isLangyTeamKey?: true } = {},
+): RestResolvedProjectCredential {
+  return {
+    type: "apiKey",
+    apiKeyId,
+    userId: null,
+    organizationId: "org-1",
+    ingestSourceType: null,
+    ingestionTemplateId: null,
+    ...marks,
+    project: PROJECT,
+  };
+}
 
 const door: RestIdentity = {
   authenticate: ({ request }) => {
@@ -106,6 +125,14 @@ const KEY_DOOR_KEYS: Record<string, RestKeyDoorPrincipal | null> = {
     organizationId: "org-1",
     resolvedProject: { id: "project-1", teamId: "team-1" },
     isLangySessionKey: true,
+  },
+  team: {
+    kind: "apiKey",
+    apiKeyId: "team-key",
+    userId: null,
+    organizationId: "org-1",
+    resolvedProject: { id: "project-1", teamId: "team-1" },
+    isLangyTeamKey: true,
   },
   personal: {
     kind: "apiKey",
@@ -379,7 +406,34 @@ describe("a route marked as removing something", () => {
     });
   });
 
+  describe("when a key no person owns deletes a record", () => {
+    it("asks the gate for the key of a team conversation, and not for any other", async () => {
+      const remove = (token: string) =>
+        call({ gate: gateFor([]), token, method: "DELETE", path: "/ev-1" });
+
+      await expect(remove("team")).resolves.toMatchObject({
+        status: 409,
+        body: { code: "langy_confirmation_required" },
+      });
+      expect(ran).toEqual([]);
+      await expect(remove("service")).resolves.toMatchObject({ status: 200 });
+      expect(ran).toEqual(["remove"]);
+      expect(asked.map(({ request }) => request.apiKeyId)).toEqual(["team-key"]);
+    });
+  });
+
   describe("when no module bound a gate", () => {
+    it("refuses a team conversation's key too, and a project's own key still runs", async () => {
+      const remove = (token: string) =>
+        call({ gate: undefined, token, method: "DELETE", path: "/x" });
+
+      await expect(remove("team")).resolves.toMatchObject({
+        status: 409,
+        body: { code: "langy_confirmation_required" },
+      });
+      await expect(remove("service")).resolves.toMatchObject({ status: 200 });
+    });
+
     it("refuses a Langy key rather than run unconfirmed", async () => {
       const answer = await call({ gate: undefined, token: "langy", method: "DELETE", path: "/x" });
 
@@ -477,6 +531,19 @@ describe("a route marked as removing something", () => {
       expect(asked.map(({ request }) => [request.apiKeyId, request.projectId])).toEqual([
         ["langy-key", "project-1"],
       ]);
+    });
+
+    /** @scenario "A Langy key needs the click on every door that lets a key in" */
+    it("asks for a team conversation's key too", async () => {
+      const answer = await call({
+        gate: gateFor([]),
+        token: "team",
+        method: "POST",
+        path: "/vk-1/revoke",
+      });
+
+      expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+      expect(ran).toEqual([]);
     });
 
     it("lets a person's own key through without asking", async () => {

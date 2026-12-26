@@ -146,9 +146,8 @@ function SelectedValueText({
           as="span"
           textStyle="xs"
           color="fg.subtle"
-          minWidth={0}
-          flexShrink={4}
-          truncate
+          flexShrink={0}
+          whiteSpace="nowrap"
           data-testid="provider-model-selector-detail"
         >
           {detail}

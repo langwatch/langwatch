@@ -158,6 +158,23 @@ describe.skipIf(!DB_URL)("given an organization whose writes go through a move",
       });
     });
 
+    /** @scenario "The record keeps the time of a switch for the move back" */
+    it("says when it switched until a move back recorded its own copy", async () => {
+      await serve({ processId: "api-1" });
+      await report({ processId: "api-1", number: prepared });
+      const before = await ledger.now();
+      await flip({ number: await ledger.hold({ number: prepared, forMs: 10_000 }) });
+      const options = { prisma, organizationId, rosterTable: roster };
+      const ofAnotherLabel = OrganizationMoveLedger.create({ ...options, label: "globex" });
+      const { switchedAt } = await ledger.read();
+      const elsewhere = await ofAnotherLabel.read();
+      await ledger.recordCopied({ direction: "back", since: before });
+
+      expect(switchedAt?.epochMilliseconds).toBeGreaterThanOrEqual(before.epochMilliseconds);
+      expect(elsewhere.switchedAt).toBeNull();
+      expect(await ledger.read()).toMatchObject({ switchedAt: null, direction: "back" });
+    });
+
     it("takes in a process that started to serve since, from an image that follows", async () => {
       await serve({ processId: "api-1" });
       await report({ processId: "api-1", number: prepared });

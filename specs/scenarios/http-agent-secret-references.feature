@@ -74,6 +74,12 @@ Feature: HTTP agent requests can reference project secrets
     Then the logged header value shows the placeholder, not the secret's value
 
   @unit
+  Scenario: A secret in the host of the address is scrubbed from the request log line
+    Given an http target whose host is a project secret, also one with capital letters
+    When a turn works, is refused or does not arrive
+    Then the logged address shows the placeholder in its host, not the secret's value
+
+  @unit
   Scenario: Plaintext auth without secret references behaves unchanged
     Given an http target whose auth fields are typed in directly
     When the target takes a turn

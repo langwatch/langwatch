@@ -40,6 +40,9 @@ export async function lwqlProvision({
   });
 }
 
+/** What a move asks of LangWatchQL on the server it goes to. */
+export type StagedLwql = Pick<LwqlStagedServer, "provision" | "fillProjectKeys">;
+
 /**
  * LangWatchQL of the staged server an organization is about to move to. Undefined where the
  * deployment turns its provisioning off; throws where this process lacks the app's settings.
@@ -56,7 +59,7 @@ export async function openStagedLwql({
   environment: TaskInput["environment"];
   client: (LwqlProvisioningDatabase & Pick<PrismaClient, "project">) | undefined;
   organizationId: string;
-}): Promise<LwqlStagedServer | undefined> {
+}): Promise<StagedLwql | undefined> {
   if (config?.skipLwqlProvision) return undefined;
   if (!client) throw new Error("This task needs DATABASE_URL to provision LangWatchQL");
   return LwqlStagedServer.open({

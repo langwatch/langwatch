@@ -8,6 +8,8 @@ import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { literal } from "./organization-copy.sql.ts";
 
 const POLL_MS = 200;
+/** A question about the replicas takes well under 1 s; one that is away never answers. */
+const REPLICAS_ANSWER_WITHIN_MS = 60_000;
 /** Before the first entry of a log, which has the number 0. */
 const NOTHING_WRITTEN = -1;
 /** What `SYSTEM SYNC REPLICA ... LIGHTWEIGHT` waits for: rows on their way, never a merge. */
@@ -39,6 +41,43 @@ export async function rowsOf<Row>({
     format: "JSONEachRow",
   });
   return result.json<Row>();
+}
+
+/** Rows of a system table of every replica; one that is away holds them up only so long. */
+export async function rowsOfReplicas<Row>({
+  withinMs = REPLICAS_ANSWER_WITHIN_MS,
+  ...asked
+}: {
+  client: Pick<ClickHouseClient, "query">;
+  query: string;
+  params: Record<string, unknown>;
+  withinMs?: number;
+}): Promise<Row[]> {
+  return endsWithin({ what: "each replica's answer", withinMs, work: () => rowsOf<Row>(asked) });
+}
+
+/** Waits for work no longer than this. A statement given up on may still run on its server. */
+export async function endsWithin<Result>({
+  what,
+  withinMs,
+  work,
+}: {
+  what: string;
+  withinMs: number;
+  work: () => Promise<Result>;
+}): Promise<Result> {
+  let timer: NodeJS.Timeout | undefined;
+  const over = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`waited ${Math.round(withinMs / 1_000)} s for ${what}`)),
+      withinMs,
+    );
+  });
+  try {
+    return await Promise.race([work(), over]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function pause(ms: number): Promise<void> {
@@ -179,7 +218,7 @@ async function lastEntriesOf({ server, tables }: TablesOfServer): Promise<Map<st
   const last = new Map((await logOf({ server, tables })).map((row) => [row.table, row.written]));
   const unsure = [...last].flatMap(([table, entry]) => (entry === 0 ? [table] : []));
   if (unsure.length === 0) return last;
-  const held = await rowsOf<{ table: string }>({
+  const held = await rowsOfReplicas<{ table: string }>({
     client,
     query: `SELECT DISTINCT table FROM ${everyReplicaOf({ cluster, table: "system.parts" })}
       WHERE database = {database:String} AND has({tables:Array(String)}, table)`,
@@ -192,7 +231,7 @@ async function lastEntriesOf({ server, tables }: TablesOfServer): Promise<Map<st
 
 /** Each table's last entry in the log its replicas share, and how far the slowest one read it. */
 function logOf({ server: { client, database, cluster }, tables }: TablesOfServer) {
-  return rowsOf<{ table: string; written: number; read: number; answered: number }>({
+  return rowsOfReplicas<{ table: string; written: number; read: number; answered: number }>({
     client,
     query: `SELECT table, toFloat64(max(log_max_index)) AS written,
         toFloat64(min(log_pointer)) AS read,
@@ -208,7 +247,7 @@ async function fetchesOf({
   server: { client, database, cluster },
   tables,
 }: TablesOfServer): Promise<Map<string, string>> {
-  const rows = await rowsOf<{ id: string; table: string }>({
+  const rows = await rowsOfReplicas<{ id: string; table: string }>({
     client,
     query: `SELECT concat(hostName(), ' ', toString(serverUUID()), ' ', table, ' ', node_name) AS id,
         table

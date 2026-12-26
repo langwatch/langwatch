@@ -435,6 +435,7 @@ type GatewayVirtualKeyOperations = Readonly<{
     config?: Partial<VirtualKeyConfig>;
     externalId?: string | null;
     metadata?: Record<string, string>;
+    seenRevision?: string;
   }): Promise<VirtualKeyWithScopes>;
   rotate(input: {
     id: string;

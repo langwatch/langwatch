@@ -101,7 +101,7 @@ export function buildInstantEvalJudgeRequest({
   const sections = sectionsOf(inputs);
   if (sections.length === 0) return { kind: "nothing_to_judge" };
   const examples = examplesOf ? examplesTextOf({ engine: examplesOf, judge, limits }) : "";
-  const question = questionOf({ judge, named: inputs.named ?? [], examples });
+  const question = instantEvalVerdictQuestionOf({ judge, named: inputs.named ?? [], examples });
   const questions = [question, ...extraQuestions];
   const roomBytes = instantEvalJudgeTextRoomBytes({ questions, limits });
   if (roomBytes === 0) return { kind: "no_room_for_text" };
@@ -174,14 +174,16 @@ function examplesTextOf({
   });
 }
 
-function questionOf({
+/** The verdict question a judge's settings ask, over the named inputs its text carries. */
+export function instantEvalVerdictQuestionOf({
   judge,
   named,
-  examples,
+  examples = "",
 }: {
   judge: InstantEvalJudge;
   named: readonly InstantEvalNamedInput[];
-  examples: string;
+  /** The judge's corrected results, written after its prompt (ADR-283). */
+  examples?: string;
 }): InstantEvalQuestion {
   const id = INSTANT_EVAL_JUDGE_QUESTION_ID;
   const asked = pointedAtSections({ prompt: judge.settings.prompt, named });

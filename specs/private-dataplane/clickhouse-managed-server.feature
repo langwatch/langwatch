@@ -76,6 +76,15 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And the table without one keeps the server's own setting
     And the second run changes nothing
 
+  # A move away from the server repeats the deletes and updates since the switch. ClickHouse forgets
+  # the older ones after 100 on a table, a managed service after 10, and that table is then copied
+  # in full.
+  @integration
+  Scenario: A managed server remembers a thousand deletes and updates of each table
+    Given a managed server with a table that has a TTL and one that has none
+    When its TTLs are reconciled
+    Then each table keeps 1000 ended deletes and updates
+
   @integration
   Scenario: A self-run server keeps its own interval for expired rows
     Given a self-run server with a table that has a TTL
@@ -117,6 +126,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it stops with the name of the administrator's variable, whether or not that user exists yet
     And no server is migrated
     And a route that names the administrator itself is migrated as before
+
+  @unit
+  Scenario: A managed server that is slow to answer does not hide its missing administrator
+    Given a managed server with no administrator set, which answers after six seconds
+    When the upgrade runs alone
+    Then it waits for the answer, and stops with the name of the administrator's variable
+    And a worker does not wait that long, and goes on with the other servers
 
   @integration
   Scenario: The upgrade fails when it cannot migrate a server only it can reach

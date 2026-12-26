@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/services/scenariorunner/egress"
 	"github.com/langwatch/langwatch/services/scenariorunner/internal/jsjson"
@@ -56,6 +58,63 @@ func TestHTTPAgentRefusesAURLWhoseHostTheSessionChose(t *testing.T) {
 
 	_, err := agent.Call(context.Background(), userTurn("t", "hi"))
 	require.ErrorContains(t, err, "the session of the agent cannot decide the host the turn is sent to")
+}
+
+// @scenario "A log line names an outbound address by its origin"
+func TestHTTPAgentLogsItsAddressByOrigin(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		core, logs := observer.New(zap.DebugLevel)
+		agent := NewHTTPAgent(HTTPAgentOptions{
+			Config: HTTPAgentData{URL: srv.URL + "/hooks/zq7marka?key=zq7marka", Method: "POST"},
+			HTTP:   openHTTP(),
+			Logger: zap.New(core),
+		})
+
+		_, _ = agent.Call(context.Background(), userTurn("t", "hi"))
+		srv.Close()
+
+		require.Len(t, logs.All(), 1)
+		assert.Equal(t, srv.URL, logs.All()[0].ContextMap()["url"])
+	}
+}
+
+type answeringDoer struct {
+	resp *egress.Response
+	err  error
+}
+
+func (d answeringDoer) Do(context.Context, egress.Request) (*egress.Response, error) {
+	return d.resp, d.err
+}
+
+// @scenario "A secret in the host of the address is scrubbed from the request log line"
+func TestHTTPAgentScrubsASecretInTheHostOfItsLoggedAddress(t *testing.T) {
+	for name, answer := range map[string]answeringDoer{
+		"works":           {resp: &egress.Response{Status: http.StatusOK, Header: http.Header{}}},
+		"is refused":      {resp: &egress.Response{Status: http.StatusServiceUnavailable, Header: http.Header{}}},
+		"does not arrive": {err: io.ErrUnexpectedEOF},
+	} {
+		t.Run(name, func(t *testing.T) {
+			core, logs := observer.New(zap.DebugLevel)
+			agent := NewHTTPAgent(HTTPAgentOptions{
+				Config: HTTPAgentData{
+					URL: "https://{{ secrets.HOOK_ID }}.example.net/hook", Method: "POST",
+					Secrets: map[string]string{"HOOK_ID": "Hook-zq7marka"},
+				},
+				HTTP:   answer,
+				Logger: zap.New(core),
+			})
+
+			_, err := agent.Call(context.Background(), userTurn("t", "hi"))
+
+			require.Len(t, logs.All(), 1)
+			assert.Equal(t, "https://[redacted].example.net", logs.All()[0].ContextMap()["url"])
+			if err != nil {
+				assert.NotContains(t, err.Error(), "zq7marka")
+			}
+		})
+	}
 }
 
 func TestHTTPAgentReportsAnErrorResponseWithSecretsScrubbed(t *testing.T) {

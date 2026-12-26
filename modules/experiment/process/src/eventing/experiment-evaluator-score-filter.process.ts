@@ -3,7 +3,7 @@
  * omitted from results. Strips scores for guardrails and specific binary-only evaluators.
  */
 
-import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 
 /**
  * Evaluator types that should always have their scores stripped,
@@ -27,12 +27,7 @@ export const shouldStripScore = (evaluatorType: string): boolean => {
   }
 
   // Check if it's a known evaluator with isGuardrail=true
-  if (evaluatorType in AVAILABLE_EVALUATORS) {
-    const definition = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
-    if (definition?.isGuardrail) {
-      return true;
-    }
-  }
+  if (findEvaluatorDefinitions(evaluatorType)[0]?.isGuardrail) return true;
 
   // Custom evaluators (custom/xxx) - don't strip by default
   // since we set isGuardrail=false for them in useAvailableEvaluators

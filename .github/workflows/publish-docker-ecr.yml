@@ -269,7 +269,6 @@ jobs:
             {"image":"langwatch-nlp-lambda",          "dockerfile":"infra/docker/Dockerfile.go-services","target":"lambda","cache":"go","evaluator":""},
             {"image":"langwatch-eval-azure",            "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"azure"},
             {"image":"langwatch-eval-langevals",        "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"langevals"},
-            {"image":"langwatch-eval-lingua",           "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"lingua"},
             {"image":"langwatch-eval-openai",           "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"openai"},
             {"image":"langwatch-eval-presidio",         "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"presidio"},
             {"image":"langwatch-eval-ragas",            "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"ragas"},
@@ -849,7 +848,7 @@ jobs:
           FAILED=()
           for IMAGE in langwatch-app langwatch-nlp-service langwatch-langevals langwatch-gateway langwatch-langy-agent \
               langwatch-clickhouse-serverless \
-              langwatch-nlp-lambda langwatch-eval-azure langwatch-eval-langevals langwatch-eval-lingua \
+              langwatch-nlp-lambda langwatch-eval-azure langwatch-eval-langevals \
               langwatch-eval-openai langwatch-eval-presidio langwatch-eval-ragas langwatch-eval-topic_clustering; do
             echo "::group::${IMAGE}"
             # Not `if ! ( ... )`: bash ignores `set -e` inside a subshell whose
