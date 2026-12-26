@@ -33,6 +33,30 @@ function hangingUntilAborted(signal: AbortSignal | undefined): Promise<never> {
 }
 
 describe("WorkflowStudioSyncService over the engine transport", () => {
+  describe("when it calls the engine", () => {
+    /** @scenario "The engine is told how long the caller waits" */
+    it.each([
+      [undefined, "300000"],
+      [20_000, "20000"],
+    ])("tells the engine how long a call with deadline %s waits", async (timeoutMs, header) => {
+      const answer = { statusCode: 200, payload: '{"status":"success","result":{}}' };
+      const payloads: string[] = [];
+      const { service } = overLambda(({ payload }) => {
+        payloads.push(payload);
+        return Promise.resolve(answer);
+      });
+
+      await service.execute({
+        projectId: "project_1",
+        event,
+        origin: "evaluation",
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      });
+
+      expect(JSON.parse(payloads[0]!).headers).toMatchObject({ "X-LangWatch-Timeout-Ms": header });
+    });
+  });
+
   describe("when the engine does not answer in time", () => {
     /** @scenario "An engine that does not answer in time ends the run as timed out" */
     it("refuses the run as timed out and logs the deadline", async () => {

@@ -81,6 +81,7 @@ func TestDeployedEnvNamesStillHydrate(t *testing.T) {
 	t.Setenv("NLPGO_ENGINE_EVALUATOR_TIMEOUT_SECONDS", "44")
 	t.Setenv("NLPGO_ENGINE_STREAM_HEARTBEAT_SECONDS", "55")
 	t.Setenv("NLPGO_ENGINE_STREAM_IDLE_TIMEOUT_SECONDS", "66")
+	t.Setenv("NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS", "77")
 
 	cfg, err := LoadConfig(t.Context())
 	if err != nil {
@@ -99,6 +100,7 @@ func TestDeployedEnvNamesStillHydrate(t *testing.T) {
 		{"NLPGO_ENGINE_EVALUATOR_TIMEOUT_SECONDS", cfg.Engine.EvaluatorTimeoutSeconds, 44},
 		{"NLPGO_ENGINE_STREAM_HEARTBEAT_SECONDS", cfg.Engine.StreamHeartbeatSeconds, 55},
 		{"NLPGO_ENGINE_STREAM_IDLE_TIMEOUT_SECONDS", cfg.Engine.StreamIdleTimeoutSeconds, 66},
+		{"NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS", cfg.Engine.CodeBlockMaxConcurrentRuns, 77},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%s hydrated to %v; want %v", tc.name, tc.got, tc.want)

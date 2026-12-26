@@ -45,6 +45,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     Then it is filed under the same cause and its text is unchanged
 
   @unit
+  Scenario: Code that got no turn in the sandbox reads as busy, with what to do
+    Given a code evaluator whose code never started, because too many were running
+    When its error is stored or shown
+    Then it is filed under evaluator_busy
+    And the text says that too many code evaluators are running, and to try again in a moment
+
+  @unit
   Scenario: An unnamed failure keeps one plain line of its own message
     Given a code evaluator that raises ValueError("boom") from a request to http://langevals.svc.cluster.local:5562
     When its error is stored

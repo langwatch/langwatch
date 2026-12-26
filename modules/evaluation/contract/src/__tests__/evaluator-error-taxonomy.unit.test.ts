@@ -276,4 +276,21 @@ describe("evaluatorResultFailureOf", () => {
     expect(deriveEvaluatorResultCause(provider)).toBeUndefined();
     expect(evaluatorResultFailureOf(provider).cause).toBe("evaluator_credential_invalid");
   });
+
+  /** @scenario "Code that got no turn in the sandbox reads as busy, with what to do" */
+  it("shows code that got no turn as busy, and says to try again", () => {
+    const busy = {
+      details: "Too many code evaluators are running at once. Try again in a moment.",
+      error_type: CODE_ENGINE_ERROR_TYPES.busy,
+    };
+
+    expect(evaluatorResultErrorTextOf(busy)).toBe(busy.details);
+    expect(evaluatorResultFailureOf(busy)).toMatchObject({
+      cause: "evaluator_busy",
+      kind: "evaluator_error",
+      hint: busy.details,
+    });
+    // A queued run throws the same sentence, so its stored text names the same cause.
+    expect(evaluatorFailureOf(busy.details).cause).toBe("evaluator_busy");
+  });
 });

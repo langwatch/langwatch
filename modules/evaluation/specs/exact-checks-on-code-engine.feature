@@ -92,6 +92,13 @@ Feature: Exact checks run on the code engine
       And langevals is not called
 
     @unit
+    Scenario: An exact check that gets no turn in the sandbox is tried again
+      Given the NLP service already runs as much code at once as it may
+      When a queued exact check gets no turn in time, inside its retry window
+      Then the evaluation fails with an error marked to be tried again after 5 seconds
+      And langevals is not called
+
+    @unit
     Scenario: A text too large for the code engine is skipped
       When the code engine refuses a run because its texts are too large
       Then the evaluation is skipped as too large, as langevals skips it

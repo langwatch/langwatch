@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,8 @@ type egressProxy struct {
 	name     string
 	listener *net.UnixListener
 	dial     dialFunc
+	// endpoint is the LangWatch address a run lends its slot to call.
+	endpoint string
 
 	mu    sync.Mutex
 	runs  map[string]*egressRun
@@ -56,6 +59,7 @@ type egressProxy struct {
 type egressRun struct {
 	conns map[net.Conn]struct{}
 	count int
+	slot  *runSlot
 }
 
 // egressPolicy is the destination policy of a code block, the operator's own
@@ -86,6 +90,10 @@ func endpointAddress(endpoint string) (host, address string) {
 		if u.Scheme == "https" {
 			port = "443"
 		}
+	}
+	// The runner sends the port as a number, so "05560" is compared as "5560".
+	if number, err := strconv.ParseUint(port, 10, 16); err == nil {
+		port = strconv.FormatUint(number, 10)
 	}
 	return u.Hostname(), net.JoinHostPort(u.Hostname(), port)
 }
@@ -118,7 +126,14 @@ func newEgressProxy(opts Options, runtimeAPI string) (*egressProxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codeblock: egress proxy: %w", err)
 	}
-	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts, runtimeAPI), runs: map[string]*egressRun{}}
+	_, endpoint := endpointAddress(opts.SandboxEndpoint)
+	proxy := &egressProxy{
+		name:     name,
+		listener: listener,
+		dial:     dialerFor(opts, runtimeAPI),
+		endpoint: endpoint,
+		runs:     map[string]*egressRun{},
+	}
 	go proxy.serve()
 	return proxy, nil
 }
@@ -152,7 +167,7 @@ func (p *egressProxy) serve() {
 
 // openRun registers an execution and returns its token and the call that
 // ends it, closing every connection it still holds.
-func (p *egressProxy) openRun() (token string, end func(), err error) {
+func (p *egressProxy) openRun(slot *runSlot) (token string, end func(), err error) {
 	if p == nil {
 		return "", func() {}, nil
 	}
@@ -160,7 +175,7 @@ func (p *egressProxy) openRun() (token string, end func(), err error) {
 		return "", nil, err
 	}
 	p.mu.Lock()
-	p.runs[token] = &egressRun{conns: map[net.Conn]struct{}{}}
+	p.runs[token] = &egressRun{conns: map[net.Conn]struct{}{}, slot: slot}
 	p.mu.Unlock()
 	return token, func() {
 		p.mu.Lock()
@@ -230,8 +245,12 @@ func (p *egressProxy) handle(conn *net.UnixConn) {
 		return
 	}
 	defer func() { _ = target.Close() }()
-	if !p.hold(token, target) {
+	run := p.hold(token, target)
+	if run == nil {
 		return
+	}
+	if strings.EqualFold(address, p.endpoint) {
+		defer run.slot.lend()()
 	}
 	if _, err := conn.Write([]byte("OK\n")); err != nil {
 		return
@@ -243,17 +262,17 @@ func (p *egressProxy) handle(conn *net.UnixConn) {
 	<-done
 }
 
-// hold adds a dialed target to its run, so the run's end closes it; false
-// when the run ended while the dial was in flight.
-func (p *egressProxy) hold(token string, target net.Conn) bool {
+// hold adds a dialed target to its run, so the run's end closes it; nil when
+// the run ended while the dial was in flight.
+func (p *egressProxy) hold(token string, target net.Conn) *egressRun {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	run := p.runs[token]
 	if run == nil {
-		return false
+		return nil
 	}
 	run.conns[target] = struct{}{}
-	return true
+	return run
 }
 
 func closeWrite(c net.Conn) {

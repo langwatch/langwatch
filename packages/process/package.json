@@ -23,6 +23,10 @@
       "types": "./dist/observability-owner.d.ts",
       "default": "./src/observability-owner.ts"
     },
+    "./nlp-call-timeout": {
+      "types": "./dist/nlp-call-timeout.d.ts",
+      "default": "./src/nlp-call-timeout.ts"
+    },
     "./nlp-internal-secret": {
       "types": "./dist/nlp-internal-secret.d.ts",
       "default": "./src/nlp-internal-secret.ts"
