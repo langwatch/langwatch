@@ -285,11 +285,16 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         with:
+          retries: 3
           script: |
             const { owner, repo } = context.repo;
             const prNumber = parseInt(process.env.PR_NUMBER, 10);
-            const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: prNumber });
-            const approvals = reviews.filter((r) => r.state === "APPROVED" && r.user?.login === "github-actions[bot]");
+            const botApprovals = async () => {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: prNumber });
+              return reviews.filter((r) => r.state === "APPROVED" && r.user?.login === "github-actions[bot]");
+            };
+            const approvals = await botApprovals();
+            const problems = [];
             for (const { id } of approvals) {
               try {
                 await github.rest.pulls.dismissReview({
@@ -300,10 +305,14 @@ jobs:
                   message: "Dismissed: the base branch of this PR changed.",
                 });
               } catch (error) {
-                // 422 = already dismissed, for example by a push at the same time.
-                if (error.status !== 422) throw error;
+                core.info(`Review ${id}: ${error.message}`);
+                // 422 = already dismissed, for example by a push at the same time; the list below checks it.
+                if (error.status !== 422) problems.push(`review ${id}: ${error.message}`);
               }
             }
+            const left = await botApprovals();
+            if (left.length > 0) problems.push(`still approved: ${left.map((r) => r.id).join(", ")}`);
+            if (problems.length > 0) throw new Error(`PR #${prNumber} has another base branch. ${problems.join("; ")}`);
             core.info(`PR #${prNumber} has another base branch; the bot's approvals dismissed: ${approvals.length}.`);
 
   # CVE Monitor's dependency-only PRs ("cve-monitor-deps"). Every Laze agent
