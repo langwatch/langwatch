@@ -66,6 +66,16 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     And a condition still being written, or a batch evaluation, sends none
 
   @unit @integration
+  Scenario: Conditions no run can read show under Only when and judge nothing
+    Given an evaluation whose stored conditions are not a list, as an older version left them
+    When the member opens it
+    Then "Only when" says the condition cannot be read, and offers to remove it
+    And the listed traces, each test, a backtest and the estimate send a condition no trace meets
+    And saving writes the stored value back unchanged
+    When they remove it
+    Then "Only when" is gone and nothing is sent for it
+
+  @unit @integration
   Scenario: Test it says how many matches its conditions were checked on when it lists too few
     Given the conditions were checked on the first 200 matches and more matched
     When none of them meets the conditions

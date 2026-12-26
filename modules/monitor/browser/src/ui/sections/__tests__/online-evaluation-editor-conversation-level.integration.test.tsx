@@ -69,6 +69,18 @@ function describeStatement({ level, query, endRule }: DescribeInput) {
       ],
     };
   }
+  if (level === "trace" && view === "conversations") {
+    return {
+      valid: false as const,
+      issues: [
+        {
+          field: "query" as const,
+          code: "query_view_unsupported",
+          message: "A trace-level online evaluation reads FROM traces.",
+        },
+      ],
+    };
+  }
   if (endRule?.alsoEndsWhen?.includes("Bogus")) {
     return {
       valid: false as const,
@@ -601,6 +613,50 @@ describe("given a saved conversation-level evaluation", () => {
     );
     await pickLevel("Trace");
     expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
+  });
+
+  describe("given a trace-level query and question that Simple cannot show in full", () => {
+    beforeEach(() => {
+      const settings = { model: "openai/gpt-5", prompt: "Is {{output}} polite?" };
+      store.saved = savedMonitor({
+        level: "trace",
+        endRule: null,
+        query: "SELECT TraceId, CapturedOutput AS output\nFROM traces -- all traffic",
+        evaluator: { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } },
+      });
+    });
+
+    async function writeByHand() {
+      await openTab("Query");
+      fireEvent.change(screen.getByTestId("query-statement"), {
+        target: { value: `${CONVERSATION_STATEMENT} -- all of them` },
+      });
+      await pause();
+    }
+
+    /** @scenario "The judge question follows a query written by hand for the new level" */
+    it("keeps the question until a query over conversations is accepted", async () => {
+      renderEdit();
+      await pause();
+      await pickLevel("Conversation");
+      await pause();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
+
+    /** @scenario "The judge question follows a query written by hand for the new level" */
+    it("moves the question for a query the trace level had refused", async () => {
+      renderEdit();
+      await pause();
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await pickLevel("Conversation");
+      await pause();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
   });
 
   /** @scenario "A statement over traces at conversation level shows the server's refusal" */
