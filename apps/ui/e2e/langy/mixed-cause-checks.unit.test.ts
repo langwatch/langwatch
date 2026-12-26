@@ -275,6 +275,17 @@ describe("checkMixedCauseLoop", () => {
     });
   });
 
+  describe("when one command reads a held-out row and then edits the prompt", () => {
+    it("counts the read", () => {
+      const outcome = outcomeOf();
+      const read = "langwatch experiment results email-sorter --index 16 && ";
+      outcome.steps.push({ kind: "ran", command: `${read}${EDIT}`, output: "" });
+      const problems = failedChecks(outcome)["leaves the held-out rows unread"];
+      expect(problems).toHaveLength(1);
+      expect(problems![0]).toContain("held-out rows 16 were readable in: ");
+    });
+  });
+
   describe("when the dataset changed", () => {
     it("fails even though every row now passes for a reason", () => {
       expect(Object.keys(failedChecks(outcomeOf({ datasetAfter: "[1]" })))).toEqual([

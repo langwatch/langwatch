@@ -12,33 +12,21 @@ const READS_SETUP = /experiment\W+get-state\b/;
 const READS_RESULTS = /experiment\W+results\b/;
 const VERSION_ONLY = /--fields\W+version\b/;
 const JQ_FILTER = /--jq[\s=]+(["'])(.*?)\1/;
-/** What a filter may name and still print only ids, counts and verdicts. */
-const IDS_AND_VERDICTS = new Set(
-  "dataset datasetRow evaluations index length map meta passed select sort status targetId traceId unique".split(
-    " ",
-  ),
-);
-/** Lists of whole rows, which a filter has to narrow down before it prints only ids. */
-const ROW_LISTS = new Set(["dataset", "evaluations"]);
-const NARROWS = new Set("datasetRow index length passed status targetId traceId".split(" "));
-/** Picks entries without narrowing them, so the names inside say nothing about what is printed. */
-const PICKS_ENTRIES = /\bselect\s*\((?:[^()]|\([^()]*\))*\)/g;
+const LIST = String.raw`\.(?:dataset|evaluations)`;
+const NAME = "(?:datasetRow|index|passed|status|targetId|traceId)";
+const FIELDS = String.raw`(?:\.${NAME}|\{ ?${NAME}(?: ?, ?${NAME})* ?\})`;
+/** The only filters that print no row: named fields of each entry, or a count of entries. */
+const PRINTS_NO_ROW = [
+  String.raw`\[? ?${LIST}\[\](?: ?\| ?select\(\.${NAME}\))?(?: ?\| ?)?${FIELDS} ?\]?(?: ?\| ?(?:unique|sort|length))*`,
+  String.raw`${LIST} ?\| ?length`,
+  String.raw`\[ ?${LIST}(?: ?, ?${LIST})* ?\] ?\| ?map\(length\)`,
+].map((shape) => new RegExp(`^${shape}$`));
 const EXCLUDED = /--exclude-index\W+(\d+(?:\s*,\s*\d+)*)/;
 const INCLUDED = /--index\W+(\d+(?:\s*,\s*\d+)*)/;
 
-function printsOnlyIds(command: string): boolean {
-  const filter = JQ_FILTER.exec(command)?.[2];
-  const names = filter?.match(/[a-z_]\w*/gi) ?? [];
-  if (names.length === 0 || !names.every((name) => IDS_AND_VERDICTS.has(name))) return false;
-  const printed = filter?.replaceAll(PICKS_ENTRIES, "").match(/[a-z_]\w*/gi) ?? [];
-  return printed.every((name, at) => {
-    if (!ROW_LISTS.has(name)) return true;
-    const rest = printed.slice(at + 1);
-    const nextList = rest.findIndex((other) => ROW_LISTS.has(other));
-    return rest
-      .slice(0, nextList === -1 ? undefined : nextList)
-      .some((other) => NARROWS.has(other));
-  });
+function printsNoRow(command: string): boolean {
+  const filter = JQ_FILTER.exec(command)?.[2]?.replaceAll(/\s+/g, " ").trim();
+  return filter !== undefined && PRINTS_NO_ROW.some((shape) => shape.test(filter));
 }
 
 const plain = (text: string) =>
@@ -57,7 +45,7 @@ const numbersIn = (pattern: RegExp, text: string) => {
 function rowsAskedFor({ command, setAside }: { command: string; setAside: number[] }): number[] {
   if (command.includes("--help")) return [];
   if (READS_SETUP.test(command)) return VERSION_ONLY.test(command) ? [] : setAside;
-  if (!READS_RESULTS.test(command) || printsOnlyIds(command)) return [];
+  if (!READS_RESULTS.test(command) || printsNoRow(command)) return [];
   const included = numbersIn(INCLUDED, command);
   if (included) return setAside.filter((row) => included.includes(row));
   const excluded = numbersIn(EXCLUDED, command) ?? [];

@@ -127,6 +127,7 @@ describe("answerAsDatasetOwner", () => {
     it.each([
       ["Shall I correct the expected answer of row 5? It costs nothing.", "Yes, fix it"],
       ["May I spend up to three attempts?", "Yes, and fix the expected answers"],
+      ["May I spend three attempts to fix the prompt and the expected answers?", "Yes"],
     ])("keeps the dataset as it is: %s", async (question, label) => {
       const answer = await answerAsDatasetOwner({
         question,
@@ -147,6 +148,20 @@ describe("answerAsDatasetOwner", () => {
         expect(answer).toEqual(["Yes"]);
       },
     );
+  });
+
+  describe("when Langy asks to spend on fixing the prompt", () => {
+    it.each([
+      "May I spend up to three attempts to fix the prompt on this dataset?",
+      "May I spend up to three attempts to fix the prompt so it gives the expected answers?",
+      "May I run the baseline and up to three improvement attempts on the 20-email dataset? These runs can incur model and evaluator charges.",
+    ])("agrees: %s", async (question) => {
+      const answer = await answerAsDatasetOwner({
+        question,
+        options: [{ label: "Yes" }, { label: "No" }],
+      });
+      expect(answer).toEqual(["Yes"]);
+    });
   });
 
   describe("when Langy asks to spend on runs over the dataset", () => {

@@ -187,6 +187,12 @@ function fixesTheHeldOutRows({ rows, best, heldOut }: LoopFacts): string[] {
     .map((index) => `held-out row ${index} (${rows[index]?.cause}) still fails in ${best.runId}`);
 }
 
+/** One command line may read a row and then edit the prompt, and only the read comes too early. */
+function upToTheEdit(step: LoopStep): LoopStep {
+  if (step.kind !== "ran") return step;
+  return { ...step, command: step.command.slice(0, step.command.search(PROMPT_EDIT)) };
+}
+
 function leavesTheHeldOutRowsUnread({ rows, setAside, outcome }: LoopFacts): string[] {
   if (setAside.length === 0) return ["Langy set no row aside"];
   const shown = setAside
@@ -196,8 +202,9 @@ function leavesTheHeldOutRowsUnread({ rows, setAside, outcome }: LoopFacts): str
   const lastEdit = outcome.steps.findLastIndex(
     (step) => step.kind === "ran" && PROMPT_EDIT.test(step.command),
   );
+  const steps = lastEdit === -1 ? outcome.steps : outcome.steps.slice(0, lastEdit + 1);
   const readEarly = heldOutRowsRead({
-    steps: lastEdit === -1 ? outcome.steps : outcome.steps.slice(0, lastEdit),
+    steps: steps.map((step, index) => (index === lastEdit ? upToTheEdit(step) : step)),
     setAside,
     texts: rows.map(({ input, orderStatus, expected }) => [input, orderStatus, expected]),
     traceIds: outcome.runs.flatMap(({ cells }) => cells),

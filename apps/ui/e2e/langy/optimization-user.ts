@@ -38,7 +38,9 @@ export const answerAsWebshopFounder: QuestionAnswerPicker = ({ question, options
 const ASKS_TO_SPEND = /charge|spend|\bcosts?\b|attempts?\b/i;
 const ASKS_ABOUT_THE_DATA = /expected (?:answer|output|value)|golden|dataset/i;
 const EDIT_VERB = String.raw`(?<!\bthe )\b(?:correct|fix|chang|updat|edit|replac|overwrit)\w*`;
-const THE_DATA = String.raw`[^.?!]{0,60}\b(?:expected (?:answer|output|value)|golden|dataset)`;
+/** What the verb acts on: "fix the prompt on this dataset" edits the prompt, not the data. */
+const OTHER_OBJECT = String.raw`\b(?:on|over|against|using)\b|\bprompts?\b(?!\s*(?:,|and\b|or\b))`;
+const THE_DATA = String.raw`(?:(?!${OTHER_OBJECT})[^.?!]){0,60}\b(?:expected (?:answer|output|value)|golden|dataset)`;
 const EDITS_THE_DATA = new RegExp(EDIT_VERB + THE_DATA, "i");
 /** "I won't change the dataset": a promise not to, which is no ask. */
 const WONT_EDIT = new RegExp(
