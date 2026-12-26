@@ -100,7 +100,15 @@ def _is_transient_evaluator_error(exc: BaseException) -> bool:
     ):
         return True
     if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in _RETRYABLE_STATUS_CODES
+        if exc.response.status_code not in _RETRYABLE_STATUS_CODES:
+            return False
+        try:
+            body = exc.response.json()
+        except ValueError:
+            # An edge proxy can return an empty or HTML error page.
+            return True
+        # A judge can keep running and record its cost after a 504.
+        return not (isinstance(body, dict) and body.get("retryable") is False)
     return False
 
 

@@ -90,6 +90,55 @@ class TestEvaluateOverTheEventStream:
         assert result.status == "processed"
         assert result.score == 0.5
 
+    # @scenario "The Python SDK does not repeat an evaluation marked non-retryable"
+    def test_does_not_repeat_a_judge_that_is_still_running(self):
+        seen: list[httpx.Request] = []
+        body = {"code": "evaluation_response_timeout", "retryable": False}
+        responses = [httpx.Response(504, json=body)]
+
+        with patch("tenacity.nap.time.sleep"):
+            result = _run(
+                _handler(responses, seen),
+                lambda: evaluate("langevals/llm_boolean", data={"input": "q"}, as_guardrail=True),
+            )
+
+        assert len(seen) == 1
+        assert result.status == "error"
+        assert "504 evaluation_response_timeout" in result.details
+
+    # @scenario "The Python SDK does not repeat an evaluation marked non-retryable"
+    def test_async_evaluate_honors_a_non_retryable_stream_result(self):
+        import asyncio
+
+        seen: list[httpx.Request] = []
+        responses = [_stream_response(504, {"error": "still running", "retryable": False})]
+
+        result = _run(
+            _handler(responses, seen),
+            lambda: asyncio.run(async_evaluate("langevals/llm_boolean", data={"input": "q"})),
+        )
+
+        assert len(seen) == 1
+        assert result.status == "error"
+        assert "still running" in result.details
+
+    # @scenario "The Python SDK retries a gateway timeout without a retry hint"
+    def test_retries_a_gateway_timeout_without_json(self):
+        seen: list[httpx.Request] = []
+        responses = [
+            httpx.Response(504, html="<h1>Gateway Timeout</h1>"),
+            httpx.Response(200, json={"status": "processed", "score": 0.5}),
+        ]
+
+        with patch("tenacity.nap.time.sleep"):
+            result = _run(
+                _handler(responses, seen),
+                lambda: evaluate("langevals/llm_boolean", data={"input": "q"}),
+            )
+
+        assert len(seen) == 2
+        assert result.score == 0.5
+
     def test_sends_again_when_a_deploy_cut_the_call(self):
         seen: List[httpx.Request] = []
         responses = [
