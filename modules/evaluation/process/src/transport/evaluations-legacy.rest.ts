@@ -411,7 +411,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: guardrailInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for is skipped with `passed: true` either way, and its text goes through unchecked.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`. PII detection that is not paid for is skipped with `passed: true` either way, and its text goes through unchecked.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -1461,7 +1461,8 @@ async function settledRun({
   try {
     const first = await runEval();
 
-    return timedOut(first) && !signal.aborted && callerWaiting() ? await runEval() : first;
+    const isRetried = timedOut(first) && !hasSpentItsTries(first);
+    return isRetried && !signal.aborted && callerWaiting() ? await runEval() : first;
   } catch (error) {
     return stoppedByCut({ signal, error }) ? STOPPED : failed(error);
   }
@@ -1509,7 +1510,10 @@ async function withRecordedCost({
   }
 }
 
-/** A guardrail that fails closed keeps its verdict and does not wait for its cost; others do. */
+/**
+ * A guardrail that fails closed keeps its verdict and does not wait for its cost; others do. A
+ * timeout is kept too: a cost that could not be recorded must not turn it into a pass.
+ */
 async function resultBesideCost({
   ran,
   costing,
@@ -1519,7 +1523,7 @@ async function resultBesideCost({
   costing: Promise<{ result: SingleEvaluationResult }>;
   failsClosed: boolean;
 }): Promise<SingleEvaluationResult> {
-  return failsClosed ? ran : (await costing).result;
+  return failsClosed || timedOut(ran) ? ran : (await costing).result;
 }
 
 /** The cost's id once it is written; a write that does not settle must not lose the verdict. */
@@ -1661,7 +1665,7 @@ function publishedResult({
       hint,
       details: message,
       ...(isGuardrail
-        ? { passed: !failsClosed && guardrailPassesWhenUnrun({ evaluatorType: checkType }) }
+        ? { passed: !failsClosed && guardrailPassesWhenUnrun({ evaluatorType: checkType, kind }) }
         : {}),
     };
   }
@@ -1793,6 +1797,11 @@ function timedOut(result: SingleEvaluationResult): boolean {
   const cause = deriveEvaluatorResultCause(result);
   if (cause) return cause === "evaluator_timeout";
   return (result.details ?? "").toLowerCase().includes("timed out");
+}
+
+/** The judge already asked a second model within its limit, so another run doubles the wait. */
+function hasSpentItsTries(result: SingleEvaluationResult): boolean {
+  return result.status === "error" && result.error_type === "classifier_timed_out";
 }
 
 /** An error or skip with no key text, so neither the caller nor the record sees one. */

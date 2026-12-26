@@ -60,3 +60,74 @@ def test_pii_evaluation_outside_guardrail_mode_has_no_verdict():
 
     assert result.status == "error"
     assert result.passed is None
+
+
+# @scenario "A guardrail whose request timed out does not pass in the Python SDK"
+@pytest.mark.parametrize("fault", ["gateway_timeout", "read_timeout"])
+def test_timed_out_guardrail_does_not_pass(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    def _time_out(request: httpx.Request) -> httpx.Response:
+        if fault == "read_timeout":
+            raise httpx.ReadTimeout("no answer", request=request)
+        return httpx.Response(504, json={"error": "timed out"}, request=request)
+
+    transport = httpx.MockTransport(_time_out)
+    monkeypatch.setattr(
+        evaluation, "create_client", lambda **_: httpx.Client(transport=transport)
+    )
+    monkeypatch.setattr("tenacity.nap.time.sleep", lambda _: None)
+
+    result = evaluation.evaluate(
+        "langevals/exact_match", data={"input": "q"}, as_guardrail=True
+    )
+
+    assert result.status == "error"
+    assert result.passed is False
+
+
+# @scenario "A guardrail whose request timed out does not pass in the Python SDK"
+@pytest.mark.parametrize("fault", ["gateway_timeout", "read_timeout"])
+@pytest.mark.asyncio
+async def test_guardrail_that_timed_out_before_another_failure_does_not_pass(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    def _failing_api() -> httpx.MockTransport:
+        attempts = 0
+
+        def _answer(request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            if attempts > 1:
+                return httpx.Response(503, json={"error": "down"}, request=request)
+            if fault == "read_timeout":
+                raise httpx.ReadTimeout("no answer", request=request)
+            return httpx.Response(504, json={"error": "timed out"}, request=request)
+
+        return httpx.MockTransport(_answer)
+
+    async def _no_sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr(
+        evaluation, "create_client", lambda **_: httpx.Client(transport=sync_api)
+    )
+    monkeypatch.setattr(
+        evaluation,
+        "create_async_client",
+        lambda **_: httpx.AsyncClient(transport=async_api),
+    )
+    monkeypatch.setattr("tenacity.nap.time.sleep", lambda _: None)
+    monkeypatch.setattr("asyncio.sleep", _no_sleep)
+    sync_api, async_api = _failing_api(), _failing_api()
+
+    call = {"data": {"input": "q"}, "as_guardrail": True}
+    results = [
+        evaluation.evaluate("langevals/exact_match", **call),
+        await evaluation.async_evaluate("langevals/exact_match", **call),
+    ]
+
+    assert [(result.status, result.passed) for result in results] == [
+        ("error", False),
+        ("error", False),
+    ]
