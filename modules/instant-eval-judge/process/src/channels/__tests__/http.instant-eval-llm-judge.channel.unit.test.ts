@@ -124,6 +124,28 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     expect(developer?.content.startsWith("Is the user upset?\n\n")).toBe(true);
   });
 
+  /** @scenario "An unsure LLM primary escalates on how sure it says it is" */
+  it("asks how sure the model is in the same call and reads the number beside the answer", async () => {
+    const sent: string[] = [];
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, (options) => {
+        sent.push(sentText(options.body));
+        const said = { reasoning: "r", result: true, probability: 85 };
+        return {
+          output: [{ type: "function_call", name: "evaluation", arguments: JSON.stringify(said) }],
+          usage: { input_tokens: 500, output_tokens: 50 },
+        };
+      });
+
+    const answer = await llm().judge({ ...request("openai_responses"), asksSureness: true });
+
+    expect(answer).toMatchObject({ outcome: "answered", verdict: true, statedPercent: 85 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('"required":["reasoning","result","probability"]');
+  });
+
   /** @scenario "The LLM legs send one forced yes-or-no tool call and read it back" */
   it.each([
     [401, "classifier_key_invalid"],

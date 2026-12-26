@@ -173,8 +173,8 @@ every row the move writes, and so does this release with the editor flag turned 
      their preconditions and the legacy fields (decisions 4 and 9).
    - The monitor step declares `needsOldWritersGone`, so it starts once every live process ships
      it. A release too old to announce itself counts as running for 30 minutes after the upgrade.
-     Until then "Run for organization" is refused with that reason, the hourly pass keeps asking,
-     and evaluations not moved yet run on their preconditions and take edits, which the move reads.
+     Until then "Run for organization" is refused with that reason, the worker asks every
+     minute and runs a pass once it is gone, and evaluations not moved yet run on their preconditions and take edits, which the move reads.
      Beside a moved row, an older process would do three things wrong. With the editor flag on it
      judges after a match without checking the kept conditions. With the flag off there and on
      here, it judges a conversation end on the thread path without claiming it, so the micro-batch

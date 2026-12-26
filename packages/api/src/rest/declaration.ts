@@ -309,6 +309,7 @@ type RouteCredentialOptions<
   { session?: Session } & ([Door] extends [RestKeyDoor] ? unknown : { key?: never }) &
     ([Door] extends [RestKeyKindDoor] ? { keyKinds?: RestKeyKinds } : { keyKinds?: never })
 >;
+export type AskFieldPermission = (field: string) => Promise<void>;
 type ScopedHandlerArguments<
   Input,
   App,
@@ -327,6 +328,11 @@ type ScopedHandlerArguments<
      * there; `null` on every route checked at the credential's own scope.
      */
     readonly target: AuthzDeclaredScopeId | null;
+    /**
+     * Asks a field's permission through the door, for a route that declared it with
+     * `askedBy: "handler"`; throws the door's own refusal, and on a field not declared that way.
+     */
+    readonly askFieldPermission: AskFieldPermission;
   };
 /** A public route resolves no credential, so it knows neither actor nor scope. */
 type PublicHandlerArguments<Input, App> = Omit<
@@ -403,6 +409,8 @@ export type StoredHandlerArguments<Api> = Readonly<{
   /** The producer for the kind a route declared; undefined everywhere else. */
   response: RestProducerFor<RestResponseKind> | undefined;
   request: Request;
+  /** Asks a permission the route left to its handler; undefined where no caller is known. */
+  askFieldPermission?: AskFieldPermission | undefined;
   /** A public route's handler names the key it resolved; undefined on every other route. */
   recordKey?: ((key: RestKeyCredential) => void) | undefined;
 }>;
@@ -588,7 +596,12 @@ export type RestFurtherPermission = Readonly<{
 }>;
 
 /** A permission asked, beside the route's own and at its scope, when the input carries `field`. */
-export type RestPermissionWhenPresent = Readonly<{ field: string; permission: AuthzPermission }>;
+export type RestPermissionWhenPresent = Readonly<{
+  field: string;
+  permission: AuthzPermission;
+  /** Who asks: the door before the handler, or the handler once it is about to use the field. */
+  askedBy: "door" | "handler";
+}>;
 
 /** The input field a route target is named by: its `field`, else its `param`. */
 export function routeTargetField(target: Readonly<{ param: string; field?: string }>): string {
@@ -1505,15 +1518,17 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
 
   /**
    * One more permission, asked at the scope the route's own was asked at, only when the parsed
-   * input carries `field`: a field that does more than the route's permission covers, such as
-   * a prompt update that also moves a deployment tag.
+   * input carries `field`, such as a prompt update that also moves a deployment tag. With
+   * `askedBy: "handler"` the handler asks it, by `askFieldPermission(field)`, only if it uses it.
    */
   withPermissionWhenPresent({
     field,
     permission,
+    askedBy = "door",
   }: Readonly<{
     field: Extract<keyof RouteInput<S["params"], S["query"], S["body"]>, string>;
     permission: AuthzPermission;
+    askedBy?: RestPermissionWhenPresent["askedBy"];
   }>): RouteBuilder<Api, S> {
     const { permission: first, permissionBy, permissionPlatform, access } = this.state;
     if (!first || permissionBy || permissionPlatform || access) {
@@ -1538,7 +1553,10 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
       method: this.method,
       path: this.path,
       operation: this.operation,
-      state: { ...this.state, permissionsWhenPresent: [...declared, { field, permission }] },
+      state: {
+        ...this.state,
+        permissionsWhenPresent: [...declared, { field, permission, askedBy }],
+      },
     });
   }
 

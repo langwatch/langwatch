@@ -64,6 +64,7 @@ export const SERVING_ROSTER_PRE_ROSTER_GRACE_MS = 30 * 60_000;
 const NO_LEDGER_GATE: UpgradeGate = {
   admit: async () => ({ admitted: true, outcome: "current" }),
   release: async () => undefined,
+  releaseSoon: async () => undefined,
   serving: () => true,
 };
 
@@ -79,6 +80,7 @@ const NO_CLICKHOUSE_GATE: UpgradeGate = {
     refusal: NO_CLICKHOUSE_REFUSAL,
   }),
   release: async () => undefined,
+  releaseSoon: async () => undefined,
   serving: () => false,
 };
 
@@ -135,6 +137,7 @@ export function upgradeGateOver({
       writeRosterEntry: (input) => ledger.writeRosterEntry(input),
       findLiveRoster: (input) => ledger.findLiveRoster(input),
       removeRosterEntry: (input) => ledger.removeRosterEntry(input),
+      lapseRosterEntry: (input) => ledger.lapseRosterEntry(input),
       pruneRoster: (input) => runner.pruneServingRoster(input),
       findPreRosterHistory: () => preRoster.findPreRosterHistory(),
     },
@@ -211,6 +214,7 @@ export function upgradeGateOver({
         await targetsCatchingUp?.close();
       }
     },
+    releaseSoon: () => gate.releaseSoon(),
     serving: () => gate.serving(),
     ...(targetsCatchingUp === null
       ? {}

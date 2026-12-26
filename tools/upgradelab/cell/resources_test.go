@@ -48,6 +48,12 @@ func TestAcceptsOnlyListedSignaturesAndWindowsTheUpgradeError(t *testing.T) {
 	if _, ok := accepts(`ERROR TwilioTunnel: cloudflared exited`, -1, -1, origin); !ok {
 		t.Error("cloudflared line not accepted")
 	}
+	if _, ok := accepts(`{"level":"error","processName":"billingFixedNotice","outcome":"dead"}`, -1, -1, origin); !ok {
+		t.Error("billing notice refused by Stripe not accepted")
+	}
+	if _, ok := accepts(`{"level":"error","processName":"seatInvoicing","outcome":"dead"}`, -1, -1, origin); ok {
+		t.Error("another process's dead message accepted")
+	}
 	in := `{"level":"error","time":1000000005000,"err":"UpgradeInProgressError"}`
 	if _, ok := accepts(in, 1000, 9000, origin); !ok {
 		t.Error("in-window upgrade error not accepted")

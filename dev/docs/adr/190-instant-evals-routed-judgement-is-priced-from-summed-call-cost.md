@@ -20,6 +20,8 @@
 
 **Amended:** 2026-12-18: a route table or price list that cannot be read no longer refuses start; it is logged and routing is off (decision 17).
 
+**Amended:** 2026-12-25: an LLM primary may escalate on how sure it says it is (decision 19).
+
 ## Context
 
 - ADR-174 makes an Instant Evals judgement one classifier call, priced from the tokens the classifier billed, with one pricing rule that moved into the judge leaf unchanged (decisions 6, 8 and 13).
@@ -98,6 +100,14 @@
     - **Connect is charged the summed cost at the markup** when its call was routed, and the list rate otherwise.
     - **A run's ceiling can come from the prices.** An LLM leg pays about 400 prompt tokens and its answer once per question, which the flat 0.15 USD per million judged tokens does not cover for a short text or a dear backend: rows would be skipped as `query_cost_ceiling`. `INSTANT_EVAL_JUDGE_PRICING` may name `searchCeiling` (`usdPerMillionTokens`, `usdPerMillionQuestions`); absent, the flat rate stands. A backend can so be replaced by a table and price change alone. A judged query keeps its fixed ceiling.
     - **Not measured when this was written:** score and category answers on any routed backend, calls over 20 questions, the search-bar sentence, and the latency of any backend inside a guardrail's 0.8 s.
+
+19. **An LLM primary escalates on how sure it says it is (2026-12-25).** An entry may put a cheap LLM first and a stronger one behind a `threshold`. An LLM returns no distribution, so the same single call asks one more field after the reasoning and the answer: how likely that answer is right, from 0 to 100.
+    - **Sureness** is `clamp((p - 50) / 50, 0, 1)` for every question kind. A missing, out of range or unreadable number is 0, so the question escalates; the answer itself is never dropped.
+    - **Asked only where it is compared:** the first send of an entry with an `escalateTo` and a `threshold`, its fallbacks included. An LLM that answers alone, as the escalation, behind a gate or on a guardrail keeps its prompt, tokens and answers.
+    - **Never shown.** It is the model's own claim, not a calibrated probability. Verdicts keep a probability of one or zero, a score or a label.
+    - **Scenario judging** asks one number per criterion key in the shared verdict call. A verdict tool that does not list its criteria is sent as it came, so its criteria escalate.
+    - **Pairs stay for decision models.** A model's own claim and a decision model's probability are not one scale, so a pair could not compare them.
+    - The field name and every word about it are in `INSTANT_EVAL_LLM_SURENESS`. A threshold belongs to that wording and that model: change either and measure the threshold again.
 
 ## Relation to ADR-174
 
