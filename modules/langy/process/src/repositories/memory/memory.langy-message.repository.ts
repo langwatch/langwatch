@@ -33,6 +33,7 @@ export class MemoryLangyMessageRepository extends LangyMessageRepository {
         id: record.MessageId,
         role: record.Role as MessageRole,
         parts: langyMessagePartSchema.array().parse(record.Parts),
+        userId: record.UserId,
         createdAt: Temporal.Instant.fromEpochMilliseconds(toEpochMs(record.CreatedAt)),
       }));
   }

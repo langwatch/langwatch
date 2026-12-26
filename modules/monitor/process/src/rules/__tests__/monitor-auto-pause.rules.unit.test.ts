@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { resumesOnSave } from "../monitor-auto-pause.rules.ts";
+import { monitorQueryRefusedReason, resumesOnSave } from "../monitor-auto-pause.rules.ts";
 
 const pausedAt = new Date("2026-12-20T00:00:00Z");
+
+describe("monitorQueryRefusedReason()", () => {
+  /** @scenario "The reason names everything the privacy settings hide" */
+  it.each([
+    { gates: ["input"], hidden: "trace input" },
+    { gates: ["output"], hidden: "trace output" },
+    { gates: ["output", "input"], hidden: "trace input and output" },
+  ])("names $hidden", ({ gates, hidden }) => {
+    expect(monitorQueryRefusedReason(gates)).toBe(
+      `This online evaluation reads ${hidden}, which your privacy settings hide from online evaluations.`,
+    );
+  });
+});
 
 describe("resumesOnSave()", () => {
   describe("when the monitor paused itself and the save leaves enabled out", () => {

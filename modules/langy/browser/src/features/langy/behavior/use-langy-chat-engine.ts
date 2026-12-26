@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { api } from "../../../behavior/langy-api.ts";
 import { isLangyTranscriptMessage } from "../../transcript/model/langy-transcript.ts";
 import { toEngineMessage } from "../model/langy-engine-parts.ts";
+import { langyRecordedMessageMetadata } from "../model/logic/langy-message-author.ts";
 import type { createLangyChatTransport } from "./logic/langy-chat-transport.ts";
 import {
   createdBoardDestination,
@@ -150,9 +151,15 @@ function toEngineHistory(history: LangyMessageDto[]): UIMessage[] {
       .filter(isLangyTranscriptMessage)
       // `recorded` marks a message off the durable fold: a card fence still in its
       // TEXT is one the relay decided was not a block (ADR-060 §1). Its `parts`
-      // were stored VERBATIM off the stream and re-enter the engine checked.
+      // were stored VERBATIM off the stream and re-enter the engine checked. A team
+      // conversation's author rides along, for the name above the message.
       .map((m) =>
-        toEngineMessage({ id: m.id, role: m.role, parts: m.parts, metadata: { recorded: true } }),
+        toEngineMessage({
+          id: m.id,
+          role: m.role,
+          parts: m.parts,
+          metadata: langyRecordedMessageMetadata({ author: m.author }),
+        }),
       )
   );
 }

@@ -7,6 +7,7 @@ import {
   type EventEraseScope,
   eventEraseScope,
   payloadStringAt,
+  payloadStringsAt,
   type ResolvedEventEraseScope,
 } from "../eventEraseScope.ts";
 import { parseEventPayload } from "../eventStoreUtils.ts";
@@ -134,14 +135,17 @@ export class EventRepositoryMemory implements EventRepository {
     receivedAtFromMs?: number | undefined;
   }): Promise<string[]> {
     const prefix = `${tenantId}:${aggregateType}:`;
-    const scope = { kind: "traces", traceIdPath, traceIds } as const;
+    const namesOne = (record: EventRecord) =>
+      payloadStringsAt({
+        payload: parseEventPayload(record.EventPayload),
+        path: traceIdPath,
+      }).some((traceId) => traceIds.includes(traceId));
     return [...this.eventsByKey]
       .filter(
         ([key, records]) =>
           key.startsWith(prefix) &&
           records.some(
-            (record) =>
-              record.EventTimestamp >= (receivedAtFromMs ?? 0) && isInScope({ record, scope }),
+            (record) => record.EventTimestamp >= (receivedAtFromMs ?? 0) && namesOne(record),
           ),
       )
       .map(([key]) => key.slice(prefix.length));

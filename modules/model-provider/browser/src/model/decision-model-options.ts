@@ -45,7 +45,7 @@ type SelfHostedOffer = "not_in_license" | "switched_off" | "not_connected" | "as
  */
 const HOSTED_UNAVAILABLE_NOTE: Readonly<Record<SelfHostedOffer, string>> = {
   not_in_license:
-    "LangWatch Instant (preview) is part of LangWatch Enterprise. An admin can activate it in Settings, License.",
+    "LangWatch Instant (preview) comes with a LangWatch Enterprise licence that includes it. An admin can check the licence in Settings, License.",
   switched_off:
     "LangWatch Instant (preview) is switched off for your organization. An admin can switch it back on in Settings, Connect.",
   not_connected:

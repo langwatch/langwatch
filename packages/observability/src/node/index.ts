@@ -29,6 +29,7 @@ export {
   type PrometheusMetricsOptions,
 } from "./prometheus-metrics-door.ts";
 export { PrometheusPullReader, renderExposition } from "./prometheus-exposition.ts";
+export { AiErrorSpanProcessor } from "./ai-error-spans.ts";
 export { otlpSpanProcessors, tracesSampler, type OtlpTraceExportOptions } from "./otlp-traces.ts";
 export {
   metricsScrapeTokenSecret,

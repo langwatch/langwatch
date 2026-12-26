@@ -42,7 +42,7 @@ export function createSpanStorageBroadcastHandler(
         {
           tenantId,
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to broadcast trace update after span storage — non-fatal",
       );

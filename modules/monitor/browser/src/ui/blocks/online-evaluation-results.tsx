@@ -413,11 +413,11 @@ function Versions({
   isTopics: boolean;
 }) {
   return (
-    <Card title="By version" padding="none">
+    <Card title="By evaluator version" padding="none">
       <ListTable headerCase="sentence">
         <ListTable.Header>
           <ListTable.Row>
-            <ListTable.ColumnHeader width="14%">Version</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="14%">Evaluator version</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="24%">Ran</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="12%">Judged</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="36%">Result</ListTable.ColumnHeader>
@@ -528,6 +528,7 @@ export function OnlineEvaluationResultsBody({
   timeZone,
   matches,
   level,
+  quiet,
   showsLabelShares = true,
   topicTiles,
   tracesHrefOf,
@@ -540,6 +541,8 @@ export function OnlineEvaluationResultsBody({
   matches?: MatchReading | undefined;
   /** The evaluation's level, so counts name traces or conversations. */
   level?: string | undefined;
+  /** Since when it judged nothing, for an evaluation whose traces stopped coming. */
+  quiet?: string | null | undefined;
   /** False when another card already shows the labels, as the Topics card does. */
   showsLabelShares?: boolean;
   /** A topic clustering evaluation's tiles, as the Topics card counts; null loading. */
@@ -574,6 +577,11 @@ export function OnlineEvaluationResultsBody({
           reasonsRef.current?.focus({ preventScroll: true });
         }
       : undefined;
+  const quietNotice = quiet ? (
+    <Text textStyle="sm" color="orange.fg" data-testid="results-quiet">
+      {quiet}
+    </Text>
+  ) : null;
   if (totals.runs + totals.errors === 0) {
     return (
       <VStack align="stretch" gap={4}>
@@ -584,6 +592,7 @@ export function OnlineEvaluationResultsBody({
           />
         </Card>
         <LateTraces lateTraces={results.lateTraces} />
+        {quietNotice}
         {totals.skipped > 0 && afterChart}
         {failureReasons}
       </VStack>
@@ -650,6 +659,7 @@ export function OnlineEvaluationResultsBody({
         </StatTile>
       </StatTileGrid>
       <LateTraces lateTraces={results.lateTraces} />
+      {quietNotice}
 
       {topicTiles === undefined && (
         <Card

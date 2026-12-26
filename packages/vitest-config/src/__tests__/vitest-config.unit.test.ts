@@ -42,6 +42,11 @@ describe("moduleVitestTestOptions", () => {
       ]);
     });
 
+    it("gives a hook a minute, so a slow first Postgres connection does not fail the suite", () => {
+      expect(moduleVitestTestOptions({ kind: "node" })?.hookTimeout).toBe(60_000);
+      expect(moduleVitestTestOptions({ kind: "unit" })?.hookTimeout).toBe(60_000);
+    });
+
     it("omits include, testTimeout and dir when unasked, and sets up only the logger and the timer guard", () => {
       const test = moduleVitestTestOptions({ kind: "node" }) ?? {};
 
@@ -61,6 +66,10 @@ describe("moduleVitestTestOptions", () => {
 
       expect(test?.environment).toBe("jsdom");
       expect(test?.isolate).toBe(false);
+    });
+
+    it("keeps vitest's own hook timeout, as no jsdom suite opens a datastore", () => {
+      expect("hookTimeout" in (moduleVitestTestOptions({ kind: "jsdom" }) ?? {})).toBe(false);
     });
   });
 

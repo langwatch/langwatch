@@ -16,7 +16,7 @@ import {
 } from "./trace-vocabulary.fixture.ts";
 
 const REGENERATE =
-  "UPDATE_TRACE_VOCABULARY=1 VITEST_MAX_WORKERS=2 pnpm --filter @langwatch/platform-api test src/__tests__/trace-vocabulary-is-current.integration.test.ts";
+  "UPDATE_TRACE_VOCABULARY=1 VITEST_MAX_WORKERS=2 pnpm --filter @langwatch/platform-api test:integration src/__tests__/trace-vocabulary-is-current.integration.test.ts";
 
 describe("given the trace vocabulary staff access answers names from", () => {
   let composed: TraceVocabulary;

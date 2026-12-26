@@ -150,6 +150,12 @@ const REGISTRY: FeatureDescriptor[] = [
     description: "Names the clusters surfaced in Analytics → Topics.",
   },
   {
+    key: "evaluator.propose",
+    role: "FAST",
+    displayName: "Describe an evaluation",
+    description: "Turns a plain description into an online evaluation to check in the editor.",
+  },
+  {
     key: "langy.conversation_title",
     role: "FAST",
     displayName: "Langy chat titles",

@@ -146,5 +146,6 @@ Feature: One OpenTelemetry setup every process uses
       Given a parent whose log level, log format and old level names are set
       And the parent's collector endpoint and OTLP headers are set
       When the scenario child's environment is built
-      Then the log level and format names reach the child
+      Then the log level names reach the child
+      And the child writes JSON lines whatever format is set, because its parent reads them
       And "OTEL_EXPORTER_OTLP_ENDPOINT" and "OTEL_EXPORTER_OTLP_HEADERS" do not
