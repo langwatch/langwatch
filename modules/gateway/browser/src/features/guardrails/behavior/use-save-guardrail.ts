@@ -82,6 +82,7 @@ export function useSaveGuardrail({
   const { attach } = useAttachGuardrail({
     organizationId: organization?.id ?? "",
     virtualKeyId,
+    projectId,
   });
   const write = useWriteGuardrail({ projectId, guardrail });
   const [isSaving, setIsSaving] = useState(false);

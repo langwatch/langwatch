@@ -6,7 +6,7 @@ The server half of [evaluation](../README.md). Evaluations: running evaluators a
 
 ## Installation
 
-`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest, onlineEvaluationResultsRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withMigrations(…).withTasks(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:34`.
+`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withMigrations(…).withTasks(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:33`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -167,7 +167,7 @@ findMonitorPerformance(input: MonitorPerformanceForProjectInput): Promise<Online
 Matched traces, judge calls and cost a day of a draft online evaluation (ADR-243), counted with what the member or the API key asking may read.
 
 ```typescript
-estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: OnlineEvaluationReader): Promise<OnlineEvaluationEstimate>;
+estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: OnlineEvaluationEstimateReader): Promise<OnlineEvaluationEstimate>;
 ```
 
 #### `listOnlineEvaluationSummaries`
@@ -175,7 +175,7 @@ estimateOnlineEvaluationCost(input: OnlineEvaluationEstimateInput, by: OnlineEva
 Runs, result and cost a day of every online evaluation over the last seven days (ADR-245).
 
 ```typescript
-listOnlineEvaluationSummaries(input: OnlineEvaluationSummariesInput, by: OnlineEvaluationReader): Promise<OnlineEvaluationSummaries>;
+listOnlineEvaluationSummaries(input: OnlineEvaluationSummariesInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationSummaries>;
 ```
 
 #### `getOnlineEvaluationResults`
@@ -183,7 +183,7 @@ listOnlineEvaluationSummaries(input: OnlineEvaluationSummariesInput, by: OnlineE
 One online evaluation's results over a window, split by evaluator version (ADR-245).
 
 ```typescript
-getOnlineEvaluationResults(input: OnlineEvaluationResultsInput, by: OnlineEvaluationReader): Promise<OnlineEvaluationResults>;
+getOnlineEvaluationResults(input: OnlineEvaluationResultsInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationResults>;
 ```
 
 #### `listOnlineEvaluationLatestResults`
@@ -191,7 +191,7 @@ getOnlineEvaluationResults(input: OnlineEvaluationResultsInput, by: OnlineEvalua
 One online evaluation's newest results in a window, newest first (ADR-245).
 
 ```typescript
-listOnlineEvaluationLatestResults(input: OnlineEvaluationLatestResultsInput, by: OnlineEvaluationReader): Promise<OnlineEvaluationLatestResults>;
+listOnlineEvaluationLatestResults(input: OnlineEvaluationLatestResultsInput, by: Readonly<{ id: string }>): Promise<OnlineEvaluationLatestResults>;
 ```
 
 #### `listOnlineEvaluationBatches`
@@ -388,7 +388,7 @@ requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOu
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/evaluations-legacy.rest.ts:245` |
+| Declared at | `src/transport/evaluations-legacy.rest.ts:248` |
 | Base URL    | none: each route's path is its address         |
 | Addressing  | literal                                        |
 | Credential  | project                                        |
@@ -397,12 +397,12 @@ requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOu
 
 List the built-in evaluators
 
-Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:253`.
+Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:256`.
 
 Answers at `/api/evaluations/list`, `/api/v1/evaluations/list`.
 
 ```typescript
-// Response: inline, src/transport/evaluations-legacy.rest.ts:260
+// Response: inline, src/transport/evaluations-legacy.rest.ts:263
 type Response = unknown;
 ```
 
@@ -410,7 +410,7 @@ type Response = unknown;
 
 Run an evaluator
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:281`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:284`.
 
 Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluator/evaluate`.
 
@@ -424,7 +424,7 @@ interface Body {
   thread_id?: unknown;
   [key: string]: unknown;
 }
-// Response: inline, src/transport/evaluations-legacy.rest.ts:298
+// Response: inline, src/transport/evaluations-legacy.rest.ts:301
 type Response = unknown;
 ```
 
@@ -432,7 +432,7 @@ type Response = unknown;
 
 Run a namespaced evaluator
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:333`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:336`.
 
 Answers at `/api/evaluations/:evaluator/:subpath/evaluate`, `/api/v1/evaluations/:evaluator/:subpath/evaluate`.
 
@@ -443,7 +443,7 @@ interface Params {
   subpath: string;
 }
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
-// Response: inline, src/transport/evaluations-legacy.rest.ts:353
+// Response: inline, src/transport/evaluations-legacy.rest.ts:356
 type Response = unknown;
 ```
 
@@ -451,14 +451,14 @@ type Response = unknown;
 
 Run an evaluator as a guardrail
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:388`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:391`.
 
 Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
-// Response: inline, src/transport/evaluations-legacy.rest.ts:402
+// Response: inline, src/transport/evaluations-legacy.rest.ts:405
 type Response = unknown;
 ```
 
@@ -466,14 +466,14 @@ type Response = unknown;
 
 Run a saved or namespaced evaluator as a guardrail
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:437`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:440`.
 
 Answers at `/api/guardrails/:evaluator/:subpath/evaluate`, `/api/v1/guardrails/:evaluator/:subpath/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof namespacedEvaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:29
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
-// Response: inline, src/transport/evaluations-legacy.rest.ts:454
+// Response: inline, src/transport/evaluations-legacy.rest.ts:457
 type Response = unknown;
 ```
 
@@ -508,114 +508,7 @@ interface Body {
     questions?: number;
   };
 }
-type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:602
-```
-
-### `onlineEvaluationResultsRest`
-
-|             |                                                      |
-| ----------- | ---------------------------------------------------- |
-| Declared at | `src/transport/online-evaluation-results.rest.ts:36` |
-| Base URL    | `/api/monitors`, twin `/api/v1/monitors`             |
-| Addressing  | dated                                                |
-| Credential  | project                                              |
-| Versions    | `2026-08-07`                                         |
-
-#### `GET /results/summary` · `getApiMonitorsResultsSummary`
-
-Read every online evaluation's week
-
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:41`.
-
-Answers at `/api/monitors/results/summary`, `/api/v1/monitors/results/summary`; also, undocumented, `/api/monitors/2026-08-07/results/summary`, `/api/v1/monitors/2026-08-07/results/summary`, `/api/monitors/latest/results/summary`, `/api/v1/monitors/latest/results/summary`.
-
-```typescript
-// Query: onlineEvaluationRestSummariesQuerySchema, ../contract/src/online-evaluation-results-rest.ts:38
-interface Query {
-  timeZone?: string;
-}
-type Response = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:197
-```
-
-#### `GET /:monitorId/results` · `getApiMonitorsByMonitorIdResults`
-
-Read an online evaluation's results
-
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:61`.
-
-Answers at `/api/monitors/:monitorId/results`, `/api/v1/monitors/:monitorId/results`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/results`, `/api/v1/monitors/2026-08-07/:monitorId/results`, `/api/monitors/latest/:monitorId/results`, `/api/v1/monitors/latest/:monitorId/results`.
-
-```typescript
-// Params: onlineEvaluationRestParamsSchema, ../contract/src/online-evaluation-results-rest.ts:24
-interface Params {
-  monitorId: string;
-}
-// Query: onlineEvaluationRestResultsQuerySchema, ../contract/src/online-evaluation-results-rest.ts:105
-interface Query {
-  days?: number;
-  start?: number;
-  end?: number;
-  timeZone?: string;
-}
-type Response = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:284
-```
-
-#### `GET /:monitorId/results/latest` · `getApiMonitorsByMonitorIdResultsLatest`
-
-List an online evaluation's latest results
-
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:86`.
-
-Answers at `/api/monitors/:monitorId/results/latest`, `/api/v1/monitors/:monitorId/results/latest`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/results/latest`, `/api/v1/monitors/2026-08-07/:monitorId/results/latest`, `/api/monitors/latest/:monitorId/results/latest`, `/api/v1/monitors/latest/:monitorId/results/latest`.
-
-```typescript
-type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:24
-// Query: onlineEvaluationRestLatestQuerySchema, ../contract/src/online-evaluation-results-rest.ts:127
-interface Query {
-  days?: number;
-  start?: number;
-  end?: number;
-  limit?: number;
-  failed?: "true" | "false";
-}
-type Response = z.infer<typeof onlineEvaluationLatestResultsSchema>; // ../contract/src/evaluation.performance.ts:358
-```
-
-#### `GET /:monitorId/batches` · `getApiMonitorsByMonitorIdBatches`
-
-List a batch evaluation's batches
-
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:117`.
-
-Answers at `/api/monitors/:monitorId/batches`, `/api/v1/monitors/:monitorId/batches`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/batches`, `/api/v1/monitors/2026-08-07/:monitorId/batches`, `/api/monitors/latest/:monitorId/batches`, `/api/v1/monitors/latest/:monitorId/batches`.
-
-```typescript
-type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:24
-// Query: onlineEvaluationRestBatchesQuerySchema, ../contract/src/online-evaluation-results-rest.ts:142
-interface Query {
-  limit?: number;
-}
-type Response = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:419
-```
-
-#### `GET /:monitorId/topics` · `getApiMonitorsByMonitorIdTopics`
-
-Read a topic evaluation's topics
-
-Permission `evaluations:view`. Declared at `src/transport/online-evaluation-results.rest.ts:138`.
-
-Answers at `/api/monitors/:monitorId/topics`, `/api/v1/monitors/:monitorId/topics`; also, undocumented, `/api/monitors/2026-08-07/:monitorId/topics`, `/api/v1/monitors/2026-08-07/:monitorId/topics`, `/api/monitors/latest/:monitorId/topics`, `/api/v1/monitors/latest/:monitorId/topics`.
-
-```typescript
-type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/src/online-evaluation-results-rest.ts:24
-// Query: onlineEvaluationRestTopicsQuerySchema, ../contract/src/online-evaluation-results-rest.ts:160
-interface Query {
-  days?: number;
-  start?: number;
-  end?: number;
-  outcomeMonitorId?: string;
-}
-type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:510
+type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:603
 ```
 
 ## tRPC transport
@@ -650,14 +543,14 @@ Contract `../contract/src/evaluation.trpc.ts:57`, router `src/transport/evaluati
 
 ```typescript
 // evaluations.availableEvaluators
-// Input: evaluationProjectScopeSchema, ../contract/src/evaluation-trpc.schemas.ts:23
+// Input: evaluationProjectScopeSchema, ../contract/src/evaluation-trpc.schemas.ts:24
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof evaluatorCatalogueSchema>; // ../contract/src/evaluation.responses.ts:55
 
 // evaluations.availableCustomEvaluators
-type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:23
+type Input = z.infer<typeof evaluationProjectScopeSchema>; // ../contract/src/evaluation-trpc.schemas.ts:24
 // Output: inline, ../contract/src/evaluation.trpc.ts:70
 type Output = {
   id: string;
@@ -667,31 +560,31 @@ type Output = {
 }[];
 
 // evaluations.runEvaluation
-type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:90
+type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:91
 type Output = z.infer<typeof evaluationRunOutcomeSchema>; // ../contract/src/evaluation.responses.ts:72
 
 // evaluations.testOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:215
-type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:307
+type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:216
+type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:308
 
 // evaluations.backtestOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:333
-type Output = z.infer<typeof onlineEvaluationBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:371
+type Input = z.infer<typeof onlineEvaluationBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:334
+type Output = z.infer<typeof onlineEvaluationBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:372
 
 // evaluations.testEvaluator
-type Input = z.infer<typeof evaluatorTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:409
-type Output = z.infer<typeof evaluatorTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:419
+type Input = z.infer<typeof evaluatorTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:410
+type Output = z.infer<typeof evaluatorTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:420
 
 // evaluations.backtestOnlineEvaluationOnTraces
-type Input = z.infer<typeof onlineEvaluationTraceBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:444
-type Output = z.infer<typeof onlineEvaluationTraceBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:489
+type Input = z.infer<typeof onlineEvaluationTraceBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:445
+type Output = z.infer<typeof onlineEvaluationTraceBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:490
 
 // evaluations.previewOnlineEvaluationTest
-type Input = z.infer<typeof onlineEvaluationTestPreviewInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:244
-type Output = z.infer<typeof onlineEvaluationTestPreviewSchema>; // ../contract/src/evaluation-trpc.schemas.ts:274
+type Input = z.infer<typeof onlineEvaluationTestPreviewInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:245
+type Output = z.infer<typeof onlineEvaluationTestPreviewSchema>; // ../contract/src/evaluation-trpc.schemas.ts:275
 
 // evaluations.warmupLambda
-// Input: warmupEvaluatorsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:101
+// Input: warmupEvaluatorsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:102
 interface Input {
   projectId: string;
   count?: number;
@@ -711,13 +604,13 @@ interface Input {
 // Output: onlineEvaluationPerformanceSchema.array() (inline, ../contract/src/evaluation.trpc.ts:135)
 
 // evaluations.getEvaluationInputs
-// Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:37
+// Input: evaluationInputsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:38
 interface Input {
   projectId: string;
   evaluationId: string;
   tenantId?: string;
 }
-// Output: evaluationInputsSchema, ../contract/src/evaluation-trpc.schemas.ts:47
+// Output: evaluationInputsSchema, ../contract/src/evaluation-trpc.schemas.ts:48
 type Output =
   | {
       previewOnly: true;
@@ -728,19 +621,19 @@ type Output =
   | null;
 
 // evaluations.estimateOnlineEvaluationCost
-type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:546
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:602
+type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:547
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:603
 
 // evaluations.listOnlineEvaluationSummaries
-// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:184
+// Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:176
 interface Input {
   projectId: string;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:197
+type Output = z.infer<typeof onlineEvaluationSummariesSchema>; // ../contract/src/evaluation.performance.ts:188
 
 // evaluations.getOnlineEvaluationResults
-// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:226
+// Input: onlineEvaluationResultsInputSchema, ../contract/src/evaluation.performance.ts:217
 interface Input {
   projectId: string;
   monitorId: string;
@@ -748,28 +641,27 @@ interface Input {
   end: number;
   timeZone?: string;
 }
-type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:284
+type Output = z.infer<typeof onlineEvaluationResultsSchema>; // ../contract/src/evaluation.performance.ts:274
 
 // evaluations.listOnlineEvaluationLatestResults
-// Input: onlineEvaluationLatestResultsInputSchema, ../contract/src/evaluation.performance.ts:317
+// Input: onlineEvaluationLatestResultsInputSchema, ../contract/src/evaluation.performance.ts:305
 interface Input {
   projectId: string;
   monitorId: string;
   start: number;
   end: number;
   limit?: number;
-  failedOnly?: boolean;
 }
-type Output = z.infer<typeof onlineEvaluationLatestResultsSchema>; // ../contract/src/evaluation.performance.ts:358
+type Output = z.infer<typeof onlineEvaluationLatestResultsSchema>; // ../contract/src/evaluation.performance.ts:345
 
 // evaluations.listOnlineEvaluationBatches
-// Input: onlineEvaluationBatchesInputSchema, ../contract/src/evaluation.performance.ts:371
+// Input: onlineEvaluationBatchesInputSchema, ../contract/src/evaluation.performance.ts:358
 interface Input {
   projectId: string;
   monitorId: string;
   limit?: number;
 }
-type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:419
+type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:406
 
 // evaluations.getOnlineEvaluationBackfill
 // Input: onlineEvaluationBackfillStateInputSchema, ../contract/src/online-evaluation-backfill.ts:141
@@ -810,7 +702,7 @@ interface Input {
 type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:172
 
 // evaluations.listOnlineEvaluationTopics
-// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:452
+// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:439
 interface Input {
   projectId: string;
   monitorId: string;
@@ -818,7 +710,7 @@ interface Input {
   end: number;
   outcomeMonitorId?: string;
 }
-type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:510
+type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:497
 ```
 
 ## Sockets
@@ -907,24 +799,21 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:426`           |
-| secret | `nlpInternal`                    | `LANGWATCH_NLP_INTERNAL_SECRET`            | `src/app/evaluation.app.ts:427`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:428`           |
-| config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:47` |
-| config | `nlpServiceUrl`                  | `LANGWATCH_NLP_SERVICE`                    | `../contract/src/evaluation.config.ts:48` |
-| config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:49` |
-| config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:50` |
-| config | `evaluationMaxPayloadBytes`      | `EVAL_MAX_PAYLOAD_BYTES`                   | `../contract/src/evaluation.config.ts:51` |
-| config | `topicClusteringMaxPayloadBytes` | `TOPIC_CLUSTERING_MAX_PAYLOAD_BYTES`       | `../contract/src/evaluation.config.ts:52` |
-| config | `inputsInlineMaxBytes`           | `LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES`   | `../contract/src/evaluation.config.ts:56` |
-| config | `inputsHardCeilingBytes`         | `LANGWATCH_EVAL_INPUTS_HARD_CEILING_BYTES` | `../contract/src/evaluation.config.ts:60` |
-| config | `azureContentSafetyEndpoint`     | `AZURE_CONTENT_SAFETY_ENDPOINT`            | `../contract/src/evaluation.config.ts:64` |
-| config | `enablePresidio`                 | `LANGWATCH_ENABLE_PRESIDIO`                | `../contract/src/evaluation.config.ts:65` |
-| config | `enableLingua`                   | `LANGWATCH_ENABLE_LINGUA`                  | `../contract/src/evaluation.config.ts:66` |
-| config | `evaluatorRetryWindowMinutes`    | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | `../contract/src/evaluation.config.ts:70` |
-| config | `foldCacheTtlSeconds`            | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`         | `../contract/src/evaluation.config.ts:74` |
-| config | `blockLocalHttpCalls`            | `BLOCK_LOCAL_HTTP_CALLS`                   | `../contract/src/evaluation.config.ts:76` |
-| config | `allowedProxyHosts`              | `ALLOWED_PROXY_HOSTS`                      | `../contract/src/evaluation.config.ts:77` |
-| config | `isSaas`                         | `IS_SAAS`                                  | `../contract/src/evaluation.config.ts:79` |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:424`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:425`           |
+| config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
+| config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
+| config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |
+| config | `evaluationMaxPayloadBytes`      | `EVAL_MAX_PAYLOAD_BYTES`                   | `../contract/src/evaluation.config.ts:49` |
+| config | `topicClusteringMaxPayloadBytes` | `TOPIC_CLUSTERING_MAX_PAYLOAD_BYTES`       | `../contract/src/evaluation.config.ts:50` |
+| config | `inputsInlineMaxBytes`           | `LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES`   | `../contract/src/evaluation.config.ts:54` |
+| config | `inputsHardCeilingBytes`         | `LANGWATCH_EVAL_INPUTS_HARD_CEILING_BYTES` | `../contract/src/evaluation.config.ts:58` |
+| config | `azureContentSafetyEndpoint`     | `AZURE_CONTENT_SAFETY_ENDPOINT`            | `../contract/src/evaluation.config.ts:62` |
+| config | `enablePresidio`                 | `LANGWATCH_ENABLE_PRESIDIO`                | `../contract/src/evaluation.config.ts:63` |
+| config | `evaluatorRetryWindowMinutes`    | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | `../contract/src/evaluation.config.ts:67` |
+| config | `foldCacheTtlSeconds`            | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`         | `../contract/src/evaluation.config.ts:71` |
+| config | `blockLocalHttpCalls`            | `BLOCK_LOCAL_HTTP_CALLS`                   | `../contract/src/evaluation.config.ts:73` |
+| config | `allowedProxyHosts`              | `ALLOWED_PROXY_HOSTS`                      | `../contract/src/evaluation.config.ts:74` |
+| config | `isSaas`                         | `IS_SAAS`                                  | `../contract/src/evaluation.config.ts:76` |
 
 <!-- readme:generated:end -->

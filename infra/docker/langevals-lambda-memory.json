@@ -3,7 +3,6 @@
   "evaluators": {
     "azure": 256,
     "langevals": 768,
-    "lingua": 2560,
     "openai": 256,
     "presidio": 3008,
     "ragas": 1024,

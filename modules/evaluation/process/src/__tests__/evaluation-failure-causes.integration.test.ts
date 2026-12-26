@@ -110,6 +110,7 @@ const TRACE: Trace = {
 /** The real execution service, whose engines fail the way each monitor's does in production. */
 function executionService(): EvaluationExecutionService {
   return EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -143,7 +144,10 @@ function executionService(): EvaluationExecutionService {
       }),
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -151,7 +155,6 @@ function executionService(): EvaluationExecutionService {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
 }

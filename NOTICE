@@ -9,29 +9,5 @@ with the following components separately licensed in their respective directorie
   sdks/python/          MIT                           (sdks/python/LICENSE)
   mcp/typescript/       MIT                           (mcp/typescript/LICENSE)
 
-This product includes a changed copy of third-party software:
-
-  services/third_party/lingua-go/  lingua-go v1.4.0, Apache License 2.0
-      https://github.com/pemistahl/lingua-go
-      Licence text: services/third_party/lingua-go/LICENSE
-      What was changed: services/third_party/lingua-go/VENDORED.md
-
-      One function in its detector.go follows shopspring/decimal, MIT License,
-      Copyright (c) 2015 Spring, Inc.
-      https://github.com/shopspring/decimal
-      Licence text: services/third_party/lingua-go/LICENSE-shopspring-decimal
-
-      Its README says its language models come from the Wortschatz corpora of the
-      Leipzig Corpora Collection, Leipzig University
-      (https://wortschatz.uni-leipzig.de). We read that as the corpora offered
-      for download, which are licensed under Creative Commons CC BY
-      (https://wortschatz.uni-leipzig.de/en/usage). Changed: the lingua-go
-      author turned the texts into language models, and this copy leaves out the
-      models of four and five letters.
-      Citation: D. Goldhahn, T. Eckart, U. Quasthoff: Building Large Monolingual
-      Dictionaries at the Leipzig Corpora Collection: From 100 to 200 Languages.
-      In: Proceedings of the 8th International Conference on Language Resources
-      and Evaluation (LREC 2012).
-
 This information is provided for informational purposes only, in accordance with
 section 4(d) of the Apache License 2.0, and does not modify the License.

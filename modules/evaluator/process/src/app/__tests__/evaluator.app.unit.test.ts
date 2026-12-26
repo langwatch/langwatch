@@ -303,7 +303,7 @@ describe("EvaluatorModule", () => {
     });
 
     /** @scenario A type that calls no model is created in a project with no default model */
-    it.each(["presidio/pii_detection", "lingua/language_detection", "openai/moderation"])(
+    it.each(["presidio/pii_detection", "openai/moderation"])(
       "creates %s with no default model when the project has none",
       async (evaluatorType) => {
         const { app, repository } = harness({

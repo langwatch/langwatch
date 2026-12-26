@@ -115,40 +115,9 @@ describe("given the project has azure_safety configured", () => {
   });
 });
 
-describe("given an evaluator this install left out", () => {
-  describe("when the client lists the evaluators", () => {
-    /** @scenario "The evaluator inventory names what this install and this project lack" */
-    it("says so, separately from it being unconfigured", async () => {
-      const catalogue = await createEvaluationTestApp({
-        members: {
-          environment: new TestEvaluationInstallEnvironment({ LANGWATCH_ENABLE_LINGUA: "false" }),
-        },
-      }).listEvaluators({ projectId: PROJECT_ID });
-
-      expect(catalogue["lingua/language_detection"]?.unavailable).toMatchObject({
-        reason: "Language detection is not installed on this server.",
-      });
-      expect(catalogue["openai/moderation"]?.unavailable).toBeUndefined();
-    });
-
-    /** @scenario "A default install runs language detection without a download" */
-    it("does not mark language detection where an NLP service answers it", async () => {
-      const catalogue = await createEvaluationTestApp({
-        members: {
-          environment: new TestEvaluationInstallEnvironment({
-            LANGWATCH_ENABLE_LINGUA: "false",
-            LANGWATCH_NLP_SERVICE: "http://localhost:5561",
-          }),
-        },
-      }).listEvaluators({ projectId: PROJECT_ID });
-
-      expect(catalogue["lingua/language_detection"]?.unavailable).toBeUndefined();
-    });
-  });
-});
-
 describe("given an organization without a paid plan", () => {
   describe("when the client lists the evaluators", () => {
+    /** @scenario "The evaluator inventory names what this install and this project lack" */
     it("marks PII detection as needing a paid plan, with the upgrade link", async () => {
       const { app: privacy } = await dataPrivacyOverMemory({ paid: false });
       const catalogue = await createEvaluationTestApp({

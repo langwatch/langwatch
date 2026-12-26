@@ -439,6 +439,11 @@
       "fail": {
         "input": "Where is my parcel, and when will it arrive at my house?",
         "output": "Seu pacote está a caminho e vai chegar na sua casa amanhã de manhã."
+      },
+      "same": ["passed"],
+      "gap": {
+        "reason": "the upgrade makes it a question for a decision model (ADR-286), whose score and label mean something else, and this install has no decision model that can answer",
+        "closes": "the lab gives the install a decision model that answers"
       }
     },
     {

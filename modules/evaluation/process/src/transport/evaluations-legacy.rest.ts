@@ -55,7 +55,7 @@ import {
   EvaluatorNotFoundError,
   EvaluatorWorkflowNotFoundError,
   evaluatorFailureLogFieldsOf,
-  evaluatorsSchema,
+  evaluatorSettingsSchemaFor,
   getEvaluatorDefaultSettings,
   PII_DETECTION_EVALUATOR,
   type CustomEvaluatorDefinition,
@@ -89,7 +89,10 @@ import {
   deriveThrownFailureCause,
   type CausedEvaluationResult,
 } from "../rules/evaluation-failure-cause.rules.ts";
-import { guardrailPassesWhenUnrun } from "../rules/evaluation-guardrail.rules.ts";
+import {
+  guardrailPassesWhenSkipped,
+  guardrailPassesWhenUnrun,
+} from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
   parseDispatchSettings,
@@ -1102,9 +1105,7 @@ async function mergeEvaluatorSettings({
   isLegacyPairwiseDispatch: boolean;
   evaluatorDefinition: ResolvedEvaluatorDefinition;
 }): Promise<{ settings: Record<string, unknown> | undefined } | { refusal: LegacyAnswer }> {
-  const evaluatorSettingSchema = checkType.startsWith("custom/")
-    ? undefined
-    : evaluatorsSchema.shape[checkType as EvaluatorTypes]?.shape.settings;
+  const settingsSchema = evaluatorSettingsSchemaFor(checkType);
   const stored = saved.settings ?? monitor?.parameters ?? {};
 
   try {
@@ -1144,7 +1145,7 @@ async function mergeEvaluatorSettings({
     // generation parameters are put back after the parse, as a scenario run forwards them.
     return {
       settings: parseDispatchSettings({
-        schema: evaluatorSettingSchema,
+        schema: settingsSchema.found ? settingsSchema.schema : undefined,
         settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
       }),
     };
@@ -1679,7 +1680,9 @@ function publishedResult({
       // comparison judge pays for both of its passes before finding they
       // disagree. Only the fields named here leave the boundary.
       ...(result.cost ? { cost: result.cost } : {}),
-      ...(isGuardrail ? { passed: !blocks } : {}),
+      ...(isGuardrail
+        ? { passed: !blocks && guardrailPassesWhenSkipped({ evaluatorType: checkType }) }
+        : {}),
     };
   }
 

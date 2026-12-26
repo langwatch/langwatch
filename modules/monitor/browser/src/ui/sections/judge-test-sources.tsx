@@ -9,6 +9,11 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
 
 import { useDatasetRows, type DatasetPicks } from "../../behavior/use-dataset-rows.ts";
 import { sharedQueryOf, type SharedQuery } from "../../behavior/use-evaluator-form.ts";
+import {
+  useLangyEdit,
+  type LangyEdit,
+  type SavedStatement,
+} from "../../behavior/use-langy-edit.ts";
 import type { BacktestDataset } from "../../behavior/use-online-evaluation-backtest.ts";
 import { type QueryRows, type RowsStatus, useQueryRows } from "../../behavior/use-query-rows.ts";
 import {
@@ -17,17 +22,25 @@ import {
 } from "../../behavior/use-upstream-evaluations.ts";
 import type { JudgeTestRow } from "../../model/judge-test-rows.ts";
 import type { JudgeTestWork } from "../../model/judge-test-work.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
 import {
   type JudgeDraft,
   sentenceReadingOf,
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
+import {
+  areConditionsUnreadable,
+  conditionsApplyOf,
+  hasKeptConditions,
+  keptConditionsOf,
+} from "../../model/online-evaluation-preconditions.ts";
 import { printSpanOutput, variableSourcesFor } from "../../model/online-evaluation-query-words.ts";
 import { formatCount } from "../../model/online-evaluation-results-words.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import type { TestCount } from "../../model/online-evaluation-test-range.ts";
 import { ColumnMenu } from "../blocks/column-menu.tsx";
+import { OnlyWhenSummary } from "../blocks/only-when-conditions.tsx";
 import { TestCountSelect, TestRangeControls } from "../blocks/test-range-controls.tsx";
 import { VariableMenu } from "../blocks/variable-menu.tsx";
 import { SourceTrigger } from "../elements/source-trigger.tsx";
@@ -97,18 +110,41 @@ function QueryField({ name, query }: { name: string; query: QueryRows }) {
   );
 }
 
+/** The conditions an online evaluation puts on top of its query; its own editor changes them. */
+function SharedConditions({ origin, isBatch }: { origin: EditOrigin; isBatch: boolean }) {
+  const { projectSlug } = useMonitorHost().scope();
+  const kept = keptConditionsOf(origin);
+  const isUnreadable = areConditionsUnreadable(origin);
+  if (!hasKeptConditions(kept) && !isUnreadable) return null;
+  const { id, name } = origin.monitor;
+  return (
+    <OnlyWhenSummary
+      kept={kept}
+      isUnreadable={isUnreadable}
+      apply={conditionsApplyOf({ origin, isBatch })}
+      evaluationName={name}
+      editHref={`/${projectSlug}/online-evaluations/${encodeURIComponent(id)}/edit`}
+    />
+  );
+}
+
 function QueryCard({
   projectId,
+  origin,
   query,
   judge,
   start,
   isSharedChanged,
+  langy,
 }: {
   projectId: string;
+  /** The online evaluation whose query it is; absent for the member's own. */
+  origin: EditOrigin | undefined;
   query: QueryRows;
   judge: JudgeDraft;
   start: TemplateStart | undefined;
   isSharedChanged: boolean;
+  langy: LangyEdit;
 }) {
   const { what } = query;
   return (
@@ -129,8 +165,10 @@ function QueryCard({
           judge,
           variables: what.parts.variables.map(({ name }) => name),
         })}
+        langy={langy}
         renderFrame={queryFrame}
       />
+      {origin && <SharedConditions origin={origin} isBatch={what.isBatch} />}
       {isSharedChanged && (
         <Text textStyle="xs" color="orange.fg" marginTop={2} data-testid="shared-query-changed">
           Saving also changes the online evaluation.
@@ -141,8 +179,9 @@ function QueryCard({
 }
 
 /**
- * The rows a query matches. It stays mounted while another source shows, so an edited query is
- * kept; an online evaluation's own is reported up, as Save writes it back.
+ * The rows a query matches. It stays mounted while another source or a row shows, so an edited
+ * query and Langy's change to it are kept; an online evaluation's own is reported up, as Save
+ * writes it back.
  */
 export function QuerySource({
   projectId,
@@ -154,6 +193,7 @@ export function QuerySource({
   variables,
   isShown,
   isSharedChanged = false,
+  saved,
   onQuery,
   children,
 }: {
@@ -168,13 +208,16 @@ export function QuerySource({
   variables: readonly string[];
   isShown: boolean;
   isSharedChanged?: boolean;
+  /** The online evaluation's query as this page last saved it; absent while it did not. */
+  saved?: SavedStatement | undefined;
   onQuery?: (query: SharedQuery) => void;
   children: (view: RowsView) => ReactNode;
 }) {
   const query = useQueryRows({ projectId, origin, start, own, variables, isShown });
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
   const { what, picks } = query;
-  const [opened] = useState(() => origin && sharedQueryOf({ origin, what }).opened);
+  const langy = useLangyEdit({ what, firstTab: "plain", saved });
+  const [opened] = useState(() => origin && sharedQueryOf({ origin, what }));
   useEffect(() => {
     if (origin) onQuery?.(sharedQueryOf({ origin, what, opened }));
     else onOwnQuery?.({ statement: what.statement, level: what.savedLevel });
@@ -203,10 +246,12 @@ export function QuerySource({
         query: (
           <QueryCard
             projectId={projectId}
+            origin={origin}
             query={query}
             judge={judge}
             start={start}
             isSharedChanged={isSharedChanged}
+            langy={langy}
           />
         ),
         columnSource: (name) => <QueryField name={name} query={query} />,

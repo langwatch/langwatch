@@ -264,7 +264,7 @@ Config leaves:
 | field | env spelling | schema | default | source |
 | langevalsEndpoint | LANGEVALS_ENDPOINT | z.string().optional() | — | contract (`evaluation.config.ts`) |
 
-A second file, `worker-evaluation.config.ts`, has NO `RuntimeConfig`/env leaves of its own — it's a pure function (`resolveWorkerEvaluationEnvironment`) that narrows an already-read environment bag down to the variable names each installed evaluator's own registry entry declares (`AVAILABLE_EVALUATORS[*].envVars`, plus two native switches `LANGWATCH_ENABLE_PRESIDIO`/`LANGWATCH_ENABLE_LINGUA`). This is a dynamic, evaluator-registry-driven env allowlist, not a static leaf set.
+A second file, `worker-evaluation.config.ts`, has NO `RuntimeConfig`/env leaves of its own — it's a pure function (`resolveWorkerEvaluationEnvironment`) that narrows an already-read environment bag down to the variable names each installed evaluator's own registry entry declares (`AVAILABLE_EVALUATORS[*].envVars`, plus the native switch `LANGWATCH_ENABLE_PRESIDIO`). This is a dynamic, evaluator-registry-driven env allowlist, not a static leaf set.
 
 Supplied by the deleted app config: **not in `slices` at all**; `evaluation.app.ts`/`evaluator.app.ts` split (evaluator IS in slices — see below; `evaluation` module itself is not).
 

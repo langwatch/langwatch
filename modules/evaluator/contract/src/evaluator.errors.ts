@@ -10,8 +10,8 @@ export class EvaluatorNotFoundError extends NotFoundError {
 
 export class EvaluatorInvalidTypeError extends HandledError {
   declare readonly code: "evaluator_invalid_type";
-  constructor(type: string) {
-    super("evaluator_invalid_type", `Unsupported evaluator type: ${type}`, {
+  constructor(type: string, message = `Unsupported evaluator type: ${type}`) {
+    super("evaluator_invalid_type", message, {
       httpStatus: 400,
       meta: { type },
       fault: "customer",

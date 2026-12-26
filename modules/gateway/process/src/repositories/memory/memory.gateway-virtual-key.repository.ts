@@ -5,6 +5,7 @@ import {
   type VirtualKeyProviderCredentialKeys,
   type VirtualKeyProviderCredentialSummary,
   type VirtualKeyPurpose,
+  VirtualKeyChangedError,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -275,6 +276,11 @@ export class MemoryGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
         externalId: patch.externalId,
         hashedSecret: null,
       });
+    }
+
+    const { revision } = this.store.virtualKeys.get(input.id) ?? {};
+    if (input.seenRevision !== undefined && revision?.toString() !== input.seenRevision) {
+      throw new VirtualKeyChangedError();
     }
 
     return this.#replace(input, (key) => ({

@@ -19,7 +19,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 
-import { instantEvalJudgeComparedIdsOf } from "../rules/instant-eval-judge-compared.rules.ts";
+import { instantEvalJudgeComparedOf } from "../rules/instant-eval-judge-compared.rules.ts";
 import {
   instantEvalJudgeClassifierCostOf,
   instantEvalJudgeClassifierWorstCaseNanoUsd,
@@ -133,14 +133,14 @@ export class InstantEvalJudgeRouterService {
           ? [
               {
                 questions,
-                compared: instantEvalJudgeComparedIdsOf({ plan: plans[other]!, questions }),
+                compared: instantEvalJudgeComparedOf({ plan: plans[other]!, questions }),
               },
             ]
           : [],
       );
       return run.firstLeg({
         questions: shared.flatMap(({ questions }) => questions),
-        comparedIds: new Set(shared.flatMap(({ compared }) => [...compared])),
+        compared: new Map(shared.flatMap(({ compared }) => [...compared])),
       });
     });
     return groups.map(async ({ kind, questions }, at) => {

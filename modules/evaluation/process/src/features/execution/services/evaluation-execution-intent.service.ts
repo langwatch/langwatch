@@ -28,6 +28,7 @@ import type { EvaluationExecutionReceiptService } from "./evaluation-execution-r
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
 import type { EvaluationQueryMatchService } from "./evaluation-query-match.service.ts";
 import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
+import type { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
 import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
 
@@ -186,6 +187,8 @@ export interface ExecuteEvaluationCommandDeps {
   executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+  /** The judge a check whose evaluator was retired runs as (ADR-286). */
+  retiredJudges: Pick<EvaluationRetiredEvaluatorService, "judgesOf">;
   /** Unattended runs spend only for an organization holding a confirmed member (ADR-220). */
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   inputsOffload: EvaluationInputsOffload;

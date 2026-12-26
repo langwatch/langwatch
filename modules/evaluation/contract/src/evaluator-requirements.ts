@@ -1,6 +1,7 @@
 import {
-  AVAILABLE_EVALUATORS,
+  type AVAILABLE_EVALUATORS,
   EvaluatorNotFoundError,
+  findEvaluatorDefinitions,
   type CustomEvaluatorDefinition,
   type EvaluatorDefinition,
   type EvaluatorTypes,
@@ -34,12 +35,8 @@ export const getEvaluatorIncludingCustom = ({
     ],
   );
 
-  const availableEvaluators: Record<string, EvaluatorIncludingCustom | undefined> = {
-    ...AVAILABLE_EVALUATORS,
-    ...Object.fromEntries(customEntries),
-  };
-
-  const evaluator = availableEvaluators[checkType];
+  const [builtIn] = findEvaluatorDefinitions(checkType);
+  const evaluator = Object.fromEntries(customEntries)[checkType] ?? builtIn;
   if (!evaluator) throw new EvaluatorNotFoundError(checkType);
   return evaluator;
 };

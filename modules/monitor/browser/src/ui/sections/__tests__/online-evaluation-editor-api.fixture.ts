@@ -92,6 +92,7 @@ export function monitorApiModule() {
               useQuery: (_input: unknown, options?: { enabled?: boolean }) =>
                 answered(options?.enabled === false ? undefined : store.monitors),
             },
+            rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
               useQuery: (input: { level: string; query: string }, options: { enabled: boolean }) =>
                 answered(
