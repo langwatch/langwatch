@@ -50,7 +50,7 @@ import type {
 } from "../subscribers/subscriber.types.ts";
 import { toError } from "../utils/errors.ts";
 import { EventUtils } from "../utils/event.utils.ts";
-import type { AggregateRefoldJob } from "./aggregateRefold.ts";
+import type { AggregateRefold } from "./aggregateRefold.ts";
 import { appliedTokenOf } from "./appliedToken.ts";
 import { MAX_APPLIED_EVENT_IDS } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition, FoldStateRead } from "./foldProjection.types.ts";
@@ -803,7 +803,7 @@ export class ProjectionRouter<
     job,
   }: {
     projectionName: string;
-    job: AggregateRefoldJob;
+    job: AggregateRefold;
   }): Promise<void> {
     const retentionPolicy = await this.resolveRetention({
       projectionName,

@@ -2122,6 +2122,9 @@ local staticCap             = tonumber(ARGV[12]) or 0
 local claimToken            = ARGV[13] or ""
 -- A planned wait releases the group at once instead of holding it for the delay.
 local releaseGroup          = ARGV[17] == "1"
+-- A job that keeps its place goes back under this score or ahead of the group's first job, so none
+-- of them runs before it once the active key below lapses.
+local heldScoreMs           = tonumber(ARGV[18] or "")
 local claimedKey            = keyPrefix .. "group:" .. groupId .. ":claimed"
 
 -- 1. Validate this worker still owns the claim; the job goes back to jobs below,
@@ -2154,7 +2157,12 @@ end
 -- 2. Re-stage job with future score (backoff delay)
 local groupJobsKey = keyPrefix .. "group:" .. groupId .. ":jobs"
 local groupDataKey = keyPrefix .. "group:" .. groupId .. ":data"
-local inserted = redis.call("ZADD", groupJobsKey, dispatchAfterMs, newStagedJobId)
+local jobScoreMs = dispatchAfterMs
+if heldScoreMs then
+  local first = redis.call("ZRANGE", groupJobsKey, 0, 0, "WITHSCORES")
+  jobScoreMs = #first >= 2 and math.min(heldScoreMs, tonumber(first[2]) - 1) or heldScoreMs
+end
+local inserted = redis.call("ZADD", groupJobsKey, jobScoreMs, newStagedJobId)
 gqMarkPending(keyPrefix, groupId)
 redis.call("HSET", groupDataKey, newStagedJobId, jobDataJson)
 local stagedLease = gqParseLease(jobDataJson)
@@ -2312,6 +2320,8 @@ export interface GroupRetryRestage {
   passOver?: { workerId: string; ttlMs: number };
   /** A planned wait: the group is released at once, so its other due jobs run meanwhile. */
   releaseGroup?: boolean;
+  /** The job keeps its place: it is scored no later than this, and ahead of the group's others. */
+  heldScoreMs?: number;
 }
 
 /**
@@ -3444,6 +3454,7 @@ export class GroupStagingScripts {
     claimToken = "",
     passOver,
     releaseGroup = false,
+    heldScoreMs,
   }: GroupRetryRestage): ScriptCall {
     // TTL = backoff + 2s buffer so the key expires just after the job becomes eligible
     const retryTtlSec = Math.ceil(backoffMs / 1000) + 2;
@@ -3470,6 +3481,7 @@ export class GroupStagingScripts {
         passOver?.workerId ?? "",
         String(passOver?.ttlMs ?? 0),
         releaseGroup ? "1" : "",
+        heldScoreMs === undefined ? "" : String(heldScoreMs),
       ],
     };
   }

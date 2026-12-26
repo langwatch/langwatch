@@ -11,12 +11,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { startTestClickHouseEndpoints } from "../clickhouse-test-endpoints.ts";
 import { ClickHouseQueryClient } from "../client.ts";
+import type { TrackedMutation } from "../mutationStatement.ts";
 import type { QueryDriver } from "../query.ts";
 import { TenantGuard } from "../tenantGuard.ts";
 import {
   ClickHouseMutationFailedError,
   ClickHouseMutationRunningError,
-  type TrackedMutation,
 } from "../trackedMutations.ts";
 
 const RUN = nanoid(8).replaceAll(/[^a-z0-9]/gi, "x");

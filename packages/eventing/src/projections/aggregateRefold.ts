@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { z } from "zod";
 
 /**
@@ -10,8 +8,11 @@ export const aggregateRefoldJobSchema = z.object({
   tenantId: z.string().min(1),
   aggregateType: z.string().min(1),
   aggregateId: z.string().min(1),
-  /** The erasure that asked. A job queued without one counts as an erasure of its own. */
-  erasureId: z.string().min(1).default(randomUUID),
+  /** The erasure that asked; absent on a job an earlier release queued. */
+  erasureId: z.string().min(1).optional(),
 });
 
 export type AggregateRefoldJob = z.infer<typeof aggregateRefoldJobSchema>;
+
+/** A refold with the erasure its deletes are sent once for. */
+export type AggregateRefold = AggregateRefoldJob & { erasureId: string };

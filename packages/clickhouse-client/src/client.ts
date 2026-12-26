@@ -56,6 +56,7 @@ import type {
   ClickHouseOverloadErrorFactory,
   ClickHouseStatementAdmission,
 } from "./managed-client.ts";
+import type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
 import {
   ClickHouseWritesHeldError,
   OrganizationMoveUnknownError,
@@ -73,11 +74,7 @@ import { extractQueryType, extractTableName } from "./statementShape.ts";
 import type { ClickHouseTenantPlacement, PrivateRouteVariable, TenantRoute } from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
 import type { QueryTracer, StatementPlace } from "./tracing.ts";
-import {
-  type RequestedMutation,
-  type TrackedMutation,
-  TrackedMutations,
-} from "./trackedMutations.ts";
+import { TrackedMutations } from "./trackedMutations.ts";
 
 export interface ClickHouseQueryClientOptions {
   /**

@@ -1121,6 +1121,8 @@ export class EventSourcing {
         this.lookupEntry(payload)
           ? (readJobRouting(payload)?.onExhausted ?? "block")
           : "dead-letter",
+      keepsPlace: (payload: Record<string, unknown>) =>
+        this.lookupEntry(payload)?.entry.keepsPlace === true,
       processBatch: async (payloads: Record<string, unknown>[], delivery?: JobDelivery) =>
         this.processGlobalQueueBatch(payloads, delivery, queueName),
     };

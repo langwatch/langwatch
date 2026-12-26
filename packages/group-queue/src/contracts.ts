@@ -25,6 +25,8 @@ export interface GroupQueueDefinition<
   readonly coalescing?: GroupQueueCoalescing<Payload>;
   /** Absent blocks the group, as before; "dead-letter" parks only the job and drains on. */
   readonly onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  /** A job that waits or retries keeps its place: the group's other jobs stay behind it. */
+  readonly keepsPlace?: (payload: Payload) => boolean;
 }
 
 export interface GroupQueueCoalescing<Payload> {
@@ -208,6 +210,7 @@ export interface GroupQueueRuntimeDefinition<Payload extends Record<string, unkn
   coalesceMaxBatch?: (payload: Payload) => number | undefined;
   coalesceMaxBytes?: (payload: Payload) => number | undefined;
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  keepsPlace?: (payload: Payload) => boolean;
   options?: { globalConcurrency?: number };
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;

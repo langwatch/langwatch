@@ -106,6 +106,9 @@ export interface EventSourcedQueueDefinition<Payload extends Record<string, unkn
   /** What a job's group does once the job is spent: block (the default) or dead-letter it. */
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
 
+  /** A job that waits or retries keeps its place: the group's other jobs stay behind it. */
+  keepsPlace?: (payload: Payload) => boolean;
+
   /**
    * Optional options for the queue processor.
    */

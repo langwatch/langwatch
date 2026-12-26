@@ -47,6 +47,12 @@ Feature: A long delete is sent once and waited for across retries
       When the second ID's own delete is asked for
       Then it is sent
 
+    @unit
+    Scenario: An ID listed for another column is not covered
+      Given a delete that still runs, of some aggregates' events for some traces
+      When a delete is asked for whose aggregate has the ID of one of those traces
+      Then it is sent
+
     @integration
     Scenario: A finished delete is not sent again while its rows are gone
       Given a delete that finished

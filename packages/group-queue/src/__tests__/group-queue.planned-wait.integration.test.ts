@@ -32,10 +32,12 @@ function startQueue({
   redis,
   onTestFinished,
   failures,
+  keepsPlace,
 }: {
   redis: Redis;
   onTestFinished: (fn: () => Promise<void>) => void;
   failures: ((name: string) => Error)[];
+  keepsPlace?: (payload: TestPayload) => boolean;
 }) {
   const name = `{test/gqwait/${crypto.randomUUID().slice(0, 8)}}`;
   const runs: Run[] = [];
@@ -48,6 +50,7 @@ function startQueue({
     identify: (payload) => payload.id,
     // Staged in this order, whatever millisecond each send lands in.
     score: (payload) => stagedAt + (payload.id === "waits" ? 0 : 1),
+    keepsPlace,
     process: async (payload, delivery?: JobDelivery) => {
       runs.push({ id: payload.id, attempt: delivery?.attempt ?? 0, at: nowEpochMs() });
       const failure = payload.id === "waits" ? left.shift() : undefined;
@@ -245,6 +248,31 @@ describe("GroupQueueProcessor - a job that waits on other work", () => {
         expect((runs[1]?.at ?? 0) - (runs[0]?.at ?? 0)).toBeLessThan(2_000);
         expect(await redis.smembers(`${keyPrefix}blocked`)).toEqual([]);
         expect(await redis.exists(`${keyPrefix}group:group-a:failstreak`)).toBe(0);
+      });
+    });
+  });
+
+  describe("given a job that keeps its place, followed by another job of its group", () => {
+    describe("when it waits, then fails once, then succeeds", () => {
+      /** @scenario "A job that keeps its place runs again before its group's other jobs" */
+      it("runs the other job only after it succeeded", async ({ onTestFinished }) => {
+        const { queue, keyPrefix, runs, labelled } = startQueue({
+          redis,
+          onTestFinished,
+          failures: [
+            (queueName) => waitFor({ queueName, retryAfterMs: 1_500 }),
+            () => new Error("a transient failure"),
+          ],
+          keepsPlace: (payload) => payload.id === "waits",
+        });
+        await queue.waitUntilReady();
+
+        await queue.send({ id: "waits", groupId: "group-a" });
+        await queue.send({ id: "other", groupId: "group-a" });
+
+        await vi.waitFor(() => expect(runs).toHaveLength(4), { timeout: 30_000, interval: 50 });
+        expect(runs.map(labelled)).toEqual(["waits@1", "waits@1", "waits@2", "other@1"]);
+        expect(await redis.smembers(`${keyPrefix}blocked`)).toEqual([]);
       });
     });
   });

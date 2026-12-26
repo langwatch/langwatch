@@ -121,7 +121,12 @@ function createBlockingConnection({
 import { nowEpochMs, nowInstant, Temporal } from "@langwatch/time";
 
 import { plannedWaitOf, waitingSinceField } from "./plannedWait.ts";
-import { fallbackReadyScore, isPlausibleReadyScore, resolveReadyScore } from "./readyScore.ts";
+import {
+  fallbackReadyScore,
+  headOfGroupScore,
+  isPlausibleReadyScore,
+  resolveReadyScore,
+} from "./readyScore.ts";
 import { ScriptCallBatcher } from "./scriptCallBatcher.ts";
 import {
   activeKeyHeartbeatMs,
@@ -501,6 +506,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   private readonly coalesceMaxBytes?: (payload: Payload) => number | undefined;
   private readonly settleWindowMs: number;
   private readonly onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  private readonly keepsPlace?: (payload: Payload) => boolean;
   private readonly spanAttributes?: (payload: Payload) => Attributes;
   private readonly processingQueue: fastq.queueAsPromised<DispatchedWork, void>;
   private readonly delay?: number;
@@ -617,6 +623,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       coalesceMaxBatch,
       coalesceMaxBytes,
       onExhausted,
+      keepsPlace,
       options: defOptions,
       delay,
       spanAttributes,
@@ -676,6 +683,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.coalesceMaxBytes = coalesceMaxBytes;
     this.settleWindowMs = options?.policy?.settleWindowMs ?? GROUP_QUEUE_CONFIG.settleWindowMs;
     this.onExhausted = onExhausted;
+    this.keepsPlace = keepsPlace;
     this.auditAdapter = auditAdapter;
     this.globalConcurrency =
       defOptions?.globalConcurrency ?? GROUP_QUEUE_CONFIG.defaultGlobalConcurrency;
@@ -2466,6 +2474,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       attempt: attempt + 1,
       attemptTtlSec: GROUP_ATTEMPT_TTL_SECONDS,
       claimToken,
+      ...this.placeOf(payload),
     });
     // Only transfer once the replacement is staged: retryRestage returns false
     // when the active key is stale and nothing was written, so transferring
@@ -2567,7 +2576,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   /**
    * Re-stages a job whose handler waits on work still running elsewhere: after the delay it named,
    * on the job's own attempt, with the group's retry chain, failure streak and audit left alone.
-   * The group is released meanwhile, so its other due jobs run while this one waits.
+   * The group is released meanwhile for its other due jobs, unless the job keeps its place.
    */
   private async waitClaimedJob({
     job,
@@ -2596,7 +2605,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         ...overloadAttemptsField(job.overloadAttempts),
       },
       delayMs,
-      releaseGroup: true,
+      releaseGroup: this.keepsPlace?.(job.payload) !== true,
       stopHeartbeat,
       dropMessage: "Wait re-encode failed; releasing old lease and discarding job",
     });
@@ -2620,6 +2629,10 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       fields,
       "Job still waiting on other work past the surfacing window; it keeps waiting without using an attempt",
     );
+  }
+
+  private placeOf(payload: Payload): { heldScoreMs?: number } {
+    return this.keepsPlace?.(payload) === true ? { heldScoreMs: headOfGroupScore() } : {};
   }
 
   /**
@@ -2690,6 +2703,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       claimToken,
       ...(passOver === undefined ? {} : { passOver }),
       ...(releaseGroup ? { releaseGroup } : {}),
+      ...this.placeOf(job.payload),
     });
     if (restaged) {
       await this.blobLifecycle.transferLease({

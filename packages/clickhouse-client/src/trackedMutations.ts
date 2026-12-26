@@ -3,32 +3,21 @@
  * carries a mark that `system.mutations` keeps, and is looked up by it before it is sent again.
  * Spec: packages/clickhouse-client/specs/tracked-mutations.feature
  */
-import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import {
+  coversRowsOf,
+  MARK_PREFIX,
+  markOf,
+  type MutationRow,
+  type MutationState,
+  type RequestedMutation,
+  spentKey,
+  stateOf,
+  type TrackedMutation,
+} from "./mutationStatement.ts";
 import type { QueryRequest, QueryResult } from "./query.ts";
 import { isServerTimeout } from "./resilience.ts";
-
-/**
- * One `ALTER TABLE <table> <change> WHERE <where>`. `where` must match no row once the change ran,
- * and every array in `params` must be a list its rows are IN, so more ids always match more rows.
- */
-export interface TrackedMutation {
-  tenantId: string;
-  table: string;
-  /** `DELETE`, or `UPDATE column = value`. */
-  change: string;
-  where: string;
-  params: Readonly<Record<string, string | readonly string[]>>;
-}
-
-/**
- * A mutation one request asks for once: rows stored after it was sent are meant to stay, as when an
- * erasure deletes a folded state and stores it again from the events left.
- */
-export interface RequestedMutation extends TrackedMutation {
-  requestId: string;
-}
 
 /** How long one call waits for its mutations before it says they still run. */
 export const MUTATION_WAIT_MS = 10_000;
@@ -64,22 +53,6 @@ export class ClickHouseMutationFailedError extends Error {
     this.name = "ClickHouseMutationFailedError";
   }
 }
-
-/** What the server says of the mutations that cover one asked for. */
-interface MutationRow {
-  id: string;
-  command: string;
-  mark: string;
-  isDone: number;
-  replicas: number;
-  failReason: string;
-  ageSeconds: string | number;
-}
-
-type MutationState =
-  | { kind: "absent" }
-  | { kind: "done"; ageMs: number; ids: readonly string[] }
-  | { kind: "running"; ageMs: number; failReason: string };
 
 export interface TrackedMutationServer {
   query<Row>(request: QueryRequest): Promise<QueryResult<Row>>;
@@ -139,7 +112,7 @@ export class TrackedMutations {
       if (state.kind === "absent") await this.send(mutation);
       open.set(mutation, { kind: "absent" });
     }
-    await this.waitFor({ open, found, look });
+    if (open.size > 0) await this.waitFor({ open, found, look });
   }
 
   /** As {@link run}, but one the request sent before is not sent again for rows stored since. */
@@ -360,70 +333,6 @@ export class TrackedMutations {
 interface ReplicatedServer {
   cluster: string;
   replicas: number;
-}
-
-const MARK_PREFIX = "langwatch-mutation-";
-
-const spentKey = ({ mark, id }: { mark: string; id: string }): string => `${mark}/${id}`;
-
-/** One mark per table, change, rows' kind and tenant; the lists it names are compared apart. */
-function markOf(mutation: TrackedMutation | RequestedMutation): string {
-  const { tenantId, table, change, where, params } = mutation;
-  const requestId = "requestId" in mutation ? mutation.requestId : "";
-  const single = Object.entries(params).filter(([, value]) => typeof value === "string");
-  const digest = createHash("sha256")
-    .update(JSON.stringify([tenantId, table, change, where, single, requestId]))
-    .digest("hex");
-  return `${MARK_PREFIX}${digest.slice(0, 32)}`;
-}
-
-/** Running while any replica still applies one of these, and done once none does. */
-function stateOf({
-  covering,
-  replicas,
-}: {
-  covering: readonly MutationRow[];
-  replicas: number;
-}): MutationState {
-  const running = covering.filter(
-    (row) => Number(row.isDone) === 0 || Number(row.replicas) < replicas,
-  );
-  const ages = (running.length > 0 ? running : covering).map((row) => Number(row.ageSeconds));
-  const ageMs = Math.max(0, Math.min(...ages)) * 1_000;
-  if (running.length > 0) {
-    const failReason = running.find((row) => row.failReason !== "")?.failReason ?? "";
-    return { kind: "running", ageMs, failReason };
-  }
-  if (covering.length === 0) return { kind: "absent" };
-  return { kind: "done", ageMs, ids: covering.map(({ id }) => id) };
-}
-
-/** Whether a stored statement names every id this one does, as ClickHouse writes them. */
-function coversRowsOf({ params }: TrackedMutation): (row: MutationRow) => boolean {
-  const ids = Object.values(params).flatMap((value) => (typeof value === "string" ? [] : value));
-  const written = [...new Set(ids)].map(storedLiteral);
-  return ({ command }) => {
-    const named = new Set(command.match(STRING_LITERALS));
-    return written.every((id) => named.has(id));
-  };
-}
-
-/** Whole literals, read from the start: one inside another's text is not named by the statement. */
-const STRING_LITERALS = /'(?:[^'\\]|\\.)*'/gs;
-
-const ESCAPES: Readonly<Record<string, string>> = {
-  "\\": "\\\\",
-  "'": "\\'",
-  "\n": "\\n",
-  "\t": "\\t",
-  "\r": "\\r",
-  "\b": "\\b",
-  "\f": "\\f",
-  "\0": "\\0",
-};
-
-function storedLiteral(value: string): string {
-  return `'${Array.from(value, (character) => ESCAPES[character] ?? character).join("")}'`;
 }
 
 /** A failure when the server gives a reason or has run for too long, else the wait. */

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { type ExhaustedOutcome, sendPreparedInOrder } from "@langwatch/group-queue";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
@@ -14,6 +16,7 @@ import type { AggregateType } from "../../domain/aggregateType.ts";
 import type { CommandType } from "../../domain/commandType.ts";
 import type { Event } from "../../domain/types.ts";
 import {
+  type AggregateRefold,
   type AggregateRefoldJob,
   aggregateRefoldJobSchema,
 } from "../../projections/aggregateRefold.ts";
@@ -707,7 +710,7 @@ export class QueueManager<EventType extends Event = Event> {
       context: EventStoreReadContext<EventType>,
     ) => Promise<void>;
     /** Refolds one aggregate after an erasure; its job shares the aggregate's group. */
-    onRefold?: (projectionName: string, job: AggregateRefoldJob) => Promise<void>;
+    onRefold?: (projectionName: string, job: AggregateRefold) => Promise<void>;
     lane?: {
       queueType: "projection" | "stateProjection";
       jobPath: "fold" | "state";
@@ -860,7 +863,7 @@ export class QueueManager<EventType extends Event = Event> {
     projectionName: string;
     lane: { queueType: "projection" | "stateProjection"; jobPath: string };
     keyed: unknown;
-    onRefold: ((projectionName: string, job: AggregateRefoldJob) => Promise<void>) | undefined;
+    onRefold: ((projectionName: string, job: AggregateRefold) => Promise<void>) | undefined;
   }): void {
     if (!onRefold || keyed || lane.queueType !== "projection") return;
     const jobPath = `${lane.jobPath}/${projectionName}`;
@@ -876,7 +879,14 @@ export class QueueManager<EventType extends Event = Event> {
       preflightGroupKey: this.buildPreflightGroupKey(jobPath),
       scoreFn: () => nowEpochMs(),
       exemptFromBacklogBound: true,
-      process: (job) => onRefold(projectionName, job),
+      // A live fold that ran between the delete and the rebuild would store the erased state again.
+      keepsPlace: true,
+      process: (job, delivery) =>
+        onRefold(projectionName, {
+          ...job,
+          // Without an erasure's id the job is one of its own, the same on every delivery.
+          erasureId: job.erasureId ?? delivery?.jobId ?? randomUUID(),
+        }),
       spanAttributes: (job) => ({
         "projection.name": projectionName,
         "projection.refold": true,

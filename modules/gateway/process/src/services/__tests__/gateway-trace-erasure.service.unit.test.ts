@@ -360,6 +360,56 @@ describe("GatewayTraceErasureService", () => {
     });
   });
 
+  describe("when a sweep meets a project whose spend is still being deleted", () => {
+    /** @scenario A sweep goes on past a project whose spend is still being deleted */
+    it("clears the other projects, deletes old tombstones, then throws", async () => {
+      const running = Object.assign(new Error("still runs"), {
+        name: "ClickHouseMutationRunningError",
+        retryAfterMs: 15_000,
+      });
+      const refused = new Error("ClickHouse refused the delete");
+      const sweepOver = async (answers: Record<string, Error | undefined>) => {
+        const asked: string[] = [];
+        let deletes = 0;
+        const sweep = GatewayRealtimeSessionErasureSweepService.create({
+          sessions: {
+            findErasedSpendRecords: async () =>
+              Object.keys(answers).map((projectId) => ({
+                sessionId: `session-${projectId}`,
+                projectId,
+                gatewayRequestIds: [`session-${projectId}`],
+              })),
+            deleteErasedEndedBefore: async () => {
+              deletes += 1;
+              return 0;
+            },
+          },
+          spend: {
+            eraseRequests: async ({ tenantId }) => {
+              asked.push(tenantId);
+              const failure = answers[tenantId];
+              if (failure) throw failure;
+              return 1;
+            },
+          },
+        }).sweep();
+        const thrown = await sweep.then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        return { asked, deletes, thrown };
+      };
+
+      expect(await sweepOver({ "project-1": running, "project-2": undefined })).toEqual({
+        asked: ["project-1", "project-2"],
+        deletes: 1,
+        thrown: running,
+      });
+      const { thrown } = await sweepOver({ "project-1": running, "project-2": refused });
+      expect(thrown).toBe(refused);
+    });
+  });
+
   describe("when a retry marks the chunk for other owners only", () => {
     it("erases nothing and records nothing", async () => {
       const { service, left, facts } = await seeded();

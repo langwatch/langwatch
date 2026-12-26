@@ -8,7 +8,9 @@ Feature: GroupQueue re-runs a job that waits on other work, without spending an 
   The queue re-stages the job after that delay (at least a second) on the same attempt: it
   writes no attempt to the group's retry chain, records no failure for the group and calls
   no failure audit, and it never exhausts on a wait, even past the attempt budget. A wait
-  holds nothing: the group is released at once, so its other due jobs run while the job waits. Every wait counts on gq_jobs_waited_total and logs at
+  holds nothing: the group is released at once, so its other due jobs run while the job waits. A job the
+  queue's definition says keeps its place is the exception: through a wait or a retry it holds the
+  group and goes back ahead of the group's other jobs. Every wait counts on gq_jobs_waited_total and logs at
   debug; once a job has waited longer than the surfacing window (six hours) each wait logs at
   warn with when it started waiting and counts on gq_jobs_long_waits_total, so a wait that
   never ends is seen without blocking the group.
@@ -59,6 +61,12 @@ Feature: GroupQueue re-runs a job that waits on other work, without spending an 
     Then the other job runs at once on its first attempt, without sitting out the delay
     And the waiting job runs on its first attempt once it stops waiting
     And the group is never blocked and records no failure
+
+  @integration
+  Scenario: A job that keeps its place runs again before its group's other jobs
+    Given a queue whose definition says a job keeps its place, and a group holding it and another job
+    When the job waits, then fails once, then succeeds
+    Then the other job runs only after it succeeded
 
   @integration
   Scenario: A wait's start survives a failed attempt in between

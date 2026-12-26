@@ -186,6 +186,20 @@ Feature: A pipeline's own event store
       And the old fold row and cache entry are deleted before the new state is written
       And the fold row and the fold cache hold the state folded from the two events left
 
+    # The old row still stands while its delete runs, and a live fold would build on it.
+    @integration
+    Scenario: An event stored while the rebuild waits for its delete folds after it
+      Given a rebuild whose delete of the old fold row still runs
+      When a new event of that aggregate is stored
+      Then no state that holds the erased event is stored after the rebuild began
+      And the fold row ends with the events left and the new one
+
+    @integration
+    Scenario: A rebuild queued without an erasure's ID keeps one ID across its deliveries
+      Given a rebuild job that names no erasure and whose delete still runs on its first delivery
+      When it is delivered again
+      Then both deliveries ask for the delete under the same ID
+
     @integration
     Scenario: A rebuild of an aggregate with no events left deletes its fold row
       Given a pipeline whose fold row and fold cache hold an aggregate

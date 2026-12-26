@@ -246,8 +246,9 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
     running after 10 seconds puts the job back in the queue as a planned wait, which spends no
     delivery. The next one finds the statement by its mark, on any worker, and sends no other. A
     delete that is done, or that was found running, is sent again only when rows it names were stored
-    since. A server too slow to say so counts as none for 24 hours: sending again would end in the
-    same question, and point 9 keeps late spans out. Evaluation stores a run first and erases it
+    since. A server too slow to say so counts as none for 24 hours from when the delete was sent:
+    sending again would end in the same question, and point 9 keeps late spans out. After that the
+    delete is sent again. Evaluation stores a run first and erases it
     after, so a run stored in those 24 hours on such a server stays hidden until the erasure is
     repeated (point 19). One the server reports as failing, or that ran for 24 hours, is an error and
     spends deliveries. On a replicated server the replicas are asked together by
@@ -258,8 +259,9 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
 
     A rebuild deletes an aggregate's old row and stores a new one under the same key, so the check for
     rows stored since would delete the new one. Its delete carries the id of the marked event instead
-    and is sent once for it (`mutateOnce`). The rebuild waits for that delete, which keeps live events
-    from folding onto the old row, and the owner's job waits with it.
+    and is sent once for it (`mutateOnce`). The rebuild waits for that delete, and the owner's job waits
+    with it. The rebuild's job keeps its place in its aggregate's queue group while it waits or
+    retries, so live events of that aggregate fold after the rebuild and never onto the old row.
 
 21. **A failure is emailed and alerted.** The person who filed the request gets one email per try,
     for its first failure, asking them to press Retry. `trace_erasure_failures_total`, by owner,

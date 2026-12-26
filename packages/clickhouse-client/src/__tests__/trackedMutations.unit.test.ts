@@ -6,11 +6,11 @@
  */
 import { describe, expect, it } from "vitest";
 
+import type { TrackedMutation } from "../mutationStatement.ts";
 import type { QueryRequest } from "../query.ts";
 import {
   ClickHouseMutationFailedError,
   ClickHouseMutationRunningError,
-  type TrackedMutation,
   TrackedMutations,
 } from "../trackedMutations.ts";
 
@@ -33,6 +33,7 @@ function serverOf({
   replicas = 1,
   named = 1,
   isTooSlow = false,
+  command = COMMAND,
 }: {
   answers: readonly (Listed | undefined)[];
   cluster?: string;
@@ -41,13 +42,17 @@ function serverOf({
   named?: number;
   /** Whether it runs out of time looking for rows left. */
   isTooSlow?: boolean;
+  /** The statement it lists, as ClickHouse stores it. */
+  command?: string;
 }) {
   const unknown: { cluster: string; replicas: number }[] = [];
   const sent: string[] = [];
   const read: string[] = [];
+  const tenants = new Set<string>();
   let asked = 0;
-  const query = async <Row>({ sql, table, params }: QueryRequest) => {
+  const query = async <Row>({ sql, table, params, tenantId }: QueryRequest) => {
     read.push(sql);
+    tenants.add(tenantId);
     if (table === "system.replicas") return { rows: [{ replicas, named }] as Row[] };
     if (table !== "system.mutations") {
       if (isTooSlow) throw Object.assign(new Error("Timeout exceeded"), { code: "159" });
@@ -57,9 +62,7 @@ function serverOf({
     const listed = answers[Math.min(asked, answers.length - 1)];
     asked += 1;
     const rows =
-      listed === undefined
-        ? []
-        : [{ id: String(asked), mark, command: COMMAND, failReason: "", ...listed }];
+      listed === undefined ? [] : [{ id: String(asked), mark, command, failReason: "", ...listed }];
     return { rows: rows as Row[] };
   };
   const mutations = TrackedMutations.create({
@@ -71,7 +74,7 @@ function serverOf({
     },
     waitMs: 0,
   });
-  return { mutations, sent, read, unknown };
+  return { mutations, sent, read, unknown, tenants };
 }
 
 describe("TrackedMutations", () => {
@@ -184,6 +187,50 @@ describe("TrackedMutations", () => {
       await mutations.run({ mutations: [DELETE] });
 
       expect(sent).toHaveLength(1);
+    });
+  });
+
+  it("asks only as the tenant when nothing is left to wait for", async () => {
+    const { mutations, sent, tenants } = serverOf({
+      answers: [{ isDone: 1, replicas: 1, ageSeconds: 5 }],
+    });
+
+    await mutations.run({ mutations: [DELETE] });
+
+    expect(sent).toEqual([]);
+    expect([...tenants]).toEqual(["project-1"]);
+  });
+
+  describe("given a delete that names two lists of ids", () => {
+    /** @scenario An ID listed for another column is not covered */
+    it("is covered only when each list names its own ids", async () => {
+      const command =
+        "(DELETE WHERE (AggregateId IN _CAST(['id-1', 'id-2'], 'Array(String)')) AND " +
+        "(TraceId IN _CAST(['id-3'], 'Array(String)')))";
+      const deleteOf = (params: { aggregateIds: string[]; traceIds: string[] }) => ({
+        ...DELETE,
+        where:
+          "TenantId = {tenantId:String} AND AggregateId IN {aggregateIds:Array(String)} " +
+          "AND TraceId IN {traceIds:Array(String)}",
+        params: { tenantId: "project-1", ...params },
+      });
+      const answers = [{ isDone: 0, replicas: 1, ageSeconds: 5 }];
+
+      const covered = serverOf({ answers, command });
+      await expect(
+        covered.mutations.run({
+          mutations: [deleteOf({ aggregateIds: ["id-2"], traceIds: ["id-3"] })],
+        }),
+      ).rejects.toBeInstanceOf(ClickHouseMutationRunningError);
+      expect(covered.sent).toEqual([]);
+
+      const swapped = serverOf({ answers, command });
+      await expect(
+        swapped.mutations.run({
+          mutations: [deleteOf({ aggregateIds: ["id-3"], traceIds: ["id-1"] })],
+        }),
+      ).rejects.toBeInstanceOf(ClickHouseMutationRunningError);
+      expect(swapped.sent).toHaveLength(1);
     });
   });
 

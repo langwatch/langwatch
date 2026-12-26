@@ -707,6 +707,13 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the call's cached spend is evicted, so no end user is written back from it
 
   @unit
+  Scenario: A sweep goes on past a project whose spend is still being deleted
+    Given closed calls of two projects, and a delete of the first one's spend that still runs
+    When the sweep runs
+    Then the second project's spend is cleared and old records of erased calls are deleted
+    And the sweep then says the delete still runs, or fails when another project's spend failed
+
+  @unit
   Scenario: A voice call that settles after its trace was deleted names no end user
     Given a voice call was open when its trace was deleted forever
     And its end user has their own budget

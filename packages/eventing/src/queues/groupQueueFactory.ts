@@ -405,6 +405,7 @@ export function createEventingGroupQueueFactory({
           }
         : undefined,
       onExhausted: eventingDefinition.onExhausted,
+      keepsPlace: eventingDefinition.keepsPlace,
     });
 
     const refuse = <T>(run: () => Promise<T>) =>
