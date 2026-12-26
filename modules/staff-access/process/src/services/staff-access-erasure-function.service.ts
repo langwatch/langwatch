@@ -132,8 +132,12 @@ export class StaffAccessErasureFunctionService {
     if (failed.length === 0) return null;
     return {
       organizationId,
-      failedRequests: failed.length,
-      requests: failed.slice(0, STAFF_ACCESS_FAILED_ERASURES_LISTED).map(failedRequestOf),
+      requests: {
+        items: failed.slice(0, STAFF_ACCESS_FAILED_ERASURES_LISTED).map(failedRequestOf),
+        total: failed.length,
+        truncated: failed.length > STAFF_ACCESS_FAILED_ERASURES_LISTED,
+        nextCursor: null,
+      },
     };
   }
 
@@ -163,7 +167,7 @@ export class StaffAccessErasureFunctionService {
 
 function failedRequestOf(
   failed: FailedTraceErasure,
-): Failures["items"][number]["requests"][number] {
+): Failures["items"][number]["requests"]["items"][number] {
   const textOf = (at: number) => isoText(Temporal.Instant.fromEpochMilliseconds(at));
   return {
     requestId: failed.requestId,
@@ -172,14 +176,16 @@ function failedRequestOf(
     retries: failed.retries,
     traces: failed.traceCount,
     erasedTraces: failed.erasedTraceCount,
-    projects: failed.projects.map(({ failedOwners, ...project }) => ({
-      ...project,
-      failedModules: failedOwners,
-    })),
+    projects: wholeList(
+      failed.projects.map(({ failedOwners, ...project }) => ({
+        ...project,
+        failedModules: failedOwners,
+      })),
+    ),
   };
 }
 
-/** Every row of one answer: the traces one call checks bound both lists. */
+/** Every row of one answer: what one call checks, or one request names, bounds the list. */
 function wholeList<Item>(items: Item[]): StaffAccessPage<Item> {
   return { items, total: items.length, truncated: false, nextCursor: null };
 }

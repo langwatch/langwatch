@@ -248,8 +248,7 @@ describe("the erasure ops functions", () => {
         whole([
           {
             organizationId: ACME.id,
-            failedRequests: 1,
-            requests: [
+            requests: whole([
               {
                 requestId: REQUEST,
                 requestedAt: "2026-11-01T08:00:00.000Z",
@@ -257,16 +256,16 @@ describe("the erasure ops functions", () => {
                 retries: 1,
                 traces: 40,
                 erasedTraces: 10,
-                projects: [
+                projects: whole([
                   {
                     projectId: ACME_PROJECT,
                     failedChunks: 2,
                     failedModules: ["evaluation"],
                     isMarkingStopped: false,
                   },
-                ],
+                ]),
               },
-            ],
+            ]),
           },
         ]),
       );
@@ -284,9 +283,9 @@ describe("the erasure ops functions", () => {
 
       const { output } = await call();
 
-      expect(output).toMatchObject({ items: [{ failedRequests: 21 }] });
-      expect(output).toHaveProperty("items.0.requests.length", 20);
-      expect(output).toHaveProperty("items.0.requests.0.requestId", "traceerasure_0");
+      expect(output).toMatchObject({ items: [{ requests: { total: 21, truncated: true } }] });
+      expect(output).toHaveProperty("items.0.requests.items.length", 20);
+      expect(output).toHaveProperty("items.0.requests.items.0.requestId", "traceerasure_0");
     });
   });
 

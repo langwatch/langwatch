@@ -207,7 +207,7 @@ const failedRequestDefinition = z
     retries: z.number().int(),
     traces: z.number().int(),
     erasedTraces: z.number().int(),
-    projects: z.array(
+    projects: staffAccessPageSchema(
       z
         .object({
           projectId: z.string(),
@@ -225,9 +225,8 @@ const failedRequestDefinition = z
 const organizationFailuresDefinition = z
   .object({
     organizationId: z.string(),
-    /** Every request that reads failed, also those left out of `requests`. */
-    failedRequests: z.number().int(),
-    requests: z.array(failedRequestDefinition).max(STAFF_ACCESS_FAILED_ERASURES_LISTED),
+    /** `total` counts every request that reads failed, also those not named. */
+    requests: staffAccessPageSchema(failedRequestDefinition),
   })
   .strict();
 
