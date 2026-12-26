@@ -9,7 +9,8 @@ Feature: A laptop install only pays for what it uses
   # Context. The evaluator environment installs every evaluator LangWatch can
   # run, and two dominate everything else: the PII detector ships a
   # natural-language model larger than the entire rest of that environment,
-  # and language detection carries its own stack of language models. Almost
+  # and langevals' language detection carries its own stack of language models
+  # (the NLP service has its own small ones, ADR-281). Almost
   # nobody installing LangWatch for the first time needs either, and the
   # people who do can say so.
   #
@@ -26,7 +27,7 @@ Feature: A laptop install only pays for what it uses
     Given someone runs the installer for the first time
     When the evaluator environment is prepared
     Then the PII detector's language model is not downloaded
-    And the language detection models are not downloaded
+    And the Python language detection models are not downloaded
     And the install finishes materially faster than it would have with them
 
   Scenario: Every other evaluator still works
@@ -64,8 +65,17 @@ Feature: A laptop install only pays for what it uses
     # produces, which tells the person nothing they can act on.
 
   @unit
+  Scenario: A default install runs language detection without a download
+    Given an install with the Python language detection package turned off
+    And an NLP service that answers language detection
+    When the evaluators are listed, and an evaluation runs language detection
+    Then it is not marked as missing
+    And it runs in the NLP service
+
+  @unit
   Scenario: Running language detection where it is not installed fails with the explanation
     Given an install with language detection turned off
+    And no NLP service set, or one whose version has no language detection
     When an evaluation, an experiment or the evaluate API runs language detection
     Then the failure says language detection is not installed on this server
     And says how to turn it on

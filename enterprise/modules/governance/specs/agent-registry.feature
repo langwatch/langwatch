@@ -4,7 +4,9 @@ Feature: Agent registry with ARD discovery and change events
   can see: agents defined in its projects, agents a governance source listed (Databricks Genie,
   Copilot Studio) and agents its traces name in `gen_ai.agent.name`; a traced agent no listed
   source accounts for is flagged shadow. Each entry carries its endpoints, model configuration, system instructions,
-  callable tools with JSON Schema parameters, owner and a registry version. The same entries are
+  callable tools with JSON Schema parameters, owner and a registry version. An agent of a closed
+  personal project shows its name, owner and status to everyone, and its details to its owner alone
+  (personal-project-readers.feature, PP09). The same entries are
   published as an Agentic Resource Discovery (ARD v0.91) manifest with search. Every material
   change appends a numbered event to the organisation's feed, which is read by cursor and pushed
   to the organisation's webhook endpoints that subscribe to `governance.agent.*`. The registry is
@@ -294,6 +296,22 @@ Feature: Agent registry with ARD discovery and change events
     Given an Enterprise organisation and an organisation on another plan
     When a traffic pass walks every organisation
     Then only the Enterprise organisation is reconciled
+
+  @unit
+  Scenario: Traffic passes and walks skip an organisation nobody stands in
+    Given two Enterprise organisations, one of whose only member is suspended
+    When a traffic pass runs, and a pass that walks every organisation
+    Then only the other organisation is reconciled
+    When the suspension is lifted and the next traffic pass runs
+    Then both are reconciled
+
+  @unit
+  Scenario: Traffic passes leave an organisation whose standing cannot be read to the next pass
+    Given two Enterprise organisations, the standing of one of which cannot be read
+    When a pass walks every organisation
+    Then only the other organisation is reconciled
+    When its standing can be read and the next pass runs
+    Then both are reconciled
 
   @integration
   Scenario: An organisation below the Enterprise plan is never reconciled

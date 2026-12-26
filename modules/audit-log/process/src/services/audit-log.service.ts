@@ -54,6 +54,36 @@ const DESCRIBING_LAST_WORDS = new Set([
 
 const REDACTED = "[redacted]";
 
+/** The text as Postgres can hold it: a NUL and half of a surrogate pair read as U+FFFD. */
+function storableText(text: string): string {
+  return text.replace(/\p{Surrogate}/gu, "\uFFFD").replaceAll("\0", "\uFFFD");
+}
+
+/** A refused call is recorded too, so an entry carries whatever text its caller sent. */
+function storable<T>(value: T): T {
+  if (typeof value === "string") return storableText(value) as T;
+  if (Array.isArray(value)) return value.map(storable) as T;
+  if (value === null || typeof value !== "object") return value;
+
+  // A key that reads as one already taken is numbered, so no argument replaces another. The last
+  // number is kept per key: a caller can send thousands that read the same.
+  const stored = new Map<string, unknown>();
+  const lastNumbers = new Map<string, number>();
+  for (const [key, item] of Object.entries(value)) {
+    const text = storableText(key);
+    let storedKey = text;
+    let number = lastNumbers.get(text) ?? 1;
+    while (stored.has(storedKey)) {
+      number += 1;
+      storedKey = `${text}${number}`;
+    }
+    lastNumbers.set(text, number);
+    stored.set(storedKey, storable(item));
+  }
+
+  return Object.fromEntries(stored) as T;
+}
+
 export class AuditLogService {
   private constructor(
     private readonly repository: AuditLogRepository,
@@ -71,7 +101,8 @@ export class AuditLogService {
   }
 
   async record(command: RecordAuditLogCommand): Promise<RecordedAuditLogEntry> {
-    const { idempotencyKey, occurredAt, ...parsed } = recordAuditLogCommandSchema.parse(command);
+    const { idempotencyKey, occurredAt, ...given } = recordAuditLogCommandSchema.parse(command);
+    const parsed = storable(given);
     const entry = {
       ...parsed,
       args:
@@ -154,7 +185,8 @@ export class AuditLogService {
   }
 
   private static truncateString(value: string, maxLength: number): string {
-    return value.length <= maxLength ? value : `${value.slice(0, maxLength)}...`;
+    // The cut can fall inside a surrogate pair, which leaves half of it behind.
+    return value.length <= maxLength ? value : `${storableText(value.slice(0, maxLength))}...`;
   }
 
   private static truncateValue(

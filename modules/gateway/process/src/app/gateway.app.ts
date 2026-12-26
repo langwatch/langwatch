@@ -112,6 +112,7 @@ import {
   type GatewayVirtualKeyDirectBudget,
   type GuardrailAttachment,
   type VirtualKeyConfig,
+  type VirtualKeyRoutingMode,
   type ResetGatewayBudgetInput,
   type UpdateGatewayBudgetInput,
   type UpdateGatewayCacheRuleInput,
@@ -167,9 +168,14 @@ import {
   VirtualKeyNotFoundError,
   assertPreviousGatewaySecretsUsable,
   assertHostedEgressFence,
+  type LangwatchModelList,
+  LangwatchModelsPlaygroundNotEnabledError,
+  type PlaygroundRunInput,
+  type PlaygroundRunResult,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import {
+  INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
   InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
@@ -280,6 +286,7 @@ import {
 } from "../features/virtual-key/services/virtual-key-authorization.service.ts";
 import { VirtualKeyCryptoService } from "../features/virtual-key/services/virtual-key-crypto.service.ts";
 import { VirtualKeyDirectBudgetService } from "../features/virtual-key/services/virtual-key-direct-budget.service.ts";
+import { VirtualKeyPersonalProjectService } from "../features/virtual-key/services/virtual-key-personal-project.service.ts";
 import { VirtualKeyService } from "../features/virtual-key/services/virtual-key.service.ts";
 import type { GatewayAgentCacheEntryRepository } from "../repositories/gateway-agent-cache.repository.ts";
 import type { GatewayBudgetSpendRepository } from "../repositories/gateway-budget-spend.repository.ts";
@@ -293,6 +300,8 @@ import type { GatewaySpendScopeRepository } from "../repositories/gateway-spend-
 import type { GatewayLicensedKey } from "../repositories/gateway-virtual-key.repository.ts";
 import type { GatewayRepositories } from "../repositories/gateway.repositories.ts";
 import { a2aTargetToDto } from "../rules/gateway-a2a-target.rules.ts";
+import { spendAttributionOf } from "../rules/gateway-spend-attribution.rules.ts";
+import type { VirtualKeyDestinationChanges } from "../rules/virtual-key-redirect.rules.ts";
 import {
   ConnectManagedKeyService,
   type ManagedKeyProvisionedSender,
@@ -334,6 +343,7 @@ import {
 } from "../services/langwatch-models-door-key.service.ts";
 import { LangwatchModelsDoorService } from "../services/langwatch-models-door.service.ts";
 import { LangwatchModelsPayerService } from "../services/langwatch-models-payer.service.ts";
+import { LangwatchModelsPlaygroundService } from "../services/langwatch-models-playground.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
 import type {
   GatewayInternalBucketRequest,
@@ -738,6 +748,12 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
     traceProjectId: string | null;
     attachments: readonly GuardrailAttachment[] | undefined;
   }): Promise<void>;
+  /** Refuses sending a closed personal project's key elsewhere to anyone but its owner. */
+  assertMayRedirectVirtualKey(input: {
+    actor: GatewayActor;
+    existing: VirtualKeyWithScopes;
+    changes: VirtualKeyDestinationChanges;
+  }): Promise<void>;
 
   // ── Projections and spend ────────────────────────────────────────────────
 
@@ -905,6 +921,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
     platformProviders: peers.platformProviders,
     projects,
   });
+  const virtualKeyPersonalProjects = VirtualKeyPersonalProjectService.create(peers.authz);
   const changes = repositories.changeEvents;
   const virtualKeys = VirtualKeyService.create({
     transactions: repositories.transactions,
@@ -1113,6 +1130,12 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
         },
         attachments ? [...attachments] : undefined,
       ),
+    assertMayRedirectVirtualKey: ({ actor, existing, changes: asked }) =>
+      virtualKeyPersonalProjects.assertMayRedirect({
+        actor: gatewayVirtualKeyActor(actor),
+        existing,
+        changes: asked,
+      }),
 
     // One read of the destinations for a whole page, in both casings: a
     // listing must not cost a query per key to say where its traffic goes.
@@ -1466,12 +1489,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         featureFlags: setup.dependencies.featureFlags,
         billing: setup.dependencies.billing,
       }),
-      isInstantRouted: ({ organizationId, projectId }) =>
-        setup.dependencies.featureFlags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, {
-          kind: "project",
-          projectId,
-          organizationId,
-        }),
+      isInstantRouted: ({ organizationId, projectId, isEveryCall }) =>
+        setup.dependencies.featureFlags.isEnabled(
+          isEveryCall ? INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG : INSTANT_EVALS_ROUTED_FLAG,
+          { kind: "project", projectId, organizationId },
+        ),
       isModelsApiReleased: ({ organizationId }) =>
         setup.dependencies.featureFlags.isEnabled(LANGWATCH_MODELS_RELEASE_FLAG, {
           kind: "organization",
@@ -1482,10 +1504,30 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
           vk: await repositories.virtualKeys.findById({ id, organizationId }),
         }),
     });
+    const modelsPlayground = LangwatchModelsPlaygroundService.create({
+      door: modelsDoor,
+      managedKeys: {
+        ensureForProjectInternal: (input) => virtualKeys.ensureLangwatchModelsKeyInternal(input),
+      },
+      projects: {
+        findSpendAttribution: async ({ projectId }) => {
+          const project = await setup.dependencies.projects.findWithTeam(projectId);
+          return project ? spendAttributionOf(project) : undefined;
+        },
+      },
+      featureFlags: setup.dependencies.featureFlags,
+      budgets: controlPlane.budgetDecisions,
+      modelsOrgLimit: {
+        requestsPerMinute: setup.config?.modelsOrgRpm ?? 0,
+        counter: repositories.modelsOrgLimit,
+      },
+      isSaas: setup.config?.isSaas ?? false,
+    });
 
     return new GatewayModule({
       langwatchModels,
       modelsDoor,
+      modelsPlayground,
       infrastructure: { ...controlPlane, agentCache: repositories.agentCache },
       voice: {
         webhook: GatewayElevenLabsWebhookService.create({
@@ -1578,6 +1620,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   #internalProtocol: GatewayInternalProtocolService;
   #internalAnswers: GatewayInternalDoorService;
   #modelsDoor: LangwatchModelsDoorService | undefined;
+  #modelsPlayground: LangwatchModelsPlaygroundService | undefined;
+  #langwatchModels: LangwatchModelsKeyService | undefined;
   #spendAnswers: GatewaySpendReconciliationService;
   #internalDoor: RestIdentity;
   #connectUpstream: GatewayConnectUpstreamService | undefined;
@@ -1609,9 +1653,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     traceErasure,
     langwatchModels,
     modelsDoor,
+    modelsPlayground,
   }: {
     langwatchModels?: LangwatchModelsKeyService;
     modelsDoor?: LangwatchModelsDoorService;
+    modelsPlayground?: LangwatchModelsPlaygroundService;
     infrastructure: GatewayInfrastructure;
     voice: GatewayVoiceServices;
     internalProtocol: GatewayInternalProtocolService;
@@ -1644,6 +1690,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       langwatchModels,
     });
     this.#modelsDoor = modelsDoor;
+    this.#modelsPlayground = modelsPlayground;
+    this.#langwatchModels = langwatchModels;
     this.#spendAnswers = GatewaySpendReconciliationService.create({ collaborators: this });
     this.#internalDoor = internalDoor;
     this.#budgetOverviewDeps = budgetOverviewDeps;
@@ -2001,6 +2049,16 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>> {
     if (!this.#modelsDoor) return Promise.resolve(LangwatchModelsDoorService.unavailable());
     return this.#modelsDoor.answer(input);
+  }
+
+  runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult> {
+    if (!this.#modelsPlayground) throw new LangwatchModelsPlaygroundNotEnabledError();
+    return this.#modelsPlayground.run(input);
+  }
+
+  listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList> {
+    if (!this.#langwatchModels) return Promise.resolve({ object: "list", data: [] });
+    return this.#langwatchModels.listOffered(input);
   }
 
   getAgentCacheEntry(input: { projectId: string; name: string }): Promise<{
@@ -3168,6 +3226,9 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     scopes?: readonly GatewayVirtualKeyScope[] | undefined;
     traceProjectId?: string | null | undefined;
     guardrailAttachments?: readonly GuardrailAttachment[] | undefined;
+    routingPolicyId?: string | null | undefined;
+    routingMode?: VirtualKeyRoutingMode | undefined;
+    config?: Partial<VirtualKeyConfig> | undefined;
     /** The update sets, replaces or clears the key's own provider credential. */
     setsProviderCredential?: boolean | undefined;
   }): Promise<VirtualKeyWithScopes> {
@@ -3178,6 +3239,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       scopes: existing.scopes,
       permission: "virtualKeys:update",
     });
+    await this.#dependencies.assertMayRedirectVirtualKey({ actor, existing, changes: input });
     if (input.setsProviderCredential) {
       await this.assertCanManageProviderCredential({
         actor,

@@ -37,7 +37,8 @@ const SCHEMA_VOCABULARY = new Set(
   allowedKinds text tools full backends routes kinds score category sureness search llm_judge
   scenario_judge scenarioDecision kind model fallbacks reasoningEffort timeoutMs maxOutputTokens
   instant balanced accurate primary escalateTo threshold gate pair decisions jev llm backend
-  usdPerMillionInputTokens usdPerMillionOutputTokens longContext`.split(/\s+/),
+  usdPerMillionInputTokens usdPerMillionOutputTokens longContext guardrail searchCeiling
+  usdPerMillionTokens usdPerMillionQuestions`.split(/\s+/),
 );
 
 /** A word the operator chose, not one the schemas own. */

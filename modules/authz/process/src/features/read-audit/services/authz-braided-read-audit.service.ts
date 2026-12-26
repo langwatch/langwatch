@@ -19,8 +19,8 @@ export const BRAIDED_SPANS_VIEWED_ACTION = "braided_spans.viewed";
 const logger = createLogger("langwatch:authz:braided-read-audit");
 
 /**
- * ADR-201 §8: a read showing braided spans writes one audit row per actor, reader and owner per
- * window. The row id carries the window it falls in, so other processes write the same row.
+ * ADR-201 §8: a read showing braided spans writes one audit row per actor, staff member acting as
+ * them, reader and owner per window. The row id carries the window, so processes share the row.
  */
 export class AuthzBraidedReadAuditService {
   static create(deps: {
@@ -66,7 +66,9 @@ export class AuthzBraidedReadAuditService {
     const results = await Promise.allSettled(
       owners.map((ownerProjectId) =>
         this.deps.window.once({
-          key: [who.type, who.id, readerProjectId, ownerProjectId].join("\u0000"),
+          key: [who.type, who.id, who.impersonatorId, readerProjectId, ownerProjectId].join(
+            "\u0000",
+          ),
           send: () => this.write({ organizationId, actor, readerProjectId, ownerProjectId }),
         }),
       ),
@@ -93,7 +95,7 @@ export class AuthzBraidedReadAuditService {
     readerProjectId: string;
     ownerProjectId: string;
   }): Promise<void> {
-    const who = whoOf(actor);
+    const { impersonatorId, ...who } = whoOf(actor);
     const braids = await this.deps.reads.findBraids({ organizationId, projectId: readerProjectId });
     const braidIds = braids
       .filter(
@@ -103,7 +105,15 @@ export class AuthzBraidedReadAuditService {
     const now = this.deps.now();
     const windowIndex = Math.floor(now / READ_AUDIT_WINDOW_MS);
     await this.deps.auditTrail.insert({
-      id: `authz-braided-view-${who.type}-${who.id}-${readerProjectId}-${ownerProjectId}-${windowIndex}`,
+      id: [
+        "authz-braided-view",
+        who.type,
+        who.id,
+        ...(impersonatorId ? ["by", impersonatorId] : []),
+        readerProjectId,
+        ownerProjectId,
+        windowIndex,
+      ].join("-"),
       createdAt: Temporal.Instant.fromEpochMilliseconds(now),
       userId: actor.type === "user" ? actor.id : null,
       organizationId,
@@ -111,9 +121,7 @@ export class AuthzBraidedReadAuditService {
       action: BRAIDED_SPANS_VIEWED_ACTION,
       metadata: {
         actor: who,
-        ...(actor.type === "user" && actor.impersonatorId
-          ? { impersonatorId: actor.impersonatorId }
-          : {}),
+        ...(impersonatorId ? { impersonatorId } : {}),
         readerProjectId,
         ownerProjectId,
         braidIds,
@@ -129,6 +137,13 @@ function isAudited(actor: Actor): actor is AuditedActor {
   return actor.type === "user" || actor.type === "api_key";
 }
 
-function whoOf(actor: AuditedActor): { type: AuditedActor["type"]; id: string } {
-  return { type: actor.type, id: actor.id };
+function whoOf(actor: AuditedActor): {
+  type: AuditedActor["type"];
+  id: string;
+  impersonatorId?: string | undefined;
+} {
+  const who = { type: actor.type, id: actor.id };
+  return actor.type === "user" && actor.impersonatorId
+    ? { ...who, impersonatorId: actor.impersonatorId }
+    : who;
 }

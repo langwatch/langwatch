@@ -14,8 +14,12 @@ import type { ScopeLineageRepository } from "../repositories/authz-read.reposito
 
 type PresentScope = Readonly<{ tier: DeclaredScopeTier; id: string }>;
 
-type ProjectLineage = { teamId: string; organizationId: string };
-type TeamOrganization = { organizationId: string };
+type ProjectLineage = NonNullable<
+  Awaited<ReturnType<ScopeLineageRepository["findProjectLineage"]>>
+>;
+type TeamOrganization = NonNullable<
+  Awaited<ReturnType<ScopeLineageRepository["findTeamOrganization"]>>
+>;
 type HeldLineage<T> = { value: T; storedAtMs: number; epoch: number };
 
 /** A backstop: the organization's lineage signal is what drops a held lineage after a move. */

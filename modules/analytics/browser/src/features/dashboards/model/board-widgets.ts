@@ -107,3 +107,19 @@ export function boardCopyWidgets(widgets: readonly BoardWidget[]): BoardTemplate
     },
   }));
 }
+
+/**
+ * A copy's widgets once its Data from is switched to the copier's own coding agents: no query
+ * names projects, so each reads the copy's whole Data from.
+ */
+export function withoutNamedProjects(
+  widgets: readonly BoardTemplateWidget[],
+): BoardTemplateWidget[] {
+  return widgets.map((widget) => ({
+    ...widget,
+    definition: {
+      ...widget.definition,
+      queries: widget.definition.queries.map(({ projects: _projects, ...query }) => query),
+    },
+  }));
+}

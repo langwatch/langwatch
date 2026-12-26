@@ -34,6 +34,7 @@ import {
   type EvalResultsSourceReference,
 } from "../eval-results-recall.service.ts";
 import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
+import { InstantEvalKeptResultsService } from "../instant-eval-kept-results.service.ts";
 
 const PROJECT_ID = "project-1";
 const AT = Date.UTC(2026, 10, 2, 10);
@@ -104,17 +105,23 @@ class CountingResults implements Pick<EvalResultsRepository, "insert" | "findLat
 
 function harness({
   results = new CountingResults(),
+  kept: keptResults = results,
   isReleased = true,
   judgeModel = JUDGE,
   judge = new ScriptedJudge(),
 }: {
   results?: CountingResults;
+  /** What the results are inserted through, when not straight into the store. */
+  kept?: Pick<EvalResultsRepository, "insert">;
   isReleased?: boolean;
   judgeModel?: string;
   judge?: ScriptedJudge;
 } = {}) {
   const recall = EvalResultsRecallService.create({
-    results,
+    results: {
+      insert: (records) => keptResults.insert(records),
+      findLatestJudged: (query) => results.findLatestJudged(query),
+    },
     peers: {
       isReleased: async () => isReleased,
       judgeModelOf: async () => judgeModel,
@@ -572,6 +579,38 @@ describe("given an insert into eval_results that fails", () => {
       });
 
       expect(judged.rows[0]?.annoyed).toBe(0.8);
+    });
+  });
+});
+
+describe("given the record of deleted traces fails the first time it is asked", () => {
+  describe("when a trace's text is judged", () => {
+    /** @scenario "A result waits for a failed lookup of deleted traces and is then kept" */
+    it("keeps the result once the lookup answers", async () => {
+      const results = new CountingResults();
+      const outages = [new Error("the removal store is unreachable")];
+      const kept = InstantEvalKeptResultsService.create<EvalResultRecord>({
+        traces: {
+          findErasedTraceIds: async () => {
+            const outage = outages.shift();
+            if (outage) throw outage;
+            return [];
+          },
+        },
+        rows: results,
+        retryDelaysMs: [0, 0],
+      });
+      const { rows } = harness({ results, kept });
+
+      await rows.judgeRows({
+        projectId: PROJECT_ID,
+        rows: rowsOf({ "trace-1": "hello" }),
+        questions: [ANNOYED],
+        signal: null,
+        source: ASK,
+      });
+
+      expect(results.inserts.flat()).toMatchObject([{ TraceId: "trace-1" }]);
     });
   });
 });

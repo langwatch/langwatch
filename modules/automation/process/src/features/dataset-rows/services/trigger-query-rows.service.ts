@@ -1,4 +1,9 @@
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import {
+  classifyLangWatchQLRunRefusal,
+  type AnalyticsApi,
+  type LangWatchQLProtections,
+  type LangWatchQLTextPage,
+} from "@langwatch/analytics-contract";
 import {
   matchesTriggerEvaluationRow,
   TRIGGER_EVALUATION_ORIGIN_GUARD,
@@ -7,6 +12,7 @@ import {
 } from "@langwatch/automation-contract";
 import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
 import { DispatchError } from "@langwatch/eventing";
+import { nowInstant } from "@langwatch/time";
 
 import { TRIGGER_MICROBATCH_WINDOW_LEAD_MS } from "../../../rules/automation-microbatch.rules.ts";
 import {
@@ -19,11 +25,12 @@ import {
 } from "../../../rules/trigger-dataset-row.rules.ts";
 import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
 import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
+import type { AutomationQueryRefusals } from "../../query-refusal/services/automation-query-refusal-late.service.ts";
 
 type QueryRowsAnalytics = Pick<
   AnalyticsApi,
   | "resolveApiKeyRunCaller"
-  | "resolveProjectProtections"
+  | "resolveSavedBackgroundQueryProtections"
   | "assertLangWatchQLWithinBounds"
   | "validateLangWatchQL"
   | "hydrateLangWatchQLTextPage"
@@ -39,18 +46,21 @@ export class TriggerQueryRowsService {
     private readonly deps: Readonly<{
       analytics: QueryRowsAnalytics;
       evaluations: QueryRowsEvaluations;
+      refusals: AutomationQueryRefusals;
     }>,
   ) {}
 
   static create(deps: {
     analytics: QueryRowsAnalytics;
     evaluations: QueryRowsEvaluations;
+    /** Pauses a trigger whose query the privacy settings refuse. */
+    refusals: AutomationQueryRefusals;
   }): TriggerQueryRowsService {
     return new TriggerQueryRowsService(deps);
   }
 
   async findSelectedRows(input: {
-    trigger: Pick<TriggerSummary, "query" | "matchPlan">;
+    trigger: Pick<TriggerSummary, "id" | "query" | "matchPlan">;
     tenantId: string;
     traceId: string;
     occurredAtMs: number;
@@ -101,15 +111,17 @@ export class TriggerQueryRowsService {
   }
 
   private async readPage(input: {
+    trigger: Pick<TriggerSummary, "id" | "query">;
     sql: string;
     tenantId: string;
     traceId: string;
     occurredAtMs: number;
   }): Promise<readonly Record<string, unknown>[]> {
     const { analytics } = this.deps;
+    const readAt = nowInstant().epochMilliseconds;
     const [project, protections] = await Promise.all([
       analytics.resolveApiKeyRunCaller({ projectId: input.tenantId }),
-      analytics.resolveProjectProtections({ projectId: input.tenantId }),
+      analytics.resolveSavedBackgroundQueryProtections({ projectId: input.tenantId }),
     ]);
     try {
       await analytics.assertLangWatchQLWithinBounds({ projectId: project.id });
@@ -120,21 +132,28 @@ export class TriggerQueryRowsService {
         cause: error,
       });
     }
-    const calls = analytics.validateLangWatchQL({
-      projectId: project.id,
-      protections,
-      sql: input.sql,
-      isInstantEvalsEnabled: false,
-    }).appFunctions;
-    const page = await analytics.hydrateLangWatchQLTextPage({
-      project,
-      protections,
-      sql: input.sql,
-      calls,
-      traceIds: [input.traceId],
-      window: { fromMs: input.occurredAtMs - TRIGGER_MICROBATCH_WINDOW_LEAD_MS },
-      isInstantEvalsEnabled: false,
-    });
+    const trigger = { id: input.trigger.id, query: input.trigger.query ?? "" };
+    let page: LangWatchQLTextPage;
+    try {
+      const calls = analytics.validateLangWatchQL({
+        projectId: project.id,
+        protections,
+        sql: input.sql,
+        isInstantEvalsEnabled: false,
+      }).appFunctions;
+      page = await analytics.hydrateLangWatchQLTextPage({
+        project,
+        protections,
+        sql: input.sql,
+        calls,
+        traceIds: [input.traceId],
+        window: { fromMs: input.occurredAtMs - TRIGGER_MICROBATCH_WINDOW_LEAD_MS },
+        isInstantEvalsEnabled: false,
+      });
+    } catch (error) {
+      throw await this.refusedRead({ ...input, trigger, protections, readAt, error });
+    }
+    await this.deps.refusals.clear({ projectId: input.tenantId, trigger });
     // A truncated page would land as success with rows missing; the same read truncates again.
     if (!page.isComplete) {
       throw new DispatchError({
@@ -147,5 +166,38 @@ export class TriggerQueryRowsService {
     }
 
     return page.rows;
+  }
+
+  /**
+   * What a failed read throws. One the privacy settings refuse is tried again until the trigger is
+   * paused; one they could not be read for waits, at no attempt; the rest is thrown as it came.
+   */
+  private async refusedRead(input: {
+    trigger: { id: string; query: string };
+    tenantId: string;
+    traceId: string;
+    protections: LangWatchQLProtections;
+    /** When the refused read began. */
+    readAt: number;
+    error: unknown;
+  }): Promise<unknown> {
+    const { error, protections } = input;
+    const refusal = classifyLangWatchQLRunRefusal({ error, protections });
+    if (refusal.kind === "other") return error;
+    if (refusal.kind === "withheld") {
+      const outcome = await this.deps.refusals.record({
+        projectId: input.tenantId,
+        trigger: input.trigger,
+        gates: refusal.gates,
+        readAt: input.readAt,
+      });
+      if (outcome === "stopped") return error;
+    }
+    return new DispatchError({
+      message: `the project's privacy settings hold back the dataset row for trace ${input.traceId}`,
+      retryable: true,
+      cause: error,
+      awaitsCheck: refusal.kind === "unverified",
+    });
   }
 }

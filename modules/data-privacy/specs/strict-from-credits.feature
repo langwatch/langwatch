@@ -56,9 +56,17 @@ Feature: Strict PII checks are routed by who pays for them
     @unit
     Scenario: The free list still wins
       Given an organisation on the free list for the PII Redaction Model
-      When a Strict check runs
+      When a trace with Strict is redacted
       Then it goes to the model at a price of zero
       And billing is not asked who pays
+      And so does a call to /v1/pii, unless release_pii_checks_need_payer is on
+
+    @unit
+    Scenario: A paid-only PII call always has a payer, never the free list
+      Given a /v1/pii call marked paid-only, as the Models Playground makes
+      When the organisation is on the free list, or credits are not released for Strict
+      Then billing is asked who pays, and the call is charged at its price
+      And with nobody paying it is refused with pii_credits_required before the model runs
 
     @unit
     Scenario: Evaluator and guardrail checks are not routed by the payer
@@ -123,8 +131,17 @@ Feature: Strict PII checks are routed by who pays for them
       And every spend write stalls without answering
       When the call is recorded
       Then each write is abandoned after 500 ms and retried under the same request id
-      And after three writes the call is logged as not billed and the redaction is returned
+      And after three writes the fact is kept in the outbox, which is given five seconds to answer
+      And when the outbox does not answer either, the call is logged as not billed and the redaction is returned
       And the call is reported as one whose fact may still land, so its price is not answered as zero
+
+    @unit @regression
+    Scenario: A call holding many spans waits for their spend writes together
+      Given one model call that answered 64 spans, each priced as its own fact
+      And neither the queue nor the outbox answers a spend write
+      When the call's spend is recorded
+      Then each span's fact is written three times, beside the other spans' facts
+      And the redaction is returned within the bound of one fact, about 7 s, not once per span
 
     @unit
     Scenario: A free call's spend write keeps today's handling

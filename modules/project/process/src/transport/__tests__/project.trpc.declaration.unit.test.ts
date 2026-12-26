@@ -40,6 +40,7 @@ describe("the project tRPC declarations", () => {
         "getHasFirstMessage",
         "getLegacyKeyStatus",
         "legacyKeys",
+        "personalPrivacy",
         "revokeProjectApiKey",
         "update",
         "updateAggregateRule",
@@ -73,6 +74,7 @@ describe("the project tRPC declarations", () => {
         archiveById: "mutation",
         updateAggregateRule: "mutation",
         aggregateMemberCandidates: "query",
+        personalPrivacy: "query",
       });
     });
 
@@ -117,6 +119,7 @@ describe("the project tRPC declarations", () => {
           kind: "permission",
           permission: "organization:manage",
         },
+        "project.personalPrivacy": { kind: "permission", permission: "organization:view" },
       });
     });
   });

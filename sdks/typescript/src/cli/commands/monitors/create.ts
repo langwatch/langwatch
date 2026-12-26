@@ -1,6 +1,7 @@
 import chalk from "chalk";
 
 import { resolveControlPlaneUrl } from "@/cli/utils/governance/resolveEndpoint";
+import { MonitorsApiService } from "@/client-sdk/services/monitors";
 import { buildRequestHeaders } from "@/internal/api/request-headers";
 import { scopedApiKey } from "@/internal/credentialContext";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
@@ -11,23 +12,44 @@ import { failSpinnerFromResponse } from "../../utils/failFromResponse.ts";
 import type { CommandResult } from "../../utils/output.ts";
 import { createSpinner } from "../../utils/spinner.ts";
 import { failSpinner } from "../../utils/spinnerError.ts";
-/**
- * Returns the created monitor rather than printing it: the output port renders
- * it in whatever format the caller asked for (utils/output.ts).
- */
-export const createMonitorCommand = async (
-  name: string,
-  options: {
-    checkType: string;
-    executionMode?: string;
-    sample?: string;
-    evaluatorId?: string;
-    level?: string;
-    parameters?: string;
-  },
-): Promise<CommandResult | void> => {
-  await resolveCredentials();
+import { fetchDefaults, type MonitorScope, planMonitorQuery } from "./defaultQuery";
+import { levelLabel, type MonitorQueryRow, queryFieldLines } from "./monitorLines";
+import {
+  definedFields,
+  type MonitorQueryFlags,
+  readDailyCap,
+  readEndRule,
+  readEvaluatorLabel,
+  readLevel,
+  readQuery,
+  readSchedule,
+  refusal,
+} from "./queryFlags";
 
+type CreatedMonitor = MonitorQueryRow & {
+  id: string;
+  name: string;
+  checkType: string;
+  executionMode: string;
+  enabled?: boolean;
+  sample?: number;
+  platformUrl?: string;
+};
+
+type CreateMonitorFlags = MonitorQueryFlags & {
+  /** Read from the evaluator when left out. */
+  checkType?: string;
+  executionMode?: string;
+  sample?: string;
+  evaluatorId?: string;
+  evaluatorLabel?: string;
+  parameters?: string;
+};
+
+const VALID_MODES = ["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"];
+
+/** The flags as the fields of the new monitor, refused before any request is sent. */
+const readCreateFlags = (options: CreateMonitorFlags) => {
   // A monitor without an evaluator would be created broken: it sits enabled
   // but evaluates nothing. Fail before calling the API with the way out.
   if (!options.evaluatorId) {
@@ -40,32 +62,86 @@ export const createMonitorCommand = async (
     });
     process.exit(1);
   }
-
-  const validModes = ["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"];
-  if (options.executionMode && !validModes.includes(options.executionMode)) {
+  if (options.executionMode && !VALID_MODES.includes(options.executionMode)) {
     reportCommandError({
-      error: commandValidationError(`--execution-mode must be one of: ${validModes.join(", ")}`),
+      error: commandValidationError(`--execution-mode must be one of: ${VALID_MODES.join(", ")}`),
     });
     process.exit(1);
   }
+  return {
+    evaluatorId: options.evaluatorId,
+    level: readLevel(options.level),
+    query: readQuery(options),
+    schedule: readSchedule(options, null),
+    dailyCapUsd: readDailyCap(options.dailyCap),
+    executionMode: options.executionMode ?? "ON_MESSAGE",
+  };
+};
 
+/** The create body, with the query and end rule it is saved with and what that judges. */
+const planCreate = async (
+  name: string,
+  options: CreateMonitorFlags,
+  { flags, service }: { flags: ReturnType<typeof readCreateFlags>; service: MonitorsApiService },
+): Promise<{ body: Record<string, unknown>; scope: MonitorScope }> => {
+  const { evaluatorId, level, query, schedule, dailyCapUsd, executionMode } = flags;
+  const parameters = options.parameters
+    ? (JSON.parse(options.parameters) as Record<string, unknown>)
+    : {};
+  const defaults = await fetchDefaults(service, { level: level ?? "trace", evaluatorId });
+  const checkType = options.checkType ?? defaults?.evaluator?.checkType;
+  if (checkType === undefined) {
+    throw refusal(
+      "--check-type is required on this LangWatch: it could not be read from the evaluator",
+      ["checkType"],
+    );
+  }
+  const plan = planMonitorQuery({
+    level,
+    executionMode,
+    query,
+    endRule: readEndRule(options, defaults?.endRule),
+    hasSchedule: schedule !== undefined,
+    defaults,
+  });
+  if ("refused" in plan) throw refusal(plan.refused, plan.fields);
+  const body = {
+    name,
+    checkType,
+    executionMode,
+    sample: options.sample ? parseFloat(options.sample) : 1.0,
+    evaluatorId,
+    level: level ?? "trace",
+    parameters,
+    preconditions: [],
+    ...definedFields({ query: plan.query, endRule: plan.endRule, schedule, dailyCapUsd }),
+    ...(options.evaluatorLabel === undefined
+      ? {}
+      : { evaluatorLabel: readEvaluatorLabel(options.evaluatorLabel) }),
+  };
+  return { body, scope: plan.scope };
+};
+
+/**
+ * Returns the created monitor rather than printing it: the output port renders
+ * it in whatever format the caller asked for (utils/output.ts).
+ */
+export const createMonitorCommand = async (
+  name: string,
+  options: CreateMonitorFlags,
+): Promise<CommandResult | void> => {
+  await resolveCredentials();
+
+  const flags = readCreateFlags(options);
   const apiKey = scopedApiKey() ?? process.env.LANGWATCH_API_KEY ?? "";
   const endpoint = resolveControlPlaneUrl();
 
   const spinner = createSpinner(`Creating monitor "${name}"...`).start();
 
-  let monitor: {
-    id: string;
-    name: string;
-    checkType: string;
-    executionMode: string;
-    platformUrl?: string;
-  };
+  let monitor: CreatedMonitor & { scope: MonitorScope };
   try {
-    let parameters: Record<string, unknown> = {};
-    if (options.parameters) {
-      parameters = JSON.parse(options.parameters) as Record<string, unknown>;
-    }
+    const service = new MonitorsApiService({ apiKey, endpoint });
+    const { body, scope } = await planCreate(name, options, { flags, service });
 
     const response = await langwatchFetch(`${endpoint}/api/v1/monitors`, {
       method: "POST",
@@ -73,16 +149,7 @@ export const createMonitorCommand = async (
         "Content-Type": "application/json",
         ...buildRequestHeaders({ apiKey }),
       },
-      body: JSON.stringify({
-        name,
-        checkType: options.checkType,
-        executionMode: options.executionMode ?? "ON_MESSAGE",
-        sample: options.sample ? parseFloat(options.sample) : 1.0,
-        evaluatorId: options.evaluatorId,
-        level: options.level ?? "trace",
-        parameters,
-        preconditions: [],
-      }),
+      body: JSON.stringify(body),
     });
 
     if (!response.ok) {
@@ -90,13 +157,8 @@ export const createMonitorCommand = async (
       process.exit(1);
     }
 
-    monitor = (await response.json()) as {
-      id: string;
-      name: string;
-      checkType: string;
-      executionMode: string;
-      platformUrl?: string;
-    };
+    const created = (await response.json()) as CreatedMonitor;
+    monitor = { ...created, scope };
 
     spinner.succeed(`Monitor "${monitor.name}" created (${monitor.id})`);
   } catch (error) {
@@ -120,9 +182,20 @@ export const createMonitorCommand = async (
     data: monitor,
     table: () => {
       console.log();
-      console.log(`  ${chalk.gray("ID:")}   ${chalk.green(monitor.id)}`);
-      console.log(`  ${chalk.gray("Type:")} ${monitor.checkType}`);
-      console.log(`  ${chalk.gray("Mode:")} ${monitor.executionMode}`);
+      console.log(`  ${chalk.gray("ID:")}        ${chalk.green(monitor.id)}`);
+      console.log(`  ${chalk.gray("Type:")}      ${monitor.checkType}`);
+      console.log(`  ${chalk.gray("Mode:")}      ${monitor.executionMode}`);
+      console.log(
+        `  ${chalk.gray("Level:")}     ${levelLabel(monitor.level ?? flags.level ?? "trace")}`,
+      );
+      console.log(`  ${chalk.gray("Judges:")}    ${monitor.scope.description}`);
+      if (monitor.enabled !== undefined) {
+        console.log(`  ${chalk.gray("Status:")}    ${monitor.enabled ? "enabled" : "disabled"}`);
+      }
+      if (monitor.sample !== undefined) {
+        console.log(`  ${chalk.gray("Sample:")}    ${Math.round(monitor.sample * 100)}%`);
+      }
+      for (const line of queryFieldLines(monitor)) console.log(line);
       if (monitor.platformUrl) {
         console.log(`  ${chalk.bold("View:")}  ${chalk.underline(monitor.platformUrl)}`);
       }
