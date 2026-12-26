@@ -9272,6 +9272,7 @@ model PiiRedactionDailyOutcome {
 
 /// PII redaction model usage per UTC day, organization, use ("trace_masking", "evaluator") and
 /// outcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.
+/// The free columns sum its unpriced calls: billable characters, and what they cost LangWatch.
 model PiiRedactionDailyUsage {
   day              DateTime @db.Date
   organizationId   String
@@ -9284,7 +9285,21 @@ model PiiRedactionDailyUsage {
   heldTexts        BigInt   @default(0)
   heldCalls        BigInt   @default(0)
   oversizedBatches Int      @default(0)
+  freeCharacters   BigInt   @default(0)
+  freeCostNanoUsd  BigInt   @default(0)
   updatedAt        DateTime @updatedAt
 
   @@id([day, organizationId, use, outcome])
+}
+
+/// An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one
+/// of its admins accepted paying instead, whether staff keep it free whatever its admins change,
+/// and the last month operators heard its cap was reached.
+model PiiModelFinancing {
+  organizationId  String    @id
+  endedAt         DateTime?
+  endedByUserId   String?
+  keptFree        Boolean   @default(false)
+  capNoticedMonth DateTime? @db.Date
+  updatedAt       DateTime  @updatedAt
 }

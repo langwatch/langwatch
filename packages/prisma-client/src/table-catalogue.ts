@@ -266,7 +266,8 @@ export const prismaTableCatalogue = {
   "SignUpCard": "SignUpCard",
   "PlusAddressDomain": "PlusAddressDomain",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome",
-  "PiiRedactionDailyUsage": "PiiRedactionDailyUsage"
+  "PiiRedactionDailyUsage": "PiiRedactionDailyUsage",
+  "PiiModelFinancing": "PiiModelFinancing"
 } as const;
 
 export const prismaModelFieldCatalogue = {
@@ -4230,6 +4231,16 @@ export const prismaModelFieldCatalogue = {
     "heldTexts",
     "heldCalls",
     "oversizedBatches",
+    "freeCharacters",
+    "freeCostNanoUsd",
+    "updatedAt"
+  ],
+  "PiiModelFinancing": [
+    "organizationId",
+    "endedAt",
+    "endedByUserId",
+    "keptFree",
+    "capNoticedMonth",
     "updatedAt"
   ]
 } as const;
@@ -4915,7 +4926,8 @@ export const prismaRelationCatalogue = {
   "SignUpCard": {},
   "PlusAddressDomain": {},
   "PiiRedactionDailyOutcome": {},
-  "PiiRedactionDailyUsage": {}
+  "PiiRedactionDailyUsage": {},
+  "PiiModelFinancing": {}
 } as const;
 
 export type PrismaTableModel = keyof typeof prismaTableCatalogue;

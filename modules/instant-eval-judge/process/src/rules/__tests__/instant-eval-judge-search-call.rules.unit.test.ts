@@ -10,6 +10,7 @@ import {
   InstantEvalJudgeStoppedError,
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalQuestion,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
@@ -20,6 +21,7 @@ import {
   choiceOf,
   gatedRouteTable,
   rating,
+  SYNTHETIC_KINDS,
   syntheticRouteTable,
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
@@ -53,14 +55,19 @@ function callOf({
   isCloud = true,
   text = TEXT,
   questions = [Q],
+  ...rest
 }: {
   table?: Parameters<typeof instantEvalJudgeSearchCallOf>[0]["table"];
   pricing?: InstantEvalJudgeRoutePricing;
   isCloud?: boolean;
   text?: string;
   questions?: readonly InstantEvalQuestion[];
+  coverage?: "yes_no" | "every_call";
+  isGuardrail?: boolean;
+  hasHostedClassifier?: boolean;
+  route?: InstantEvalJudgeRouteRequest;
 } = {}) {
-  return instantEvalJudgeSearchCallOf({ table, pricing, isCloud, text, questions });
+  return instantEvalJudgeSearchCallOf({ table, pricing, isCloud, text, questions, ...rest });
 }
 
 describe("the routed search call", () => {
@@ -89,6 +96,119 @@ describe("the routed search call", () => {
     ["21 questions", Array.from({ length: 21 }, (_, at) => yesNo(`q${at}`, "is the user upset"))],
   ])("is unrouted for %s", (_, questions) => {
     expect(callOf({ questions })).toEqual({ outcome: "unrouted" });
+  });
+
+  describe("when the caller asks for every call", () => {
+    const table = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
+    const ceilingOf = (questions: readonly InstantEvalQuestion[]) => {
+      const call = callOf({ table, questions, coverage: "every_call" });
+      if (call.outcome !== "routed") throw new Error("expected the call to route");
+      return call.ceilingNanoUsd;
+    };
+    const SCORE = rating("s", "how polite");
+    const TOPIC = choiceOf("c", "which topic", ["a", "b"]);
+
+    /** @scenario "Every kind of call routes when the caller asks for every call" */
+    it("routes each kind, a mix at the sum of its kinds, and more than 20 questions", () => {
+      expect(ceilingOf([SCORE])).toBeGreaterThan(0);
+      expect(ceilingOf([TOPIC])).toBeGreaterThan(0);
+      expect(ceilingOf([Q, SCORE, TOPIC])).toBeCloseTo(
+        ceilingOf([Q]) + ceilingOf([SCORE]) + ceilingOf([TOPIC]),
+        0,
+      );
+      expect(
+        ceilingOf(Array.from({ length: 21 }, (_, at) => yesNo(`q${at}`, "is the user upset"))),
+      ).toBeGreaterThan(ceilingOf([Q]));
+    });
+
+    /** @scenario "Every kind of call routes when the caller asks for every call" */
+    it("is unrouted for no question, or a kind the table has no slot for", () => {
+      expect(callOf({ table, questions: [], coverage: "every_call" })).toEqual({
+        outcome: "unrouted",
+      });
+      expect(callOf({ questions: [SCORE], coverage: "every_call" })).toEqual({
+        outcome: "unrouted",
+      });
+    });
+
+    /** @scenario "Every call routes where no hosted classifier can answer" */
+    it("routes whatever the caller asked for where there is no hosted classifier", () => {
+      expect(callOf({ table, questions: [SCORE], hasHostedClassifier: false })).toMatchObject({
+        outcome: "routed",
+        isOnlyAnswer: true,
+      });
+      expect(callOf({ table, questions: [SCORE], coverage: "every_call" })).not.toHaveProperty(
+        "isOnlyAnswer",
+      );
+    });
+
+    /** @scenario "A routed guardrail asks one backend and never escalates" */
+    it("holds a guardrail at its one backend, below the escalating call", () => {
+      const guardrail = callOf({ table, isGuardrail: true, coverage: "every_call" });
+      if (guardrail.outcome !== "routed") throw new Error("expected the guardrail to route");
+      expect(guardrail.ceilingNanoUsd).toBeLessThan(ceilingOf([Q]));
+      expect(callOf({ table, isGuardrail: true })).toEqual({ outcome: "unrouted" });
+    });
+  });
+
+  describe("when only some of a call's kinds, or none, reach an LLM", () => {
+    /** Yes or no asks the classifier alone; a score escalates to an LLM. */
+    const base = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
+    const classifierOnly = { instant: { primary: "decision-b" } };
+    const table = {
+      ...base,
+      routes: {
+        ...base.routes,
+        search: {
+          short: classifierOnly,
+          medium: classifierOnly,
+          long: classifierOnly,
+          arithmetic: classifierOnly,
+        },
+      },
+    } as typeof base;
+
+    /** @scenario "Every kind of call routes when the caller asks for every call" */
+    it("routes a mixed call when one of its kinds does", () => {
+      const every = { table, coverage: "every_call" } as const;
+      expect(callOf({ ...every, questions: [Q, rating("s", "how polite")] }).outcome).toBe(
+        "routed",
+      );
+      expect(callOf({ ...every, questions: [Q] })).toEqual({ outcome: "unrouted" });
+    });
+
+    /** @scenario "A routed guardrail asks one backend and never escalates" */
+    it("keeps a guardrail routed with its backend off where no classifier can answer", () => {
+      const off = { ...table, backends: { ...table.backends } };
+      off.backends["decision-b"] = { ...off.backends["decision-b"]!, enabled: false };
+      const guardrail = { table: off, isGuardrail: true, coverage: "every_call" } as const;
+      expect(callOf({ ...guardrail, hasHostedClassifier: false })).toMatchObject({
+        outcome: "routed",
+        isOnlyAnswer: true,
+      });
+      expect(callOf(guardrail)).toEqual({ outcome: "unrouted" });
+    });
+  });
+
+  /** @scenario "A routed single call's hold is never below its charge" */
+  it("holds the backends of the mode the call names, not the default mode's", () => {
+    const base = syntheticRouteTable();
+    const table = { ...base, defaultMode: { ...base.defaultMode, search: "instant" as const } };
+    const ceilingOf = (route?: InstantEvalJudgeRouteRequest) => {
+      const call = callOf({ table, coverage: "every_call", ...(route ? { route } : {}) });
+      if (call.outcome !== "routed") throw new Error("expected the call to route");
+      return call.ceilingNanoUsd;
+    };
+    expect(ceilingOf({ job: "search", mode: "accurate" })).toBeGreaterThan(ceilingOf());
+  });
+
+  /** @scenario "The deployed prices may set the rates of a routed run's maximum" */
+  it("carries the prices' own run ceiling, and none when they name none", () => {
+    const searchCeiling = { usdPerMillionTokens: 0.2, usdPerMillionQuestions: 130 };
+    expect(callOf({ pricing: { ...PRICING, searchCeiling } })).toMatchObject({
+      runCeiling: searchCeiling,
+    });
+    expect(callOf()).not.toHaveProperty("runCeiling");
   });
 
   /** @scenario "A call with no search table sends no route" */
@@ -163,6 +283,10 @@ describe("the routed search call", () => {
 
     expect(callOf({ table }).outcome).toBe("unrouted");
     expect(callOf({ table, text: "word ".repeat(2_000) }).outcome).toBe("routed");
+    expect(callOf({ table, hasHostedClassifier: false })).toMatchObject({
+      outcome: "routed",
+      isOnlyAnswer: true,
+    });
   });
 
   /** @scenario "A call routes only where an enabled LLM can be reached" */
