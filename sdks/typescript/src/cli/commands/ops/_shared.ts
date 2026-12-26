@@ -1,9 +1,10 @@
+import { parseHandledError } from "@langwatch/handled-error/langwatch-handled-error";
 import chalk from "chalk";
 
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
 import { formatApiErrorMessage } from "../../../client-sdk/services/_shared/format-api-error";
-import { handledErrorFrom, isLangWatchHandledError } from "../../../internal/api/errors";
+import { isLangWatchHandledError, LangWatchHandledError } from "../../../internal/api/errors";
 import { getEndpoint } from "../../utils/endpoint";
 import { commandAuthError } from "../../utils/errorOutput";
 import { printOpsSessionNotice } from "../../utils/identityNotice";
@@ -147,16 +148,14 @@ export const staffAccessFetch = async <T>({
     error: parsed,
     options: { status: response.status },
   });
-  throw (
-    handledErrorFrom({
-      operation: `${method} ${path}`,
-      body: parsed,
-      status: response.status,
-      message,
-    }) ??
-    // The status goes along, or a masked server error reads as a network failure.
-    Object.assign(new Error(`${method} ${path} failed: ${message}`), { status: response.status })
-  );
+  const operation = `${method} ${path}`;
+  const handled = parseHandledError({ status: response.status, body: parsed });
+  // The platform masks a server error it does not name, so a staff code at 5xx is its answer.
+  if (handled.isHandled || handled.code.startsWith("staff_")) {
+    throw new LangWatchHandledError({ handled, body: parsed, operation, message });
+  }
+  // The status goes along, or a masked server error reads as a network failure.
+  throw Object.assign(new Error(`${operation} failed: ${message}`), { status: response.status });
 };
 
 /** How often a waiting request asks whether it was decided. */

@@ -7,6 +7,8 @@ import {
 } from "@langwatch/staff-access-contract";
 import { describe, expect, it } from "vitest";
 
+const SOME_TIPS = expect.arrayContaining([expect.any(String)]);
+
 describe("given a store a staff function reads", () => {
   /** @scenario "A store that is not set up or does not answer is named to the caller" */
   it("names the store that is not configured, and what to set", () => {
@@ -30,6 +32,7 @@ describe("given a store a staff function reads", () => {
     expect(body).toMatchObject({
       code: "staff_observability_store_unavailable",
       meta: { store: "logs", reason: "unreachable" },
+      tips: SOME_TIPS,
     });
   });
 
@@ -37,7 +40,17 @@ describe("given a store a staff function reads", () => {
   it("does the same for the trace store", () => {
     const unset = canonicalErrorFor(new StaffTracesNotConfiguredError());
     const silent = canonicalErrorFor(new StaffTraceStoreUnavailableError({ reason: "timeout" }));
-    expect([unset.status, unset.body.code]).toEqual([503, "staff_traces_not_configured"]);
-    expect([silent.status, silent.body.code]).toEqual([503, "staff_trace_store_unavailable"]);
+    expect(unset).toMatchObject({
+      status: 503,
+      body: { code: "staff_traces_not_configured", tips: SOME_TIPS },
+    });
+    expect(silent).toMatchObject({
+      status: 503,
+      body: {
+        code: "staff_trace_store_unavailable",
+        meta: { reason: "timeout" },
+        tips: SOME_TIPS,
+      },
+    });
   });
 });
