@@ -74,6 +74,16 @@ describe("the dashboard-widgets skill on the widget's look", () => {
     }
   });
 
+  /** @scenario "The skill names the palette inside the dashboard design rules" */
+  it("names the runtime palette as the same colours, under the same design rules", () => {
+    const rendered = renderedSkill();
+
+    expect(rendered).toContain("`LW.palette.series[0]` is `chart-1`, the accent");
+    expect(rendered).toContain("`LW.chartStyle` holds");
+    expect(rendered).toContain("grey first, the accent for the one thing the title is about");
+    expect(rendered).toContain("The editor marks a hard-coded colour with a hint");
+  });
+
   /** @scenario "AC261 Langy widgets: the skill teaches a widget to fill its card" */
   it("says a widget fills its card and never sets a fixed chart height", () => {
     const rendered = renderedSkill();
