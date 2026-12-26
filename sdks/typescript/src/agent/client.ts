@@ -861,10 +861,14 @@ const signalHandlers = new Map<ShutdownSignal, () => void>();
 
 const onShutdownSignal = (signal: ShutdownSignal): void => {
   const client = shared;
+  // Node removes once listeners as it invokes them. Count them before dispatch continues.
+  const hasAppListener = process.listenerCount(signal) > 1;
   const finish = () => {
     const handler = signalHandlers.get(signal);
     if (handler) process.removeListener(signal, handler);
-    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+    if (!hasAppListener && process.listenerCount(signal) === 0) {
+      process.kill(process.pid, signal);
+    }
   };
   if (!client) {
     finish();
@@ -883,7 +887,7 @@ const installShutdownHooks = (): void => {
   for (const signal of SHUTDOWN_SIGNALS) {
     const handler = () => onShutdownSignal(signal);
     signalHandlers.set(signal, handler);
-    process.on(signal, handler);
+    process.prependListener(signal, handler);
   }
   process.on("beforeExit", onBeforeExit);
 };

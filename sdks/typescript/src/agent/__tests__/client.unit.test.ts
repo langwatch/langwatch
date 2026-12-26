@@ -19,7 +19,6 @@ import {
   refusalAdvice,
   resetSharedClient,
   sharedClientForTests,
-  shutdownForTests,
 } from "../client";
 import {
   connectAgent,
@@ -1010,26 +1009,49 @@ describe("the agent client, given a fake platform", () => {
     });
 
     /** @scenario "SIGINT and SIGTERM send deregister" */
-    it("sends deregister when the process receives SIGTERM", async () => {
-      const { connection } = await connectSupport(async () => "ok");
-      const closed = new Promise<void>((resolve) =>
-        connection.socket.once("close", () => resolve()),
-      );
-      const keepAlive = () => {
-        // A listener of the application's own, so the test process is not re-signalled.
-      };
-      process.on("SIGTERM", keepAlive);
-      try {
-        shutdownForTests.onShutdownSignal("SIGTERM");
-        expect(await connection.nextFrame("deregister")).toEqual({
-          type: "deregister",
-          protocol: 1,
-        });
-        await closed;
-        await wait(100);
-      } finally {
-        process.removeListener("SIGTERM", keepAlive);
-      }
+    describe.each(["SIGINT", "SIGTERM"] as const)("on %s", (signal) => {
+      it.each([
+        ["once", "before"],
+        ["once", "after"],
+        ["on", "before"],
+        ["on", "after"],
+      ] as const)("respects process.%s registered %s the agent", async (method, order) => {
+        const cleanup = vi.fn();
+        const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+        const existing = process.listenerCount(signal);
+        try {
+          if (order === "before") process[method](signal, cleanup);
+          const { connection } = await connectSupport(async () => "ok");
+          if (order === "after") process[method](signal, cleanup);
+
+          process.emit(signal, signal);
+          expect(await connection.nextFrame("deregister")).toEqual({
+            type: "deregister",
+            protocol: 1,
+          });
+
+          const remaining = existing + (method === "on" ? 1 : 0);
+          await until(() => process.listenerCount(signal) === remaining);
+          expect(cleanup).toHaveBeenCalledOnce();
+          expect(kill).not.toHaveBeenCalled();
+        } finally {
+          process.removeListener(signal, cleanup);
+          kill.mockRestore();
+        }
+      });
+
+      it("re-sends the signal after deregistering when the app has no listener", async () => {
+        const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+        try {
+          const { connection } = await connectSupport(async () => "ok");
+          process.emit(signal, signal);
+          await connection.nextFrame("deregister");
+          await until(() => kill.mock.calls.length > 0);
+          expect(kill).toHaveBeenCalledExactlyOnceWith(process.pid, signal);
+        } finally {
+          kill.mockRestore();
+        }
+      });
     });
   });
 
