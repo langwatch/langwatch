@@ -20,16 +20,20 @@ export async function sendLiveToDecision({
   fixture,
   config,
   key,
+  gatewayBaseUrl,
   withDispatcher,
 }: {
   call: LiveCall;
   fixture: SchemaFixture;
   config: InstantEvalJudgeRouteTable["backends"][string];
   key: string | undefined;
+  /** Where a System One backend is asked: it has no other host. */
+  gatewayBaseUrl: string | undefined;
   withDispatcher: { dispatcher?: Dispatcher };
 }): Promise<LiveSendResult> {
   const fit = fitOfFixture(fixture);
   if (!key || fit.outcome !== "fits") return { conforms: false };
+  const isSystemOne = call.kind === "systemone";
   const judgement =
     call.kind === "jev"
       ? await HttpInstantEvalClassifierChannel.create({ apiKey: key, ...withDispatcher }).classify({
@@ -40,11 +44,13 @@ export async function sendLiveToDecision({
         })
       : await HttpInstantEvalHostedDecisionsChannel.create({
           apiKey: key,
+          ...(isSystemOne && gatewayBaseUrl ? { gatewayBaseUrl } : {}),
           ...withDispatcher,
         }).classify({
           text: LIVE_TEXT,
           questions: [fit.question],
           model: config.model ?? "",
+          isSystemOne,
         });
   const [verdict] = judgement.verdicts;
   if (judgement.skippedReason) return { conforms: false };

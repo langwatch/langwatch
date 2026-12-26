@@ -428,4 +428,34 @@ describe("the routed judge call's expected price", () => {
 
     expect(priceOf(estimate)).toBeCloseTo(priceOf(estimateOf({ mode: "instant" })), 12);
   });
+
+  /** @scenario "A route of steps is estimated at the share of calls each step gets" */
+  it("adds each later step at its expected share, and at every call where it names none", () => {
+    const withSteps = (shares: { second?: number; third?: number }) => {
+      const steps = [
+        { backend: "decision-a", threshold: 0.3 },
+        { backend: "decision-b", threshold: 0.6, expectedShare: shares.second },
+        { backend: "llm-a", expectedShare: shares.third },
+      ];
+      const table = syntheticRouteTable({
+        backends: { "decision-a": { kind: "decisions", model: "decision-model-a" } },
+        llmJudge: { instant: { steps } },
+      });
+      return priceOf(estimateOf({ mode: "instant", table }));
+    };
+    const alone = (primary: string) =>
+      priceOf(
+        estimateOf({
+          mode: "instant",
+          table: syntheticRouteTable({ llmJudge: { instant: { primary } } }),
+        }),
+      );
+    const [first, second, third] = [alone("decision-a"), alone("decision-b"), alone("llm-a")];
+
+    expect(withSteps({ second: 0.2, third: 0.05 })).toBeCloseTo(
+      first + second * 0.2 + third * 0.05,
+      8,
+    );
+    expect(withSteps({})).toBeCloseTo(first + second + third, 8);
+  });
 });

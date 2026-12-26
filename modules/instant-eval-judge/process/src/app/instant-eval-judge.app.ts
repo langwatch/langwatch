@@ -28,6 +28,7 @@ import {
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
   isInstantEvalGeminiDecisionsModel,
+  isInstantEvalJudgeLlmKind,
   isLangWatchJudgeHost,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
@@ -313,8 +314,8 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   /**
    * The route table with every backend it cannot bill or call switched off: no price, or, for a
-   * configured table, nothing on this install to call it with. A Gemini decisions model is held
-   * only by the gateway. Each is logged at error; none refuses start (ADR-190 decision 15).
+   * configured table, nothing here to call it with (only the gateway holds a Gemini decisions model
+   * or systemone). Each is logged at error; none refuses start (ADR-190 decision 15).
    */
   private static routableTableOf({
     setup,
@@ -328,9 +329,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     const { classifier, hostedDecisions, llmJudge, gatewayKeyCheck } = setup.channels;
     const isHeld = (backend: InstantEvalJudgeRouteTable["backends"][string]): boolean => {
       if (backend.kind === "jev") return classifier !== undefined;
-      if (backend.kind !== "decisions") return llmJudge.isConfigured(backend.kind);
-      if (!isInstantEvalGeminiDecisionsModel(backend.model)) return hostedDecisions !== undefined;
-      return hostedDecisions !== undefined && gatewayKeyCheck !== undefined;
+      if (isInstantEvalJudgeLlmKind(backend.kind)) return llmJudge.isConfigured(backend.kind);
+      const isGatewayOnly =
+        backend.kind === "systemone" || isInstantEvalGeminiDecisionsModel(backend.model);
+      return hostedDecisions !== undefined && (!isGatewayOnly || gatewayKeyCheck !== undefined);
     };
     const issues = instantEvalJudgeRouteIssuesOf({
       table,

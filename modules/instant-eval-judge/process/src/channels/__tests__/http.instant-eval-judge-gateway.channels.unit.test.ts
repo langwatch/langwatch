@@ -152,6 +152,7 @@ describe("HttpInstantEvalLlmJudgeChannel through the gateway", () => {
     expect(answer).toEqual({
       outcome: "skipped",
       reason: "classifier_provider_unavailable",
+      isRetryable: true,
       inputTokens: 0,
       outputTokens: 0,
     });
@@ -159,6 +160,61 @@ describe("HttpInstantEvalLlmJudgeChannel through the gateway", () => {
 });
 
 describe("HttpInstantEvalHostedDecisionsChannel through the gateway", () => {
+  /** @scenario "A System One backend is asked through the gateway's own route" */
+  it("sends a System One model to /v1/systemone and reads its probability and tokens", async () => {
+    let sent: { authorization?: unknown; body?: Record<string, unknown> } = {};
+    agent
+      .get(GATEWAY)
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, (options) => {
+        sent = {
+          authorization: (options.headers as Record<string, string>).authorization,
+          body: JSON.parse(options.body as string) as Record<string, unknown>,
+        };
+        return {
+          answers: { upset: { type: "noul", noul: 0.12 } },
+          usage: { input_tokens: 90, output_tokens: 0 },
+        };
+      });
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "vk",
+      gatewayBaseUrl: GATEWAY,
+      dispatcher: agent,
+    });
+
+    const judgement = await channel.classify({
+      text: "user: late",
+      questions: [QUESTION],
+      model: "azure/decision-model-a",
+      isSystemOne: true,
+    });
+
+    expect(judgement).toMatchObject({
+      verdicts: [{ questionId: "upset", probability: 0.12 }],
+      inputTokens: 90,
+    });
+    expect(sent.authorization).toBe("Bearer vk");
+    expect(sent.body).toMatchObject({ model: "azure/decision-model-a", state: "user: late" });
+    expect(sent.body).not.toHaveProperty("prompt_cache_options");
+  });
+
+  /** @scenario "A System One backend is asked through the gateway's own route" */
+  it("sends a System One model nowhere without a gateway", async () => {
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "lw-decisions",
+      dispatcher: agent,
+    });
+
+    await expect(
+      channel.classify({
+        text: "user: late",
+        questions: [QUESTION],
+        model: "azure/decision-model-a",
+        isSystemOne: true,
+      }),
+    ).resolves.toMatchObject({ skippedReason: "classifier_not_configured" });
+  });
+
   /** @scenario "Each leg calls the gateway's matching surface with the virtual key" */
   it("sends Decisions to /v1/decisions with a bearer key, still billed to LangWatch", async () => {
     let authorization: unknown;

@@ -183,6 +183,32 @@ describe("the routed search call", () => {
     expect(ceilingOf({ job: "search", mode: "accurate" })).toBeGreaterThan(ceilingOf());
   });
 
+  /** @scenario "A routed call's worst case counts every step of its route" */
+  it("holds the sum of every step's worst case", () => {
+    const ceilingOf = (entry: Record<string, unknown>) => {
+      const call = callOf({
+        table: syntheticRouteTable({
+          backends: { "decision-a": { kind: "decisions", model: "decision-model-a" } },
+          search: { instant: entry },
+        }),
+      });
+      if (call.outcome !== "routed") throw new Error("expected the call to route");
+      return call.ceilingNanoUsd;
+    };
+    const first = { backend: "decision-a", threshold: 0.3 };
+    const two = ceilingOf({ steps: [first, { backend: "llm-a" }] });
+    const three = ceilingOf({
+      steps: [
+        first,
+        { backend: "llm-b", threshold: 0.6, expectedShare: 0.1 },
+        { backend: "llm-a" },
+      ],
+    });
+
+    expect(two).toBe(ceilingOf({ primary: "decision-a", escalateTo: "llm-a", threshold: 0.3 }));
+    expect(three - two).toBeGreaterThanOrEqual(ceilingOf({ primary: "llm-b" }));
+  });
+
   /** @scenario "The deployed prices may set the rates of a routed run's maximum" */
   it("carries the prices' own run ceiling, and none when they name none", () => {
     const searchCeiling = { usdPerMillionTokens: 0.2, usdPerMillionQuestions: 130 };

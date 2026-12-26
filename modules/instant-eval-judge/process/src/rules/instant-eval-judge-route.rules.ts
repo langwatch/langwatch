@@ -14,6 +14,7 @@ import {
   instantEvalJudgeEnabledFallbacksOf,
   isInstantEvalJudgeLlmBackend,
   instantEvalJudgeEntryBackends,
+  instantEvalJudgeStepsOf,
   isInstantEvalJudgeEntryEnabled,
   type InstantEvalJudgeInputView,
   type InstantEvalJudgeJob,
@@ -22,6 +23,7 @@ import {
   type InstantEvalJudgeRouteEntry,
   type InstantEvalJudgeRouteGate,
   type InstantEvalJudgeRouteSlot,
+  type InstantEvalJudgeRouteStep,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
   type InstantEvalQuestionKind,
@@ -58,6 +60,8 @@ export interface InstantEvalJudgeRoutePlan {
   readonly pairWith?: string;
   readonly escalateTo?: string;
   readonly threshold?: number;
+  /** Present when the entry lists its steps: the primary, the escalation and a step after it. */
+  readonly steps?: readonly InstantEvalJudgeRouteStep[];
   /** Present when a gate picks between the primary and the escalation before either is asked. */
   readonly gate?: InstantEvalJudgeRouteGate;
   /** The most a send may take while another model can be asked after it; a guardrail check's. */
@@ -195,6 +199,7 @@ function planForView({
     ...(entry.pairWith ? { pairWith: entry.pairWith } : {}),
     ...(entry.escalateTo ? { escalateTo: entry.escalateTo } : {}),
     ...(entry.threshold === undefined ? {} : { threshold: entry.threshold }),
+    ...(entry.steps ? { steps: entry.steps } : {}),
     ...(entry.gate ? { gate: entry.gate } : {}),
     ...(route.isGuardrail ? { firstSendLimitMs: GUARDRAIL_JUDGE_LIMITS.firstSendMs } : {}),
     fallbacks: fallbacksOf({ entry, table }),
@@ -362,8 +367,8 @@ export type InstantEvalJudgeLeg =
 
 export type InstantEvalJudgeAnsweredLeg = Extract<InstantEvalJudgeLeg, { outcome: "answered" }>;
 
-/** What a run has asked so far: nothing, its first model, or another after it. */
-export type InstantEvalJudgeTriesState = "none" | "first" | "retried";
+/** How many models a run has asked in turn so far; two asked side by side count as one. */
+export type InstantEvalJudgeTriesState = number;
 
 /** A plan's first send: the primary's leg, the partner's when the plan pairs, and what it asked. */
 export type InstantEvalJudgeFirstLeg = Readonly<{
@@ -528,7 +533,7 @@ export function isInstantEvalJudgeLegStop(error: unknown): boolean {
 
 /**
  * The LLM backends that write a caller's schema: those the `llm_judge` route plan for this text
- * reaches (escalation first, then primary and pair), then their enabled fallbacks (ADR-004 d3).
+ * reaches (its last step first), then their enabled fallbacks (ADR-004 d3).
  */
 export function instantEvalJudgeCompletionWritersOf({
   table,
@@ -546,7 +551,8 @@ export function instantEvalJudgeCompletionWritersOf({
   const isUsable = (name: string) =>
     table.backends[name]?.enabled === true &&
     isInstantEvalJudgeLlmBackend({ backend: name, table });
-  const planned = [plan.escalateTo, plan.primary, plan.pairWith].filter(
+  const later = instantEvalJudgeStepsOf(plan).slice(1).toReversed();
+  const planned = [...later.map((step) => step.backend), plan.primary, plan.pairWith].filter(
     (name): name is string => name !== undefined,
   );
   const fallbacks = planned.flatMap((name) =>

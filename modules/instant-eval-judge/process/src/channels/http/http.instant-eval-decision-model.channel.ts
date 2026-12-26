@@ -83,6 +83,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         text: prepared.text,
         questions,
         media,
+        isCacheExplicit: isBilledToLangWatch,
       }),
     );
 
@@ -123,10 +124,9 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       if (attempt < maxAttempts)
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
-    return {
-      ...this.skip({ reason: lastReason, model: decisionModel.model }),
-      ...(isUnreachable && isBilledToLangWatch ? { isUsageUnread: true } : {}),
-    };
+    const skipped = this.skip({ reason: lastReason, model: decisionModel.model });
+    if (!isBilledToLangWatch) return skipped;
+    return { ...skipped, ...(isUnreachable ? { isUsageUnread: true } : { isRetryable: true }) };
   }
 
   /** The verdicts of a 200, or a skip where it holds none; its tokens are billed either way. */

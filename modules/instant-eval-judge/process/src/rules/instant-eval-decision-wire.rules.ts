@@ -24,6 +24,7 @@ export function decisionRequestBodyOf({
   text,
   questions,
   media = [],
+  isCacheExplicit = false,
 }: {
   wire: InstantEvalDecisionWire;
   providerModel: string;
@@ -31,6 +32,8 @@ export function decisionRequestBodyOf({
   questions: readonly InstantEvalQuestion[];
   /** Images and audio beside the text; only Gemini's wire carries them. */
   media?: readonly InstantEvalMediaPart[] | undefined;
+  /** Asks OpenAI to write no prompt cache of its own accord, which it charges more for. */
+  isCacheExplicit?: boolean | undefined;
 }): Record<string, unknown> {
   if (wire === "gemini_decisions") {
     const input = media.length === 0 ? text : [...media.map(toGeminiPart), { type: "text", text }];
@@ -43,6 +46,7 @@ export function decisionRequestBodyOf({
     model: providerModel,
     input: text,
     questions: questions.map(toOpenAiDecisionQuestion),
+    ...(isCacheExplicit ? { prompt_cache_options: { mode: "explicit" } } : {}),
   };
 }
 

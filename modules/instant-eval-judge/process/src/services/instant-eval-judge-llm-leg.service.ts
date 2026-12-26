@@ -47,7 +47,9 @@ type InstantEvalJudgeLlmLegInput = Readonly<{
   /** The full trace: an LLM leg never reads a shorter view. */
   text: string;
   signal: AbortSignal | undefined;
-  /** The most one send may take, its wait on the limiter included. */
+  /** How many times a question's send refused with a 429 or a 5xx is made again; none if absent. */
+  retries?: number | undefined;
+  /** The most one question may take, its waits on the limiter included. */
   limitMs?: number | undefined;
   logger: Pick<Logger, "error">;
   /** Bills one answer's tokens into the run's spend, or tells it a send went out unread. */
@@ -112,7 +114,7 @@ export class InstantEvalJudgeLlmLegService {
     return { answers, reason, ...(isTimedOut ? { isTimedOut } : {}) };
   }
 
-  /** One question; each is a send of the full text, so each one draws on the limiter. */
+  /** One question, sent again after a refusal while a retry and the call's own time are left. */
   private async askOne({
     call,
     question,
@@ -122,7 +124,34 @@ export class InstantEvalJudgeLlmLegService {
     question: InstantEvalQuestion;
     asksSureness: boolean;
   }): Promise<InstantEvalLlmJudgeAnswer> {
-    const { llmJudge, limiter, projectId, job, text, signal, limitMs, onLateUsage } = this.input;
+    const { retries = 0, limitMs } = this.input;
+    const startedAt = performance.now();
+    let answer = await this.sendOne({ call, question, asksSureness, limitMs });
+    for (let retry = 0; retry < retries; retry++) {
+      if (answer.outcome !== "skipped" || !answer.isRetryable) return answer;
+      const spentMs = Math.ceil(performance.now() - startedAt);
+      const timeoutMs = call.timeoutMs - spentMs;
+      const leftMs = limitMs === undefined ? undefined : limitMs - spentMs;
+      if (Math.min(timeoutMs, leftMs ?? timeoutMs) <= 0) return answer;
+      const again = { ...call, timeoutMs };
+      answer = await this.sendOne({ call: again, question, asksSureness, limitMs: leftMs });
+    }
+    return answer;
+  }
+
+  /** One send of the full text, so each one draws on the limiter. */
+  private async sendOne({
+    call,
+    question,
+    asksSureness,
+    limitMs,
+  }: {
+    call: InstantEvalJudgeLlmCall;
+    question: InstantEvalQuestion;
+    asksSureness: boolean;
+    limitMs: number | undefined;
+  }): Promise<InstantEvalLlmJudgeAnswer> {
+    const { llmJudge, limiter, projectId, job, text, signal, onLateUsage } = this.input;
     const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
     const startedAt = performance.now();
     let isSent = false;

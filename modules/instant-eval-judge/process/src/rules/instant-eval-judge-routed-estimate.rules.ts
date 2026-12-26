@@ -1,6 +1,7 @@
 /**
  * What a routed call is expected to be charged: its first legs at the table's prices, priced by
- * the charge's own functions. An escalation is not counted.
+ * the charge's own functions, and each later step of an entry that lists its steps, for the share
+ * of questions the table expects it to be asked. A lone escalation is not counted.
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 
@@ -9,6 +10,7 @@ import {
   estimateJudgedTextTokens,
   instantEvalPriceUsd,
   instantEvalSpentCostUsd,
+  instantEvalJudgeStepsOf,
   isInstantEvalJudgeLlmKind,
   type InstantEvalJudgeRouteGate,
   type InstantEvalJudgeRoutePricing,
@@ -34,7 +36,10 @@ import {
   instantEvalJudgeRoutePlanOf,
   isInstantEvalJudgeFirstSendCompared,
 } from "./instant-eval-judge-route.rules.ts";
-import { instantEvalLlmJudgePromptOf } from "./instant-eval-llm-judge-wire.rules.ts";
+import {
+  instantEvalLlmJudgePromptOf,
+  instantEvalLlmPromptJobOf,
+} from "./instant-eval-llm-judge-wire.rules.ts";
 
 /** What an LLM leg's answer is taken to write where the prices name no measured number for it. */
 const LLM_OUTPUT_ALLOWANCE_TOKENS = 256;
@@ -66,7 +71,7 @@ export function instantEvalJudgeRoutedEstimateOf({
   );
   // Kinds whose plans make the same first send share it, as the router sends it.
   const leads = instantEvalJudgeFirstSendLeadsOf({ plans, table });
-  const sends = plans.flatMap((plan, at) => {
+  const firstSends = plans.flatMap((plan, at): Send[] => {
     if (leads[at] !== at) return [];
     const shared = groups.flatMap(({ questions: ofKind }, other) =>
       leads[other] === at ? [{ plan: plans[other]!, questions: ofKind }] : [],
@@ -83,11 +88,18 @@ export function instantEvalJudgeRoutedEstimateOf({
       ),
     });
   });
-  let isUnpriced = sends.length === 0;
-  let spend: InstantEvalJudgeSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
-  for (const send of sends) {
-    const after = instantEvalJudgeSpendAfterCall({ spend, pricing, ...send });
-    spend = after.spend;
+  const laterSends = plans.flatMap((plan, at) =>
+    laterSendsOf({ plan, table, pricing, questions: groups[at]!.questions }),
+  );
+  let isUnpriced = firstSends.length === 0;
+  let spend: InstantEvalJudgeSpend = NOTHING_SPENT;
+  for (const { share = 1, ...send } of [...firstSends, ...laterSends]) {
+    const after = instantEvalJudgeSpendAfterCall({ spend: NOTHING_SPENT, pricing, ...send });
+    spend = {
+      inputTokens: spend.inputTokens + Math.round(after.spend.inputTokens * share),
+      outputTokens: spend.outputTokens + Math.round(after.spend.outputTokens * share),
+      costNanoUsd: spend.costNanoUsd + Math.round(after.spend.costNanoUsd * share),
+    };
     isUnpriced ||= after.isUnpriced;
   }
   if (isUnpriced) return { outcome: "unpriced", judgedTokens: spend.inputTokens };
@@ -104,7 +116,10 @@ export function instantEvalJudgeRoutedEstimateOf({
   };
 }
 
-type Send = { backend: string; inputTokens: number; outputTokens: number };
+const NOTHING_SPENT: InstantEvalJudgeSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
+
+/** `share`: the share of calls expected to make the send; absent, all of them. */
+type Send = { backend: string; inputTokens: number; outputTokens: number; share?: number };
 
 type Plan = ReturnType<typeof instantEvalJudgeRoutePlanOf>;
 
@@ -141,15 +156,44 @@ function sendsOfPlan({
   if (legs.length > 0) {
     return [...gateSends, ...legs.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds }))];
   }
-  // With no first leg to ask, the escalation answers, and its answer is compared with nothing.
+  // With no first leg to ask, the next step answers, and its answer is compared with nothing.
+  const next = instantEvalJudgeStepsOf(plan).slice(1);
   const last = [
-    ...askedBackendsOf({ backend: escalateTo, plan, table }),
+    ...next.flatMap((step) => askedBackendsOf({ backend: step.backend, plan, table })),
     ...(gate ? askedBackendsOf({ backend: primary, plan, table }) : []),
   ].slice(0, 1);
   return [
     ...gateSends,
     ...last.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds: new Set() })),
   ];
+}
+
+/** The steps after the first one that can answer, where the entry lists its steps. */
+function laterSendsOf({
+  plan,
+  table,
+  pricing,
+  questions,
+}: {
+  plan: Plan;
+  table: InstantEvalJudgeRouteTable;
+  pricing: InstantEvalJudgeRoutePricing;
+  questions: readonly InstantEvalQuestion[];
+}): Send[] {
+  const { steps } = plan;
+  if (!steps) return [];
+  const asked = steps.flatMap((step, at) =>
+    askedBackendsOf({ backend: step.backend, plan, table }).map((backend) => ({
+      backend,
+      share: step.expectedShare ?? 1,
+      isLast: at === steps.length - 1,
+    })),
+  );
+  return asked.slice(1).flatMap(({ backend, share, isLast }) => {
+    const comparedIds = new Set(isLast ? [] : questions.map(({ id }) => id));
+    const sends = sendsOf({ backend, plan, table, pricing, questions, comparedIds });
+    return sends.map((send) => ({ ...send, share }));
+  });
 }
 
 /** The backend a leg asks, or none: its own if switched on, else its first fallback but `skip`. */
@@ -217,7 +261,11 @@ function sendsOf({
   }
   return questions.map((question) => {
     const { system, user, tool } = instantEvalLlmJudgePromptOf({
-      job: plan.job,
+      job: instantEvalLlmPromptJobOf({
+        backend: table.backends[backend],
+        job: plan.job,
+        kind: question.kind,
+      }),
       question,
       text: plan.fullText,
       // An answer a threshold compares is asked how sure it is, in a longer prompt and tool.

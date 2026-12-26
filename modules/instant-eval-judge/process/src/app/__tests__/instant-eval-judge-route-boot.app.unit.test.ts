@@ -246,6 +246,23 @@ describe("InstantEvalJudgeModule.create with a Gemini decisions backend", () => 
     });
   });
 
+  /** @scenario "A System One backend is asked through the gateway's own route" */
+  it("starts without a gateway, with a System One step switched off", async () => {
+    const steps = [{ backend: "one-a", threshold: 0.3 }, { backend: "llm-a" }];
+    const table = syntheticRouteTable({
+      backends: { "one-a": { kind: "systemone", model: "azure/decision-model-a" } },
+      search: { instant: { steps } },
+    });
+    const pricing = { version: "test", backends: { ...FULL_PRICING.backends, "one-a": price } };
+
+    await expect(boot({ table, pricing })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expectSwitchedOff({
+      backend: "one-a",
+      problem: "route_needs_gateway",
+      words: "needs the gateway",
+    });
+  });
+
   /** @scenario "A Gemini decisions backend without the gateway starts with that leg shut" */
   it("holds a Gemini decisions backend by the gateway alone, never by a decisions key", async () => {
     const {
