@@ -28,6 +28,7 @@ type CanaryReason = "timeout" | "run_failed" | "judge_failed";
 
 export type CanaryVerdict =
   | { healthy: true }
+  | { interrupted: true }
   | { healthy: false; reason: CanaryReason; cause?: string };
 
 export type CanaryOutcome = CanaryVerdict & { scenarioRunId?: string; durationMs: number };
@@ -88,9 +89,25 @@ export function isNamedLivePlan({
 }
 
 /** Main's answer for one settled canary: 429 busy, 200 ok, or 503 with the named reason. */
+/**
+ * Whether a peer call failed because the process closed its feature APIs. Read by name and phase:
+ * importing the class from `@langwatch/process` would load that whole package here.
+ */
+export function isShutdownInterruption(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === "FeatureApiUnavailableError" &&
+    "phase" in error &&
+    error.phase === "closed"
+  );
+}
+
 export function canaryAnswer(result: CanaryResult): { status: number; body: unknown } {
   if ("busy" in result) return { status: 429, body: { status: "busy" } };
   const { scenarioRunId, durationMs } = result;
+  if ("interrupted" in result) {
+    return { status: 503, body: { status: "interrupted_by_shutdown", scenarioRunId, durationMs } };
+  }
   if (result.healthy) return { status: 200, body: { status: "ok", scenarioRunId, durationMs } };
 
   return {

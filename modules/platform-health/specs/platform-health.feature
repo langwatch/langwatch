@@ -165,6 +165,12 @@ Feature: One platform health answer for an external monitor
       Then the canary reports unhealthy with the reason timeout
 
     @unit
+    Scenario: The scenario canary reports a shutdown interruption without retrying
+      Given a canary run is being polled
+      When the process closes its peer APIs under it
+      Then the canary reports interrupted, not run_failed, and launches no second run
+
+    @unit
     Scenario: A run plan that names more than one scenario launches nothing
       Given a run plan naming two scenarios
       When the canary is pointed at it
