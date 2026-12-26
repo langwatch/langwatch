@@ -140,6 +140,23 @@ export class PiiCheckTermsService {
     return this.#changed({ organizationId });
   }
 
+  /**
+   * Records the acceptance for the whole organization, which covers checks. One that ends free
+   * checks, or the first price of all, leaves a maximum with notices of its own.
+   */
+  async acceptOrganizationPrice({
+    organizationId,
+    record,
+  }: {
+    organizationId: string;
+    record: () => Promise<void>;
+  }): Promise<void> {
+    if (this.deps.selfHosted) return record();
+    const { terms } = await this.#termsOf({ organizationId });
+    await record();
+    if (terms.kind !== "charged") await this.#renewNotices({ organizationId });
+  }
+
   /** What staff set, in place of what they set before. */
   async set(write: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
     if (this.deps.selfHosted) return LICENSED;
@@ -154,9 +171,13 @@ export class PiiCheckTermsService {
 
   /** After a write: a new maximum is read at once here, and has notices of its own. */
   async #changed({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {
+    await this.#renewNotices({ organizationId });
+    return this.#describe({ organizationId });
+  }
+
+  async #renewNotices({ organizationId }: { organizationId: string }): Promise<void> {
     this.#states.clear();
     await this.deps.repository.clearChecksNotice({ organizationId });
-    return this.#describe({ organizationId });
   }
 
   async #describe({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {

@@ -33,6 +33,7 @@ import { nowInstant } from "@langwatch/time";
 import { DataPrivacyModule } from "../../app/data-privacy.app.ts";
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyRepositories } from "../../repositories/memory/memory.data-privacy.repositories.ts";
 import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
@@ -44,6 +45,7 @@ const ORGANIZATION_ID = "organization-1";
 
 /** The one person who manages the organization. */
 export const ORGANIZATION_ADMIN = "user-admin";
+export const OTHER_ORGANIZATION_ADMIN = "user-admin-2";
 
 const FREE_FLAG = "release_pii_redaction_model_free";
 
@@ -181,6 +183,7 @@ function peersOf({
     organizationAcceptedAt: accepted ? 1_000 : null,
     checksAcceptedAt: null,
   };
+  const checksAcceptedBy: string[] = [];
   const checksNotices: PiiChecksMaximumNotice[] = [];
   const notChargeable: string[] = [];
   const dependencies = {
@@ -192,7 +195,8 @@ function peersOf({
     }),
     permissions: createApiFixture<AuthzApi>({
       checkScopeLineage: async () => ({ kind: "consistent" }),
-      hasPermission: async ({ userId }) => userId === ORGANIZATION_ADMIN,
+      hasPermission: async ({ userId }) =>
+        userId === ORGANIZATION_ADMIN || userId === OTHER_ORGANIZATION_ADMIN,
     }),
     entitlements: entitlementOverMemory({
       selfHosted,
@@ -208,7 +212,8 @@ function peersOf({
         await acceptancesRead();
         return { ...acceptances };
       },
-      recordPiiChecksPriceAcceptance: async () => {
+      recordPiiChecksPriceAcceptance: async ({ userId }) => {
+        checksAcceptedBy.push(userId);
         acceptances.checksAcceptedAt ??= nowInstant().epochMilliseconds;
       },
     }),
@@ -223,7 +228,7 @@ function peersOf({
       },
     }),
   };
-  return { dependencies, flagReads, notChargeable, acceptances, checksNotices };
+  return { dependencies, flagReads, notChargeable, acceptances, checksAcceptedBy, checksNotices };
 }
 
 const NO_FIGURES = {
@@ -335,6 +340,9 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     repositories: {
       ...MemoryDataPrivacyRepositories.create(),
       outcomes,
+      directory: MemoryDataPrivacyDirectoryRepository.create({
+        scopeOrganizationId: ORGANIZATION_ID,
+      }),
       projectScopes: MemoryDataPrivacyProjectScopeRepository.create({ projects: [placement] }),
     },
     dependencies: peers.dependencies,
@@ -364,6 +372,8 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     checksNotices: peers.checksNotices,
     /** When its admins accepted each price; a suite may set one. */
     acceptances: peers.acceptances,
+    /** Who the price for checks was recorded for, in order. */
+    checksAcceptedBy: peers.checksAcceptedBy,
     modelCalls: () => model.sent,
     /** The most model calls that ran at the same time. */
     mostCallsAtOnce: model.mostCallsAtOnce,

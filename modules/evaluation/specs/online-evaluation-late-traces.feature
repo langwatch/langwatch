@@ -248,6 +248,12 @@ Feature: Online evaluations judge traces that arrive late
       And the window's matched and sent stay as they were
       And a trace the window's own run sent is not judged again
 
+    @integration
+    Scenario: A late trace the monthly maximum of PII checks refused is not sent again
+      Given a late trace that was sent, and then skipped because PII checks reached their monthly maximum
+      When the late traces to send again are looked up
+      Then it is not among them, so it stays unchecked and nothing is billed for it next month
+
     @unit
     Scenario: Late traces a spent cap refused are sent after the window that is due
       Given a late trace that was sent, and then skipped because the daily cap was spent

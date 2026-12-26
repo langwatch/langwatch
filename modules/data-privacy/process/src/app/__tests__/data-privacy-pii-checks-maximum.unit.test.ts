@@ -11,8 +11,12 @@ import {
   checksUsing,
   dataPrivacyOverMemory,
   ORGANIZATION_ADMIN,
+  OTHER_ORGANIZATION_ADMIN,
 } from "../../__tests__/support/data-privacy-over-memory.test-fakes.ts";
-import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
+import {
+  PII_CHECKS_NEED_PAYER_FLAG,
+  PII_REDACTION_MODEL_FLAG,
+} from "../../rules/pii-redaction-model.rules.ts";
 
 const TEXT = "Reach me at ana@example.com any weekday.";
 const ORGANIZATION = { organizationId: "organization-1" };
@@ -112,15 +116,16 @@ describe("given an organization on a paid plan with no accepted price", () => {
 
   describe("when another admin accepts it later", () => {
     /** @scenario "The acceptance for checks is kept once" */
-    it("answers the first moment", async () => {
+    it("answers the first moment and keeps the first admin", async () => {
       const org = await dataPrivacyOverMemory();
       await org.app.acceptPiiChecksPrice(ACCEPT);
 
       await aMinuteLater();
 
-      await expect(org.app.acceptPiiChecksPrice(ACCEPT)).resolves.toMatchObject({
-        terms: { by: "checks_price", since: NOW },
-      });
+      await expect(
+        org.app.acceptPiiChecksPrice({ ...ACCEPT, userId: OTHER_ORGANIZATION_ADMIN }),
+      ).resolves.toMatchObject({ terms: { by: "checks_price", since: NOW } });
+      expect(org.checksAcceptedBy).toEqual([ORGANIZATION_ADMIN]);
     });
   });
 
@@ -412,6 +417,40 @@ describe("given an organization whose use or terms cannot be read", () => {
   });
 });
 
+describe("given an organization whose terms cannot be read, and with no price for all of it", () => {
+  const FLAGS = [PII_REDACTION_MODEL_FLAG, PII_CHECKS_NEED_PAYER_FLAG];
+
+  /** @scenario "Checks that may be free run at no price when their terms cannot be read" */
+  it.each([
+    {
+      name: "staff keep its checks free",
+      agree: (org: Organization) =>
+        org.app.setPiiCheckTerms({ ...ORGANIZATION, kind: "kept_free", monthlyMaximumUsd: 5 }),
+    },
+    {
+      name: "an admin accepted the price for checks",
+      agree: (org: Organization) => org.app.acceptPiiChecksPrice(ACCEPT),
+    },
+  ])("runs the guardrail and the API call at price zero when $name", async ({ agree }) => {
+    let isDown = false;
+    const org = await dataPrivacyOverMemory({
+      flags: FLAGS,
+      acceptancesRead: async () => {
+        if (isDown) throw new Error("the store is down");
+      },
+    });
+    await agree(org);
+    isDown = true;
+
+    await expect(org.app.evaluatePiiOnModel({ ...CHECK, guardrail: true })).resolves.toMatchObject({
+      kind: "answered",
+      priceUsd: 0,
+    });
+    await expect(org.app.detectPii(CALL)).resolves.toMatchObject({ usage: { costUsd: 0 } });
+    await expect(pricesOf(org)).resolves.toEqual([0, 0]);
+  });
+});
+
 describe("given a self-hosted install with an Enterprise licence", () => {
   /** @scenario "Self-hosted has no maximum" */
   it("is licensed whatever is asked, saves nothing and pauses nothing", async () => {
@@ -559,6 +598,77 @@ describe("given an organization whose checks near their maximum", () => {
       { alert: "warning", maximumNanoUsd: 250 * USD, usedNanoUsd: 200 * USD },
     ]);
     await expect(org.checksNoticed()).resolves.toHaveLength(2);
+  });
+});
+
+describe("given an organization told that its free checks paused", () => {
+  const KEEP_FREE = { ...ORGANIZATION, kind: "kept_free", monthlyMaximumUsd: 2.35 } as const;
+  const ACCEPT_ALL = { ...ORGANIZATION, userId: ORGANIZATION_ADMIN };
+  const alertsOf = (org: Organization) =>
+    org.checksNotices.map(({ alert, maximumNanoUsd }) => [alert, maximumNanoUsd / USD]);
+
+  /** Checks once more, after more use, and lets its notices go out. */
+  async function checkAfterUsing(org: Organization, usd: number) {
+    await org.outcomes.addTallies([checksUsing({ ...ORGANIZATION, usd, use: "evaluator" })]);
+    await aMinuteLater();
+    await org.app.evaluatePiiOnModel(CHECK);
+    await settled();
+  }
+
+  /** @scenario "The price for the whole organization gives the maximum notices of its own" */
+  it.each([
+    {
+      way: "the price alone",
+      freeListed: false,
+      accept: (org: Organization) => org.app.acceptPiiRedactionModel(ACCEPT_ALL),
+    },
+    {
+      way: "the price alone, while LangWatch pays for its traces",
+      freeListed: true,
+      accept: (org: Organization) => org.app.acceptPiiRedactionModel(ACCEPT_ALL),
+    },
+    {
+      way: "a rule saved with it, while LangWatch pays for its traces",
+      freeListed: true,
+      accept: (org: Organization) =>
+        org.app.setOrganizationScopeRule({
+          ...ACCEPT_ALL,
+          scope: { scopeType: "ORGANIZATION", scopeId: ORGANIZATION.organizationId },
+          personalOnly: false,
+          config: { pii: { level: "strict" } },
+          acceptPaidPii: true,
+        }),
+    },
+  ])("warns and tells again at 100 USD after an admin accepted $way", async (example) => {
+    const org = await dataPrivacyOverMemory({
+      checksUsedUsd: 2.35,
+      freeListed: example.freeListed,
+    });
+    await org.app.setPiiCheckTerms(KEEP_FREE);
+    await org.app.evaluatePiiOnModel(CHECK);
+    await settled();
+
+    await example.accept(org);
+    await checkAfterUsing(org, 80);
+    await checkAfterUsing(org, 20);
+
+    expect(alertsOf(org)).toEqual([
+      ["maximum", 2.35],
+      ["warning", 100],
+      ["maximum", 100],
+    ]);
+  });
+
+  /** @scenario "The price for the whole organization gives the maximum notices of its own" */
+  it("says nothing twice when the price is accepted again", async () => {
+    const org = await dataPrivacyOverMemory({ accepted: true, checksUsedUsd: 80 });
+    await org.app.evaluatePiiOnModel(CHECK);
+    await settled();
+
+    await org.app.acceptPiiRedactionModel(ACCEPT_ALL);
+    await checkAfterUsing(org, 1);
+
+    expect(alertsOf(org)).toEqual([["warning", 100]]);
   });
 });
 

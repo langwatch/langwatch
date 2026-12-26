@@ -49,6 +49,7 @@ export function financingOverMemory({
       },
     },
     acceptance: { accept: async () => undefined },
+    checkTerms: { acceptOrganizationPrice: ({ record }) => record() },
     permissions: { canManageOrganization: async () => true },
     rules: { listOrganizationRules: async () => [] },
     entitlements: entitlementOverMemory({ paidPlan: "GROWTH" }),

@@ -75,6 +75,10 @@ export class PiiCheckPayerService {
     if (checks?.paused) return { kind: "unpaid", reason: "monthly_maximum_reached" };
     const checksPriceAccepted = checks?.checksPriceAccepted ?? false;
     if (paidOnly) return { kind: "organization", checksPriceAccepted };
+    // Terms unread and no price for the whole organization: it may be kept free, so nobody pays.
+    if (!checks && !(await this.#isOrganizationPriceAccepted({ organizationId }))) {
+      return { kind: "langwatch", exempt: true };
+    }
     if (checks?.terms === "kept_free") return { kind: "langwatch", exempt: true };
     // Not read once the checks have a price of their own: who pays for traces no longer matters.
     const financed = !checksPriceAccepted && (await this.#isFinanced({ organizationId, use }));
@@ -103,7 +107,16 @@ export class PiiCheckPayerService {
     return financedRouteOf({ state, use }) === "payer_rule";
   }
 
-  /** Undefined when unread: the check then runs as it did before it had terms of its own. */
+  /** Asked only while the terms are unread, so one that cannot be read either refuses nothing. */
+  async #isOrganizationPriceAccepted(input: { organizationId: string }): Promise<boolean> {
+    try {
+      return await this.deps.acceptance.isAccepted(input);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Undefined when unread: the check then runs, and is priced only by the organization's price. */
   async #checksOf({
     organizationId,
   }: {

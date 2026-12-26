@@ -334,18 +334,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const acceptance = PiiRedactionModelAcceptanceService.create({
       organizations: dependencies.organizations,
     });
-    // One state read a minute per organization, shared by traces and the checks' payer.
-    const financing = PiiModelFinancingService.create({
-      repository: repositories.financing,
-      usage: repositories.outcomes,
-      featureFlags: dependencies.featureFlags,
-      billing: dependencies.billing,
-      acceptance,
-      permissions,
-      rules: privacy,
-      entitlements: dependencies.entitlements,
-      selfHosted: !config.isSaas,
-    });
     const checkTerms = PiiCheckTermsService.create({
       organizations: dependencies.organizations,
       repository: repositories.financing,
@@ -366,6 +354,19 @@ export class DataPrivacyModule implements DataPrivacyApi {
           await spendBinding.commands.recordChecksMaximumNoticed.send(fact);
         },
       }),
+      selfHosted: !config.isSaas,
+    });
+    // One state read a minute per organization, shared by traces and the checks' payer.
+    const financing = PiiModelFinancingService.create({
+      repository: repositories.financing,
+      usage: repositories.outcomes,
+      featureFlags: dependencies.featureFlags,
+      billing: dependencies.billing,
+      acceptance,
+      checkTerms,
+      permissions,
+      rules: privacy,
+      entitlements: dependencies.entitlements,
       selfHosted: !config.isSaas,
     });
     // One read a minute per organization, shared by evaluators, guardrails and /v1/pii.

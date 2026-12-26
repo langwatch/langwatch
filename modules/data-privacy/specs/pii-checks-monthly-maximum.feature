@@ -14,7 +14,8 @@ Feature: PII checks have a price of their own and a monthly maximum
   little.
 
   Staff can keep an organization's checks free up to an amount a month. An admin's
-  acceptance ends that. Self-hosted has no price and no maximum. ADR-201 decision 15.
+  acceptance ends that. Their cost counts towards what LangWatch pays for the organization's
+  PII model in a month, which its traces share. Self-hosted has no price and no maximum. ADR-201 decision 15.
 
   Rule: An admin accepts the price for checks alone
 
@@ -129,6 +130,13 @@ Feature: PII checks have a price of their own and a monthly maximum
       Then it runs as it did before the maximum existed
 
     @integration
+    Scenario: Checks that may be free run at no price when their terms cannot be read
+      Given an organization whose checks staff keep free, or whose admin accepted the price for checks alone
+      And its terms cannot be read
+      When it runs a PII guardrail and a /v1/pii call
+      Then both are answered at price zero, also where checks need a payer
+
+    @integration
     Scenario: Self-hosted has no maximum
       Given a self-hosted install with an Enterprise licence
       When its terms are read or an acceptance is given
@@ -185,6 +193,13 @@ Feature: PII checks have a price of their own and a monthly maximum
       Given an organization that was warned at 80 percent of 100 USD
       When staff set its maximum to 250 USD and it passes 80 percent of that
       Then it is warned again
+
+    @integration
+    Scenario: The price for the whole organization gives the maximum notices of its own
+      Given an organization told that its checks paused at the amount staff keep free
+      When an organization admin accepts the price for the whole organization, alone or with a rule
+      Then it is warned at 80 USD and told at 100 USD in the same month
+      And accepting the price again repeats no notice
 
   Rule: What a price of its own asks before a PII check stays switched on
 

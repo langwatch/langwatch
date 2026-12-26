@@ -6,9 +6,9 @@ import {
   isInBatchConversationSpan,
 } from "../../rules/evaluation-batch-item.rules.ts";
 import {
+  BATCH_RESENT_SKIP_REASONS,
   type BatchWindowRunCounts,
   batchCountsOfRuns,
-  batchItemOutcomeOf,
 } from "../../rules/evaluation-batch.rules.ts";
 import {
   bucketStartOf,
@@ -165,7 +165,9 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       if (listed.has(item) && (!known || run.updatedAt >= known.updatedAt)) latest.set(item, run);
     }
     return [...latest.values()].flatMap((run) =>
-      run.traceId && batchItemOutcomeOf({ status: run.status, reason: run.reason }) === "capped"
+      run.traceId &&
+      run.status === "skipped" &&
+      BATCH_RESENT_SKIP_REASONS.includes(run.reason ?? "")
         ? [run.traceId]
         : [],
     );

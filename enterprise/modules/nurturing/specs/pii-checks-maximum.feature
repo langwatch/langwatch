@@ -13,6 +13,12 @@ Feature: Nurturing tells an organization's admins about their PII checks maximum
     And a member who is not an admin is told nothing
 
   @unit
+  Scenario: An admin erased before the notice is delivered is not told
+    Given a notice for an organization with two admins, one of them erased since
+    When nurturing delivers it
+    Then only the other admin is tracked, in PostHog and Customer.io
+
+  @unit
   Scenario: The warning and the maximum are told apart
     Given data privacy recorded the warning at 80 percent and later the maximum in one month
     When nurturing receives both
