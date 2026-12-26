@@ -22,6 +22,7 @@ import type { DirectoryDepartmentSyncService } from "../../identity/services/dir
 import type { ErasureSuppressionService } from "../../identity/services/erasure-suppression.service.ts";
 import type { PersonDiscoveryService } from "../../identity/services/person-discovery.service.ts";
 import { credentialsOf } from "../rules/ingestion-credentials.rules.ts";
+import { cursorForLog } from "../rules/pull-cursor.rules.ts";
 import { pullReadThrough } from "../rules/pull-read-through.rules.ts";
 import { IngestionPullConversationRouterService } from "./ingestion-pull-conversation-router.service.ts";
 import {
@@ -235,8 +236,8 @@ export class IngestionPullWorkerService {
           adapterId,
           errorCount: result.errorCount,
           eventCount: result.events.length,
-          fromCursor: input.cursor,
-          toCursor: result.cursor,
+          fromCursor: cursorForLog(input.cursor),
+          toCursor: cursorForLog(result.cursor),
         },
       );
     }

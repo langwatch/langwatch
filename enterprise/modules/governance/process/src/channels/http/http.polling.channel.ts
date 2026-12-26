@@ -28,6 +28,10 @@ import { nowInstant } from "@langwatch/time";
 import { JSONPath } from "jsonpath-plus";
 import { z } from "zod";
 
+import {
+  cursorForLog,
+  isAddressCursor,
+} from "../../features/ingestion-pull/rules/pull-cursor.rules.ts";
 import type { IngestionPullDiagnosticsSink } from "../../features/ingestion-pull/services/ingestion-pull-log.service.ts";
 import type { GovernanceHttpClient, GovernanceHttpResponse } from "../governance-http.channel.ts";
 
@@ -194,16 +198,6 @@ function rethrowIfRateLimited({
     { adapter, url: redactUrlForLog(url), retryAfterMs: error.retryAfterMs },
   );
   throw error;
-}
-
-/** Some APIs answer with the next page's whole address instead of a cursor. */
-function isAddress(cursor: string): boolean {
-  return /^https?:\/\//i.test(cursor);
-}
-
-function cursorForLog(cursor: string | null): string {
-  if (cursor === null) return "first page";
-  return isAddress(cursor) ? redactUrlForLog(cursor) : cursor;
 }
 
 export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig> {
@@ -388,7 +382,7 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
     // Some APIs return a fully-qualified `nextLink` URL as the cursor
     // (Microsoft Graph audit-log API does this). Detect + use as-is
     // when present so we don't double-append the cursor query param.
-    if (isAddress(cursor)) return cursor;
+    if (isAddressCursor(cursor)) return cursor;
     const parsed = new URL(config.url);
     parsed.searchParams.set(config.cursorQueryParam, cursor);
     return parsed.toString();
