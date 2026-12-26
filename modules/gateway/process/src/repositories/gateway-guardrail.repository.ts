@@ -15,7 +15,7 @@ import type { GatewayPersistenceTransaction } from "./gateway-transaction.reposi
 export abstract class GatewayGuardrailRepository {
   abstract findAll(projectId: string): Promise<GatewayGuardrailResource[]>;
   abstract findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleEntry[]>;
-  /** Live guardrails on the evaluators that an active, unexpired key attaches, in any project. */
+  /** Live guardrails on the evaluators that a working key tracing to their project attaches. */
   abstract findAttached(input: {
     evaluatorIds: readonly string[];
     now: Instant;

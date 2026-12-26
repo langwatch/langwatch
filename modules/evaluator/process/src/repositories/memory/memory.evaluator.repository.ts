@@ -126,7 +126,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     const rows = [...this.#rows.values()].flatMap((row) => [
       { ...row, label: null },
       ...this.#labels
-        .filter((label) => label.evaluatorId === row.id)
+        .filter((label) => label.evaluatorId === row.id && !row.archivedAt)
         .flatMap(({ label, versionId }) =>
           this.#versions
             .filter((version) => version.id === versionId)

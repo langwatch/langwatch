@@ -25,13 +25,16 @@ export function countMonitorsByOwnModel({
   return [...counts.values()];
 }
 
+/** A monitor with its settings, and its saved evaluator's, that say which model it runs. */
+export type MonitorModelRunRow = MonitorModelSettings &
+  Omit<MonitorModelRun, "isGuardrail" | "ownModels"> & { executionMode: string };
+
 /** The monitor as staff read which model it runs, keeping only the asked models. */
 export function monitorModelRunOf({
   row,
   models,
 }: {
-  row: MonitorModelSettings &
-    Omit<MonitorModelRun, "isGuardrail" | "ownModels"> & { executionMode: string };
+  row: MonitorModelRunRow;
   models: readonly string[];
 }): MonitorModelRun {
   const { models: named, isOwn } = monitorModelsOf(row);

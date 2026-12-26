@@ -512,7 +512,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
-    return this.#usage.findEnabledOnModels(input);
+    return this.#monitors.findEnabledOnModels(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

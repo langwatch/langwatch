@@ -52,15 +52,23 @@ export const modelPeers = {
 };
 
 export type ModelRunState = {
-  /** Projects with no trace and no evaluation. */
+  /** Projects with no trace since November 2026 and no evaluation. */
   quiet: Set<string>;
+  /** Whether the monitors are the two on one evaluator instead of the usual ones. */
+  hasTwoGuardrailMonitors: boolean;
   traceAsks: string[][];
   monitorAsks: MonitorModelRunQuery[];
   workflowAsks: { publishedOnly?: boolean }[];
 };
 
 export function modelRunState(): ModelRunState {
-  return { quiet: new Set(), traceAsks: [], monitorAsks: [], workflowAsks: [] };
+  return {
+    quiet: new Set(),
+    hasTwoGuardrailMonitors: false,
+    traceAsks: [],
+    monitorAsks: [],
+    workflowAsks: [],
+  };
 }
 
 const NANO = "openai/gpt-5.4-nano";
@@ -116,6 +124,10 @@ const MONITORS: MonitorModelRun[] = [
   { ...online("judge_archived", null), projectId: ARCHIVED_PROJECT },
 ];
 
+/** Two guardrail monitors on one evaluator, oldest first: the gateway runs the older one. */
+const OLDER_GUARDRAIL = { ...online("judge_two_monitors", null), isGuardrail: true };
+const NEWER_GUARDRAIL = { ...OLDER_GUARDRAIL, ownModels: [NANO] };
+
 const GUARDRAILS: GatewayAttachedGuardrail[] = [
   {
     projectId: PROJECTS.globex,
@@ -130,31 +142,49 @@ const GUARDRAILS: GatewayAttachedGuardrail[] = [
     usesMonitor: true,
   },
   { projectId: PROJECTS.acme, evaluatorId: "judge_own", evaluatorLabel: null, usesMonitor: true },
+  {
+    projectId: PROJECTS.acme,
+    evaluatorId: "judge_two_monitors",
+    evaluatorLabel: null,
+    usesMonitor: true,
+  },
 ];
+
+const DAY_MS = 86_400_000;
+const LAST_QUIET_TRACE = Date.parse("2026-11-02T09:30:00Z");
+
+/** Projects send a trace every day at 09:30 UTC; a quiet one stopped on 2 November 2026. */
+function newestTraceBefore({ until, isQuiet }: { until: number; isQuiet: boolean }): number {
+  const end = isQuiet ? Math.min(until, LAST_QUIET_TRACE + 1) : until;
+  const time = LAST_QUIET_TRACE % DAY_MS;
+  return Math.floor((end - 1 - time) / DAY_MS) * DAY_MS + time;
+}
 
 /** What runs by itself on GPT-5 and GPT-5.4 nano, for models.shutdown_projects. */
 export const modelRunPeers = {
   evaluators: async ({ models }: { models: readonly string[] }) => asked(RUNS, models),
   monitors: (state: ModelRunState) => async (input: MonitorModelRunQuery) => {
     state.monitorAsks.push(input);
-    return MONITORS;
+    if (!state.hasTwoGuardrailMonitors) return MONITORS;
+    const older = input.evaluatorIds.includes("judge_two_monitors") ? [OLDER_GUARDRAIL] : [];
+    return [...older, NEWER_GUARDRAIL];
   },
   guardrails: async ({ evaluatorIds }: { evaluatorIds: readonly string[] }) =>
     GUARDRAILS.filter(({ evaluatorId }) => evaluatorIds.includes(evaluatorId)),
   ingestion:
     (state: ModelRunState): TraceApi["countIngestionByProject"] =>
-    async ({ projectIds }) => {
+    async ({ projectIds, since, until }) => {
       // The trace store refuses a read over projects of more than one organization.
       if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
         throw new Error("a trace count spans organizations");
       }
       state.traceAsks.push([...projectIds]);
-      return projectIds.map((projectId) => ({
-        projectId,
-        traces: state.quiet.has(projectId) ? 0 : 42,
-        lastTraceAt: state.quiet.has(projectId) ? null : Date.parse("2026-11-02T09:30:00Z"),
-        planLimitRefusals: 3,
-      }));
+      return projectIds.map((projectId) => {
+        const newest = newestTraceBefore({ until, isQuiet: state.quiet.has(projectId) });
+        const isInRange = newest >= since;
+        const lastTraceAt = isInRange ? newest : null;
+        return { projectId, traces: isInRange ? 42 : 0, lastTraceAt, planLimitRefusals: 3 };
+      });
     },
   lastEvaluations:
     (state: ModelRunState) =>

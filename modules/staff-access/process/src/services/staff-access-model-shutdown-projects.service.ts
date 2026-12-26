@@ -12,7 +12,7 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { pMapLimited } from "@langwatch/eventing";
-import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { GatewayApi, GatewayAttachedGuardrail } from "@langwatch/gateway-contract";
 import {
   type ModelProviderApi,
   modelsShutDownWithin,
@@ -187,6 +187,7 @@ export class StaffAccessModelShutdownProjectsService {
         ...new Set([...usedIds, ...monitors.flatMap(({ evaluatorId }) => evaluatorId ?? [])]),
       ],
     });
+    const guardrailMonitors = await this.guardrailMonitorsOf({ models, guardrails });
     const modelsAt = modelsAtLabelOf(uses);
     const modelsOf = (monitor: MonitorModelRun) =>
       monitor.ownModels.length > 0 ? monitor.ownModels : modelsAt(monitor);
@@ -203,11 +204,8 @@ export class StaffAccessModelShutdownProjectsService {
       ),
       ...guardrails.flatMap((guardrail) => {
         const { projectId, evaluatorId, usesMonitor } = guardrail;
-        const monitor = monitors.find(
-          (candidate) =>
-            candidate.isGuardrail &&
-            candidate.projectId === projectId &&
-            candidate.evaluatorId === evaluatorId,
+        const monitor = guardrailMonitors.find(
+          (candidate) => candidate.projectId === projectId && candidate.evaluatorId === evaluatorId,
         );
         const byMonitor = monitor ? modelsOf(monitor) : [];
         const named = usesMonitor ? byMonitor : modelsAt(guardrail);
@@ -219,6 +217,21 @@ export class StaffAccessModelShutdownProjectsService {
         }));
       }),
     ];
+  }
+
+  /** Every guardrail monitor of the evaluators, oldest first: the gateway runs the first one. */
+  private async guardrailMonitorsOf({
+    models,
+    guardrails,
+  }: {
+    models: readonly string[];
+    guardrails: readonly GatewayAttachedGuardrail[];
+  }): Promise<MonitorModelRun[]> {
+    const onMonitors = guardrails.filter(({ usesMonitor }) => usesMonitor);
+    if (onMonitors.length === 0) return [];
+    const evaluatorIds = [...new Set(onMonitors.map(({ evaluatorId }) => evaluatorId))];
+    const found = await this.deps.monitors.findEnabledOnModels({ models, evaluatorIds });
+    return found.filter(({ isGuardrail }) => isGuardrail);
   }
 
   /**

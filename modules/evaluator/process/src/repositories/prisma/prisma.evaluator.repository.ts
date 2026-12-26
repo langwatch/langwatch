@@ -352,7 +352,7 @@ export class PrismaEvaluatorRepository
         SELECT e."id", e."projectId", l."label", v."type", v."config"
         FROM "EvaluatorVersionLabel" l
         JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
-        JOIN "Evaluator" e ON e."id" = l."evaluatorId"
+        JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
       )
       SELECT * FROM saved
       WHERE "id" IN (

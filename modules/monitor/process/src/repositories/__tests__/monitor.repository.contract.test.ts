@@ -22,6 +22,7 @@ import { fromDate, type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
+import { monitorModelRunOf } from "../../rules/monitor-model-count.rules.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -247,11 +248,16 @@ function contractCases(backend: Backend): void {
       await repository.create(creation({ evaluatorId, executionMode: "AS_GUARDRAIL" }));
       await repository.create(creation({ evaluatorId, executionMode: "MANUALLY" }));
       await repository.create({ ...creation({ evaluatorId }), enabled: false });
+      await repository.create({
+        ...creation({ evaluatorId, executionMode: "AS_GUARDRAIL" }),
+        level: "batch",
+      });
 
-      const found = await repository.findEnabledOnModels({
+      const rows = await repository.findEnabledOnModels({
         models: [model],
         evaluatorIds: [evaluatorId],
       });
+      const found = rows.map((row) => monitorModelRunOf({ row, models: [model] }));
 
       const projectId = backend.projectId();
       const unlabelled = { projectId, evaluatorId, evaluatorLabel: null, ownModels: [] };

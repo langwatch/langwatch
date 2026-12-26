@@ -174,7 +174,7 @@ export interface MonitorApi {
   moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
   /** Monitors with no saved evaluator whose own settings name a model, in every project. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
-  /** Enabled monitors on the models or the evaluators, across every project (staff reads). */
+  /** Enabled monitors on the models or the evaluators, in every project, oldest first (staff). */
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
 }
 

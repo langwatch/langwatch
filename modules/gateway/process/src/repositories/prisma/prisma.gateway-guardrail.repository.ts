@@ -102,8 +102,8 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
       FROM "GatewayGuardrail" g
       WHERE g."archivedAt" IS NULL
         AND g."evaluatorId" = ANY(${[...evaluatorIds]}::text[])
-        AND g."id" IN (
-          SELECT attached."id" #>> '{}'
+        AND (g."projectId", g."id") IN (
+          SELECT k."traceProjectId", attached."id" #>> '{}'
           FROM "VirtualKey" k
           CROSS JOIN LATERAL jsonb_path_query(
             k."config", '$.guardrailAttachments[*].guardrailIds[*]'

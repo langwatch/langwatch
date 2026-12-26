@@ -383,7 +383,7 @@ describe("the platform ops functions", () => {
             model: "openai/gpt-5.4-nano",
             shutdownDate: "2027-04-01",
             isShutDown: false,
-            lastTraceAt: "2026-11-02T09:30:00.000Z",
+            lastTraceAt: "2027-03-10T09:30:00.000Z",
             lastEvaluationAt: "2027-03-10T09:00:00.000Z",
             ...NOTHING,
             onlineEvaluations: 2,
@@ -398,7 +398,7 @@ describe("the platform ops functions", () => {
             model: "openai/gpt-5",
             shutdownDate: "2026-12-11",
             isShutDown: true,
-            lastTraceAt: "2026-11-02T09:30:00.000Z",
+            lastTraceAt: "2027-03-10T09:30:00.000Z",
             lastEvaluationAt: null,
             ...NOTHING,
             gatewayGuardrails: 1,
@@ -433,6 +433,19 @@ describe("the platform ops functions", () => {
       expect(first.output).toMatchObject({ items: [], total: 0 });
       expect(second.output).toMatchObject({ items: [{ projectId: "org_globex_project" }] });
       expect(w.state.modelRuns.traceAsks).toEqual([[ACME_PROJECT], ["org_globex_project"]]);
+    });
+
+    /** @scenario "models.shutdown_projects reads the guardrail monitor the gateway runs" */
+    it("counts the newer monitor and not the gateway guardrail that runs the older one", async () => {
+      w.state.modelRuns.hasTwoGuardrailMonitors = true;
+
+      const answered = await call("models.shutdown_projects", {});
+
+      const { items } = answered.output as { items: { projectId: string }[] };
+      expect(items.find((row) => row.projectId === ACME_PROJECT)).toMatchObject({
+        guardrailMonitors: 1,
+        gatewayGuardrails: 0,
+      });
     });
 
     /** @scenario "models.shutdown_projects counts topic clustering once when an online evaluation took it over" */

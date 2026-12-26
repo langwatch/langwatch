@@ -57,13 +57,16 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
             status === "ACTIVE" &&
             (!expiresAt || expiresAt.epochMilliseconds > input.now.epochMilliseconds),
         )
-        .flatMap(({ config }) => parseVirtualKeyConfig(config).guardrailAttachments)
-        .flatMap(({ guardrailIds }) => guardrailIds),
+        .flatMap(({ config, traceProjectId }) =>
+          parseVirtualKeyConfig(config).guardrailAttachments.flatMap(({ guardrailIds }) =>
+            guardrailIds.map((id) => `${traceProjectId} ${id}`),
+          ),
+        ),
     );
     return [...this.store.guardrails.values()]
       .filter(
         (row) =>
-          attached.has(row.id) &&
+          attached.has(`${row.projectId} ${row.id}`) &&
           row.archivedAt === null &&
           input.evaluatorIds.includes(row.evaluatorId),
       )

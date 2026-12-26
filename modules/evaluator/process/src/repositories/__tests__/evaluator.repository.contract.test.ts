@@ -137,10 +137,23 @@ function contractCases(backend: Backend): void {
       await move({ model: "openai/gpt-6-luna" });
       const [second] = (await versionIds()).filter((versionId) => versionId !== first);
       await label("staging", second);
+      const archived = await onModel("use-archived");
+      const [archivedVersion] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: archived.id,
+      });
+      await repository.assignLabel({
+        projectId: backend.projectId(),
+        evaluatorId: archived.id,
+        label: "production",
+        versionId: archivedVersion?.id ?? "",
+        actorId: null,
+      });
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
 
       const uses = await repository.findModelUses({ models: [model] });
 
-      expect(uses).toHaveLength(2);
+      expect(uses).toHaveLength(3);
       expect(uses).toEqual(
         expect.arrayContaining([
           {
@@ -155,6 +168,15 @@ function contractCases(backend: Backend): void {
             model,
             projectId: backend.otherProjectId(),
             evaluatorId: elsewhere.id,
+            isLatest: true,
+            labels: [],
+            otherLabels: [],
+          },
+          // An archived evaluator runs its row whatever the label, so its labels are not answered.
+          {
+            model,
+            projectId: backend.projectId(),
+            evaluatorId: archived.id,
             isLatest: true,
             labels: [],
             otherLabels: [],

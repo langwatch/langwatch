@@ -1,5 +1,5 @@
 import { instantiateRepositories } from "@langwatch/process";
-import { nowInstant, Temporal } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import type { GatewaySpendState } from "../../../eventing/gateway-spend.projection.ts";
@@ -67,6 +67,8 @@ function spendState(overrides: Partial<GatewaySpendState> = {}): GatewaySpendSta
     ...overrides,
   };
 }
+
+type AttachOptions = { traceProjectId?: string | null; expiresAt?: Instant };
 
 /** What a guardrail made on a monitor stores of its evaluator. */
 const ON_MONITOR = { evaluatorLabel: null, variables: null, usesMonitor: true };
@@ -313,7 +315,10 @@ describe("memory gateway twins", () => {
     const guardrails = MemoryGatewayGuardrailRepository.create(store);
     const keys = MemoryGatewayVirtualKeyRepository.create(store);
     const now = nowInstant();
-    const attach = async (id: string, expiresAt?: typeof now) => {
+    const attach = async (
+      id: string,
+      { traceProjectId = PROJECT as string | null, expiresAt }: AttachOptions = {},
+    ) => {
       const guardrail = await guardrails.create({
         projectId: PROJECT,
         name: id,
@@ -323,10 +328,13 @@ describe("memory gateway twins", () => {
         actorUserId: "usr_1",
       });
       const config = { guardrailAttachments: [{ direction: "pre", guardrailIds: [guardrail.id] }] };
-      await keys.create({ ...keyInput(id), config, ...(expiresAt ? { expiresAt } : {}) });
+      const expiry = expiresAt ? { expiresAt } : {};
+      await keys.create({ ...keyInput(id), config, traceProjectId, ...expiry });
     };
-    await attach("vk_live", now.add({ hours: 1 }));
-    await attach("vk_expired", now.subtract({ hours: 1 }));
+    await attach("vk_live", { expiresAt: now.add({ hours: 1 }) });
+    await attach("vk_expired", { expiresAt: now.subtract({ hours: 1 }) });
+    await attach("vk_elsewhere", { traceProjectId: "project_2" });
+    await attach("vk_no_project", { traceProjectId: null });
     await attach("vk_revoked");
     await keys.revoke({ id: "vk_revoked", organizationId: ORG, revokedById: "usr_1" });
 

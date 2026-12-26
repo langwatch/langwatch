@@ -63,11 +63,12 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
     input: Omit<EvaluatorOutcomeRowQuery, "limitPerTenant">,
   ): Promise<ProjectLastRunRow[]> {
     return [...new Set(input.tenantIds)].flatMap((tenantId) => {
-      const times = this.runs
-        .findTenantRuns({ tenantId })
-        .map((run) => run.scheduledAt ?? run.createdAt)
-        .filter((at) => at >= input.since && at < input.until);
-      return times.length === 0 ? [] : [{ tenantId, lastRunAt: Math.max(...times) }];
+      let lastRunAt = Number.NEGATIVE_INFINITY;
+      for (const run of this.runs.findTenantRuns({ tenantId })) {
+        const at = run.scheduledAt ?? run.createdAt;
+        if (at >= input.since && at < input.until && at > lastRunAt) lastRunAt = at;
+      }
+      return Number.isFinite(lastRunAt) ? [{ tenantId, lastRunAt }] : [];
     });
   }
 

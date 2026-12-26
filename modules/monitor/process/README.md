@@ -284,7 +284,7 @@ countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount
 
 #### `findEnabledOnModels`
 
-Enabled monitors on the models or the evaluators, across every project (staff reads).
+Enabled monitors on the models or the evaluators, in every project, oldest first (staff).
 
 ```typescript
 findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;

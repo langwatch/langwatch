@@ -29,7 +29,6 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   type MonitorModelCount,
-  type MonitorModelRun,
   type MonitorModelRunQuery,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
@@ -39,7 +38,7 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import {
   countMonitorsByOwnModel,
-  monitorModelRunOf,
+  type MonitorModelRunRow,
 } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
@@ -58,6 +57,14 @@ function clearedWhenSwitched(enabled: boolean | undefined) {
 
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
+
+/** Oldest first, the order that decides which guardrail monitor the gateway runs. */
+function compareMonitorsByAge(left: StoredMonitor, right: StoredMonitor): number {
+  return (
+    left.createdAt.getTime() - right.createdAt.getTime() ||
+    Number(left.id > right.id) - Number(left.id < right.id)
+  );
+}
 
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
@@ -101,18 +108,36 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async findEnabledOnModels({
     models,
     evaluatorIds,
-  }: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
+  }: MonitorModelRunQuery): Promise<MonitorModelRunRow[]> {
     return this.#rows
-      .filter((row) => row.enabled && row.executionMode !== "MANUALLY")
+      .filter(
+        (row) =>
+          row.enabled &&
+          (row.executionMode === "ON_MESSAGE" ||
+            (row.executionMode === "AS_GUARDRAIL" && row.level !== "batch")),
+      )
+      .toSorted(compareMonitorsByAge)
       .map((row) => this.#withEvaluator(row))
       .flatMap((row) => {
+        const { projectId, executionMode, parameters, evaluatorLabel = null, evaluator } = row;
         const evaluatorId = row.evaluatorId ?? null;
-        const run = monitorModelRunOf({
-          row: { ...row, evaluatorId, evaluatorLabel: row.evaluatorLabel ?? null },
-          models,
-        });
         const isAsked = evaluatorId !== null && evaluatorIds.includes(evaluatorId);
-        return isAsked || run.ownModels.length > 0 ? [run] : [];
+        const own: Record<string, unknown> = { ...Object(parameters) };
+        const isNamed = [own.model, own.embeddings_model].some(
+          (model) => typeof model === "string" && models.includes(model),
+        );
+        if (!isAsked && !isNamed) return [];
+        const saved = evaluator ? { type: evaluator.type, config: evaluator.config } : null;
+        return [
+          {
+            projectId,
+            evaluatorId,
+            evaluatorLabel,
+            executionMode,
+            parameters,
+            evaluator: saved,
+          },
+        ];
       });
   }
 
@@ -190,11 +215,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           row.evaluatorId !== null &&
           input.evaluatorIds.includes(row.evaluatorId),
       )
-      .toSorted(
-        (left, right) =>
-          left.createdAt.getTime() - right.createdAt.getTime() ||
-          Number(left.id > right.id) - Number(left.id < right.id),
-      )
+      .toSorted(compareMonitorsByAge)
       .map((row) =>
         enabledGuardrailMonitorSchema.parse({
           id: row.id,

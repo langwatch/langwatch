@@ -14,12 +14,13 @@ import type {
   MonitorUpdateInput,
   MonitorWithEvaluator,
   MonitorModelCount,
-  MonitorModelRun,
   MonitorModelRunQuery,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
+
+import type { MonitorModelRunRow } from "../rules/monitor-model-count.rules.ts";
 
 /** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
 export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
@@ -146,6 +147,6 @@ export interface MonitorRepository {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
   /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
-  /** Enabled online evaluations and guardrails on the models or the evaluators. */
-  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
+  /** Enabled evaluations and guardrails naming the models or the evaluators, oldest first. */
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRunRow[]>;
 }

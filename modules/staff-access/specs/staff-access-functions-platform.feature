@@ -248,7 +248,7 @@ Feature: Platform ops functions
   @integration
   Scenario: models.shutdown_projects reads a page's projects only and leaves out the quiet ones
     Given a redeemed "ops:read" session naming "models.shutdown_projects"
-    And the first project on a model had no trace and no evaluation in the last 30 days
+    And the first project on a model had its last trace four months ago and no evaluation
     When the agent calls "models.shutdown_projects" one project at a time
     Then the first page is empty and carries a cursor, and the next page carries the next project
     And each page read the traces of its own project only
@@ -268,11 +268,26 @@ Feature: Platform ops functions
   @integration
   Scenario: What runs by itself on a model is read across every project
     Given enabled and paused online evaluations and guardrails, on a model of their own or a saved evaluator's
-    And guardrails attached to a working, a revoked and an expired gateway key, and one attached to none
+    And an archived evaluator with a deploy label
+    And guardrails attached to a working, a revoked and an expired gateway key, to a key whose calls go to another project or to none, and one attached to no key
     And a workflow whose published version is not its latest one
     When each module answers what runs on that model
     Then the paused, the unattached and the unpublished ones are left out
     And an evaluator answers which deploy labels run the model and which do not
+
+  @unit
+  Scenario: A monitor pinned to a deploy label runs the model of that version
+    Given a monitor with a model in its own settings, pinned to a deploy label of a saved evaluator
+    When monitor answers what runs by itself on that model
+    Then the monitor is on its own model only when the pinned version saves no settings
+    And the evaluator's latest version does not decide it
+
+  @integration
+  Scenario: models.shutdown_projects reads the guardrail monitor the gateway runs
+    Given a gateway guardrail on an evaluator with two guardrail monitors, the older one on another model
+    When the agent calls "models.shutdown_projects"
+    Then the newer monitor is counted as a guardrail monitor
+    And the gateway guardrail is not counted
 
   @integration
   Scenario: Saved models are counted across every project from what still runs

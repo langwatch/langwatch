@@ -35,15 +35,25 @@ const USER_ID = `usr-attached-${ns}`;
 const EVALUATOR = `evaluator-attached-${ns}`;
 const project = (name: string) => `project-${name}-${ns}`;
 const guardrail = (name: string) => `guardrail-${name}-${ns}`;
+const NAMES = [
+  "working",
+  "labelled",
+  "revoked",
+  "expired",
+  "elsewhere",
+  "no-project",
+  "unattached",
+  "other",
+  "archived",
+];
 const NOW = Temporal.Instant.from("2027-03-10T10:00:00Z");
 
 describe.skipIf(!databaseUrl)("the staff read of attached guardrails", () => {
   beforeAll(async () => {
     await prisma.organization.create({ data: { id: ORG, name: ORG, slug: ORG } });
     await prisma.user.create({ data: { id: USER_ID, email: `${ns}@attached.local` } });
-    const names = ["working", "labelled", "revoked", "expired", "unattached", "other", "archived"];
     await prisma.gatewayGuardrail.createMany({
-      data: names.map((name) => ({
+      data: NAMES.map((name) => ({
         id: guardrail(name),
         projectId: project(name),
         name,
@@ -55,17 +65,20 @@ describe.skipIf(!databaseUrl)("the staff read of attached guardrails", () => {
       })),
     });
     const keys = [
-      { name: "working", guardrails: ["working", "other", "archived"] },
+      { name: "working", guardrails: ["working", "other", "archived"], traceProjectId: undefined },
       { name: "labelled", guardrails: ["labelled"], expiresAt: NOW.add({ hours: 1 }) },
       { name: "revoked", guardrails: ["revoked"], status: "REVOKED" as const },
       { name: "expired", guardrails: ["expired"], expiresAt: NOW.subtract({ hours: 1 }) },
+      { name: "elsewhere", guardrails: ["elsewhere"], traceProjectId: project("other") },
+      { name: "no-project", guardrails: ["no-project"], traceProjectId: null },
     ];
-    for (const { name, guardrails, expiresAt, status } of keys) {
+    for (const { name, guardrails, expiresAt, status, traceProjectId } of keys) {
       await prisma.virtualKey.create({
         data: {
           id: `vk-${name}-${ns}`,
           organizationId: ORG,
           name,
+          traceProjectId: traceProjectId === undefined ? project(name) : traceProjectId,
           status: status ?? "ACTIVE",
           expiresAt: expiresAt ? toDate(expiresAt) : null,
           hashedSecret: `hash-${name}-${ns}`,
@@ -81,15 +94,7 @@ describe.skipIf(!databaseUrl)("the staff read of attached guardrails", () => {
 
   afterAll(async () => {
     await prisma.virtualKey.deleteMany({ where: { organizationId: ORG } });
-    for (const name of [
-      "working",
-      "labelled",
-      "revoked",
-      "expired",
-      "unattached",
-      "other",
-      "archived",
-    ]) {
+    for (const name of NAMES) {
       await prisma.gatewayGuardrail.deleteMany({ where: { projectId: project(name) } });
     }
     await prisma.user.deleteMany({ where: { id: USER_ID } });
