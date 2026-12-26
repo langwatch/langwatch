@@ -496,7 +496,7 @@ Permission `evaluations:view and traces:view`. Declared at `src/transport/online
 Answers at `/api/monitors/estimate`, `/api/v1/monitors/estimate`; also, undocumented, `/api/monitors/2026-08-07/estimate`, `/api/v1/monitors/2026-08-07/estimate`, `/api/monitors/latest/estimate`, `/api/v1/monitors/latest/estimate`.
 
 ```typescript
-// Body: onlineEvaluationEstimateInputSchema.omit({ projectId: true, preconditions: true }) (inline, src/transport/online-evaluation-estimate.rest.ts:35)
+// Body: onlineEvaluationEstimateInputSchema.omit({ projectId: true }) (inline, src/transport/online-evaluation-estimate.rest.ts:35)
 type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:720
 ```
 
