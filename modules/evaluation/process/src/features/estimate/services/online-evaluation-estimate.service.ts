@@ -10,15 +10,8 @@ import type {
   OnlineEvaluationEstimateInput,
   OnlineEvaluationEstimateReader,
 } from "@langwatch/evaluation-contract";
-import {
-  customRateAttributesOf,
-  inputAudioUsageAttributesOf,
-  type ModelCostRate,
-  type ModelProviderApi,
-} from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
@@ -28,7 +21,6 @@ import type { EvaluationEditorFlagService } from "../../execution/services/evalu
 import {
   engineReadsContent,
   estimateCallsOf,
-  priceEstimateCall,
   UNPRICED_CALL,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
 import {
@@ -64,7 +56,10 @@ import {
 } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
 import { OnlineEvaluationEstimateConditionsService } from "./online-evaluation-estimate-conditions.service.ts";
-import { OnlineEvaluationEstimateRatesService } from "./online-evaluation-estimate-rates.service.ts";
+import {
+  OnlineEvaluationEstimatePricingService,
+  type OnlineEvaluationEstimatePricingDeps,
+} from "./online-evaluation-estimate-pricing.service.ts";
 import {
   type EstimateRun,
   OnlineEvaluationEstimateReadService,
@@ -84,14 +79,13 @@ type OnlineEvaluationEstimateDeps = Readonly<{
     | "assertLangWatchQLWithinBounds"
   >;
   monitors: Pick<MonitorApi, "describeQuery">;
-  modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts" | "isManagedProvider">;
-  projects: Pick<ProjectApi, "findOrganizationId">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Which matches the draft's kept conditions let through, as a live run decides it. */
   preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
   cache: OnlineEvaluationEstimateCacheRepository;
   now?: () => Instant;
-}>;
+}> &
+  OnlineEvaluationEstimatePricingDeps;
 
 const countedSchema = z.object({
   count: z.number().min(0),
@@ -126,12 +120,12 @@ export class OnlineEvaluationEstimateService {
 
   readonly #cache: OnlineEvaluationEstimateCacheService;
   readonly #conditions: OnlineEvaluationEstimateConditionsService;
-  readonly #rates: OnlineEvaluationEstimateRatesService;
+  readonly #pricing: OnlineEvaluationEstimatePricingService;
   readonly #reads: OnlineEvaluationEstimateReadService;
 
   private constructor(private readonly deps: OnlineEvaluationEstimateDeps) {
     this.#cache = OnlineEvaluationEstimateCacheService.create({ cache: deps.cache });
-    this.#rates = OnlineEvaluationEstimateRatesService.create(deps);
+    this.#pricing = OnlineEvaluationEstimatePricingService.create(deps);
     this.#reads = OnlineEvaluationEstimateReadService.create({ analytics: deps.analytics });
     this.#conditions = OnlineEvaluationEstimateConditionsService.create({
       preconditions: deps.preconditions,
@@ -225,19 +219,13 @@ export class OnlineEvaluationEstimateService {
       isSized && run.level === "conversation"
         ? await this.#turnsPerConversation({ run, window, counted: counted.value })
         : 1;
-    const rates =
-      input.engine.kind === "llm_judge" && input.engine.model !== undefined
-        ? await this.#rates.readRates({ projectId: run.projectId, model: input.engine.model })
-        : { readable: true as const, rates: [] };
     const price =
       turns === null
         ? UNPRICED_CALL
-        : priceEstimateCall({
-            engine: input.engine,
+        : await this.#pricing.priceCall({
+            input,
             textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
             media: { images: (sized?.images ?? 0) * turns, clips: (sized?.clips ?? 0) * turns },
-            priceModelCall: (call) =>
-              rates.readable ? this.#priceModelCall({ ...call, rates: rates.rates }) : null,
           });
     return {
       valid: true,
@@ -250,35 +238,13 @@ export class OnlineEvaluationEstimateService {
       costPerDayUsd: price.costPerCallUsd === null ? null : price.costPerCallUsd * calls.perDay,
       pricing: {
         basis: price.basis,
+        ...(price.detail ? { detail: price.detail } : {}),
         tokensPerCall: price.tokensPerCall,
         sizedFrom: sized === null ? null : sized.sizedFrom,
       },
       countedAt: counted.value.countedAt,
       isCached,
     };
-  }
-
-  /** One call at the project's cost rule for the model, else the catalogue's (0: unknown). */
-  #priceModelCall({
-    model,
-    promptTokens,
-    audioTokens,
-    completionTokens,
-    rates,
-  }: {
-    model: string;
-    promptTokens: number;
-    audioTokens: number;
-    completionTokens: number;
-    rates: readonly ModelCostRate[];
-  }): number | null {
-    const rule = customRateAttributesOf({ model, rates });
-    const attrs = { ...rule, ...inputAudioUsageAttributesOf(audioTokens) };
-    const call = { model, promptTokens, completionTokens };
-    const cost = this.deps.modelProviders.estimateCost({ attrs, ...call });
-    // A rule pricing the call below 0 is ignored, as the call ignores it: spend never drops.
-    if (cost < 0) return this.#priceModelCall({ ...call, audioTokens, rates: [] });
-    return Object.keys(rule).length > 0 || cost > 0 ? cost : null;
   }
 
   /**

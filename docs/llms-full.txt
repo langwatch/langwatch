@@ -12828,7 +12828,11 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 **Request.** Runs on the inbound prompt before it reaches the provider. The evaluator receives the `messages`, `tools` and `mcps` fields of the body, so a policy that inspects tool definitions sees them. A blocked request never reaches the provider and costs no tokens.
 
-**Response.** Runs on the full completion before it returns to the caller. The evaluator receives the assistant text of the first choice. A blocked response is replaced by the error below; the provider call has already been billed.
+**Response.** Runs on the full completion before it returns to the caller. A blocked response is replaced by the error below; the provider call has already been billed.
+
+The evaluator receives the text of the answer, then the name and the arguments of each tool call, from every choice. Any other part, such as a web search the provider ran, a tool's result or a picture, follows as its JSON. Reasoning is left out. That is the same for chat completions, Responses, Anthropic messages and Gemini.
+
+An answer with no text, tool call or other part to read, or one the gateway cannot read to its end, is checked as the whole body, reasoning included.
 
 **Stream chunk.** Runs on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
 
@@ -46010,6 +46014,12 @@ LangWatch can also turn on routed Instant for your organization; it is off until
 Routed Instant only takes calls whose questions are all yes or no, at most 20 of them. A score, a category or a mix of kinds keeps the single call and the rate above, except that routed search, where it is on, also takes a judged query that mixes kinds. A call on your own decision model is never routed, and [your provider bills you for it](/features/instant-evals/own-model).
 
 A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more than its ceiling plus 30%. Most runs cost less.
+
+The cost estimate in the online evaluation editor is an expected price, not a maximum. A check on LangWatch Instant (preview) that is routed is shown at the current price of the models that answer it, plus 30%.
+
+A decision model answers all the questions of a check in one request, so it reads the text once. A language model reads it once for each question, and each answer adds its own price. When a check first rates how hard each question is, that difficulty rating also reads the text once per question. Yes or no, score and category questions are all priced this way when they are routed.
+
+A check that needs a second model can cost more than the estimate shows, and the note under the estimate says how it was priced.
 
 The ceiling is taken again when the run is created, so new traces in between can raise it. The app and the CLI send the maximum they showed you with the run, which is then held to it. Through the API, send it yourself as `confirmedMaxPriceUsd`. Rows past the maximum are skipped, and a run that can no longer be held to one is refused, so you can estimate it again.
 

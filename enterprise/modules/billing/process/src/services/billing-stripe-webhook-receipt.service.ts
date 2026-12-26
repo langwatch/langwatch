@@ -5,7 +5,7 @@
  */
 import { BadRequestError, InternalServerError, NotFoundError } from "@langwatch/api/rest";
 import type { HandleEventResult } from "@langwatch/enterprise-billing-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import type Stripe from "stripe";
 
 const logger = createLogger("langwatch:billing:stripe-webhook");
@@ -69,6 +69,8 @@ export class StripeWebhookReceiptService {
     try {
       return this.events.constructEvent({ rawBody, signature });
     } catch (error) {
+      // Stripe's refusal keeps the body and the header it was given.
+      if (error instanceof Error) markForeignText(error);
       logger.error({ error }, "[stripeWebhook] Failed to construct event");
       throw new BadRequestError("Webhook Error: Invalid payload or signature");
     }

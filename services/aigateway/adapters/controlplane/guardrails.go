@@ -140,30 +140,11 @@ func contentFor(direction string, payload []byte) (guardrailCheckContent, error)
 		// judge.
 		return guardrailCheckContent{Messages: json.RawMessage(payload)}, nil
 	case "response":
-		return guardrailCheckContent{Output: assistantText(payload)}, nil
+		return guardrailCheckContent{Output: answerText(payload)}, nil
 	case "stream_chunk":
 		return guardrailCheckContent{Chunk: string(payload)}, nil
 	}
 	return guardrailCheckContent{}, fmt.Errorf("unknown guardrail direction %q", direction)
-}
-
-// assistantText pulls the generated text out of an OpenAI-shaped response so
-// evaluators score the completion rather than the envelope. Falls back to the
-// raw body when the shape is not recognized.
-func assistantText(payload []byte) string {
-	var body struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(payload, &body); err == nil && len(body.Choices) > 0 {
-		if text := body.Choices[0].Message.Content; text != "" {
-			return text
-		}
-	}
-	return string(payload)
 }
 
 // guardrailCall is one direction's check: what it judges and how long it may take.

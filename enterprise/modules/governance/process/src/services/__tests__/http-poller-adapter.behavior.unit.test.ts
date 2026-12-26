@@ -3,6 +3,7 @@
  * shimmed via `globalThis.fetch`.
  * Spec: specs/ai-governance/puller-framework/http-polling.feature
  */
+import { createLoggerFactory } from "@langwatch/observability";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 
@@ -11,6 +12,7 @@ import type {
   GovernanceHttpResponse,
 } from "../../channels/governance-http.channel.ts";
 import { HttpPollingPullerAdapter } from "../../channels/http/http.polling.channel.ts";
+import { silentIngestionPullDiagnostics } from "../../features/ingestion-pull/services/ingestion-pull-log.service.ts";
 
 const VALID_CONFIG = {
   adapter: "http_polling" as const,
@@ -323,6 +325,57 @@ describe("HttpPollingPullerAdapter", () => {
       expect(result.cursor).toBe("starting-cursor");
       expect(result.events).toHaveLength(0);
       expect(capturedCalls).toHaveLength(1); // no retry on 4xx
+    });
+
+    /** @scenario "A refusal of another service is logged by its status" */
+    it.each([
+      [401, "HTTP 401 (https://"],
+      [503, "HTTP 503"],
+    ])("logs a %i by its status", async (status, sentence) => {
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+      const logger = createLoggerFactory({ environment: "test" }).createLogger("http-poller");
+      const diagnostics = {
+        ...silentIngestionPullDiagnostics,
+        error: (message: string, context: Record<string, unknown>) =>
+          logger.error(context, message),
+      };
+      const adapter = HttpPollingPullerAdapter.create({ http: new TestHttp(), diagnostics });
+      responseQueue.push(...Array.from({ length: 3 }, () => ({ status, body: {} })));
+
+      await adapter.runOnce(
+        { cursor: null, credentials: { token: "x" } },
+        adapter.validateConfig(VALID_CONFIG),
+      );
+
+      const line = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+      stdout.mockRestore();
+      expect(line).toContain("fetch failed (all retries exhausted)");
+      expect(line).toContain(`"message":"${sentence}`);
+    });
+
+    /** @scenario "A log line names an outbound address by its origin" */
+    it.each([401, 429])("names the address of a %i by its origin", async (status) => {
+      const sink = vi.fn();
+      const diagnostics = { info: sink, warn: sink, error: sink, capture: sink };
+      const adapter = HttpPollingPullerAdapter.create({ http: new TestHttp(), diagnostics });
+      responseQueue.push({ status, body: {} });
+
+      const refusal: unknown = await adapter
+        .runOnce(
+          { cursor: "https://api.example.test/next/zq7marka", credentials: { token: "x" } },
+          adapter.validateConfig({
+            ...VALID_CONFIG,
+            url: "https://user:zq7marka@api.example.test/v1/zq7marka?key=zq7marka",
+          }),
+        )
+        .catch((error: unknown) => error);
+
+      const fields = sink.mock.calls[0]?.[1];
+      expect(fields.url).toBe("https://api.example.test");
+      expect(String(fields.error ?? refusal)).toContain("(https://api.example.test)");
+      expect(JSON.stringify([fields, String(fields.error), String(refusal)])).not.toContain(
+        "zq7marka",
+      );
     });
 
     it("5xx retries up to twice; if all fail, errorCount=1 + cursor unchanged", async () => {

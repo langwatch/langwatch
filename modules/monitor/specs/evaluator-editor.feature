@@ -22,6 +22,12 @@ Feature: The evaluator editor
     And it does not offer Deterministic or Topic clustering, which read a query or a whole window
 
   @integration
+  Scenario: A price shows once a decision model is picked
+    When the member picks Decision model and no model yet
+    Then no price shows beside the model or under Test it
+    And once a decision model is picked, its price per 1,000 decisions shows beside it
+
+  @integration
   Scenario: Specialised model opens the ready-made evaluators
     When the member picks Specialised model
     Then the drawer with the ready-made evaluators opens and the picked engine does not change

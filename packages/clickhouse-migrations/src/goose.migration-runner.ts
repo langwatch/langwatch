@@ -1285,7 +1285,7 @@ export async function runMigrations(options: GooseOptions = {}): Promise<void> {
   } catch (error) {
     if (error instanceof MigrationError) {
       logger.error(
-        { phase: error.phase, error },
+        { phase: error.phase, replicas: describeTooFewReplicas(error.cause) ?? undefined, error },
         `ClickHouse migration failed in ${error.phase} phase`,
       );
     } else {

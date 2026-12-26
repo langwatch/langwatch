@@ -884,6 +884,38 @@ describe("declaring the mark", () => {
   });
 });
 
+describe("declaring the click before spending", () => {
+  const route = () =>
+    defineRestRouter(RecordsApi)
+      .withNamespace("spending")
+      .withVersion(VERSION)
+      .post("/", "make")
+      .keepsRecords();
+  const spending = {
+    resource: "monitor",
+    action: "create",
+    starts: async () => ({ name: "Record" }),
+  };
+
+  /** @scenario "Only a route that spends can ask this question" */
+  it("refuses a route that does not say it spends", () => {
+    expect(() =>
+      route()
+        .confirmsSpending(spending)
+        .withAudit("records.create")
+        .withPermission("evaluations:create")
+        .withOutput(z.object({ made: z.boolean() }))
+        .handle(async () => ({ made: true })),
+    ).toThrow(/declares confirmsSpending\(\), so it declares spends\(\) too/);
+  });
+
+  it("refuses words a card could not read", () => {
+    expect(() => route().confirmsSpending({ ...spending, action: "turn on" })).toThrow(
+      /must be one lowercase word/,
+    );
+  });
+});
+
 describe("the REST host that serves the real doors", () => {
   /** @scenario "A Langy key needs the click on every door that lets a key in" */
   it("refuses a marked route whose door recorded no key, with no gate bound", async () => {

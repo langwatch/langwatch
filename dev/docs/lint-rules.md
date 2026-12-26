@@ -730,7 +730,7 @@ Messages:
   - why: The logger removes customer text only from an error object; a string goes out unchanged.
 - `spanErrorText`
   - what: This span holds an error's message as text.
-  - fix: Set the error's type: `span.setAttribute("error.type", error.name)`. See the `platform-primitives` skill.
+  - fix: Call `span.recordException(error)`, or set the type: `span.setAttribute("error.type", error.name)`. See the `platform-primitives` skill.
   - why: A span is stored and shown like a log line, and the message can quote customer text.
 - `unreadText`
   - what: This log line holds input or a provider's answer as it arrived.

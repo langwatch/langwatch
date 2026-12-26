@@ -505,20 +505,9 @@ export function safeEvaluatorResult<
   return result;
 }
 
-/** A thrown error as a log may hold it: its message and stack with no key text. */
-export function redactedErrorOf(error: unknown): { message: string; stack?: string } {
-  if (!(error instanceof Error)) {
-    const message =
-      typeof error === "object" && error !== null && "message" in error ? error.message : undefined;
-    return {
-      message: redactSecretFragments(typeof message === "string" ? message : String(error)),
-    };
-  }
-
-  return {
-    message: redactSecretFragments(error.message),
-    ...(error.stack && { stack: redactSecretFragments(error.stack) }),
-  };
+/** Whether an error's text holds a key, so a log line must not carry it. */
+export function holdsKeyText(text: string): boolean {
+  return redactSecretFragments(text) !== text;
 }
 
 /**
