@@ -1,6 +1,7 @@
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { RestIdentity } from "@langwatch/api/hosting";
 import { BearerIdentity } from "@langwatch/api/rest";
+import { AuthzApi } from "@langwatch/authz-contract";
 import { AutomationApi } from "@langwatch/automation-contract";
 import {
   FeatureFlagApi,
@@ -48,6 +49,33 @@ type PlatformHealthSetup = FeatureSetup<
   PlatformHealthChannels
 >;
 
+/**
+ * What keeps a legacy project key to the collector probe; null where it may run every one. The key
+ * names nobody, so a personal project is closed to it whatever the flags say (ADR-272).
+ */
+async function findLegacyKeyLimit({
+  authorization,
+  featureFlags,
+  project,
+}: {
+  authorization: Pick<AuthzApi, "findClosedPersonalProjects">;
+  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+  project: Readonly<{ id: string; organizationId: string }>;
+}): Promise<{ organizationId: string; enforced: boolean; personalProject: boolean } | null> {
+  const { organizationId } = project;
+  const closed = await authorization.findClosedPersonalProjects({
+    organizationId,
+    projectIds: [project.id],
+    asker: { type: "anonymous" },
+  });
+  if (closed.size > 0) return { organizationId, enforced: true, personalProject: true };
+
+  const flags = { featureFlags, project };
+  if (await legacyProjectKeyHasFullAccess(flags)) return null;
+  const enforced = await legacyProjectKeyScopeEnforced(flags);
+  return { organizationId, enforced, personalProject: false };
+}
+
 /** The process-owned platform-health capability. */
 export class PlatformHealthModule implements PlatformHealthApiContract {
   static readonly contract = PlatformHealthApi;
@@ -65,6 +93,8 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
     langy: LangyApi,
     /** Which projects' legacy keys keep full access (`legacy_project_key_full_access`). */
     featureFlags: FeatureFlagApi,
+    /** Which personal projects are closed to a legacy key, whatever the flags say. */
+    authorization: AuthzApi,
   };
   static readonly secrets = {
     probeApiKey: Secret.load("PLATFORM_HEALTH_PROBE_API_KEY", { optional: true }),
@@ -90,6 +120,7 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
 
   static async create({
     dependencies,
+    config,
     channels,
     secrets,
     legacyKeyLogger,
@@ -138,14 +169,10 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
           // A staff key answers only behind the staff gate, which these public probes skip.
           if (!resolved || (resolved.type === "apiKey" && resolved.isStaffAccessKey)) return null;
           const isApiKey = resolved.type === "apiKey";
-          const flags = { featureFlags: dependencies.featureFlags, project: resolved.project };
-          const legacyKeyOutsideScope =
-            resolved.type === "legacyProjectKey" && !(await legacyProjectKeyHasFullAccess(flags))
-              ? {
-                  organizationId: resolved.project.organizationId,
-                  enforced: await legacyProjectKeyScopeEnforced(flags),
-                }
-              : null;
+          const { authorization, featureFlags } = dependencies;
+          const legacyKeyOutsideScope = isApiKey
+            ? null
+            : await findLegacyKeyLimit({ authorization, featureFlags, project: resolved.project });
           return {
             projectId: resolved.project.id,
             userId: isApiKey ? resolved.userId : null,
@@ -155,9 +182,13 @@ export class PlatformHealthModule implements PlatformHealthApiContract {
         },
         scenarioCanary: ScenarioCanaryService.create({
           peers: { scenarios: dependencies.scenarios, suites: dependencies.suites },
+          model: config.probeModel,
         }),
       }),
-      langyCanary: LangyCanaryService.create({ langy: dependencies.langy }),
+      langyCanary: LangyCanaryService.create({
+        langy: dependencies.langy,
+        model: config.probeModel,
+      }),
     });
   }
 

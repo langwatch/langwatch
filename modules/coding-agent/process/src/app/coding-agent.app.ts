@@ -107,6 +107,8 @@ type CodingAgentCallerScope = Pick<
 /** Who a cross-project read is answered for. */
 interface CodingAgentCaller {
   readonly id: string;
+  /** The operator acting as this person, when one is. */
+  readonly impersonatorId?: string;
 }
 
 /** One pull request, addressed the way both doors address it. */
@@ -231,6 +233,7 @@ export class CodingAgentModule implements CodingAgentApi {
     };
     const milestones = CodingAgentProjectMilestonesService.create();
     const processing = EventingCodingAgentProcessingAdapter.create({
+      erasedTraces: dependencies.traces,
       traceCanonicalisation: dependencies.traces,
       modelProviders,
       costMetrics: OtelCodingAgentCostMetricsService.create(),
@@ -333,7 +336,10 @@ export class CodingAgentModule implements CodingAgentApi {
   }
 
   /** coding_agent_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
-  traceErasurePipeline(): CodingAgentTraceErasurePipeline {
+  traceErasurePipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore | undefined } = {}): CodingAgentTraceErasurePipeline {
+    this.#traceErasure.bindErasureEvents(eventStore);
     return this.#traceErasure.pipeline;
   }
 
@@ -594,7 +600,7 @@ export class CodingAgentModule implements CodingAgentApi {
   ): Promise<CodingAgentPullRequestDetail> {
     const organizationId = await this.requireOrganizationFor(pullRequest);
     const scope = await this.#scope.resolveCallerProjectScope({
-      caller: { kind: "user", userId: by.id },
+      caller: { kind: "user", userId: by.id, impersonatorId: by.impersonatorId ?? null },
       organizationId,
     });
     const detail = await this.#codingAgents.getPullRequestDetail({
@@ -625,7 +631,7 @@ export class CodingAgentModule implements CodingAgentApi {
     const organizationId = await this.#scope.findOrganizationForProject(input.projectId);
     const scope = organizationId
       ? await this.#scope.resolveCallerProjectScope({
-          caller: { kind: "user", userId: by.id },
+          caller: { kind: "user", userId: by.id, impersonatorId: by.impersonatorId ?? null },
           organizationId,
         })
       : emptyCallerScope();

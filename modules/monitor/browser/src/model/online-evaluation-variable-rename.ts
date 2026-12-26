@@ -1,0 +1,39 @@
+/** A variable renamed in What to evaluate, carried into the judge that reads it. Pure. */
+
+export type VariableRename = Readonly<{ from: string; to: string }>;
+
+/** A variable the query gives the judge, and what it reads. */
+export type NamedExpression = Readonly<{ name: string; expression: string }>;
+
+/**
+ * The rename between two variable lists: the same names in the same places but one, which changed
+ * and still reads what it read. Undefined for an added, removed, reordered or replaced variable.
+ */
+export function variableRenameOf({
+  before,
+  after,
+}: {
+  before: readonly NamedExpression[];
+  after: readonly NamedExpression[];
+}): VariableRename | undefined {
+  if (before.length !== after.length) return undefined;
+  const changed = before.flatMap((one, index) => (one.name === after[index]?.name ? [] : [index]));
+  if (changed.length !== 1) return undefined;
+  const [from, to] = [before[changed[0] ?? 0], after[changed[0] ?? 0]];
+  if (from === undefined || to === undefined || from.expression !== to.expression) return undefined;
+  if (before.some((one) => one.name === to.name)) return undefined;
+  return { from: from.name, to: to.name };
+}
+
+function escaped(name: string): string {
+  return name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The prompt with every `{{ from }}`, filters included, reading `to` instead. */
+export function promptWithRename({ prompt, rename }: { prompt: string; rename: VariableRename }) {
+  const reference = new RegExp(
+    `(\\{\\{-?\\s*)${escaped(rename.from)}(?=\\s*(?:\\||-?\\}\\}))`,
+    "g",
+  );
+  return prompt.replace(reference, `$1${rename.to}`);
+}

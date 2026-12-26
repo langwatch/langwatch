@@ -3,19 +3,20 @@ Feature: LangWatch Models usage
   I want to see what they cost me and how often they ran
   So that the figure matches my invoice and I know where it came from
 
-  The page reads the spend ledger: confirmed rows of the Instant Evals judge and the PII
-  model, each request at its latest version, in whole UTC days. It counts the same rows and
-  sums the same column as billing, so for an administrator and a calendar month the two
-  sums are equal to the nano-USD. The invoice can still be lower: free usage and usage from
-  before billing started are not invoiced.
+  The page reads the spend ledger: confirmed rows of the Instant Evals judge, the PII model
+  and API calls to LangWatch models, paid from credits or invoiced, each request at its latest
+  version, in whole UTC days. It counts the same rows and sums the same column as billing, so
+  for an administrator and a calendar month the two sums are equal to the nano-USD. The invoice
+  can still be lower: free usage, usage paid from prepaid credits and usage from before billing
+  started are not invoiced.
 
   Rule: The figures are billing's own
 
     @unit
     Scenario: The total equals the sum billing makes over the same rows
-      Given confirmed Instant and PII rows in two projects of one organization
+      Given confirmed Instant, PII and credit-paid model rows in two projects of one organization
       When the organization's administrator reads a calendar month
-      Then the total equals the sum of both request types billing reads over the same window
+      Then the total equals the sum of every request type billing reads over the same window
       And the by-day rows, the by-model rows and the by-project rows each add up to the total
 
     @unit
@@ -45,6 +46,12 @@ Feature: LangWatch Models usage
       And the by-model rows still add up to the total
 
   Rule: Only what is charged is counted
+
+    @unit
+    Scenario: A call paid from credits is counted
+      Given a confirmed LangWatch models call paid from the organization's credits
+      When the usage is read
+      Then it is counted under its project and model, at the cost it was charged
 
     @unit
     Scenario: Rows that are not charged are left out
@@ -233,6 +240,14 @@ Feature: LangWatch Models usage
       Then it is shown as "< 0.000001 USD"
 
     @unit
+    Scenario: Rows under a dollar keep enough digits to add up to the total
+      Given by-model rows of 0.0449, 0.0149 and 0.0149 USD with a total of 0.0747 USD
+      Then they are shown as "0.0449 USD", "0.0149 USD" and "0.0149 USD" and the total as "0.0747 USD"
+      And an amount from a dollar up is shown to two decimals
+      And rows add up to the total to the digits shown, within rounding: the total is the exact sum, not the sum of the rounded rows
+      And rows of 0.5 and 0.504 USD are shown as "0.50 USD" and "0.504 USD" and their total of 1.004 USD as "1.00 USD"
+
+    @unit
     Scenario: A model keeps one colour on the cards, the chart and the legend
       Given a hosted model
       Then its card icon, its bars and its legend entry use one chart colour
@@ -248,7 +263,7 @@ Feature: LangWatch Models usage
     Scenario: The footnote says days are UTC and what the invoice counts
       Given the organization has usage in the period
       Then the footnote says days are in UTC
-      And it says free usage and usage from before billing started are not invoiced
+      And it says free usage, usage paid from prepaid credits and usage from before billing started are not invoiced
 
     @unit
     Scenario: A member is told they see their own projects

@@ -389,11 +389,15 @@ describe("ClickHouseQueryClient", () => {
       const failure = await failureOf(client.query(readFor(PRIVATE_PROJECT)));
 
       expect(failure).toBe(refusal);
-      expect(counts).toEqual([{ queryType: "SELECT", outcome: "error" }]);
+      expect(counts).toEqual([{ queryType: "SELECT", target: "unresolved", outcome: "error" }]);
       expect(warned).toEqual([
         {
           message: "ClickHouse query failed",
-          fields: expect.objectContaining({ operation: "query", queryError: refusal }),
+          fields: expect.objectContaining({
+            operation: "query",
+            cluster: "unresolved",
+            queryError: refusal,
+          }),
         },
       ]);
     });

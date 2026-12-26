@@ -3,6 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   type EvaluationLifecycleCompletedEventData,
   evaluationReportedEventDataSchema,
+  isUnreactedEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import type { PeerBatchSubscriberDefinition } from "@langwatch/eventing";
 
@@ -32,7 +33,7 @@ export function evaluationReportedLane(
     handleBatch: (items) =>
       evaluationsCompleted(
         items
-          .filter(({ data }) => data.origin !== "backfill")
+          .filter(({ data }) => !isUnreactedEvaluationOrigin(data.origin))
           .map(({ data, context }) =>
             settledEvaluationOf({
               data,

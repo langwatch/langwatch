@@ -959,6 +959,20 @@ export class TriggerQueryConflictError extends HandledError {
   }
 }
 
+/** The query checked for whoever switches it on is no longer the stored one. */
+export class TriggerQueryChangedError extends HandledError {
+  declare readonly code: "trigger_query_changed";
+
+  constructor() {
+    super(
+      "trigger_query_changed",
+      "This automation's query changed while it was being switched on. Check it and try again.",
+      { meta: { field: "query" }, httpStatus: 409, ...remediation("trigger_query_changed") },
+    );
+    this.name = "TriggerQueryChangedError";
+  }
+}
+
 /** No online evaluation with that id in this project. */
 export class TriggerMonitorNotFoundError extends HandledError {
   declare readonly code: "trigger_monitor_not_found";
@@ -1000,5 +1014,19 @@ export class BatchAlertFlagUnreadableError extends Error {
   constructor(readonly projectId: string) {
     super("A batch alert's flag could not be read; the settled window is delivered again");
     this.name = "BatchAlertFlagUnreadableError";
+  }
+}
+
+/** A run asked for on a report that waits for its personal project's owner (ADR-272). */
+export class ReportHeldForOwnerError extends HandledError {
+  declare readonly code: "report_held_for_owner";
+
+  constructor() {
+    super(
+      "report_held_for_owner",
+      "This report is held, so nothing was sent. It goes out again once the project's owner saves it.",
+      { httpStatus: 409, fault: "customer" },
+    );
+    this.name = "ReportHeldForOwnerError";
   }
 }

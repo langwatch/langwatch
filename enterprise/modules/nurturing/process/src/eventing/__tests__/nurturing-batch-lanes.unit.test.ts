@@ -203,6 +203,21 @@ describe("nurturing's batched lanes", () => {
     });
   });
 
+  describe("when evaluation reports an audit result", () => {
+    /** @scenario "An audit result is no use of the product" */
+    it("counts only the ordinary result", async () => {
+      const { counted, deliverBatch } = nurturingRecordingDeliveries();
+      const audit = evaluationReported("eval-1");
+
+      await deliverBatch(EVALUATION_REPORTED_EVENT_TYPE, [
+        { ...audit, data: { ...(audit.data as object), origin: "audit" } } as Event,
+        evaluationReported("eval-2"),
+      ]);
+
+      expect(counted).toEqual([[expect.objectContaining({ evaluationId: "eval-2" })]]);
+    });
+  });
+
   describe("when evaluation records a failed attempt", () => {
     /** @scenario "A failed evaluation attempt is not counted" */
     it("has no lane for it", () => {

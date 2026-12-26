@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type { NurturingSignal, NurturingSignalOf } from "@langwatch/enterprise-nurturing-contract";
 
-export type Debounce = Readonly<{ seconds: number; claimKey: string }>;
+export type Debounce = Readonly<{
+  seconds: number;
+  claimKey: string;
+  /** The person who hears it once ever, so a held one must not spend it. */
+  onceForUserId?: string;
+}>;
 
 /** The tenant's trace, simulation, evaluation or coding update: main's CRM contract, 5 minutes. */
 const TENANT_UPDATE_SECONDS = 5 * 60;
@@ -58,6 +63,12 @@ export function ownCodingFirstSessionClaim(
   };
 }
 
+/** The claim of a signal sent once per person, which a failed send must give back. */
+export function pickOncePerPersonClaim(signal: NurturingSignal): Debounce | undefined {
+  const debounce = pickCustomerIoDebounce(signal);
+  return debounce?.seconds === PERSON_ONCE_SECONDS ? debounce : undefined;
+}
+
 /** The window a Customer.io update waits out, or null for a kind that is never debounced. */
 export function pickCustomerIoDebounce(signal: NurturingSignal): Debounce | null {
   if (signal.kind === "own_coding_session_stored") {
@@ -85,12 +96,14 @@ export function pickCustomerIoDebounce(signal: NurturingSignal): Debounce | null
     return {
       seconds: PERSON_ONCE_SECONDS,
       claimKey: `nurturing:once:${signal.kind}:${signal.userId}`,
+      onceForUserId: signal.userId,
     };
   }
   if (PERSON_ONCE_KINDS.has(signal.kind)) {
     return {
       seconds: PERSON_ONCE_SECONDS,
       claimKey: `nurturing:once:${signal.kind}:${signal.tenantId}`,
+      ...("userId" in signal && { onceForUserId: signal.userId }),
     };
   }
   return null;

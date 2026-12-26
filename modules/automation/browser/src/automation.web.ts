@@ -34,15 +34,15 @@ export const automationWeb = defineBrowserModule("automation")
   .withDrawers({
     automation: {
       load: async () => ({
-        default: (await import("./features/authoring/ui/sections/automation-drawer.tsx"))
-          .RegisteredAutomationDrawer,
+        default: (await import("./ui/sections/automation-statement-drawer.tsx"))
+          .RegisteredAutomationEditorDrawer,
       }),
     },
     /** Links minted before the authoring drawer replaced the filter-only one still open it. */
     editAutomationFilter: {
       load: async () => ({
-        default: (await import("./features/authoring/ui/sections/automation-drawer.tsx"))
-          .RegisteredAutomationDrawer,
+        default: (await import("./ui/sections/automation-statement-drawer.tsx"))
+          .RegisteredAutomationEditorDrawer,
       }),
     },
     viewAutomation: {

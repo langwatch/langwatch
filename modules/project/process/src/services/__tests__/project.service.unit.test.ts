@@ -139,7 +139,7 @@ class StubRepository implements ProjectRepository {
   isPresenceEnabled = vi.fn(async () => true);
   findBySlugInTeam = vi.fn(async () => null);
   findAllByTeam = vi.fn(async () => [applicationProject]);
-  findNamesByIds = vi.fn<(projectIds: string[]) => Promise<ProjectIdentity[]>>(async () => []);
+  findNamesByIds = vi.fn<ProjectRepository["findNamesByIds"]>(async () => []);
   findIdentity = vi.fn<(id: string) => Promise<ProjectIdentity | null>>(async () => null);
   findIdsByOrganization = vi.fn<(organizationId: string) => Promise<string[]>>(async () => []);
   findLiveNonGovernanceIds = vi.fn<
@@ -1075,7 +1075,10 @@ describe("ProjectService", () => {
         kind: PROJECT_KIND.APPLICATION,
       },
     ]);
-    expect(repository.findNamesByIds).toHaveBeenCalledWith(["project_1", "project_2"]);
+    expect(repository.findNamesByIds).toHaveBeenCalledWith({
+      projectIds: ["project_1", "project_2"],
+      liveOnly: false,
+    });
   });
 
   it("lists durable project ids for an organization", async () => {

@@ -52,18 +52,13 @@ class SpanInputOutputType1ValueItemContentType0Type1ItemType2ImageUrl:
         def _parse_detail(data: object) -> Literal["auto"] | Literal["high"] | Literal["low"] | Unset:
             if isinstance(data, Unset):
                 return data
-            detail_type_0 = cast(Literal["auto"], data)
-            if detail_type_0 != "auto":
-                raise ValueError(f"detail_type_0 must match const 'auto', got '{detail_type_0}'")
-            return detail_type_0
-            detail_type_1 = cast(Literal["low"], data)
-            if detail_type_1 != "low":
-                raise ValueError(f"detail_type_1 must match const 'low', got '{detail_type_1}'")
-            return detail_type_1
-            detail_type_2 = cast(Literal["high"], data)
-            if detail_type_2 != "high":
-                raise ValueError(f"detail_type_2 must match const 'high', got '{detail_type_2}'")
-            return detail_type_2
+            if data in (
+                "auto",
+                "low",
+                "high",
+            ):
+                return cast(Literal["auto"] | Literal["high"] | Literal["low"] | Unset, data)
+            raise ValueError(f"detail must be one of 'auto', 'low', 'high', got '{data}'")
 
         detail = _parse_detail(d.pop("detail", UNSET))
 

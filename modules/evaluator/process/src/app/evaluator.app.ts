@@ -16,6 +16,8 @@ import {
   EvaluatorInvalidConfigError,
   EvaluatorSourcePermissionDeniedError,
   EvaluatorWorkflowEvaluatorExistsError,
+  type EvaluatorProposal,
+  type EvaluatorProposalInput,
   type EvaluatorTemplate,
   newEvaluatorId,
   type CodeEvaluatorExecutionInput,
@@ -24,10 +26,12 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorCreateInput,
+  type DecisionAsks,
   type EvaluatorEngineMoveInput,
   type EvaluatorEngineMoveReport,
   type EvaluatorHistoryEntry,
   type EvaluatorIdOrSlugInput,
+  type EvaluatorModelCount,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
@@ -43,6 +47,7 @@ import {
   type SingleEvaluationResult,
   type AssignEvaluatorLabelInput,
   type EvaluatorCaller,
+  type EvaluatorCreationAllowance,
   type EvaluatorLabel,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
@@ -230,6 +235,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       publicBaseUrl: config.publicBaseUrl,
       templates: EvaluatorTemplateService.create({
         isEnabled: (projectId) => engines.isRecording(projectId),
+        models: dependencies.modelProviders,
       }),
       workflowVersions: EvaluatorWorkflowVersionService.create({
         repository: repositories.evaluators,
@@ -311,6 +317,14 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   // ── Reads ─────────────────────────────────────────────────────────────────
+
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.#dependencies.evaluators.countByModel(input);
+  }
+
+  findPinnedWorkflowVersionIds(): Promise<string[]> {
+    return this.#dependencies.workflowVersions.findPinnedWorkflowVersionIds();
+  }
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#dependencies.evaluators.getAll(input);
@@ -523,12 +537,20 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#createGuarded(input);
   }
 
+  getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAllowance> {
+    return this.#dependencies.creationCaps.getAllowance(input);
+  }
+
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]> {
     return this.#dependencies.templates.findAll(input);
   }
 
   async getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate> {
     return this.#dependencies.templates.getById(input);
+  }
+
+  proposeTemplate(input: EvaluatorProposalInput): Promise<EvaluatorProposal> {
+    return this.#dependencies.templates.propose(input);
   }
 
   /** A recorded template is one that shipped: a known id, at a version no newer than it has. */
@@ -580,6 +602,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     const type = input.type ?? "evaluator";
@@ -593,6 +617,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         type,
         config: type === "code" ? withCodeEvaluatorOutputFields(input.config) : input.config,
         ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
+        ...(input.failOn !== void 0 && { failOn: input.failOn }),
+        ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
         caller: input.caller,
       });
       // Flagged only once the row exists: a refused create (workflow_not_found included, from
@@ -617,6 +643,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       name: input.name,
       type: "evaluator",
       config: input.config,
+      ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
       caller: input.caller,
       resolved: {
         defaultModel: resolvedDefault?.model ?? null,
@@ -830,7 +858,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return copies.filter((_, index) => decisions[index] === true);
   }
 
-  /** Null only when the project has no default model AND the evaluator type calls none. */
+  /** Null only when the project has no default model AND the evaluator needs none. */
   async #resolveDefaultModel(
     projectId: string,
     config: EvaluatorConfig,
@@ -847,9 +875,9 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /**
-   * Null only when the project has no default AND the evaluator type
-   * declares none (#7556); when the type DOES declare one, absence stays a
-   * failure rather than silently falling back to the catalog at RUN time.
+   * Null only when the project has no default AND the evaluator needs none
+   * (#7556); otherwise absence stays a failure rather than silently falling
+   * back to the catalog at RUN time.
    */
   async #resolveEmbeddingsModel(
     projectId: string,
@@ -925,13 +953,21 @@ function declaredSettings(config: EvaluatorConfig): Record<string, { default: un
   return definition.settings as Record<string, { default: unknown }>;
 }
 
-/** Whether the evaluator type's own settings declare an embeddings model. */
-function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
-  return "embeddings_model" in declaredSettings(config);
+/** Whether the evaluator being created names its own model for this setting. */
+function namesModel(config: EvaluatorConfig, setting: "model" | "embeddings_model"): boolean {
+  const settings = config.settings as Record<string, unknown> | null | undefined;
+  const named = settings?.[setting];
+  return typeof named === "string" && named.trim() !== "";
 }
 
-/** Whether the evaluator type's settings take the project's chat model (a fixed one does not). */
+/** Whether the evaluator type declares an embeddings model that this one does not name. */
+function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
+  return "embeddings_model" in declaredSettings(config) && !namesModel(config, "embeddings_model");
+}
+
+/** Whether this evaluator takes the project's chat model: a fixed or a named one does not. */
 function usesDefaultModel(config: EvaluatorConfig): boolean {
+  if (namesModel(config, "model")) return false;
   const model = declaredSettings(config).model;
   return model !== undefined && takesProjectModel(model);
 }

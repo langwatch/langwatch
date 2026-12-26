@@ -46,15 +46,15 @@ export interface EvaluationBatchWindowRepository {
     },
   ): Promise<void>;
   /**
-   * Claims again a window a crash left failed with `error`, as the clock owes it (ADR-266); true
-   * when this call claimed it.
+   * Claims again a crashed window, as the clock owes it (ADR-266); true when this call claimed
+   * it. A release before the `crashed` status stored a crash as failed with `crashError`.
    */
   reclaimCrashed(
-    input: BatchWindowKey & { periodStartMs: number; nowMs: number; error: string },
+    input: BatchWindowKey & { periodStartMs: number; nowMs: number; crashError: string },
   ): Promise<boolean>;
   /** Drops a claimed window that did not start reading, so the next tick runs it again. */
   release(input: BatchWindowKey): Promise<void>;
-  /** Marks the listed evaluations' windows running since before `beforeMs` as failed. */
+  /** Marks the listed evaluations' windows running since before `beforeMs` as crashed. */
   failStale(input: {
     monitorIds: readonly string[];
     beforeMs: number;

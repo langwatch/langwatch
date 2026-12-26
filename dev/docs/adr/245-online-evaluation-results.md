@@ -18,9 +18,22 @@
   ("Capped until tomorrow", ADR-241). The Results tab (S4) charts one evaluation over a chosen
   window, shows the label share and the score spread, and splits the chart by evaluator version
   so a new version's effect is visible.
-- Since plan row 1.1, each run in `evaluation_runs` records `Origin` (online, backfill, audit),
+- Since plan row 1.1, each run in `evaluation_runs` records `Origin` (online or backfill),
   `EvaluatorVersion` and `CostUsd`, but only on runs of the online runtime and only while
   `release_online_evaluations_editor` is on.
+- Nothing reacts to a `backfill` or `audit` result (`modules/evaluation/specs/audit-results.feature`).
+  An `audit` result is also never stored where results are read: it writes no row in
+  `evaluation_runs`, `evaluation_analytics` or its rollup, and no outcome on the trace. More than
+  thirty reads take results from `evaluation_runs`, so the rule is on the write, not on each read.
+- Whoever writes `audit` results first has to keep four rules:
+  - It ships one release after these guards, because an older worker stores, bills and alerts on
+    an audit.
+  - An audit is sent as one `reported` event, with no scheduled, started or attempt-failed event.
+    Those carry no origin, so each of them would store a run, and the stuck-run sweep would end it
+    as an ordinary error.
+  - The results get a store of their own, beside the check that asked for them.
+  - Deleting a trace forever finds its evaluations through `evaluation_runs`. The store of the
+    audits has to take part in that erasure, or an audit's event outlives its trace.
 - The online runtime files every run under the monitor's id: the trace trigger sends
   `executeEvaluation` with `evaluatorId: monitor.id` for trace-level and thread-level monitors
   alike, and the runtime loads the monitor by that id (a run under any other id finds no
@@ -47,11 +60,13 @@
    viewer protections for the caller, and a caller without `cost:view` (a viewer, a lite member)
    reads every cost field, per day and per version, as null. Runs and results are unchanged.
    A third query, `listOnlineEvaluationLatestResults`, lists an evaluation's newest results with
-   each one's trace name, duration and details. Details and error text quote captured content, so
-   a caller who may not read captured content gets them as null, by the same viewer protections.
+   each one's trace name, duration and details. Details and error text quote captured content or
+   tool calls, so a caller who may not read captured content or tool calls gets them as null, by
+   the same viewer protections.
    For everyone else they are redacted for keys and cut at 200 characters. The trace's name stays,
    as the trace list shows it to every viewer. The Results tab's failure reasons and the list's
-   skip reason are left out for a caller who may not read captured content, for the same reason.
+   skip reason are left out for a caller who may not read captured content or tool calls, for the
+   same reason.
 2. **One statement for the whole list.** The list asks `MonitorApi.list` for the project's
    monitors and runs one statement over `evaluation_runs` for all of them, grouped by monitor and
    day. A project without monitors runs none. `cappedUntil` comes from the monitor row and is
