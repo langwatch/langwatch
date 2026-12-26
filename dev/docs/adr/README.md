@@ -159,9 +159,12 @@ Reusable framework decisions live with their packages:
 | [274](./274-online-evaluations-move-to-engines-and-queries.md)                        | Online evaluations move to LangWatch engines and trace queries by two tenant steps                                         | Proposed                  |
 | [275](./275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md)  | Online evaluation spend is checked and charged on the gateway budget ledger                                                | Proposed                  |
 | [276](./276-the-models-playground-runs-through-the-models-door.md)                    | The Models Playground runs through the models door, paid as a model call                                                   | Accepted                  |
+| [277](./277-online-evaluation-backfill.md)                                            | An online evaluation is backfilled from a date by a background job over stored traces                                      | Proposed                  |
+| [278](./278-the-pii-model-reads-around-chosen-patterns.md)                            | The PII model reads only the text around the patterns a Strict rule names                                                  | Draft                     |
 | [279](./279-background-outbox-work-gives-way-to-a-busy-database.md)                   | Background outbox work gives way to a busy database                                                                        | Accepted                  |
 | [280](./280-a-signed-in-mcp-client-lists-langwatch-models-on-the-platform.md)         | A signed-in MCP client lists LangWatch models on the platform and is offered no organization tool                          | Accepted                  |
 | [281](./281-language-detection-runs-in-nlpgo.md)                                      | Language detection runs in nlpgo, on a small copy of lingua-go                                                             | Proposed                  |
+| [282](./282-a-guardrail-passes-only-what-its-evaluator-judged.md)                     | A guardrail passes only what its evaluator judged, within 30 seconds                                                       | Proposed                  |
 | [285](./285-a-gateway-guardrail-names-its-evaluator-and-label.md)                     | A gateway guardrail names its evaluator, label and variables; only fast engines run                                        | Accepted                  |
 
 Package-local decisions are indexed beside their owners. The framework

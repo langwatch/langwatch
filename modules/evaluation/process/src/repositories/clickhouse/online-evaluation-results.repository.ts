@@ -4,6 +4,7 @@ import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
+import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
 import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
@@ -14,9 +15,14 @@ import {
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
+  type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchCappedQuery,
+  type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationBatchTracesQuery,
+  type OnlineEvaluationJudgedTracesQuery,
   type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -99,10 +105,12 @@ const latestRunsSql = (late: string, extras: RunExtras = "none"): string => `
     tupleElement(Latest, 12) AS JudgeCacheReadTokens,
     tupleElement(Latest, 13) AS ConversationId,
     ${RUN_EXTRAS[extras].map((extra, index) => `tupleElement(Latest, ${14 + index}) AS ${extra.name},`).join("\n    ")}
+    JudgedAt,
     EvaluationId
   FROM (
     SELECT
       EvaluationId,
+      max(UpdatedAt) AS JudgedAt,
       argMax(
         tuple(
           EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
@@ -261,7 +269,8 @@ const bucketsSql = ({
     sum(ifNull(JudgeInputTokens, 0)) AS JudgeInputTokens,
     sum(ifNull(JudgeCacheReadTokens, 0)) AS JudgeCacheReadTokens,
     toUnixTimestamp64Milli(min(ScheduledAt)) AS FirstRunAt,
-    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
+    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt,
+    toUnixTimestamp64Milli(max(JudgedAt)) AS LastJudgedAt
   FROM (${countedRunsSql(late)})
   GROUP BY EvaluatorId, BucketStart, Version
   ORDER BY EvaluatorId, BucketStart, Version
@@ -288,16 +297,17 @@ const scoreBinsSql = (late: string): string => `
   ORDER BY Bin
 `;
 
-/** Goose 00141 and 00147 columns a window's counts read, NULL while the target lacks them. */
+/** Goose 00141, 00144 and 00147 columns of a window's counts, NULL while the target lacks them. */
 const BATCH_LATE_COLUMNS = {
   Reason: "CAST(NULL AS Nullable(String))",
+  ConversationId: "CAST(NULL AS Nullable(String))",
   BatchPeriodEnd: "CAST(NULL AS Nullable(DateTime64(3)))",
 } as const;
 
 /**
- * Each window's runs, one per trace at its latest revision across every evaluation id, so a
- * replay or a resend counts once. A batch run is scheduled at or after its window's end, which
- * bounds the partitions read.
+ * Each window's runs, one per item (a trace, or a conversation when asked) at its latest revision
+ * across every evaluation id, so a replay or a resend counts once. A batch run is scheduled on its
+ * window's last millisecond, or after it by an older release, which bounds the partitions read.
  */
 const batchCountsSql = (late: string): string => `
   SELECT
@@ -320,7 +330,8 @@ const batchCountsSql = (late: string): string => `
     FROM (
       SELECT
         toUnixTimestamp64Milli(BatchPeriodEnd) AS PeriodEndMs,
-        TraceId,
+        if(PeriodEndMs IN {conversationEndsMs:Array(Int64)} AND ifNull(ConversationId, '') != '',
+          concat('conversation:', ConversationId), concat('trace:', TraceId)) AS Item,
         argMax(tuple(Status, Reason, Passed, Score), UpdatedAt) AS Latest
       FROM (
         SELECT
@@ -330,11 +341,11 @@ const batchCountsSql = (late: string): string => `
         FROM ${TABLE_NAME} AS ${RUNS}
         WHERE TenantId = {tenantId:String}
           AND EvaluatorId = {monitorId:String}
-          AND ScheduledAt >= {earliestEnd:DateTime64(3)}
+          AND ScheduledAt >= {earliestRun:DateTime64(3)}
       )
       WHERE BatchPeriodEnd IS NOT NULL
         AND toUnixTimestamp64Milli(BatchPeriodEnd) IN {periodEndsMs:Array(Int64)}
-      GROUP BY PeriodEndMs, TraceId
+      GROUP BY PeriodEndMs, Item
     )
   )
   GROUP BY PeriodEndMs
@@ -443,6 +454,59 @@ const topicCountsSql = ({ late, withOutcome }: { late: string; withOutcome: bool
   GROUP BY Topic
 `;
 
+/** Goose 00137 and 00141 columns a trace's results are told apart by, NULL while missing. */
+const JUDGED_LATE_COLUMNS = {
+  EvaluatorVersion: "CAST(NULL AS Nullable(UInt32))",
+  ...ORIGIN_LATE_COLUMN,
+  Reason: "CAST(NULL AS Nullable(String))",
+} as const;
+
+/** Each named trace with a good result, and whether it is of the version asked for. */
+const judgedTracesSql = (late: string): string => `
+  SELECT
+    TraceId,
+    countIf(EvaluatorVersion IS NOT DISTINCT FROM {version:Nullable(UInt32)}) > 0 AS AtVersion,
+    countIf(EvaluatorVersion IS DISTINCT FROM {version:Nullable(UInt32)}) > 0 AS AtOtherVersion
+  FROM (
+    SELECT
+      tupleElement(Latest, 1) AS TraceId,
+      tupleElement(Latest, 2) AS Status,
+      tupleElement(Latest, 3) AS Reason,
+      tupleElement(Latest, 4) AS EvaluatorVersion,
+      tupleElement(Latest, 5) AS Origin,
+      tupleElement(Latest, 6) AS IsGuardrail
+    FROM (
+      SELECT
+        EvaluationId,
+        argMax(tuple(TraceId, Status, Reason, EvaluatorVersion, Origin, IsGuardrail), UpdatedAt)
+          AS Latest
+      FROM (
+        SELECT
+          ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
+          ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+          ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
+        FROM ${TABLE_NAME} AS ${RUNS}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluatorId = {monitorId:String}
+          AND TraceId IN {traceIds:Array(String)}
+          AND ScheduledAt >= {start:DateTime64(3)}
+          AND ScheduledAt < {end:DateTime64(3)}
+      )
+      GROUP BY EvaluationId
+    )
+  )
+  WHERE ${ONLINE_ORIGINS}
+    AND (Status = 'processed'
+      OR (Status = 'skipped' AND NOT has({unjudgedReasons:Array(String)}, ifNull(Reason, ''))))
+  GROUP BY TraceId
+`;
+
+type ClickHouseJudgedTraceRow = {
+  TraceId: string;
+  AtVersion: number | boolean;
+  AtOtherVersion: number | boolean;
+};
+
 type ClickHouseLatestResultRow = {
   EvaluationId: string;
   ConversationId: string | null;
@@ -476,6 +540,59 @@ type ClickHouseTopicCountsRow = {
   PassedItems: number | string;
 };
 
+/** The latest trace of each listed item whose latest run in one window a spent limit skipped. */
+const batchCappedTracesSql = (late: string): string => `
+  SELECT tupleElement(Latest, 1) AS TraceId
+  FROM (
+    SELECT
+      if({byConversation:Bool} AND ifNull(ConversationId, '') != '',
+        concat('conversation:', ConversationId), concat('trace:', TraceId)) AS Item,
+      argMax(tuple(TraceId, Status, ifNull(Reason, '')), UpdatedAt) AS Latest
+    FROM (
+      SELECT
+        ${RUNS}.TraceId AS TraceId, ${RUNS}.Status AS Status,
+        ${RUNS}.UpdatedAt AS UpdatedAt, ${late}
+      FROM ${TABLE_NAME} AS ${RUNS}
+      WHERE TenantId = {tenantId:String}
+        AND EvaluatorId = {monitorId:String}
+        AND ScheduledAt >= {earliestRun:DateTime64(3)}
+    )
+    WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+      AND Item IN {items:Array(String)}
+    GROUP BY Item
+  )
+  WHERE tupleElement(Latest, 2) = 'skipped'
+    AND has({capReasons:Array(String)}, tupleElement(Latest, 3))
+`;
+
+/** The listed traces with a run in one window, whichever its outcome. */
+const batchTracesSql = (late: string): string => `
+  SELECT DISTINCT TraceId
+  FROM (
+    SELECT ${RUNS}.TraceId AS TraceId, ${late}
+    FROM ${TABLE_NAME} AS ${RUNS}
+    WHERE TenantId = {tenantId:String}
+      AND EvaluatorId = {monitorId:String}
+      AND TraceId IN {traceIds:Array(String)}
+      AND ScheduledAt >= {earliestRun:DateTime64(3)}
+  )
+  WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+`;
+
+/** The listed conversations with a run in one window, whichever its outcome. */
+const batchConversationsSql = (late: string): string => `
+  SELECT DISTINCT ifNull(ConversationId, '') AS Conversation
+  FROM (
+    SELECT ${late}
+    FROM ${TABLE_NAME} AS ${RUNS}
+    WHERE TenantId = {tenantId:String}
+      AND EvaluatorId = {monitorId:String}
+      AND ScheduledAt >= {earliestRun:DateTime64(3)}
+  )
+  WHERE toUnixTimestamp64Milli(BatchPeriodEnd) = {periodEndMs:Int64}
+    AND Conversation IN {conversationIds:Array(String)}
+`;
+
 type ClickHouseBatchCountsRow = {
   PeriodEndMs: number | string;
   Judged: number | string;
@@ -508,6 +625,7 @@ type ClickHouseBucketRow = {
   JudgeCacheReadTokens: number | string;
   FirstRunAt: number | string;
   LastRunAt: number | string;
+  LastJudgedAt: number | string;
 };
 
 type ClickHouseScoreBoundsRow = {
@@ -589,6 +707,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       judgeCacheReadTokens: Number(row.JudgeCacheReadTokens),
       firstRunAt: Number(row.FirstRunAt),
       lastRunAt: Number(row.LastRunAt),
+      lastJudgedAt: Number(row.LastJudgedAt),
     }));
   }
 
@@ -649,8 +768,9 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       params: {
         monitorId: input.monitorId,
         periodEndsMs: [...input.periodEndsMs],
-        earliestEnd: clickHouseMomentOf(Math.min(...input.periodEndsMs)),
+        earliestRun: clickHouseMomentOf(Math.min(...input.periodEndsMs) - 1),
         capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
+        conversationEndsMs: [...(input.conversationEndsMs ?? [])],
       },
     });
     const byEnd = new Map(rows.map((row) => [Number(row.PeriodEndMs), row]));
@@ -668,6 +788,83 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         scoreSum: Number(row.ScoreTotal),
       };
     });
+  }
+
+  async findBatchTraceIds(input: OnlineEvaluationBatchTracesQuery): Promise<string[]> {
+    if (input.traceIds.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchTraceIds",
+    );
+    const rows = await this.read<{ TraceId: string }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchTracesSql(
+        await this.lateColumns({
+          tenantId: input.tenantId,
+          columns: { BatchPeriodEnd: BATCH_LATE_COLUMNS.BatchPeriodEnd },
+        }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        traceIds: [...input.traceIds],
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+      },
+    });
+    return rows.map((row) => row.TraceId);
+  }
+
+  async findBatchConversationIds(
+    input: OnlineEvaluationBatchConversationsQuery,
+  ): Promise<string[]> {
+    if (input.conversationIds.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchConversationIds",
+    );
+    const { ConversationId, BatchPeriodEnd } = BATCH_LATE_COLUMNS;
+    const rows = await this.read<{ Conversation: string }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchConversationsSql(
+        await this.lateColumns({
+          tenantId: input.tenantId,
+          columns: { ConversationId, BatchPeriodEnd },
+        }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        conversationIds: [...input.conversationIds],
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+      },
+    });
+    return rows.map((row) => row.Conversation);
+  }
+
+  async findBatchCappedTraceIds(input: OnlineEvaluationBatchCappedQuery): Promise<string[]> {
+    if (input.items.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBatchCappedTraceIds",
+    );
+    const rows = await this.read<{ TraceId: string | null }>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: batchCappedTracesSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: BATCH_LATE_COLUMNS }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        items: [...input.items],
+        byConversation: input.byConversation,
+        periodEndMs: input.periodEndMs,
+        earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
+        capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
+      },
+    });
+    return rows.flatMap(({ TraceId }) => (TraceId ? [TraceId] : []));
   }
 
   async findTopicOutcomeOverlap(
@@ -755,6 +952,34 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       })),
       limit: input.limit,
     });
+  }
+
+  async findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]> {
+    if (input.traceIds.length === 0 || input.endMs <= input.startMs) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findJudgedTraces",
+    );
+    const rows = await this.read<ClickHouseJudgedTraceRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: judgedTracesSql(
+        await this.lateColumns({ tenantId: input.tenantId, columns: JUDGED_LATE_COLUMNS }),
+      ),
+      params: {
+        monitorId: input.monitorId,
+        traceIds: [...input.traceIds],
+        version: input.evaluatorVersion,
+        start: clickHouseMomentOf(input.startMs),
+        end: clickHouseMomentOf(input.endMs),
+        unjudgedReasons: [...UNJUDGED_SKIP_REASONS],
+      },
+    });
+    return rows.map((row) => ({
+      traceId: row.TraceId,
+      atVersion: Boolean(row.AtVersion),
+      atOtherVersion: Boolean(row.AtOtherVersion),
+    }));
   }
 
   async findLatestResults(input: OnlineEvaluationLatestResultQuery): Promise<StoredLatestResult[]> {

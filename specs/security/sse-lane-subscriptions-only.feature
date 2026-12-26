@@ -66,6 +66,13 @@ Feature: The subscription lane streams subscriptions and nothing else
       Then the request is refused as not found
       And no request context or session is resolved for it
 
+    @integration
+    Scenario: An input that is not JSON is refused as a malformed request
+      Given a process whose router carries a subscription
+      When a request opens the live update channel with an input that is not JSON
+      Then the request is refused as malformed
+      And no request context or session is resolved for it
+
   Rule: The channel is opened by this application's own pages
 
     A cross-site request is refused before anything is parsed or resolved, so a

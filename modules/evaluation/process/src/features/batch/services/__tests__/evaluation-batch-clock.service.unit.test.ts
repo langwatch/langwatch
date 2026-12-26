@@ -3,6 +3,7 @@ import type { MonitorApi, MonitorBatchSchedule } from "@langwatch/monitor-contra
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { MemoryEvaluationBackfillRepository } from "../../../../repositories/memory/memory.evaluation-backfill.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { BATCH_STALE_REASON } from "../../../../rules/evaluation-batch.rules.ts";
 import { EvaluationBatchClockService } from "../evaluation-batch-clock.service.ts";
@@ -44,6 +45,8 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
       },
     },
     stuckRuns: { sweep: async () => 0 },
+    backfills: MemoryEvaluationBackfillRepository.create(),
+    backfillRunner: { run: async () => undefined },
   });
   return { clock, flagReads, windows, settled };
 }

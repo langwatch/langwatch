@@ -44,6 +44,7 @@ import {
 import {
   LLM_JUDGE_ANSWER_TOKENS,
   LLM_JUDGE_FRAMING_TOKENS,
+  priceEstimateCall,
 } from "../../rules/online-evaluation-estimate-pricing.rules.ts";
 import { ESTIMATE_MATCH_COUNT_LIMIT } from "../../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
@@ -530,6 +531,86 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.costPerDayUsd).toBeCloseTo(promptTokens * 1e-6 * 200);
     });
 
+    describe("when the sampled traces hold images and audio clips", () => {
+      const refsOf = (...kinds: string[]) =>
+        JSON.stringify(kinds.map((kind) => ({ kind, url: `/api/files/project_1/${kind}` })));
+      const rowsOf = (input: string, output = "") => [
+        {
+          TraceId: "t1",
+          input: "x".repeat(4_000),
+          online_estimate_input_media: input,
+          online_estimate_output_media: output,
+        },
+      ];
+      const estimateOf = async (model: string, sampleRows: Record<string, unknown>[]) => {
+        const seen: ModelCostEstimateInput[] = [];
+        const { service } = serviceOf({
+          analytics: analyticsOf({ sampleRows }),
+          estimateCost: (input) => {
+            seen.push(input);
+            return 0.001;
+          },
+        });
+        const engine = { kind: "llm_judge" as const, model };
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+        return { call: seen[0], estimate };
+      };
+      const TEXT_TOKENS = 1_000 + LLM_JUDGE_FRAMING_TOKENS;
+      const AUDIO = "gen_ai.usage.input_audio_tokens";
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("prices an image as input tokens and a clip as a minute of audio", async () => {
+        const rows = rowsOf(refsOf("image", "audio", "video"), refsOf("image"));
+
+        const { call, estimate } = await estimateOf("gemini/gemini-3.8-flash", rows);
+
+        // The output names the input's image again, so the call carries it once.
+        expect(call).toMatchObject({
+          promptTokens: TEXT_TOKENS + 1_600,
+          attrs: { [AUDIO]: 60 * 32 },
+        });
+        expect(estimate.pricing.tokensPerCall).toBe(TEXT_TOKENS + 1_600 + 1_920);
+      });
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("leaves out what the model does not read", async () => {
+        const rows = rowsOf(refsOf("image", "audio"));
+
+        const hearsNothing = await estimateOf("openai/gpt-6-luna", rows);
+        const readsText = await estimateOf("deepseek/deepseek-chat", rows);
+
+        expect(hearsNothing.call?.promptTokens).toBe(TEXT_TOKENS + 1_600);
+        expect(hearsNothing.call?.attrs).toEqual({});
+        expect(readsText.call?.promptTokens).toBe(TEXT_TOKENS);
+        expect(readsText.call?.attrs).toEqual({});
+      });
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("counts less text where the files fill the model's window", () => {
+        const engine = { kind: "llm_judge" as const, model: "openai/gpt-audio" };
+        const priceOf = (clips: number) =>
+          priceEstimateCall({
+            engine,
+            textBytes: 10_000_000,
+            media: { images: 0, clips },
+            priceModelCall: () => 1,
+          });
+
+        expect(priceOf(8).tokensPerCall).toBe(priceOf(0).tokensPerCall);
+        expect(priceOf(0).tokensPerCall).toBeLessThan(128_000);
+      });
+
+      /** @scenario "The images and audio an LLM judge reads are priced" */
+      it("counts no more files than one judge call carries", () => {
+        const engine = { kind: "llm_judge" as const, model: "gemini/gemini-3.8-flash" };
+        const media = { images: 30, clips: 10 };
+
+        const price = priceEstimateCall({ engine, textBytes: 0, media, priceModelCall: () => 1 });
+
+        expect(price.tokensPerCall).toBe(LLM_JUDGE_FRAMING_TOKENS + 6 * 1_600 + 2 * 1_920);
+      });
+    });
+
     /** @scenario "An LLM judge on an unknown model is not priced" */
     it("leaves an LLM judge on an unknown model unpriced but still counts it", async () => {
       const { service } = serviceOf({ price: () => 0 });
@@ -785,6 +866,19 @@ describe("OnlineEvaluationEstimateService", () => {
       const estimate = validOf(await again.service.estimate(inputOf(), { id: "user_2" }));
       expect(estimate.isCached).toBe(false);
       expect(seesLess.counts()).toHaveLength(2);
+    });
+
+    /** @scenario "A viewer who cannot see tool calls never shares a count with one who can" */
+    it("counts again for a viewer who cannot see tool calls", async () => {
+      const first = serviceOf({ analytics: analyticsOf() });
+      await first.service.estimate(inputOf(), BY);
+      const toolsHidden = analyticsOf({
+        protections: { ...VIEWER, contentCategories: { tools: { canSee: false } } },
+      });
+      const again = serviceOf({ analytics: toolsHidden, cache: first.cache });
+      const estimate = validOf(await again.service.estimate(inputOf(), { id: "user_2" }));
+      expect(estimate.isCached).toBe(false);
+      expect(toolsHidden.counts()).toHaveLength(2);
     });
 
     /** @scenario "An unreachable cache still answers the estimate" */

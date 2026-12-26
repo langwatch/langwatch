@@ -90,13 +90,8 @@ describe("batch windows", () => {
 });
 
 describe("a batch window's counts", () => {
-  const run = (
-    traceId: string,
-    status: string,
-    updatedAt: number,
-    reason: string | null = null,
-  ) => ({
-    traceId,
+  const run = (item: string, status: string, updatedAt: number, reason: string | null = null) => ({
+    item,
     status,
     reason,
     updatedAt,

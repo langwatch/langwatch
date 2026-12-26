@@ -1,8 +1,11 @@
 import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
+import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
+import { batchItemKeyOf } from "../../rules/evaluation-batch-item.rules.ts";
 import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
+  batchItemOutcomeOf,
 } from "../../rules/evaluation-batch.rules.ts";
 import {
   bucketStartOf,
@@ -12,9 +15,14 @@ import {
 } from "../../rules/online-evaluation-results.rules.ts";
 import {
   type FailureReason,
+  type JudgedTrace,
   MATCHED_RESULT_LABEL,
   type OnlineEvaluationFailureReasonQuery,
+  type OnlineEvaluationBatchCappedQuery,
+  type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationBatchTracesQuery,
+  type OnlineEvaluationJudgedTracesQuery,
   type OnlineEvaluationLatestResultQuery,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
@@ -33,6 +41,20 @@ import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repo
 /** A run without an origin predates the column: online unless a guardrail, as in ClickHouse. */
 const isOnline = (run: EvaluationRunData): boolean =>
   run.origin === "online" || run.origin === "backfill" || (run.origin == null && !run.isGuardrail);
+
+/** What the run counts as in its batch window. */
+const itemOf = ({
+  run,
+  byConversation,
+}: {
+  run: EvaluationRunData;
+  byConversation: boolean;
+}): string =>
+  batchItemKeyOf({
+    traceId: run.traceId ?? run.evaluationId,
+    conversationId: run.conversationId,
+    byConversation,
+  });
 
 /** The ClickHouse read's twin over the memory runs, each stored at its latest revision. */
 export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationResultsRepository {
@@ -103,18 +125,59 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     return { min, max, counts };
   }
 
+  async findBatchTraceIds(input: OnlineEvaluationBatchTracesQuery): Promise<string[]> {
+    const judged = new Set(
+      this.runs
+        .findTenantRuns({ tenantId: input.tenantId })
+        .filter((run) => run.evaluatorId === input.monitorId)
+        .filter((run) => run.batchPeriodEnd === input.periodEndMs)
+        .map((run) => run.traceId),
+    );
+    return input.traceIds.filter((traceId) => judged.has(traceId));
+  }
+
+  async findBatchConversationIds(
+    input: OnlineEvaluationBatchConversationsQuery,
+  ): Promise<string[]> {
+    const judged = new Set(
+      this.runs
+        .findTenantRuns({ tenantId: input.tenantId })
+        .filter((run) => run.evaluatorId === input.monitorId)
+        .filter((run) => run.batchPeriodEnd === input.periodEndMs)
+        .map((run) => run.conversationId),
+    );
+    return input.conversationIds.filter((id) => judged.has(id));
+  }
+
+  async findBatchCappedTraceIds(input: OnlineEvaluationBatchCappedQuery): Promise<string[]> {
+    const listed = new Set(input.items);
+    const latest = new Map<string, EvaluationRunData>();
+    for (const run of this.runs.findTenantRuns({ tenantId: input.tenantId })) {
+      if (run.evaluatorId !== input.monitorId || run.batchPeriodEnd !== input.periodEndMs) continue;
+      const item = itemOf({ run, byConversation: input.byConversation });
+      const known = latest.get(item);
+      if (listed.has(item) && (!known || run.updatedAt >= known.updatedAt)) latest.set(item, run);
+    }
+    return [...latest.values()].flatMap((run) =>
+      run.traceId && batchItemOutcomeOf({ status: run.status, reason: run.reason }) === "capped"
+        ? [run.traceId]
+        : [],
+    );
+  }
+
   async findBatchCounts(
     input: OnlineEvaluationBatchCountsQuery,
   ): Promise<(BatchWindowRunCounts | null)[]> {
     const runs = this.runs
       .findTenantRuns({ tenantId: input.tenantId })
       .filter((run) => run.evaluatorId === input.monitorId && run.batchPeriodEnd != null);
+    const countsConversations = new Set(input.conversationEndsMs);
     return input.periodEndsMs.map((periodEndMs) => {
       const windowRuns = runs.flatMap((run) =>
         run.batchPeriodEnd === periodEndMs
           ? [
               {
-                traceId: run.traceId ?? run.evaluationId,
+                item: itemOf({ run, byConversation: countsConversations.has(periodEndMs) }),
                 status: run.status,
                 reason: run.reason ?? null,
                 updatedAt: run.updatedAt,
@@ -188,6 +251,23 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       });
     }
     return shownFailureReasons({ stored: [...counts.values()], limit: input.limit });
+  }
+
+  async findJudgedTraces(input: OnlineEvaluationJudgedTracesQuery): Promise<JudgedTrace[]> {
+    const asked = new Set(input.traceIds);
+    const judged = new Map<string, JudgedTrace>();
+    for (const run of this.windowRuns({ ...input, monitorIds: [input.monitorId] })) {
+      const { traceId } = run;
+      if (!traceId || !asked.has(traceId) || !isGoodResult(run)) continue;
+      const isAtVersion = (run.evaluatorVersion ?? null) === input.evaluatorVersion;
+      const known = judged.get(traceId);
+      judged.set(traceId, {
+        traceId,
+        atVersion: isAtVersion || (known?.atVersion ?? false),
+        atOtherVersion: !isAtVersion || (known?.atOtherVersion ?? false),
+      });
+    }
+    return [...judged.values()];
   }
 
   async findLatestResults(input: OnlineEvaluationLatestResultQuery): Promise<StoredLatestResult[]> {
@@ -300,6 +380,12 @@ function countedRuns({
   return counted;
 }
 
+/** Processed, or skipped by the evaluator itself, not by what kept it from running. */
+function isGoodResult(run: EvaluationRunData): boolean {
+  if (run.status === "processed") return true;
+  return run.status === "skipped" && !UNJUDGED_SKIP_REASONS.includes(run.reason ?? "");
+}
+
 /** Negative when `left` sorts first in byte order, as ClickHouse orders strings. */
 function byteOrder(left: string, right: string): number {
   if (left === right) return 0;
@@ -367,5 +453,6 @@ function runCountsOf(run: EvaluationRunData, scheduledAt: number): RunCounts {
     judgeCacheReadTokens: run.judgeCacheReadTokens ?? 0,
     firstRunAt: scheduledAt,
     lastRunAt: scheduledAt,
+    lastJudgedAt: run.updatedAt,
   };
 }

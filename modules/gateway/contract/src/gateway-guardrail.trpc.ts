@@ -8,13 +8,11 @@ import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
 import {
-  gatewayGuardrailEvaluatorSchema,
-  gatewayGuardrailVariablesSchema,
-} from "./gateway-guardrail-evaluator.ts";
-import {
   gatewayGuardrailDirectionSchema,
+  gatewayGuardrailEvaluatorSchema,
   gatewayGuardrailFailureModeSchema,
   gatewayGuardrailResourceSchema,
+  gatewayGuardrailVariablesSchema,
 } from "./gateway-guardrail.ts";
 
 const projectScopeSchema = z.object({ projectId: z.string() });

@@ -11,7 +11,13 @@ import {
 } from "@langwatch/evaluator-contract";
 
 import type { EditOrigin } from "./online-evaluation-edit.ts";
-import { judgePromptText, judgeWriteOf, type JudgeDraft } from "./online-evaluation-judge.ts";
+import {
+  judgePromptText,
+  judgeRunOf,
+  judgeWriteOf,
+  type JudgeDraft,
+} from "./online-evaluation-judge.ts";
+import { savedRunTypeOf } from "./online-evaluation-saved-evaluator.ts";
 
 export type OwnInputs = Readonly<{
   evaluatorType: string;
@@ -45,12 +51,8 @@ export function ownInputsOf({
   /** The inputs the saved code evaluator declares; empty for another evaluator. */
   codeInputs: readonly string[];
 }): OwnInputs | undefined {
-  const plan = origin?.monitor.matchPlan;
-  if (!origin || !plan || isBatch) return undefined;
-  if (plan.variables.length > 0 || hasQueryVariables) return undefined;
-  if (!origin.isJudgeReadOnly && (judge.engine === "query" || judge.engine === "topics")) {
-    return undefined;
-  }
+  if (!origin?.hasOwnInputs || isBatch || hasQueryVariables) return undefined;
+  if (judge.engine === "query" || judge.engine === "topics") return undefined;
   const { evaluatorType, settings } = evaluatorOf({ origin, judge });
   const mappings = (origin.monitor.mappings ?? null) as MappingState | null;
   const reads = readsOf({ evaluatorType, mappings, level });
@@ -67,11 +69,12 @@ export function ownInputsOf({
  */
 export function optionalInputsOf({
   ownInputs,
-  judge,
+  judge: draft,
 }: {
   ownInputs: OwnInputs | undefined;
   judge: JudgeDraft;
 }): string[] {
+  const judge = judgeRunOf(draft);
   if (!ownInputs || judge.engine === "code") return [];
   const isPrompted = judge.engine === "llm_judge" || judge.engine === "decision";
   const named = isPrompted ? promptVariablesOf(judgePromptText(judge)) : [];
@@ -103,7 +106,7 @@ function readsOf({
   );
 }
 
-/** The evaluator the draft runs, or the saved one where the editor cannot write it. */
+/** The evaluator the draft runs: the one it writes, or the saved one it points at. */
 function evaluatorOf({
   origin,
   judge,
@@ -112,16 +115,14 @@ function evaluatorOf({
   judge: JudgeDraft;
 }): Pick<OwnInputs, "evaluatorType" | "settings"> {
   const { base, evaluatorId, monitor } = origin;
-  if (!origin.isJudgeReadOnly) {
-    const write = judgeWriteOf({ judge, variables: [], base, evaluatorId });
-    return { evaluatorType: write.evaluatorType, settings: readSizeOf(write.settings) };
-  }
-  const config = base.type === "evaluator" ? base.config : {};
-  const saved = config.evaluatorType;
-  return {
-    evaluatorType: typeof saved === "string" ? saved : monitor.checkType,
-    settings: readSizeOf(config.settings),
-  };
+  const write = judgeWriteOf({ judge, variables: [], base, evaluatorId });
+  const settings = readSizeOf(write.settings);
+  if (judge.engine !== "specialised") return { evaluatorType: write.evaluatorType, settings };
+  const { saved } = judge;
+  const configured = saved?.type === "evaluator" ? write.config.evaluatorType : undefined;
+  if (typeof configured === "string") return { evaluatorType: configured, settings };
+  const isOwn = !saved || saved.id === evaluatorId;
+  return { evaluatorType: isOwn ? monitor.checkType : savedRunTypeOf(saved), settings };
 }
 
 /** Only these two: the prompt changes with every key press and sizes nothing. */

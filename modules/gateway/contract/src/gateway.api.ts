@@ -64,10 +64,10 @@ import type {
   UpdateGatewayCacheRuleInput,
   GatewayCacheRuleCursor,
 } from "./gateway-cache-rule.ts";
-import type { GatewayGuardrailEvaluator } from "./gateway-guardrail-evaluator.ts";
 import type {
   ArchiveGatewayGuardrailInput,
   CreateGatewayGuardrailInput,
+  GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
   UpdateGatewayGuardrailInput,
 } from "./gateway-guardrail.ts";

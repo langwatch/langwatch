@@ -124,7 +124,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: { listVersions: invalidate },
+          evaluators: { listVersions: invalidate, getCreationAllowance: invalidate },
         })) as never,
         monitors: createApiFixture(
           {
@@ -146,6 +146,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
             },

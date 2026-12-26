@@ -27,10 +27,11 @@ import {
   DEFAULT_JUDGE,
   isSameJudge,
   judgeIssuesOf,
+  judgeRunOf,
+  codeInputsOf,
   judgeWriteOf,
   withLevelPrompt,
   withPromptOverLevel,
-  type JudgeBase,
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
@@ -43,6 +44,10 @@ import {
   type KeptConditions,
 } from "../model/online-evaluation-preconditions.ts";
 import type { EditorLevel } from "../model/online-evaluation-query-words.ts";
+import {
+  savedCheckTypeOf,
+  type SavedEvaluator,
+} from "../model/online-evaluation-saved-evaluator.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import {
@@ -54,6 +59,7 @@ import {
 import { monitorApi } from "./monitor-api.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
 import { useJudgeWithModel, type DefaultJudgeModel } from "./use-default-judge-model.ts";
+import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
@@ -67,6 +73,9 @@ export type SaveState =
 
 /** Reports a failed call; `title` is shown whatever the error says. */
 type SaveFailed = (error: unknown, fallbackTitle: string, title?: string) => void;
+
+/** What Save would write, as text: the evaluation, and the judge it saves apart from it. */
+export type WrittenForm = Readonly<{ evaluation: string; judge: string }>;
 
 export type SaveVersionInput = Readonly<{
   /** Kept on the evaluator version this save appends. */
@@ -102,14 +111,38 @@ export type OnlineEvaluationForm = Readonly<{
   canSave: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
-  /** Whether How to judge differs from the saved evaluator; always true for a new evaluation. */
+  /** Whether a save writes a version of the evaluator it runs; always true for a new evaluation. */
   isJudgeChanged: boolean;
+  /** Whether an edit goes on running the evaluator it was saved with; false for a new one. */
+  keepsEvaluator: boolean;
   save: (version?: SaveVersionInput) => Promise<boolean>;
   saveState: SaveState;
   /** Whether a save is writing, or waiting on the query check to write. */
   isSaving: boolean;
   write: JudgeWrite;
+  /** What Save would write, less the default model the form filled in by itself. */
+  written: WrittenForm;
+  /** What this visit's saves already wrote, part by part: a save can stop half way. */
+  persisted: Partial<WrittenForm>;
 }>;
+
+/** The saved evaluator an evaluation points at once saved; undefined for one a save creates. */
+function targetEvaluatorOf({
+  judge,
+  origin,
+}: {
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+}): string | undefined {
+  if (judge.engine === "specialised") return judge.saved?.id;
+  return origin?.isJudgeReadOnly ? undefined : origin?.evaluatorId;
+}
+
+/** Whether an edit keeps the evaluator it runs, writing it or not, rather than another one. */
+function keepsEvaluatorOf(input: { judge: JudgeDraft; origin: EditOrigin | undefined }): boolean {
+  const target = targetEvaluatorOf(input);
+  return target !== undefined && target === input.origin?.evaluatorId;
+}
 
 /** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
 function isQueryWrong(what: WhatToEvaluate): boolean {
@@ -126,7 +159,6 @@ function issuesOf({
   name,
   what,
   judge,
-  isJudgeReadOnly,
   variables,
   dailyCap,
   sample,
@@ -139,7 +171,6 @@ function issuesOf({
   name: string;
   what: WhatToEvaluate;
   judge: JudgeDraft;
-  isJudgeReadOnly: boolean;
   variables: readonly string[];
   dailyCap: string;
   sample: number;
@@ -156,20 +187,19 @@ function issuesOf({
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
     query: queryRefusal ?? queryIssueOf(what),
     endRule: hasEndRuleIssues(endRule) ? endRule : undefined,
-    judge: isJudgeReadOnly
-      ? []
-      : judgeIssuesOf({
-          judge,
-          variables,
-          deterministicIssues: what.deterministicIssues,
-          piiUnavailableReason,
-          isBatch: what.isBatch,
-          expressions: Object.fromEntries(
-            what.parts.variables.map((variable) => [variable.name, variable.expression]),
-          ),
-        }),
+    judge: judgeIssuesOf({
+      judge,
+      variables,
+      deterministicIssues: what.deterministicIssues,
+      piiUnavailableReason,
+      isBatch: what.isBatch,
+      expressions: Object.fromEntries(
+        what.parts.variables.map((variable) => [variable.name, variable.expression]),
+      ),
+    }),
     // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
-    dailyCap: judge.engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
+    dailyCap:
+      judgeRunOf(judge).engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
     // A batch judges every item it matched; its cap bounds what it spends (ADR-261).
     sample:
       what.isBatch || (sample > 0 && sample <= 1) || sample === savedSample
@@ -187,7 +217,7 @@ function judgeOverQuery({
 }: {
   judge: JudgeDraft;
   variables: readonly string[];
-  /** A new evaluation's untouched prompt follows the level; an edit's stays as saved. */
+  /** A new evaluator's untouched prompt follows the level; a saved one's stays as saved. */
   level: EditorLevel | undefined;
 }): JudgeDraft {
   const judge = level === undefined ? held : withLevelPrompt({ judge: held, level });
@@ -222,13 +252,14 @@ function useJudgeOverQuery({
   setJudge,
   given,
   level,
-  isNew,
+  followsDefaults,
 }: {
   heldJudge: JudgeDraft;
   setJudge: (judge: JudgeDraft) => void;
   given: readonly NamedExpression[];
   level: EditorLevel;
-  isNew: boolean;
+  /** A new evaluator's untouched prompt is today's default; a saved one's stays as saved. */
+  followsDefaults: boolean;
 }): JudgeDraft {
   const [seen, setSeen] = useState(given);
   const [judgedLevel, setJudgedLevel] = useState(level);
@@ -238,7 +269,11 @@ function useJudgeOverQuery({
   const variables = given.map((variable) => variable.name);
   const renamed = rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename });
   const moved = withPromptOverLevel({ judge: renamed, from: judgedLevel, to: level });
-  const judge = judgeOverQuery({ judge: moved, variables, level: isNew ? level : undefined });
+  const judge = judgeOverQuery({
+    judge: moved,
+    variables,
+    level: followsDefaults ? level : undefined,
+  });
   if (judge !== heldJudge) setJudge(judge);
   return judge;
 }
@@ -297,6 +332,17 @@ function useSaveAfterQueryCheck({
   };
 }
 
+/** The judge as the member left it: a model the form filled in by itself is no change of theirs. */
+function withoutFilledModel({
+  judge,
+  filledModel,
+}: {
+  judge: JudgeDraft;
+  filledModel: string | undefined;
+}): JudgeDraft {
+  return judge.llmModel === filledModel ? { ...judge, llmModel: "" } : judge;
+}
+
 /** Whether Save writes nothing: the form has an issue, or a ticked follow-up action does. */
 function isSaveBlocked({
   formIssues,
@@ -308,12 +354,79 @@ function isSaveBlocked({
   return hasIssues(formIssues) || isFollowUpBlocked === true;
 }
 
+/** What a save writes for the judge, and whether that differs from what is saved. */
+function judgeSaveOf({
+  judge,
+  origin,
+  start,
+  variables,
+  savedEvaluatorId,
+}: {
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+  start: TemplateStart | undefined;
+  variables: readonly string[];
+  /** The evaluator an earlier save of this form created. */
+  savedEvaluatorId: string | undefined;
+}) {
+  const adopted = judge.engine === "specialised" ? (judge.saved ?? undefined) : undefined;
+  const keepsEvaluator = keepsEvaluatorOf({ judge, origin });
+  // A judge replacing another evaluator starts from none of its settings. One set up before
+  // evaluators were saved has no evaluator to replace: its first one keeps its settings.
+  const written = keepsEvaluator || origin?.evaluatorId === undefined ? origin : undefined;
+  const evaluatorId = written?.evaluatorId ?? savedEvaluatorId;
+  const base = origin ? written?.base : start?.reuse?.base;
+  const write = judgeWriteOf({ judge, variables, base, evaluatorId });
+  if (!origin) {
+    return { adopted, keepsEvaluator, write, savedWrite: undefined, isJudgeChanged: true };
+  }
+  const savedWrite = judgeWriteOf({
+    judge: origin.judge,
+    variables: codeInputsOf(origin.base),
+    base: origin.base,
+    evaluatorId: origin.evaluatorId,
+  });
+  const isJudgeChanged = keepsEvaluator && !adopted && !isSameJudge(write, savedWrite);
+  return { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged };
+}
+
+/** What Save would write for the judge, as text: an evaluator picked as it is counts by its id. */
+function writtenJudgeOf(input: Parameters<typeof judgeSaveOf>[0]): string {
+  const { judge } = input;
+  if (judge.engine === "specialised") return JSON.stringify({ evaluatorId: judge.saved?.id });
+  return JSON.stringify(judgeSaveOf(input).write);
+}
+
+/** The label an edit opens on: none once the evaluator that had it is gone. */
+function labelOf(origin: EditOrigin | undefined): string | undefined {
+  return origin?.evaluatorId === undefined
+    ? undefined
+    : (origin.monitor.evaluatorLabel ?? undefined);
+}
+
+/** A label belongs to one evaluator, so another one starts on its latest version. */
+function labelAfterJudge({
+  label,
+  judge,
+  next,
+  origin,
+}: {
+  label: string | undefined;
+  judge: JudgeDraft;
+  next: JudgeDraft;
+  origin: EditOrigin | undefined;
+}): string | undefined {
+  const target = targetEvaluatorOf({ judge: next, origin });
+  if (target === targetEvaluatorOf({ judge, origin })) return label;
+  return target === origin?.evaluatorId ? labelOf(origin) : undefined;
+}
+
 export function useOnlineEvaluationForm({
   projectId,
   what,
   origin,
   assignedLabels = [],
-  start,
+  start: openedStart,
   onSaved,
   onFailed,
   isFollowUpBlocked,
@@ -336,13 +449,15 @@ export function useOnlineEvaluationForm({
   onFailed: SaveFailed;
 }): OnlineEvaluationForm {
   const monitor = origin?.monitor;
+  // The start as it opened: a refetch of its evaluator must not part it from the judge held here.
+  const [start] = useState(openedStart);
   const [name, setName] = useState(monitor?.name ?? start?.name ?? "");
   const [heldJudge, setJudge] = useState<JudgeDraft>(
     origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
   );
   const [sample, setSample] = useState(monitor?.sample ?? 1);
   const [dailyCap, setDailyCap] = useState(initialDailyCapOf(monitor));
-  const [label, setLabel] = useState<string | undefined>(monitor?.evaluatorLabel ?? undefined);
+  const [label, setLabel] = useState(() => labelOf(origin));
   const [conditions, setKeptConditions] = useState<KeptConditions>(() => keptConditionsOf(origin));
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
@@ -351,6 +466,7 @@ export function useOnlineEvaluationForm({
   const [savedEvaluator, setSavedEvaluator] = useState<WrittenEvaluator | undefined>(undefined);
   // An edit whose version was appended and whose save then failed does not append a second one.
   const [appended, setAppended] = useState<AppendedVersion | undefined>(undefined);
+  const [persisted, setPersisted] = useState<Partial<WrittenForm>>({});
   const savedEvaluatorId = savedEvaluator?.id;
 
   const api = useSaveApi();
@@ -365,31 +481,28 @@ export function useOnlineEvaluationForm({
   });
   const given = givenVariablesOf({ what, ownInputs });
   const variables = given.map((variable) => variable.name);
-  const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const judgeOnQuery = useJudgeOverQuery({
     heldJudge,
     setJudge,
     given,
     level: what.level,
-    isNew: origin === undefined,
+    followsDefaults: writesNewEvaluator({ origin, start }),
   });
-  const { judge, defaultModel } = useJudgeWithModel({
+  const { judge, defaultModel, filledModel } = useJudgeWithModel({
     projectId,
     judge: judgeOnQuery,
     setJudge,
-    enabled: !isJudgeReadOnly,
+    enabled: judgeOnQuery.engine !== "specialised",
   });
-  const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
-  const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });
-  const savedWrite = origin
-    ? judgeWriteOf({
-        judge: origin.judge,
-        variables: codeInputsOf(origin.base),
-        base: origin.base,
-        evaluatorId: origin.evaluatorId,
-      })
-    : undefined;
-  const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
+  const inputs = { origin, start, variables, savedEvaluatorId };
+  const { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged } = judgeSaveOf({
+    ...inputs,
+    judge,
+  });
+  const changeJudge = (next: JudgeDraft) => {
+    setLabel(labelAfterJudge({ label, judge, next, origin }));
+    setJudge(next);
+  };
   const endRule = sentEndRuleOf(what);
   const refusal = useQueryRefusal({
     statement: what.statement,
@@ -398,14 +511,13 @@ export function useOnlineEvaluationForm({
   });
   const piiUnavailable = usePiiModelUnavailability({
     projectId,
-    enabled: judge.engine === "pii",
+    enabled: judgeRunOf(judge).engine === "pii",
   });
   const formIssues = issuesOf({
     piiUnavailableReason: piiUnavailable?.reason,
     name,
     what,
     judge,
-    isJudgeReadOnly,
     variables,
     dailyCap,
     sample,
@@ -416,43 +528,55 @@ export function useOnlineEvaluationForm({
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
   const issues = withRefusal({ formIssues, refusal });
 
-  const writer: SaveWriter = {
+  const writer: Omit<SaveWriter, "onWritten"> = {
     projectId,
     write,
     savedWrite,
     isJudgeChanged,
+    adopted,
+    keepsEvaluator,
     fields: {
       projectId,
       name: name.trim(),
-      settings: settingsOf({ monitor, isJudgeChanged }),
+      settings: settingsOf({ monitor, isJudgeKept: keepsEvaluator && !isJudgeChanged }),
       executionMode: "ON_MESSAGE",
       ...levelFieldsOf({ what, sample }),
       endRule,
-      dailyCapUsd: judge.engine === "query" ? null : dailyCapUsdOf(dailyCap),
+      dailyCapUsd: judgeRunOf(judge).engine === "query" ? null : dailyCapUsdOf(dailyCap),
       evaluatorLabel: label ?? null,
     },
     label,
     conditions,
     template: start?.ref,
+    reused: reusedEvaluatorOf(origin ? undefined : start),
     api,
     onSaved,
     onFailed: refusal.onFailed,
   };
+
+  const written: WrittenForm = {
+    evaluation: JSON.stringify({ fields: writer.fields, conditions }),
+    judge: writtenJudgeOf({ ...inputs, judge: withoutFilledModel({ judge, filledModel }) }),
+  };
+  const onWritten = (part: keyof WrittenForm) =>
+    setPersisted((current) => ({ ...current, [part]: written[part] }));
 
   const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
     refusal.clear();
     setSaveState({ status: "saving" });
     const ok = origin
       ? await saveEdit({
-          writer,
+          writer: { ...writer, onWritten },
           saved: origin,
           version,
           appended,
           onAppended: setAppended,
           assignedLabels,
+          savedEvaluator,
+          onEvaluatorSaved: setSavedEvaluator,
         })
       : await saveNew({
-          writer,
+          writer: { ...writer, onWritten },
           savedEvaluator,
           onEvaluatorSaved: setSavedEvaluator,
         });
@@ -481,7 +605,7 @@ export function useOnlineEvaluationForm({
     name,
     setName,
     judge,
-    setJudge,
+    setJudge: changeJudge,
     defaultModel,
     variables,
     ownInputs,
@@ -498,9 +622,12 @@ export function useOnlineEvaluationForm({
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
+    keepsEvaluator,
     save,
     saveState,
     write,
+    written,
+    persisted,
   };
 }
 
@@ -594,6 +721,10 @@ type SaveWriter = Readonly<{
   write: JudgeWrite;
   savedWrite: JudgeWrite | undefined;
   isJudgeChanged: boolean;
+  /** The evaluator of the project picked as it is; a save points at it and writes nothing to it. */
+  adopted: SavedEvaluator | undefined;
+  /** An edit goes on running the evaluator it was saved with. */
+  keepsEvaluator: boolean;
   /** The online evaluation's fields, the same for a new one and an edit. */
   fields: Readonly<{
     projectId: string;
@@ -615,6 +746,8 @@ type SaveWriter = Readonly<{
   conditions: KeptConditions;
   /** The template a new evaluation's evaluator records. */
   template: TemplateStart["ref"] | undefined;
+  /** The saved evaluator a new evaluation started from, reused while its judge is unchanged. */
+  reused: WrittenEvaluator | undefined;
   api: ReturnType<typeof useSaveApi>;
   /** Save stays busy until what it returns settles: the follow-up actions save inside it. */
   onSaved: (saved: {
@@ -623,6 +756,8 @@ type SaveWriter = Readonly<{
     version: number | null;
   }) => void | Promise<void>;
   onFailed: SaveFailed;
+  /** One part of an edit is stored, whether or not the rest of the save is. */
+  onWritten: (part: keyof WrittenForm) => void;
 }>;
 
 /** The settings object an online evaluation stores. */
@@ -643,6 +778,25 @@ function judgeAnswersOf(write: JudgeWrite): {
 /** An evaluator this form wrote, and the judge it wrote, so a retry knows if it changed since. */
 type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
 
+/** Whether the judge is a new evaluator's, neither edited in place nor reused from a saved one. */
+function writesNewEvaluator({
+  origin,
+  start,
+}: {
+  origin: EditOrigin | undefined;
+  start: TemplateStart | undefined;
+}): boolean {
+  return origin === undefined && start?.reuse === undefined;
+}
+
+/** The saved evaluator a new evaluation started from, reused while its judge is as saved. */
+function reusedEvaluatorOf(start: TemplateStart | undefined): WrittenEvaluator | undefined {
+  if (!start?.reuse) return undefined;
+  const { evaluatorId, base } = start.reuse;
+  const variables = codeInputsOf(base);
+  return { id: evaluatorId, write: judgeWriteOf({ judge: start.judge, variables, base }) };
+}
+
 /** A version an edit appended, kept until the whole edit is saved. */
 type AppendedVersion = Readonly<{ write: JudgeWrite; version: number | null }>;
 
@@ -654,6 +808,9 @@ type SaveEditInput = Readonly<{
   onAppended: (appended: AppendedVersion | undefined) => void;
   /** The evaluator's labels that point at a version. */
   assignedLabels: readonly string[];
+  /** The evaluator a save that stopped half way created in place of the one it ran. */
+  savedEvaluator: WrittenEvaluator | undefined;
+  onEvaluatorSaved: (evaluator: WrittenEvaluator) => void;
 }>;
 
 /**
@@ -662,13 +819,13 @@ type SaveEditInput = Readonly<{
  */
 function settingsOf({
   monitor,
-  isJudgeChanged,
+  isJudgeKept,
 }: {
   monitor: SavedMonitor | undefined;
-  isJudgeChanged: boolean;
+  isJudgeKept: boolean;
 }): StoredSettings {
   const stored = monitor?.parameters;
-  if (isJudgeChanged || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
+  if (!isJudgeKept || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
   return stored;
 }
 
@@ -683,13 +840,22 @@ function dailyCapUsdOf(text: string): number | null {
   return cap.kind === "amount" ? cap.usd : null;
 }
 
-function checkTypeOf({ write, evaluatorId }: { write: JudgeWrite; evaluatorId: string }): string {
+function checkTypeOf({
+  write,
+  evaluatorId,
+  adopted,
+}: {
+  write: JudgeWrite;
+  evaluatorId: string;
+  adopted?: SavedEvaluator | undefined;
+}): string {
+  if (adopted) return savedCheckTypeOf(adopted);
   return write.type === "code" ? `code/${evaluatorId}` : write.evaluatorType;
 }
 
 /**
  * Writes the evaluator of a new evaluation once. A retry reuses it, first writing the judge into
- * it when How to judge changed since.
+ * it when How to judge changed since. An evaluator picked as it is needs no write.
  */
 async function createEvaluatorOnce({
   writer,
@@ -698,7 +864,11 @@ async function createEvaluatorOnce({
   writer: SaveWriter;
   savedEvaluator: WrittenEvaluator | undefined;
 }): Promise<WrittenEvaluator | undefined> {
-  const { write } = writer;
+  const { write, adopted } = writer;
+  if (adopted) return { id: adopted.id, write };
+  if (!savedEvaluator && writer.reused && isSameJudge(write, writer.reused.write)) {
+    return writer.reused;
+  }
   if (savedEvaluator) {
     if (isSameJudge(write, savedEvaluator.write)) return savedEvaluator;
     try {
@@ -726,6 +896,7 @@ async function createEvaluatorOnce({
       ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
       ...(writer.template ? { template: writer.template } : {}),
     });
+    refreshEvaluatorsLeft({ allowance: writer.api.utils.evaluators.getCreationAllowance });
     return { id: created.id, write };
   } catch (error) {
     writer.onFailed(error, "Couldn't save the evaluator");
@@ -744,13 +915,14 @@ async function saveNew({
 }): Promise<boolean> {
   const evaluator = await createEvaluatorOnce({ writer, savedEvaluator });
   if (!evaluator) return false;
-  onEvaluatorSaved(evaluator);
+  // A reused evaluator is not this form's: a retry with another judge creates a new one.
+  if (!writer.adopted && evaluator !== writer.reused) onEvaluatorSaved(evaluator);
   const { id } = evaluator;
   let monitorId: string;
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
-      checkType: checkTypeOf({ write: writer.write, evaluatorId: id }),
+      checkType: checkTypeOf({ write: writer.write, evaluatorId: id, adopted: writer.adopted }),
       preconditions: [],
       evaluatorId: id,
     });
@@ -770,12 +942,12 @@ async function saveNew({
 /** Writes one evaluator version; its number, null when the backend names none, or "failed". */
 async function writeVersion({
   writer,
-  saved,
+  evaluatorId,
   message,
   failedTitle,
 }: {
   writer: SaveWriter;
-  saved: EditOrigin;
+  evaluatorId: string;
   message: string | undefined;
   failedTitle: string | undefined;
 }): Promise<number | null | "failed"> {
@@ -785,7 +957,7 @@ async function writeVersion({
     // failOn and the asks go with every version: the write lands on the latest evaluator,
     // which can differ from the version a label shows here.
     const updated = await writer.api.updateEvaluator.mutateAsync({
-      id: saved.evaluatorId,
+      id: evaluatorId,
       projectId: writer.projectId,
       type: write.type,
       config: write.config,
@@ -794,7 +966,7 @@ async function writeVersion({
     });
     void writer.api.utils.evaluators.listVersions.invalidate({
       projectId: writer.projectId,
-      evaluatorId: saved.evaluatorId,
+      evaluatorId,
     });
     return updated.version ?? null;
   } catch (error) {
@@ -809,12 +981,13 @@ async function writeVersion({
  */
 async function appendVersion({
   writer,
-  saved,
+  evaluatorId,
   version,
   appended,
   onAppended,
   failedTitle,
-}: SaveEditInput & {
+}: Pick<SaveEditInput, "writer" | "version" | "appended" | "onAppended"> & {
+  evaluatorId: string;
   /** Shown whatever the error says, when the evaluation is already saved without this judge. */
   failedTitle: string | undefined;
 }): Promise<{ ok: boolean; version: number | null }> {
@@ -823,7 +996,7 @@ async function appendVersion({
   if (appended && isSameJudge(write, appended.write)) return { ok: true, ...appended };
   if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
   const message = version?.message.trim();
-  const newVersion = await writeVersion({ writer, saved, message, failedTitle });
+  const newVersion = await writeVersion({ writer, evaluatorId, message, failedTitle });
   if (newVersion === "failed") return { ok: false, version: null };
   onAppended({ write, version: newVersion });
   return { ok: true, version: newVersion };
@@ -863,11 +1036,14 @@ async function moveLabel({
 async function updateSavedMonitor({
   writer,
   saved,
-}: Pick<SaveEditInput, "writer" | "saved">): Promise<boolean> {
+  evaluatorId,
+}: Pick<SaveEditInput, "writer" | "saved"> & { evaluatorId: string }): Promise<boolean> {
+  const { write, adopted, keepsEvaluator, isJudgeChanged } = writer;
   // An unchanged judge keeps the check type it was saved with, whatever the form would name.
-  const checkType = writer.isJudgeChanged
-    ? checkTypeOf({ write: writer.write, evaluatorId: saved.evaluatorId })
-    : saved.monitor.checkType;
+  const checkType =
+    keepsEvaluator && !isJudgeChanged
+      ? saved.monitor.checkType
+      : checkTypeOf({ write, evaluatorId, adopted });
   try {
     await writer.api.updateMonitor.mutateAsync({
       ...writer.fields,
@@ -875,8 +1051,9 @@ async function updateSavedMonitor({
       id: saved.monitor.id,
       preconditions: sentConditionsOf(writer.conditions),
       mappings: saved.monitor.mappings ?? null,
-      evaluatorId: saved.evaluatorId,
+      evaluatorId,
     });
+    writer.onWritten("evaluation");
     return true;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
@@ -889,8 +1066,10 @@ async function updateSavedMonitor({
  * Appending is what puts it live for an evaluation on the latest version; for one on a label,
  * moving the label is. Each call can be sent again, so Save retries from where it stopped.
  */
-async function writeEdit(input: SaveEditInput): Promise<{ ok: boolean; version: number | null }> {
-  const { writer, saved, version, assignedLabels } = input;
+async function writeKeptEvaluator(
+  input: SaveEditInput & { evaluatorId: string },
+): Promise<{ ok: boolean; version: number | null }> {
+  const { writer, saved, evaluatorId, version, assignedLabels } = input;
   const savedLabel = saved.monitor.evaluatorLabel;
   // A label that points at no version runs the latest, so appending puts the judge live there too.
   const appendsFirst = !!savedLabel && assignedLabels.includes(savedLabel);
@@ -901,19 +1080,43 @@ async function writeEdit(input: SaveEditInput): Promise<{ ok: boolean; version: 
     : "The evaluation was saved, but the judge was not saved. Save again to finish.";
   const written = await appendVersion({ ...input, failedTitle });
   if (!written.ok) return stopped;
-  if (appendsFirst && !(await updateSavedMonitor(input))) return stopped;
   const { label } = writer;
-  if (!version?.moveLabel || !label || written.version === null) return written;
-  const { evaluatorId } = saved;
+  const moveTo = version?.moveLabel ? written.version : null;
+  const movesLabel = !!label && moveTo !== null;
+  // A judge whose label is still to be moved counts as unsaved, so leaving asks about it.
+  if (!movesLabel) writer.onWritten("judge");
+  if (appendsFirst && !(await updateSavedMonitor(input))) return stopped;
+  if (!movesLabel) return written;
   const moved = await moveLabel({
     writer,
     label,
     evaluatorId,
-    version: written.version,
+    version: moveTo,
     // The evaluation was updated above, so it follows the label picked, not the saved one.
     isJudgeLive: !assignedLabels.includes(label),
   });
+  if (moved) writer.onWritten("judge");
   return { ok: moved, version: written.version };
+}
+
+/** Points the evaluation at another evaluator: one picked as it is, or one this save creates. */
+async function writeOtherEvaluator(
+  input: SaveEditInput,
+): Promise<{ ok: boolean; version: number | null }> {
+  const { writer, savedEvaluator } = input;
+  const evaluator = await createEvaluatorOnce({ writer, savedEvaluator });
+  if (!evaluator) return { ok: false, version: null };
+  if (!writer.adopted) input.onEvaluatorSaved(evaluator);
+  const ok = await updateSavedMonitor({ ...input, evaluatorId: evaluator.id });
+  if (ok) writer.onWritten("judge");
+  return { ok, version: null };
+}
+
+function writeEdit(input: SaveEditInput): Promise<{ ok: boolean; version: number | null }> {
+  const { evaluatorId } = input.saved;
+  return input.writer.keepsEvaluator && evaluatorId !== undefined
+    ? writeKeptEvaluator({ ...input, evaluatorId })
+    : writeOtherEvaluator(input);
 }
 
 async function saveEdit(input: SaveEditInput): Promise<boolean> {
@@ -938,14 +1141,4 @@ function isDefaultFailOn(write: JudgeWrite): boolean {
 
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-}
-
-/** The inputs a saved code evaluator declares, so an unchanged edit compares equal. */
-function codeInputsOf(base: JudgeBase): string[] {
-  const inputs = base.config.inputs;
-  if (!Array.isArray(inputs)) return [];
-  return inputs.flatMap((input: unknown) => {
-    const identifier = (input as { identifier?: unknown } | null)?.identifier;
-    return typeof identifier === "string" ? [identifier] : [];
-  });
 }

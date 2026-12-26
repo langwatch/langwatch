@@ -6,11 +6,13 @@
 import {
   SIGN_UP_DECISION_CLOUD_PROMPT_PROJECT,
   type SignUpProviderFacts,
+  type SignUpScreening,
   type SignUpScreeningDecider,
   type SignUpScreeningDecision,
   type SignUpScreeningMode,
   type SignUpSignalId,
 } from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
 
 /** The score's one table: each signal and its weight; good signs weigh negative, never bypass. */
 export const SIGN_UP_SIGNAL_WEIGHTS = {
@@ -314,4 +316,40 @@ export function companySeriesKeyOf({ companyName }: { companyName: string }): Co
     return { kind: "none", reason: "placeholder" };
   }
   return { kind: "key", key: folded.replace(/\p{Nd}+/gu, "#"), folded };
+}
+
+/**
+ * The account's review: in enforce, unsure waits on review, and so does a refusal that still got
+ * in. Watch writes no hold, so a verdict it recorded never holds once enforce is on: the attempt
+ * and the fact keep "would be held". A paying organization's member (`exempt`) is never held.
+ */
+export function reviewRowOf({
+  userId,
+  screening,
+  exempt = false,
+  mode,
+  createdAt,
+}: {
+  userId: string;
+  screening: Pick<SignUpScreening, "screeningId" | "decision" | "underReview">;
+  exempt?: boolean;
+  mode: SignUpScreeningMode;
+  createdAt: Instant;
+}): {
+  userId: string;
+  screeningId: SignUpScreening["screeningId"];
+  decision: SignUpScreening["decision"];
+  underReview: boolean;
+  settledAt: null;
+  createdAt: Instant;
+} {
+  return {
+    userId,
+    screeningId: screening.screeningId,
+    decision: screening.decision,
+    underReview:
+      mode === "enforce" && !exempt && (screening.underReview || screening.decision === "refuse"),
+    settledAt: null,
+    createdAt,
+  };
 }

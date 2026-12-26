@@ -95,32 +95,6 @@ export function isEarlierBatchWindow({
   return Number.isFinite(ended) && ended < periodEndMs;
 }
 
-const METRIC_LABELS: Record<BatchAlertMetric, string> = {
-  pass_rate: "batch pass rate (%)",
-  average_score: "batch average score",
-  judged: "judged in the batch",
-  stopped: "batch stopped early (1 is yes)",
-};
-
-export function batchAlertMetricLabel({ metric }: { metric: BatchAlertMetric }): string {
-  return METRIC_LABELS[metric];
-}
-
-/** A batch alert's value and line as its message shows them: a pass rate in percent. */
-export function batchAlertShownValues({
-  metric,
-  value,
-  threshold,
-}: {
-  metric: BatchAlertMetric;
-  value: number;
-  threshold: number;
-}): { value: number; threshold: number } {
-  if (metric !== "pass_rate") return { value, threshold };
-  const percent = (fraction: number) => Math.round(fraction * 1000) / 10;
-  return { value: percent(value), threshold: percent(threshold) };
-}
-
 const MONTHS = [
   "Jan",
   "Feb",

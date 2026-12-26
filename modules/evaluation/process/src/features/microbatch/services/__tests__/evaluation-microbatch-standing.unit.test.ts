@@ -77,7 +77,7 @@ async function queuedProject({ getStanding }: { getStanding: AuthzApi["getStandi
     authz: createApiFixture<AuthzApi>({ getStanding }),
     analytics: createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
-      resolveProjectProtections: async () => ({
+      resolveSavedBackgroundQueryProtections: async () => ({
         catalogue: { permissions: [] },
         canSeeCosts: true,
         canSeeCapturedInput: true,
@@ -91,6 +91,7 @@ async function queuedProject({ getStanding }: { getStanding: AuthzApi["getStandi
       }),
     }),
     traces: createApiFixture<TraceApi>({ findExistingTraceIds: async () => [] }),
+    lifecycle: { monitorQueryRefused: async () => undefined },
     dispatch: async (data) => {
       judged.push(data.traceId);
     },

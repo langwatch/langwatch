@@ -139,6 +139,9 @@ const store = vi.hoisted(() => ({
     | { kind: "fail"; message: string },
   preview: undefined as unknown,
   previewFails: false,
+  hasImages: false,
+  allowance: undefined as unknown,
+  hasUnsavedChanges: (): boolean => false,
   previewRetries: 0,
   previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
@@ -175,10 +178,18 @@ const store = vi.hoisted(() => ({
   piiLevel: "DISABLED" as "DISABLED" | "ESSENTIAL" | "STRICT" | "fail",
   /** Why the PII model cannot run here, as the evaluator catalogue says it. */
   piiUnavailable: undefined as
-    | { reason: string; howToEnable: string; upgrade?: boolean }
+    | {
+        reason: string;
+        howToEnable: string;
+        upgrade?: boolean;
+        link?: { label: string; href: string };
+      }
     | undefined,
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
+  allowanceReads: [] as { input: unknown; filters: unknown }[],
+  /** Holds the project's default model back, as a slow read does. */
+  isDefaultModelPending: false,
   listReads: [] as { filters: unknown }[],
   listReadFails: false,
 }));
@@ -378,6 +389,13 @@ vi.mock("@langwatch/dataset-client", () => ({
   ),
 }));
 
+/** What the image check reads, which the preview refuses without a variable; else undefined. */
+function imagesAnswerOf(query: string): { traces: { traceId: string }[] } | undefined {
+  if (!query.includes("media_refs")) return undefined;
+  const isRead = store.hasImages && /TraceId, .+ AS \w+ FROM/.test(query);
+  return { traces: isRead ? [{ traceId: "trace_1" }] : [] };
+}
+
 /** The list's cache read again after a save, which can fail. */
 async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
   store.listReads.push({ filters });
@@ -420,7 +438,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             getAllForProject: { invalidate: readListAgain },
             getById: invalidate,
           },
-          evaluators: { listVersions: invalidate },
+          evaluators: {
+            listVersions: invalidate,
+            getAll: invalidate,
+            getCreationAllowance: {
+              invalidate: (input: unknown, filters: unknown) => {
+                store.allowanceReads.push({ input, filters });
+                return Promise.resolve();
+              },
+            },
+          },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
               read,
@@ -493,7 +520,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               }
               return {};
             }),
+            getCreationAllowance: { useQuery: () => answered(store.allowance) },
             listVersions: { useQuery: () => answered(store.versions) },
+            getAll: {
+              useQuery: () =>
+                answered([{ id: "evaluator_safety", name: "Unsafe content", type: "code" }]),
+            },
           } as never,
           "monitorApi.evaluators",
         ),
@@ -540,6 +572,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
+                const images = imagesAnswerOf((input as { query: string }).query);
+                if (images) return answered(images);
                 store.previewed.push(input);
                 if (store.previewFails) {
                   return {
@@ -564,7 +598,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 ? { ...refetching("modelProvider.listDecisionModelsForProject"), isError: true }
                 : answered(store.decision.own),
           },
-          getResolvedDefault: { useQuery: () => answered(null) },
+          getResolvedDefault: {
+            useQuery: () => answered(store.isDefaultModelPending ? undefined : null),
+          },
           listAllForProjectForFrontend: {
             useQuery: () => ({
               ...refetching("modelProvider.listAllForProjectForFrontend"),
@@ -587,6 +623,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     ),
   };
 });
+
+vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    store.hasUnsavedChanges = hasUnsavedChanges;
+    return null;
+  },
+}));
 
 const TEST_RESULT = {
   window: { from: "2026-12-06T00:00:00Z", to: "2026-12-13T00:00:00Z" },
@@ -676,6 +719,8 @@ beforeEach(() => {
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
+  store.hasImages = false;
+  store.allowance = undefined;
   store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
@@ -699,6 +744,8 @@ beforeEach(() => {
   store.piiUnavailable = undefined;
   store.turnOnRefusal = undefined;
   store.invalidated = [];
+  store.allowanceReads = [];
+  store.isDefaultModelPending = false;
   store.listReads = [];
   store.listReadFails = false;
 });
@@ -1578,6 +1625,114 @@ describe("given Test it", () => {
     expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
   });
 
+  /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
+  it("says the judge reads text only, only when a listed trace holds an image", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    const view = renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-rows");
+    expect(screen.queryByTestId("test-unread-images")).toBeNull();
+    view.unmount();
+
+    store.hasImages = true;
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(await screen.findByTestId("test-unread-images")).toHaveTextContent(
+      "Some of these traces hold images. The judge reads text only.",
+    );
+  });
+
+  /** @scenario "A new online evaluation says how many evaluators the plan has left" */
+  it("says how many evaluators are left on a capped plan, only for a new evaluation", async () => {
+    const uncapped = renderNew();
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+    uncapped.unmount();
+
+    store.allowance = { capped: true, used: 2, max: 3 };
+    const capped = renderNew();
+    expect(screen.getByTestId("evaluators-left")).toHaveTextContent("1 of 3 evaluators left");
+    capped.unmount();
+    expect(store.allowanceReads).toEqual([]);
+
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(await screen.findByTestId("save-evaluation")).toHaveTextContent("Save changes");
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+  });
+
+  /** @scenario "Creating an evaluation counts it against the evaluators left" */
+  it("reads the evaluators left again once a save created one", async () => {
+    store.monitorCreateFailures = 1;
+    const { host } = renderNew();
+    await pickEngine("llm_judge");
+    await name("Tone");
+    await save();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(store.allowanceReads).toEqual([{ input: undefined, filters: { refetchType: "all" } }]);
+  });
+
+  /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
+  it("takes the image line away when the member switches to a code judge", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    store.hasImages = true;
+    renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-unread-images");
+    await pickEngine("code");
+    expect(screen.queryByTestId("test-unread-images")).toBeNull();
+  });
+
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("counts no change when the default model arrives after a click", async () => {
+    const settings = { model: "", prompt: "Is {{output}} polite?" };
+    const evaluator = { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    store.isDefaultModelPending = true;
+    renderEdit();
+    await user().click(await screen.findByTestId("backtest-tab"));
+    expect(screen.getByTestId("llm-model-loading")).toBeInTheDocument();
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    store.isDefaultModelPending = false;
+    await name("Tone");
+    expect(screen.queryByTestId("llm-model-loading")).toBeNull();
+    expect(store.hasUnsavedChanges()).toBe(true);
+    await name("Polite answers");
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Leaving the editor with unsaved changes asks first" */
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("counts as unsaved only what the member changed, and nothing once saved", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    await user().click(screen.getByTestId("backtest-tab"));
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    await name("Tone");
+    expect(store.hasUnsavedChanges()).toBe(true);
+    await name("");
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("goes to the list after a save without counting anything as unsaved", async () => {
+    const { host } = renderNew();
+    await pickEngine("llm_judge");
+    await name("Tone");
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
   /** @scenario "Test it reads the range the member picks" */
   it("lists and runs over the picked range, and over a custom start and end", async () => {
     renderNew();
@@ -1988,8 +2143,8 @@ describe("given Save on a new evaluation", () => {
     ).toBeInTheDocument();
   });
 
-  /** @scenario "Specialised model opens the form for ready-made evaluators" */
-  it("opens the drawer from Specialised model and says where those evaluators are set up", async () => {
+  /** @scenario "Specialised model lists the project's evaluators" */
+  it("lists the project's evaluators from Specialised model and opens no drawer", async () => {
     const view = renderNew({ editorEnabled: true });
     await user().hover(screen.getByTestId("engine-hint-specialised"));
     expect(
@@ -1997,8 +2152,8 @@ describe("given Save on a new evaluation", () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
     await user().click(screen.getByTestId("engine-specialised"));
-    expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
-    expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
+    expect(screen.getByTestId("saved-evaluators")).toHaveTextContent("Unsafe content");
+    expect(view.host.overlays).toEqual([]);
   });
 
   /** @scenario "The editor has no Cancel button" */
@@ -2360,44 +2515,6 @@ describe("given a saved online evaluation", () => {
     );
   });
 
-  /** @scenario "An evaluation the editor cannot write back whole is not edited here" */
-  it("says why and offers the drawer for no query and a guardrail", async () => {
-    const cases = [{ query: null }, { executionMode: "AS_GUARDRAIL" }];
-    for (const overrides of cases) {
-      store.saved = { kind: "found", monitor: savedMonitor(overrides) };
-      const view = renderEdit();
-      expect(screen.getByTestId("edit-not-here")).toHaveTextContent(
-        "This online evaluation cannot be edited here.",
-      );
-      expect(screen.queryByTestId("how-to-judge")).not.toBeInTheDocument();
-      await user().click(screen.getByRole("button", { name: "Open the drawer" }));
-      expect(view.host.overlays.at(-1)).toEqual({
-        drawer: "onlineEvaluation",
-        params: { monitorId: "monitor_1" },
-      });
-      view.unmount();
-    }
-  });
-
-  /** @scenario "A judge the editor cannot read shows How to judge as read only" */
-  it("shows a workflow judge read only and saves only the evaluation", async () => {
-    store.saved = {
-      kind: "found",
-      monitor: savedMonitor({
-        checkType: "custom/wf_1",
-        evaluator: { ...SAVED_JUDGE, type: "workflow", config: {}, workflowId: "wf_1" },
-      }),
-    };
-    renderEdit();
-    expect(screen.getByTestId("judge-read-only")).toHaveTextContent(
-      "How to judge cannot be edited here.",
-    );
-    await save();
-    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    expect(wrote("evaluators.update")).toEqual([]);
-    expect(wrote("monitors.update")[0]).toMatchObject({ checkType: "custom/wf_1" });
-  });
-
   /** @scenario "Changing How to judge saves a new version with a message" */
   it("asks for a message and saves v3 with it, keeping the conditions and mappings", async () => {
     store.saved = { kind: "found", monitor: savedMonitor() };
@@ -2537,6 +2654,7 @@ describe("given a saved online evaluation", () => {
   });
 
   /** @scenario "A label move that fails keeps the save open and retries only the move" */
+  /** @scenario "Leaving the editor with unsaved changes asks first" */
   it("reports the failed move, then moves the label without a second version", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
     store.versions = {
@@ -2555,6 +2673,7 @@ describe("given a saved online evaluation", () => {
       "Couldn't move production to v3, so the new judge is not in use. Save again to finish.",
     );
     expect(host.successes).toEqual([]);
+    expect(store.hasUnsavedChanges()).toBe(true);
 
     // The dialog stays open on a failed move, so the retry is made in it. A click on the page's
     // own Save lands outside the dialog and starts closing it.
@@ -2563,6 +2682,7 @@ describe("given a saved online evaluation", () => {
     await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
     expect(wrote("evaluators.update")).toHaveLength(1);
     expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
+    expect(store.hasUnsavedChanges()).toBe(false);
   });
 
   describe("when a save changes the query's judge", () => {
@@ -2682,6 +2802,27 @@ describe("given a saved online evaluation", () => {
         "monitors.update",
         "evaluators.update",
       ]);
+    });
+
+    /** @scenario "A save that stopped half way counts from what it stored" */
+    it("counts putting the old name back as a change once the new one is stored", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.failNext = ["evaluators.update"];
+      const { host } = renderEdit();
+      await screen.findByTestId("save-evaluation");
+      await name("Kind answers");
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(store.hasUnsavedChanges()).toBe(true);
+      await user().keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+
+      await setPrompt("Is {{output}} polite?");
+      expect(store.hasUnsavedChanges()).toBe(false);
+      await name("Polite answers");
+      expect(store.hasUnsavedChanges()).toBe(true);
     });
 
     /** @scenario "An evaluation that could not be saved leaves its judge alone" */
@@ -3274,18 +3415,26 @@ describe("given the micro-batch is on for the project", () => {
 function lendFollowUps({
   refuses,
   blocked = false,
+  editorEnabled = false,
   until,
 }: {
   refuses: boolean;
   blocked?: boolean;
+  editorEnabled?: boolean;
   until?: Promise<void>;
 }) {
   const saves: { monitorId: string; name: string }[] = [];
-  const shown: { showIssues: boolean } = { showIssues: false };
+  const shown: {
+    showIssues: boolean;
+    answers?: OnlineEvaluationFollowUpActionsProps["answers"];
+    setChanged?: OnlineEvaluationFollowUpActionsProps["onChangedChange"];
+  } = { showIssues: false };
   function LentRow({
     registerSave,
     onBlockedChange,
+    onChangedChange,
     showIssues,
+    answers,
   }: OnlineEvaluationFollowUpActionsProps) {
     registerSave(async (saved) => {
       saves.push(saved);
@@ -3293,6 +3442,8 @@ function lendFollowUps({
       if (refuses) throw new Error("refused");
     });
     shown.showIssues = showIssues;
+    shown.answers = answers;
+    shown.setChanged = onChangedChange;
     useEffect(() => onBlockedChange(blocked), [onBlockedChange]);
     return <span>the lent follow-up actions</span>;
   }
@@ -3321,7 +3472,7 @@ function lendFollowUps({
     <UiHostServicesContextProvider value={services}>
       <NewOnlineEvaluationScreen />
     </UiHostServicesContextProvider>,
-    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+    new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled }),
   );
   return { ...rendered, saves, shown };
 }
@@ -3342,6 +3493,36 @@ describe("given a peer lends the follow-up actions row", () => {
     expect(saves).toEqual([]);
     expect(host.successes).toEqual([]);
     expect(host.navigations).toEqual([]);
+  });
+
+  /** @scenario "A ticked follow-up action that is not saved counts as an unsaved change" */
+  it("asks before leaving while the lent row holds a change, and not once it is gone", async () => {
+    const { shown } = lendFollowUps({ refuses: false });
+    await screen.findByText("the lent follow-up actions");
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    act(() => shown.setChanged?.(true));
+    expect(store.hasUnsavedChanges()).toBe(true);
+    act(() => shown.setChanged?.(false));
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "The follow-up actions follow what the judge answers with" */
+  it("tells the lent row whether results carry a score or a pass or fail", async () => {
+    const { shown } = lendFollowUps({ refuses: false, editorEnabled: true });
+    await screen.findByText("the lent follow-up actions");
+    await pickEngine("llm_judge");
+    expect(shown.answers).toBe("verdict");
+    await pickResultType("Score");
+    expect(shown.answers).toBe("score");
+    await pickEngine("query");
+    expect(shown.answers).toBe("verdict");
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    expect(shown.answers).toBe("score");
+    for (const engine of ["pii", "code"]) {
+      await pickEngine(engine);
+      expect(shown.answers).toBeUndefined();
+    }
   });
 
   /** @scenario "A lent row replaces the disabled follow-up actions" */
@@ -3547,6 +3728,26 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+
+  /** @scenario "An organization with no payer for PII checks is sent to accept the price" */
+  it("says the checks are paid, links to Data privacy, and Save writes nothing", async () => {
+    store.piiUnavailable = {
+      reason: "PII checks are a paid feature on this plan.",
+      howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+      link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("a paid feature on this plan.");
+    expect(screen.getByRole("link", { name: "Open Data privacy" })).toHaveAttribute(
+      "href",
+      "/settings/data-privacy",
+    );
+    await save();
+    expect(store.writes).toEqual([]);
   });
 
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */

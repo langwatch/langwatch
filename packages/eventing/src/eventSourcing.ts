@@ -642,6 +642,8 @@ export class EventSourcing {
       retentionPolicyResolver: definition.retentionPolicyResolver ?? this._retentionPolicyResolver,
       warnWhenProjectionsRunInline: this._warnWhenProjectionsRunInline,
       prepareEventForProjection: definition.prepareEventForProjection,
+      eventStoreGate: definition.eventStoreGate,
+      eventAdmission: definition.eventAdmission,
     });
 
     this.hostHandoffRedrive({

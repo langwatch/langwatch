@@ -4,11 +4,10 @@
  * @see specs/scenarios/child-execution-contract.feature
  */
 
+import "./logger-setup.ts";
 import { zodErrorMessage } from "@langwatch/config";
 import { fetchValidatedDestination } from "@langwatch/egress/ssrf/fenced-fetch";
 import { createSsrfUrlValidator } from "@langwatch/egress/ssrf/url-validator";
-import { configureLogger } from "@langwatch/observability";
-import { processLoggerConfiguration } from "@langwatch/process/observability-owner";
 import {
   decodeScenarioEgressPolicy,
   SCENARIO_EGRESS_POLICY_ENV,
@@ -27,8 +26,8 @@ import type {
   ScenarioHttp,
   ScenarioHttpResponse,
 } from "./channels/http/http.serialized-http-agent.channel.ts";
+import { createChildProcessLogger } from "./child-logger.ts";
 import {
-  createChildProcessLogger,
   readScenarioChildEnvironment,
   readScenarioChildVoiceEnvironment,
   scenarioChildEnvironmentSource,
@@ -48,13 +47,7 @@ const environment = readScenarioChildEnvironment({
   source,
   egressPolicyKey: SCENARIO_EGRESS_POLICY_ENV,
 });
-const { configuration, deprecations } = processLoggerConfiguration({
-  environment: source,
-  serviceName: "langwatch-scenario-child",
-});
-configureLogger(configuration);
 const logger = createChildProcessLogger("langwatch:scenarios:child", source);
-for (const deprecation of deprecations) logger.warn(deprecation);
 
 /**
  * The one egress the run makes on its own account. An HTTP target is a URL the customer typed,
@@ -154,6 +147,7 @@ main().catch(async (error: unknown) => {
   // The parent reads the whole text on stdout; the log keeps the facts of the failure.
   logger.error({ err: scenarioChildFailureFacts(error) }, "scenario execution failed");
   await flushScenarioOtelTraces(logger);
-  process.stdout.write(`${JSON.stringify(line)}\n`);
-  process.exit(1);
+  process.stdout.write(`${JSON.stringify(line)}\n`, () => {
+    process.exit(1);
+  });
 });

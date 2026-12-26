@@ -43,7 +43,7 @@ const left = (reason: EvaluatorEngineMoveLeftReason): EngineMoveAction => ({
   reason,
 });
 
-/** Whether langevals runs this type today: a generated catalogue entry LangWatch does not run. */
+/** Whether langevals runs this type today: a catalogue entry LangWatch does not run. */
 function isLangevalsType(evaluatorType: string): boolean {
   if (evaluatorType === LANGUAGE_DETECTION_TYPE || isNativeEvaluatorType(evaluatorType)) {
     return false;

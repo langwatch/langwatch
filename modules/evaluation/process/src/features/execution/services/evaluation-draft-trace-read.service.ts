@@ -59,7 +59,7 @@ export type EvaluationDraftTraceReadDeps = Readonly<{
     | "assertLangWatchQLWithinBounds"
   >;
   /** Builds the input of a query without variables from the draft's own mappings (ADR-274). */
-  execution: Pick<EvaluationExecutionService, "readInputs">;
+  execution: Pick<EvaluationExecutionService, "readInputs" | "readTraceMedia">;
   /** What the member may read, and whether they hold `cost:view`, as trace reads decide it. */
   traces: Pick<TraceApi, "resolveViewerProtections">;
   /** How long the project keeps traces, which a picked window is cut to. */
@@ -108,6 +108,7 @@ export class EvaluationDraftTraceReadService {
     schedule,
     window: asked,
     mapped,
+    mediaFor,
     userId,
     signal,
   }: {
@@ -123,6 +124,8 @@ export class EvaluationDraftTraceReadService {
     /** The picked window in place of the level's own: the last 7 days, or a batch's period. */
     window?: OnlineEvaluationTestWindow;
     mapped: DraftMappings | undefined;
+    /** The evaluator that judges the traces read, whose files it is then given (ADR-238). */
+    mediaFor?: string;
     userId: string;
     signal: AbortSignal;
   }): Promise<MatchedTraces> {
@@ -187,6 +190,7 @@ export class EvaluationDraftTraceReadService {
         level,
         mapped,
         hasVariables: read.plan.variables.length > 0,
+        mediaFor,
         traces,
       }),
     );

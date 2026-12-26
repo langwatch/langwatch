@@ -9,17 +9,22 @@ import {
   routedTestQueryClient,
   vendorQueryClient,
 } from "@langwatch/clickhouse-client/testing";
+import { reconcileTTL } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
 import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
 import { EvaluationStoredErrorRedactionService } from "../../../services/evaluation-stored-error-redaction.service.ts";
+import { EvaluationRedactStoredErrorsTask } from "../../../tasks/evaluation-redact-stored-errors.task.ts";
 import { ClickHouseEvaluationStoredErrorRepository } from "../clickhouse.evaluation-stored-error.repository.ts";
 import { EvaluationRunClickHouseErasureRepository } from "../evaluation-run-erasure.repository.ts";
+import { EvaluationRunClickHouseReadRepository } from "../evaluation-run-read.repository.ts";
+import { authorizedClickHouseFor } from "./support/authorized-clickhouse.support.ts";
 
 const TENANT = `${randomUUID()}-stored-error-redaction`;
 const LEAKED = `Error code: 401 - Incorrect API key provided: sk-proj-${"abcdEFGH1234wxyz"}.`;
@@ -394,6 +399,214 @@ describe("given a leaked run stored in two weeks", () => {
     expect(await errors("eval_two_weeks")).toEqual([redacted, redacted]);
     expect(await errors("eval_tied")).toEqual([LEAKED, redacted]);
     expect(report.keptRows).toEqual([{ tenantId: WEEKS_TENANT, key: "eval_tied" }]);
+  });
+});
+
+const RETENTION_TENANT = `${randomUUID()}-stored-error-retention`;
+
+describe("given a leaked run past its retention that ClickHouse has not deleted yet", () => {
+  let client: ClickHouseClient;
+
+  const daysAgo = (days: number): string => time(-days * 24 * 60 * 60 * 1000);
+
+  /** The table is partitioned by `ScheduledAt`; retention counts from `UpdatedAt`. */
+  const stored = (key: string, overrides: Record<string, unknown>) => ({
+    ...run(key, { Error: LEAKED, _retention_days: 49, ...overrides }),
+    TenantId: RETENTION_TENANT,
+  });
+
+  const expiredVersions = async () => {
+    const result = await client.query({
+      query: `
+        SELECT count() AS n FROM evaluation_runs
+        WHERE TenantId = {tenantId:String} AND EvaluationId = 'a_expired'
+      `,
+      query_params: { tenantId: RETENTION_TENANT },
+      format: "JSONEachRow",
+    });
+    return Number(((await result.json()) as { n: string }[])[0]!.n);
+  };
+
+  const deleteRows = () =>
+    client.command({
+      query: "ALTER TABLE evaluation_runs DELETE WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+
+  beforeAll(async () => {
+    const [endpoint] = await startMigratedTestClickHouses({
+      suite: "evaluation-stored-error-retention",
+      names: ["schema"],
+      environment: process.env,
+    });
+    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
+    await reconcileTTL({ connectionUrl: endpoint.url, managedTables: ["evaluation_runs"] });
+    client = createClient({ url: endpoint.url });
+    // As between two merges: only a part whose every row has expired is dropped.
+    await client.command({
+      query:
+        "ALTER TABLE evaluation_runs MODIFY SETTING ttl_only_drop_parts = 1, " +
+        "max_bytes_to_merge_at_max_space_in_pool = 1, max_bytes_to_merge_at_min_space_in_pool = 1",
+    });
+  }, 300_000);
+
+  beforeEach(async () => {
+    await deleteRows();
+    await client.insert({
+      table: "evaluation_runs",
+      format: "JSONEachRow",
+      values: [
+        stored("a_expired", {
+          ScheduledAt: daysAgo(10),
+          UpdatedAt: daysAgo(100),
+          TraceId: "trace_1",
+        }),
+        stored("b_retained", {
+          ScheduledAt: daysAgo(100),
+          UpdatedAt: daysAgo(10),
+          TraceId: "trace_1",
+        }),
+        // In the expired run's part, which ClickHouse would drop at once without it.
+        stored("c_timeout", {
+          ScheduledAt: daysAgo(10),
+          UpdatedAt: daysAgo(10),
+          Error: "timed out",
+        }),
+      ],
+      clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+    });
+  });
+
+  afterAll(async () => {
+    if (!client) return;
+    await deleteRows();
+    await client.close();
+  });
+
+  type StoredErrorClient = Parameters<
+    typeof ClickHouseEvaluationStoredErrorRepository.create
+  >[0]["client"];
+
+  const redact = (from: StoredErrorClient) =>
+    EvaluationStoredErrorRedactionService.create({
+      storedErrors: ClickHouseEvaluationStoredErrorRepository.create({ client: from }),
+      traces: { findErasedTraceIds: async () => [] },
+    }).redact({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      save: async () => undefined,
+    });
+
+  /** @scenario "The stored-error cleanup passes a run already past its retention" */
+  it("counts the expired run as kept, and redacts the one after it", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    // ClickHouse drops the expired copy in milliseconds; waiting for it makes the order certain.
+    const dropping: StoredErrorClient = {
+      query: (request) => queries.query(request),
+      command: (request) => queries.command(request),
+      insert: async (request) => {
+        await queries.insert(request);
+        await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+      },
+    };
+    const report = await redact(dropping);
+
+    const rows = await client.query({
+      query: `
+        SELECT EvaluationId AS id, Error AS error FROM evaluation_runs FINAL
+        WHERE TenantId = {tenantId:String} ORDER BY id
+      `,
+      query_params: { tenantId: RETENTION_TENANT },
+      format: "JSONEachRow",
+    });
+    expect(await rows.json()).toEqual([
+      { id: "a_expired", error: LEAKED },
+      { id: "b_retained", error: "Error code: 401 - Incorrect API key provided: [redacted]" },
+      { id: "c_timeout", error: "timed out" },
+    ]);
+    expect(report.rowsRewritten).toBe(1);
+    expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+  });
+
+  /** @scenario "The stored-error task rewrites a run kept before its retention was raised" */
+  it("rewrites the kept run with the operator's task once its retention is raised", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    await redact(queries);
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    await client.command({
+      query:
+        "ALTER TABLE evaluation_runs UPDATE _retention_days = 400 WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+    const task = EvaluationRedactStoredErrorsTask.create({
+      redaction: EvaluationStoredErrorRedactionService.create({
+        storedErrors: ClickHouseEvaluationStoredErrorRepository.create({ client: queries }),
+        traces: { findErasedTraceIds: async () => [] },
+      }),
+      projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+    });
+    const errorAfter = async (...args: string[]) => {
+      await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+      const rows = await client.query({
+        query: `
+          SELECT Error AS error FROM evaluation_runs FINAL
+          WHERE TenantId = {tenantId:String} AND EvaluationId = 'a_expired'
+        `,
+        query_params: { tenantId: RETENTION_TENANT },
+        format: "JSONEachRow",
+      });
+      return rows.json();
+    };
+
+    expect(await errorAfter()).toEqual([{ error: LEAKED }]);
+    expect(await errorAfter("--apply")).toEqual([
+      { error: "Error code: 401 - Incorrect API key provided: [redacted]" },
+    ]);
+    expect(await errorAfter("--apply")).toEqual([
+      { error: "Error code: 401 - Incorrect API key provided: [redacted]" },
+    ]);
+  });
+
+  /** @scenario "A run the stored-error cleanup kept still opens and lists" */
+  it("opens the kept run by its id, and lists it on its trace", async () => {
+    await redact(vendorQueryClient({ vendor: client, indexes: [] }));
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    const reads = EvaluationRunClickHouseReadRepository.create({
+      clickhouse: authorizedClickHouseFor(client),
+    });
+    const authorization = ownProof({ projectId: RETENTION_TENANT });
+
+    const opened = await reads.getByEvaluationId({
+      authorization,
+      evaluationId: "a_expired",
+      retention: { findRetentionDays: async () => [49], getPlatformDefaultRetentionDays: () => 49 },
+    });
+    const onTrace = await reads.findTraceEvaluations({ authorization, traceIds: ["trace_1"] });
+
+    expect(opened).toMatchObject({ evaluationId: "a_expired", status: "error", error: LEAKED });
+    expect(new Map(onTrace.map((listed) => [listed.evaluationId, listed.error]))).toEqual(
+      new Map([
+        ["a_expired", LEAKED],
+        ["b_retained", "Error code: 401 - Incorrect API key provided: [redacted]"],
+      ]),
+    );
+  });
+
+  /** @scenario "The stored-error cleanup passes a run already past its retention" */
+  it("counts the expired run as kept while ClickHouse still holds its copy", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES evaluation_runs" });
+    try {
+      const report = await redact(vendorQueryClient({ vendor: client, indexes: [] }));
+
+      expect(await expiredVersions()).toBe(2);
+      expect(report.rowsRewritten).toBe(1);
+      expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "a_expired" }]);
+    } finally {
+      await client.command({ query: "SYSTEM START TTL MERGES evaluation_runs" });
+    }
   });
 });
 

@@ -4,7 +4,10 @@
  * with the queue's lag and retries stepped by the test. Who may ask is proven over the live api
  * (apps/api/src/__tests__/trace-removal.integration.test.ts). Spec: trace-removal.feature
  */
+import { randomUUID } from "node:crypto";
+
 import type { ClickHouseClient } from "@clickhouse/client";
+import { EVENT_LOG_ERASURE_MAX_AGGREGATES } from "@langwatch/eventing/server";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -36,6 +39,8 @@ import type {
 } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import { chunkTraceIds, TRACE_ERASURE_KSUID_RESOURCE } from "../rules/trace-removal.rules.ts";
+import { TraceErasedWriteService } from "../services/trace-erased-write.service.ts";
+import { TraceErasureRepeatService } from "../services/trace-erasure-repeat.service.ts";
 import { TraceRemovalService } from "../services/trace-removal.service.ts";
 import { TraceRemovalStorage } from "./support/trace-removal.clickhouse.ts";
 import { traceRemovalHarness, type TraceRemovalHarness } from "./support/trace-removal.harness.ts";
@@ -89,11 +94,10 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
     });
 
     function compose() {
-      const harness = traceRemovalHarness({
-        removals,
-        requests,
-        storage: ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)),
-      });
+      const erasureStorage = ClickHouseTraceErasureStorageRepository.create(
+        traceQueryClientFor(ch),
+      );
+      const harness = traceRemovalHarness({ removals, requests, storage: erasureStorage });
       open.push(harness);
       const { commands, queue } = harness;
       const removal = TraceRemovalService.create({
@@ -175,6 +179,12 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
             .filter((event) => event.type === "lw.trace_erasure.traces_erased")
             .map((event) => (event.data as { owner: string }).owner);
         },
+        repeats: TraceErasureRepeatService.create({
+          removals,
+          requests,
+          storage: erasureStorage,
+          commands,
+        }),
         settle: () => queue.drain({ rounds: ALL_RETRIES }),
       };
     }
@@ -295,6 +305,207 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await summariesLeft(deleted)).toBe(0);
         expect(await summariesLeft(traceIds)).toBe(8);
         expect(await storage.billedUsage(organizationId)).toEqual({ events: 10, traces: 10 });
+      });
+    });
+
+    describe("when a trace is stored again after its erasure finished", () => {
+      /** @scenario Rows stored after an erasure finished are found and erased by repeating it */
+      it("counts its rows, then erases them with a new request", async () => {
+        const { deleteForever, repeats, settle, recordOf } = compose();
+        const [late, clean] = (await seeded("late", 2)) as [string, string];
+        const requestId = await deleteForever([late, clean]);
+        await settle();
+        const check = ({ start }: { start: boolean }) =>
+          repeats.repeatErasures({ organizationId: ORG, start });
+        expect((await check({ start: false })).projects).toEqual([]);
+
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: [late] });
+        // Its summary, its span, its event and the event's entry in the id index.
+        expect(await check({ start: false })).toMatchObject({
+          projects: [{ projectId: SUPPORT, traces: 1, rows: 4 }],
+          requests: [{ requestId, traces: 1, repeatedAs: null }],
+        });
+        const [repeated] = (await check({ start: true })).requests;
+        await settle();
+
+        expect((await check({ start: false })).projects).toEqual([]);
+        expect(await summariesLeft([late])).toBe(0);
+        expect(await recordOf(repeated?.repeatedAs ?? "")).toMatchObject({
+          status: "done",
+          traceCount: 1,
+          requestedByUserId: ANA,
+        });
+      });
+    });
+
+    describe("when an attempt stored rows after the erasure and never checked", () => {
+      /** @scenario A worker that stops after storing a deleted trace leaves nothing once retried */
+      it("erases them when the write is delivered again", async () => {
+        const { deleteForever, settle } = compose();
+        const [late, other] = (await seeded("late", 2)) as [string, string];
+        await deleteForever([late]);
+        await settle();
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: [late] });
+        expect(await summariesLeft([late])).toBe(1);
+        const written: string[] = [];
+
+        await TraceErasedWriteService.create({
+          removals,
+          storage: ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)),
+        }).write({
+          tenantId: SUPPORT,
+          records: [late, other],
+          traceIdOf: (traceId) => traceId,
+          write: async (kept) => void written.push(...kept),
+        });
+
+        expect(await summariesLeft([late])).toBe(0);
+        expect(await summariesLeft([other])).toBe(1);
+        expect(written).toEqual([other]);
+      });
+    });
+
+    describe("when all that is left of a deleted trace is one kind of row", () => {
+      const inLog = { tenantId: SUPPORT, aggregateType: "trace" };
+
+      async function lateWriteOf(traceId: string): Promise<void> {
+        await TraceErasedWriteService.create({
+          removals,
+          storage: ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)),
+        }).write({
+          tenantId: SUPPORT,
+          records: [traceId],
+          traceIdOf: (id) => id,
+          write: async () => undefined,
+        });
+      }
+
+      async function erased(name: string): Promise<string> {
+        const { deleteForever, settle } = compose();
+        const [traceId] = (await seeded(name)) as [string];
+        await deleteForever([traceId]);
+        await settle();
+        return traceId;
+      }
+
+      /** @scenario A retried write finds whatever kind of row the deleted trace still has */
+      it.each(["trace", "trace_collector_evaluation"])(
+        "erases a %s event stored late",
+        async (aggregateType) => {
+          const traceId = await erased("event-left");
+          const events = { tenantId: SUPPORT, aggregateType, aggregateIds: [traceId] };
+          await storage.seedEvents(events);
+          expect(await storage.countEvents(events)).toBe(1);
+
+          await lateWriteOf(traceId);
+
+          expect(await storage.countEvents(events)).toBe(0);
+          expect(await storage.countIndexedEvents(events)).toBe(0);
+        },
+      );
+
+      /** @scenario A retried write finds whatever kind of row the deleted trace still has */
+      it("erases the event id index row that a failed delete left alone", async () => {
+        const traceId = await erased("index-left");
+        await storage.seedIndexedEvents({ ...inLog, aggregateIds: [traceId] });
+        expect(await storage.countIndexedEvents({ ...inLog, aggregateIds: [traceId] })).toBe(1);
+
+        await lateWriteOf(traceId);
+
+        expect(await storage.countIndexedEvents({ ...inLog, aggregateIds: [traceId] })).toBe(0);
+      });
+    });
+
+    describe("when a write names more deleted traces than one event delete takes", () => {
+      /** @scenario Over a thousand deleted traces do not hold up a write of the others */
+      it("stores the other trace, and erases what the last of them still had", async () => {
+        const [late, other] = (await seeded("many", 2)) as [string, string];
+        const empty = Array.from({ length: EVENT_LOG_ERASURE_MAX_AGGREGATES }, () => randomUUID());
+        const deleted = [...empty, late];
+        await removals.insertRows({
+          tenantId: SUPPORT,
+          rows: deleted.map((traceId) => ({
+            tenantId: SUPPORT,
+            traceId,
+            state: "deleted",
+            occurredAt: Date.now(),
+            removedAt: Date.now(),
+            removedByUserId: ANA,
+            eraseAt: null,
+            requestId: "traceerasure_many",
+            updatedAt: Date.now(),
+          })),
+        });
+        const written: string[] = [];
+
+        await TraceErasedWriteService.create({
+          removals,
+          storage: ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)),
+        }).write({
+          tenantId: SUPPORT,
+          records: [...deleted, other],
+          traceIdOf: (traceId) => traceId,
+          write: async (kept) => void written.push(...kept),
+        });
+
+        expect(written).toEqual([other]);
+        expect(await summariesLeft([late])).toBe(0);
+        expect(await summariesLeft([other])).toBe(1);
+      });
+    });
+
+    describe("when the store is asked which marks are old enough", () => {
+      /** @scenario Traces recorded as deleted late are erased once every process knows of it */
+      it("names a mark from the moment it was written, not before", async () => {
+        const traceId = trace("aged");
+        const writtenAt = Date.now();
+        await removals.insertRows({
+          tenantId: SUPPORT,
+          rows: [
+            {
+              tenantId: SUPPORT,
+              traceId,
+              state: "deleted",
+              occurredAt: writtenAt - 60_000,
+              removedAt: writtenAt - 60_000,
+              removedByUserId: ANA,
+              eraseAt: null,
+              requestId: "traceerasure_aged",
+              updatedAt: writtenAt,
+            },
+          ],
+        });
+        const markedBy = async (at: number) => [
+          ...(await removals.findErasedTraceIds({
+            tenantId: SUPPORT,
+            traceIds: [traceId],
+            markedBy: at,
+          })),
+        ];
+
+        expect(await markedBy(writtenAt - 1)).toEqual([]);
+        expect(await markedBy(writtenAt)).toEqual([traceId]);
+        expect(await markedBy(writtenAt + 1)).toEqual([traceId]);
+      });
+    });
+
+    describe("when more traces are erased at once than one event delete takes", () => {
+      /** @scenario Over a thousand traces are erased in one call */
+      it("erases the rows and events of every one of them", async () => {
+        const traceIds = await seeded("bulk", EVENT_LOG_ERASURE_MAX_AGGREGATES + 1);
+        const [kept] = await seeded("bulk-kept");
+        const events = { tenantId: SUPPORT, aggregateType: "trace", aggregateIds: traceIds };
+        expect(await summariesLeft(traceIds)).toBe(traceIds.length);
+        expect(await storage.countEvents(events)).toBe(traceIds.length);
+
+        await ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)).eraseTraces({
+          tenantId: SUPPORT,
+          traceIds,
+        });
+
+        expect(await summariesLeft(traceIds)).toBe(0);
+        expect(await storage.countEvents(events)).toBe(0);
+        expect(await summariesLeft([kept ?? ""])).toBe(1);
       });
     });
 

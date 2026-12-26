@@ -80,6 +80,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the call is refused as ai_call_failed, not retryable
 
   @unit
+  Scenario: A judge call refused for its verdict still says what it cost
+    Given the model answers without a verdict, with one the schema rejects, or cut short
+    When the evaluation module asks for a verdict, by tool or by JSON
+    Then the refusal carries the cost of the call, the same as a valid verdict's
+    And the refusal's response body does not
+
+  @unit
   Scenario: The verdict schema reaches the model as a forced tool call
     When the evaluation module asks for a verdict with its schema
     Then the model is offered one verdict tool whose arguments are that schema
@@ -116,6 +123,14 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Then the call is sent once more with temperature 1 and its verdict is the answer
     And any other refusal, or a refusal at temperature 1, is not asked again
     And the log names the model and nothing of the request
+
+  @unit
+  Scenario: A model that refused a temperature is asked at 1 from then on
+    Given a model that refused a project's saved temperature once
+    When the project judges with that model again
+    Then the call is sent once, with temperature 1
+    And another project's calls to a model of the same name still send their own temperature first
+    And only the last 1000 refusals are remembered
 
   @unit
   Scenario: An answer that is cut short or filtered is not asked for again
@@ -272,6 +287,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     When it is priced
     Then the uncached input, the cache reads and the cache writes are each priced at their own rate
     And hour-long writes are priced at the hour-long write rate, five-minute writes at the default write rate
+
+  @unit
+  Scenario: Audio a judge listened to is priced at the model's audio rate
+    Given a judge model whose audio input has a rate of its own
+    When the provider's usage counts part of the prompt as audio
+    Then the audio tokens are priced at the audio rate and the rest at the input rate
+    And the spend row counts the audio tokens apart, for the same price
 
   @unit
   Scenario: Cache writes are priced at the lifetime the provider reported

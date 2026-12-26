@@ -24,7 +24,11 @@ import {
 } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { automationPeerSubscribers } from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import {
+  automationPeerSubscribers,
+  inertPeerReactions,
+} from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import { settlementTrigger } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import {
   failingResultsPlan,
   fixedQueryFlag,
@@ -42,6 +46,7 @@ import type { AutomationEvaluationTraceSummary } from "../../services/automation
 import { AutomationEvaluationSubscriberService } from "../../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../../services/automation-evaluation-trigger-filter.service.ts";
 import { recordTriggerMatchDedupeId } from "../automation.pipeline.ts";
+import { handleGraphTriggerActivity } from "../graph-trigger-activity.subscriber.ts";
 
 const logged = await vi.hoisted(async () => {
   const { createTestLogger } = await import("@langwatch/test-harness");
@@ -185,18 +190,20 @@ describe("automation's peer subscribers", () => {
   });
 
   describe.each([
-    { lane: "traceSpanGraphActivity", type: SPAN_RECEIVED_EVENT_TYPE, data: {} },
+    { lane: "traceSpanGraphActivity", type: SPAN_RECEIVED_EVENT_TYPE, data: {}, input: {} },
     {
       lane: "traceOriginGraphActivity",
       type: ORIGIN_RESOLVED_EVENT_TYPE,
       data: { origin: "application", reason: "root" },
+      input: {},
     },
     {
       lane: "evaluationCompletedGraphActivity",
       type: EVALUATION_COMPLETED_EVENT_TYPE,
       data: { evaluationId: "eval-1", status: "processed" },
+      input: { createdAt: NOW },
     },
-  ])("when $type reaches $lane twice", ({ lane, type, data }) => {
+  ])("when $type reaches $lane twice", ({ lane, type, data, input }) => {
     /** @scenario "Project activity wakes the graph-alert sweep, the same on redelivery" */
     it("sweeps the project's graph triggers with the same inputs both times", async () => {
       const calls = await deliverTwice({
@@ -206,13 +213,48 @@ describe("automation's peer subscribers", () => {
 
       const expected = {
         reaction: "graph",
-        input: { event: { occurredAt: NOW }, context: { tenantId: "project-1" } },
+        input: { event: { occurredAt: NOW, ...input }, context: { tenantId: "project-1" } },
       };
       expect(calls).toEqual([expected, expected]);
     });
   });
 
-  describe("when a backfill result written for history is reported", () => {
+  describe.each([
+    { lane: "evaluationReportedGraphActivity", type: EVALUATION_REPORTED_EVENT_TYPE },
+    { lane: "evaluationCompletedGraphActivity", type: EVALUATION_COMPLETED_EVENT_TYPE },
+  ])("when a batch result dated sixteen hours ago reaches $lane", ({ lane, type }) => {
+    /** @scenario "A batch result checks graph alerts at once, whatever period it is dated in" */
+    it("checks the project's graph alerts", async () => {
+      const checked: string[] = [];
+      const activity = createApiFixture<AutomationGraphActivity>({
+        getActiveGraphTriggersForProject: async () => [settlementTrigger("SEND_EMAIL")],
+        evaluateGraphTrigger: async (input) => {
+          checked.push(input.triggerId);
+          return { ...input, status: "not_breached", value: 0 };
+        },
+      });
+      const subscribers = automationPeerSubscribers({
+        ...inertPeerReactions,
+        handleEvaluationGraphTriggerActivity: (activityEvent, context) =>
+          handleGraphTriggerActivity(activity, activityEvent, context),
+      });
+      const writtenAt = Date.now();
+      const data = { evaluationId: "eval-1", evaluatorId: "e", evaluatorType: "t" };
+      const dated = {
+        ...event({ type, aggregateId: "eval-1", data: { ...data, status: "processed" } }),
+        occurredAt: writtenAt - 16 * 60 * 60 * 1000,
+        createdAt: writtenAt,
+      };
+
+      await subscribers
+        .get(`automations.${lane}`)
+        ?.handle(dated, { tenantId: "project-1", aggregateId: "eval-1" });
+
+      expect(checked).toHaveLength(1);
+    });
+  });
+
+  describe("when a backfill or audit result is reported", () => {
     const reported = (aggregateId: string, origin?: string) =>
       event({
         type: EVALUATION_REPORTED_EVENT_TYPE,
@@ -236,14 +278,34 @@ describe("automation's peer subscribers", () => {
       expect(calls).toEqual([]);
     });
 
+    /** @scenario "An audit result checks no graph alert" */
+    it("sweeps no graph trigger for an audit either", async () => {
+      const calls = await deliverTwice({
+        lane: "evaluationReportedGraphActivity",
+        event: reported("eval-audit", "audit"),
+      });
+
+      expect(calls).toEqual([]);
+    });
+
+    const makeId = (name: string, input: Event) => {
+      const deduplication = routed().subscribers.get(`automations.${name}`)?.options?.deduplication;
+      return typeof deduplication === "object" ? deduplication.makeId(input) : undefined;
+    };
+
+    /** @scenario "An audit result does not replace the pending match of an ordinary result" */
+    it("keeps an audit out of the pending jobs of an ordinary result on the same trace", () => {
+      const ordinary = reported("eval-live");
+      const audit = reported("eval-audit", "audit");
+
+      for (const lane of ["evaluationReportedTriggerMatch", "evaluationReportedGraphActivity"]) {
+        expect(makeId(lane, audit)).toBeDefined();
+        expect(makeId(lane, audit)).not.toBe(makeId(lane, ordinary));
+      }
+    });
+
     /** @scenario "Backfill results start no automation" */
     it("never takes the pending job of an ordinary result on the same trace", () => {
-      const { subscribers } = routed();
-      const lane = (name: string) => subscribers.get(`automations.${name}`);
-      const makeId = (name: string, input: Event) => {
-        const deduplication = lane(name)?.options?.deduplication;
-        return typeof deduplication === "object" ? deduplication.makeId(input) : undefined;
-      };
       const ordinary = reported("eval-live");
       const history = reported("eval-history", "backfill");
 

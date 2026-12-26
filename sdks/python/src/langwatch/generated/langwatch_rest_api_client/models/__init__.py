@@ -4602,6 +4602,24 @@ from .get_data_privacy_effective_policy_response_200_custom_attributes_item_disp
 )
 from .get_data_privacy_effective_policy_response_200_pii import GetDataPrivacyEffectivePolicyResponse200Pii
 from .get_data_privacy_effective_policy_response_200_pii_level import GetDataPrivacyEffectivePolicyResponse200PiiLevel
+from .get_data_privacy_effective_policy_response_200_pii_read_around import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAround,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_mode import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundMode,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_0 import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_0_named import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0Named,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_1 import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1,
+)
+from .get_data_privacy_effective_policy_response_200_pii_read_around_patterns_item_type_2 import (
+    GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType2,
+)
 from .get_data_privacy_effective_policy_response_200_pii_skip_categories_item import (
     GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem,
 )
@@ -4921,6 +4939,24 @@ from .list_data_privacy_rules_response_200_rules_item_config_pii import (
 )
 from .list_data_privacy_rules_response_200_rules_item_config_pii_level import (
     ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_mode import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundMode,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_0 import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_0_named import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0Named,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_1 import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_read_around_patterns_item_type_2 import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2,
 )
 from .list_data_privacy_rules_response_200_rules_item_config_pii_skip_categories_item import (
     ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem,
@@ -7342,6 +7378,7 @@ from .post_api_dataset_evaluate_response_200_type_1 import PostApiDatasetEvaluat
 from .post_api_dataset_evaluate_response_200_type_1_cost import PostApiDatasetEvaluateResponse200Type1Cost
 from .post_api_dataset_evaluate_response_200_type_2 import PostApiDatasetEvaluateResponse200Type2
 from .post_api_dataset_evaluate_response_200_type_2_kind import PostApiDatasetEvaluateResponse200Type2Kind
+from .post_api_dataset_evaluate_response_200_type_2_meta import PostApiDatasetEvaluateResponse200Type2Meta
 from .post_api_dataset_evaluate_response_400 import PostApiDatasetEvaluateResponse400
 from .post_api_dataset_evaluate_response_401 import PostApiDatasetEvaluateResponse401
 from .post_api_dataset_evaluate_response_403 import PostApiDatasetEvaluateResponse403
@@ -7438,6 +7475,9 @@ from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2 
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2_kind import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind,
 )
+from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_200_type_2_meta import (
+    PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Meta,
+)
 from .post_api_evaluations_by_evaluator_by_subpath_evaluate_response_400 import (
     PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400,
 )
@@ -7502,6 +7542,9 @@ from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2 import (
 )
 from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2_kind import (
     PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind,
+)
+from .post_api_evaluations_by_evaluator_evaluate_response_200_type_2_meta import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Meta,
 )
 from .post_api_evaluations_by_evaluator_evaluate_response_400 import PostApiEvaluationsByEvaluatorEvaluateResponse400
 from .post_api_evaluations_by_evaluator_evaluate_response_400_meta import (
@@ -8969,6 +9012,76 @@ from .post_api_groups_by_id_bindings_response_201_scope_type import PostApiGroup
 from .post_api_groups_by_id_members_body import PostApiGroupsByIdMembersBody
 from .post_api_groups_by_id_members_response_201 import PostApiGroupsByIdMembersResponse201
 from .post_api_groups_response_201 import PostApiGroupsResponse201
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_body import PostApiGuardrailsByEvaluatorBySubpathEvaluateBody
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_body_data import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_body_settings_type_0 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateBodySettingsType0,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_0 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_0_cost import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0Cost,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_1 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_1_cost import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1Cost,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_2 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_2_kind import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Kind,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_200_type_2_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_400 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_400_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_401 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_401_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_403 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_403_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_404 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_404_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_499 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_499_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504 import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504_fault import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Fault,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504_meta import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Meta,
+)
+from .post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504_trace import (
+    PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Trace,
+)
 from .post_api_guardrails_by_evaluator_evaluate_body import PostApiGuardrailsByEvaluatorEvaluateBody
 from .post_api_guardrails_by_evaluator_evaluate_body_data import PostApiGuardrailsByEvaluatorEvaluateBodyData
 from .post_api_guardrails_by_evaluator_evaluate_body_settings_type_0 import (
@@ -8991,6 +9104,9 @@ from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2 import (
 )
 from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2_kind import (
     PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind,
+)
+from .post_api_guardrails_by_evaluator_evaluate_response_200_type_2_meta import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Meta,
 )
 from .post_api_guardrails_by_evaluator_evaluate_response_400 import PostApiGuardrailsByEvaluatorEvaluateResponse400
 from .post_api_guardrails_by_evaluator_evaluate_response_400_meta import (
@@ -11831,6 +11947,20 @@ from .put_data_privacy_rule_body_config_custom_attributes_item_disposition impor
 )
 from .put_data_privacy_rule_body_config_pii import PutDataPrivacyRuleBodyConfigPii
 from .put_data_privacy_rule_body_config_pii_level import PutDataPrivacyRuleBodyConfigPiiLevel
+from .put_data_privacy_rule_body_config_pii_read_around import PutDataPrivacyRuleBodyConfigPiiReadAround
+from .put_data_privacy_rule_body_config_pii_read_around_mode import PutDataPrivacyRuleBodyConfigPiiReadAroundMode
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_0 import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0,
+)
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_0_named import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0Named,
+)
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_1 import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1,
+)
+from .put_data_privacy_rule_body_config_pii_read_around_patterns_item_type_2 import (
+    PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2,
+)
 from .put_data_privacy_rule_body_config_pii_skip_categories_item import (
     PutDataPrivacyRuleBodyConfigPiiSkipCategoriesItem,
 )
@@ -11887,6 +12017,22 @@ from .put_data_privacy_rule_response_200_config_custom_attributes_item_dispositi
 )
 from .put_data_privacy_rule_response_200_config_pii import PutDataPrivacyRuleResponse200ConfigPii
 from .put_data_privacy_rule_response_200_config_pii_level import PutDataPrivacyRuleResponse200ConfigPiiLevel
+from .put_data_privacy_rule_response_200_config_pii_read_around import PutDataPrivacyRuleResponse200ConfigPiiReadAround
+from .put_data_privacy_rule_response_200_config_pii_read_around_mode import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundMode,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_0 import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_0_named import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0Named,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_1 import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1,
+)
+from .put_data_privacy_rule_response_200_config_pii_read_around_patterns_item_type_2 import (
+    PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2,
+)
 from .put_data_privacy_rule_response_200_config_pii_skip_categories_item import (
     PutDataPrivacyRuleResponse200ConfigPiiSkipCategoriesItem,
 )
@@ -15283,6 +15429,12 @@ __all__ = (
     "GetDataPrivacyEffectivePolicyResponse200CustomAttributesItemDisposition",
     "GetDataPrivacyEffectivePolicyResponse200Pii",
     "GetDataPrivacyEffectivePolicyResponse200PiiLevel",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAround",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundMode",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType0Named",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType1",
+    "GetDataPrivacyEffectivePolicyResponse200PiiReadAroundPatternsItemType2",
     "GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem",
     "GetDataPrivacyEffectivePolicyResponse200Secrets",
     "GetGrantResponse200",
@@ -15515,6 +15667,12 @@ __all__ = (
     "ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItemDisposition",
     "ListDataPrivacyRulesResponse200RulesItemConfigPii",
     "ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundMode",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType0Named",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType1",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAroundPatternsItemType2",
     "ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem",
     "ListDataPrivacyRulesResponse200RulesItemConfigSecrets",
     "ListDataPrivacyRulesResponse200RulesItemScopeType",
@@ -16613,6 +16771,7 @@ __all__ = (
     "PostApiDatasetEvaluateResponse200Type1Cost",
     "PostApiDatasetEvaluateResponse200Type2",
     "PostApiDatasetEvaluateResponse200Type2Kind",
+    "PostApiDatasetEvaluateResponse200Type2Meta",
     "PostApiDatasetEvaluateResponse400",
     "PostApiDatasetEvaluateResponse401",
     "PostApiDatasetEvaluateResponse403",
@@ -16667,6 +16826,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Kind",
+    "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse200Type2Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse401",
@@ -16690,6 +16850,7 @@ __all__ = (
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2",
     "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Kind",
+    "PostApiEvaluationsByEvaluatorEvaluateResponse200Type2Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400",
     "PostApiEvaluationsByEvaluatorEvaluateResponse400Meta",
     "PostApiEvaluationsByEvaluatorEvaluateResponse401",
@@ -17394,6 +17555,30 @@ __all__ = (
     "PostApiGroupsByIdMembersBody",
     "PostApiGroupsByIdMembersResponse201",
     "PostApiGroupsResponse201",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateBody",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateBodyData",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateBodySettingsType0",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type0Cost",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type1Cost",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Kind",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse200Type2Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse400Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse401Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse403Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse404Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse499Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Fault",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Meta",
+    "PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Trace",
     "PostApiGuardrailsByEvaluatorEvaluateBody",
     "PostApiGuardrailsByEvaluatorEvaluateBodyData",
     "PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0",
@@ -17403,6 +17588,7 @@ __all__ = (
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type1Cost",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2",
     "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Kind",
+    "PostApiGuardrailsByEvaluatorEvaluateResponse200Type2Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400",
     "PostApiGuardrailsByEvaluatorEvaluateResponse400Meta",
     "PostApiGuardrailsByEvaluatorEvaluateResponse401",
@@ -18776,6 +18962,12 @@ __all__ = (
     "PutDataPrivacyRuleBodyConfigCustomAttributesItemDisposition",
     "PutDataPrivacyRuleBodyConfigPii",
     "PutDataPrivacyRuleBodyConfigPiiLevel",
+    "PutDataPrivacyRuleBodyConfigPiiReadAround",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundMode",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType0Named",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType1",
+    "PutDataPrivacyRuleBodyConfigPiiReadAroundPatternsItemType2",
     "PutDataPrivacyRuleBodyConfigPiiSkipCategoriesItem",
     "PutDataPrivacyRuleBodyConfigSecrets",
     "PutDataPrivacyRuleBodyScope",
@@ -18800,6 +18992,12 @@ __all__ = (
     "PutDataPrivacyRuleResponse200ConfigCustomAttributesItemDisposition",
     "PutDataPrivacyRuleResponse200ConfigPii",
     "PutDataPrivacyRuleResponse200ConfigPiiLevel",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAround",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundMode",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType0Named",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType1",
+    "PutDataPrivacyRuleResponse200ConfigPiiReadAroundPatternsItemType2",
     "PutDataPrivacyRuleResponse200ConfigPiiSkipCategoriesItem",
     "PutDataPrivacyRuleResponse200ConfigSecrets",
     "PutDataPrivacyRuleResponse200ScopeType",

@@ -3,24 +3,17 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { mappingsReadEvaluationsSource } from "@langwatch/dataset-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import { TraceNotEvaluatableError } from "@langwatch/evaluation-contract";
-import {
-  canReadCapturedContent,
-  type Protections,
-  type Trace,
-  type TraceApi,
-} from "@langwatch/trace-contract";
+import type { Trace, TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
+import {
+  canReadEarlierEvaluationContent,
+  type ReadProtections,
+} from "../../../rules/evaluation-read-protections.rules.ts";
 import {
   traceEvaluationOf,
   withoutEvaluationContent,
 } from "../../../rules/evaluation-trace-evaluations.rules.ts";
-
-/** The three redactions a trace read honours. */
-export type ReadProtections = Pick<
-  Protections,
-  "canSeeCosts" | "canSeeCapturedInput" | "canSeeCapturedOutput"
->;
 
 /** The internal actor the earlier-evaluations read mints its proof as. */
 const EVALUATION_READ_CODE_PATH = "evaluation.execution-read";
@@ -73,9 +66,9 @@ export class EvaluationTraceLoadingService {
         traceIds: [traceId],
       });
       const attached = evaluations.map((evaluation) => traceEvaluationOf({ evaluation }));
-      trace.evaluations = canReadCapturedContent(protections)
+      trace.evaluations = canReadEarlierEvaluationContent(protections)
         ? attached
-        : attached.map(withoutEvaluationContent);
+        : attached.map((evaluation) => withoutEvaluationContent({ evaluation }));
     }
 
     return trace;

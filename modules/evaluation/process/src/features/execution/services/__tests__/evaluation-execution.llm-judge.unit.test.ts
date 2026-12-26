@@ -20,6 +20,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryMonitorErrorRateRepository } from "../../../../repositories/memory/memory.monitor-error-rate.repository.ts";
 import { EvaluationLifecycleService } from "../../../../services/evaluation-lifecycle.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
@@ -118,6 +119,7 @@ function buildService({
   });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const service = EvaluationExecutionService.create({
+    media: judgeFiles(),
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([trace]),
       readThreadsTraces: vi.fn().mockResolvedValue([]),
@@ -154,6 +156,7 @@ function buildService({
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
+      media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>({
         judgeStructured,
         assertEvaluatorModelEnabled: async () => {},
@@ -455,6 +458,31 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           'What the judge got wrong: label: Invalid option: expected one of "solved"|"unsolved".',
         );
         expect(result.error).toMatch(/\(reference evaluation_\w+\)$/);
+      });
+    });
+
+    describe("when the judge answered at a cost and its verdict is not valid", () => {
+      /** @scenario "A paid judge call without a valid verdict records its cost on the error" */
+      it("records the cost of the call on the error, and none when nothing was paid", async () => {
+        const failing = (costUsd?: number) => async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage: "The judge model answered without calling the verdict tool",
+            retryable: false,
+            ...(costUsd === undefined ? {} : { costUsd }),
+          });
+        };
+
+        const paid = await buildService({ answer: failing(0.003) }).service.execute(judgeRun);
+        const free = await buildService({ answer: failing(0) }).service.execute(judgeRun);
+        const refused = await buildService({ answer: failing() }).service.execute(judgeRun);
+
+        expect(paid).toMatchObject({ status: "error", cost: { currency: "USD", amount: 0.003 } });
+        expect(free).toMatchObject({ status: "error", cost: { currency: "USD", amount: 0 } });
+        expect(refused).toMatchObject({ status: "error" });
+        expect(refused.cost).toBeUndefined();
       });
     });
 

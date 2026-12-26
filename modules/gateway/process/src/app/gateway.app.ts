@@ -176,6 +176,7 @@ import {
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import {
+  INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
   InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
@@ -1503,12 +1504,11 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         featureFlags: setup.dependencies.featureFlags,
         billing: setup.dependencies.billing,
       }),
-      isInstantRouted: ({ organizationId, projectId }) =>
-        setup.dependencies.featureFlags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, {
-          kind: "project",
-          projectId,
-          organizationId,
-        }),
+      isInstantRouted: ({ organizationId, projectId, isEveryCall }) =>
+        setup.dependencies.featureFlags.isEnabled(
+          isEveryCall ? INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG : INSTANT_EVALS_ROUTED_FLAG,
+          { kind: "project", projectId, organizationId },
+        ),
       isModelsApiReleased: ({ organizationId }) =>
         setup.dependencies.featureFlags.isEnabled(LANGWATCH_MODELS_RELEASE_FLAG, {
           kind: "organization",

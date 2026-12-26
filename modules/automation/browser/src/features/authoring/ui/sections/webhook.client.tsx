@@ -492,7 +492,13 @@ function BodyEditor({ slice, onChange, ctx }: ConfigFormProps<WebhookSlice, Webh
 
 /** What the next fire would post, shown under the editor, highlighted for the
  *  declared Content-Type when we have a grammar for it. */
-function BodyPreview({ preview, contentType }: { preview: WebhookPreview; contentType: string }) {
+export function BodyPreview({
+  preview,
+  contentType,
+}: {
+  preview: Pick<WebhookPreview, "payload" | "errors">;
+  contentType: string;
+}) {
   const isJson = isJsonWebhookContentType(contentType);
   return (
     <Card

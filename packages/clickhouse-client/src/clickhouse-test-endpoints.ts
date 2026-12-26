@@ -4,6 +4,8 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
@@ -41,6 +43,13 @@ export {
 export const TEST_CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:26.8.36.3";
 
 /**
+ * The test container's server-wide query cap, the same as haven's (its domain/clickhouse.go).
+ * A live suite's app sends up to FALLBACK_POOL_SIZE statements at once, beside the upgrade's own
+ * connection.
+ */
+export const TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES = 100;
+
+/**
  * Test container tuning: memory cap, caches off, pools for container. Same
  * as haven applies (tools/thuishaven/domain/clickhouse.go).
  */
@@ -52,7 +61,7 @@ export const TEST_CLICKHOUSE_TUNING = {
     <uncompressed_cache_size>0</uncompressed_cache_size>
     <mmap_cache_size>0</mmap_cache_size>
     <compiled_expression_cache_size>0</compiled_expression_cache_size>
-    <max_concurrent_queries>16</max_concurrent_queries>
+    <max_concurrent_queries>${TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES}</max_concurrent_queries>
     <background_pool_size>4</background_pool_size>
     <background_common_pool_size>2</background_common_pool_size>
     <background_schedule_pool_size>16</background_schedule_pool_size>
@@ -128,7 +137,7 @@ export function testClickHouseProfilePins(): {
  * the hash — so bumping this value is what forces new containers when tuning changes.
  */
 export const TEST_CLICKHOUSE_TUNING_LABEL = {
-  "langwatch.test.clickhouse-tuning": "v2",
+  "langwatch.test.clickhouse-tuning": "v3",
 };
 
 export interface TestClickHouseEndpoint {
@@ -348,6 +357,57 @@ async function startNativeEndpoints({
   return endpoints;
 }
 
+const TURN_PORT_BASE = 28_000;
+const TURN_PORT_SPAN = 2_000;
+const TURN_POLL_MS = 100;
+const TURN_WAIT_MS = 180_000;
+
+/** The turn is a loopback port, so the kernel gives it back when a process dies holding it. */
+function takeTurn({ port }: { port: number }): Promise<Server | undefined> {
+  return new Promise((resolve, reject) => {
+    const server = createServer((socket) => socket.destroy());
+    server.once("error", (error: NodeJS.ErrnoException) =>
+      error.code === "EADDRINUSE" ? resolve(undefined) : reject(error),
+    );
+    server.listen({ host: "127.0.0.1", port, exclusive: true }, () => resolve(server));
+  });
+}
+
+/**
+ * Runs `start` when no other test process is starting a container under `key`. Testcontainers
+ * only takes turns inside a process: two can both start one reused container, the later start is
+ * refused (HTTP 304), and the earlier may run before its config files are in.
+ */
+export async function startOneAtATime<T>({
+  key,
+  start,
+  waitMs = TURN_WAIT_MS,
+}: {
+  key: string;
+  start: () => Promise<T>;
+  waitMs?: number;
+}): Promise<T> {
+  const port =
+    TURN_PORT_BASE + (createHash("sha256").update(key).digest().readUInt32BE(0) % TURN_PORT_SPAN);
+  const deadline = performance.now() + waitMs;
+  let turn = await takeTurn({ port });
+  while (!turn) {
+    if (performance.now() > deadline) {
+      throw new Error(
+        `Port ${port} was still taken after ${waitMs} ms, so the test container ${key} never got its turn to start`,
+      );
+    }
+    await sleep(TURN_POLL_MS);
+    turn = await takeTurn({ port });
+  }
+  const held = turn;
+  try {
+    return await start();
+  } finally {
+    await new Promise((resolve) => held.close(resolve));
+  }
+}
+
 /**
  * One reusable container per endpoint, labelled so `docker ps` and
  * globalSetup.ts's cleanup can find them. Reuse keys on configuration, so
@@ -366,21 +426,25 @@ async function startContainerEndpoints({
   const started = await Promise.all(
     names.map(async (name): Promise<[string, StartedClickHouseContainer]> => [
       name,
-      await new ClickHouseContainer(image)
-        .withLabels({
-          "langwatch.test": "true",
-          [`langwatch.test.${suite}`]: name,
-          ...TEST_CLICKHOUSE_TUNING_LABEL,
-          ...pins.label,
-        })
-        .withReuse()
-        .withCopyContentToContainer([
-          TEST_CLICKHOUSE_TUNING,
-          TEST_CLICKHOUSE_ACCESS_MANAGEMENT,
-          pins.file,
-        ])
-        .withStartupTimeout(120_000)
-        .start(),
+      await startOneAtATime({
+        key: `${image} ${suite} ${name}`,
+        start: () =>
+          new ClickHouseContainer(image)
+            .withLabels({
+              "langwatch.test": "true",
+              [`langwatch.test.${suite}`]: name,
+              ...TEST_CLICKHOUSE_TUNING_LABEL,
+              ...pins.label,
+            })
+            .withReuse()
+            .withCopyContentToContainer([
+              TEST_CLICKHOUSE_TUNING,
+              TEST_CLICKHOUSE_ACCESS_MANAGEMENT,
+              pins.file,
+            ])
+            .withStartupTimeout(120_000)
+            .start(),
+      }),
     ]),
   );
 
