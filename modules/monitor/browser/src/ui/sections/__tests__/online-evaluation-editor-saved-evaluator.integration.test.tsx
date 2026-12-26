@@ -328,6 +328,9 @@ describe("given a saved evaluation with a judge of its own", () => {
     await user().click(screen.getByTestId("open-history"));
     await user().click(within(await screen.findByTestId("pin-version")).getByRole("combobox"));
     await user().click(await screen.findByRole("option", { name: /latest/ }));
+    const history = screen.getByTestId("version-history");
+    await user().click(within(history).getAllByRole("button", { name: "Close" })[0]!);
+    await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
     await save();
 
     await screen.findByTestId("pii-price-dialog");
