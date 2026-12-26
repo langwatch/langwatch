@@ -77,7 +77,12 @@ describe("given a judge that detects PII, about to be saved", () => {
     settings: { model: "openai/gpt-5", prompt: "Is {{output}} polite?" },
   };
   const PII = { evaluatorType: "presidio/pii_detection", settings: {} };
-  const versionOf = (version: number, config: unknown) => ({ version, type: "evaluator", config });
+  const versionOf = (version: number, config: unknown) => ({
+    id: `version_${version}`,
+    version,
+    type: "evaluator",
+    config,
+  });
   const starting = (overrides: Partial<Parameters<typeof startsPiiIn>[0]>) =>
     startsPiiIn({
       monitors: [monitorOf({ enabled: true })],

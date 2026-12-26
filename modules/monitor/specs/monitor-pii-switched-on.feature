@@ -123,6 +123,13 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then it also records that it was switched on, so a later move leaves it on with its yes
 
   @unit
+  Scenario: A yes to the price on its own leaves a paused evaluation paused
+    Given PII detection another member paused, or that paused itself, after a member's page read it as on
+    When that member's yes to the price arrives without saying on or off
+    Then the yes is kept and the evaluation stays paused, with its reason
+    And one that is still on stays on and records that it was switched on
+
+  @unit
   Scenario: PII detection switched on without a yes has none saved
     Given an organization with the paid plan
     When the API, the MCP server or the CLI switches PII detection on
@@ -262,6 +269,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     When the member changes it to PII detection on its own page and saves the version
     Then the price is asked before anything is written
     And after the yes the version is written, and the yes is kept on each of them that gets it
+    And the yes switches none of them on or off
 
   @integration
   Scenario: The evaluator page writes nothing when the price is declined

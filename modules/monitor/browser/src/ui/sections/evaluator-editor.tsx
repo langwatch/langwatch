@@ -167,7 +167,7 @@ function SaveVersion({
 }) {
   const host = useMonitorHost();
   const piiPrice = usePiiPriceConfirm();
-  const { setEnabled } = useToggleMonitor({
+  const { confirmPiiPrice } = useToggleMonitor({
     projectId,
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't confirm the price" }),
   });
@@ -187,9 +187,7 @@ function SaveVersion({
       if (!(await form.save(input))) return;
       onClose();
       // The yes is kept on each evaluation it was given for, once the version it runs is written.
-      if (confirmsPiiPrice) {
-        for (const id of starting) setEnabled({ id, enabled: true, confirmsPiiPrice });
-      }
+      if (confirmsPiiPrice) for (const id of starting) confirmPiiPrice(id);
     };
     piiPrice.ask({ isPii: starting.length > 0, run: (answer) => void save(answer) });
   };

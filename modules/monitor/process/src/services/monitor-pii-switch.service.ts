@@ -51,9 +51,12 @@ export class MonitorPiiSwitchService {
   }
 
   async onToggle(input: MonitorToggleInput): Promise<PiiSwitch> {
-    if (!input.enabled) return {};
+    if (input.enabled === false) return {};
     const monitor = await this.deps.repository.findById(input);
-    return monitor && (await this.runsPii(monitor)) ? this.switchOn(input) : {};
+    if (!monitor || !(await this.runsPii(monitor))) return {};
+    // A yes on its own leaves one that is paused paused, so nothing is switched on.
+    const isOn = input.enabled ?? monitor.enabled;
+    return isOn ? this.switchOn(input) : confirmedOf(input);
   }
 
   /** A save of PII detection that is on switches nothing on, unless it carries a yes. */

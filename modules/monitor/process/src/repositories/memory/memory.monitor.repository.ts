@@ -254,7 +254,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     const row = this.#require(input);
     Object.assign(row, {
-      enabled: input.enabled,
+      enabled: input.enabled ?? row.enabled,
       ...clearedWhenSwitched(input.enabled),
       ...piiSwitchOf(input),
     });

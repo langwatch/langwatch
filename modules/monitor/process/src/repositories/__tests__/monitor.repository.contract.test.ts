@@ -494,6 +494,28 @@ function contractCases(backend: Backend): void {
       });
     });
 
+    /** @scenario "A yes to the price on its own leaves a paused evaluation paused" */
+    it("keeps the pause and its reason when only a yes to the price is written", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      await backend.repository().autoPause({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
+        reason: "every evaluation failed",
+        cause: null,
+      });
+      const piiPriceConfirmedAt = fromDate(new Date("2026-12-26T06:00:00.000Z"));
+
+      await backend.repository().setEnabled({ ...key, piiPriceConfirmedAt });
+
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        enabled: false,
+        autoPausedReason: "every evaluation failed",
+        piiPriceConfirmedAt: new Date("2026-12-26T06:00:00.000Z"),
+      });
+    });
+
     it("refuses a pause naming a revision the monitor has moved past", async () => {
       const written = await backend.repository().create(creation());
 

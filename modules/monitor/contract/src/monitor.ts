@@ -348,11 +348,16 @@ const monitorToggleInputSchemaDefinition = z
   .object({
     id: z.string().min(1),
     projectId: z.string().min(1),
-    enabled: z.boolean(),
+    /** Left out, a yes to the price is kept and an evaluation paused meanwhile stays paused. */
+    enabled: z.boolean().optional(),
     /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
     confirmsPiiPrice: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ enabled, confirmsPiiPrice }) => enabled !== undefined || confirmsPiiPrice, {
+    message: "Say whether to switch it on, or confirm the price",
+    path: ["enabled"],
+  });
 export interface MonitorToggleInputSchema extends Named<
   typeof monitorToggleInputSchemaDefinition
 > {}

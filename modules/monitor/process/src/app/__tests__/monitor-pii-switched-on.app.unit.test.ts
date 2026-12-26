@@ -238,6 +238,38 @@ describe("given an organization with the plan and the PII price", () => {
     },
   );
 
+  /** @scenario "A yes to the price on its own leaves a paused evaluation paused" */
+  it("keeps the yes and stays paused when it was paused before the yes came", async () => {
+    const { app, isOn } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation());
+    await app.toggle({ id, projectId: PROJECT_ID, enabled: false });
+
+    await app.toggle({ id, projectId: PROJECT_ID, confirmsPiiPrice: true });
+
+    expect(await isOn(id)).toBe(false);
+    expect(await confirmedAt(app, id)).toBeInstanceOf(Date);
+  });
+
+  /** @scenario "A yes to the price on its own leaves a paused evaluation paused" */
+  it("keeps the yes and when it was switched on when it is still on", async () => {
+    const { app, isOn } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation());
+
+    await app.toggle({ id, projectId: PROJECT_ID, confirmsPiiPrice: true });
+
+    expect(await isOn(id)).toBe(true);
+    expect(await confirmedAt(app, id)).toBeInstanceOf(Date);
+    const { piiEnabledAt } = await app.getById({ id, projectId: PROJECT_ID });
+    expect(piiEnabledAt).toBeInstanceOf(Date);
+  });
+
+  it("refuses a switch that says neither on, off nor yes", async () => {
+    const { app } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation());
+
+    await expect(app.toggle({ id, projectId: PROJECT_ID })).rejects.toThrow("confirm the price");
+  });
+
   /** @scenario "PII detection switched on without a yes has none saved" */
   it("switches on without a yes, and saves none", async () => {
     const { app, isOn } = appWithPlan({ kind: "available" });

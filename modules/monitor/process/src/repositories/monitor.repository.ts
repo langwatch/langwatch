@@ -47,7 +47,7 @@ export interface MonitorRepository {
   }): Promise<MonitorStoredQuerySetting[]>;
   /** The monitor already holding this name in the project, if one does. */
   findIdByName(input: { projectId: string; name: string }): Promise<string | undefined>;
-  /** Switches it on or off; switching it on clears a pause the monitor recorded itself. */
+  /** Switches it on or off, or neither; switching it on clears a pause it recorded itself. */
   setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void>;
   /**
    * Disables a monitor still enabled at `revision` (its `updatedAt`), recording when and why it

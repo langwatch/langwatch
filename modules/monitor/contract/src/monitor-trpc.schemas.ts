@@ -36,7 +36,8 @@ export const monitorApiMonitorInputSchema: MonitorApiMonitorInputSchema =
 const monitorApiToggleInputSchemaDefinition = z.object({
   id: z.string(),
   projectId: z.string(),
-  enabled: z.boolean(),
+  /** Left out, a yes to the price is kept and an evaluation paused meanwhile stays paused. */
+  enabled: z.boolean().optional(),
   /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
   confirmsPiiPrice: z.literal(true).optional(),
 });

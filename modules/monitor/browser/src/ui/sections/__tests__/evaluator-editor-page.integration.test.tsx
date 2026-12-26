@@ -1023,9 +1023,10 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     expect(written("evaluators.update")[0]).toMatchObject({
       config: { evaluatorType: "presidio/pii_detection" },
     });
-    expect(written("monitors.toggle")[0]).toMatchObject({
+    // Without "enabled": the list may be older than a pause.
+    expect(written("monitors.toggle")[0]).toEqual({
+      projectId: "proj-1",
       id: "monitor_1",
-      enabled: true,
       confirmsPiiPrice: true,
     });
   });
