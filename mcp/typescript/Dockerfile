@@ -42,7 +42,6 @@ COPY packages/ssrf ./packages/ssrf
 
 WORKDIR /app
 COPY mcp/typescript/ ./mcp/typescript/
-COPY services/langevals/ ./services/langevals/
 
 EXPOSE 3000
 

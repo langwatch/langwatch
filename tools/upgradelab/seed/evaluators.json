@@ -80,8 +80,8 @@
         "output": "Order 41 holds a forbidden item."
       },
       "gap": {
-        "reason": "an exact check with no LangWatch engine yet: the Python service runs it",
-        "closes": "exact checks run as code"
+        "reason": "as a guardrail the Python service still runs it (ADR-287)",
+        "closes": "guardrails of the exact checks run on the code engine"
       }
     },
     {
@@ -98,8 +98,8 @@
         "output": "Try Globex instead."
       },
       "gap": {
-        "reason": "an exact check with no LangWatch engine yet: the Python service runs it",
-        "closes": "exact checks run as code"
+        "reason": "as a guardrail the Python service still runs it (ADR-287)",
+        "closes": "guardrails of the exact checks run on the code engine"
       }
     },
     {
@@ -157,10 +157,6 @@
       "fail": {
         "output": "Lyon",
         "expected_output": "Paris"
-      },
-      "gap": {
-        "reason": "an exact check with no LangWatch engine yet: the Python service runs it",
-        "closes": "exact checks run as code"
       }
     },
     {
@@ -425,8 +421,8 @@
         "output": "{\"state\":\"sent\"}"
       },
       "gap": {
-        "reason": "an exact check with no LangWatch engine yet: the Python service runs it",
-        "closes": "exact checks run as code"
+        "reason": "as a guardrail the Python service still runs it (ADR-287)",
+        "closes": "guardrails of the exact checks run on the code engine"
       }
     },
     {

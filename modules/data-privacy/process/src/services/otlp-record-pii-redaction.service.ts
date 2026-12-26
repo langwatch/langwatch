@@ -11,8 +11,8 @@ import type {
 import type { TenantId } from "@langwatch/eventing";
 import {
   isHeldOutIdentifierAttribute,
-  redactAttributeNative,
-  redactStringNative,
+  redactAttributeInTurns,
+  redactStringInTurns,
   reservesModelOrToolName,
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
@@ -72,7 +72,7 @@ export class OtlpRecordPiiRedactionService {
    * `record` may be keyed by an addressing path rather than by the attribute name (the log and
    * metric pipelines flatten a decoded OTLP tree into one).
    */
-  private redactRecordNative({
+  private async redactRecordNative({
     record,
     policy,
     compiled,
@@ -85,11 +85,11 @@ export class OtlpRecordPiiRedactionService {
       piiExceptions: readonly RegExp[] | undefined;
     };
     attributeNames?: Record<string, string>;
-  }): void {
+  }): Promise<void> {
     for (const key of Object.keys(record)) {
       const value = record[key];
       if (value && value.length > 0) {
-        const { text } = redactAttributeNative({
+        const { text } = await redactAttributeInTurns({
           key: attributeNames?.[key] ?? key,
           value,
           policy,
@@ -104,7 +104,7 @@ export class OtlpRecordPiiRedactionService {
   }
 
   /** Native pass over a log record's body + attribute records. */
-  private applyNativeLogPass(
+  private async applyNativeLogPass(
     log: {
       body: string;
       attributes: Record<string, string>;
@@ -112,14 +112,14 @@ export class OtlpRecordPiiRedactionService {
       attributeNames?: Record<string, string>;
     },
     policy: ResolvedDataPrivacy,
-  ): void {
+  ): Promise<void> {
     if (!this.policy.nativePassActive(policy)) {
       return;
     }
 
     const compiled = this.policy.compileNativePatterns(policy);
     if (log.body) {
-      const { text } = redactStringNative({
+      const { text } = await redactStringInTurns({
         text: log.body,
         policy,
         compiledSecretPatterns: compiled.secrets,
@@ -130,13 +130,13 @@ export class OtlpRecordPiiRedactionService {
       }
     }
 
-    this.redactRecordNative({
+    await this.redactRecordNative({
       record: log.attributes,
       policy,
       compiled,
       attributeNames: log.attributeNames,
     });
-    this.redactRecordNative({
+    await this.redactRecordNative({
       record: log.resourceAttributes,
       policy,
       compiled,
@@ -179,7 +179,7 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    this.applyNativeLogPass(log, native.policy);
+    await this.applyNativeLogPass(log, native.policy);
     const lambda = this.policy.deriveLambdaAfterNative(native.policy);
     if (lambda) {
       await this.lambdaRedactLog(log, "STRICT", {
@@ -277,7 +277,7 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    this.applyNativeMetricPass(metric, native.policy);
+    await this.applyNativeMetricPass(metric, native.policy);
 
     const lambda = this.policy.deriveLambdaAfterNative(native.policy);
     if (lambda) {
@@ -292,23 +292,23 @@ export class OtlpRecordPiiRedactionService {
     }
   }
 
-  private applyNativeMetricPass(
+  private async applyNativeMetricPass(
     metric: {
       attributes: Record<string, string>;
       resourceAttributes: Record<string, string>;
       attributeNames?: Record<string, string>;
     },
     policy: ResolvedDataPrivacy,
-  ): void {
+  ): Promise<void> {
     if (!this.policy.nativePassActive(policy)) return;
     const compiled = this.policy.compileNativePatterns(policy);
-    this.redactRecordNative({
+    await this.redactRecordNative({
       record: metric.attributes,
       policy,
       compiled,
       attributeNames: metric.attributeNames,
     });
-    this.redactRecordNative({ record: metric.resourceAttributes, policy, compiled });
+    await this.redactRecordNative({ record: metric.resourceAttributes, policy, compiled });
   }
 
   private async lambdaRedactMetricAttributes(

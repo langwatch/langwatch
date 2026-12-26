@@ -155,25 +155,52 @@ describe("given a gen_ai.evaluation.result log record", () => {
   });
 
   describe("when its request reported the same evaluation before it", () => {
+    const result = (passed: string) => ({
+      ...RESULT,
+      "langwatch.evaluation.id": "eval_sent",
+      "langwatch.evaluation.passed": passed,
+    });
+
     /** @scenario "Two results of one evaluation in one log request keep the order they were sent in" */
     it("stores the later result though the earlier one is accepted last", async () => {
       const evaluation = await installedEvaluation();
-      const result = (passed: string) => ({
-        ...RESULT,
-        "langwatch.evaluation.id": "eval_sent",
-        "langwatch.evaluation.passed": passed,
-      });
+
+      await evaluation.hearLog(
+        resultLogRecord({ attributes: result("true"), recordId: "b".repeat(64) }),
+      );
+      await evaluation.hearLog(
+        resultLogRecord({ attributes: result("false"), isReportedAgainInRequest: true }),
+      );
+
+      expect(await evaluation.runs()).toMatchObject([{ evaluationId: "eval_sent", passed: true }]);
+    });
+
+    /** @scenario "A result of a later log request wins over an earlier request with several" */
+    it("stores the result of the request received last, however many the other one had", async () => {
+      const evaluation = await installedEvaluation();
+      const failed = { attributes: result("false") };
 
       await evaluation.hearLog(
         resultLogRecord({
           attributes: result("true"),
-          recordId: "b".repeat(64),
-          repeatInRequest: 1,
+          recordId: "e".repeat(64),
+          acceptedAt: OCCURRED_AT + 1,
         }),
       );
-      await evaluation.hearLog(resultLogRecord({ attributes: result("false") }));
+      for (const letter of ["b", "c"]) {
+        await evaluation.hearLog(
+          resultLogRecord({
+            ...failed,
+            recordId: letter.repeat(64),
+            isReportedAgainInRequest: true,
+          }),
+        );
+      }
+      await evaluation.hearLog(resultLogRecord({ ...failed, recordId: "d".repeat(64) }));
 
-      expect(await evaluation.runs()).toMatchObject([{ evaluationId: "eval_sent", passed: true }]);
+      expect(await evaluation.runs()).toMatchObject([
+        { evaluationId: "eval_sent", passed: true, completedAt: OCCURRED_AT + 1 },
+      ]);
     });
   });
 

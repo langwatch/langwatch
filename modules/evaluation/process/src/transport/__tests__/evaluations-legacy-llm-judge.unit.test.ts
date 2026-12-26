@@ -221,7 +221,7 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       const { call, judged, evaluate } = projectWith({ flag: ON });
 
       await call("openai/moderation", { data, settings: {} });
-      await call("langevals/basic", { data, settings: {} });
+      await call("langevals/sentiment", { data, settings: {} });
 
       expect(evaluate).toHaveBeenCalledTimes(2);
       expect(judged).toEqual([]);

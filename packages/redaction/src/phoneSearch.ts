@@ -24,6 +24,32 @@ function mayBeUsOrInternational(candidate: string): boolean {
 }
 
 /**
+ * Has the matcher go through the numbers that start in `[from, until)` alone, and says where it
+ * was in the text when it stopped. The library has no option for it.
+ */
+function limitSearch({
+  matcher,
+  from,
+  until,
+}: {
+  matcher: PhoneNumberMatcher;
+  from: number;
+  until: number;
+}): () => number {
+  let readTo = from;
+  const pattern: unknown = Reflect.get(matcher, "PATTERN");
+  if (!(pattern instanceof RegExp)) return () => readTo;
+  const exec = (text: string): RegExpExecArray | null => {
+    readTo = pattern.lastIndex;
+    const match = RegExp.prototype.exec.call(pattern, text);
+    return match !== null && match.index < until ? match : null;
+  };
+  Object.assign(pattern, { exec });
+  Object.assign(matcher, { searchIndex: from });
+  return () => readTo;
+}
+
+/**
  * The phone library over the readings of one text. The readings repeat most of their numbers, and
  * the library takes a tenth of a millisecond or more for each, so every answer is kept.
  */
@@ -31,9 +57,16 @@ export class PhoneSearch {
   private readonly verified = new Map<string, CandidateMatch | null>();
   private readonly regional = new Map<string, readonly NumberFound[]>();
 
-  /** International numbers and US ones, as `findPhoneNumbersInText` finds them. */
-  inText(text: string): { startsAt: number; endsAt: number }[] {
+  /**
+   * International numbers and US ones, as `findPhoneNumbersInText` finds them. `from` and `until`
+   * limit where a number may start; a later search goes on at `readTo`.
+   */
+  inText(
+    text: string,
+    { from = 0, until = Infinity }: { from?: number; until?: number } = {},
+  ): { found: { startsAt: number; endsAt: number }[]; readTo: number } {
     const matcher = new PhoneNumberMatcher(text, { defaultCountry: "US", v2: true });
+    const readTo = limitSearch({ matcher, from, until });
     const library: unknown = Reflect.get(matcher, "parseAndVerify");
     if (typeof library === "function") {
       const parse: ParseCandidate = library.bind(matcher);
@@ -43,7 +76,7 @@ export class PhoneSearch {
     }
     const found: { startsAt: number; endsAt: number }[] = [];
     while (matcher.hasNext()) found.push(matcher.next()!);
-    return found;
+    return { found, readTo: readTo() };
   }
 
   /** Numbers written the way `region` writes them, checked against its full number plan. */
