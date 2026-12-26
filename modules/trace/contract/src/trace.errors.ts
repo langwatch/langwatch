@@ -182,6 +182,23 @@ export class SpanNotFoundError extends NotFoundError {
   }
 }
 
+/**
+ * A span is not opened in the prompt playground for this viewer (#8549): it
+ * started before their plan's visibility window.
+ */
+export class SpanContentWithheldError extends HandledError {
+  declare readonly code: "span_content_withheld";
+  constructor(spanId: string, reason: "outside_visibility_window") {
+    super("span_content_withheld", "This span is older than your plan's visibility window", {
+      httpStatus: 403,
+      fault: "customer",
+      meta: { spanId, reason },
+      ...remediation("span_content_withheld"),
+    });
+    this.name = "SpanContentWithheldError";
+  }
+}
+
 export class PageTooDeepError extends HandledError {
   declare readonly code: "page_too_deep";
 
