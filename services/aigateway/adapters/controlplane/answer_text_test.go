@@ -84,6 +84,53 @@ func TestAnswerTextReadsEveryChoiceWhole(t *testing.T) {
 	}
 }
 
+/** @scenario "the tools the model ran itself are judged like any other call" */
+func TestAnswerTextReadsBuiltInCalls(t *testing.T) {
+	const action = `{"type":"search","query":"ana home address"}`
+	const said = `{"type":"message","content":[{"type":"output_text","text":"Done"}]}`
+	search := `{"type":"web_search_call","id":"ws_1","status":"completed","action":` + action + `}`
+	for name, test := range map[string]struct{ body, want string }{
+		"a web search": {`{"output":[` + search + `,` + said + `]}`, "Done\nweb_search\n" + action},
+		"a web search, streamed": {
+			`{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"in_progress"}}` +
+				`{"type":"response.output_item.done","output_index":0,"item":` + search + `}` +
+				`{"type":"response.output_text.delta","output_index":1,"content_index":0,"delta":"Done"}` +
+				`{"type":"response.completed","response":{"output":[` + search + `,` + said + `]}}`,
+			"Done\nweb_search\n" + action,
+		},
+		"a file search": {`{"output":[{"type":"file_search_call","queries":["salary"],"results":null}]}`, "file_search\n[\"salary\"]"},
+		"code":          {`{"output":[{"type":"code_interpreter_call","code":"1+1","outputs":null}]}`, "code_interpreter\n1+1"},
+		"a picture":     {`{"output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"iVBO"}]}`, "image_generation"},
+		"an unknown tool": {
+			`{"output":[{"type":"fax_call","number":"555"},` + said + `]}`,
+			"Done\nfax\n" + `{"type":"fax_call","number":"555"}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := answerText([]byte(test.body)); got != test.want {
+				t.Errorf("judged %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestAnswerTextPutsCallsAfterTheText(t *testing.T) {
+	for name, body := range map[string]string{
+		"whole": `{"content":[{"type":"tool_use","name":"send","input":{}},{"type":"text","text":"Done"}]}`,
+		"streamed": frames(
+			`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","name":"send","input":{}}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+			`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Done"}}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := answerText([]byte(body)); got != "Done\nsend\n{}" {
+				t.Errorf("judged %q", got)
+			}
+		})
+	}
+}
+
 /** @scenario "an answer the gateway cannot read is judged as it came" */
 func TestAnswerTextFallsBackToTheWholeBody(t *testing.T) {
 	for name, body := range map[string]string{

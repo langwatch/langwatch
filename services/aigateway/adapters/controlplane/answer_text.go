@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 // or not. Reasoning is left out. A body it finds no text in, or cannot read to
 // its end, is judged as it is, so no part of an answer goes unjudged.
 func answerText(body []byte) string {
-	answer := answerParts{seen: map[string]int{}}
+	answer := newAnswerParts()
 	if err := walkAnswer(body, answer.read); err != nil {
 		return string(body)
 	}
@@ -29,44 +30,75 @@ func answerText(body []byte) string {
 // answerParts joins the pieces of each part of an answer, in the order the
 // parts started. A key names one part, such as one choice or one tool call.
 type answerParts struct {
-	seen  map[string]int
-	parts []*strings.Builder
+	seen  map[string]*answerPart
+	parts []*answerPart
+}
+
+type answerPart struct {
+	key    string
+	pieces strings.Builder
+	// initial stands when no piece follows, as in a call without arguments.
+	initial string
+	isCall  bool
+}
+
+func newAnswerParts() answerParts {
+	return answerParts{seen: map[string]*answerPart{}}
+}
+
+func (a *answerParts) part(key string) *answerPart {
+	part, ok := a.seen[key]
+	if !ok {
+		part = &answerPart{key: key}
+		a.seen[key] = part
+		a.parts = append(a.parts, part)
+	}
+	return part
 }
 
 func (a *answerParts) add(key, piece string) {
-	if piece == "" {
-		return
+	if piece != "" {
+		a.part(key).pieces.WriteString(piece)
 	}
-	i, ok := a.seen[key]
-	if !ok {
-		i = len(a.parts)
-		a.seen[key] = i
-		a.parts = append(a.parts, &strings.Builder{})
-	}
-	a.parts[i].WriteString(piece)
 }
 
 // addCall adds a tool's name apart from its arguments, which stream after it.
 func (a *answerParts) addCall(key, name, arguments string) {
-	a.add(key+"/name", name)
-	a.add(key, arguments)
-}
-
-func (a *answerParts) has(prefix string) bool {
-	for key := range a.seen {
-		if strings.HasPrefix(key, prefix) {
-			return true
+	for _, half := range [][2]string{{key + "/name", name}, {key, arguments}} {
+		if half[1] != "" {
+			a.add(half[0], half[1])
+			a.part(half[0]).isCall = true
 		}
 	}
-	return false
 }
 
-func (a *answerParts) text() string {
-	texts := make([]string, 0, len(a.parts))
-	for _, part := range a.parts {
-		texts = append(texts, part.String())
+// fill takes the parts of other that have not been read yet.
+func (a *answerParts) fill(other answerParts) {
+	for _, part := range other.parts {
+		if _, ok := a.seen[part.key]; !ok {
+			a.seen[part.key] = part
+			a.parts = append(a.parts, part)
+		}
 	}
-	return strings.Join(texts, "\n")
+}
+
+// text is every text, then the name and the arguments of every call.
+func (a *answerParts) text() string {
+	var texts, calls []string
+	for _, part := range a.parts {
+		text := part.pieces.String()
+		if text == "" {
+			text = part.initial
+		}
+		switch {
+		case text == "":
+		case part.isCall:
+			calls = append(calls, text)
+		default:
+			texts = append(texts, text)
+		}
+	}
+	return strings.Join(append(texts, calls...), "\n")
 }
 
 // read takes one whole answer or one event of a streamed one.
@@ -147,10 +179,14 @@ func (a *answerParts) readAnthropicEvent(event gjson.Result) {
 	key := indexOf(event, 0)
 	if block := event.Get("content_block"); block.Exists() {
 		a.add(key, block.Get("text").String())
-		a.add(key+"/name", block.Get("name").String())
+		a.addCall(key, block.Get("name").String(), "")
+		if input := block.Get("input"); input.Exists() {
+			part := a.part(key)
+			part.initial, part.isCall = input.Raw, true
+		}
 	}
 	a.add(key, event.Get("delta.text").String())
-	a.add(key, event.Get("delta.partial_json").String())
+	a.addCall(key, "", event.Get("delta.partial_json").String())
 }
 
 func (a *answerParts) readAnthropicBlock(key string, block gjson.Result) {
@@ -160,63 +196,97 @@ func (a *answerParts) readAnthropicBlock(key string, block gjson.Result) {
 	}
 }
 
-// responsesPieces are the events of a streamed Responses answer that carry the
-// next piece of a text, a refusal or a tool call.
-var responsesPieces = map[string]bool{
-	"response.output_text.delta":                true,
-	"response.refusal.delta":                    true,
+// responsesCallPieces are the events of a streamed Responses answer that carry
+// the next piece of a tool call's input.
+var responsesCallPieces = map[string]bool{
 	"response.function_call_arguments.delta":    true,
 	"response.custom_tool_call_input.delta":     true,
 	"response.mcp_call_arguments.delta":         true,
 	"response.code_interpreter_call_code.delta": true,
 }
 
+// readResponsesEvent reads the pieces as they stream, then takes from each
+// finished item, and from the finished answer, what did not stream.
 func (a *answerParts) readResponsesEvent(kind string, event gjson.Result) {
-	key := "item" + event.Get("output_index").String() + "/"
-	if responsesPieces[kind] {
-		a.add(key+event.Get("content_index").String(), event.Get("delta").String())
-		return
-	}
-	switch kind {
-	case "response.output_item.added":
-		a.add(key+"name", event.Get("item.name").String())
-	case "response.output_item.done":
-		if !a.has(key) {
-			a.readResponsesItem(key, event.Get("item"))
-		}
-	case "response.completed", "response.incomplete", "response.failed":
+	key := responsesItemKey(int(event.Get("output_index").Int()))
+	part := key + "/part" + strconv.FormatInt(event.Get("content_index").Int(), 10)
+	piece := event.Get("delta").String()
+	switch {
+	case kind == "response.output_text.delta":
+		a.add(part, piece)
+	case kind == "response.refusal.delta":
+		a.add(part+"/refusal", piece)
+	case responsesCallPieces[kind]:
+		a.addCall(key, "", piece)
+	case kind == "response.output_item.added":
+		a.addCall(key, responsesCallName(event.Get("item")), "")
+	case kind == "response.output_item.done":
+		a.readResponsesItem(key, event.Get("item"))
+	case event.Get("response.output").IsArray():
 		a.readResponsesOutput(event.Get("response.output"))
 	}
 }
 
-// readResponsesOutput takes the whole answer, leaving out the items whose
-// pieces were read while it streamed.
 func (a *answerParts) readResponsesOutput(output gjson.Result) {
 	for i, item := range output.Array() {
-		if key := "item" + strconv.Itoa(i) + "/"; !a.has(key) {
-			a.readResponsesItem(key, item)
-		}
+		a.readResponsesItem(responsesItemKey(i), item)
 	}
+}
+
+func responsesItemKey(place int) string {
+	return "item" + strconv.Itoa(place)
 }
 
 func (a *answerParts) readResponsesItem(key string, item gjson.Result) {
 	if item.Get("type").String() == "reasoning" {
 		return
 	}
-	a.readText(key, item.Get("content"))
-	a.add(key+"name", item.Get("name").String())
-	for _, field := range []string{"arguments", "input", "code"} {
-		a.add(key+field, item.Get(field).String())
+	whole := newAnswerParts()
+	whole.readText(key, item.Get("content"))
+	if name := responsesCallName(item); name != "" {
+		whole.addCall(key, name, responsesCallInput(item))
 	}
+	a.fill(whole)
+}
+
+// responsesCallName is the called tool's name. A built-in tool has none, and
+// goes by its type: "web_search" for a web_search_call.
+func responsesCallName(item gjson.Result) string {
+	if name := item.Get("name").String(); name != "" {
+		return name
+	}
+	name, _ := strings.CutSuffix(item.Get("type").String(), "_call")
+	if name == item.Get("type").String() {
+		return ""
+	}
+	return name
+}
+
+// responsesCallInput is what the model gave the tool, which each built-in tool
+// keeps in its own field. A call with none of them is judged as it is, unless
+// all it has is its state or the picture it made.
+func responsesCallInput(item gjson.Result) string {
+	for _, field := range []string{"arguments", "input", "code", "action", "actions", "operation", "queries", "revised_prompt"} {
+		if input := item.Get(field); input.Exists() {
+			return input.String()
+		}
+	}
+	for field := range item.Map() {
+		if !slices.Contains([]string{"type", "id", "call_id", "status", "name", "result"}, field) {
+			return item.Raw
+		}
+	}
+	return ""
 }
 
 func (a *answerParts) readTranscript(kind string, event gjson.Result) {
-	switch {
-	case kind == "transcript.text.delta":
+	if kind == "transcript.text.delta" {
 		a.add("transcript", event.Get("delta").String())
-	case !a.has("transcript"):
-		a.add("transcript", event.Get("text").String())
+		return
 	}
+	whole := newAnswerParts()
+	whole.add("transcript", event.Get("text").String())
+	a.fill(whole)
 }
 
 // indexOf is the part's own index, or its place in the list when it has none.
