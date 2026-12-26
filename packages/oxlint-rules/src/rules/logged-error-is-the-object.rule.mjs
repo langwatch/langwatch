@@ -57,33 +57,61 @@ function isLogCall(node) {
 }
 
 /** A trace is stored and shown like a log line. */
-function isSpanCall({ context, node }) {
+function isSpanCall(node) {
   const callee = unwrap(node.callee);
   if (callee.type !== "MemberExpression" || callee.computed) return false;
 
-  return (
-    SPAN_METHOD.test(callee.property.name) &&
-    SPAN_NAME.test(lastName(callee.object) ?? "") &&
-    !(
-      callee.property.name === "setStatus" &&
-      recordsItsError({ context, node, span: callee.object })
-    )
-  );
+  return SPAN_METHOD.test(callee.property.name) && SPAN_NAME.test(lastName(callee.object) ?? "");
 }
 
-/** Beside `recordException` on one span the exporter withholds a status that is not ours. */
-function recordsItsError({ context, node, span }) {
+/**
+ * The errors `recordException` puts on the span whose status this call sets. The exporter
+ * withholds a status beside one of them that is not ours, so its message may stand there.
+ */
+function errorsRecordedBeside({ context, node }) {
+  const { object: span, property } = unwrap(node.callee);
+  if (property.name !== "setStatus") return [];
   let scope = node.parent;
   while (scope.parent && !isFunction(scope)) scope = scope.parent;
   const textOf = (each) => context.sourceCode.getText(unwrap(each));
 
-  return callsUnder(scope.body).some((call) => {
-    const callee = unwrap(call.callee);
-    const isRecording =
-      callee.type === "MemberExpression" && callee.property.name === "recordException";
+  return callsUnder(scope.body)
+    .filter((call) => {
+      const callee = unwrap(call.callee);
+      const isRecording =
+        callee.type === "MemberExpression" && callee.property.name === "recordException";
 
-    return isRecording && textOf(callee.object) === textOf(span);
-  });
+      return isRecording && textOf(callee.object) === textOf(span);
+    })
+    .flatMap((call) => errorsIn(call.arguments[0]));
+}
+
+/** `error`, and in `error instanceof Error ? error : String(error)` the error of each side. */
+function errorsIn(node) {
+  const inner = unwrap(node);
+  if (inner?.type === "ConditionalExpression") {
+    return [...errorsIn(inner.consequent), ...errorsIn(inner.alternate)];
+  }
+  const isString = inner?.type === "CallExpression" && unwrap(inner.callee).name === "String";
+
+  return isString ? errorsIn(inner.arguments[0]) : [inner].filter(Boolean);
+}
+
+/** The same words for the same variable: a parameter of a helper can share its name. */
+function isRecorded({ trail, node }) {
+  const { context, recordedErrors } = trail;
+  const rootOf = (each) => {
+    let root = unwrap(each);
+    while (root?.type === "MemberExpression") root = unwrap(root.object);
+
+    return root?.type === "Identifier" ? definitionOf({ context, identifier: root }) : undefined;
+  };
+
+  return recordedErrors.some(
+    (error) =>
+      context.sourceCode.getText(error) === context.sourceCode.getText(unwrap(node)) &&
+      rootOf(error) === rootOf(node),
+  );
 }
 
 function isFunction(node) {
@@ -146,6 +174,7 @@ function isErrorTextTakenApart({ trail, node }) {
 function isForeignError({ trail, node }) {
   const { context } = trail;
   const inner = unwrap(node);
+  if (inner && isRecorded({ trail, node: inner })) return false;
   // `result.errors[0]`
   if (inner?.type === "MemberExpression" && inner.computed) {
     return ERROR_LIST_NAME.test(lastName(inner.object) ?? "");
@@ -164,9 +193,10 @@ function isForeignError({ trail, node }) {
   );
 }
 
-/** An error made with `new` here, or given to this helper by the code that made it. */
+/** An error made with `new` here, given to this helper by its maker, or recorded on the span. */
 function isBuiltHere({ trail, node }) {
   const inner = unwrap(node);
+  if (inner && isRecorded({ trail, node: inner })) return true;
   if (inner?.type !== "Identifier") return inner?.type === "NewExpression";
   const { context } = trail;
   const definition = definitionOf({ context, identifier: inner });
@@ -238,6 +268,8 @@ function callGivesErrorText({ trail, node }) {
 /** `error.message` or `error.stack`, also of the `reason` a promise was rejected with. */
 function isErrorMessage({ trail, node }) {
   if (node.computed || !ERROR_TEXT_FIELD.test(node.property.name)) return false;
+
+  if (isRecorded({ trail, node: node.object })) return false;
 
   return lastName(node.object) === "reason" || isForeignError({ trail, node: node.object });
 }
@@ -314,10 +346,11 @@ export const loggedErrorIsTheObjectRule = defineRule({
     return {
       CallExpression(node) {
         const isLog = isLogCall(node);
-        if (!isLog && !isSpanCall({ context, node })) return;
+        if (!isLog && !isSpanCall(node)) return;
+        const recordedErrors = isLog ? [] : errorsRecordedBeside({ context, node });
 
         for (const field of node.arguments.flatMap(fieldsOf)) {
-          const messageId = findingOf({ context, field, isLog });
+          const messageId = findingOf({ context, field, isLog, recordedErrors });
           if (messageId) context.report({ node: field, messageId });
         }
       },
@@ -326,9 +359,9 @@ export const loggedErrorIsTheObjectRule = defineRule({
 });
 
 /** Which text a field of the call holds, if any. */
-function findingOf({ context, field, isLog }) {
+function findingOf({ context, field, isLog, recordedErrors }) {
   const value = field.type === "Property" ? field.value : (field.argument ?? field);
-  const trail = { context, depth: 0, errorParameters: [], builtParameters: [] };
+  const trail = { context, depth: 0, errorParameters: [], builtParameters: [], recordedErrors };
   if (holdsErrorText({ trail, node: value })) return isLog ? "errorText" : "spanErrorText";
 
   return isLog && holdsUnreadText({ field, value }) ? "unreadText" : undefined;

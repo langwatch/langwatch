@@ -285,6 +285,56 @@ describe("given production code", () => {
     });
   });
 
+  describe("when the span recorded one error and its status names one", () => {
+    /** @scenario "An error's message on a span is refused" */
+    it("reports the message of any other error", () => {
+      expect(
+        report([
+          "function other(error) {",
+          '  span.recordException(new Error("local failure"));',
+          "  span.setStatus({ code: ERROR, message: error.message });",
+          "}",
+          "function under(error) {",
+          "  span.recordException(error);",
+          "  span.setStatus({ code: ERROR, message: error.cause.message });",
+          "}",
+          "function shadowed(error) {",
+          "  span.recordException(error);",
+          "  try { flush(); } catch (error) {",
+          "    span.setStatus({ code: ERROR, message: error.message });",
+          "  }",
+          "}",
+        ]),
+      ).toEqual([
+        ["spanErrorText", 3],
+        ["spanErrorText", 7],
+        ["spanErrorText", 12],
+      ]);
+    });
+
+    /** @scenario "An error's message on a span is refused" */
+    it("allows the message of that error, whichever way it is written", () => {
+      expect(
+        report([
+          "const textOf = (error) => (error instanceof Error ? error.message : String(error));",
+          "function narrowed(error) {",
+          "  span.recordException(error instanceof Error ? error : String(error));",
+          "  span.setStatus({ code: ERROR, message: textOf(error) });",
+          "}",
+          "function kept(error) {",
+          "  const { message } = error;",
+          "  span.setStatus({ code: ERROR, message });",
+          "  span.recordException(error as Error);",
+          "}",
+          "function refused(result) {",
+          "  span.recordException(result.reason);",
+          "  span.setStatus({ code: ERROR, message: result.reason.message });",
+          "}",
+        ]),
+      ).toEqual([]);
+    });
+  });
+
   describe("when a log field holds input nothing has read", () => {
     /** @scenario "Input or an answer as it arrived is refused in a log line" */
     it("reports the field, never its length", () => {

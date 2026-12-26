@@ -61,7 +61,7 @@ Feature: The logged-error-is-the-object lint rule
     Given span attributes, span events and a span's status that hold an error's message, and one that holds its name
     When the logged-error-is-the-object rule runs over them
     Then it reports spanErrorText on each that holds the message
-    And not on a status beside a `recordException` on the same span in the same function
+    And not on a status that holds the message of the error a `recordException` in the same function puts on that span
 
   @unit
   Scenario: Input or an answer as it arrived is refused in a log line
