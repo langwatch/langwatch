@@ -1510,6 +1510,8 @@ export type WorkflowExecutionInput = {
   parentTrace?: { traceId: string; parentSpanId: string };
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  timeoutMs?: number | undefined;
   /** False where the caller retries a pending run key itself, so the waits never stack. */
   waitForPendingGrant?: boolean;
   onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
@@ -1527,7 +1529,7 @@ export type WorkflowNlpDispatchInput = {
   origin: WorkflowRunOrigin;
   causalityDepth?: number;
   parentTrace?: { traceId: string; parentSpanId: string };
-  /** A deadline for the whole call; absent imposes none. */
+  /** A deadline for the whole call; absent, the longest the engine call can take. */
   timeoutMs?: number;
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal;

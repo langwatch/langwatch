@@ -1,4 +1,4 @@
-import type { ProtocolConnection } from "@langwatch/api";
+import type { ProtocolConnection } from "@langwatch/api/protocol-connection";
 import type {
   Actor,
   AuthzPermission,
