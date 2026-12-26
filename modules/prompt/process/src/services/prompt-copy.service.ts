@@ -3,6 +3,7 @@ import {
   handleSchema,
   hoistSystemMessage,
   HandleGenerationError,
+  PromptHandleTakenError,
   type PromptScope,
 } from "@langwatch/prompt-contract";
 
@@ -49,18 +50,19 @@ export class PromptCopyService {
     const source = await this.read.getPromptByIdOrHandle({ idOrHandle, projectId });
 
     const baseHandle = this.deriveBaseHandle(source);
-    const handle = await this.generateUniqueHandle({
+
+    return this.createUnderFreeHandle({
       candidateFor: (attempt) => `${baseHandle}-${attempt + 1}`,
       projectId,
       scope: source.scope,
-    });
-
-    return this.write.createPrompt({
-      ...this.buildCreateParamsFromSource(source),
-      projectId,
-      handle,
-      authorId,
-      commitMessage: `Duplicated from "${baseHandle}"`,
+      create: (handle) =>
+        this.write.createPrompt({
+          ...this.buildCreateParamsFromSource(source),
+          projectId,
+          handle,
+          authorId,
+          commitMessage: `Duplicated from "${baseHandle}"`,
+        }),
     });
   }
 
@@ -82,19 +84,19 @@ export class PromptCopyService {
     });
 
     const baseHandle = this.deriveBaseHandle(source);
-    const handle = await this.generateUniqueHandle({
+    const copied = await this.createUnderFreeHandle({
       // The bare handle is free in most target projects, so try it first.
       candidateFor: (attempt) => (attempt === 0 ? baseHandle : `${baseHandle}_copy${attempt}`),
       projectId: targetProjectId,
       scope: source.scope,
-    });
-
-    const copied = await this.write.createPrompt({
-      ...this.buildCreateParamsFromSource(source),
-      projectId: targetProjectId,
-      handle,
-      authorId,
-      commitMessage: `Copied from "${baseHandle}"`,
+      create: (handle) =>
+        this.write.createPrompt({
+          ...this.buildCreateParamsFromSource(source),
+          projectId: targetProjectId,
+          handle,
+          authorId,
+          commitMessage: `Copied from "${baseHandle}"`,
+        }),
     });
 
     await this.repository.setCopiedFromPrompt({
@@ -107,16 +109,18 @@ export class PromptCopyService {
   }
 
   /**
-   * Finds the first handle no other prompt in the project has taken. `candidateFor(0)` is
-   * the first handle tried.
+   * Creates the prompt under the first handle it can claim. `candidateFor(0)` is the first
+   * handle tried. The probe only skips handles known to be taken: a concurrent request can
+   * still claim one before the insert, so a taken-handle refusal moves on to the next one.
    */
-  private async generateUniqueHandle(params: {
+  private async createUnderFreeHandle<Result>(params: {
     candidateFor: (attempt: number) => string;
     projectId: string;
     scope: PromptScope;
+    create: (handle: string) => Promise<Result>;
     maxAttempts?: number;
-  }): Promise<string> {
-    const { candidateFor, projectId, scope, maxAttempts = 100 } = params;
+  }): Promise<Result> {
+    const { candidateFor, projectId, scope, create, maxAttempts = 100 } = params;
 
     for (let attempt = 0; attempt <= maxAttempts; attempt++) {
       const handle = candidateFor(attempt);
@@ -125,9 +129,12 @@ export class PromptCopyService {
         projectId,
         scope,
       });
+      if (!isAvailable) continue;
 
-      if (isAvailable) {
-        return handle;
+      try {
+        return await create(handle);
+      } catch (error) {
+        if (!(error instanceof PromptHandleTakenError)) throw error;
       }
     }
 
