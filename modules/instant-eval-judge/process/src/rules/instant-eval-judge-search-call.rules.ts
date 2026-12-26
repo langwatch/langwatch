@@ -11,6 +11,7 @@ import {
   instantEvalJudgeEnabledFallbacksOf,
   SEARCH_ROUTE,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
   type InstantEvalRoutedSearchCall,
@@ -40,12 +41,15 @@ export function instantEvalJudgeSearchCallOf({
   questions,
   coverage = "yes_no",
   isGuardrail = false,
+  route = isGuardrail ? GUARDRAIL_ROUTE : SEARCH_ROUTE,
 }: InstantEvalRoutedSearchCallInput & {
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   isCloud: boolean;
   /** False where the table names none: a call left unrouted there would have no answer. */
   hasHostedClassifier?: boolean;
+  /** The route a call already carries, whose own mode and token count choose the backends. */
+  route?: InstantEvalJudgeRouteRequest;
 }): InstantEvalRoutedSearchCall {
   if (!isCloud) return UNROUTED;
   const isEveryCall = coverage === "every_call" || !hasHostedClassifier;
@@ -53,11 +57,11 @@ export function instantEvalJudgeSearchCallOf({
   // No group where nothing is asked, or where the table routes no slot for a kind that is.
   const groups = instantEvalJudgeKindGroupsOf({ questions, table });
   if (groups.length === 0) return UNROUTED;
-  const route = isGuardrail ? GUARDRAIL_ROUTE : SEARCH_ROUTE;
   let ceilingNanoUsd = 0;
+  let isAnyReachingAnLlm = false;
   for (const { kind, questions: asked } of groups) {
     const plan = instantEvalJudgeRoutePlanOf({ route, text, questions: asked, table, kind });
-    if (!isReachingAnLlm({ legs: plan, table })) return UNROUTED;
+    isAnyReachingAnLlm ||= isReachingAnLlm({ legs: plan, table });
     ceilingNanoUsd += instantEvalJudgeSearchCeilingNanoUsd({
       plan,
       table,
@@ -66,7 +70,11 @@ export function instantEvalJudgeSearchCallOf({
       questions: asked,
     });
   }
-  if (!Number.isFinite(ceilingNanoUsd)) return UNROUTED;
+  // With no classifier the judge routes a call anyway, so one whose own backends are off is held
+  // as routed too: this text may be a probe whose length bucket is not the one the rows fall in.
+  const isRoutedAnyway = !hasHostedClassifier && (isGuardrail || isSearchReachingAnLlm({ table }));
+  const isKept = isAnyReachingAnLlm || isRoutedAnyway;
+  if (!isKept || !Number.isFinite(ceilingNanoUsd)) return UNROUTED;
   return {
     outcome: "routed",
     ceilingNanoUsd,

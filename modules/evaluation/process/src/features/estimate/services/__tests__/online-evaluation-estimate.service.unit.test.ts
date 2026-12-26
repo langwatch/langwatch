@@ -45,7 +45,7 @@ import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
-import { EvaluationJudgeRouteChoiceService } from "../../../../services/evaluation-judge-route-choice.service.ts";
+import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
 import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import {
   EvaluationEditorFlagService,
@@ -254,7 +254,7 @@ function serviceOf({
       isManagedProvider: ({ organizationId, provider }) =>
         managed && organizationId === "organization_1" && provider === "openai",
     }),
-    routes: EvaluationJudgeRouteChoiceService.create({
+    routes: EvaluationJudgeRouteService.create({
       judges: createApiFixture<InstantEvalJudgeApi>({
         routedSearchCall: async (input) => {
           routedCalls.push(input);

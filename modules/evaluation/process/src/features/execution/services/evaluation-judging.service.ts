@@ -40,14 +40,16 @@ import {
   instantEvalRecalledResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
-import { EvaluationJudgeRouteChoiceService } from "../../../services/evaluation-judge-route-choice.service.ts";
-import type { EvaluationJudgeRouting } from "../../../services/evaluation-judge-routing.service.ts";
 import { EvaluationDecisionMediaService } from "./evaluation-decision-media.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import {
   EvaluationJudgeRefusalService,
   type EvaluationPlanReader,
 } from "./evaluation-judge-refusal.service.ts";
+import {
+  EvaluationJudgeRouteService,
+  type EvaluationJudgeRouting,
+} from "../../../services/evaluation-judge-route.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -76,8 +78,9 @@ type EvaluationJudgingDeps = Readonly<{
 }>;
 
 type RecallCall = Parameters<EvaluationJudgingDeps["monitorJudgments"]["recall"]>[0];
-type JudgeRouteCall = Parameters<EvaluationJudgeRouteChoiceService["findRoute"]>[0];
-type DecisionResolution = JudgeRouteCall["resolved"];
+type DecisionResolution = Awaited<
+  ReturnType<EvaluationJudgingDeps["decisionModels"]["resolveDecisionModel"]>
+>;
 
 /** A judge call's result, and the judgement it read when the classifier answered. */
 type JudgedAnswer = {
@@ -118,12 +121,12 @@ function judgeOptionsOf({
 export class EvaluationJudgingService {
   private readonly decisionMedia: EvaluationDecisionMediaService;
   private readonly refusals: EvaluationJudgeRefusalService;
-  private readonly routes: EvaluationJudgeRouteChoiceService;
+  private readonly routes: EvaluationJudgeRouteService;
 
   private constructor(private readonly deps: EvaluationJudgingDeps) {
     this.decisionMedia = EvaluationDecisionMediaService.create(deps);
     this.refusals = EvaluationJudgeRefusalService.create(deps);
-    this.routes = EvaluationJudgeRouteChoiceService.create(deps);
+    this.routes = EvaluationJudgeRouteService.create(deps);
   }
 
   static create(deps: EvaluationJudgingDeps): EvaluationJudgingService {
@@ -377,16 +380,20 @@ export class EvaluationJudgingService {
     text,
     questions,
     ...call
-  }: Omit<RecallCall, "judgeModel"> &
-    Pick<JudgeRouteCall, "resolved" | "isRoutable" | "isGuardrail" | "text" | "questions">) {
-    const route = await this.routes.findRoute({
-      projectId: call.projectId,
-      organizationOf: call.organizationOf,
-      resolved,
+  }: Omit<RecallCall, "judgeModel"> & {
+    resolved: DecisionResolution;
+    isRoutable: boolean;
+    isGuardrail: boolean;
+    text: string;
+    questions: readonly InstantEvalQuestion[];
+  }) {
+    const { route } = await this.routes.routingOf({
+      isHostedModel: resolved.kind === "langwatch",
       isRoutable,
       isGuardrail,
       text,
       questions,
+      call,
     });
     const recall = await this.deps.monitorJudgments.recall({
       ...call,

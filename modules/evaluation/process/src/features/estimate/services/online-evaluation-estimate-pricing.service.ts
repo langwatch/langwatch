@@ -18,7 +18,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import { instantEvalJudgePickOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
-import type { EvaluationJudgeRouteChoiceService } from "../../../services/evaluation-judge-route-choice.service.ts";
+import type { EvaluationJudgeRouteService } from "../../../services/evaluation-judge-route.service.ts";
 import {
   estimatedDecisionCallOf,
   priceEstimateCall,
@@ -34,7 +34,7 @@ export type OnlineEvaluationEstimatePricingDeps = Readonly<{
     "estimateCost" | "listCosts" | "isManagedProvider" | "resolveDecisionModel"
   >;
   /** The judge's own routing rule, so a call is priced as routed only when it would be. */
-  routes: Pick<EvaluationJudgeRouteChoiceService, "findRoute">;
+  routes: Pick<EvaluationJudgeRouteService, "routingOf">;
   /** What the judge's own route would charge a call, so the estimate matches the charge. */
   judges: Pick<InstantEvalJudgeApi, "routedJudgeEstimate">;
   projects: Pick<ProjectApi, "findOrganizationId">;
@@ -125,16 +125,17 @@ export class OnlineEvaluationEstimatePricingService {
         ...(pick.decisionModel === undefined ? {} : { model: pick.decisionModel }),
       });
       if (resolved.kind !== "langwatch") return "own_model";
-      const route = await this.deps.routes.findRoute({
-        projectId,
-        organizationOf: () => this.deps.projects.findOrganizationId(projectId),
-        resolved,
+      return await this.deps.routes.routingOf({
+        isHostedModel: true,
         isRoutable: pick.isRoutable ?? false,
         // The online evaluation editor writes no guardrail: one is edited in its own drawer.
         isGuardrail: false,
         ...call,
+        call: {
+          projectId,
+          organizationOf: () => this.deps.projects.findOrganizationId(projectId),
+        },
       });
-      return route ? { route } : {};
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },

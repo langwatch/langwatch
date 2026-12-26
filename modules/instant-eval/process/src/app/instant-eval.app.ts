@@ -995,6 +995,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     costUsd: number;
     priceUsd: number;
     occurredAt: Instant;
+    batchId?: string;
   }): Promise<void> {
     return this.hostedSpend.recordSpend(input);
   }

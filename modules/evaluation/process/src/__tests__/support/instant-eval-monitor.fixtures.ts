@@ -22,7 +22,7 @@ import { EvaluationExecutionReceiptService } from "../../features/execution/serv
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import type { EvaluationPlanReader } from "../../features/execution/services/evaluation-judge-refusal.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
-import type { EvaluationJudgeRouting } from "../../services/evaluation-judge-routing.service.ts";
+import type { EvaluationJudgeRouting } from "../../services/evaluation-judge-route.service.ts";
 import {
   buildExecutionDeps,
   buildMonitor,

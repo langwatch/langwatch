@@ -157,7 +157,7 @@ import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rul
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
 import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
-import { EvaluationJudgeRouteChoiceService } from "../services/evaluation-judge-route-choice.service.ts";
+import { EvaluationJudgeRouteService } from "../services/evaluation-judge-route.service.ts";
 import { EvaluationJudgeRoutingService } from "../services/evaluation-judge-routing.service.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { EvaluationRetentionDaysService } from "../services/evaluation-retention-days.service.ts";
@@ -505,7 +505,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
       }),
-      routes: EvaluationJudgeRouteChoiceService.create({
+      routes: EvaluationJudgeRouteService.create({
         judges: dependencies.judges,
         judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
       }),
@@ -676,7 +676,7 @@ export class EvaluationModule implements EvaluationApiContract {
           modelProviders: dependencies.modelProviders,
           projects: dependencies.projects,
           editorFlag,
-          routes: EvaluationJudgeRouteChoiceService.create({
+          routes: EvaluationJudgeRouteService.create({
             judges: dependencies.judges,
             judgeRouting: EvaluationJudgeRoutingService.create({
               flags: dependencies.featureFlags,

@@ -22,7 +22,7 @@ import { Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
-import { EvaluationJudgeRouteChoiceService } from "../../../../services/evaluation-judge-route-choice.service.ts";
+import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
 import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
@@ -188,7 +188,7 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         listCosts: async () => [],
         isManagedProvider: () => false,
       }),
-      routes: EvaluationJudgeRouteChoiceService.create({
+      routes: EvaluationJudgeRouteService.create({
         judges: createApiFixture<InstantEvalJudgeApi>(),
         judgeRouting: EvaluationJudgeRoutingService.create({
           flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),

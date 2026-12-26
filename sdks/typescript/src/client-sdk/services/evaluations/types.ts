@@ -46,7 +46,7 @@ export type EvaluateOptions = {
   /**
    * Thread whose stored turns a guardrail judges. Needs a `traces:view` key and LangWatch 3.38.0 or
    * later with the new online evaluations editor on; other servers ignore it, so alone it can pass
-   * unjudged. Always send the newest message in `data`, or the whole `conversation` if it is a list.
+   * unjudged. Always send the newest message in `data`, or the whole list as `conversation`.
    */
   threadId?: string;
 };

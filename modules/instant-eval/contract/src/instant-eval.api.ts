@@ -289,6 +289,8 @@ export interface InstantEvalApi {
     costUsd: number;
     priceUsd: number;
     occurredAt: Instant;
+    /** The caller's id for this spend, the same on a retry, so it is billed once. */
+    batchId?: string;
   }): Promise<void>;
 
   /**
