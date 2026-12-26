@@ -37,9 +37,14 @@ const INCLUDED = /--index\W+(\d+(?:\s*,\s*\d+)*)/;
 
 function printsNoRow(command: string): boolean {
   if (TABLE_OUTPUT.test(command)) return false;
-  // The CLI applies the last filter it is given.
-  const filter = [...command.matchAll(JQ_FILTER)].at(-1)?.[2]?.replaceAll(/\s+/g, " ").trim();
-  return filter !== undefined && PRINTS_NO_ROW.some((shape) => shape.test(filter));
+  // Which filter wins depends on where each one stands, so every one has to print no row.
+  const filters = [...command.matchAll(JQ_FILTER)].map(([, , filter]) =>
+    (filter ?? "").replaceAll(/\s+/g, " ").trim(),
+  );
+  return (
+    filters.length > 0 &&
+    filters.every((filter) => PRINTS_NO_ROW.some((shape) => shape.test(filter)))
+  );
 }
 
 const plain = (text: string) =>
