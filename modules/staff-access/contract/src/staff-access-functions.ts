@@ -54,7 +54,10 @@ export {
   STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
 };
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
-export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
+export {
+  STAFF_ACCESS_FAILED_ERASURES_LISTED,
+  STAFF_ACCESS_TRACE_LIMITS,
+} from "./staff-access-functions-traces.ts";
 export {
   STAFF_ACCESS_LOG_LIMITS,
   STAFF_ACCESS_PROJECT_LOG_MESSAGE_IDS,

@@ -162,7 +162,7 @@ export const STAFF_ACCESS_TRACE_FUNCTIONS = {
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
-/** Said by both erasure functions. Spec: staff-access-functions-erasures.feature (ADR-217 §9) */
+/** Said by the leftover and repeat functions. See ADR-217 §9. */
 const COUNTED =
   "Counted are the trace module's own tables and the traces' events; rows other modules hold, " +
   "such as evaluations and logs, are not. ";
@@ -194,7 +194,66 @@ const repeatedRequestDefinition = z
   })
   .strict();
 
+/** The most failed requests one answer names per organization, oldest first. */
+export const STAFF_ACCESS_FAILED_ERASURES_LISTED = 20;
+
+const failedRequestDefinition = z
+  .object({
+    requestId: z.string(),
+    requestedAt: isoTime,
+    /** When a module, or the marking of the traces, last gave up. */
+    failedAt: isoTime.nullable(),
+    /** How often it was retried before. */
+    retries: z.number().int(),
+    traces: z.number().int(),
+    erasedTraces: z.number().int(),
+    projects: z.array(
+      z
+        .object({
+          projectId: z.string(),
+          /** Parts of the project's traces some module could not erase. */
+          failedChunks: z.number().int(),
+          failedModules: z.array(z.string()),
+          /** True when the traces were not all marked for erasure yet. */
+          isMarkingStopped: z.boolean(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+const organizationFailuresDefinition = z
+  .object({
+    organizationId: z.string(),
+    /** Every request that reads failed, also those left out of `requests`. */
+    failedRequests: z.number().int(),
+    requests: z.array(failedRequestDefinition).max(STAFF_ACCESS_FAILED_ERASURES_LISTED),
+  })
+  .strict();
+
 export const STAFF_ACCESS_ERASURE_FUNCTIONS = {
+  "platform.failed_erasures": entry({
+    title: "Organizations whose GDPR erasure requests failed and wait for a retry",
+    scope: "platform",
+    answers:
+      "Which erasure requests read Failed, with the projects, the modules that could not erase " +
+      `and how many parts, and how often each was retried. The oldest ${STAFF_ACCESS_FAILED_ERASURES_LISTED} ` +
+      "per organization are named, and all are counted. No trace ID, person or error text. " +
+      SCAN_PAGES,
+    input: z.object({ ...pageInput }).strict(),
+    output: staffAccessPageSchema(organizationFailuresDefinition),
+  }),
+  "traces.retry_erasure": entry({
+    title: "Retry an organization's failed GDPR erasure request (deletes data)",
+    scope: "org",
+    writes: true,
+    answers:
+      "Does what Retry does on the Data deletion page: the modules that failed erase the failed " +
+      "parts again, and the request's record shows the retry. Answers how many parts are retried, " +
+      "zero when the request is not failed. platform.failed_erasures names the requests.",
+    input: z.object({ requestId: z.string().min(1).max(200) }).strict(),
+    output: z.object({ requestId: z.string(), retriedParts: z.number().int() }).strict(),
+  }),
   "platform.erasure_leftovers": entry({
     title: "Organizations whose finished GDPR erasure requests left rows behind",
     scope: "platform",
