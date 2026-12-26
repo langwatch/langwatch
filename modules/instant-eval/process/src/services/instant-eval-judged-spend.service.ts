@@ -14,7 +14,7 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalPricing,
 } from "@langwatch/instant-eval-judge-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
 import type { InstantEvalOutcomeCommands } from "../eventing/instant-eval-processing.intent.ts";
@@ -62,6 +62,8 @@ interface InstantEvalJudgedSpendPeers {
   pricing: InstantEvalPricing;
   /** Between two attempts at a spend beside a run or query. */
   wait?: (ms: number) => Promise<unknown>;
+  /** Where a spend given up on is logged with its amounts. */
+  logger?: Pick<Logger, "error">;
 }
 
 export class InstantEvalJudgedSpendService {
@@ -138,7 +140,7 @@ export class InstantEvalJudgedSpendService {
         return true;
       } catch (error) {
         if (attempt < BESIDE_ATTEMPTS) await wait(BESIDE_RETRY_WAIT_MS * attempt);
-        else logger.error({ ...context, error }, lostMessage);
+        else (this.peers.logger ?? logger).error({ ...context, error }, lostMessage);
       }
     }
     return false;

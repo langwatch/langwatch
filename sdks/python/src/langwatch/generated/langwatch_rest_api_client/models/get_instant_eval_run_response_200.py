@@ -41,7 +41,7 @@ class GetInstantEvalRunResponse200:
         tokens (int): Input tokens the judge billed for.
         price_usd (float): What you have been charged for this run so far, in United States dollars. The rows judged are
             charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be
-            after the run ends.
+            after the run ends; if adding it fails, it is billed but missing here.
         error (None | str): The code of the failure that ended the run, when one did.
         created_at (str): When the run was accepted.
         updated_at (str): When the run was last written to.

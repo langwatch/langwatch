@@ -415,7 +415,7 @@ const instantEvalRunSchemaDefinition = z.object({
   priceUsd: z
     .number()
     .describe(
-      "What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends.",
+      "What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.",
     ),
   error: z
     .string()

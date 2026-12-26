@@ -621,6 +621,7 @@
     "InstantEvalMemoryJudgeInProductionError",
     "InstantEvalNotEnabledError",
     "InstantEvalOptInNotOfferedError",
+    "InstantEvalPageAttemptNotKeptError",
     "InstantEvalQueryBudgetExceededError",
     "InstantEvalQueryInvalidError",
     "InstantEvalQueryMissingColumnsError",

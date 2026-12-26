@@ -23,17 +23,7 @@ import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.
 import { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
 import { InstantEvalQueryJudgingService } from "../instant-eval-query-judging.service.ts";
 
-const logger = vi.hoisted(() => ({
-  debug: vi.fn(),
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-}));
-
-vi.mock("@langwatch/observability", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  createLogger: () => logger,
-}));
+const logger = { error: vi.fn() };
 
 const PROJECT_ID = "project-unknown-to-the-judge";
 const ORGANIZATION_ID = "organization-resolved-here";
@@ -83,6 +73,7 @@ function judging({
       },
       pricing: INSTANT_EVAL_PRICING,
       wait: async () => undefined,
+      logger,
     },
   });
   return { spend, recorded, lookedUp, tried, added };
