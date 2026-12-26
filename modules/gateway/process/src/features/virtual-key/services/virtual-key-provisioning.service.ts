@@ -18,8 +18,6 @@ import {
   providerCredentialKeysFromInput,
   virtualKeyConfigSchema,
   translateExternalIdConflict,
-  VirtualKeyChangedError,
-  VirtualKeyRevokedError,
   VirtualKeyScopesRequiredError,
 } from "@langwatch/gateway-contract";
 
@@ -31,6 +29,7 @@ import type {
 } from "../../../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../../../repositories/gateway-virtual-key.repository.ts";
 import type { VirtualKeyLineage } from "../../../rules/virtual-key-lineage.rules.ts";
+import { assertVirtualKeyUpdatable } from "../../../rules/virtual-key-update.rules.ts";
 import type { GatewayGovernanceSignals } from "../../../services/gateway-governance-events.service.ts";
 import type { VirtualKeyBudgetService } from "./virtual-key-budget.service.ts";
 import type { GatewayVirtualKeyCrypto } from "./virtual-key-crypto.service.ts";
@@ -270,13 +269,7 @@ export class VirtualKeyProvisioningService {
 
   async update(input: UpdateVirtualKeyInput): Promise<VirtualKeyWithScopes> {
     const existing = await this.validation.ownedForMutation(input.id, input.organizationId);
-    // Revoking a key moves its revision too, so a stale revision is refused as changed first.
-    if (input.seenRevision !== undefined && existing.revision.toString() !== input.seenRevision) {
-      throw new VirtualKeyChangedError();
-    }
-    if (existing.status === "REVOKED") {
-      throw new VirtualKeyRevokedError("Cannot update a revoked virtual key");
-    }
+    assertVirtualKeyUpdatable({ key: existing, seenRevision: input.seenRevision });
 
     const plan = await this.planUpdate({ input, existing });
 
