@@ -169,9 +169,9 @@
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
     },
     "evaluator:move-to-engines": {
-      "status": "pending",
-      "seed": "unplanned",
-      "note": "needs langevals evaluators of every type with no stored engine, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
+      "status": "seeded",
+      "seed": "evaluators",
+      "note": "upgradelab evaluators: one saved evaluator of every type, judged before and after"
     },
     "evaluator:pin-workflow-versions": {
       "status": "pending",
@@ -211,9 +211,9 @@
       "note": "was identity-sso-domain-ownership-backfill"
     },
     "monitor:move-to-queries": {
-      "status": "pending",
-      "seed": "unplanned",
-      "note": "needs online evaluations with empty, non-empty and conversation-level preconditions and no query, as the previous release wrote them; apps/worker worker-online-evaluations-move.integration.test.ts runs it over memory stores meanwhile"
+      "status": "seeded",
+      "seed": "evaluators",
+      "note": "upgradelab evaluators: online evaluations with a label precondition, on and switched off; conversation-level and empty preconditions run over memory stores in apps/worker worker-online-evaluations-move.integration.test.ts"
     },
     "ops:copy-identity-authz-migration-state": {
       "status": "pending",
