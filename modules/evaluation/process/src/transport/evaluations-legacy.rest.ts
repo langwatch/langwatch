@@ -97,10 +97,12 @@ import {
 import {
   deriveStoredResultsEngine,
   findMissingGuardrailVariables,
+  GUARDRAIL_CONTENT_HIDDEN,
   GUARDRAIL_COST_WAIT_MS,
   GUARDRAIL_DEADLINE_MS,
   GUARDRAIL_FLAG_WAIT_MS,
   GUARDRAIL_JUDGE_DEADLINE_MS,
+  GUARDRAIL_NO_VERDICT,
   GUARDRAIL_RECORD_WAIT_MS,
   GUARDRAIL_SKIPPED,
   GUARDRAIL_TIMED_OUT,
@@ -108,6 +110,8 @@ import {
   guardrailDataOf,
   guardrailNotJudgedBody,
   guardrailTimeoutResult,
+  hasNoVerdict,
+  conversationFormOf,
   readsStoredConversation,
   withStoredConversation,
 } from "../rules/guardrail-call.rules.ts";
@@ -285,7 +289,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withPermission("evaluations:create", {
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -300,21 +308,26 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(({ app, input: { evaluator, ...body }, scope, request, response }, { principal }) =>
-    answerEvaluation({
-      request,
-      response,
-      run: (wait) =>
-        handleEvaluatorCall({
-          app,
-          body,
-          projectId: scope.id,
-          evaluatorSlug: evaluator,
-          asGuardrail: false,
-          principal,
-          wait,
-        }),
-    }),
+  .handle(
+    (
+      { app, input: { evaluator, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) =>
+      answerEvaluation({
+        request,
+        response,
+        run: (wait) =>
+          handleEvaluatorCall({
+            app,
+            body,
+            projectId: scope.id,
+            evaluatorSlug: evaluator,
+            asGuardrail: false,
+            principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
+            wait,
+          }),
+      }),
   )
 
   .post(
@@ -331,7 +344,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withPermission("evaluations:create", {
     legacyKey: ["legacy_project_key_evaluations", "legacy_project_key_experiments"],
   })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -347,7 +364,10 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     responses: EVALUATE_RESPONSES,
   })
   .handle(
-    ({ app, input: { evaluator, subpath, ...body }, scope, request, response }, { principal }) =>
+    (
+      { app, input: { evaluator, subpath, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) =>
       answerEvaluation({
         request,
         response,
@@ -359,6 +379,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
             evaluatorSlug: `${evaluator}/${subpath}`,
             asGuardrail: false,
             principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
             wait,
           }),
       }),
@@ -372,7 +393,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withParams(evaluatorParamsSchema)
   .withInput(evaluateBodySchema, { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
   .withPermission("evaluations:create", { legacyKey: "legacy_project_key_evaluations" })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -387,21 +412,26 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
-  .handle(({ app, input: { evaluator, ...body }, scope, request, response }, { principal }) =>
-    answerEvaluation({
-      request,
-      response,
-      run: (wait) =>
-        handleEvaluatorCall({
-          app,
-          body,
-          projectId: scope.id,
-          evaluatorSlug: evaluator,
-          asGuardrail: true,
-          principal,
-          wait,
-        }),
-    }),
+  .handle(
+    (
+      { app, input: { evaluator, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) =>
+      answerEvaluation({
+        request,
+        response,
+        run: (wait) =>
+          handleEvaluatorCall({
+            app,
+            body,
+            projectId: scope.id,
+            evaluatorSlug: evaluator,
+            asGuardrail: true,
+            principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
+            wait,
+          }),
+      }),
   )
 
   .post(
@@ -415,7 +445,11 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
   .withParams(namespacedEvaluatorParamsSchema)
   .withInput(evaluateBodySchema, { mediaType: PRODUCES_JSON, mismatch: "malformed_request" })
   .withPermission("evaluations:create", { legacyKey: "legacy_project_key_evaluations" })
-  .withPermissionWhenPresent({ field: "thread_id", permission: "traces:view" })
+  .withPermissionWhenPresent({
+    field: "thread_id",
+    permission: "traces:view",
+    askedBy: "handler",
+  })
   .withBodyLimit({ maxBytes: EVALUATE_MAX_BYTES })
   .withResponse("protocol", {
     produces: EVALUATE_MEDIA_TYPES,
@@ -431,7 +465,10 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     responses: EVALUATE_RESPONSES,
   })
   .handle(
-    ({ app, input: { evaluator, subpath, ...body }, scope, request, response }, { principal }) =>
+    (
+      { app, input: { evaluator, subpath, ...body }, scope, request, response, askFieldPermission },
+      { principal },
+    ) =>
       answerEvaluation({
         request,
         response,
@@ -443,6 +480,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
             evaluatorSlug: `${evaluator}/${subpath}`,
             asGuardrail: true,
             principal,
+            askToReadThread: () => askFieldPermission("thread_id"),
             wait,
           }),
       }),
@@ -595,6 +633,8 @@ type EvaluatorCall = Readonly<{
   asGuardrail: boolean;
   /** Who the key stands for; null for a legacy key. */
   principal: PrincipalRef | null;
+  /** Asks the door whether the key may view traces, right before its thread is read. */
+  askToReadThread: () => Promise<void>;
   /** The request's cut (the shutdown drain aborts it) and whether the caller still waits. */
   wait: EvaluationWait;
 }>;
@@ -869,9 +909,11 @@ async function readEvaluatorData({
 }): Promise<{ data: EvaluationDispatchData } | { refusal: LegacyAnswer }> {
   const { projectId, failsClosed } = call;
   const { name, requiredFields } = evaluatorDefinition;
-  const sent = failsClosed
+  const thread = failsClosed
     ? await withThreadConversation({ call, checkType, settings, requiredFields, sent: fields })
-    : fields;
+    : { sent: fields };
+  if ("refusal" in thread) return thread;
+  const { sent } = thread;
   const [missed] = failsClosed
     ? findMissingGuardrailVariables({ checkType, sent, requiredFields, settings })
     : [];
@@ -895,7 +937,7 @@ async function readEvaluatorData({
 
 /** The fields the call sent, with its thread's stored conversation when the evaluator reads one. */
 async function withThreadConversation({
-  call: { app, projectId, principal, body },
+  call: { app, projectId, principal, askToReadThread, body },
   checkType,
   settings,
   requiredFields,
@@ -906,21 +948,31 @@ async function withThreadConversation({
   settings: Record<string, unknown>;
   requiredFields: readonly string[];
   sent: Record<string, unknown>;
-}): Promise<Record<string, unknown>> {
+}): Promise<{ sent: Record<string, unknown> } | { refusal: LegacyAnswer }> {
   const threadId = body.thread_id ?? undefined;
-  if (threadId === undefined) return sent;
+  if (threadId === undefined) return { sent };
   if (typeof threadId !== "string" || !threadId.trim()) {
     throw new ValidationError("thread_id must be a conversation id, as text");
   }
-  if (!readsStoredConversation({ checkType, sent, requiredFields })) return sent;
+  if (!readsStoredConversation({ checkType, sent, requiredFields })) return { sent };
+  await askToReadThread();
   const conversation = await app.readGuardrailConversation({
     projectId,
     threadId,
     settings,
     principal,
+    reads: conversationFormOf(checkType),
   });
+  if (conversation.kind === "hidden") {
+    const refusal = guardrailNotJudgedBody({
+      code: "evaluator_skipped",
+      details: GUARDRAIL_CONTENT_HIDDEN,
+    });
 
-  return withStoredConversation({ checkType, sent, conversation });
+    return { refusal: answer(refusal, 200) };
+  }
+
+  return { sent: withStoredConversation({ checkType, sent, conversation }) };
 }
 
 /**
@@ -1288,6 +1340,28 @@ async function runAndReport({
   await (failsClosed
     ? recordedBehindVerdict({ report, projectId })
     : published({ report, callerWaiting }));
+
+  return verdictAnswer({ result, isGuardrail, failsClosed, checkType });
+}
+
+/** The run's result for the caller; a guardrail without a verdict does not pass (ADR-282). */
+function verdictAnswer({
+  result,
+  isGuardrail,
+  failsClosed,
+  checkType,
+}: {
+  result: SingleEvaluationResult;
+  isGuardrail: boolean;
+  failsClosed: boolean;
+  checkType: string;
+}): LegacyAnswer {
+  if (failsClosed && hasNoVerdict(result)) {
+    return answer(
+      guardrailNotJudgedBody({ code: "evaluator_no_verdict", details: GUARDRAIL_NO_VERDICT }),
+      200,
+    );
+  }
 
   return answer(publishedResult({ result, isGuardrail, failsClosed, checkType }), 200);
 }
