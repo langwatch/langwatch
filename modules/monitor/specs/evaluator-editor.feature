@@ -250,6 +250,13 @@ Feature: The evaluator editor
     Then the query is the online evaluation's again and nothing is left to save
 
   @integration
+  Scenario: Saving keeps the query Langy changed
+    Given Langy changed the query under Test it
+    When the member saves without pressing Keep
+    Then the online evaluation gets Langy's query
+    And nothing is lit and Edit with Langy shows again
+
+  @integration
   Scenario: A changed query is saved on the online evaluation as it was opened
     Given Test it reads an online evaluation's query
     When the member changes the query and saves, then changes it again and saves

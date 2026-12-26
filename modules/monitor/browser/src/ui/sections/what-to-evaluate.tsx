@@ -112,6 +112,7 @@ export function WhatToEvaluateSection({
   endRuleIssues,
   unreadNames,
   matched,
+  savedRevision,
   renderFrame = numberedFrame,
 }: {
   /** What the tabs and the open one are drawn in; absent, the editor's first section. */
@@ -125,6 +126,8 @@ export function WhatToEvaluateSection({
   endRuleIssues?: EndRuleIssues | undefined;
   /** How many items the statement matches a day, shown beside what Langy changed. */
   matched?: MatchedItems | undefined;
+  /** When the page last saved the statement, on a page that stays open after a save. */
+  savedRevision?: string | undefined;
 }) {
   const host = useMonitorHost();
   const isMicrobatchOn = host.isEditorEnabled() === true;
@@ -133,7 +136,7 @@ export function WhatToEvaluateSection({
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
   const projectId = host.scope().projectId;
-  const langy = useLangyEdit({ what, firstTab: "plain" });
+  const langy = useLangyEdit({ what, firstTab: "plain", savedRevision });
   const canEditWithLangy = isMicrobatchOn && host.hasPermission("evaluations:manage");
   const renderInput = lentQueryInput({
     projectId,

@@ -508,6 +508,8 @@ export function useEvaluatorForm({
     isCreating: isSaving && saved === undefined,
     isJudgeChanged,
     changedQueries,
+    /** The queries this page saved, and when, by online evaluation. */
+    savedQueries: written.queries,
     /** Labels an earlier save still has to move. */
     pendingLabels: written.pending?.labels ?? [],
     /** Whether Save would write anything. */

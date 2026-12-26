@@ -127,6 +127,7 @@ function QueryCard({
   judge,
   start,
   isSharedChanged,
+  savedRevision,
 }: {
   projectId: string;
   /** The online evaluation whose query it is; absent for the member's own. */
@@ -135,6 +136,7 @@ function QueryCard({
   judge: JudgeDraft;
   start: TemplateStart | undefined;
   isSharedChanged: boolean;
+  savedRevision: string | undefined;
 }) {
   const { what } = query;
   return (
@@ -155,6 +157,7 @@ function QueryCard({
           judge,
           variables: what.parts.variables.map(({ name }) => name),
         })}
+        savedRevision={savedRevision}
         renderFrame={queryFrame}
       />
       {origin && <SharedConditions origin={origin} isBatch={what.isBatch} />}
@@ -181,6 +184,7 @@ export function QuerySource({
   variables,
   isShown,
   isSharedChanged = false,
+  savedRevision,
   onQuery,
   children,
 }: {
@@ -195,6 +199,8 @@ export function QuerySource({
   variables: readonly string[];
   isShown: boolean;
   isSharedChanged?: boolean;
+  /** When this page last saved the online evaluation's query; absent while it did not. */
+  savedRevision?: string | undefined;
   onQuery?: (query: SharedQuery) => void;
   children: (view: RowsView) => ReactNode;
 }) {
@@ -235,6 +241,7 @@ export function QuerySource({
             judge={judge}
             start={start}
             isSharedChanged={isSharedChanged}
+            savedRevision={savedRevision}
           />
         ),
         columnSource: (name) => <QueryField name={name} query={query} />,

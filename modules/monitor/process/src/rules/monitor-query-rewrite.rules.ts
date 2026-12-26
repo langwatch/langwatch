@@ -113,7 +113,7 @@ export function queryRewriteSystemPrompt({
     "LangWatchQL is ClickHouse SQL over read-only views. You get the statement and a request; change the",
     "statement so it does what the request asks.",
     "",
-    "Answer with a JSON object with two text fields, both required: change and query.",
+    "Answer with only a JSON object with two text fields, both required: change and query.",
     "change is edited when you changed the statement, already_asked when it already does what is asked,",
     "not_possible when no statement over these views can do it.",
     "query is the whole statement: the new one, or the one you were given when change is not edited.",

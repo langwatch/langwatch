@@ -59,6 +59,12 @@ Feature: A feature's own prompt gets a schema-shaped answer on any provider
     Then the feature gets the parsed answer
 
   @unit
+  Scenario: A provider asked for JSON may answer with text around it
+    Given a model asked for a JSON response format that wraps its JSON in prose or a code fence
+    When a feature asks for a structured answer
+    Then the feature gets the parsed answer from one provider call
+
+  @unit
   Scenario: A refusal is logged without what the model was sent
     Given a model that refuses the tool
     When a feature asks for a structured answer

@@ -1045,6 +1045,22 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     expect(written("monitors.patch")).toEqual([]);
   });
 
+  /** @scenario "Saving keeps the query Langy changed" */
+  it("ends Keep and Undo once the query is saved", async () => {
+    renderSaved();
+    await row("trace_1");
+    await user().click(await screen.findByTestId("edit-with-langy"));
+    await user().type(screen.getByTestId("langy-request"), "only support");
+    await user().click(screen.getByTestId("langy-ask"));
+    await screen.findByTestId("shared-query-changed");
+    await save();
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(1));
+
+    expect(await screen.findByTestId("edit-with-langy")).toBeInTheDocument();
+    expect(screen.queryByTestId("langy-changed")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument();
+  });
+
   /** @scenario "A changed query is saved on the online evaluation as it was opened" */
   it("saves on what it opened, then on its own last save", async () => {
     renderSaved();

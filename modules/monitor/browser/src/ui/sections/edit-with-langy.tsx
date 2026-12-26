@@ -178,6 +178,7 @@ function AskLangy({
           minWidth={0}
           height={7}
           borderWidth={0}
+          _focusVisible={{ boxShadow: "none" }}
           aria-label="Ask Langy"
           placeholder={`Say which ${items} you want`}
           maxLength={MONITOR_QUERY_REQUEST_MAX}

@@ -1421,8 +1421,7 @@ const presentations = {
   },
   monitor_changed: {
     title: "This online evaluation changed since you opened it",
-    describe: () =>
-      "It was saved again after that, so your change was not saved. Reload the page to see the latest, then make your change again.",
+    describe: () => "Your change was not saved. Reload the page, then make it again.",
   },
   monitor_not_found: {
     title: "Online evaluation not found",

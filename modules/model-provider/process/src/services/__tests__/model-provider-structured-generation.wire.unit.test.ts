@@ -135,6 +135,24 @@ describe("structured generation on the wire", () => {
     });
   });
 
+  describe("when a provider asked for JSON writes text around it", () => {
+    /** @scenario "A provider asked for JSON may answer with text around it" */
+    it.each([
+      ["prose", `Here it is: ${JSON.stringify(ANSWER)} Anything else?`],
+      ["a code fence", `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``],
+    ])("reads JSON wrapped in %s from one call", async (_wrapper, content) => {
+      allowConsole();
+      const { generate, sent } = await harness({
+        model: "openrouter/anthropic/claude-haiku-5.5",
+        reply: () => completion({ content }, "stop"),
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(1);
+    });
+  });
+
   describe("when the answer does not fit the schema", () => {
     /** @scenario "An answer outside the schema fails by the way it was asked for" */
     it.each([

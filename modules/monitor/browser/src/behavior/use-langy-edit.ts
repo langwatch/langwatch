@@ -28,6 +28,8 @@ type AppliedEdit = Readonly<{
   after: string;
   /** Whether the Query tab may open for it: not once the member picked a tab. */
   mayOpenQuery: boolean;
+  /** The last save there was then; a later one keeps the change. */
+  savedRevision: string | undefined;
 }>;
 
 export type LangyEdit = Readonly<{
@@ -50,12 +52,38 @@ export type LangyEdit = Readonly<{
 
 const NO_LINES: readonly number[] = [];
 
+/** What Langy changed; until its statement parses, the parts are still the ones before it. */
+function changedPartsOf({
+  what,
+  applied,
+}: {
+  what: WhatToEvaluate;
+  applied: AppliedEdit | undefined;
+}): LitParts {
+  return applied ? litPartsOf({ before: applied.before.parts, after: what.parts }) : NOTHING_LIT;
+}
+
+/** Whether the sentence cannot say what Langy changed. */
+function isBeyondSentence({
+  what,
+  changedParts,
+}: {
+  what: WhatToEvaluate;
+  changedParts: LitParts;
+}): boolean {
+  if (what.isBeyondWords) return true;
+  return what.isEditableInWords && !saysInWords({ parts: what.parts, lit: changedParts });
+}
+
 export function useLangyEdit({
   what,
   firstTab,
+  savedRevision,
 }: {
   what: WhatToEvaluate;
   firstTab: string;
+  /** When the statement was last saved from this page; absent while it was not. */
+  savedRevision?: string | undefined;
 }): LangyEdit {
   const [pickedTab, setPickedTab] = useState(firstTab);
   const [isAsking, setIsAsking] = useState(false);
@@ -63,15 +91,11 @@ export function useLangyEdit({
   const [applied, setApplied] = useState<AppliedEdit>();
   const [undone, setUndone] = useState<AppliedEdit["before"]>();
 
-  const shown = applied?.after === what.statement ? applied : undefined;
-  // Until the new statement parses, the parts are still the ones it had before.
-  const litParts = shown
-    ? litPartsOf({ before: shown.before.parts, after: what.parts })
-    : NOTHING_LIT;
-  const isBeyondSentence =
-    what.isBeyondWords ||
-    (what.isEditableInWords && !saysInWords({ parts: what.parts, lit: litParts }));
-  const tab = shown?.mayOpenQuery && isBeyondSentence ? "query" : pickedTab;
+  const current = applied?.after === what.statement ? applied : undefined;
+  const shown = current?.savedRevision === savedRevision ? current : undefined;
+  const changedParts = changedPartsOf({ what, applied: current });
+  const mustOpenQuery = current?.mayOpenQuery && isBeyondSentence({ what, changedParts });
+  const tab = mustOpenQuery ? "query" : pickedTab;
 
   const end = (nextTab: string) => {
     setPickedTab(nextTab);
@@ -93,7 +117,7 @@ export function useLangyEdit({
     },
     stage: shown ? "changed" : idleStage,
     isReturning,
-    litParts,
+    litParts: shown ? changedParts : NOTHING_LIT,
     litLines: shown
       ? litLinesOf({ before: [shown.before.statement, shown.before.sent], after: shown.after })
       : NO_LINES,
@@ -113,7 +137,7 @@ export function useLangyEdit({
         isBeyondWords: what.isBeyondWords,
         tab,
       };
-      setApplied({ before, after: statement, mayOpenQuery: true });
+      setApplied({ before, after: statement, mayOpenQuery: true, savedRevision });
       setIsAsking(false);
       what.writeStatement(statement);
     },
