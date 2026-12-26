@@ -43,15 +43,18 @@ export function lackingFrom({
   columns,
   tenantColumn,
   transport,
+  keys,
 }: {
   lacking: LackingRows;
   /** The columns the rows are read with, quoted. */
   columns: string;
   tenantColumn: string;
   transport: CopyTransport;
+  /** A condition that takes a part of the keys, the same one on both servers. */
+  keys: string;
 }): string {
   const hash = hashOf(key);
-  const within = withinOf(tenantColumn);
+  const within = `${withinOf(tenantColumn)} AND ${keys}`;
   const clauses = [
     within,
     ...(expiresAt === null ? [] : [`${expiresAt} > now() + INTERVAL 1 DAY`]),
@@ -76,13 +79,16 @@ export function returnedQueryOf({
   returned: { key, version, deletedSince },
   tenantColumn,
   transport,
+  keys,
 }: {
   returned: ReturnedRows;
   tenantColumn: string;
   transport: CopyTransport;
+  /** As for the lacking rows. */
+  keys: string;
 }): string {
   const name = rowNameOf({ key, version });
-  const where = `${withinOf(tenantColumn)} AND ${anyOf(deletedSince)}`;
+  const where = `${withinOf(tenantColumn)} AND ${keys} AND ${anyOf(deletedSince)}`;
   return `SELECT DISTINCT late.late_name AS name
     FROM (SELECT ${name} AS late_name FROM ${transport.source} WHERE ${where}) AS late
     INNER JOIN (SELECT ${name} AS live_name FROM ${transport.liveRead} WHERE ${where}) AS live
@@ -93,11 +99,11 @@ export function anyOf(conditions: readonly string[]): string {
   return `(${conditions.map((condition) => `ifNull((${condition}), 0)`).join(" OR ")})`;
 }
 
-function hashOf(key: readonly string[]): string {
+export function hashOf(key: readonly string[]): string {
   // A hash of a NULL is NULL, which equals none.
   return `cityHash64(${key.map((each) => `ifNull(toString(${each}), '')`).join(", ")})`;
 }
 
-function withinOf(tenantColumn: string): string {
+export function withinOf(tenantColumn: string): string {
   return `${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)} AND _partition_id IN {partitions:Array(String)}`;
 }

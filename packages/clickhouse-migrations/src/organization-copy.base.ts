@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 
-import type { CopyCatalogueTable } from "./organization-copy.plan.ts";
 /**
  * The staged base: the rows a staged delta replaced a table with, kept beside it on the target.
  * After the flip, what shared gained since the last staged delta is its rows now less the base.
  * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
+import { keyPartsOf } from "./organization-copy.parts.ts";
+import type { CopyCatalogueTable } from "./organization-copy.plan.ts";
 import { markedAsOwn } from "./organization-copy.sql.ts";
 
 /**
@@ -177,6 +178,7 @@ export function catchUpStatements({
   columns,
   where,
   catchUp,
+  keyParts,
   engine,
 }: {
   into: string;
@@ -189,6 +191,8 @@ export function catchUpStatements({
   columns: readonly string[];
   where: string;
   catchUp: CatchUpKind;
+  /** Into how many parts the base's rows are cut where they are held in memory. */
+  keyParts: number;
   /** The helper tables' engine, from mergeTreeEngineOf. */
   engine: string;
 }): CopyTableStatement[] {
@@ -201,6 +205,7 @@ export function catchUpStatements({
     columns,
     where,
     catchUp,
+    keyParts,
   });
   return [
     { query: `DROP TABLE IF EXISTS ${pending} SYNC` },
@@ -240,6 +245,7 @@ function gainStatements({
   columns,
   where,
   catchUp,
+  keyParts,
 }: {
   to: "live" | "pending";
   /** The same table, as the target names it. */
@@ -249,18 +255,17 @@ function gainStatements({
   columns: readonly string[];
   where: string;
   catchUp: CatchUpKind;
+  keyParts: number;
 }): CopyTableStatement[] {
   const list = columns.join(", ");
   const fromSource = `INSERT INTO ${transport.into(to)} (${list}) SELECT ${list} FROM ${transport.source} WHERE ${where}`;
   if (catchUp.kind === "new-rows") {
     const hash = `cityHash64(${list})`;
-    return [
-      {
-        query: `${fromSource} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${transport.baseRead} WHERE ${where})`,
-        ...runsOnOf(transport),
-        consistent: true,
-      },
-    ];
+    return keyPartsOf({ parts: keyParts, hash }).map((keys) => ({
+      query: `${fromSource} AND ${keys} AND ${hash} GLOBAL NOT IN (SELECT ${hash} FROM ${transport.baseRead} WHERE ${where} AND ${keys})`,
+      ...runsOnOf(transport),
+      consistent: true,
+    }));
   }
   return [
     {
