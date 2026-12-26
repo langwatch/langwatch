@@ -141,11 +141,19 @@ function isBeyondWordsOf({
 /** Focus for the next control to show, given once, so the keyboard goes on where a press led. */
 function useFocusOnNext() {
   const isDue = useRef(false);
+  const shown = useRef<HTMLElement>(null);
   return {
+    focusShown: () => shown.current?.focus(),
+    /** Asked only while the focus is on the control that goes, so no other field loses it. */
+    askFocusFromShown: () => {
+      const element = shown.current;
+      isDue.current = element !== null && element === element.ownerDocument.activeElement;
+    },
     askFocus: () => {
       isDue.current = true;
     },
     takeFocus: (element: HTMLElement | null) => {
+      shown.current = element;
       if (!element || !isDue.current) return;
       isDue.current = false;
       element.focus();
@@ -167,7 +175,7 @@ export function useLangyEdit({
   const [isAsking, setIsAsking] = useState(false);
   const [applied, setApplied] = useState<AppliedEdit>();
   const [undone, setUndone] = useState<AppliedEdit["before"]>();
-  const { askFocus, takeFocus } = useFocusOnNext();
+  const { askFocus, askFocusFromShown, focusShown, takeFocus } = useFocusOnNext();
 
   // Dropped, not hidden: the same text typed back is the member's own.
   if (applied && hasEnded({ applied, what, saved })) setApplied(undefined);
@@ -203,7 +211,7 @@ export function useLangyEdit({
         savedRevision: saved?.revision,
       });
       setIsAsking(false);
-      askFocus();
+      askFocusFromShown();
       what.writeStatement(statement);
     },
   });
@@ -225,7 +233,14 @@ export function useLangyEdit({
     setTab,
     stage: applied ? "changed" : idleStage,
     takeFocus,
-    request,
+    request: {
+      ...request,
+      ask: (project) => {
+        // The pressed button is disabled while Langy reads, which would drop the focus.
+        focusShown();
+        request.ask(project);
+      },
+    },
     ...shownChangeOf({ what, applied, litParts: changedParts }),
     open: () => setAsking(true),
     close: () => setAsking(false),

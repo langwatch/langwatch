@@ -245,7 +245,7 @@ describe("given a new online evaluation", () => {
       expect(added).toHaveAttribute("data-lit");
       expect(screen.queryByTestId("langy-removed")).toBeNull();
       expect(screen.getByTestId("plain-condition-0")).not.toHaveAttribute("data-lit");
-      expect(screen.getByTestId("langy-keep")).toBeInTheDocument();
+      expect(screen.getByTestId("langy-keep")).toHaveFocus();
       expect(screen.getByTestId("langy-undo")).toBeInTheDocument();
       expect(screen.queryByTestId("langy-request")).toBeNull();
       expect(asked()).toEqual([
@@ -485,6 +485,22 @@ describe("given a new online evaluation", () => {
 
       expect(statementBox()).toHaveValue(typed);
       expect(screen.getByTestId("langy-unchanged")).toHaveTextContent("Ask again.");
+    });
+
+    /** @scenario "An answer does not take the keyboard from another field" */
+    it("shows Keep and Undo and leaves the focus in the field the member types in", async () => {
+      store.held = [];
+      renderNew();
+      await ask();
+      const name = screen.getByTestId("evaluation-name");
+      await user().type(name, "Costly");
+      await release();
+
+      expect(await screen.findByTestId("langy-keep")).not.toHaveFocus();
+      expect(name).toHaveFocus();
+      await user().keyboard(" ones");
+      expect(name).toHaveValue("Costly ones");
+      expect(screen.getByTestId("langy-changed")).toBeInTheDocument();
     });
 
     /** @scenario "Closing the request drops the answer" */

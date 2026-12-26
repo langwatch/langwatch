@@ -178,6 +178,12 @@ Feature: Edit with Langy in the online evaluation editor
     And one line says to ask again
 
   @integration
+  Scenario: An answer does not take the keyboard from another field
+    Given Langy is reading the statement
+    When the member types in another field and Langy answers
+    Then Keep and Undo show and the member goes on typing in that field
+
+  @integration
   Scenario: Closing the request drops the answer
     Given Langy is reading the statement
     When the member closes the request
