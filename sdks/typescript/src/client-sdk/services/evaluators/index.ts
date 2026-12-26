@@ -5,6 +5,7 @@ export type {
   CreateEvaluatorBody,
   UpdateEvaluatorBody,
   DeleteEvaluatorResponse,
+  EvaluatorTemplate,
   EvaluatorVersionSelector,
   EvaluatorVersionsResponse,
   EvaluatorLabelResponse,

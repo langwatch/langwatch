@@ -33,6 +33,7 @@ export const createTriggerCommand = async (
     graphAlert?: string;
     valueAlert?: string;
     report?: string;
+    cadence?: string;
   },
 ): Promise<CommandResult | void> => {
   await resolveCredentials();
@@ -74,6 +75,7 @@ export const createTriggerCommand = async (
         graphAlert: flags.graphAlert,
         valueAlert: flags.valueAlert,
         report: flags.report,
+        notificationCadence: options.cadence,
       },
     });
 

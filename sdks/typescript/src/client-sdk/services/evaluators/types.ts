@@ -17,6 +17,10 @@ export type UpdateEvaluatorBody = NonNullable<
   paths["/api/v1/evaluators/{id}"]["put"]["requestBody"]
 >["content"]["application/json"];
 
+/** An evaluator that ships with LangWatch: what it asks, the query it reads and how it judges. */
+export type EvaluatorTemplate =
+  paths["/api/v1/evaluators/templates"]["get"]["responses"]["200"]["content"]["application/json"][number];
+
 export type DeleteEvaluatorResponse =
   paths["/api/v1/evaluators/{id}"]["delete"]["responses"]["200"]["content"]["application/json"];
 

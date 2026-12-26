@@ -1,7 +1,9 @@
 import {
   createMonitor,
+  toggleMonitor,
   getMonitorDefaults,
   type MonitorEndRule,
+  type MonitorPrecondition,
   type MonitorQueryDefaults,
   type MonitorSchedule,
 } from "../langwatch-api-monitors.ts";
@@ -30,6 +32,8 @@ export type CreateMonitorParams = {
   sample?: number;
   dailyCapUsd?: number;
   evaluatorLabel?: string;
+  preconditions?: MonitorPrecondition[];
+  enabled?: boolean;
 };
 
 type QueryPlan = { query?: string; endRule?: MonitorEndRule; judges: string } | { refused: string };
@@ -84,6 +88,11 @@ function planWithoutQuery(
 /** The query a create saves: the caller's, else the editor's default, application traffic only. */
 function planQuery(params: CreateMonitorParams, defaults: MonitorQueryDefaults | null): QueryPlan {
   const { level, query, endRule } = params;
+  if (level === "batch" && params.preconditions?.length) {
+    return {
+      refused: "preconditions are not read at batch level. Put the condition in the query instead.",
+    };
+  }
   if (level === "batch" && !params.schedule) {
     return {
       refused:
@@ -146,6 +155,11 @@ export async function handleCreateMonitor(params: CreateMonitorParams): Promise<
 
   const { judges, ...fields } = plan;
   const monitor = await createMonitor({ ...rest, checkType, ...fields });
+  // An older LangWatch reads no `enabled` here and starts it, so it is switched off after.
+  if (params.enabled === false && monitor.enabled) {
+    await toggleMonitor({ id: monitor.id, enabled: false });
+    monitor.enabled = false;
+  }
   return monitorToolText(
     [
       `Monitor "${monitor.name}" created (id: ${monitor.id}, type: ${monitor.checkType}).`,
@@ -154,6 +168,11 @@ export async function handleCreateMonitor(params: CreateMonitorParams): Promise<
       ...monitorRunLines(monitor),
       ...monitorQueryLines(monitor),
       ...(monitor.platformUrl ? [`- View: ${monitor.platformUrl}`] : []),
+      ...(monitor.enabled === false
+        ? [
+            `It is switched off. To start it, call platform_update_monitor with id "${monitor.id}" and enabled true.`,
+          ]
+        : []),
       `To be told when it fails, call platform_create_trigger with monitorId "${monitor.id}" and query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '${monitor.id}' AND Passed = 0".`,
     ].join("\n"),
   );

@@ -4,6 +4,7 @@ import {
   getMonitorDefaults,
   type MonitorEndRule,
   type MonitorEstimate,
+  type MonitorPrecondition,
   type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorQueryIssue,
@@ -38,8 +39,17 @@ function rate(figure: { perDay: number; isAtLeast: boolean }, days: number): str
   return `${figure.isAtLeast ? "at least" : "about"} ${count} a day`;
 }
 
-function costLine(costPerDayUsd: number | null): string {
-  if (costPerDayUsd === null) return "- Cost: unknown";
+const NO_COST_NOTES: Partial<Record<string, string>> = {
+  own_model: "your own decision model is billed by its provider",
+  own_unavailable: "this model can't run here",
+  hosted_off: "hosted models are off for this organization",
+};
+
+function costLine(costPerDayUsd: number | null, detail: string | undefined): string {
+  if (costPerDayUsd === null) {
+    const note = NO_COST_NOTES[detail ?? ""];
+    return `- Cost: unknown${note ? `, ${note}` : ""}`;
+  }
   if (costPerDayUsd > 0 && costPerDayUsd < 0.01) return "- Cost: under 0.01 USD a day";
   return `- Cost: about ${costPerDayUsd.toFixed(2)} USD a day`;
 }
@@ -60,6 +70,7 @@ interface CheckMonitorQueryParams {
   endRule?: MonitorEndRule;
   schedule?: MonitorSchedule;
   sample?: number;
+  preconditions?: MonitorPrecondition[];
 }
 
 /** The query to check, the default of the level when none is sent. */
@@ -100,7 +111,7 @@ function estimateLines(
     `- Matched: ${rate(matched, window.days)}${unit}, counted over ${over}`,
     `- Traces in the project: ${rate(traces, TRAFFIC_DAYS)}`,
     ...(callsModel ? [`- Model calls: ${rate(calls, window.days)}`] : []),
-    ...(evaluator ? [costLine(costPerDayUsd)] : []),
+    ...(evaluator ? [costLine(costPerDayUsd, estimate.pricing?.detail)] : []),
   ];
 }
 
@@ -111,7 +122,12 @@ function estimateLines(
 export async function handleCheckMonitorQuery(
   params: CheckMonitorQueryParams,
 ): Promise<MonitorToolResult> {
-  const { evaluatorId, sample } = params;
+  const { evaluatorId, sample, preconditions } = params;
+  if (params.level === "batch" && preconditions?.length) {
+    return monitorToolError(
+      "preconditions are not read at batch level. Put the condition in the query instead.",
+    );
+  }
   const defaults = await getMonitorDefaults({ level: params.level ?? "trace", evaluatorId });
   const { evaluator } = defaults;
   const draft = draftOf(params, defaults);
@@ -130,6 +146,7 @@ export async function handleCheckMonitorQuery(
     query,
     ...(sample !== undefined && sample < 1 ? { sample } : {}),
     engine: evaluator?.engine ?? { kind: "query" },
+    ...(preconditions?.length ? { preconditions } : {}),
   });
   return monitorToolText(
     [

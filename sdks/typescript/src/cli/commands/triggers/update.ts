@@ -24,6 +24,7 @@ type UpdateTriggerOptions = {
   graphAlert?: string;
   valueAlert?: string;
   report?: string;
+  cadence?: string;
 };
 
 /**
@@ -46,7 +47,7 @@ export const updateTriggerCommand = async (
       failSpinner({
         spinner,
         error: commandValidationError(
-          "No fields to update. Use --name, --active, --message, --alert-type, --filters, --filter-query, --query, --monitor-id, --action-params, --slack-connection, --slack-channel, --graph-alert, --value-alert or --report.",
+          "No fields to update. Use --name, --active, --message, --alert-type, --filters, --filter-query, --query, --monitor-id, --action-params, --slack-connection, --slack-channel, --graph-alert, --value-alert, --report or --cadence.",
         ),
         action: "update trigger",
       });
@@ -101,6 +102,7 @@ function scalarFieldsOf(options: UpdateTriggerOptions): Record<string, unknown> 
   if (options.active !== undefined) body.active = options.active === "true";
   if (options.message !== undefined) body.message = options.message || null;
   if (options.alertType) body.alertType = options.alertType;
+  if (options.cadence) body.notificationCadence = options.cadence;
   if (options.filterQuery !== undefined) body.filterQuery = options.filterQuery || null;
   if (options.query !== undefined) body.query = options.query || null;
   if (options.monitorId !== undefined) body.monitorId = options.monitorId || null;

@@ -13,6 +13,7 @@ import type {
   DeleteEvaluatorResponse,
   EvaluatorLabelResponse,
   EvaluatorResponse,
+  EvaluatorTemplate,
   EvaluatorVersionSelector,
   EvaluatorVersionsResponse,
   UpdateEvaluatorBody,
@@ -67,6 +68,18 @@ export class EvaluatorsApiService {
     });
     return unwrapApiResult({
       operation: `fetch evaluator with ID or slug "${idOrSlug}"`,
+      data,
+      error,
+      response,
+      onError: this.handleApiError.bind(this),
+    });
+  }
+
+  /** The evaluators that ship with LangWatch, ready to turn on as online evaluations. */
+  async listTemplates(): Promise<EvaluatorTemplate[]> {
+    const { data, error, response } = await this.apiClient.GET("/api/v1/evaluators/templates");
+    return unwrapApiResult({
+      operation: "list evaluator templates",
       data,
       error,
       response,

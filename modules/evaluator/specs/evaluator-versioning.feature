@@ -154,6 +154,30 @@ Feature: Evaluator versions and deploy labels
     Then the label is removed
 
   @unit
+  Scenario: The CLI saves an older evaluator version again
+    Given an evaluator with three versions and "production" on version 3
+    When I run "langwatch evaluator restore" with version 1
+    Then the config, failing answers and extra questions of version 1 are saved as version 4
+    And I see that the label did not move
+    And a version that is not a number is refused before any request
+
+  @unit
+  Scenario: The CLI sets the extra questions of a decision model judge
+    When I run "langwatch evaluator create" or "update" with --decision-asks
+    Then the platform receives them, and --decision-asks none clears them
+
+  @unit
+  Scenario: The CLI changes the program of a code evaluator
+    When I run "langwatch evaluator update" with --code or --input
+    Then only the program or the inputs change
+
+  @unit
+  Scenario: The CLI creates an evaluator that runs a workflow
+    When I run "langwatch evaluator create" with --workflow-id
+    Then it is created around that workflow
+    And flags of another kind of evaluator are refused
+
+  @unit
   Scenario: A monitor pinned to a label runs that evaluator version
     Given a monitor on an evaluator, pinned to the label "production"
     And the evaluator's latest settings differ from its production settings

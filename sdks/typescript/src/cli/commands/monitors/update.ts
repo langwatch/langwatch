@@ -28,6 +28,7 @@ import {
   readEndRule,
   readEvaluatorLabel,
   readLevel,
+  readOnlyWhen,
   readQuery,
   readSchedule,
   refusal,
@@ -172,6 +173,7 @@ const readUpdateFlags = (options: UpdateMonitorFlags) => ({
   level: readLevel(options.level),
   query: readQuery(options),
   dailyCapUsd: readDailyCap(options.dailyCap),
+  onlyWhen: readOnlyWhen(options),
 });
 
 /**
@@ -196,6 +198,7 @@ export const updateMonitorCommand = async (
     const service = new MonitorsApiService({ apiKey, endpoint });
     const body = {
       ...plainFields(options),
+      ...(read.onlyWhen === undefined ? {} : { preconditions: read.onlyWhen }),
       ...(await queryFields(id, options, { read, service })),
     };
 

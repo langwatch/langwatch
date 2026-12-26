@@ -33,7 +33,6 @@ export const getMonitorCommand = async (idOrSlugOrName: string): Promise<Command
     sample: number;
     level: string;
     evaluatorId: string | null;
-    preconditions: unknown;
     createdAt: string;
     platformUrl?: string;
   };

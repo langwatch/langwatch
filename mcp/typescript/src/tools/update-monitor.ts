@@ -2,6 +2,7 @@ import {
   getMonitor,
   updateMonitor,
   type MonitorEndRule,
+  type MonitorPrecondition,
   type MonitorSchedule,
   type MonitorSummary,
 } from "../langwatch-api-monitors.ts";
@@ -29,6 +30,7 @@ export type UpdateMonitorParams = {
   endRule?: MonitorEndRule | null;
   schedule?: MonitorSchedule | null;
   dailyCapUsd?: number | null;
+  preconditions?: MonitorPrecondition[];
 };
 
 /** Whether a conversation evaluation would be saved with a query and no end, so never judged. */
