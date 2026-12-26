@@ -41,4 +41,6 @@ export {
 } from "@langwatch/analytics-contract";
 
 export { LwqlProvisionTask } from "./tasks/lwql-provision.task.ts";
+export { LwqlStagedServer } from "./tasks/lwql-staged-server.task.ts";
+export type { LwqlProvisioningDatabase } from "./repositories/langwatch-ql-postgres.repository.ts";
 export { LwqlRenderAccessConfigTask } from "./tasks/lwql-render-access-config.task.ts";

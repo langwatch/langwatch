@@ -42,6 +42,12 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
       return app.update({ ...rest, parameters, ...monitorWriterOf(actor) });
     })
 
+    .procedure("patch")
+    .spends()
+    .runsCode()
+    .withPermission("evaluations:update")
+    .handle(({ app, input, actor }) => app.patch({ ...input, ...monitorWriterOf(actor) }))
+
     .procedure("toggle")
     .spends()
     .runsCode()
@@ -71,6 +77,11 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .procedure("describeQuery")
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.describeQuery(input))
+
+    .procedure("rewriteQuery")
+    .spends()
+    .withPermission("evaluations:manage")
+    .handle(({ app, input }) => app.rewriteQuery(input))
 
     .procedure("applyTemplates")
     .spends()

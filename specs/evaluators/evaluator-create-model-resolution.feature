@@ -64,7 +64,7 @@ Feature: Creating an evaluator asks only for the models its type needs
   @unit
   Scenario: A type that calls no model is created in a project with no default model
     Given a project with no default model and no embeddings model configured
-    When I create an evaluator of type "presidio/pii_detection", "lingua/language_detection" or "openai/moderation"
+    When I create an evaluator of type "presidio/pii_detection" or "openai/moderation"
     Then the evaluator is created
     And it records no default model
 

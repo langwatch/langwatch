@@ -3,10 +3,18 @@
  * contract's rules, and writing it back without losing what the form does not show.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { onlineEvaluationEstimateEngineSchema } from "@langwatch/evaluation-contract";
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
+import {
+  judgeOverSelection,
+  judgeSourceOf,
+  sourceAfterEdit,
+  sourceOverQuery,
+  sourceWithRename,
+} from "../online-evaluation-judge-source.ts";
 import {
   CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
@@ -19,8 +27,6 @@ import {
   withCategories,
   withCodeInputs,
   withFailOnToggled,
-  withLevelPrompt,
-  withPromptOverLevel,
   withResultType,
   type JudgeDraft,
   withMessages,
@@ -173,9 +179,12 @@ describe("given a draft judge", () => {
       prompt:
         "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
     };
-    expect(withLevelPrompt({ judge: earlier, level: "conversation" }).prompt).toBe(
-      CONVERSATION_DEFAULT_PROMPTS.pass_fail,
-    );
+    expect(
+      judgeOverSelection({
+        source: judgeSourceOf({ judge: earlier, level: "trace", followsDefaults: true }),
+        selection: { level: "conversation", variables: ["conversation"] },
+      }).prompt,
+    ).toBe(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
   });
 
   it("reads each prompt variable once, in order", () => {
@@ -472,6 +481,131 @@ describe("given a draft to save", () => {
   });
 });
 
+describe("given a Decision model draft the cost strip prices", () => {
+  const DECISION: JudgeDraft = { ...DEFAULT_JUDGE, engine: "decision" };
+  const yesNo = { id: "q1", kind: "boolean", instructions: "Is it polite?" } as const;
+  const score = {
+    id: "q2",
+    kind: "score",
+    instructions: "How polite is it?",
+    range: { min: 1, max: 5 },
+  } as const;
+
+  /** @scenario "The estimate is told each question a save asks, in its own words" */
+  it.each([
+    { name: "pass or fail alone", draft: {}, asks: { questions: 1, resultType: "pass_fail" } },
+    {
+      name: "a score check",
+      draft: { resultType: "score" as const, scoreMin: 1, scoreMax: 7 },
+      asks: { questions: 1, resultType: "score", range: { min: 1, max: 7 } },
+    },
+    {
+      name: "a category check with a score question and a reason",
+      draft: {
+        resultType: "category" as const,
+        categories: [{ name: "refund", description: "money back" }],
+        questions: [score],
+        reasons: ["rude"],
+      },
+      asks: {
+        questions: 3,
+        resultType: "category",
+        categories: [{ name: "refund", description: "money back" }],
+        extraQuestions: [score],
+        reasons: [{ name: "rude", description: "" }],
+      },
+    },
+    {
+      name: "a blank reason and a blank question, which are not saved",
+      draft: { reasons: [" "], questions: [{ ...score, instructions: " " }] },
+      asks: { questions: 1, resultType: "pass_fail" },
+    },
+  ])("names the questions of $name", ({ draft, asks }) => {
+    const { prompt } = DECISION;
+    const engine = estimateEngineOf({ ...DECISION, ...draft });
+
+    expect(engine).toEqual({ kind: "decision", prompt, ...asks });
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+  });
+
+  /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  it("opens a stored 0 to 100 question as it is and prices it on ten levels", () => {
+    const wide = { ...score, range: { min: 0, max: 100 } };
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "langwatch/instant-evals", prompt: "Is it polite?" },
+      },
+      engine: { kind: "decision", resultType: "pass_fail", questions: [wide] },
+    });
+    if (reading.kind !== "editable") throw new Error(reading.reason);
+    const engine = estimateEngineOf(reading.judge);
+
+    expect(reading.judge.questions).toEqual([wide]);
+    expect(engine?.extraQuestions).toEqual([{ ...score, range: { min: 1, max: 10 } }]);
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+  });
+
+  /** @scenario "A draft at its saved limits is estimated" */
+  it("takes a draft whose questions, categories and reasons fill their limits", () => {
+    const at = (count: number, name: string) =>
+      Array.from({ length: count }, (_, index) => ({
+        name: `${name}_${index}`,
+        description: "d".repeat(500),
+      }));
+    const engine = estimateEngineOf({
+      ...DECISION,
+      resultType: "category",
+      prompt: "p".repeat(100_000),
+      categories: at(255, "category"),
+      questions: Array.from({ length: 4 }, (_, index) => ({
+        id: `question_${index + 1}`,
+        kind: "category" as const,
+        instructions: "q".repeat(2_000),
+        options: at(20, "answer"),
+      })),
+      reasons: Array.from({ length: 12 }, (_, index) => `${"r".repeat(60)}_${index}`),
+    });
+
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+    // Well past what a server takes in a URL, so the strip sends it in a request's body.
+    expect(JSON.stringify(engine).length).toBeGreaterThan(200_000);
+  });
+
+  /** @scenario "The estimate counts the questions a save keeps" */
+  it.each([
+    { name: "a blank question", questions: [{ ...score, instructions: " " }], count: 1 },
+    {
+      name: "one written and one blank question",
+      questions: [yesNo, { ...yesNo, id: "q3", instructions: "" }],
+      count: 2,
+    },
+    { name: "two written questions", questions: [yesNo, { ...yesNo, id: "q3" }], count: 3 },
+  ])("counts $count question(s) for $name", ({ questions, count }) => {
+    expect(estimateEngineOf({ ...DECISION, questions })).toMatchObject({ questions: count });
+  });
+
+  /** @scenario "The estimate counts every question a save asks, up to the most it keeps" */
+  it("counts the verdict, the most extra questions and a reason", () => {
+    const questions = [1, 2, 3, 4].map((n) => ({ ...yesNo, id: `q${n}` }));
+    const engine = estimateEngineOf({ ...DECISION, questions, reasons: ["rude"] });
+
+    expect(engine).toMatchObject({ questions: 6, extraQuestions: questions });
+    expect(engine?.reasons).toHaveLength(1);
+  });
+
+  /** @scenario "The estimate is told each question a save asks, in its own words" */
+  it("names no questions for an LLM judge", () => {
+    expect(Object.keys(estimateEngineOf(LLM) ?? {}).toSorted()).toEqual([
+      "kind",
+      "model",
+      "prompt",
+    ]);
+  });
+});
+
 describe("given a judge written as messages", () => {
   const USER_ONLY = [
     { role: "user" as const, content: "Is {{output}} polite?" },
@@ -586,32 +720,55 @@ describe("given a judge written as messages", () => {
   });
 });
 
-describe("given the level changes under a judge question", () => {
+describe("given the query changes under a judge question", () => {
   const asked = (prompt: string): JudgeDraft => ({ ...LLM, prompt });
+  const SELECTED = { trace: ["input", "output"], conversation: ["conversation"] } as const;
+  type Level = keyof typeof SELECTED;
+  type Selection = Parameters<typeof judgeOverSelection>[0]["selection"];
+  const over = (level: Level, variables: readonly string[] = SELECTED[level]): Selection => ({
+    level,
+    variables,
+  });
+  /** The judge as saved or typed over what a query gave it. */
+  const writtenOver = ({ judge, selection }: { judge: JudgeDraft; selection: Selection }) =>
+    sourceOverQuery({ source: judgeSourceOf({ judge, level: selection.level }), selection });
+  /** The words a question is shown with over each query in turn. */
+  const shownOver = ({
+    prompt,
+    written,
+    queries,
+  }: {
+    prompt: string;
+    written: Selection;
+    queries: readonly Selection[];
+  }) => {
+    const source = writtenOver({ judge: asked(prompt), selection: written });
+    return queries.map((selection) => judgeOverSelection({ source, selection }).prompt);
+  };
 
   /** @scenario "Changing the level rewrites the judge question's variables" */
   it("reads the new level's variables and keeps the rest of the question", () => {
-    const toTrace = withPromptOverLevel({
-      judge: asked("Read {{conversation}}.\nSay how it ended."),
-      from: "conversation",
-      to: "trace",
-    });
-    expect(toTrace.prompt).toBe("Read {{input}} and {{output}}.\nSay how it ended.");
-
-    const back = withPromptOverLevel({ judge: toTrace, from: "trace", to: "conversation" });
-    expect(back.prompt).toBe("Read {{conversation}}.\nSay how it ended.");
-
-    const apart = withPromptOverLevel({
-      judge: asked("Did {{ output }} answer {{input}}?"),
-      from: "trace",
-      to: "conversation",
-    });
-    expect(apart.prompt).toBe("Did {{conversation}} answer {{conversation}}?");
+    expect(
+      shownOver({
+        prompt: "Read {{conversation}}.\nSay how it ended.",
+        written: over("conversation"),
+        queries: [over("trace"), over("conversation")],
+      }),
+    ).toEqual([
+      "Read {{input}} and {{output}}.\nSay how it ended.",
+      "Read {{conversation}}.\nSay how it ended.",
+    ]);
+    expect(
+      shownOver({
+        prompt: "Did {{ output }} answer {{input}}?",
+        written: over("trace"),
+        queries: [over("conversation")],
+      }),
+    ).toEqual(["Did {{conversation}} answer {{conversation}}?"]);
 
     const same = asked("Was {{conversation}} resolved?");
-    expect(withPromptOverLevel({ judge: same, from: "conversation", to: "conversation" })).toBe(
-      same,
-    );
+    const source = writtenOver({ judge: same, selection: over("conversation") });
+    expect(judgeOverSelection({ source, selection: over("conversation") })).toBe(same);
   });
 
   /** @scenario "A question goes back to its own words when its level is picked again" */
@@ -622,35 +779,79 @@ describe("given the level changes under a judge question", () => {
     "Rate the tone.",
     DEFAULT_PROMPTS.score,
   ])("gives back %j after a visit to the other level", (prompt) => {
-    const there = withPromptOverLevel({ judge: asked(prompt), from: "trace", to: "conversation" });
-    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
-    expect(back.prompt).toBe(prompt);
-    const again = withPromptOverLevel({ judge: back, from: "trace", to: "conversation" });
-    expect(again.prompt).toBe(there.prompt);
+    const [there, back, again] = shownOver({
+      prompt,
+      written: over("trace"),
+      queries: [over("conversation"), over("trace"), over("conversation")],
+    });
+    expect(back).toBe(prompt);
+    expect(again).toBe(there);
   });
 
   /** @scenario "A question goes back to its own words when its level is picked again" */
-  it("keeps what was edited at the other level, over the words the level had", () => {
-    const there = withPromptOverLevel({
+  it("takes what was edited at the other level as the question from then on", () => {
+    const source = writtenOver({
       judge: asked("Question: {{input}} / Answer: {{output}}"),
-      from: "trace",
-      to: "conversation",
+      selection: over("trace"),
     });
-    const edited = { ...there, prompt: "Was {{conversation}} polite?" };
-    const back = withPromptOverLevel({ judge: edited, from: "conversation", to: "trace" });
-    expect(back.prompt).toBe("Was {{input}} and {{output}} polite?");
-    expect(withPromptOverLevel({ judge: back, from: "trace", to: "conversation" }).prompt).toBe(
-      "Was {{conversation}} polite?",
-    );
+    const shown = judgeOverSelection({ source, selection: over("conversation") });
+    const edited = sourceAfterEdit({
+      source,
+      next: { ...shown, prompt: "Was {{conversation}} polite?" },
+      selection: over("conversation"),
+    });
+    const at = (level: Level) =>
+      judgeOverSelection({ source: edited, selection: over(level) }).prompt;
+    expect(at("trace")).toBe("Was {{input}} and {{output}} polite?");
+    expect(at("conversation")).toBe("Was {{conversation}} polite?");
+  });
+
+  /** @scenario "A question goes back to its own words when its level is picked again" */
+  it("keeps the question behind the words when only the model changes", () => {
+    const own = "Question: {{input}} / Answer: {{output}}";
+    const source = writtenOver({ judge: asked(own), selection: over("trace") });
+    const shown = judgeOverSelection({ source, selection: over("conversation") });
+    const changed = sourceAfterEdit({
+      source,
+      next: { ...shown, llmModel: "openai/gpt-5" },
+      selection: over("conversation"),
+    });
+    const back = judgeOverSelection({ source: changed, selection: over("trace") });
+    expect(back).toMatchObject({ prompt: own, llmModel: "openai/gpt-5" });
   });
 
   /** @scenario "Changing the level rewrites the judge question's variables" */
   it("turns a default question into the new level's default", () => {
-    const judge = asked(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
-    expect(withPromptOverLevel({ judge, from: "conversation", to: "trace" }).prompt).toBe(
-      DEFAULT_PROMPTS.pass_fail,
-    );
+    expect(
+      shownOver({
+        prompt: CONVERSATION_DEFAULT_PROMPTS.pass_fail,
+        written: over("conversation"),
+        queries: [over("trace")],
+      }),
+    ).toEqual([DEFAULT_PROMPTS.pass_fail]);
   });
+
+  /** @scenario "A default question the new query cannot answer stays as written" */
+  it("keeps a default whose other default reads what the query does not select", () => {
+    expect(
+      shownOver({
+        prompt: DEFAULT_PROMPTS.pass_fail,
+        written: over("trace"),
+        queries: [over("conversation", ["input"]), over("conversation", ["first_message"])],
+      }),
+    ).toEqual([DEFAULT_PROMPTS.pass_fail, DEFAULT_PROMPTS.pass_fail]);
+  });
+
+  /** @scenario "A saved default stays as saved while its query reads the same view" */
+  it.each(["Score from 1 to 5 how well {{output}} answers {{input}}.", DEFAULT_PROMPTS.pass_fail])(
+    "never swaps the saved default %j over the same view",
+    (prompt) => {
+      const judge = { ...asked(prompt), resultType: "score" as const };
+      const source = writtenOver({ judge, selection: over("trace") });
+      const cut = judgeOverSelection({ source, selection: over("trace", ["input"]) });
+      expect(cut.prompt).toBe(prompt);
+    },
+  );
 
   /** @scenario "Changing the level rewrites the judge's messages too" */
   it("rewords every message with the prompt, and gives the words back", () => {
@@ -659,13 +860,385 @@ describe("given the level changes under a judge question", () => {
       { role: "user" as const, content: "Did {{output}} answer {{input}}?" },
     ];
     const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
-    const there = withPromptOverLevel({ judge, from: "trace", to: "conversation" });
+    const source = writtenOver({ judge, selection: over("trace") });
+    const there = judgeOverSelection({ source, selection: over("conversation") });
     expect(there.messages).toEqual([
       { role: "system", content: CONVERSATION_DEFAULT_PROMPTS.pass_fail },
       { role: "user", content: "Did {{conversation}} answer {{conversation}}?" },
     ]);
     expect(there.prompt).toBe(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
-    const back = withPromptOverLevel({ judge: there, from: "conversation", to: "trace" });
-    expect(back.messages).toEqual(messages);
+    expect(judgeOverSelection({ source, selection: over("trace") }).messages).toEqual(messages);
+
+    // Without its first message, the one left still has its own words behind it.
+    const cut = sourceAfterEdit({
+      source,
+      next: withMessages({ judge: there, messages: there.messages.slice(1) }),
+      selection: over("conversation"),
+    });
+    expect(judgeOverSelection({ source: cut, selection: over("trace") }).messages).toEqual(
+      messages.slice(1),
+    );
+  });
+
+  /** @scenario "A question whose variables the new query selects stays as written" */
+  it("keeps a question the new query still answers, until an edit takes its variable away", () => {
+    const prompt = "Is {{output}} polite?";
+    expect(
+      shownOver({
+        prompt,
+        written: over("trace"),
+        queries: [over("conversation", ["output"]), over("conversation"), over("trace")],
+      }),
+    ).toEqual([prompt, "Is {{conversation}} polite?", prompt]);
+  });
+
+  /** @scenario "Putting a variable back in the query brings the question's own words back" */
+  it("gives the words back when the variable it lost is selected again", () => {
+    const prompt = "Compare {{output}} with {{conversation}}.";
+    const both = over("conversation", ["output", "conversation"]);
+    expect(
+      shownOver({ prompt, written: both, queries: [both, over("conversation"), both] }),
+    ).toEqual([prompt, "Compare {{conversation}} with {{conversation}}.", prompt]);
+  });
+
+  /** @scenario "Putting a variable back in the query brings the question's own words back" */
+  it("reads a renamed variable by its new name, and by the old one once it is back", () => {
+    expect(promptsAfter({ prompt: POLITE, steps: [RENAMED, TALK, ANSWER, TRACE] })).toEqual([
+      "Is {{answer}} polite?",
+      "Is {{conversation}} polite?",
+      "Is {{answer}} polite?",
+      POLITE,
+    ]);
+  });
+
+  type Step =
+    | Readonly<{ query: Selection }>
+    | Readonly<{ rename: Readonly<{ from: string; to: string }> }>
+    /** Each text the prompt holds in turn, as key presses leave it. */
+    | Readonly<{ type: readonly ((shown: string) => string)[] }>;
+  const add = (shown: string) => `${shown}!`;
+  const cut = (shown: string) => shown.slice(0, -1);
+  const TYPED: Step = { type: [add] };
+  const UNDONE: Step = { type: [cut] };
+  const TYPED_AND_UNDONE: Step = { type: [add, add, cut, cut] };
+  const TRACE: Step = { query: over("trace") };
+  const TALK: Step = { query: over("conversation") };
+  const RENAMED: Step = { rename: { from: "output", to: "answer" } };
+  const ANSWER: Step = { query: over("trace", ["input", "answer"]) };
+  const BOTH = over("conversation", ["output", "conversation"]);
+
+  /** The prompt shown after each step, by the calls the form makes. */
+  const promptsAfter = ({
+    prompt,
+    written = over("trace"),
+    steps,
+  }: {
+    prompt: string;
+    written?: Selection;
+    steps: readonly Step[];
+  }) => {
+    let selection = written;
+    let source = writtenOver({ judge: asked(prompt), selection });
+    return steps.map((step) => {
+      if ("query" in step) selection = step.query;
+      if ("rename" in step) {
+        const { from, to } = step.rename;
+        const variables = selection.variables?.map((name) => (name === from ? to : name));
+        selection = { ...selection, variables };
+        source = sourceWithRename({ source, rename: step.rename });
+      }
+      source = sourceOverQuery({ source, selection });
+      for (const edit of "type" in step ? step.type : []) {
+        const shown = judgeOverSelection({ source, selection });
+        const next = withPrompt({ judge: shown, prompt: edit(shown.prompt) });
+        source = sourceAfterEdit({ source, next, selection });
+      }
+      return judgeOverSelection({ source, selection }).prompt;
+    });
+  };
+
+  const OWN = "Question: {{input}} / Answer: {{output}}";
+  const POLITE = "Is {{output}} polite?";
+  const COMPARE = "Compare {{output}} with {{conversation}}.";
+  const EARLIER = "Score from 1 to 5 how well {{output}} answers {{input}}.";
+
+  type Sequence = Readonly<{
+    name: string;
+    prompt: string;
+    written?: Selection;
+    steps: readonly Step[];
+    shown: string;
+  }>;
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it.each<Sequence>([
+    {
+      name: "type, undo, change view",
+      prompt: OWN,
+      steps: [TALK, TYPED_AND_UNDONE, TRACE],
+      shown: OWN,
+    },
+    {
+      name: "remove, type, undo, add back",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [TALK, TYPED_AND_UNDONE, { query: BOTH }],
+      shown: COMPARE,
+    },
+    {
+      name: "type, change view and back, undo, change view",
+      prompt: OWN,
+      steps: [TALK, TYPED, TRACE, TALK, UNDONE, TRACE],
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
+    },
+    {
+      name: "type, change view, undo, change view",
+      prompt: OWN,
+      steps: [TYPED, TALK, UNDONE, TRACE],
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
+    },
+    {
+      name: "type, remove, undo, add back",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [TYPED, TALK, UNDONE, { query: BOTH }],
+      shown: "Compare {{conversation}} with {{conversation}}.",
+    },
+    {
+      name: "type and undo, type, change view, undo, change view",
+      prompt: OWN,
+      steps: [TYPED_AND_UNDONE, TYPED, TALK, UNDONE, TRACE],
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
+    },
+    {
+      name: "add a column, type, change view, undo, type again, change view",
+      prompt: OWN,
+      steps: [
+        { query: over("trace", ["input", "output", "cost"]) },
+        TYPED,
+        TALK,
+        { type: [cut, add] },
+        TRACE,
+      ],
+      shown: `${OWN}!`,
+    },
+    {
+      name: "change view, type, add the variable back, undo, change view",
+      prompt: POLITE,
+      steps: [TALK, TYPED, { query: BOTH }, UNDONE, TRACE],
+      shown: POLITE,
+    },
+    {
+      name: "type in a default, change view, undo, change view",
+      prompt: DEFAULT_PROMPTS.pass_fail,
+      steps: [TYPED, TALK, UNDONE, TRACE],
+      shown: DEFAULT_PROMPTS.pass_fail,
+    },
+    {
+      name: "break a variable, type elsewhere, mend it, change view",
+      prompt: OWN,
+      steps: [TALK, { type: [cut, (shown) => `So: ${shown}`, (shown) => `${shown}}`] }, TRACE],
+      shown: "So: Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
+    },
+    {
+      name: "remove, add another column, rename it to the name the prompt reads",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [
+        TALK,
+        { query: over("conversation", ["last_output", "conversation"]) },
+        { rename: { from: "last_output", to: "output" } },
+      ],
+      shown: COMPARE,
+    },
+    {
+      name: "type in one view, type and undo in the other",
+      prompt: "Was {{input}} kind?",
+      steps: [TALK, TYPED, TRACE, TYPED_AND_UNDONE, TALK],
+      shown: "Was {{conversation}} kind?!",
+    },
+    {
+      name: "type in both views, undo both",
+      prompt: OWN,
+      steps: [TALK, TYPED, TRACE, TYPED, UNDONE, TALK, UNDONE, TRACE],
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
+    },
+    {
+      name: "type, change view",
+      prompt: POLITE,
+      steps: [TALK, TYPED, TRACE],
+      shown: "Is {{output}} polite?!",
+    },
+    {
+      name: "write another prompt, then the shown words again",
+      prompt: POLITE,
+      steps: [
+        TALK,
+        { type: [() => "", () => "Rate the tone.", () => "Is {{conversation}} polite?"] },
+        TRACE,
+      ],
+      shown: POLITE,
+    },
+    {
+      name: "type and undo in a default",
+      prompt: EARLIER,
+      steps: [TALK, TYPED_AND_UNDONE, TRACE],
+      shown: EARLIER,
+    },
+    {
+      name: "name ahead of the query, add it, type, undo, remove it",
+      prompt: POLITE,
+      written: over("conversation"),
+      steps: [{ query: BOTH }, TYPED_AND_UNDONE, TALK],
+      shown: "Is {{conversation}} polite?",
+    },
+    {
+      name: "rename, type, undo, rename back",
+      prompt: POLITE,
+      steps: [RENAMED, TYPED_AND_UNDONE, { rename: { from: "answer", to: "output" } }],
+      shown: POLITE,
+    },
+    {
+      name: "rename, change view, type, undo, change view",
+      prompt: POLITE,
+      steps: [RENAMED, TALK, TYPED_AND_UNDONE, ANSWER],
+      shown: "Is {{answer}} polite?",
+    },
+    {
+      name: "rename, change to a view that selects the old name, change back",
+      prompt: POLITE,
+      steps: [RENAMED, { query: BOTH }, ANSWER],
+      shown: "Is {{answer}} polite?",
+    },
+    {
+      name: "rename, remove, add the old name back, add another under the new one",
+      prompt: POLITE,
+      steps: [
+        RENAMED,
+        { query: over("trace", ["input"]) },
+        TRACE,
+        { query: over("trace", ["input", "output", "answer"]) },
+      ],
+      shown: POLITE,
+    },
+    {
+      name: "rename, give another variable the old name, remove, add back",
+      prompt: OWN,
+      steps: [
+        RENAMED,
+        { rename: { from: "input", to: "output" } },
+        { query: over("trace", ["output"]) },
+        { query: over("trace", ["output", "answer"]) },
+      ],
+      shown: "Question: {{output}} / Answer: {{answer}}",
+    },
+  ])("shows the right words after: $name", ({ shown, ...sequence }) => {
+    expect(promptsAfter(sequence).at(-1)).toBe(shown);
+  });
+
+  /** @scenario "Messages that read alike keep their own words" */
+  it.each([
+    { name: "the first is removed", kept: [1] },
+    { name: "the second is removed", kept: [0] },
+    { name: "they change places", kept: [1, 0] },
+  ])("gives each of two messages shown alike its own words when $name", ({ kept }) => {
+    const messages = [
+      { role: "user" as const, content: "{{input}}" },
+      { role: "assistant" as const, content: "{{output}}" },
+    ];
+    const pick = <Item>(items: readonly Item[]) => kept.flatMap((at) => items.slice(at, at + 1));
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    const source = writtenOver({ judge, selection: over("trace") });
+    const there = judgeOverSelection({ source, selection: over("conversation") });
+    expect(there.messages.map(({ content }) => content)).toEqual([
+      "{{conversation}}",
+      "{{conversation}}",
+    ]);
+    const edited = sourceAfterEdit({
+      source,
+      next: withMessages({ judge: there, messages: pick(there.messages) }),
+      selection: over("conversation"),
+    });
+    expect(judgeOverSelection({ source: edited, selection: over("trace") }).messages).toEqual(
+      pick(messages),
+    );
+  });
+
+  /** @scenario "Messages that read alike keep their own words" */
+  it("gives the single prompt the words of the message left, not of the one removed", () => {
+    const messages = [
+      { role: "system" as const, content: "Is {{output}} polite?" },
+      { role: "user" as const, content: "Is {{input}} polite?" },
+    ];
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    const source = writtenOver({ judge, selection: over("trace") });
+    const selection = over("conversation");
+    const there = judgeOverSelection({ source, selection });
+    const next = withMessages({ judge: there, messages: there.messages.slice(1) });
+    const edited = sourceAfterEdit({ source, next, selection });
+    const back = judgeOverSelection({ source: edited, selection: over("trace") });
+    expect(back.messages.map(({ content }) => content)).toEqual(["Is {{input}} polite?"]);
+    expect(back.prompt).toBe("Is {{input}} polite?");
+  });
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it("never gives back the default of another result type", () => {
+    const source = writtenOver({
+      judge: asked(DEFAULT_PROMPTS.pass_fail),
+      selection: over("trace"),
+    });
+    const selection = over("conversation");
+    const edited = (from: typeof source, next: JudgeDraft) =>
+      sourceAfterEdit({ source: from, next, selection });
+    const shownBy = (from: typeof source) => judgeOverSelection({ source: from, selection });
+    const scored = edited(source, withResultType(shownBy(source), "score"));
+    const typed = edited(scored, { ...shownBy(scored), prompt: `${shownBy(scored).prompt}!` });
+    const undone = edited(typed, { ...shownBy(typed), prompt: shownBy(scored).prompt });
+    expect(judgeOverSelection({ source: undone, selection: over("trace") }).prompt).toBe(
+      DEFAULT_PROMPTS.score,
+    );
+  });
+
+  /** @scenario "A question is never reworded to a variable the query does not select" */
+  it("rewords only to what the query selects", () => {
+    const prompt = "Is {{output}} polite?";
+    const written = over("trace");
+    expect(
+      shownOver({ prompt, written, queries: [over("conversation", ["first_message"])] }),
+    ).toEqual([prompt]);
+
+    const outputOnly = [over("trace", ["output"])];
+    const kind = "Was {{conversation}} kind?";
+    expect(shownOver({ prompt: kind, written: over("conversation"), queries: outputOnly })).toEqual(
+      ["Was {{output}} kind?"],
+    );
+    const [byDefault] = shownOver({
+      prompt: CONVERSATION_DEFAULT_PROMPTS.pass_fail,
+      written: over("conversation"),
+      queries: outputOnly,
+    });
+    expect(byDefault).toContain("Conversation:\n{{output}}");
+  });
+
+  /** @scenario "A name written in the question ahead of the query stays" */
+  it("keeps a name the query never selected while its level stays", () => {
+    const prompt = "Is {{output}} polite?";
+    expect(
+      shownOver({
+        prompt,
+        written: over("conversation"),
+        queries: [over("conversation", ["conversation", "first_message"])],
+      }),
+    ).toEqual([prompt]);
+  });
+
+  it("leaves a saved question alone until its query has parsed", () => {
+    const judge = asked("Is {{output}} polite?");
+    const source = judgeSourceOf({ judge, level: "conversation" });
+    const unread = { level: "conversation", variables: undefined } as const;
+    expect(sourceOverQuery({ source, selection: unread })).toBe(source);
+    expect(judgeOverSelection({ source, selection: unread })).toBe(judge);
+    const read = sourceOverQuery({ source, selection: over("conversation") });
+    expect(judgeOverSelection({ source: read, selection: over("conversation") })).toBe(judge);
   });
 });

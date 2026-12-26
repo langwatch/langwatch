@@ -38,7 +38,7 @@ const SCHEMA_VOCABULARY = new Set(
   scenario_judge scenarioDecision kind model fallbacks reasoningEffort timeoutMs maxOutputTokens
   instant balanced accurate primary escalateTo threshold gate pair decisions jev llm backend
   usdPerMillionInputTokens usdPerMillionOutputTokens longContext searchCeiling
-  usdPerMillionTokens usdPerMillionQuestions`.split(/\s+/),
+  usdPerMillionTokens usdPerMillionQuestions expectedOutputTokens`.split(/\s+/),
 );
 
 /** A word the operator chose, not one the schemas own. */

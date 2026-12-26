@@ -56,6 +56,12 @@ import type {
   ClickHouseOverloadErrorFactory,
   ClickHouseStatementAdmission,
 } from "./managed-client.ts";
+import {
+  ClickHouseWritesHeldError,
+  OrganizationMoveUnknownError,
+} from "./organizationMoveErrors.ts";
+import { isMoveFenceRefusal } from "./organizationMoveFence.ts";
+import type { OrganizationMoves } from "./organizationMoves.ts";
 import { ClickHouseColumns } from "./present-columns.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
 import { isDriverTimeout, TRANSIENT_NETWORK_CODES } from "./resilience.ts";
@@ -121,6 +127,8 @@ export interface ClickHouseQueryClientOptions {
    * Coalescing needs a limiter: with none, nothing ever waits for a slot.
    */
   insertCoalesceMaxRows?: number | undefined;
+  /** The organizations that can move between servers: their writes pass its gate first. */
+  moves?: OrganizationMoves | undefined;
 }
 
 /** Routes a declared tenant set to one server, or refuses it; never falls back to shared. */
@@ -269,6 +277,7 @@ export class ClickHouseQueryClient {
   private readonly idIndexRegistry: IdIndexRegistry;
   private readonly coalescer: InsertCoalescer<PlacedInsert> | undefined;
   private readonly insertCoalesceMaxRows: number;
+  private readonly moves: OrganizationMoves | undefined;
 
   constructor({
     driver,
@@ -291,6 +300,7 @@ export class ClickHouseQueryClient {
     routeTenantSet,
     placementOf,
     insertCoalesceMaxRows,
+    moves,
   }: ClickHouseQueryClientOptions) {
     if (driver === undefined && readerDriver === undefined) {
       throw new Error("A ClickHouse client needs a driver for the system or the reader identity.");
@@ -314,6 +324,7 @@ export class ClickHouseQueryClient {
     this.organizationOf = organizationOf;
     this.routeTenantSet = routeTenantSet;
     this.placement = placementOf;
+    this.moves = moves;
     this.idIndexRegistry = new IdIndexRegistry(this);
     this.insertCoalesceMaxRows = insertCoalesceMaxRows ?? DEFAULT_INSERT_COALESCE_MAX_ROWS;
     this.coalescer = limiter === undefined ? undefined : this.coalescerUnder(limiter);
@@ -729,7 +740,9 @@ export class ClickHouseQueryClient {
       if (this.overloaded !== undefined && isServerOverload(error)) {
         throw this.overloaded.create({ cause: error });
       }
-      if (this.unavailable === undefined || !isConnectionFailure(error)) throw error;
+      const unanswered =
+        isConnectionFailure(error) || error instanceof OrganizationMoveUnknownError;
+      if (this.unavailable === undefined || !unanswered) throw error;
       throw this.unavailable.create({ cause: error });
     }
   }
@@ -759,6 +772,10 @@ export class ClickHouseQueryClient {
   async command(request: QueryRequest): Promise<void> {
     this.tenantGuard.assert(request);
     refuseUnexpandedIdBound({ request });
+    return this.whereWritten({ request, run: (each) => this.commandNow(each) });
+  }
+
+  private async commandNow(request: QueryRequest): Promise<void> {
     const sending = this.sendingOf({ operation: "command", request });
 
     const withRetries = () =>
@@ -825,7 +842,32 @@ export class ClickHouseQueryClient {
     this.tenantGuard.assertInsert(request);
     this.inserterFor({ table: request.table });
     if (request.rows.length === 0) return;
+    return this.whereWritten({ request, run: (each) => this.insertNow(each) });
+  }
 
+  /**
+   * Runs a write where its organization's writes go now. One that is held waits here, before it
+   * takes a slot, and in a caller's request ends as the overload refusal, which says to try again.
+   */
+  private async whereWritten<Request extends InsertRequest | QueryRequest>({
+    request,
+    run,
+  }: {
+    request: Request;
+    run: (request: Request) => Promise<void>;
+  }): Promise<void> {
+    const { moves, organizationOf } = this;
+    if (moves === undefined || organizationOf === undefined) return run(request);
+    try {
+      await moves.write({ request, organizationOf, run });
+    } catch (error) {
+      const refusesCaller = error instanceof ClickHouseWritesHeldError && moves.waitsForCallers();
+      if (!refusesCaller || this.overloaded === undefined) throw error;
+      throw this.overloaded.create({ cause: error });
+    }
+  }
+
+  private async insertNow(request: InsertRequest): Promise<void> {
     const place = await this.placeOf(request);
     const task = () => this.admittedInsert({ request, place });
     if (this.tracer === undefined) return task();
@@ -918,6 +960,7 @@ export class ClickHouseQueryClient {
       target,
       params: { table: request.table },
       task: marked,
+      moveName: request.writeDatabase ?? request.writeRole,
     });
   }
 
@@ -1017,11 +1060,14 @@ export class ClickHouseQueryClient {
     target,
     params,
     task,
+    moveName,
   }: {
     operation: StatementOperation;
     target: string;
     params: Record<string, unknown>;
     task: () => Promise<T>;
+    /** The move's database or role of a write: its refusal once dropped is a wait, no failure. */
+    moveName?: string | undefined;
   }): Promise<T> {
     const reporter = this.reporter;
     if (reporter === undefined) return task();
@@ -1036,6 +1082,9 @@ export class ClickHouseQueryClient {
       reporter.outcome({ queryType, table, target, durationMs, outcome: "success" });
       return result;
     } catch (error) {
+      if (moveName !== undefined && isMoveFenceRefusal({ error, name: moveName })) {
+        throw error;
+      }
       const durationMs = now() - start;
       reporter.failure({ operation, target, error, durationMs, params });
       reporter.outcome({ queryType, table, target, durationMs, outcome: "error" });

@@ -8,6 +8,7 @@ import { CONFIG } from "./config";
 import {
   CLASSIFIER_PROMPT,
   FREE_TEXT_ROWS,
+  INFORMED_SUPPORT_PROMPT,
   LABEL_ROWS,
   SUPPORT_PROMPT,
 } from "./seed-optimization-rows";
@@ -29,6 +30,12 @@ export interface SeededWorkbench {
 }
 
 export type GoldenStyle = "free-text" | "label" | "none";
+
+/**
+ * Whether the dataset carries the shop's policy in a `shop_policy` column, and whether the
+ * baseline prompt reads it (README.md "Prompt optimization").
+ */
+export type ShopPolicy = "absent" | "unread" | "read";
 
 const datasetField = (field: string) => ({
   type: "source" as const,
@@ -53,17 +60,20 @@ function buildDataset({
   rows,
   goldenStyle,
   withContexts,
+  withPolicy = false,
 }: {
   name: string;
   rows: number;
   goldenStyle: GoldenStyle;
   withContexts: boolean;
+  withPolicy?: boolean;
 }) {
   const source = goldenStyle === "label" ? LABEL_ROWS : FREE_TEXT_ROWS;
   const picked = Array.from({ length: rows }, (_, i) => source[i % source.length]!);
 
   const columns = [
     { id: "input", name: "input", type: "string" },
+    ...(withPolicy ? [{ id: "shop_policy", name: "shop_policy", type: "string" }] : []),
     ...(goldenStyle === "none"
       ? []
       : [{ id: "expected_output", name: "expected_output", type: "string" }]),
@@ -72,6 +82,7 @@ function buildDataset({
   const records: Record<string, string[]> = {
     input: picked.map((row, i) => (i >= source.length ? `${row.input} (case ${i})` : row.input)),
   };
+  if (withPolicy) records.shop_policy = picked.map((row) => row.policy ?? "");
   if (goldenStyle !== "none") {
     records.expected_output = picked.map((row) => row.expected);
   }
@@ -94,16 +105,31 @@ function buildDataset({
   };
 }
 
+/** The fields the baseline reads; the library prompt and its column declare the same ones. */
+const baselineInputs = ({ readsPolicy }: { readsPolicy: boolean }) => [
+  { identifier: "input", type: "str" },
+  ...(readsPolicy ? [{ identifier: "shop_policy", type: "str" }] : []),
+];
+
 /** The prompt column the loop treats as the control. */
-function buildBaselineTarget({ promptId }: { promptId: string }) {
+function buildBaselineTarget({
+  promptId,
+  readsPolicy = false,
+}: {
+  promptId: string;
+  readsPolicy?: boolean;
+}) {
   return {
     id: BASELINE_TARGET_ID,
     type: "prompt",
     promptId,
-    inputs: [{ identifier: "input", type: "str" }],
+    inputs: baselineInputs({ readsPolicy }),
     outputs: [{ identifier: "output", type: "str" }],
     mappings: {
-      [DATASET_ID]: { input: datasetField("input") },
+      [DATASET_ID]: {
+        input: datasetField("input"),
+        ...(readsPolicy ? { shop_policy: datasetField("shop_policy") } : {}),
+      },
     },
   };
 }
@@ -169,25 +195,38 @@ export async function seedOptimizationWorkbench({
   goldenStyle,
   withEvaluator,
   withContexts = false,
+  shopPolicy = "absent",
 }: {
   name: string;
   rows: number;
   goldenStyle: GoldenStyle;
   withEvaluator: boolean;
   withContexts?: boolean;
+  shopPolicy?: ShopPolicy;
 }): Promise<SeededWorkbench> {
   const stampedName = `${name}-${RUN_STAMP}`;
+  const readsPolicy = shopPolicy === "read";
+  const supportPrompt = readsPolicy ? INFORMED_SUPPORT_PROMPT : SUPPORT_PROMPT;
   const promptId = await ensurePromptId({
     handle: stampedName,
-    prompt: goldenStyle === "label" ? CLASSIFIER_PROMPT : SUPPORT_PROMPT,
+    prompt: goldenStyle === "label" ? CLASSIFIER_PROMPT : supportPrompt,
+    ...(readsPolicy ? { inputs: baselineInputs({ readsPolicy }) } : {}),
   });
 
   const state = {
     name,
-    datasets: [buildDataset({ name, rows, goldenStyle, withContexts })],
+    datasets: [
+      buildDataset({
+        name,
+        rows,
+        goldenStyle,
+        withContexts,
+        withPolicy: shopPolicy !== "absent",
+      }),
+    ],
     activeDatasetId: DATASET_ID,
     evaluators: withEvaluator ? buildEvaluators({ goldenStyle }) : [],
-    targets: [buildBaselineTarget({ promptId })],
+    targets: [buildBaselineTarget({ promptId, readsPolicy })],
   };
 
   const created = await api({

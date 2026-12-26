@@ -22,7 +22,11 @@ A virtual key attaches guardrails per direction. The gateway evaluates them on e
 
 **Request.** Runs on the inbound prompt before it reaches the provider. The evaluator receives the `messages`, `tools` and `mcps` fields of the body, so a policy that inspects tool definitions sees them. A blocked request never reaches the provider and costs no tokens.
 
-**Response.** Runs on the full completion before it returns to the caller. The evaluator receives the assistant text of the first choice. A blocked response is replaced by the error below; the provider call has already been billed.
+**Response.** Runs on the full completion before it returns to the caller. A blocked response is replaced by the error below; the provider call has already been billed.
+
+The evaluator receives the text of the answer, then the name and the arguments of each tool call, from every choice. Any other part, such as a web search the provider ran, a tool's result or a picture, follows as its JSON. Reasoning is left out. That is the same for chat completions, Responses, Anthropic messages and Gemini.
+
+An answer with no text, tool call or other part to read, or one the gateway cannot read to its end, is checked as the whole body, reasoning included.
 
 **Stream chunk.** Runs on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
 

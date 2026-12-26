@@ -58616,6 +58616,16 @@
                                 "unpriced"
                               ]
                             },
+                            "detail": {
+                              "description": "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.",
+                              "type": "string",
+                              "enum": [
+                                "routed_judge_price",
+                                "own_model",
+                                "own_unavailable",
+                                "hosted_off"
+                              ]
+                            },
                             "tokensPerCall": {
                               "anyOf": [
                                 {
@@ -58804,9 +58814,197 @@
                         "maxLength": 100000
                       },
                       "questions": {
+                        "description": "How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.",
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 6
+                      },
+                      "resultType": {
+                        "description": "What a Decision model's verdict question answers; absent, pass or fail.",
+                        "type": "string",
+                        "enum": [
+                          "pass_fail",
+                          "score",
+                          "category"
+                        ]
+                      },
+                      "range": {
+                        "description": "A score verdict's lowest and highest score; unset, a bound reads as 0 or 1.",
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "type": "number"
+                          },
+                          "max": {
+                            "type": "number"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "categories": {
+                        "description": "A category verdict's answers.",
+                        "maxItems": 255,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "maxLength": 10000
+                            },
+                            "description": {
+                              "type": "string",
+                              "maxLength": 10000
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "extraQuestions": {
+                        "description": "The questions a Decision model asks beside its verdict, each in its own words.",
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "const": "boolean"
+                                },
+                                "instructions": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 2000
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "instructions"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "const": "score"
+                                },
+                                "instructions": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 2000
+                                },
+                                "range": {
+                                  "type": "object",
+                                  "properties": {
+                                    "min": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "max": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "min",
+                                    "max"
+                                  ],
+                                  "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "instructions",
+                                "range"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "const": "category"
+                                },
+                                "instructions": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 2000
+                                },
+                                "options": {
+                                  "maxItems": 20,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 64
+                                      },
+                                      "description": {
+                                        "type": "string",
+                                        "maxLength": 500
+                                      }
+                                    },
+                                    "required": [
+                                      "name"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "instructions",
+                                "options"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      },
+                      "reasons": {
+                        "description": "The reasons a Decision model picks from when the check fails.",
+                        "maxItems": 12,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "description": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
                       }
                     },
                     "required": [
@@ -59025,7 +59223,8 @@
                                             "min",
                                             "max"
                                           ],
-                                          "additionalProperties": false
+                                          "additionalProperties": false,
+                                          "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                         }
                                       },
                                       "required": [
@@ -59468,7 +59667,8 @@
                                           "min",
                                           "max"
                                         ],
-                                        "additionalProperties": false
+                                        "additionalProperties": false,
+                                        "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                       }
                                     },
                                     "required": [
@@ -59824,7 +60024,8 @@
                                   "required": [
                                     "min",
                                     "max"
-                                  ]
+                                  ],
+                                  "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                 }
                               },
                               "required": [
@@ -60437,7 +60638,8 @@
                                           "min",
                                           "max"
                                         ],
-                                        "additionalProperties": false
+                                        "additionalProperties": false,
+                                        "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                       }
                                     },
                                     "required": [
@@ -60935,7 +61137,8 @@
                                           "min",
                                           "max"
                                         ],
-                                        "additionalProperties": false
+                                        "additionalProperties": false,
+                                        "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                       }
                                     },
                                     "required": [
@@ -61314,7 +61517,8 @@
                                       "required": [
                                         "min",
                                         "max"
-                                      ]
+                                      ],
+                                      "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                     }
                                   },
                                   "required": [
@@ -121493,9 +121697,198 @@
                                   "maxLength": 100000
                                 },
                                 "questions": {
+                                  "description": "How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.",
                                   "type": "integer",
                                   "minimum": 1,
                                   "maximum": 6
+                                },
+                                "resultType": {
+                                  "description": "What a Decision model's verdict question answers; absent, pass or fail.",
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_fail",
+                                    "score",
+                                    "category"
+                                  ]
+                                },
+                                "range": {
+                                  "description": "A score verdict's lowest and highest score; unset, a bound reads as 0 or 1.",
+                                  "type": "object",
+                                  "properties": {
+                                    "min": {
+                                      "type": "number"
+                                    },
+                                    "max": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "categories": {
+                                  "description": "A category verdict's answers.",
+                                  "maxItems": 255,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      },
+                                      "description": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      }
+                                    },
+                                    "required": [
+                                      "name"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "extraQuestions": {
+                                  "description": "The questions a Decision model asks beside its verdict, each in its own words.",
+                                  "maxItems": 4,
+                                  "type": "array",
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "boolean"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "instructions"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "score"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          },
+                                          "range": {
+                                            "type": "object",
+                                            "properties": {
+                                              "min": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "max": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "min",
+                                              "max"
+                                            ],
+                                            "additionalProperties": false,
+                                            "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "instructions",
+                                          "range"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "category"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          },
+                                          "options": {
+                                            "maxItems": 20,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "name": {
+                                                  "type": "string",
+                                                  "maxLength": 64
+                                                },
+                                                "description": {
+                                                  "type": "string",
+                                                  "maxLength": 500
+                                                }
+                                              },
+                                              "required": [
+                                                "name"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "instructions",
+                                          "options"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  }
+                                },
+                                "reasons": {
+                                  "description": "The reasons a Decision model picks from when the check fails.",
+                                  "maxItems": 12,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 64
+                                      },
+                                      "description": {
+                                        "type": "string",
+                                        "maxLength": 500
+                                      }
+                                    },
+                                    "required": [
+                                      "name"
+                                    ],
+                                    "additionalProperties": false
+                                  }
                                 }
                               },
                               "required": [

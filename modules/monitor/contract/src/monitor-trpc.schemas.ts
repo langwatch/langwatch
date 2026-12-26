@@ -133,6 +133,26 @@ export interface MonitorApiUpdateInputSchema extends Named<
 export const monitorApiUpdateInputSchema: MonitorApiUpdateInputSchema =
   monitorApiUpdateInputSchemaDefinition;
 
+/** Changing only what an online evaluation judges, on the monitor as the page read it. */
+const monitorApiPatchInputSchemaDefinition = z.object({
+  id: z.string().min(1),
+  projectId: z.string().min(1),
+  /** The updatedAt the page read: a monitor written since refuses. */
+  revision: z.iso.datetime({ offset: true }).pipe(z.coerce.date()),
+  changes: z
+    .object({
+      level: monitorLevelInputSchema.optional(),
+      sample: z.number().min(0).max(1).optional(),
+      ...monitorQueryWriteSchema.shape,
+    })
+    .strict(),
+});
+export interface MonitorApiPatchInputSchema extends Named<
+  typeof monitorApiPatchInputSchemaDefinition
+> {}
+export const monitorApiPatchInputSchema: MonitorApiPatchInputSchema =
+  monitorApiPatchInputSchemaDefinition;
+
 export type MonitorApiProjectInput = z.infer<typeof monitorApiProjectInputSchema>;
 export type MonitorApiMonitorInput = z.infer<typeof monitorApiMonitorInputSchema>;
 export type MonitorApiToggleInput = z.infer<typeof monitorApiToggleInputSchema>;

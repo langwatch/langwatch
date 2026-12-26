@@ -47,6 +47,7 @@ import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
+import type { PiiSwitch } from "../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
@@ -56,6 +57,9 @@ import { MonitorPiiSwitchService } from "./monitor-pii-switch.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
   Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
+
+/** An update as it is checked: one that keeps its check type says so. */
+type MonitorUpdateChecked = MonitorUpdateInput & { keepsCheckType?: true };
 
 /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
 type Planned<T> = T & { matchPlan?: MonitorMatchPlan | null | undefined };
@@ -262,7 +266,17 @@ export class MonitorService {
     return { success: true };
   }
 
-  async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
+  /** Refuses what {@link create} refuses, and writes nothing. */
+  async assertCreatable({
+    matchPlan: _matchPlan,
+    ...input
+  }: Planned<MonitorCreateInput>): Promise<void> {
+    await this.checkCreate(input);
+  }
+
+  private async checkCreate(
+    input: MonitorCreateInput,
+  ): Promise<{ parsed: MonitorCreateInput; switchedOn: PiiSwitch }> {
     const parsed = monitorCreateInputSchema.parse(input);
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
     const evaluator = await this.options.evaluators.getById({
@@ -271,7 +285,11 @@ export class MonitorService {
     });
     await this.parameters.assertWillRun({ evaluator, parameters: parsed.parameters });
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
-    const switchedOn = await this.piiSwitch.onCreate({ ...parsed, evaluator });
+    return { parsed, switchedOn: await this.piiSwitch.onCreate({ ...parsed, evaluator }) };
+  }
+
+  async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
+    const { parsed, switchedOn } = await this.checkCreate(input);
     const name = await this.uniqueName(parsed.projectId, parsed.name);
     const id = parsed.id ?? this.options.generateId();
 
@@ -289,6 +307,29 @@ export class MonitorService {
     });
   }
 
+  /** Refuses what {@link update} refuses, and writes nothing. */
+  async assertUpdatable(input: MonitorUpdateChecked): Promise<void> {
+    await this.checkUpdate(input);
+  }
+
+  private async checkUpdate({
+    keepsCheckType,
+    ...input
+  }: MonitorUpdateChecked): Promise<{ parsed: MonitorUpdateInput; switchedOn: PiiSwitch }> {
+    const parsed = monitorUpdateInputSchema.parse(input);
+    const { evaluatorId, projectId } = parsed;
+    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
+    if (evaluatorId !== undefined) {
+      await this.options.evaluators.getById({ id: evaluatorId, projectId });
+    }
+    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
+    const switchedOn = await this.piiSwitch.onUpdate({
+      ...parsed,
+      ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+    });
+    return { parsed, switchedOn };
+  }
+
   async update({
     matchPlan,
     cappedUntil,
@@ -299,15 +340,8 @@ export class MonitorService {
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
-    const parsed = monitorUpdateInputSchema.parse(input);
-    const { evaluatorId, projectId } = parsed;
-    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-    if (evaluatorId !== undefined) {
-      await this.options.evaluators.getById({ id: evaluatorId, projectId });
-    }
-    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
-    const switchedOn = await this.piiSwitch.onUpdate({
-      ...parsed,
+    const { parsed, switchedOn } = await this.checkUpdate({
+      ...input,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
     });
 

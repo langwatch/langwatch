@@ -6,6 +6,8 @@
  * the scheduled sweep takes it with its own budget-aware page reader.
  */
 
+import { markOwnSentence } from "@langwatch/observability";
+
 import {
   type AgentListing,
   agentsListed,
@@ -51,10 +53,12 @@ const LISTING_PAGE_SIZE = 100;
 export class GenieHttpError extends Error {
   readonly status: number;
 
-  constructor({ status, statusText, path }: { status: number; statusText: string; path: string }) {
-    super(`HTTP ${status} ${statusText} (databricks genie ${path})`);
+  constructor({ status, path }: { status: number; path: string }) {
+    super(`HTTP ${status} (databricks genie ${path})`);
     this.name = "GenieHttpError";
     this.status = status;
+    // Ours whole: a status and a path, so a log line may keep it.
+    markOwnSentence(this);
   }
 }
 
@@ -97,7 +101,6 @@ export async function genieGet(params: {
   if (!response.ok) {
     throw new GenieHttpError({
       status: response.status,
-      statusText: response.statusText,
       path,
     });
   }

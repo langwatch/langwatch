@@ -15,7 +15,7 @@ import type {
   ValueAlertRule,
 } from "@langwatch/automation-contract";
 import { Drawer } from "@langwatch/design-system/drawer";
-import { Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
+import { Code, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 import { useState } from "react";
 
@@ -48,6 +48,7 @@ import {
   effectiveDelivery,
   opensInStatementEditor,
   shouldProposeValueShape,
+  VALUE_QUERY_EXAMPLE,
 } from "../../model/statement-trigger-draft.ts";
 import { describeTriggerCondition } from "../../model/trigger-condition-words.ts";
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
@@ -164,6 +165,37 @@ function StatementWords({
     <Text textStyle="sm" data-testid="statement-words">
       Watches {subject}, and fires on {condition}.
     </Text>
+  );
+}
+
+/** About how many traces match a day and, of many, a query to alert on a rate with. */
+function MatchEstimate({
+  plan,
+  matchesPerDay,
+  isSaved,
+}: {
+  plan: TriggerMatchPlan | undefined;
+  matchesPerDay: number | undefined;
+  /** A saved automation keeps its kind, so an alert on a rate is a separate one. */
+  isSaved: boolean;
+}) {
+  if (matchesPerDay === undefined) return null;
+  return (
+    <VStack align="stretch" gap={1} data-testid="statement-estimate">
+      <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
+      {shouldProposeValueShape({ plan, matchesPerDay }) && (
+        <VStack align="stretch" gap={1} data-testid="statement-value-advice">
+          <Text textStyle="xs" color="fg.muted">
+            {isSaved
+              ? "To alert on a rate, create a separate automation with a query such as:"
+              : "To alert on a rate instead, use a query such as:"}
+          </Text>
+          <Code size="sm" variant="surface" whiteSpace="pre-wrap" wordBreak="break-word">
+            {VALUE_QUERY_EXAMPLE}
+          </Code>
+        </VStack>
+      )}
+    </VStack>
   );
 }
 
@@ -326,16 +358,7 @@ function StatementEditorBody({
             Fix the query to save.
           </Text>
         )}
-        {matchesPerDay !== undefined && (
-          <VStack align="stretch" gap={1} data-testid="statement-estimate">
-            <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
-            {shouldProposeValueShape({ plan, matchesPerDay }) && (
-              <Text textStyle="xs" color="fg.muted" data-testid="statement-value-advice">
-                To alert on a rate instead, select it AS value.
-              </Text>
-            )}
-          </VStack>
-        )}
+        <MatchEstimate plan={plan} matchesPerDay={matchesPerDay} isSaved={trigger !== undefined} />
         <VStack align="stretch" gap={2}>
           <InlinePicker
             label="Action"

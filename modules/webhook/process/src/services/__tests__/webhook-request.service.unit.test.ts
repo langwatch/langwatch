@@ -1,4 +1,5 @@
 import { DispatchError } from "@langwatch/eventing";
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { Temporal } from "@langwatch/time";
 import type { WebhookSendRequest } from "@langwatch/webhook-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -182,6 +183,19 @@ describe("WebhookRequestService", () => {
         error: 'Webhook for trigger "Settles" received HTTP 503: busy',
         response: { body: "busy", retryAfterMs: 60_000 },
       });
+    });
+
+    /** @scenario "A refusal of another service is logged by its status" */
+    it("logs the refusal by its status and files the answer for the author", async () => {
+      mockedSend.mockResolvedValue({ status: 410, body: "gone away", responseHeaders: {} });
+      const { log, requests } = requestsWith();
+
+      const refusal = await requests.send(request()).catch((error: unknown) => error);
+      const line = JSON.stringify(NODE_LOG_SERIALIZERS.error(refusal));
+
+      expect(line).toContain('"status":410');
+      expect(line).not.toContain("gone away");
+      expect(log.attempts[0]?.error).toContain("gone away");
     });
 
     it("files a 4xx as terminal", async () => {

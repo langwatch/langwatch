@@ -7,11 +7,11 @@ import {
   comparisonDependencies,
   isComparisonEvaluator,
   isRowEmpty,
-  toComparisonConfig,
   type EvaluationsV3State,
   type ExecutionCell,
   type ExecutionScope,
   type TargetConfig,
+  targetsInScope,
 } from "@langwatch/experiment-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -24,13 +24,6 @@ type PlanState = Pick<
   EvaluationsV3State,
   "datasets" | "activeDatasetId" | "targets" | "evaluators"
 >;
-
-/** The target ids a scope names outright: one for a target or cell, several for target-rows. */
-function scopeNamedTargetIds(scope: ExecutionScope): string[] {
-  if (scope.type === "target" || scope.type === "cell") return [scope.targetId];
-  if (scope.type === "target-rows") return scope.targetIds;
-  return [];
-}
 
 export class ExperimentCellPlanService {
   static create(): ExperimentCellPlanService {
@@ -174,37 +167,22 @@ export class ExperimentCellPlanService {
   }
 
   /**
-   * Which targets a scope expands to once a comparison's dependencies are
-   * pulled in, so a scoped run on a comparison never has fewer columns
-   * than Phase 2 needs to judge.
+   * The targets a scope expands to with the columns its comparisons judge, so a run of one
+   * candidate or of the comparison itself never has fewer columns than Phase 2 needs.
    */
-  private scopedTargetIds({ state, scope }: { state: PlanState; scope: ExecutionScope }): string[] {
-    const expandComparisonDeps = (id: string): string[] => {
-      const t = state.targets.find((tg: TargetConfig) => tg.id === id);
-      if (t?.type !== "evaluator") {
-        return [id];
-      }
-
-      const deps = (toComparisonConfig(t)?.variants ?? []).filter((v): v is string => !!v);
-      if (deps.length === 0) {
-        return [id];
-      }
-
-      return Array.from(new Set([...deps, id]));
-    };
-
-    switch (scope.type) {
-      case "full":
-      case "rows":
-        return state.targets.map((t: TargetConfig) => t.id);
-      case "target":
-      case "cell":
-        return expandComparisonDeps(scope.targetId);
-      case "target-rows":
-        return Array.from(new Set(scope.targetIds.flatMap(expandComparisonDeps)));
-      default:
-        return [];
+  private scopedTargetIds({
+    state,
+    scope,
+    comparisonDeps,
+  }: {
+    state: PlanState;
+    scope: ExecutionScope;
+    comparisonDeps: Set<string>;
+  }): string[] {
+    if (scope.type === "full" || scope.type === "rows") {
+      return state.targets.map((t: TargetConfig) => t.id);
     }
+    return [...new Set([...comparisonDeps, ...targetsInScope(scope)])];
   }
 
   /** Generates all cells to execute based on the scope. */
@@ -242,9 +220,8 @@ export class ExperimentCellPlanService {
         targetId: id,
       });
 
-    const targetIds = this.scopedTargetIds({ state, scope });
-
-    const scopedComparisonDeps = new Set(scopeNamedTargetIds(scope).flatMap(comparisonDeps));
+    const scopedComparisonDeps = new Set(targetsInScope(scope).flatMap(comparisonDeps));
+    const targetIds = this.scopedTargetIds({ state, scope, comparisonDeps: scopedComparisonDeps });
 
     for (const rowIndex of rowIndices) {
       const datasetEntry = datasetRows[rowIndex];

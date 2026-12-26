@@ -213,6 +213,13 @@ Feature: Evaluation execution - UI
     And a "baseline" with no saved output is run as part of the same run
     And a run started with no page open reads those saved outputs the same way
 
+  @regression @unit
+  Scenario: Running a column no comparison judges leaves the verdicts alone
+    Given a comparison judges the "baseline" and "candidate" columns against each other
+    When I run only a third column
+    Then the comparison is not judged again
+    And its verdicts stay as they were
+
   # ==========================================================================
   # Following A Run
   # ==========================================================================

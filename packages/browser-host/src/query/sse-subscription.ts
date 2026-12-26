@@ -89,7 +89,7 @@ export function useSSESubscription<TData = unknown, TInput = Record<string, unkn
       hasConnectedRef.current = false;
       lastErrorRef.current = error;
       setConnectionState("error");
-      logger.error({ input, error: error.message }, "SSE subscription error");
+      logger.error({ input, error }, "SSE subscription error");
       onError?.(error);
     },
 

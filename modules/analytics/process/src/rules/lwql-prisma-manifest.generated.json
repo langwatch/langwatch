@@ -4020,6 +4020,198 @@
       ]
     },
     {
+      "name": "ClickHouseServerMove",
+      "tableName": "ClickHouseServerMove",
+      "documentation": "An organization's move between ClickHouse servers, owned by process-stores: one row per\norganization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.\nSpec: specs/private-dataplane/clickhouse-live-switch.feature.",
+      "primaryKey": [
+        "organizationId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "label",
+          "columnName": "label",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The label of the staged route the organization moves to or back from."
+        },
+        {
+          "name": "number",
+          "columnName": "number",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Grows with every change, so a process reports exactly the state it follows."
+        },
+        {
+          "name": "phase",
+          "columnName": "phase",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "open | held"
+        },
+        {
+          "name": "heldSince",
+          "columnName": "heldSince",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the hold began, and when any reader opens it again unless its driver renews it."
+        },
+        {
+          "name": "heldUntil",
+          "columnName": "heldUntil",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "writeDatabase",
+          "columnName": "writeDatabase",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The database of aliases its writes go through; null while no move is prepared."
+        },
+        {
+          "name": "writeRole",
+          "columnName": "writeRole",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "On a managed server, which has no alias tables: the role its writes name instead."
+        },
+        {
+          "name": "returnRole",
+          "columnName": "returnRole",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The role its writes name once a hold ran out, while the user's default role is closed."
+        },
+        {
+          "name": "direction",
+          "columnName": "direction",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "out | back: the way `copiedSince` was copied, kept when a move is undone; null once switched."
+        },
+        {
+          "name": "note",
+          "columnName": "note",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Why the state last changed, for the operator who reads it."
+        },
+        {
+          "name": "copiedSince",
+          "columnName": "copiedSince",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Every row written before this is on the other server; null until a full copy ended."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "ClickHouseServerMoveReport",
+      "tableName": "ClickHouseServerMoveReport",
+      "documentation": "What each serving process follows of a move, stamped by the database's clock. A process that\nserves (the upgrade ledger's roster) with no report here does not follow moves.",
+      "primaryKey": [
+        "organizationId",
+        "processId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "processId",
+          "columnName": "processId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The process id of the serving roster: `<host>:<pid>:<role>`."
+        },
+        {
+          "name": "number",
+          "columnName": "number",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "earlierWrites",
+          "columnName": "earlierWrites",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Writes that started under an earlier number and still run."
+        },
+        {
+          "name": "reportedAt",
+          "columnName": "reportedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "OrganizationAccessNotice",
       "tableName": "OrganizationAccessNotice",
       "documentation": "The mail log for seat requests and refused sign-ins: at most one row per organization,\nkind, address and UTC day, each mailed at once.",

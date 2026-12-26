@@ -71,11 +71,6 @@ function errorNameOf(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
 }
 
-/** A store's own words for its failure; a priced fact carries no text, so none can be in them. */
-function errorMessageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 function loggedFieldsOf({
   organizationId,
   projectId,
@@ -223,11 +218,7 @@ export class PiiRedactionSpendService {
     error: unknown;
     mayLand: boolean;
   }): Promise<PiiRedactionSpendOutcome> {
-    const fields = {
-      ...loggedFieldsOf(fact),
-      errorName: errorNameOf(error),
-      errorMessage: errorMessageOf(error),
-    };
+    const fields = { ...loggedFieldsOf(fact), errorName: errorNameOf(error), error };
     try {
       await withinDeadline({
         write: this.deps.outbox.keep({ fact }),
@@ -240,7 +231,7 @@ export class PiiRedactionSpendService {
         {
           ...fields,
           outboxErrorName: errorNameOf(outboxError),
-          outboxErrorMessage: errorMessageOf(outboxError),
+          outboxError,
           fact,
         },
         "PII redaction model call not billed: its priced fact could not be recorded",

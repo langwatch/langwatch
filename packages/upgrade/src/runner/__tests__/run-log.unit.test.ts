@@ -105,6 +105,37 @@ describe("UpgradeRunLog", () => {
     });
   });
 
+  describe("when a field holds an error", () => {
+    /** @scenario "An error in a log line names its type, and quotes no row" */
+    it("writes its type and sentence, or its facts where the sentence can quote a row", () => {
+      const { log, lines } = recorded();
+      const refused = Object.assign(new Error('invalid input syntax: "my card is blocked"'), {
+        severity: "ERROR",
+        code: "22P02",
+      });
+      log.warn("lease not renewed", { error: new TypeError("down"), refused });
+
+      expect(lines[0]?.fields.error).toBe("TypeError: down");
+      expect(lines[0]?.fields.refused).toMatchObject({ type: "Error", code: "22P02" });
+      expect(JSON.stringify(lines)).not.toContain("my card is blocked");
+    });
+  });
+
+  describe("when a field of a refusal cannot be read", () => {
+    /** @scenario "A refusal that cannot be read never fails the run" */
+    it("writes a mark in its place", () => {
+      const { log, lines } = recorded();
+      const refusal = {
+        get reason(): string {
+          throw new Error("gone");
+        },
+      };
+      log.warn("upgrade read hint not published", { error: refusal });
+
+      expect(lines[0]?.fields.error).toEqual({ reason: "[unreadable]" });
+    });
+  });
+
   describe("when a run finishes with a failure", () => {
     it("warns with the code and its next action", () => {
       const { log, lines } = recorded();

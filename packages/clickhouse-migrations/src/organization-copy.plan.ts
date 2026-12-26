@@ -41,6 +41,11 @@ export type TableCopyPlan =
        */
       readonly replace: boolean;
       /**
+       * Partitions whose rows on the target are deleted and copied again whatever their time; the
+       * rest of the table follows its window. Empty where the table is replaced in full.
+       */
+      readonly partitions: readonly string[];
+      /**
        * Tables its views write into, whose organization rows are deleted with its own when it is
        * replaced, so the views refill them once from the copied rows.
        */
@@ -64,7 +69,13 @@ export type TableCopyPlan =
   | { readonly table: string; readonly action: "skip"; readonly reason: string }
   | { readonly table: string; readonly action: "blocked"; readonly reason: string };
 
-/** Tables a server fills for itself; copying them would clash with what it wrote. */
+/** What a delta copies again whatever its time: a whole table, or some of its partitions. */
+export type ReplacedRows = ReadonlyMap<string, "whole" | readonly string[]>;
+
+/**
+ * Tables a server fills for itself; copying them would clash with what it wrote. One may be on one
+ * of two servers only, so a move does not repeat its deletes there and does not wait for it.
+ */
 const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
   ["goose_db_version", "goose's own history: the target's migrations write it"],
   ["lwql_api_key_tenant_map", "LangWatchQL provisioning writes it on each server"],
@@ -72,8 +83,15 @@ const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
   ["lwql_project_keys", "LangWatchQL provisioning writes it on each server"],
 ]);
 
+/** The copy makes helper tables with such a name, and ClickHouse the ones inside a view. */
+const INTERNAL_TABLE = /^[._]/;
+
+export function isServerOwned({ table }: { table: string }): boolean {
+  return SERVER_OWNED_TABLES.has(table) || INTERNAL_TABLE.test(table);
+}
+
 /** The tenant column, in the order looked for: a project or organization id. */
-const TENANT_COLUMNS = ["TenantId", "project_id"] as const;
+export const TENANT_COLUMNS = ["TenantId", "project_id"] as const;
 
 /**
  * The column the writer stamps as it writes a row, in the order looked for. An event's own time
@@ -201,7 +219,7 @@ function skipReasonOf({
     return "a materialized view: never copied, it fires on the target's own inserts";
   }
   if (!table.engine.endsWith("MergeTree")) return `engine ${table.engine} holds no tenant rows`;
-  if (table.name.startsWith(".") || table.name.startsWith("_")) return "an internal table";
+  if (INTERNAL_TABLE.test(table.name)) return "an internal table";
   return SERVER_OWNED_TABLES.get(table.name);
 }
 
@@ -218,6 +236,8 @@ export function planOrganizationCopy({
   stagedBases = [],
   applying = [],
   caughtUp = [],
+  only,
+  replaced = new Map(),
 }: {
   tables: readonly CopyCatalogueTable[];
   windowed: boolean;
@@ -235,14 +255,23 @@ export function planOrganizationCopy({
   applying?: readonly string[];
   /** Tables an earlier catch-up finished since the last staged delta. */
   caughtUp?: readonly string[];
+  /** The tables written since the last delta, where that is known; no other one is read. */
+  only?: readonly string[] | undefined;
+  /**
+   * What a delta to a target that takes no writes copies again, whatever its engine. A table that
+   * cannot take its rows twice is replaced in full even where only some partitions are named.
+   */
+  replaced?: ReplacedRows;
 }): TableCopyPlan[] {
   const leftOut = new Set(excluded);
+  const written = only === undefined ? undefined : new Set(only);
   const delta: DeltaContext = {
     windowed,
     targetTakesWrites,
     bases: new Set(stagedBases),
     applying: new Set(applying),
     caughtUp: new Set(caughtUp),
+    replaced,
   };
   const writers = writersByTarget({ tables });
   const byName = new Map(tables.map((table) => [table.name, table]));
@@ -264,7 +293,13 @@ export function planOrganizationCopy({
         viewTargets: viewTargetsOf({ table, byName }),
       }),
     );
-  return withRefillsCleared({ plans });
+  return withRefillsCleared({ plans: written === undefined ? plans : plans.map(unlessUnwritten) });
+
+  function unlessUnwritten(plan: TableCopyPlan): TableCopyPlan {
+    const writtenBy = plan.action === "refill" ? plan.source : plan.table;
+    if (plan.action === "skip" || written?.has(writtenBy)) return plan;
+    return { table: plan.table, action: "skip", reason: "not written since the last delta" };
+  }
 }
 
 /** The tables a table's views write into. */
@@ -309,6 +344,7 @@ interface DeltaContext {
   readonly bases: ReadonlySet<string>;
   readonly applying: ReadonlySet<string>;
   readonly caughtUp: ReadonlySet<string>;
+  readonly replaced: ReplacedRows;
 }
 
 /** How a delta takes a table that cannot take its rows twice, or why it cannot. */
@@ -323,6 +359,7 @@ function unrepeatableDeltaOf({
   timeColumn: string | null;
   versionedReplacing: boolean;
 }): { replace: boolean; catchUp: CatchUpKind | null } | { blocked: string } | { skipped: string } {
+  if (!delta.windowed) return { replace: false, catchUp: null };
   // Nothing writes to a staged target, so the table is replaced and its base kept.
   if (!delta.targetTakesWrites) return { replace: true, catchUp: null };
   if (delta.applying.has(table.name)) {
@@ -345,6 +382,18 @@ function unrepeatableDeltaOf({
     blocked:
       "no write-time column it can be windowed by and it cannot take its rows twice: run the delta while the route is still staged (or, copying back, before the flip back), which replaces it and keeps a base a delta after the flip catches up from",
   };
+}
+
+/** The column a delta takes a table's later rows by. */
+function windowColumnOf({
+  table,
+  delta,
+}: {
+  table: CopyCatalogueTable;
+  delta: DeltaContext;
+}): string | null {
+  if (!delta.windowed || SIGN_COLLAPSING_ENGINE.test(table.engine)) return null;
+  return writeTimeColumnOf({ table });
 }
 
 function planTable({
@@ -392,14 +441,12 @@ function planTable({
   const versionedReplacing = VERSIONED_REPLACING.test(table.createQuery);
   const repeatable =
     versionedReplacing && viewTargets.every((target) => takesRepeats({ table: target }));
-  const windowedBy =
-    delta.windowed && !SIGN_COLLAPSING_ENGINE.test(table.engine)
-      ? writeTimeColumnOf({ table })
-      : null;
-  const mode =
-    delta.windowed && !repeatable
-      ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
-      : { replace: false, catchUp: null };
+  const windowedBy = windowColumnOf({ table, delta });
+  const again = delta.replaced.get(table.name) ?? [];
+  const isReplaced = !repeatable || again === "whole";
+  const mode = isReplaced
+    ? unrepeatableDeltaOf({ table, delta, timeColumn: windowedBy, versionedReplacing })
+    : { replace: false, catchUp: null };
   if ("blocked" in mode) return { table: table.name, action: "blocked", reason: mode.blocked };
   if ("skipped" in mode) return { table: table.name, action: "skip", reason: mode.skipped };
   const { replace, catchUp } = mode;
@@ -415,6 +462,7 @@ function planTable({
     columns,
     repeatable,
     replace,
+    partitions: isReplaced ? [] : again,
     clears: [],
     catchUp,
   };

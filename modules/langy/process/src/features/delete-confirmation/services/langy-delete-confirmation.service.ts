@@ -15,6 +15,7 @@ import type {
 } from "../../../repositories/langy-delete-confirmation.repository.ts";
 import type { LangyLocalControlRequestRepository } from "../../../repositories/langy-local-control-request.repository.ts";
 import {
+  type CardStart,
   CONFIRM_CARD_TTL_SECONDS,
   CONFIRM_GRANT_TTL_SECONDS,
   confirmBlockWait,
@@ -38,6 +39,13 @@ const logger = createLogger("langwatch:langy:delete-confirmation");
 /** How long one request may hold the right to raise a card before another may try. */
 const CARD_RAISE_TTL_SECONDS = 30;
 
+/** One record that lacks a click, as its card shows it. */
+type Unclicked = Readonly<{
+  target: ConfirmTarget;
+  name: string | null;
+  starts?: CardStart | undefined;
+}>;
+
 /**
  * Whether a record's card waits for the person, is being raised by another request, or cannot be
  * shown.
@@ -51,18 +59,15 @@ type DeleteConfirmationMembers = Readonly<{
   /** The folder-sharing key's own binding, which names its conversation too. */
   localKeys: Pick<LangyLocalControlRequestRepository, "findKeyBinding">;
   conversations: {
-    findByIdVisible(input: {
-      id: string;
-      projectId: string;
-      userId: string;
-    }): Promise<{ isOwn: boolean; currentTurnId: string | null } | null>;
+    /** The key's binding names the conversation, so no reader is asked about. */
+    findCurrentTurnId(input: { projectId: string; conversationId: string }): Promise<string | null>;
   };
 }>;
 
 /**
- * The gate every marked route asks for a Langy key: it runs only on an unspent Yes click for each
- * record, in the key's own conversation; otherwise it shows the card and refuses in words Langy
- * acts on. Spec: specs/langy/langy-delete-confirmation.feature
+ * The gate every marked route asks for a Langy key: it runs only on an unspent Yes for each record,
+ * in the key's own conversation; otherwise it shows the card and refuses in words Langy acts on.
+ * Specs: specs/langy/langy-delete-confirmation.feature, langy-spending-confirmation.feature
  */
 export class LangyDeleteConfirmationService implements RestConfirmationGate {
   static create(members: DeleteConfirmationMembers): LangyDeleteConfirmationService {
@@ -115,16 +120,16 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
 
     const records: string[] = [];
     const cards = new Set<CardState>();
-    for (const { target, name } of unclicked) {
-      cards.add(
-        await this.showCard({
-          target,
+    for (const record of unclicked) {
+      const { target, name, starts } = record;
+      cards.add(await this.showCard({ ...record, binding }));
+      records.push(
+        namedRecord({
+          resource: target.resource,
           name,
-          binding,
-          ownerUserId: request.ownerUserId,
+          id: starts ? starts.recordId : target.id,
         }),
       );
-      records.push(namedRecord({ resource: target.resource, name, id: target.id }));
     }
 
     throw new ConfirmationRequiredError({
@@ -208,16 +213,17 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
     request: RestConfirmationRequest;
     targets: readonly ConfirmTarget[];
   }): Promise<{
-    unclicked: { target: ConfirmTarget; name: string | null }[];
+    unclicked: Unclicked[];
     gone: Set<ConfirmTarget>;
   }> {
-    const unclicked: { target: ConfirmTarget; name: string | null }[] = [];
+    const unclicked: Unclicked[] = [];
     const gone = new Set<ConfirmTarget>();
     for (const [index, target] of targets.entries()) {
       if (await this.members.confirmations.hasGrant(target)) continue;
-      const name = await request.targets[index]?.name();
+      const asked = request.targets[index];
+      const name = await asked?.name();
       if (name === undefined) gone.add(target);
-      else unclicked.push({ target, name });
+      else unclicked.push({ target, name, starts: asked?.starts });
     }
     return { unclicked, gone };
   }
@@ -239,12 +245,7 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
    * The card for one record, unless one is already waiting for it or another request is raising
    * it right now.
    */
-  private async showCard(card: {
-    target: ConfirmTarget;
-    name: string | null;
-    binding: ConfirmKeyBinding;
-    ownerUserId: string | null;
-  }): Promise<CardState> {
+  private async showCard(card: Unclicked & { binding: ConfirmKeyBinding }): Promise<CardState> {
     const { target } = card;
     if (await this.isWaiting(target)) return "shown";
     const token = generate("langy").toString();
@@ -268,15 +269,12 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
   private async raiseCard({
     target,
     name,
+    starts,
     binding,
-    ownerUserId,
-  }: {
-    target: ConfirmTarget;
-    name: string | null;
+  }: Unclicked & {
     binding: ConfirmKeyBinding;
-    ownerUserId: string | null;
   }): Promise<boolean> {
-    const turnId = await this.turnOf({ binding, ownerUserId });
+    const turnId = await this.turnOf(binding);
     if (!turnId) {
       logger.warn(
         { conversationId: target.conversationId },
@@ -290,6 +288,7 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
       action: target.action,
       id: target.id,
       name,
+      starts,
     });
     const wait = await this.members.waits.startQuestion({
       projectId: target.projectId,
@@ -317,22 +316,20 @@ export class LangyDeleteConfirmationService implements RestConfirmationGate {
     return poll.outcome === "polled" && poll.answer.state === "pending";
   }
 
-  /** The turn running now, else the one the key was minted in. */
+  /**
+   * The turn running now, else the one the key was bound in. A worker keeps the key it started
+   * with, so in a later turn that binding may name a turn that ended.
+   */
   private async turnOf({
-    binding,
-    ownerUserId,
-  }: {
-    binding: ConfirmKeyBinding;
-    ownerUserId: string | null;
-  }): Promise<string | undefined> {
-    const conversation = ownerUserId
-      ? await this.members.conversations.findByIdVisible({
-          id: binding.conversationId,
-          projectId: binding.projectId,
-          userId: ownerUserId,
-        })
-      : null;
-    return conversation?.currentTurnId ?? binding.turnId;
+    projectId,
+    conversationId,
+    turnId,
+  }: ConfirmKeyBinding): Promise<string | undefined> {
+    const current = await this.members.conversations.findCurrentTurnId({
+      projectId,
+      conversationId,
+    });
+    return current ?? turnId;
   }
 
   /** A turn key's binding, else the folder-sharing key's: both name the conversation. */

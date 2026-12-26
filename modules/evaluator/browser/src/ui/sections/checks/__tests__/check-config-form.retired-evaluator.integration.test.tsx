@@ -154,6 +154,17 @@ describe("<CheckConfigForm/>", () => {
     });
   });
 
+  describe("given a monitor saved with a retired evaluator the upgrade has not moved", () => {
+    /** @scenario "The old edit page still shows a check the upgrade has not moved" */
+    it("shows its configuration form and asks for no replacement", () => {
+      renderForm("lingua/language_detection");
+
+      expect(screen.getByText("Language Detection")).toBeTruthy();
+      expect(document.querySelector('[name="settings.expected_language"]')).not.toBeNull();
+      expect(screen.queryByText("This evaluator is no longer available")).toBeNull();
+    });
+  });
+
   describe("given a monitor saved with an evaluator that is in the catalog", () => {
     describe("when the edit page renders it", () => {
       it("renders the evaluator's configuration form", () => {

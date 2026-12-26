@@ -77,6 +77,13 @@ Feature: Cloud Free plan caps scenarios, custom evaluators and scenario runs
     But it shows neither on a plan without an evaluator cap nor on a saved evaluation
 
   @integration
+  Scenario: Starting from a saved evaluator says nothing about the evaluators left
+    Given the organization is on the cloud Free plan
+    When a member opens a new online evaluation from a saved evaluator
+    Then the editor does not say how many evaluators are left, as saving creates none
+    But it says so once they change how to judge, as saving then creates one
+
+  @integration
   Scenario: Creating an evaluation counts it against the evaluators left
     Given a member turned a new online evaluation on
     When they open another new online evaluation, in any project of the organization

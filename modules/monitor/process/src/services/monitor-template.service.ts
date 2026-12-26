@@ -34,6 +34,7 @@ import {
   type MonitorDescribeQueryInput,
   type MonitorQueryDescription,
   type MonitorTemplateSpanNames,
+  type MonitorTemplatesPreview,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -78,6 +79,11 @@ type CheckedPick = Readonly<{
   query: string;
 }>;
 
+/** A template judged by its query alone calls no model, so it needs no cap. */
+function capOf(template: EvaluatorTemplate): Readonly<{ dailyCapUsd: number | null }> {
+  return { dailyCapUsd: template.judge.engine === "query" ? null : TEMPLATE_DAILY_CAP_USD };
+}
+
 export class MonitorTemplateService {
   static create(options: MonitorTemplateServiceOptions): MonitorTemplateService {
     return new MonitorTemplateService(options);
@@ -85,21 +91,21 @@ export class MonitorTemplateService {
 
   private constructor(private readonly options: MonitorTemplateServiceOptions) {}
 
-  async applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
-    if (!(await this.options.isEnabled(input.projectId))) {
-      throw new MonitorTemplatesNotEnabledError();
-    }
-    const checked: CheckedPick[] = [];
-    for (const pick of input.templates) {
-      checked.push(await this.#check({ projectId: input.projectId, pick }));
-    }
-    const callsLlm = checked.some(({ template }) => template.judge.engine === "llm_judge");
-    const models: TemplateJudgeModels = {
-      // Asked for only when a pick calls it, so a project with no provider turns on the others.
-      llmJudge:
-        input.models?.llmJudge ?? (callsLlm ? await this.#llmJudgeModel(input.projectId) : ""),
-      decision: input.models?.decision ?? LANGWATCH_WRITTEN_MODEL_ID,
+  async previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
+    const checked = await this.#checkAll(input);
+    await this.#judgeModels({ input, checked });
+    return {
+      names: checked.map(({ template }) => template.name),
+      dailyCapUsd: checked.reduce(
+        (sum, { template }) => sum + (capOf(template).dailyCapUsd ?? 0),
+        0,
+      ),
     };
+  }
+
+  async applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
+    const checked = await this.#checkAll(input);
+    const models = await this.#judgeModels({ input, checked });
     const created: MonitorAppliedTemplates["created"] = [];
     try {
       for (const pick of checked) {
@@ -110,6 +116,23 @@ export class MonitorTemplateService {
       throw error;
     }
     return { created };
+  }
+
+  /** The models the picks are judged by. */
+  async #judgeModels({
+    input,
+    checked,
+  }: {
+    input: MonitorApplyTemplatesInput;
+    checked: readonly CheckedPick[];
+  }): Promise<TemplateJudgeModels> {
+    const callsLlm = checked.some(({ template }) => template.judge.engine === "llm_judge");
+    return {
+      // Asked for only when a pick calls it, so a project with no provider turns on the others.
+      llmJudge:
+        input.models?.llmJudge ?? (callsLlm ? await this.#llmJudgeModel(input.projectId) : ""),
+      decision: input.models?.decision ?? LANGWATCH_WRITTEN_MODEL_ID,
+    };
   }
 
   /** A model the project's own providers answer; refused when it has none, before any write. */
@@ -181,6 +204,18 @@ export class MonitorTemplateService {
     return { names };
   }
 
+  /** Every pick checked before anything is written. */
+  async #checkAll(input: MonitorApplyTemplatesInput): Promise<CheckedPick[]> {
+    if (!(await this.options.isEnabled(input.projectId))) {
+      throw new MonitorTemplatesNotEnabledError();
+    }
+    const checked: CheckedPick[] = [];
+    for (const pick of input.templates) {
+      checked.push(await this.#check({ projectId: input.projectId, pick }));
+    }
+    return checked;
+  }
+
   async #check({
     projectId,
     pick,
@@ -240,7 +275,7 @@ export class MonitorTemplateService {
         query,
         endRule: template.level === "conversation" ? TEMPLATE_END_RULE : null,
         schedule: null,
-        dailyCapUsd: template.judge.engine === "query" ? null : TEMPLATE_DAILY_CAP_USD,
+        ...capOf(template),
         actorId: input.actorId ?? null,
       });
       return {

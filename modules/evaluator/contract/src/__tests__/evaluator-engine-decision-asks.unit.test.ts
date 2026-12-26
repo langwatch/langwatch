@@ -4,7 +4,16 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { judgeEngineOnSettings, readEvaluatorEngine, type EvaluatorEngine } from "../index.ts";
+import {
+  askedScoreRangeOf,
+  decisionAsksCheckOf,
+  decisionAsksOf,
+  type EvaluatorEngine,
+  evaluatorEngineSchema,
+  judgeEngineOnSettings,
+  readEvaluatorEngine,
+  storedEvaluatorEngineSchema,
+} from "../index.ts";
 
 const DECISION_MODEL = "langwatch/decision-1";
 const isDecisionModel = (model: string) => model === DECISION_MODEL;
@@ -21,6 +30,44 @@ const STORED: EvaluatorEngine = {
 const configOn = (model: string) => ({
   evaluatorType: "langevals/llm_boolean",
   settings: { model, prompt: "Handled right?" },
+});
+
+describe("given an engine whose score question names its levels", () => {
+  const onLevels = (min: number, max: number) => ({
+    ...STORED,
+    questions: [{ id: "effort", kind: "score", instructions: "Effort?", range: { min, max } }],
+  });
+
+  /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  /** @scenario "No request asks a score question on more than ten levels" */
+  it("reads a stored 0 to 100 question whole, which a save refuses", () => {
+    const wide = evaluatorEngineSchema.parse(onLevels(0, 100));
+
+    expect(storedEvaluatorEngineSchema.parse(wide)).toEqual(wide);
+    expect(
+      readEvaluatorEngine({
+        type: "evaluator",
+        config: configOn(DECISION_MODEL),
+        engine: wide,
+        isDecisionModel,
+      }),
+    ).toEqual({ kind: "engine", engine: wide });
+    expect(decisionAsksCheckOf({ resultType: "pass_fail", ...decisionAsksOf(wide) })).toEqual({
+      kind: "refused",
+      message: "Question effort scores on 2 to 10 whole levels.",
+    });
+  });
+
+  /** @scenario "No request asks a score question on more than ten levels" */
+  it("asks 2 to 10 levels as they are and any other range on ten", () => {
+    const ten = { min: 1, max: 10 };
+
+    expect(askedScoreRangeOf({ min: 0, max: 1 })).toEqual({ min: 0, max: 1 });
+    expect(askedScoreRangeOf({ min: 3, max: 12 })).toEqual({ min: 3, max: 12 });
+    expect(askedScoreRangeOf({ min: 1, max: 11 })).toEqual(ten);
+    expect(askedScoreRangeOf({ min: 0, max: 10_000_000 })).toEqual(ten);
+    expect(askedScoreRangeOf({ min: 4, max: 4 })).toEqual(ten);
+  });
 });
 
 describe("Feature: A decision model judge's questions and reasons are read with its engine", () => {

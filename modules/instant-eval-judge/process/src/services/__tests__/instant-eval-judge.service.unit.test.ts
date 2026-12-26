@@ -1164,7 +1164,10 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
         // Production's serialisers, so the line holds what a real one would.
-        logger: logger.child({}, { serializers: NODE_LOG_SERIALIZERS }),
+        logger: logger.child(
+          {},
+          { serializers: { ...NODE_LOG_SERIALIZERS, outboxError: NODE_LOG_SERIALIZERS.error } },
+        ),
       });
 
       await expect(service.recordSpend(record)).rejects.toThrow(/queue down/);
@@ -1175,7 +1178,7 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
         projectId: PROJECT_ID,
         requestId: "instanteval_run-1",
         error: { message: "queue down" },
-        outboxError: { name: "Error", message: "database down" },
+        outboxError: { message: "database down" },
         fact: attempts[0],
       });
     });

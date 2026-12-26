@@ -5,7 +5,6 @@
  */
 import {
   useLwqlStatementParse,
-  type LwqlStatementParse,
   type LwqlDescribeResult,
   type LwqlStatementAnswer,
   type StatementCheckLike,
@@ -27,6 +26,7 @@ import {
   type BatchBounding,
   viewerTimeZone,
   withSlot,
+  viewItemOf,
   withWindowDays,
   type BatchSchedule,
   type BatchSlot,
@@ -57,6 +57,10 @@ import { useDebouncedValue } from "./use-debounced-value.ts";
 /** What monitor reads from an accepted parse. */
 type MonitorParse = Readonly<{
   parts: QueryParts;
+  /** The view the statement's own FROM reads, whose variables the parts hold. */
+  level: EditorLevel;
+  /** False only for a saved statement describe has not answered yet. */
+  isRead: boolean;
   /** What the parse says a deterministic check would refuse in it (ADR-247). */
   deterministicIssues: readonly string[];
   /** The evaluations the parse says the statement runs after (ADR-254). */
@@ -69,6 +73,8 @@ function initialFor({ level, isBatch }: { level: EditorLevel; isBatch: boolean }
     statement: printStatement(parts, level, { isBatch }),
     parsed: {
       parts,
+      level,
+      isRead: true,
       deterministicIssues: [],
       runsAfter: [],
     } satisfies MonitorParse,
@@ -76,11 +82,15 @@ function initialFor({ level, isBatch }: { level: EditorLevel; isBatch: boolean }
 }
 
 /** A saved statement before describe draws it: no parts yet, so the words wait for the parse. */
-const UNDRAWN: MonitorParse = {
-  parts: { conditions: [], variables: [] },
-  deterministicIssues: [],
-  runsAfter: [],
-};
+function undrawnFor(level: EditorLevel): MonitorParse {
+  return {
+    parts: { conditions: [], variables: [] },
+    level,
+    isRead: false,
+    deterministicIssues: [],
+    runsAfter: [],
+  };
+}
 
 /** How long the end condition waits after the last edit before the server reads it. */
 const END_RULE_CHECK_DELAY_MS = 400;
@@ -105,8 +115,10 @@ export type WhatToEvaluate = Readonly<{
   runsAfter: readonly string[];
   /** What one judged item is: a trace or a conversation, at batch level too. */
   level: EditorLevel;
-  /** The level whose variables the query selects: a level change that keeps the query leaves it. */
+  /** The view the last query that parsed reads: the level its variables belong to. */
   variablesLevel: EditorLevel;
+  /** Whether `parts` are a query's own; false while a saved one waits for its first parse. */
+  isRead: boolean;
   /** Whether the evaluation judges batches on a schedule rather than each item as it arrives. */
   isBatch: boolean;
   /** The level a save writes and the server reads. */
@@ -135,9 +147,12 @@ export type WhatToEvaluate = Readonly<{
 /** describeQuery's answer as the parse loop reads it: monitor's parse, or the refusal. */
 function translateDescribeAnswer({
   answer,
+  level,
   shownAt,
 }: {
   answer: MonitorQueryDescription | undefined;
+  /** The view the statement reads. */
+  level: EditorLevel;
   /** Where a place describe reports in the sent statement sits in the member's text. */
   shownAt: BatchBounding["shownAt"];
 }): LwqlStatementAnswer<MonitorParse> | undefined {
@@ -153,6 +168,8 @@ function translateDescribeAnswer({
     valid: true,
     parsed: {
       parts: partsFromPlan(answer.matchPlan),
+      level,
+      isRead: true,
       deterministicIssues: (answer.deterministicIssues ?? []).map((issue) => issue.message),
       runsAfter: monitorRunsAfterOf(answer.matchPlan),
     },
@@ -163,11 +180,13 @@ function translateDescribeAnswer({
 function useMonitorDescribe({
   projectId,
   level,
+  item,
   schedule,
   bounding,
 }: {
   projectId: string;
   level: MonitorQueryLevel;
+  item: EditorLevel;
   schedule: BatchSchedule | null;
   bounding: BatchBounding;
 }): LwqlDescribeResult<MonitorParse> {
@@ -177,7 +196,11 @@ function useMonitorDescribe({
     { enabled: query.length > 0 },
   );
   return {
-    data: translateDescribeAnswer({ answer: describe.data, shownAt: bounding.shownAt }),
+    data: translateDescribeAnswer({
+      answer: describe.data,
+      level: viewItemOf(query) ?? item,
+      shownAt: bounding.shownAt,
+    }),
     isFetching: describe.isFetching,
     isError: describe.isError,
     refetch: () => {
@@ -294,37 +317,8 @@ function reprintedFor({
     ? partsAcrossLevels({ parts: statement.parsed.parts, from, to: next.level })
     : unreadPartsFor({ level: next.level, isSaved });
   return {
-    parsed: { ...statement.parsed, parts },
+    parsed: { ...statement.parsed, parts, level: next.level, isRead: true },
     statement: printStatement(parts, next.level, { isBatch: next.isBatch }),
-  };
-}
-
-/**
- * The level whose variables the judge reads. A level change that keeps a query Simple cannot show
- * keeps them too, until describe accepts another query, or one the level before had refused.
- */
-function useVariablesLevel({
-  statement,
-  level,
-}: {
-  statement: Pick<
-    LwqlStatementParse<MonitorParse>,
-    "statement" | "check" | "isConfirmed" | "isEditableInWords"
-  >;
-  level: EditorLevel;
-}) {
-  const [variablesLevel, setVariablesLevel] = useState(level);
-  const [keptStatement, setKeptStatement] = useState<string | undefined>(undefined);
-  const isAcceptedHere = statement.isConfirmed && statement.statement !== keptStatement;
-  if (variablesLevel !== level && (statement.isEditableInWords || isAcceptedHere)) {
-    setVariablesLevel(level);
-  }
-  return {
-    variablesLevel,
-    setVariablesLevel,
-    keepVariables: () => {
-      if (statement.check.status !== "invalid") setKeptStatement(statement.statement);
-    },
   };
 }
 
@@ -362,20 +356,17 @@ export function useWhatToEvaluate({
     useMonitorDescribe({
       projectId,
       level: savedLevel,
+      item: level,
       schedule: held.sentSchedule,
       bounding: boundingFor(query),
     });
   const statement = useLwqlStatementParse<MonitorParse>({
     initialStatement,
     initial: initialFor({ level, isBatch }),
-    undrawn: UNDRAWN,
+    undrawn: undrawnFor(viewItemOf(initialStatement ?? "") ?? level),
     useDescribe,
     printsBack: ({ statement: text, parsed }) =>
       printsBack({ statement: sentOf(text), parts: parsed.parts, level, isBatch }),
-  });
-  const { variablesLevel, setVariablesLevel, keepVariables } = useVariablesLevel({
-    statement,
-    level,
   });
   const endConditionIssue = useEndConditionIssue({
     projectId,
@@ -390,13 +381,11 @@ export function useWhatToEvaluate({
     if (fromKey === toKey) return;
     // Words hold this statement in full or it stays as the member wrote it, never half of it.
     if (!statement.isEditableInWords && statement.statement.trim().length > 0) {
-      keepVariables();
       held.set(next);
       return;
     }
     remembered.current[fromKey] = statement.statement;
     held.set(next);
-    setVariablesLevel(next.level);
     const kept = remembered.current[toKey];
     if (kept !== undefined) statement.writeStatement(kept);
     else statement.editParsed(reprintedFor({ statement, from: level, next, isSaved }));
@@ -413,7 +402,8 @@ export function useWhatToEvaluate({
     deterministicIssues: statement.accepted.deterministicIssues,
     runsAfter: statement.accepted.runsAfter,
     level,
-    variablesLevel,
+    variablesLevel: statement.parsed.level,
+    isRead: statement.parsed.isRead,
     isBatch,
     savedLevel,
     setLevel: (choice) => switchTo(heldLevelOf({ choice, level })),
@@ -428,7 +418,7 @@ export function useWhatToEvaluate({
     writeStatement: statement.writeStatement,
     editParts: (parts) =>
       statement.editParsed({
-        parsed: { ...statement.parsed, parts },
+        parsed: { ...statement.parsed, parts, level, isRead: true },
         statement: printStatement(parts, level, { isBatch }),
       }),
     retry: statement.retry,

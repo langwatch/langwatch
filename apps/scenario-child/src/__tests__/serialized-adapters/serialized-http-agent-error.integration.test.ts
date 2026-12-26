@@ -387,17 +387,15 @@ describe("given an HTTP agent target pointed at a stub returning 200 (for diagno
       expect(entries.length).toBeGreaterThanOrEqual(1);
     });
 
-    it("includes the request URL in the log line", async () => {
+    it("names the origin of the request URL and nothing after it", async () => {
       const adapter = createNativeHttpAgentAdapter({
-        config: makeConfig(stub.url),
+        config: makeConfig(`${stub.url}/hooks/zq7marka?key=zq7marka`),
         logger: loggerArg(logger),
       });
       await adapter.call(baseInput).catch(() => undefined);
-      const serialized = JSON.stringify(collectEntries(logger));
-      // URL is redacted to origin + pathname; we used a path-less stub URL,
-      // so the origin alone must appear.
-      const expectedOrigin = new URL(stub.url).origin;
-      expect(serialized).toContain(expectedOrigin);
+      const entries = collectEntries(logger);
+      expect(entries).toMatchObject([{ url: stub.url }]);
+      expect(JSON.stringify(entries)).not.toContain("zq7marka");
     });
 
     it("includes the HTTP method in the log line", async () => {

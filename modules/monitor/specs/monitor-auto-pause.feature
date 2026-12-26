@@ -59,6 +59,20 @@ Feature: A monitor whose evaluations mostly fail pauses itself
     Then the monitor stays disabled
 
   @unit
+  Scenario: Saving a changed query from the evaluator page turns a paused monitor back on
+    Given a monitor that paused itself
+    When a member changes its query on the evaluator page and saves
+    Then the monitor is enabled again with the new query
+    And it no longer records a pause reason or time
+    But a change that names no query leaves it paused
+
+  @unit
+  Scenario: Saving a changed query from the evaluator page keeps a monitor turned off by hand off
+    Given a monitor the user turned off
+    When a member changes its query on the evaluator page and saves
+    Then the query is saved and the monitor stays disabled
+
+  @unit
   Scenario: A partial update of a paused monitor keeps it paused
     Given a monitor that paused itself
     When an API client changes only its name

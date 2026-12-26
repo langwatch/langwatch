@@ -33,6 +33,7 @@ interface EvaluatorsApi {
   archive(id: string): Promise<void>;
   archiveRows(ids: readonly string[]): Promise<void>;
   disable(id: string): Promise<void>;
+  create(name: string): Promise<void>;
   /** Undefined when there is no such evaluator. */
   nameOf(id: string): Promise<string | undefined>;
 }
@@ -90,7 +91,10 @@ export function deleteConfirmationFixture({
     waits,
     localKeys: LangyLocalControlRequestMemoryRepository.create({ now }),
     conversations: {
-      findByIdVisible: async () => ({ isOwn: true, currentTurnId: turn.current }),
+      findCurrentTurnId: async (asked) =>
+        asked.projectId === projectId && asked.conversationId === conversationId
+          ? turn.current
+          : null,
     },
   });
 
@@ -101,10 +105,20 @@ export function deleteConfirmationFixture({
   ]);
   const archived: string[] = [];
   const disabled: string[] = [];
+  const created: string[] = [];
+  /** Creates that are written and then fail, as an outage half way leaves them. */
+  let createFaults = 0;
   const app: EvaluatorsApi = {
     archive: async (id) => void archived.push(id),
     archiveRows: async (ids) => void archived.push(...ids),
     disable: async (id) => void disabled.push(id),
+    create: async (name) => {
+      created.push(name);
+      if (createFaults > 0) {
+        createFaults -= 1;
+        throw new Error("the store went away");
+      }
+    },
     nameOf: async (id) => names.get(id),
   };
 
@@ -156,25 +170,52 @@ export function deleteConfirmationFixture({
       await evaluators.archiveRows(input.ids);
       return { archived: input.ids.length };
     })
+    .post("/", "create")
+    .spends()
+    .keepsRecords()
+    .confirmsSpending({
+      resource: "evaluator",
+      action: "create",
+      starts: async ({ input }) => ({
+        name: String(input.name),
+        cost: `It stops at USD ${String(input.dailyCapUsd)} a day.`,
+      }),
+    })
+    .withAudit("evaluators.create")
+    .withInput(z.object({ name: z.string(), dailyCapUsd: z.number() }))
+    .withPermission("evaluations:create")
+    .withOutput(z.object({ created: z.string() }))
+    .handle(async ({ app: evaluators, input }) => {
+      await evaluators.create(input.name);
+      return { created: input.name };
+    })
     .build()
     .router();
 
   const project = { id: projectId, slug: "p", teamId: "team_1" } as never;
-  const credential = (apiKeyId: string, langy: boolean): RestResolvedProjectCredential => ({
+  const credential = (
+    apiKeyId: string,
+    langy: "session" | "team" | null,
+    userId: string | null = USER_ID,
+  ): RestResolvedProjectCredential => ({
     type: "apiKey",
     apiKeyId,
-    userId: USER_ID,
+    userId,
     organizationId: "org_1",
     ingestSourceType: null,
     ingestionTemplateId: null,
-    ...(langy ? { isLangySessionKey: true } : {}),
+    ...(langy === "session" ? { isLangySessionKey: true } : {}),
+    ...(langy === "team" ? { isLangyTeamKey: true } : {}),
     project,
   });
   const keys: Record<string, RestResolvedProjectCredential> = {
-    turn1: credential(`key_turn1_${projectId}`, true),
-    turn2: credential(`key_turn2_${projectId}`, true),
-    unbound: credential(`key_unbound_${projectId}`, true),
-    personal: credential(`key_personal_${projectId}`, false),
+    turn1: credential(`key_turn1_${projectId}`, "session"),
+    turn2: credential(`key_turn2_${projectId}`, "session"),
+    unbound: credential(`key_unbound_${projectId}`, "session"),
+    personal: credential(`key_personal_${projectId}`, null),
+    team: credential(`key_team_${projectId}`, "team", null),
+    teamUnbound: credential(`key_team_unbound_${projectId}`, "team", null),
+    service: credential(`key_service_${projectId}`, null, null),
   };
   const door: RestIdentity = {
     authenticate: ({ request }) => {
@@ -238,11 +279,12 @@ export function deleteConfirmationFixture({
     ended,
     archived,
     disabled,
+    created,
     waits,
     gate,
     cardFor,
     /** Binds a minted turn key to the conversation, as the key mint does. */
-    bindKey: (key: "turn1" | "turn2", turnId?: string) => {
+    bindKey: (key: "turn1" | "turn2" | "team", turnId?: string) => {
       const resolved = keys[key]!;
       return confirmations.saveKeyBinding({
         apiKeyId: resolved.type === "apiKey" ? resolved.apiKeyId : "",
@@ -254,6 +296,24 @@ export function deleteConfirmationFixture({
       call({ key, method: "DELETE", path: `/${id}` }),
     disableEvaluator: (id: string, key: keyof typeof keys = "turn1") =>
       call({ key, method: "POST", path: `/${id}/disable` }),
+    createEvaluator: (
+      body: { name: string; dailyCapUsd: number },
+      key: keyof typeof keys = "turn1",
+    ) => call({ key, method: "POST", path: "", body }),
+    failNextCreate: () => {
+      createFaults += 1;
+    },
+    /** An answer to the newest card shown, by the label it offers. */
+    answerNewest: async (label: string) => {
+      const card = started.at(-1);
+      const question = card?.questions?.[0]?.question;
+      if (!card || !question) throw new Error("no card was shown");
+      await waits.answer({
+        waitId: card.waitId,
+        userId: USER_ID,
+        answers: [{ question, selected: [label] }],
+      });
+    },
     deleteMany: (ids: string[], key: keyof typeof keys = "turn1") =>
       call({ key, method: "POST", path: "/rows/delete", body: { ids } }),
     /** A click on the card's own button, as the panel answers it. */

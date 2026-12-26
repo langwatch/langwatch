@@ -228,9 +228,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the answers read True as a red chip and False as a green one
 
   @integration
-  Scenario: The model shows what it costs per 1,000 judged traces
+  Scenario: The model shows what it costs per 1,000 decisions
     Given the cost strip has priced the picked model
-    Then the model reads its price per 1,000 judged traces next to it
+    Then the model reads its price per 1,000 decisions next to it
 
   @integration
   Scenario: Every answer counting as a fail is refused
@@ -463,6 +463,25 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks LLM judge
     Then the estimate is asked for the LLM judge's model and prompt
     And the strip says it is priced as the LLM judge's model
+
+  @unit
+  Scenario: The estimate is told each question a save asks, in its own words
+    Given a Decision model draft
+    When the estimate is asked for it
+    Then it is told what the verdict answers, each written question in its own words and the reasons
+
+  @unit
+  Scenario: The estimate counts every question a save asks, up to the most it keeps
+    Given a Decision model draft with the most extra questions and a reason
+    When the estimate is asked for it
+    Then the question count is the verdict, those questions and the reason
+    And every one of those questions is named
+
+  @unit
+  Scenario: The estimate counts the questions a save keeps
+    Given a Decision model draft with a blank extra question
+    When the estimate is asked for it
+    Then the question count leaves the blank question out, as a save drops it
 
   @integration
   Scenario: The cost strip names no engine before one is picked
@@ -879,7 +898,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given an LLM judge whose model has no price, from a cost rule or the catalogue
     When a daily cap is set, the 1 USD a new evaluation starts with or one the member types
     Then the cost strip says under the cap that the cap cannot count this model
-    And it says nothing for a priced model or when the cap is empty
+    And it says nothing for a priced model, when no model is picked or when the cap is empty
 
   @integration
   Scenario: The daily cap says what it counts when the evaluator is a workflow

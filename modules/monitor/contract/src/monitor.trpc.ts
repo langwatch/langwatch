@@ -4,7 +4,12 @@
  */
 import { defineTrpcContract } from "@langwatch/module";
 
-import { monitorDescribeQueryInputSchema, monitorQueryDescriptionSchema } from "./monitor-query.ts";
+import {
+  monitorDescribeQueryInputSchema,
+  monitorQueryDescriptionSchema,
+  monitorQueryRewriteSchema,
+  monitorRewriteQueryInputSchema,
+} from "./monitor-query.ts";
 import {
   monitorApplyTemplatesInputSchema,
   monitorAppliedTemplatesSchema,
@@ -15,6 +20,7 @@ import {
   monitorApiCreateInputSchema,
   monitorApiMonitorInputSchema,
   monitorApiNameAvailabilityInputSchema,
+  monitorApiPatchInputSchema,
   monitorApiProjectInputSchema,
   monitorApiToggleInputSchema,
   monitorApiUpdateInputSchema,
@@ -46,6 +52,11 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .withInput(monitorApiUpdateInputSchema)
   .withOutput(monitorSchema)
 
+  /** Writes the query fields it names and keeps the rest; refuses a monitor written since. */
+  .mutation("patch")
+  .withInput(monitorApiPatchInputSchema)
+  .withOutput(monitorSchema)
+
   .mutation("toggle")
   .withInput(monitorApiToggleInputSchema)
   .withOutput(monitorWriteAcknowledgedSchema)
@@ -67,6 +78,11 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .query("describeQuery")
   .withInput(monitorDescribeQueryInputSchema)
   .withOutput(monitorQueryDescriptionSchema)
+
+  /** Langy's change to a draft query, on the project's own model; checked, never saved. */
+  .mutation("rewriteQuery")
+  .withInput(monitorRewriteQueryInputSchema)
+  .withOutput(monitorQueryRewriteSchema)
 
   /** Turns evaluator templates on: an evaluator and an online evaluation each (ADR-265). */
   .mutation("applyTemplates")

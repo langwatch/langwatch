@@ -1,6 +1,16 @@
 import { createServer, type Server } from "node:http";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type * as observability from "@langwatch/observability";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+const failed = vi.hoisted(() => vi.fn());
+
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observability>();
+  const createLogger: typeof actual.createLogger = (...args) =>
+    Object.assign(actual.createLogger(...args), { error: failed });
+  return { ...actual, createLogger };
+});
 
 import { RawHttpHost, RawHttpProtocol } from "../raw-http.ts";
 
@@ -13,7 +23,7 @@ const endpointDoor = RawHttpProtocol.create<EndpointApp>({
   prefixes: ["/.well-known/oauth-protected-resource"],
   open: (app) => ({
     handle: ({ request, response }) => {
-      if (request.url === "/sse") throw new Error("the stream failed");
+      if (request.url?.startsWith("/sse")) throw new Error("the stream failed");
       response.writeHead(200, { "Content-Type": "text/plain" }).end(`${app.name} ${request.url}`);
     },
     close: async () => {
@@ -67,8 +77,13 @@ describe("RawHttpHost", () => {
       expect(answers).toEqual(["routes", "routes"]);
     });
 
-    it("answers 500 when the door fails before writing", async () => {
-      expect((await fetch(`${origin}/sse`)).status).toBe(500);
+    /** @scenario "A failed raw request is logged with its path and no query" */
+    it("answers 500 when the door fails before writing, and logs the path", async () => {
+      expect((await fetch(`${origin}/sse?key=zq7marka`)).status).toBe(500);
+      expect(failed).toHaveBeenCalledExactlyOnceWith(
+        { error: expect.any(Error), path: "/sse" },
+        expect.any(String),
+      );
     });
 
     it("refuses a second door claiming a path already claimed", () => {

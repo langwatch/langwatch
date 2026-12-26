@@ -119,6 +119,19 @@ export class VirtualKeyNotFoundError extends HandledError {
   }
 }
 
+/** The key was saved by someone else after this update read it. */
+export class VirtualKeyChangedError extends HandledError {
+  declare readonly code: "virtual_key_changed";
+
+  constructor() {
+    super("virtual_key_changed", "The virtual key changed since this update read it", {
+      httpStatus: 409,
+      fault: "customer",
+    });
+    this.name = "VirtualKeyChangedError";
+  }
+}
+
 /** A revoked key cannot be rotated, updated, enabled or disabled; revocation is terminal. */
 export class VirtualKeyRevokedError extends HandledError {
   declare readonly code: "bad_request";

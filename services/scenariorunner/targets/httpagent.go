@@ -160,7 +160,7 @@ type outbound struct {
 func (a *HTTPAgent) execute(ctx context.Context, out outbound) (any, error) {
 	method := strings.ToUpper(a.config.Method)
 	started := time.Now()
-	loggedURL := a.scrub(redactURLForLogs(out.url))
+	loggedURL := a.scrub(originForLogs(out.url))
 	logHeaders := a.headersForLogs(out.headers.Map())
 	req := egress.Request{Method: method, URL: out.url, Headers: out.headers.Map()}
 	if method != "GET" {
@@ -181,7 +181,7 @@ func (a *HTTPAgent) execute(ctx context.Context, out outbound) (any, error) {
 		}
 	}
 	if !resp.OK() {
-		return nil, a.failOnErrorResponse(resp, loggedURL)
+		return nil, a.failOnErrorResponse(resp, out.url)
 	}
 	a.logger.Info("http call ok", zap.String("url", loggedURL), zap.String("method", method), zap.Int("statusCode", resp.Status),
 		zap.Duration("duration", time.Since(started)), zap.String("requestId", upstreamRequestID(resp)), zap.Any("headers", logHeaders))
@@ -199,16 +199,16 @@ func decodeResponse(resp *egress.Response) (any, error) {
 	return string(resp.Body), nil
 }
 
-func (a *HTTPAgent) failOnErrorResponse(resp *egress.Response, loggedURL string) error {
+func (a *HTTPAgent) failOnErrorResponse(resp *egress.Response, rawURL string) error {
 	body := a.scrub(string(resp.Body))
 	requestID := upstreamRequestID(resp)
-	a.logger.Warn("http call failed", zap.String("url", loggedURL), zap.Int("statusCode", resp.Status),
+	a.logger.Warn("http call failed", zap.String("url", a.scrub(originForLogs(rawURL))), zap.Int("statusCode", resp.Status),
 		zap.Int("responseBodyLength", len(body)), zap.String("requestId", requestID))
 	if requestID == "" {
 		requestID = "none"
 	}
 	return newError(fmt.Sprintf("HTTP %d: %s from %s (request-id: %s): %s",
-		resp.Status, resp.StatusText, loggedURL, requestID, preview(body, errorBodyLimitChars, "... [truncated]")))
+		resp.Status, resp.StatusText, a.scrub(urlForMessage(rawURL)), requestID, preview(body, errorBodyLimitChars, "... [truncated]")))
 }
 
 func (a *HTTPAgent) headersForLogs(headers map[string]string) map[string]string {
@@ -284,8 +284,17 @@ func preview(s string, limit int, suffix string) string {
 	return string(r[:limit]) + suffix
 }
 
-// redactURLForLogs keeps origin and path, dropping a query that may carry a credential.
-func redactURLForLogs(raw string) string {
+// originForLogs is the URL's origin: a path can hold a token as well as a query can.
+func originForLogs(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "<unparseable url>"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// urlForMessage is the address as a run's own error names it: its query can hold a key.
+func urlForMessage(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return raw

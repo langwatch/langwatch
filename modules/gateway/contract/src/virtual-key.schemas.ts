@@ -128,6 +128,8 @@ export const virtualKeyApiCreateInputSchema: VirtualKeyApiCreateInputSchema =
 const virtualKeyApiUpdateInputSchemaDefinition = z.object({
   organizationId: z.string(),
   id: z.string(),
+  /** The `revision` this edit was made from: a key saved since answers `virtual_key_changed`. */
+  seenRevision: z.string().optional(),
   name: z.string().min(1).max(128).optional(),
   description: z.string().nullable().optional(),
   scopes: z.array(virtualKeyApiScopeAssignmentSchema).min(1).optional(),

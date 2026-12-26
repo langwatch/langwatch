@@ -318,7 +318,7 @@ export class TraceIngestionService {
   private parseResource(candidate: unknown, tenantId: string): OtlpResource | null {
     const result = resourceSchema.safeParse(candidate);
     if (!result.success) {
-      this.logger.error({ result, tenantId }, "Error parsing OTLP resource");
+      this.logger.error({ error: result.error, tenantId }, "Error parsing OTLP resource");
     }
 
     return result.data ?? null;
@@ -327,7 +327,7 @@ export class TraceIngestionService {
   private parseScope(candidate: unknown, tenantId: string): OtlpInstrumentationScope | null {
     const result = instrumentationScopeSchema.safeParse(candidate);
     if (!result.success) {
-      this.logger.error({ result, tenantId }, "Error parsing OTLP scope");
+      this.logger.error({ error: result.error, tenantId }, "Error parsing OTLP scope");
     }
 
     return result.data ?? null;
