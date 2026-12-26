@@ -542,10 +542,18 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
     # command can reach around them, and what the CLI does about each.
 
     @unit
+    Scenario: An env that empties the environment or unsets a git variable asks
+      Given a connected folder
+      When Langy runs a command through env -i, env --ignore-environment or env -, or through an env that unsets a GIT_ variable as -u NAME, -uNAME, --unset NAME or --unset=NAME
+      Then the command asks for permission
+      And env -u with any other name still runs a read-only command
+
+    @unit
     Scenario: An env option that can carry a program asks
       Given a connected folder
       When Langy runs a command through env
       Then only the forms that prepare the environment of a read-only command run
+      And a variable set for it runs only when it is one that changes how output reads, such as the language or the time zone
       And an option that can carry a program, a directory or a signal asks
       And a bare env asks, because the environment may hold secrets
 
@@ -613,7 +621,13 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
     Scenario: The log directory is kept out of git
       Given a connected folder that is a git repository
       When the CLI writes its first log file
-      Then the log directory is excluded from git through the repository's own exclude file
+      Then the log directory holds its own ignore file, so git leaves it out in a repository, a worktree and a submodule
+      And the ignore file is written once, never through a link, and nothing under the git directory is touched
+      And a command whose log place goes through a link, or whose call id is not a plain name, runs without a log and the session says so
+      And a command runs without a log when the ignore file there is a link or not a plain file, and a plain one is left as it is
+      And a background command that cannot start answers that it could not start, and the list printed when sharing ends names a log only when there is one
+      And a folder removed before a command starts, also between its card and its start, is made again, the command runs and the session takes the next one
+      And a command that cannot start because something else holds the folder's name answers that it could not start, and the session takes the next one
 
   Rule: The command is a live session, not a query
 

@@ -76,8 +76,7 @@ that types come from `z.infer`.
   (`planSchema, type PlanSchema`); otherwise a dependant's declarations cannot
   name it and TypeScript refuses with TS2883.
 - Contract files copied verbatim into the published SDK
-  (`sdks/typescript/copy-types.sh`) get a local `type Named<T> = T` in place of
-  the import, and the langevals generator (`generate_evaluators_ts.py`) writes
-  the named form itself.
+  (`sdks/typescript/copy-types.sh`) get a local `type Named<T> = T` in place
+  of the import.
 - Schemas outside contracts are not governed yet; process and browser packages
   are read by their own module only.

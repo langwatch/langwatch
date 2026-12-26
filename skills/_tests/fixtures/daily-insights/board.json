@@ -1,0 +1,44 @@
+{
+  "project": "project-daily-insights-test",
+  "board": { "id": "board-daily-insights-test", "name": "Support agent health" },
+  "window": { "start": 1797379200000, "end": 1797465600000 },
+  "previous": { "start": 1797292800000, "end": 1797379200000 },
+  "stepSeconds": 3600,
+  "maxFindings": 3,
+  "widgets": [
+    {
+      "id": "widget-traffic",
+      "name": "Traces and cost per hour",
+      "queries": [
+        {
+          "name": "traffic",
+          "columns": ["traces", "cost_usd"],
+          "sql": "SELECT toStartOfInterval(OccurredAt, INTERVAL {dashboard_context_granularity_seconds:UInt32} SECOND) AS bucket,\n  count() AS traces,\n  round(sum(TotalCost), 2) AS cost_usd\nFROM traces\nWHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime}\nGROUP BY bucket\nORDER BY bucket"
+        }
+      ]
+    },
+    {
+      "id": "widget-errors",
+      "name": "Errors per hour",
+      "queries": [
+        {
+          "name": "errors",
+          "columns": ["traces", "errors"],
+          "sql": "SELECT toStartOfInterval(OccurredAt, INTERVAL {dashboard_context_granularity_seconds:UInt32} SECOND) AS bucket,\n  count() AS traces,\n  countIf(ContainsErrorStatus) AS errors\nFROM traces\nWHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime}\nGROUP BY bucket\nORDER BY bucket"
+        }
+      ]
+    },
+    {
+      "id": "widget-latency",
+      "name": "p95 latency by model",
+      "queries": [
+        {
+          "name": "latency",
+          "groupBy": "model",
+          "columns": ["p95_ms"],
+          "sql": "SELECT toStartOfInterval(OccurredAt, INTERVAL {dashboard_context_granularity_seconds:UInt32} SECOND) AS bucket,\n  model,\n  round(quantile(0.95)(TotalDurationMs)) AS p95_ms\nFROM traces\nARRAY JOIN Models AS model\nWHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime}\nGROUP BY bucket, model\nORDER BY bucket, model"
+        }
+      ]
+    }
+  ]
+}

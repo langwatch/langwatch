@@ -574,3 +574,18 @@ export type GatewayBudgetApiBudgetInput = z.infer<typeof gatewayBudgetApiBudgetI
 export type GatewayBudgetApiCreateInput = z.infer<typeof gatewayBudgetApiCreateInputSchema>;
 export type GatewayBudgetApiUpdateInput = z.infer<typeof gatewayBudgetApiUpdateInputSchema>;
 export type GatewayBudgetApiResetInput = z.infer<typeof gatewayBudgetApiResetInputSchema>;
+
+/** One budget a check found spent past its blocking limit. */
+export type GatewayBlockedBudget = GatewayBudgetCheckResult["blockedBy"][number];
+
+/** The scopes a call with no key budget, person or end user of its own answers to. */
+const KEYLESS_BUDGET_SCOPES: ReadonlySet<string> = new Set(["organization", "team", "project"]);
+
+/**
+ * The spent blocking organisation, team and project budgets that refuse a keyless call; empty when
+ * none. A per-end-user budget resolves too but has no end user to charge, so the gateway skips it.
+ */
+export function findKeylessBudgetBlocks(result: GatewayBudgetCheckResult): GatewayBlockedBudget[] {
+  if (result.decision !== "hard_block") return [];
+  return result.blockedBy.filter((line) => KEYLESS_BUDGET_SCOPES.has(line.scope));
+}

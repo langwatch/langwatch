@@ -150,10 +150,10 @@ getJudgeLimits(): InstantEvalClassifierLimits;
 
 #### `priceOf`
 
-What judging these input tokens cost LangWatch and what the customer is charged, in USD.
+What a judgement cost LangWatch and what the customer is charged, in USD: its input tokens at the listed rate, or `costNanoUsd`, the summed cost of its calls, when it was routed.
 
 ```typescript
-priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
+priceOf(input: { inputTokens: number; costNanoUsd?: number }): { costUsd: number; priceUsd: number; };
 ```
 
 #### `recordSpendForHostedCalls`
@@ -161,7 +161,7 @@ priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
 Main's hosted-call recorder: a Connect licence's judgements, billed to the calling key. It throws where the spend spine is not registered, so the caller keeps the spend and retries.
 
 ```typescript
-recordSpendForHostedCalls(input: { projectId: string; virtualKeyId: string; inputTokens: number; requests: number; costUsd: number; priceUsd: number; occurredAt: Instant; }): Promise<void>;
+recordSpendForHostedCalls(input: { projectId: string; virtualKeyId: string; inputTokens: number; requests: number; costUsd: number; priceUsd: number; occurredAt: Instant; /** The caller's id for this spend, the same on a retry, so it is billed once. */ batchId?: string; }): Promise<void>;
 ```
 
 #### `findResultsByTrace`
@@ -456,13 +456,13 @@ Declared at `src/eventing/instant-eval-processing.pipeline.ts:62`. Events: `inst
 
 ### Pipeline `instant_eval_trace_erasure` (aggregate `instant_eval_trace_erasure`)
 
-Declared at `src/eventing/instant-eval-trace-erasure.pipeline.ts:168`. Events: `instantEvalTraceRowsErasedEventSchema`, `instantEvalTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/instant-eval-trace-erasure.pipeline.ts:169`. Events: `instantEvalTraceRowsErasedEventSchema`, `instantEvalTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                               |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:173` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:174` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/instant-eval-trace-erasure.pipeline.ts:175` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:174` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:175` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/instant-eval-trace-erasure.pipeline.ts:176` |
 
 ## Configuration
 

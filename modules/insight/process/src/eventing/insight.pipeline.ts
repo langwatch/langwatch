@@ -1,9 +1,10 @@
 /**
- * insight_processing: one aggregate per insight, two Postgres projections (the insight with
- * its owner, and the owner's own state on it) and five commands. The api and a daily run
- * send; the worker folds.
+ * insight_processing: one aggregate per insight, two Postgres projections (the insight with its
+ * owner or audience, and each reader's own state on it) and seven commands. The api and a daily
+ * run send; the worker folds.
  * @see modules/insight/adrs/001-insight-aggregate.md
  * @see modules/insight/adrs/003-personal-insights.md
+ * @see modules/insight/adrs/006-team-feed.md
  */
 
 import {
@@ -22,10 +23,12 @@ import {
   type InsightReaderState,
 } from "./insight-reader.projection.ts";
 import {
+  ActOnInsightCommand,
   ArchiveInsightCommand,
   FileInsightCommand,
   KeepInsightCommand,
   MarkInsightSeenCommand,
+  PostponeInsightCommand,
   RenewInsightCommand,
 } from "./insight.commands.ts";
 import { INSIGHT_EVENT_SCHEMAS } from "./insight.events.ts";
@@ -49,6 +52,8 @@ const defineInsightPipeline = (deps: InsightPipelineDeps) =>
     .withCommand("markInsightSeen", MarkInsightSeenCommand)
     .withCommand("archiveInsight", ArchiveInsightCommand)
     .withCommand("keepInsight", KeepInsightCommand)
+    .withCommand("postponeInsight", PostponeInsightCommand)
+    .withCommand("actOnInsight", ActOnInsightCommand)
     .build();
 
 export type InsightPipelineDefinition = ReturnType<typeof defineInsightPipeline>;

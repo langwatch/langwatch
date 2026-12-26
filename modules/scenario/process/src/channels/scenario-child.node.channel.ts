@@ -225,8 +225,7 @@ function answerJudgeTraceRequests({
   run: ScenarioChildJudgeTraceRun;
   log: (level: "warn", message: string, extra?: Record<string, unknown>) => void;
 }): void {
-  const onError = (error: unknown) =>
-    log("warn", "Judge trace request failed", { error: String(error) });
+  const onError = (error: unknown) => log("warn", "Judge trace request failed", { error });
   const budget = JudgeTraceReadBudget.create();
   child.on("message", (message: unknown) => {
     void getJudgeTraceReply({ message, run, budget, onError }).then((result) => {
@@ -330,6 +329,8 @@ function buildChildProcessEnvironment(
     // against a workflow or code agent.
     [NLP_INTERNAL_SECRET_ENV]: config.nlpInternalSecret,
     ...parent.logSettings,
+    // The supervisor reads each line, and tells the child's own log lines by their JSON.
+    LOG_FORMAT: "json",
     ...scenario,
   };
   const environment: NodeJS.ProcessEnv = {};

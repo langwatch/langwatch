@@ -118,8 +118,8 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
 
   describe("given the upstream returns 503 with a body", () => {
     describe("when the adapter executes a request", () => {
-      /** @scenario HTTP adapter logs non-2xx responses with body preview */
-      it("emits a warn entry with statusCode and a responseBodyPreview", async () => {
+      /** @scenario HTTP adapter logs non-2xx responses with the length of the body */
+      it("emits a warn entry with statusCode and the length of the body, never its text", async () => {
         mockSsrfSafeFetch.mockResolvedValue({
           ok: false,
           status: 503,
@@ -142,9 +142,10 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
             method: "POST",
             statusCode: 503,
             durationMs: expect.any(Number),
-            responseBodyPreview: expect.stringContaining("upstream busy"),
+            responseBodyLength: "upstream busy".length,
           }),
         );
+        expect(JSON.stringify(lines)).not.toContain("upstream busy");
       });
     });
   });
@@ -152,24 +153,27 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
   describe("given the network call rejects with ECONNREFUSED", () => {
     describe("when the adapter executes a request", () => {
       /** @scenario HTTP adapter logs network failures with error class */
-      it("emits an error entry with errorClass and message", async () => {
-        mockSsrfSafeFetch.mockRejectedValue(new Error("ECONNREFUSED"));
+      it("emits an error entry with errorClass and its code, never the message", async () => {
+        mockSsrfSafeFetch.mockRejectedValue(
+          Object.assign(new Error("connect to zq7marka"), { code: "ECONNREFUSED" }),
+        );
 
         const adapter = createMockHttpAgentAdapter({
           config: defaultConfig,
           logger,
         });
 
-        await expect(adapter.call(defaultInput)).rejects.toThrow("ECONNREFUSED");
+        await expect(adapter.call(defaultInput)).rejects.toThrow("zq7marka");
 
         expect(lines.findLine("error", "http call failed")).toEqual(
           expect.objectContaining({
             url: "https://api.example.com/chat",
             method: "POST",
             errorClass: "Error",
-            message: "ECONNREFUSED",
+            err: expect.objectContaining({ code: "ECONNREFUSED" }),
           }),
         );
+        expect(JSON.stringify(lines)).not.toContain("zq7marka");
       });
     });
   });
