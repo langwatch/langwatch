@@ -132,6 +132,31 @@ describe("trace usage subscribers", () => {
     });
   });
 
+  describe("when an imported trace runs from September into October", () => {
+    /**
+     * @see modules/trace/specs/trace-import.feature
+     * @scenario "An uncounted span never hides a counted one of the same trace"
+     */
+    it("settles the span of September in a job of its own", () => {
+      const dedup = compose().subscribers.get("entitlement.traceUsageSpan")?.options?.deduplication;
+      const makeId = typeof dedup === "object" ? dedup.makeId : undefined;
+      const importedAt = (startedAt: number) => ({
+        ...span({ traceId: "trace-1", createdAt: OCT_8 }),
+        data: {
+          span: {
+            startTimeUnixNano: `${startedAt}000000`,
+            attributes: [{ key: IMPORTED_SPAN_ATTRIBUTE, value: { boolValue: true } }],
+          },
+        },
+      });
+
+      const ofOctober = makeId?.(importedAt(OCT_8));
+
+      expect(ofOctober).toBe(makeId?.(span({ traceId: "trace-1", createdAt: OCT_8 })));
+      expect(makeId?.(importedAt(SEP_30))).not.toBe(ofOctober);
+    });
+  });
+
   describe("when spans of the import door arrive in October", () => {
     /**
      * @see modules/trace/specs/trace-import.feature

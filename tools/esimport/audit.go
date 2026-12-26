@@ -1,0 +1,240 @@
+package esimport
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"slices"
+	"time"
+)
+
+// askSize is how many traces one question to LangWatch names.
+const askSize = 200
+
+type period struct{ from, to time.Time }
+
+// audit looks for every trace of the source in LangWatch, by its id.
+type audit struct {
+	*importer
+	rejected map[string]bool
+	months   map[string]*MonthCount
+	last     string
+	since    time.Time
+}
+
+// check walks the source once more, as far as the import came. The traces the import could not
+// take are known, every other one must be there.
+func (i *importer) check(ctx context.Context) error {
+	if len(i.checkpoint.After) == 0 && !i.checkpoint.Done {
+		return fmt.Errorf("the checkpoint %s holds no import to check", i.options.Checkpoint)
+	}
+	if err := os.Remove(i.missingFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	rejected, err := i.rejectedIDs()
+	if err != nil {
+		return err
+	}
+	a := audit{importer: i, rejected: rejected, months: map[string]*MonthCount{}, since: i.now()}
+	if err := a.walk(ctx); err != nil {
+		return err
+	}
+	i.summary.audited(a.months)
+	if i.summary.Missing > 0 {
+		return fmt.Errorf("%d traces that were imported are not in LangWatch, their ids are in %s: when the worker is still behind, run this again with -check", i.summary.Missing, i.summary.MissingFile)
+	}
+	return nil
+}
+
+func (a *audit) walk(ctx context.Context) error {
+	at := position{from: a.checkpoint.From, to: a.checkpoint.To}
+	for {
+		listed, after, err := a.source.list(ctx, at)
+		if err != nil {
+			return err
+		}
+		listed, reached := a.imported(listed)
+		if err := a.page(ctx, a.expected(listed)); err != nil {
+			return err
+		}
+		if reached {
+			return nil
+		}
+		at.after = after
+	}
+}
+
+// imported cuts the list where the import has come to, and says whether that is reached.
+func (a *audit) imported(listed []sourceTrace) ([]sourceTrace, bool) {
+	if !a.checkpoint.Done {
+		last := hit{Sort: a.checkpoint.After}.trace()
+		if index := slices.Index(listed, last); index >= 0 {
+			return listed[:index+1], true
+		}
+	}
+	return listed, len(listed) == 0
+}
+
+// expected leaves out what the import could not take, and the second copy of a trace that is in
+// two indexes.
+func (a *audit) expected(listed []sourceTrace) []sourceTrace {
+	var out []sourceTrace
+	for _, trace := range listed {
+		if trace.id == a.last {
+			continue
+		}
+		a.last = trace.id
+		row := a.month(trace)
+		if a.rejected[trace.id] {
+			row.NotImported++
+			continue
+		}
+		row.Expected++
+		row.Found++
+		out = append(out, trace)
+	}
+	return out
+}
+
+func (a *audit) month(trace sourceTrace) *MonthCount {
+	key := time.UnixMilli(trace.startedAt).UTC().Format("2006-01")
+	if a.months[key] == nil {
+		a.months[key] = &MonthCount{Month: key}
+	}
+	return a.months[key]
+}
+
+// page waits for its traces until they are all there, or none has shown up for as long as
+// -settle says. What is short then is missing.
+func (a *audit) page(ctx context.Context, traces []sourceTrace) error {
+	pending, err := a.settle(ctx, slices.Collect(slices.Chunk(traces, askSize)))
+	for _, chunk := range pending {
+		if err == nil {
+			err = a.isolate(ctx, chunk)
+		}
+	}
+	return err
+}
+
+// settle answers the chunks that are still short when no more traces show up.
+func (a *audit) settle(ctx context.Context, pending [][]sourceTrace) ([][]sourceTrace, error) {
+	for before := -1; ; {
+		short, absent, err := a.ask(ctx, pending)
+		if err != nil || absent == 0 || a.stands(absent, before) {
+			return short, err
+		}
+		before, pending = absent, short
+		if err := a.wait(ctx, absent); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// stands says whether nothing has shown up for as long as -settle says. The first question of a
+// page never settles it.
+func (a *audit) stands(absent, before int) bool {
+	if absent < before {
+		a.since = a.now()
+	}
+	return before >= 0 && a.now().Sub(a.since) >= a.options.SettleFor
+}
+
+func (a *audit) wait(ctx context.Context, absent int) error {
+	_, _ = fmt.Fprintf(a.log, "waiting for LangWatch to process %d traces\n", absent)
+	return pause(ctx, 10*a.options.backoff)
+}
+
+// ask answers the chunks that are not all there, and how many traces they lack.
+func (a *audit) ask(ctx context.Context, chunks [][]sourceTrace) (short [][]sourceTrace, absent int, err error) {
+	lacking := make([]int, len(chunks))
+	err = a.sender.parallel(len(chunks), func(index int) error {
+		chunk := chunks[index]
+		// A trace starts with its earliest span, which may be days from what the index says.
+		near := period{
+			time.UnixMilli(chunk[0].startedAt).AddDate(0, 0, -7),
+			time.UnixMilli(chunk[len(chunk)-1].startedAt).AddDate(0, 0, 7),
+		}
+		ids := idsOf(chunk)
+		count, err := a.sender.count(ctx, ids, near)
+		lacking[index] = len(ids) - count
+		return err
+	})
+	for index, chunk := range chunks {
+		if lacking[index] > 0 {
+			absent += lacking[index]
+			short = append(short, chunk)
+		}
+	}
+	return short, absent, err
+}
+
+// idsOf names each trace once: two indexes may hold it with different start times.
+func idsOf(chunk []sourceTrace) []string {
+	out := make([]string, 0, len(chunk))
+	for _, trace := range chunk {
+		out = append(out, trace.id)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// isolate halves a chunk down to the traces that are missing, looking at the whole of time.
+func (a *audit) isolate(ctx context.Context, chunk []sourceTrace) error {
+	ids := idsOf(chunk)
+	found, err := a.sender.count(ctx, ids, period{time.UnixMilli(0), a.now().AddDate(0, 0, 1)})
+	if err != nil || found >= len(ids) {
+		return err
+	}
+	if found == 0 {
+		return a.miss(chunk)
+	}
+	half := len(chunk) / 2
+	if err := a.isolate(ctx, chunk[:half]); err != nil {
+		return err
+	}
+	return a.isolate(ctx, chunk[half:])
+}
+
+func (i *importer) missingFile() string { return i.options.Checkpoint + ".missing.txt" }
+
+func (a *audit) miss(chunk []sourceTrace) error {
+	a.summary.MissingFile = a.missingFile()
+	file, err := os.OpenFile(a.missingFile(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	for _, trace := range chunk {
+		a.month(trace).Found--
+		_, printed := fmt.Fprintln(file, trace.id)
+		err = errors.Join(err, printed)
+	}
+	return errors.Join(err, file.Close())
+}
+
+// rejectedIDs reads the traces every run of this import left behind.
+func (i *importer) rejectedIDs() (map[string]bool, error) {
+	out := map[string]bool{}
+	file, err := os.Open(i.rejectedFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	i.summary.RejectedFile = i.rejectedFile()
+	lines := bufio.NewScanner(file)
+	lines.Buffer(nil, 1<<20)
+	for lines.Scan() {
+		var line rejection
+		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
+			return nil, fmt.Errorf("%s: %w", i.rejectedFile(), err)
+		}
+		out[line.TraceID] = true
+	}
+	return out, lines.Err()
+}

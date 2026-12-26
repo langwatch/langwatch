@@ -64,14 +64,14 @@ func open(ctx context.Context, options Options, log io.Writer) (*importer, error
 	}
 	checkpoint := &fresh
 	if !options.DryRun {
-		if checkpoint, err = openCheckpoint(options.Checkpoint, fresh, options.rangeGiven); err != nil {
+		if checkpoint, err = openCheckpoint(options.Checkpoint, fresh, options.given); err != nil {
 			return nil, err
 		}
 	}
 	return &importer{
 		options: options, settings: limits, source: newElastic(options, project), checkpoint: checkpoint,
 		sender: sender{
-			langwatch: target, batch: min(options.Batch, limits.MaxTraces),
+			langwatch: target, project: limits.ProjectID, batch: min(options.Batch, limits.MaxTraces),
 			maxBytes: limits.MaxBodyBytes - limits.MaxBodyBytes/20, concurrency: options.Concurrency,
 		},
 		summary: &Summary{
@@ -98,11 +98,30 @@ func (i *importer) preflight(ctx context.Context) error {
 		)
 	}
 	i.summary.SourceTraces, i.summary.Oldest = count, oldest
+	if err := i.outside(ctx); err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintf(i.log, "%d traces to import, the oldest started on %s\n", count, oldest.Format(time.DateOnly))
 	if count == 0 {
 		return nil
 	}
 	return i.settings.fits(oldest, i.now())
+}
+
+// outside counts the traces the range leaves out, those without a usable start time among them.
+func (i *importer) outside(ctx context.Context) error {
+	all, err := i.source.count(ctx, i.source.all())
+	if err != nil {
+		return err
+	}
+	inside, err := i.source.count(ctx, i.source.query(i.checkpoint.From, i.checkpoint.To))
+	if err != nil {
+		return err
+	}
+	if i.summary.Outside = all - inside; i.summary.Outside > 0 {
+		_, _ = fmt.Fprintf(i.log, "%d more traces are outside the range or have no start time, they are left out\n", i.summary.Outside)
+	}
+	return nil
 }
 
 const day = 24 * time.Hour
@@ -139,13 +158,11 @@ func (i *importer) scan(ctx context.Context) error {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	// After a stop, the traces of the page that was on its way may have arrived.
-	doubtful := len(i.checkpoint.After) > 0
 	for next := range i.read(ctx) {
-		if err := i.handle(ctx, next, doubtful || i.options.SkipExisting); err != nil {
+		i.limit(&next.page)
+		if err := i.handle(ctx, next); err != nil {
 			return err
 		}
-		doubtful = false
 		if i.limitReached() {
 			return nil
 		}
@@ -155,6 +172,15 @@ func (i *importer) scan(ctx context.Context) error {
 	}
 	i.checkpoint.Done = true
 	return i.save()
+}
+
+// limit cuts a page where -limit ends the run, so that the next run starts right there.
+func (i *importer) limit(next *page) {
+	left := i.options.Limit - i.summary.Read
+	if i.options.Limit > 0 && len(next.hits) > left {
+		next.hits = next.hits[:left]
+		next.after = next.hits[left-1].Sort
+	}
 }
 
 func (i *importer) limitReached() bool {
@@ -190,33 +216,49 @@ func offer(ctx context.Context, out chan<- fetched, next fetched) bool {
 }
 
 // handle imports one page, notes what became of each trace, and moves the checkpoint past it.
-func (i *importer) handle(ctx context.Context, read fetched, lookFirst bool) error {
+func (i *importer) handle(ctx context.Context, read fetched) error {
 	if read.err != nil {
 		return read.err
 	}
-	items := i.items(read.page)
-	if !i.options.DryRun {
-		if err := i.deliver(ctx, items, lookFirst); err != nil {
-			return err
-		}
+	items, documents := i.items(read.page), len(read.hits)+len(read.unreadable)
+	// After a stop, the traces that were on their way may have arrived.
+	doubtful := i.checkpoint.Sending
+	i.checkpoint.Sending = max(doubtful, documents)
+	if err := i.save(); err != nil {
+		return err
 	}
+	if err := i.deliver(ctx, items, doubtful > 0 || i.options.SkipExisting); err != nil {
+		return err
+	}
+	i.checkpoint.After = read.after
+	i.checkpoint.Sending = max(0, doubtful-documents)
+	if err := i.note(items, read.unreadable); err != nil {
+		return err
+	}
+	i.progress()
+	return i.save()
+}
+
+// note tallies what became of a page.
+func (i *importer) note(items []*item, unreadable []string) error {
 	for _, entry := range items {
 		if err := i.tally(entry); err != nil {
 			return err
 		}
 	}
-	for _, id := range read.unreadable {
+	for _, id := range unreadable {
 		i.checkpoint.Unreadable++
 		if err := i.reject(id, "Elasticsearch could not load the document"); err != nil {
 			return err
 		}
 	}
-	i.checkpoint.After = read.after
-	i.progress()
-	return i.save()
+	return nil
 }
 
 func (i *importer) deliver(ctx context.Context, items []*item, lookFirst bool) error {
+	if i.options.DryRun {
+		return nil
+	}
 	ready := withStatus(items, "")
 	if lookFirst {
 		if err := i.sender.markExisting(ctx, ready); err != nil {
@@ -242,6 +284,9 @@ func (i *importer) items(read page) []*item {
 			continue
 		}
 		entry, err := prepare(document, false)
+		if entry.traceID == "" {
+			entry.traceID = found.trace().id
+		}
 		if entry.traceID != "" && entry.traceID == i.checkpoint.LastTraceID {
 			continue
 		}
@@ -288,6 +333,8 @@ type rejection struct {
 	Reason  string `json:"reason"`
 }
 
+func (i *importer) rejectedFile() string { return i.options.Checkpoint + ".rejected.jsonl" }
+
 // reject writes a trace that stays behind to the list beside the checkpoint.
 func (i *importer) reject(traceID, reason string) error {
 	if i.options.DryRun {
@@ -296,7 +343,7 @@ func (i *importer) reject(traceID, reason string) error {
 		}
 		return nil
 	}
-	i.summary.RejectedFile = i.options.Checkpoint + ".rejected.jsonl"
+	i.summary.RejectedFile = i.rejectedFile()
 	line, err := json.Marshal(rejection{TraceID: traceID, Reason: reason})
 	if err != nil {
 		return err

@@ -18,13 +18,15 @@ type month struct {
 
 // Checkpoint is how far an import came. It is written after every page.
 type Checkpoint struct {
-	Project            string            `json:"project"`
-	ElasticProject     string            `json:"elastic_project"`
-	Index              string            `json:"index"`
-	From               time.Time         `json:"from"`
-	To                 time.Time         `json:"to"`
-	After              json.RawMessage   `json:"after,omitempty"`
-	LastTraceID        string            `json:"last_trace_id,omitempty"`
+	Project        string          `json:"project"`
+	ElasticProject string          `json:"elastic_project"`
+	Index          string          `json:"index"`
+	From           time.Time       `json:"from"`
+	To             time.Time       `json:"to"`
+	After          json.RawMessage `json:"after,omitempty"`
+	LastTraceID    string          `json:"last_trace_id,omitempty"`
+	// Sending is how many documents past After were on their way: after a stop they may be there.
+	Sending            int               `json:"sending,omitempty"`
 	Done               bool              `json:"done"`
 	Months             map[string]*month `json:"months"`
 	Uncounted          int               `json:"uncounted"`
@@ -33,7 +35,7 @@ type Checkpoint struct {
 }
 
 // openCheckpoint reads the file of an earlier run, or starts a new one when there is none.
-func openCheckpoint(path string, fresh Checkpoint, rangeGiven bool) (*Checkpoint, error) {
+func openCheckpoint(path string, fresh Checkpoint, given bounds) (*Checkpoint, error) {
 	fresh.Months = map[string]*month{}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -48,8 +50,8 @@ func openCheckpoint(path string, fresh Checkpoint, rangeGiven bool) (*Checkpoint
 	}
 	sameSource := stored.Project == fresh.Project && stored.ElasticProject == fresh.ElasticProject &&
 		stored.Index == fresh.Index
-	sameRange := stored.From.Equal(fresh.From) && stored.To.Equal(fresh.To)
-	if !sameSource || (rangeGiven && !sameRange) {
+	sameRange := (!given.from || stored.From.Equal(fresh.From)) && (!given.to || stored.To.Equal(fresh.To))
+	if !sameSource || !sameRange {
 		return nil, fmt.Errorf(
 			"the checkpoint %s is of another import (project %s, index %s, %s to %s): name another file with -checkpoint",
 			path, stored.ElasticProject, stored.Index,

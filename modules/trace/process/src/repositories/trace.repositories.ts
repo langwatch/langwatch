@@ -6,6 +6,7 @@ import type { TraceExportSlotRepository } from "../features/export/repositories/
 import type { TraceIngestSourceBillingRepository } from "../features/ingestion/repositories/trace-ingest-source-billing.repository.ts";
 import type { TracePlanLimitRefusalsRepository } from "../features/ingestion/repositories/trace-plan-limit-refusals.repository.ts";
 import type { TraceRateLimitRepository } from "../features/ingestion/repositories/trace-rate-limit.repository.ts";
+import type { TraceRecordedSpanRepository } from "../features/ingestion/repositories/trace-recorded-span.repository.ts";
 import type { TraceLabelRepository } from "../features/label/repositories/trace-label.repository.ts";
 import type { TraceLegacyReadRepository } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
 import type { TraceErasureRequestRepository } from "../features/removal/repositories/trace-erasure-request.repository.ts";
@@ -63,6 +64,8 @@ export interface TraceRepositories {
   readonly ingestSourceBilling: TraceIngestSourceBillingRepository;
   /** The ingestion doors' plan-limit refusals per project and day, for staff investigations. */
   readonly planLimitRefusals: TracePlanLimitRefusalsRepository;
+  /** Which spans the event log holds, so an import that is repeated adds nothing. */
+  readonly recordedSpans: TraceRecordedSpanRepository;
   readonly summaryProjection: TraceSummaryProjectionRepository;
   readonly analyticsProjection: TraceAnalyticsProjectionRepository;
   readonly analyticsRollup: TraceAnalyticsRollupRepository;

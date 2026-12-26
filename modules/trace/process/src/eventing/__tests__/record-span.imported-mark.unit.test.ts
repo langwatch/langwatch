@@ -35,7 +35,15 @@ async function recorded(overrides: Partial<RecordSpanCommandData>, spooled?: Otl
     piiRedaction: { redact: async () => {} },
     costEnrichment: { enrich: async () => {} },
     tokenEstimation: { estimate: async () => {} },
-    contentDrop: { drop: async () => ({ droppedCount: 0, droppedCategories: [] }) },
+    // As a rule that drops `langwatch.*` does.
+    contentDrop: {
+      drop: async (span) => {
+        const kept = span.attributes.filter(({ key }) => !key.startsWith("langwatch."));
+        const droppedCount = span.attributes.length - kept.length;
+        span.attributes = kept;
+        return { droppedCount, droppedCategories: [] };
+      },
+    },
     spool: {
       read: async () =>
         JSON.stringify({ span: spooled, resource: null, instrumentationScope: null }),
@@ -86,7 +94,7 @@ describe("given a sender that writes the imported mark itself", () => {
 describe("given a span of the import door", () => {
   describe("when it is recorded", () => {
     /** @scenario "Only the import door can mark a span as imported" */
-    it("carries the mark once, also when a sender wrote it or its content was spooled", async () => {
+    it("carries the mark once, past a sender's own mark, a drop rule and the spool", async () => {
       const plain = await recorded({ imported: true, span: spanOf([mark]) });
       const spooled = await recorded(
         { imported: true, spoolRef: "spool-1" },

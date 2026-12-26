@@ -9,6 +9,7 @@ import {
   isUncountedImportedSpan,
 } from "@langwatch/trace-contract/trace-import";
 
+import { isUncountedImport } from "../rules/uncounted-import.rules.ts";
 import type { TraceUsageService } from "../services/trace-usage.service.ts";
 import { UsageCountingService } from "../services/usage-counting.service.ts";
 
@@ -26,8 +27,11 @@ export const TRACE_USAGE_SETTLE_MS = 30_000;
 export const TRACE_USAGE_SPAN_OPTIONS = {
   delay: TRACE_USAGE_SETTLE_MS,
   deduplication: {
-    makeId: (event: Event): string =>
-      `subscriber:${TRACE_USAGE_SPAN_SUBSCRIBER_NAME}:${event.tenantId}:${event.aggregateId}`,
+    makeId: (event: Event): string => {
+      const id = `subscriber:${TRACE_USAGE_SPAN_SUBSCRIBER_NAME}:${event.tenantId}:${event.aggregateId}`;
+      // A job of its own, so an uncounted span never stands in for a counted one.
+      return isUncountedImport(event) ? `${id}:uncounted` : id;
+    },
     ttlMs: TRACE_USAGE_SETTLE_MS,
     replace: false,
   },

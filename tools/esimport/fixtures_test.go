@@ -1,6 +1,8 @@
 package esimport
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -94,9 +96,15 @@ func storedTrace(index int, startedAt time.Time) stored {
 // fakeElastic answers the two searches the import makes, over traces held in order. A page of
 // more than heaviest documents fails, as a cluster out of memory does.
 type fakeElastic struct {
-	traces   []stored
+	traces []stored
+	// timeless have no start time, so no range finds them.
+	timeless []stored
 	heaviest int
 	toxic    string
+	// broken answers so many searches without the documents of one shard.
+	broken int
+	// sizes are the page sizes asked for documents.
+	sizes []int
 }
 
 type searchBody struct {
@@ -104,6 +112,7 @@ type searchBody struct {
 	Source any   `json:"_source"`
 	After  []any `json:"search_after"`
 	Query  struct {
+		Term map[string]any `json:"term"`
 		Bool struct {
 			Filter []map[string]map[string]any `json:"filter"`
 		} `json:"bool"`
@@ -116,7 +125,15 @@ func (f *fakeElastic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if f.broken > 0 && body.Size > 0 {
+		f.broken--
+		_ = json.NewEncoder(w).Encode(object{"_shards": object{"failed": 1}, "hits": object{"hits": []any{}}})
+		return
+	}
 	found := f.matching(body)
+	if body.Size > 0 && body.Source != false {
+		f.sizes = append(f.sizes, body.Size)
+	}
 	if body.Size == 0 {
 		answer := object{"hits": object{"total": object{"value": len(found)}}, "aggregations": object{"oldest": object{"value": nil}}}
 		if len(found) > 0 {
@@ -145,7 +162,10 @@ func (f *fakeElastic) tooHeavy(found []stored) bool {
 }
 
 func (f *fakeElastic) matching(body searchBody) []stored {
-	if body.Query.Bool.Filter[0]["term"]["project_id"] != elasticProject {
+	if body.Query.Term["project_id"] == elasticProject {
+		return append(slices.Clone(f.traces), f.timeless...)
+	}
+	if len(body.Query.Bool.Filter) == 0 || body.Query.Bool.Filter[0]["term"]["project_id"] != elasticProject {
 		return nil
 	}
 	window := objectOf(body.Query.Bool.Filter[1]["range"]["timestamps.started_at"])
@@ -173,7 +193,9 @@ type fakeLangWatch struct {
 	settings settings
 	disabled bool
 	traces   map[string]object
-	requests int
+	// elsewhere is what another project holds that the key may read.
+	elsewhere map[string]object
+	requests  int
 	// answer overrides the outcome of a trace; an empty status means imported.
 	answer func(trace object) result
 	// status fails a whole request when it is not zero.
@@ -195,10 +217,29 @@ func (f *fakeLangWatch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/traces/search":
 		f.search(w, r)
 	default:
-		if _, there := f.traces[strings.TrimPrefix(r.URL.Path, "/api/traces/")]; !there {
-			http.Error(w, "trace_not_found", http.StatusNotFound)
-		}
+		f.get(w, strings.TrimPrefix(r.URL.Path, "/api/traces/"))
 	}
+}
+
+// get answers a trace as it was sent, its user events as spans. Another project of the same key
+// holds the traces of elsewhere.
+func (f *fakeLangWatch) get(w http.ResponseWriter, id string) {
+	trace, project := f.traces[id], f.settings.ProjectID
+	if trace == nil {
+		trace, project = f.elsewhere[id], "project_other"
+	}
+	if trace == nil {
+		http.Error(w, "trace_not_found", http.StatusNotFound)
+		return
+	}
+	spans := slices.Clone(listOf(trace["spans"]))
+	for _, event := range listOf(trace["events"]) {
+		sum := sha256.Sum256([]byte(id + ":" + textOf(objectOf(event)["event_id"])))
+		spans = append(spans, object{"span_id": hex.EncodeToString(sum[:8])})
+	}
+	_ = json.NewEncoder(w).Encode(object{
+		"trace_id": id, "project_id": project, "spans": spans, "evaluations": trace["evaluations"],
+	})
 }
 
 func (f *fakeLangWatch) take(w http.ResponseWriter, r *http.Request) {
@@ -234,7 +275,10 @@ func (f *fakeLangWatch) take(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeLangWatch) search(w http.ResponseWriter, r *http.Request) {
-	var body struct{ StartDate, EndDate int64 }
+	var body struct {
+		TraceIDs           []string
+		StartDate, EndDate int64
+	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -242,7 +286,8 @@ func (f *fakeLangWatch) search(w http.ResponseWriter, r *http.Request) {
 	total := 0
 	for _, trace := range f.traces {
 		at, _ := millisOf(objectOf(objectOf(listOf(trace["spans"])[0])["timestamps"])["started_at"])
-		if at >= body.StartDate && at <= body.EndDate {
+		wanted := slices.Contains(body.TraceIDs, textOf(trace["trace_id"]))
+		if wanted && at >= body.StartDate && at <= body.EndDate {
 			total++
 		}
 	}

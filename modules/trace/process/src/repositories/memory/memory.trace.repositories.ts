@@ -44,6 +44,7 @@ import { MemoryTraceLabelRepository } from "./memory.trace-label.repository.ts";
 import { MemoryTraceModelSpendRepository } from "./memory.trace-model-spend.repository.ts";
 import { MemoryTracePlanLimitRefusalsRepository } from "./memory.trace-plan-limit-refusals.repository.ts";
 import { MemoryTraceRateLimitRepository } from "./memory.trace-rate-limit.repository.ts";
+import { MemoryTraceRecordedSpanRepository } from "./memory.trace-recorded-span.repository.ts";
 import { MemoryTraceRemovalRepository } from "./memory.trace-removal.repository.ts";
 import { MemoryTraceSpanDedupRepository } from "./memory.trace-span-dedup.repository.ts";
 import { MemoryTraceSpanStore } from "./memory.trace-span.store.ts";
@@ -165,6 +166,7 @@ export class MemoryTraceRepositories {
       erasureRequests: MemoryTraceErasureRequestRepository.create(),
       ingestSourceBilling: MemoryTraceIngestSourceBillingRepository.create(),
       planLimitRefusals: MemoryTracePlanLimitRefusalsRepository.create(),
+      recordedSpans: MemoryTraceRecordedSpanRepository.create(),
       summaryProjection: MemoryTraceSummaryProjectionRepository.create(),
       analyticsProjection: MemoryTraceAnalyticsRepository.create(),
       analyticsRollup: MemoryTraceAnalyticsRollupRepository.create(),

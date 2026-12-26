@@ -1,6 +1,7 @@
 /**
  * @see modules/trace/specs/trace-import.feature
  */
+import { PlanLimitExceededError } from "@langwatch/entitlement-contract";
 import { Temporal } from "@langwatch/time";
 import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -40,19 +41,23 @@ function door({
   isSaas = false,
   retentionDays = 1827,
   monthIsFull = false,
+  planFailure = monthIsFull
+    ? new PlanLimitExceededError("Monthly limit of 1000 traces reached")
+    : undefined,
   ingest = () => ({ status: "collected" }),
 }: {
   enabled?: boolean;
   isSaas?: boolean;
   retentionDays?: number;
   monthIsFull?: boolean;
+  planFailure?: Error | undefined;
   ingest?: (input: NormalizedSpanInput) => SpanIngestionResult;
 } = {}) {
   const spans: NormalizedSpanInput[] = [];
   const evaluations: CollectorEvaluationReceivedEventData[] = [];
   const logger = { info: vi.fn(), error: vi.fn() };
   const assertWithinAllowance = vi.fn(async () => {
-    if (monthIsFull) throw new Error("Monthly limit of 1000 traces reached");
+    if (planFailure) throw planFailure;
   });
   const service = TraceImportService.create({
     enabled,
@@ -301,6 +306,75 @@ describe("given an install with the import switched on", () => {
 
       expect(results.map(({ status }) => status)).toEqual(["failed", "imported"]);
       expect(evaluations.map(({ traceId }) => traceId)).toEqual(["kept"]);
+    });
+  });
+
+  describe("when a trace was erased on request", () => {
+    /** @scenario "A trace the project does not take is rejected" */
+    it("rejects it and records none of its evaluations", async () => {
+      const { send, evaluations } = door({ ingest: () => ({ status: "filtered" }) });
+
+      const [result] = await send(
+        traceOf({ evaluations: [{ evaluation_id: "eval-1", name: "Tone", score: 1 }] }),
+      );
+
+      expect(result).toMatchObject({ status: "rejected", counted: false });
+      expect(evaluations).toEqual([]);
+    });
+  });
+
+  describe("when an evaluation cannot be stored", () => {
+    /** @scenario "A trace with an evaluation that cannot be stored is rejected whole" */
+    it.each([
+      { evaluation_id: "eval-1", name: "Tone", timestamps: { finished_at: -1 } },
+      { evaluation_id: "eval-1", name: "Tone", evaluator_id: "" },
+    ])("rejects the trace before any span is stored", async (evaluation) => {
+      const { send, spans } = door();
+
+      const [result] = await send(traceOf({ evaluations: [evaluation] }));
+
+      expect(result).toMatchObject({ status: "rejected" });
+      expect(result?.error).toContain("an evaluation");
+      expect(spans).toEqual([]);
+    });
+  });
+
+  describe("when asking the plan fails", () => {
+    /** @scenario "A failure to ask the plan is not a full month" */
+    it("fails the request, so the sender tries again", async () => {
+      const { send, spans } = door({ planFailure: new Error("no organization read") });
+
+      await expect(send(traceOf({ startedAt: at("2026-12-01T00:00:00Z") }))).rejects.toThrow(
+        "no organization read",
+      );
+      expect(spans).toEqual([]);
+    });
+  });
+
+  describe("when a trace runs into the current month", () => {
+    /** @scenario "A trace that runs into the current month asks the plan" */
+    it("counts it for a span or an event of this month", async () => {
+      const { send } = door({ monthIsFull: true });
+      const old = traceOf({ id: "span", startedAt: at("2026-11-30T23:59:59Z") });
+      const [first] = old.spans as Record<string, unknown>[];
+      const late = {
+        started_at: at("2026-12-01T00:00:01Z"),
+        finished_at: at("2026-12-01T00:00:02Z"),
+      };
+
+      const results = await send(
+        { ...old, spans: [first, { ...first, span_id: "late", timestamps: late }] },
+        traceOf({
+          id: "event",
+          startedAt: at("2026-11-30T23:59:59Z"),
+          events: [{ event_id: "e", event_type: "thumbs_up_down", timestamp: late.started_at }],
+        }),
+      );
+
+      expect(results.map(({ status, counted }) => [status, counted])).toEqual([
+        ["over_limit", true],
+        ["over_limit", true],
+      ]);
     });
   });
 

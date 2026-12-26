@@ -95,6 +95,7 @@ export interface TraceProcessingPipelineInput {
     | "analyticsFoldCache"
     | "removals"
     | "erasureStorage"
+    | "recordedSpans"
   >;
   canonicalisation: TraceCanonicalisationService;
   commands: TraceProcessingCommandsService;
@@ -206,6 +207,7 @@ export class TraceProcessingRuntimeAdapter {
         costEnrichment: this.#costEnrichment(),
         tokenEstimation: this.#tokenEstimation(),
         spool: this.#spool(),
+        recordedSpans: repositories.recordedSpans,
         signatures: SpanSignatureVerificationService.create({
           signatures: peers.apiKeys,
           projects: peers.projects,

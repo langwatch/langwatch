@@ -54,6 +54,8 @@ const ANSWERS_NO_CONTENT = [
   "GET teams.listTeamMembers",
   "GET teams.listTeamProjects",
   "GET teams.listTeams",
+  // The retention and the request size.
+  "GET trace-import.getTraceImportSettings",
   "PATCH gateway.patchApiGatewayV1BudgetsById",
   "PATCH teams.updateTeam",
   "POST api-keys.createIngestionApiKey",
@@ -69,6 +71,8 @@ const ANSWERS_NO_CONTENT = [
   "POST onboarding.postApiOnboardingGuidedStart",
   "POST teams.addTeamMember",
   "POST teams.createTeam",
+  // Sends traces, as track-event does; the answer is each trace's id, status and reason.
+  "POST trace-import.importTraces",
   "POST track-event-legacy.trackEventLegacyAlias",
   "PUT data-privacy.putDataPrivacyRule",
   "dataPrivacy.removeForOrganizationScope",

@@ -122,6 +122,12 @@ Feature: A pipeline's own event store
       When the event-log erasure deletes named event ids of one aggregate
       Then only that aggregate's named events are gone
 
+    @integration
+    Scenario: The event log answers which idempotency keys it holds
+      Given an aggregate that holds one key twice, and the same key on another type and another tenant
+      When a command asks for that key and for one that is not there
+      Then the key is answered with both occurred times of that aggregate alone
+
     @unit
     Scenario: A trace-scoped erase on ClickHouse deletes through the event-log trace erasure
       Given the event log is ClickHouse

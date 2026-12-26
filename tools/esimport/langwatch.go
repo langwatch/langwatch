@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -81,25 +82,65 @@ func (l langwatch) send(ctx context.Context, body []byte) ([]result, error) {
 	return out.Results, err
 }
 
-// has says whether the project already holds a trace.
-func (l langwatch) has(ctx context.Context, traceID string) (bool, error) {
-	_, err := l.retrying(ctx, question{method: http.MethodGet, path: "/api/traces/" + url.PathEscape(traceID)})
-	var answer *answerError
-	if errors.As(err, &answer) && answer.status == http.StatusNotFound {
-		return false, nil
-	}
-	return err == nil, err
+// held is what the project shows of one trace.
+type held struct {
+	TraceID        string `json:"trace_id"`
+	ProjectID      string `json:"project_id"`
+	StillIngesting bool   `json:"stillIngesting"`
+	Spans          []struct {
+		ID string `json:"span_id"`
+	} `json:"spans"`
+	Evaluations []struct {
+		ID string `json:"evaluation_id"`
+	} `json:"evaluations"`
 }
 
-// count answers how many traces of the project started in the range, both ends included.
-func (l langwatch) count(ctx context.Context, from, to time.Time) (int, error) {
-	body, err := json.Marshal(object{"startDate": from.UnixMilli(), "endDate": to.UnixMilli(), "pageSize": 1})
+// find reads a trace, and answers an empty one when there is none.
+func (l langwatch) find(ctx context.Context, traceID string) (held, error) {
+	var out held
+	body, err := l.retrying(ctx, question{method: http.MethodGet, path: "/api/traces/" + url.PathEscape(traceID)})
+	var answer *answerError
+	if errors.As(err, &answer) && (answer.status == http.StatusNotFound || answer.status == http.StatusConflict) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return out, fmt.Errorf("langwatch: %w", err)
+	}
+	return out, nil
+}
+
+// isWhole says whether everything that was sent of a trace is there. LangWatch also answers a
+// trace of another project the key may read, and one the id is a prefix of: neither counts.
+func (h held) isWhole(entry *item, project string) bool {
+	if h.TraceID != entry.traceID || h.ProjectID != project || h.StillIngesting {
+		return false
+	}
+	there := map[string]bool{}
+	for _, one := range h.Spans {
+		there["span:"+one.ID] = true
+	}
+	for _, one := range h.Evaluations {
+		there["evaluation:"+one.ID] = true
+	}
+	return !slices.ContainsFunc(entry.parts(), func(part string) bool { return !there[part] })
+}
+
+// count answers how many of the named traces the project holds. The range tells LangWatch where
+// to look, both ends included.
+func (l langwatch) count(ctx context.Context, ids []string, within period) (int, error) {
+	body, err := json.Marshal(object{
+		"traceIds": ids, "startDate": within.from.UnixMilli(), "endDate": within.to.UnixMilli(), "pageSize": 1,
+		"select": []string{"trace_id"},
+	})
 	if err != nil {
 		return 0, err
 	}
 	answer, err := l.retrying(ctx, question{method: http.MethodPost, path: "/api/traces/search", body: body})
 	if err != nil {
-		return 0, fmt.Errorf("langwatch: counting traces: %w", err)
+		return 0, fmt.Errorf("langwatch: looking for traces: %w", err)
 	}
 	var out struct {
 		Pagination struct {

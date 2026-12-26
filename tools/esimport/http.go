@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+// attempts is how often a call is made before it is given up, when the question names no number.
 const attempts = 8
 
 // answerError is an HTTP answer that is not a success.
@@ -40,6 +41,9 @@ type question struct {
 	method string
 	path   string
 	body   []byte
+	tries  int
+	// accept refuses an answer that has to be asked again.
+	accept func(answer []byte) error
 }
 
 // call sends one request and answers its body, or an answerError for a status outside 2xx.
@@ -65,13 +69,20 @@ func (e endpoint) call(ctx context.Context, ask question) ([]byte, error) {
 			status: response.StatusCode, body: string(answer), retryAfter: time.Duration(seconds) * time.Second,
 		}
 	}
+	if ask.accept != nil {
+		return answer, ask.accept(answer)
+	}
 	return answer, nil
 }
 
 // retrying repeats a call through network failures and answers that pass, with a growing wait.
 func (e endpoint) retrying(ctx context.Context, ask question) ([]byte, error) {
 	var last error
-	for attempt := range attempts {
+	tries := ask.tries
+	if tries == 0 {
+		tries = attempts
+	}
+	for attempt := range tries {
 		answer, err := e.call(ctx, ask)
 		if err == nil {
 			return answer, nil
@@ -84,7 +95,7 @@ func (e endpoint) retrying(ctx context.Context, ask question) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return nil, fmt.Errorf("gave up after %d tries: %w", attempts, last)
+	return nil, fmt.Errorf("gave up after %d tries: %w", tries, last)
 }
 
 func mayPass(err error) bool {

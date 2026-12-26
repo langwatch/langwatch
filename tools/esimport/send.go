@@ -3,6 +3,8 @@ package esimport
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +33,7 @@ var errMonthFull = errors.New("the plan's month is full: a trace that started in
 
 type sender struct {
 	langwatch
+	project     string
 	batch       int
 	maxBytes    int
 	concurrency int
@@ -174,11 +177,28 @@ func bodyOf(items []*item) []byte {
 	return []byte(`{"traces":[` + strings.Join(parts, ",") + "]}")
 }
 
-// markExisting gives an outcome to the traces the project already holds.
+// parts names what a trace is made of, as LangWatch lists it. A user event is a span there, its id
+// made from the trace and the event.
+func (entry *item) parts() []string {
+	var out []string
+	for _, one := range listOf(entry.body["spans"]) {
+		out = append(out, "span:"+textOf(objectOf(one)["span_id"]))
+	}
+	for _, one := range listOf(entry.body["evaluations"]) {
+		out = append(out, "evaluation:"+textOf(objectOf(one)["evaluation_id"]))
+	}
+	for _, one := range listOf(entry.body["events"]) {
+		sum := sha256.Sum256([]byte(entry.traceID + ":" + textOf(objectOf(one)["event_id"])))
+		out = append(out, "span:"+hex.EncodeToString(sum[:])[:16])
+	}
+	return out
+}
+
+// markExisting gives an outcome to the traces the project already holds in full.
 func (s sender) markExisting(ctx context.Context, items []*item) error {
 	return s.parallel(len(items), func(index int) error {
-		there, err := s.has(ctx, items[index].traceID)
-		if there {
+		there, err := s.find(ctx, items[index].traceID)
+		if err == nil && there.isWhole(items[index], s.project) {
 			items[index].outcome = result{Status: statusAlreadyThere}
 		}
 		return err

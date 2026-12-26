@@ -150,7 +150,6 @@ func TestRunStopsWhenNothingLands(t *testing.T) {
 	_, err := Run(t.Context(), options, t.Output())
 
 	require.ErrorContains(t, err, "queue down")
-	assert.NoFileExists(t, options.Checkpoint)
 }
 
 func TestRunListsWhatStaysBehind(t *testing.T) {
@@ -195,9 +194,19 @@ func TestRunStopsWhenTheMonthIsFull(t *testing.T) {
 	}
 
 	_, err := Run(t.Context(), options, t.Output())
-
 	require.ErrorIs(t, err, errMonthFull)
 	assert.Len(t, target.traces, 4)
+
+	sent := map[string]int{}
+	target.answer = func(trace object) result {
+		sent[textOf(trace["trace_id"])]++
+		return result{Status: statusImported}
+	}
+	summary, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"trace-0009": 1}, sent, "the first page was on its way when the run stopped")
+	summary.total()
+	assert.Equal(t, 5, summary.Imported+summary.AlreadyThere)
 }
 
 func TestRunHalvesAPageTheClusterCannotLoad(t *testing.T) {
@@ -225,13 +234,22 @@ func TestCheckNamesTheMissingMonths(t *testing.T) {
 	_, target, options := install(t, 5)
 	_, err := Run(t.Context(), options, t.Output())
 	require.NoError(t, err)
+	late := target.traces["trace-0001"]
 	delete(target.traces, "trace-0001")
 	options.CheckOnly = true
 
 	summary, err := Run(t.Context(), options, t.Output())
 
-	require.ErrorContains(t, err, "1 traces fewer")
+	require.ErrorContains(t, err, "1 traces that were imported are not in LangWatch")
 	assert.Equal(t, 1, summary.Missing)
+	missing, err := os.ReadFile(summary.MissingFile)
+	require.NoError(t, err)
+	assert.Equal(t, "trace-0001\n", string(missing))
+
+	target.traces["trace-0001"] = late
+	_, err = Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	assert.NoFileExists(t, options.Checkpoint+".missing.txt")
 }
 
 func TestOpenCheckpointRefusesAnotherImport(t *testing.T) {

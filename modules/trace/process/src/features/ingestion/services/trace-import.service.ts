@@ -4,10 +4,12 @@
  */
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { deriveEvaluatorId } from "@langwatch/evaluation-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 import {
   type CollectorEvaluationReceivedEventData,
+  collectorEvaluationReceivedEventDataSchema,
   DEFAULT_PII_REDACTION_LEVEL,
   isStorableSpanTimeMs,
   REST_COLLECTOR_INSTRUMENTATION_SCOPE,
@@ -36,6 +38,9 @@ import type { NormalizedSpanInput, SpanIngestionResult } from "./trace-span-coll
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FAILED = "storing the trace failed, send it again";
+const NOT_TAKEN =
+  "the project does not take this trace: it was erased on request, or is filtered out";
+const PLAN_LIMIT_CODE = "ERR_PLAN_LIMIT";
 
 type TraceImportDependencies = Readonly<{
   enabled: boolean;
@@ -55,7 +60,8 @@ type TraceImportDependencies = Readonly<{
 type ReadyTrace = Readonly<{
   trace: TraceImportTrace;
   metadata: CollectorMetadata;
-  startedAtMs: number;
+  evaluations: readonly CollectorEvaluationReceivedEventData[];
+  /** Whether any of its spans or events is of the current month: the meter counts each. */
   counted: boolean;
 }>;
 type Admission = ReadyTrace | TraceImportResult;
@@ -101,13 +107,16 @@ export class TraceImportService {
       admissions: traces.map((trace) => admit({ trace, settings, now })),
     });
     const ready = admissions.filter((admission) => "trace" in admission);
-    const failedTraceIds = await this.record({ projectId, ready });
+    const { failed, notTaken } = await this.record({ projectId, ready });
     const results = admissions.map((admission): TraceImportResult => {
       if (!("trace" in admission)) return admission;
-      const { trace, counted } = admission;
-      return failedTraceIds.has(trace.trace_id)
-        ? { trace_id: trace.trace_id, status: "failed", counted, error: FAILED }
-        : { trace_id: trace.trace_id, status: "imported", counted };
+      const { counted } = admission;
+      const { trace_id } = admission.trace;
+      if (failed.has(trace_id)) return { trace_id, status: "failed", counted, error: FAILED };
+      if (notTaken.has(trace_id)) {
+        return { trace_id, status: "rejected", counted: false, error: NOT_TAKEN };
+      }
+      return { trace_id, status: "imported", counted };
     });
     this.report({ projectId, results });
     return results;
@@ -132,8 +141,9 @@ export class TraceImportService {
       await this.deps.assertWithinAllowance({ projectId });
       return admissions;
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "the plan's monthly limit is reached";
+      // Anything else is ours to answer for, and the sender tries again.
+      if (!HandledError.isHandled(error) || error.code !== PLAN_LIMIT_CODE) throw error;
+      const { message } = error;
       return admissions.map((admission) =>
         "trace" in admission && admission.counted
           ? {
@@ -147,25 +157,26 @@ export class TraceImportService {
     }
   }
 
-  /** Every span in one batch, then the evaluations; answers the traces that did not all land. */
+  /** Every span in one batch, then the evaluations of the traces whose spans were all taken. */
   private async record({
     projectId,
     ready,
   }: {
     projectId: string;
     ready: readonly ReadyTrace[];
-  }): Promise<Set<string>> {
+  }): Promise<Readonly<{ failed: Set<string>; notTaken: Set<string> }>> {
     const failed = new Set<string>();
+    const notTaken = new Set<string>();
     const spans = ready.flatMap((admitted) => spansOf({ projectId, ...admitted }));
     const outcomes = spans.length === 0 ? [] : await this.deps.ingestSpans(spans);
     for (const [index, { span }] of spans.entries()) {
-      if (outcomes[index]?.status === "failed" || outcomes[index] === undefined) {
-        failed.add(String(span.traceId));
-      }
+      const status = outcomes[index]?.status ?? "failed";
+      if (status === "failed") failed.add(String(span.traceId));
+      if (status === "filtered" || status === "dropped") notTaken.add(String(span.traceId));
     }
     const evaluations = ready
-      .filter(({ trace }) => !failed.has(trace.trace_id))
-      .flatMap((admitted) => evaluationsOf({ projectId, ...admitted }));
+      .filter(({ trace }) => !failed.has(trace.trace_id) && !notTaken.has(trace.trace_id))
+      .flatMap((admitted) => admitted.evaluations);
     const recorded = await Promise.allSettled(
       evaluations.map((evaluation) => this.deps.recordEvaluation(evaluation)),
     );
@@ -178,7 +189,7 @@ export class TraceImportService {
         "An imported evaluation was not recorded",
       );
     }
-    return failed;
+    return { failed, notTaken };
   }
 
   /** How an operator sees what the plan's month leaves out. */
@@ -245,8 +256,19 @@ function admit({
   }
   const read = readMetadata(trace);
   if (!read.storable) return rejected("the metadata holds a value LangWatch cannot store");
-  const counted = !startedBeforeMonthOf({ startedAtMs, receivedAtMs: now });
-  return { trace, metadata: read.metadata, startedAtMs, counted };
+  const evaluations = evaluationsOf({ projectId: settings.project_id, trace, startedAtMs });
+  const unstorable = evaluations
+    .map((evaluation) => collectorEvaluationReceivedEventDataSchema.safeParse(evaluation).error)
+    .find((error) => error !== undefined);
+  if (unstorable) return rejected(`an evaluation: ${fromZodError(unstorable).message}`);
+  const starts = [
+    ...trace.spans.map(({ timestamps }) => timestamps.started_at),
+    ...trace.events.map(({ timestamp }) => timestamp),
+  ];
+  const counted = starts.some(
+    (at) => !startedBeforeMonthOf({ startedAtMs: at, receivedAtMs: now }),
+  );
+  return { trace, metadata: read.metadata, evaluations, counted };
 }
 
 function readMetadata(
@@ -300,7 +322,11 @@ function evaluationsOf({
   projectId,
   trace,
   startedAtMs,
-}: ReadyTrace & Readonly<{ projectId: string }>): CollectorEvaluationReceivedEventData[] {
+}: Readonly<{
+  projectId: string;
+  trace: TraceImportTrace;
+  startedAtMs: number;
+}>): CollectorEvaluationReceivedEventData[] {
   const conversationId = trace.metadata?.thread_id;
   return trace.evaluations.map((evaluation) => {
     const status = evaluation.status ?? (evaluation.error ? "error" : "processed");

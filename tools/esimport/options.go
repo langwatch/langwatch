@@ -21,7 +21,7 @@ type Options struct {
 	LangWatchKey    string
 	From            time.Time
 	To              time.Time
-	rangeGiven      bool
+	given           bounds
 	Batch           int
 	Concurrency     int
 	Limit           int
@@ -33,6 +33,9 @@ type Options struct {
 	SettleFor       time.Duration
 	backoff         time.Duration
 }
+
+// bounds says which ends of the range the command line named.
+type bounds struct{ from, to bool }
 
 // Surroundings are what the command line is read with.
 type Surroundings struct {
@@ -61,9 +64,9 @@ func ParseOptions(args []string, with Surroundings) (Options, error) {
 	flags.StringVar(&out.Checkpoint, "checkpoint", "", "file that remembers how far the import came (default: esimport-<project>.json)")
 	flags.BoolVar(&out.SkipExisting, "skip-existing", false, "ask LangWatch for every trace first and leave out those it has: slower, for a lost checkpoint")
 	flags.BoolVar(&out.DryRun, "dry-run", false, "read and convert the traces, send nothing")
-	flags.BoolVar(&out.CheckOnly, "check", false, "only compare the counts of a finished import")
+	flags.BoolVar(&out.CheckOnly, "check", false, "only look for every trace of an earlier import in LangWatch")
 	flags.BoolVar(&out.JSON, "json", false, "print the summary as JSON")
-	flags.DurationVar(&out.SettleFor, "settle", 10*time.Minute, "how long the final count may stand still before it is taken as final")
+	flags.DurationVar(&out.SettleFor, "settle", 10*time.Minute, "how long the final check waits for a trace that does not show up")
 	if err := flags.Parse(args); err != nil {
 		return out, err
 	}
@@ -82,7 +85,7 @@ func ParseOptions(args []string, with Surroundings) (Options, error) {
 var earliestStart = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func (o *Options) readRange(from, to string, now time.Time) error {
-	o.From, o.To, o.rangeGiven = earliestStart, now, from != "" || to != ""
+	o.From, o.To, o.given = earliestStart, now, bounds{from: from != "", to: to != ""}
 	if from != "" {
 		day, err := time.Parse(time.DateOnly, from)
 		if err != nil {
@@ -105,7 +108,7 @@ func (o *Options) readRange(from, to string, now time.Time) error {
 
 func (o *Options) validate() error {
 	switch {
-	case !isHTTP(o.ElasticURL) && !o.CheckOnly:
+	case !isHTTP(o.ElasticURL):
 		return errors.New("set -es-url to the Elasticsearch URL, starting with http:// or https://")
 	case !isHTTP(o.LangWatchURL):
 		return errors.New("set -langwatch-url to the URL of the LangWatch install, starting with http:// or https://")

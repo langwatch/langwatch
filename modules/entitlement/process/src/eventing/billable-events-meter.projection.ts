@@ -6,14 +6,10 @@ import {
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
 import { toEpochMs } from "@langwatch/time";
-import { SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
-import {
-  importedSpanDataSchema,
-  isUncountedImportedSpan,
-} from "@langwatch/trace-contract/trace-import";
 
 import type { BillableEventRecord } from "../repositories/billable-events-meter.repository.ts";
 import { BILLABLE_EVENT_TYPES, metricSeriesHourKey } from "../rules/billable-event.rules.ts";
+import { isUncountedImport } from "../rules/uncounted-import.rules.ts";
 
 /**
  * Frozen: the name is half of the routing key `global:handler:orgBillableEventsMeter`, so
@@ -32,16 +28,6 @@ const UNBILLED_EVENTS = [
   isSpendLimitSkippedEvaluationReport,
   isUncountedImport,
 ] as const;
-
-/** An imported span that started before the month it arrived in (ADR-289). */
-function isUncountedImport(event: Event): boolean {
-  if (event.type !== SPAN_RECEIVED_EVENT_TYPE) return false;
-  const parsed = importedSpanDataSchema.safeParse(event.data);
-  return (
-    parsed.success &&
-    isUncountedImportedSpan({ data: parsed.data, receivedAtMs: toEpochMs(event.createdAt) })
-  );
-}
 
 export class BillableEventsMeterProjection {
   static create(store: AppendStore<BillableEventRecord>): BillableEventsMeterProjection {

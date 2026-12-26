@@ -2,6 +2,8 @@ package esimport
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,13 +67,13 @@ func decodeJSON(raw []byte) (any, error) {
 	decoder.UseNumber()
 	var out any
 	err := decoder.Decode(&out)
-	if err == nil && decoder.More() {
-		_, err = decoder.Token()
-		if err == nil {
-			err = errTrailing
-		}
+	if err != nil {
+		return nil, err
 	}
-	return out, err
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errTrailing
+	}
+	return out, nil
 }
 
 // searchHelpers are kept in the index for its filters. The topics belong to the old clustering.
