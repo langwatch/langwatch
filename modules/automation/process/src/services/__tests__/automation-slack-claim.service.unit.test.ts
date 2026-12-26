@@ -6,32 +6,36 @@ import { z } from "zod";
 import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationSlackClaimService } from "../automation-slack-claim.service.ts";
 
-/** The Slack connection a row names. */
-function connectionOf(row: { actionParams: unknown }): string {
-  return z.object({ slackIntegrationId: z.string() }).parse(row.actionParams).slackIntegrationId;
+/** The Slack connection a row names; none for one that still stores a webhook of its own. */
+function connectionsOf(row: { actionParams: unknown }): string[] {
+  const { slackIntegrationId } = z
+    .object({ slackIntegrationId: z.string().optional() })
+    .parse(row.actionParams);
+  return slackIntegrationId ? [slackIntegrationId] : [];
 }
 
 /** The claims of a Slack automation whose stored row is `stored.row`. */
-function claimRig() {
+function claimRig(actionParams: Record<string, string> = { slackIntegrationId: "slack-1" }) {
   const before = triggerRow({
     id: "trigger-1",
     action: "SEND_SLACK_MESSAGE",
     active: true,
-    actionParams: { slackIntegrationId: "slack-1" },
+    actionParams,
   });
   const stored: { row: Trigger; isReadable: boolean } = { row: before, isReadable: true };
   const claim = { isHeld: true };
-  const held = new Set([connectionOf(before)]);
+  const held = new Set(connectionsOf(before));
   const released: string[] = [];
   /** What another writer does right after the row is read. */
   const meanwhile: { act: () => void } = { act: () => undefined };
   const claims = AutomationSlackClaimService.create({
     slackConnections: {
       updateConnectionClaim: async ({ before: from, after }) => {
-        const kept = after?.active ? [connectionOf(after)] : [];
-        if (from?.active && !kept.includes(connectionOf(from))) {
-          held.delete(connectionOf(from));
-          released.push(connectionOf(from));
+        const kept = after?.active ? connectionsOf(after) : [];
+        const left = from?.active ? connectionsOf(from).filter((id) => !kept.includes(id)) : [];
+        for (const connection of left) {
+          held.delete(connection);
+          released.push(connection);
         }
         for (const connection of kept) held.add(connection);
         claim.isHeld = after?.active ?? false;
@@ -102,7 +106,7 @@ describe("AutomationSlackClaimService.releasingFirst", () => {
     held.add("slack-2");
     meanwhile.act = () => {
       stored.row = on;
-      held.add(connectionOf(on));
+      for (const connection of connectionsOf(on)) held.add(connection);
     };
 
     await claims.releasingFirst({
@@ -132,6 +136,31 @@ describe("AutomationSlackClaimService.releasingFirst", () => {
     const { held } = await pausedWhileMovedThenOn({ slackIntegrationId: "slack-3" });
 
     expect([...held]).toEqual(["slack-3"]);
+  });
+
+  const WEBHOOK = { slackWebhook: "https://hooks.slack.com/services/T0/B0/x" };
+  const CONNECTED = { slackIntegrationId: "slack-1" };
+
+  /** @scenario "Pausing an automation that still stores a Slack webhook leaves the claim its row needs" */
+  it.each([
+    ["is stored as it was", { active: false, actionParams: WEBHOOK }, []],
+    ["moved to a connection just before", { active: false, actionParams: CONNECTED }, []],
+    ["is switched on with a connection", { active: true, actionParams: CONNECTED }, ["slack-1"]],
+  ])("claims only what it needs when a paused webhook automation %s", async (_what, row, left) => {
+    const { before, stored, held, claims } = claimRig(WEBHOOK);
+    const off = { ...before, active: false };
+
+    await claims.releasingFirst({
+      before,
+      released: off,
+      write: async () => {
+        stored.row = { ...before, ...row };
+        for (const connection of connectionsOf(row)) held.add(connection);
+        return off;
+      },
+    });
+
+    expect([...held]).toEqual(left);
   });
 
   it("keeps it released after a change that is written, when the row cannot be read", async () => {

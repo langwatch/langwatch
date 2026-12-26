@@ -256,6 +256,13 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
       Then only the third connection stays claimed, so the second can be deleted
 
     @unit
+    Scenario: Pausing an automation that still stores a Slack webhook leaves the claim its row needs
+      Given an automation saved before Slack connections, which stores a webhook and claims nothing
+      When it is paused, also while it is moved to a Slack connection
+      Then no connection stays claimed for it
+      And one switched on with that connection at the same moment keeps its claim
+
+    @unit
     Scenario: A Slack connection that cannot be released is tried again on the next tick
       Given an automation that posts to Slack and whose query two ticks in a row refused
       When its Slack connection cannot be released
