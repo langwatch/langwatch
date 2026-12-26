@@ -120,7 +120,7 @@ export class DatabricksGenieStatementService {
         {
           ...observed,
           elapsedMs: nowInstant().epochMilliseconds - askedAtMs,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         unfinished
           ? "databricks warehouse cost could not be reached; holding the window so it is asked again"
@@ -245,7 +245,7 @@ export class DatabricksGenieStatementService {
         {
           ...observed,
           elapsedMs: nowInstant().epochMilliseconds - askedAtMs,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         unfinished
           ? "databricks genie bill could not be reached; holding the read so it is asked again"
@@ -275,7 +275,7 @@ export class DatabricksGenieStatementService {
       {
         ...log,
         state: statement.status.state,
-        error: statement.status.error?.message,
+        errorCode: statement.status.error?.error_code,
       },
       unfinished
         ? "databricks warehouse cost query ran out of time; holding the window so it is asked again"
@@ -405,7 +405,7 @@ export class DatabricksGenieStatementService {
         {
           ...log,
           state: statement.status.state,
-          error: statement.status.error?.message,
+          errorCode: statement.status.error?.error_code,
         },
         unfinished
           ? "databricks genie bill query ran out of time; holding the read so it is asked again"

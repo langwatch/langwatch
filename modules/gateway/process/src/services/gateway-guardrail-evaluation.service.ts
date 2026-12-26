@@ -1,7 +1,7 @@
 /**
  * Runs the guardrails a virtual key references and aggregates them into the single verdict the Go
- * data plane consumes. A gateway guardrail binds an evaluator, eligible only with an enabled
- * as-guardrail monitor in the same project, and that monitor carries the check run here too.
+ * data plane consumes, within each one's deadline. GatewayGuardrailPlanService decides what each
+ * one runs (ADR-285).
  */
 
 import {
@@ -19,33 +19,32 @@ import type {
   GuardrailWireDirection,
 } from "@langwatch/gateway-contract";
 import { GUARDRAIL_JUDGE_LIMITS } from "@langwatch/instant-eval-judge-contract";
-import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import type { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.repository.ts";
+import type {
+  GatewayGuardrailCheckRow,
+  GatewayGuardrailRepository,
+} from "../repositories/gateway-guardrail.repository.ts";
+import {
+  type GuardrailCheckContent,
+  GUARDRAIL_STORED_DIRECTION,
+} from "../rules/gateway-guardrail-variables.rules.ts";
 import {
   GUARDRAIL_ALLOW as ALLOW,
   type GuardrailCheckVerdict,
   guardrailFailureVerdict,
   guardrailVerdictOf,
 } from "../rules/gateway-guardrail-verdict.rules.ts";
+import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
+import {
+  GatewayGuardrailPlanService,
+  type GuardrailPlan,
+  type RunnableGuardrailPlan,
+} from "./gateway-guardrail-plan.service.ts";
 
 const logger = createLogger("langwatch:gateway:guardrail-evaluation");
-
-type GuardrailCheckContent = {
-  messages?: unknown;
-  output?: unknown;
-  chunk?: unknown;
-  tools?: unknown;
-  mcps?: unknown;
-};
-
-const WIRE_DIRECTION_TO_STORED: Record<GuardrailWireDirection, GatewayGuardrailDirection> = {
-  request: "PRE",
-  response: "POST",
-  stream_chunk: "STREAM_CHUNK",
-};
 
 /**
  * How long a guardrail has (guardrails.feature, "latency budget"), its retry included. PII
@@ -65,87 +64,45 @@ const SIBLING_BLOCKED = Symbol("a sibling guardrail blocked");
 
 /** When a guardrail must have answered, and the signal that aborts then. */
 type CheckDeadline = Readonly<{ at: number; signal: AbortSignal; clear: () => void }>;
-/** The lookups have the usual one too: no evaluator is known before them. */
+/** Finding the guardrails and their evaluators has the usual one: no evaluator is known yet. */
 type CheckDeadlines = Readonly<{ usual: CheckDeadline; pii: CheckDeadline }>;
 
-/** A fail-closed guardrail out of time has no verdict: the check answers a retryable 503. */
+/** A fail-closed guardrail out of time, or not read, has no verdict: a retryable 503. */
 type GuardrailOutcome = GuardrailCheckVerdict | "deadline_exceeded";
 export type GuardrailCheckAnswer =
   | Readonly<{ status: "evaluated"; verdict: GuardrailCheckVerdict }>
   | Readonly<{ status: "deadline_exceeded" }>;
 
-export class GatewayGuardrailEvaluationService {
-  private constructor(
-    private readonly repository: GatewayGuardrailRepository,
-    private readonly monitors: MonitorApi,
-    /** Evaluation owns running a guardrail's evaluator, its deadline and its cost. */
-    private readonly evaluations: Pick<EvaluationApi, "checkGuardrail">,
-  ) {}
+type GuardrailEvaluationDependencies = {
+  repository: GatewayGuardrailRepository;
+  monitors: MonitorApi;
+  evaluations: Pick<EvaluationApi, "checkGuardrail">;
+  guardrailEvaluators: Pick<GatewayGuardrailEvaluatorService, "readForCheck">;
+};
 
-  static create(input: {
-    repository: GatewayGuardrailRepository;
-    monitors: MonitorApi;
-    evaluations: Pick<EvaluationApi, "checkGuardrail">;
-  }): GatewayGuardrailEvaluationService {
-    return new GatewayGuardrailEvaluationService(
-      input.repository,
-      input.monitors,
-      input.evaluations,
-    );
+export class GatewayGuardrailEvaluationService {
+  private readonly repository: GatewayGuardrailRepository;
+  /** Evaluation owns running a guardrail's evaluator, its deadline and its cost. */
+  private readonly evaluations: Pick<EvaluationApi, "checkGuardrail">;
+  private readonly plans: GatewayGuardrailPlanService;
+
+  private constructor({
+    repository,
+    monitors,
+    evaluations,
+    guardrailEvaluators,
+  }: GuardrailEvaluationDependencies) {
+    this.repository = repository;
+    this.evaluations = evaluations;
+    this.plans = GatewayGuardrailPlanService.create({ monitors, guardrailEvaluators });
+  }
+
+  static create(input: GuardrailEvaluationDependencies): GatewayGuardrailEvaluationService {
+    return new GatewayGuardrailEvaluationService(input);
   }
 
   storedDirectionFor(direction: GuardrailWireDirection): GatewayGuardrailDirection {
-    return WIRE_DIRECTION_TO_STORED[direction];
-  }
-
-  /**
-   * Turn the content the data plane sent into the input/output pair evaluators
-   * expect. Request-direction content carries the prompt, response and
-   * stream_chunk carry generated text.
-   */
-  evaluationDataFor({
-    direction,
-    content,
-    toolsFirst = false,
-  }: {
-    direction: GuardrailWireDirection;
-    content: GuardrailCheckContent | undefined;
-    /** Tools and MCP servers before the messages, which grow at the end turn by turn. */
-    toolsFirst?: boolean;
-  }): { input: string; output: string } {
-    const asText = (value: unknown): string => {
-      if (value === undefined || value === null) {
-        return "";
-      }
-
-      if (typeof value === "string") {
-        return value;
-      }
-
-      return JSON.stringify(value);
-    };
-
-    if (direction === "request") {
-      // tools and mcps are part of what a request-direction guardrail is meant
-      // to inspect. Scoring only the messages would let a policy that exists to
-      // catch a dangerous tool call pass on an empty string.
-      const parts = (
-        toolsFirst
-          ? [content?.tools, content?.mcps, content?.messages]
-          : [content?.messages, content?.tools, content?.mcps]
-      )
-        .filter((part) => part !== undefined && part !== null)
-        .map(asText)
-        .filter((part) => part !== "");
-
-      return { input: parts.join("\n"), output: "" };
-    }
-
-    if (direction === "response") {
-      return { input: "", output: asText(content?.output) };
-    }
-
-    return { input: "", output: asText(content?.chunk) };
+    return GUARDRAIL_STORED_DIRECTION[direction];
   }
 
   /**
@@ -221,7 +178,7 @@ export class GatewayGuardrailEvaluationService {
     settled: AbortController;
     deadlines: CheckDeadlines | undefined;
   }): Promise<GuardrailOutcome[]> {
-    const guardrails = await untilAborted({
+    const rows = await untilAborted({
       signal: lookups,
       work: this.repository.findRunnableForCheck({
         projectId,
@@ -229,41 +186,30 @@ export class GatewayGuardrailEvaluationService {
         direction: this.storedDirectionFor(direction),
       }),
     });
-    if (guardrails.length === 0) {
-      return [];
-    }
-
-    const monitorsByEvaluator = await untilAborted({
-      signal: lookups,
-      work: this.guardrailMonitors({
-        projectId,
-        evaluatorIds: guardrails.map((guardrail) => guardrail.evaluatorId),
-      }),
-    });
-
-    const data = this.evaluationDataFor({ direction, content });
-    // PII detection counts findings in any order; tools first repeat its pieces (ADR-213 v3).
-    const piiData = this.evaluationDataFor({ direction, content, toolsFirst: true });
+    // A streamed chunk always goes through when a guardrail has no verdict on it.
+    const guardrails =
+      direction === "stream_chunk"
+        ? rows.map((row) => ({ ...row, failureMode: "FAIL_OPEN" }))
+        : rows;
+    const plans = this.plans.plansFor({ projectId, guardrails, direction, content });
 
     return Promise.all(
-      guardrails.map(async (guardrail): Promise<GuardrailOutcome> => {
-        const monitor = monitorsByEvaluator.get(guardrail.evaluatorId);
-        // A guardrail whose evaluator lost its AS_GUARDRAIL monitor fails by its failure mode.
-        const outcome = monitor
-          ? await this.runOne({
-              guardrail,
-              monitor,
-              data: monitor.checkType === PII_DETECTION_EVALUATOR ? piiData : data,
-              direction,
-              projectId,
-              run,
-              deadline:
-                monitor.checkType === PII_DETECTION_EVALUATOR ? deadlines?.pii : deadlines?.usual,
-            })
-          : guardrailFailureVerdict({
-              guardrail,
-              reason: "guardrail evaluator is not enabled for guardrail execution",
-            });
+      plans.map(async ({ guardrail, plan: planning }): Promise<GuardrailOutcome> => {
+        const plan = await this.planBefore({ guardrail, projectId, planning, signal: lookups });
+        const outcome =
+          plan.kind === "runs"
+            ? await this.runOne({
+                guardrail,
+                plan,
+                direction,
+                projectId,
+                run,
+                deadline:
+                  plan.run.checkType === PII_DETECTION_EVALUATOR
+                    ? deadlines?.pii
+                    : deadlines?.usual,
+              })
+            : plan.outcome;
         if (outcome !== "deadline_exceeded" && outcome.decision === "block") {
           settled.abort(SIBLING_BLOCKED);
         }
@@ -273,13 +219,57 @@ export class GatewayGuardrailEvaluationService {
     );
   }
 
+  /** What the guardrail runs, or what it answers when that is not known in time or cannot run. */
+  private async planBefore({
+    guardrail,
+    projectId,
+    planning,
+    signal,
+  }: {
+    guardrail: { id: string; failureMode: string };
+    projectId: string;
+    planning: Promise<GuardrailPlan>;
+    signal: AbortSignal;
+  }): Promise<RunnableGuardrailPlan | { kind: "answered"; outcome: GuardrailOutcome }> {
+    try {
+      const plan = await untilAborted({ signal, work: planning });
+      if (plan.kind === "runs") return plan;
+      return {
+        kind: "answered",
+        outcome: guardrailFailureVerdict({ guardrail, reason: plan.reason }),
+      };
+    } catch (error) {
+      if (signal.aborted) {
+        return {
+          kind: "answered",
+          outcome: this.onStopped({ guardrail, signal, by: "cancelled" }),
+        };
+      }
+      logger.warn(
+        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        "guardrail evaluator could not be read",
+      );
+      return {
+        kind: "answered",
+        outcome: noVerdictOf({ guardrail, reason: "guardrail evaluator could not be read" }),
+      };
+    }
+  }
+
   private aggregate(outcomes: GuardrailOutcome[]): GuardrailCheckAnswer {
     const verdicts = outcomes.filter((outcome) => outcome !== "deadline_exceeded");
     const blocked = verdicts.filter((verdict) => verdict.decision === "block");
     if (blocked.length === 0) {
       return verdicts.length < outcomes.length
         ? { status: "deadline_exceeded" }
-        : { status: "evaluated", verdict: { ...ALLOW, reason: joinedReasons(verdicts) || null } };
+        : {
+            status: "evaluated",
+            verdict: {
+              ...ALLOW,
+              reason: joinedReasons(verdicts) || null,
+              failed_open: verdicts.flatMap((verdict) => verdict.failed_open),
+            },
+          };
     }
 
     return {
@@ -289,43 +279,21 @@ export class GatewayGuardrailEvaluationService {
         reason: joinedReasons(blocked) || null,
         modified_content: null,
         policies_triggered: blocked.flatMap((verdict) => verdict.policies_triggered),
+        failed_open: [],
       },
     };
   }
 
-  private async guardrailMonitors({
-    projectId,
-    evaluatorIds,
-  }: {
-    projectId: string;
-    evaluatorIds: string[];
-  }): Promise<Map<string, EnabledGuardrailMonitor>> {
-    const monitors = await this.monitors.listEnabledGuardrailMonitors({
-      projectId,
-      evaluatorIds,
-    });
-    const byEvaluator = new Map<string, EnabledGuardrailMonitor>();
-    for (const monitor of monitors) {
-      if (!byEvaluator.has(monitor.evaluatorId)) {
-        byEvaluator.set(monitor.evaluatorId, monitor);
-      }
-    }
-
-    return byEvaluator;
-  }
-
   private async runOne({
     guardrail,
-    monitor,
-    data,
+    plan,
     direction,
     projectId,
     run,
     deadline,
   }: {
-    guardrail: { id: string; name: string; failureMode: string };
-    monitor: EnabledGuardrailMonitor;
-    data: { input: string; output: string };
+    guardrail: GatewayGuardrailCheckRow;
+    plan: RunnableGuardrailPlan;
     direction: GuardrailWireDirection;
     projectId: string;
     run: AbortSignal;
@@ -338,16 +306,16 @@ export class GatewayGuardrailEvaluationService {
     try {
       outcome = await this.evaluations.checkGuardrail({
         projectId,
-        evaluatorType: monitor.checkType,
-        settings: (monitor.parameters ?? {}) as Record<string, unknown>,
-        evaluatorVersion: monitor.evaluatorVersion ?? null,
-        data,
-        mappings: monitor.mappings,
-        workflowId: monitor.workflowId,
-        evaluatorId: monitor.evaluatorId,
+        evaluatorType: plan.run.checkType,
+        settings: plan.run.settings,
+        evaluatorVersion: plan.run.evaluatorVersion,
+        data: plan.data,
+        mappings: plan.mappings,
+        workflowId: plan.run.workflowId,
+        evaluatorId: plan.run.evaluatorId,
         direction,
-        guardrail: { id: guardrail.id, name: guardrail.name, monitorId: monitor.id },
-        verdictEngine: monitor.verdictEngine ?? null,
+        guardrail: { id: guardrail.id, name: guardrail.name, monitorId: plan.referenceId },
+        verdictEngine: plan.run.verdictEngine,
         signal,
         deadlineMs:
           deadline === undefined
@@ -372,7 +340,7 @@ export class GatewayGuardrailEvaluationService {
     return this.verdictFor({ guardrail, result: outcome.result });
   }
 
-  /** A sibling's block decided it; a deadline is no verdict; a cancel fails by mode. */
+  /** A sibling's block decided it; a deadline passes or has no verdict; a cancel fails by mode. */
   private onStopped({
     guardrail,
     signal,
@@ -384,9 +352,7 @@ export class GatewayGuardrailEvaluationService {
   }): GuardrailOutcome {
     if (signal.reason === SIBLING_BLOCKED) return ALLOW;
     if (by === "deadline" || signal.reason === DEADLINE_PASSED) {
-      return guardrail.failureMode === "FAIL_OPEN"
-        ? guardrailFailureVerdict({ guardrail, reason: "guardrail did not answer in time" })
-        : "deadline_exceeded";
+      return noVerdictOf({ guardrail, reason: "guardrail did not answer in time" });
     }
 
     return guardrailFailureVerdict({ guardrail, reason: "guardrail check was cancelled" });
@@ -396,7 +362,7 @@ export class GatewayGuardrailEvaluationService {
     guardrail,
     result,
   }: {
-    guardrail: { id: string; name: string; failureMode: string };
+    guardrail: GatewayGuardrailCheckRow;
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
@@ -410,6 +376,19 @@ export class GatewayGuardrailEvaluationService {
 
 function joinedReasons(verdicts: readonly GuardrailCheckVerdict[]): string {
   return verdicts.flatMap(({ reason }) => (reason ? [reason] : [])).join("; ");
+}
+
+/** Nothing is wrong with the call itself, so a fail-closed caller may send it again. */
+function noVerdictOf({
+  guardrail,
+  reason,
+}: {
+  guardrail: { id: string; failureMode: string };
+  reason: string;
+}): GuardrailOutcome {
+  return guardrail.failureMode === "FAIL_OPEN"
+    ? guardrailFailureVerdict({ guardrail, reason })
+    : "deadline_exceeded";
 }
 
 function startDeadline(afterMs: number): CheckDeadline {
@@ -436,14 +415,11 @@ function stoppedBy({
 function untilAborted<T>({ work, signal }: { work: Promise<T>; signal: AbortSignal }): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => reject(signal.reason);
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
     signal.addEventListener("abort", onAbort, { once: true });
     work
       .finally(() => signal.removeEventListener("abort", onAbort))
       .then(resolve)
       .catch(reject);
+    if (signal.aborted) onAbort();
   });
 }

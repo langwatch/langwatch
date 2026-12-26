@@ -305,7 +305,7 @@ export class ClickHouseExperimentRunStateRepository<
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.warn(
-        { runId, tenantId: context.tenantId, error: errorMessage },
+        { runId, tenantId: context.tenantId, error },
         "Failed to get projection from ClickHouse",
       );
       throw new StoreError({
@@ -374,7 +374,7 @@ export class ClickHouseExperimentRunStateRepository<
           tenantId: context.tenantId,
           runId: String(projection.aggregateId),
           projectionId: projection.id,
-          error: errorMessage,
+          error,
         },
         "Failed to store projection in ClickHouse",
       );
@@ -443,7 +443,7 @@ export class ClickHouseExperimentRunStateRepository<
         {
           tenantId: context.tenantId,
           count: projections.length,
-          error: errorMessage,
+          error,
         },
         "Failed to batch store projections in ClickHouse",
       );

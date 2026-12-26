@@ -136,7 +136,7 @@ const withRetry = async <T>(action: () => Promise<T>, description: string): Prom
           attempt,
           backoffMs,
           description,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Retrying Stripe request",
       );

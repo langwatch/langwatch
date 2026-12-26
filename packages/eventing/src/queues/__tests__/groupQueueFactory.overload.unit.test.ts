@@ -1,3 +1,4 @@
+import { ClickHouseWritesHeldError } from "@langwatch/clickhouse-client";
 import { GroupQueueError } from "@langwatch/group-queue";
 import { HandledError } from "@langwatch/handled-error";
 import { describe, expect, it } from "vitest";
@@ -187,6 +188,19 @@ describe("backOffWhenOverloaded", () => {
 
       expect(error).toMatchObject({ retryable: true, operation: "process" });
       expectNoSlotWait(error);
+    });
+  });
+
+  describe("when a write is held while its organization moves between servers", () => {
+    /** @scenario "A job that writes for a held organization goes back to the queue" */
+    it("names a planned wait of a second or two, so the job spends no attempt", async () => {
+      const held = new ClickHouseWritesHeldError("org_1");
+
+      const error = await failed(new Error("the fold store refused", { cause: held }));
+
+      expect(error).toMatchObject({ retryable: true, waiting: true });
+      expect(retryAfterMsOf(error)).toBeGreaterThanOrEqual(1_000);
+      expect(retryAfterMsOf(error)).toBeLessThan(2_000);
     });
   });
 

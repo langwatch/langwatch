@@ -1228,6 +1228,50 @@ model OrganizationSeatLease {
   createdAt      DateTime @default(now())
 }
 
+/// An organization's move between ClickHouse servers, owned by process-stores: one row per
+/// organization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.
+/// Spec: specs/private-dataplane/clickhouse-live-switch.feature.
+model ClickHouseServerMove {
+  organizationId String   @id
+  /// The label of the staged route the organization moves to or back from.
+  label          String
+  /// Grows with every change, so a process reports exactly the state it follows.
+  number         Int
+  /// open | held
+  phase          String
+  /// When the hold began, and when any reader opens it again unless its driver renews it.
+  heldSince      DateTime?
+  heldUntil      DateTime?
+  /// The database of aliases its writes go through; null while no move is prepared.
+  writeDatabase  String?
+  /// On a managed server, which has no alias tables: the role its writes name instead.
+  writeRole      String?
+  /// The role its writes name once a hold ran out, while the user's default role is closed.
+  returnRole     String?
+  /// out | back: the way `copiedSince` was copied, kept when a move is undone; null once switched.
+  direction      String?
+  /// Why the state last changed, for the operator who reads it.
+  note           String?
+  /// Every row written before this is on the other server; null until a full copy ended.
+  copiedSince    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now())
+}
+
+/// What each serving process follows of a move, stamped by the database's clock. A process that
+/// serves (the upgrade ledger's roster) with no report here does not follow moves.
+model ClickHouseServerMoveReport {
+  organizationId String
+  /// The process id of the serving roster: `<host>:<pid>:<role>`.
+  processId      String
+  number         Int
+  /// Writes that started under an earlier number and still run.
+  earlierWrites  Int
+  reportedAt     DateTime @default(now())
+
+  @@id([organizationId, processId])
+}
+
 /// The mail log for seat requests and refused sign-ins: at most one row per organization,
 /// kind, address and UTC day, each mailed at once.
 model OrganizationAccessNotice {
@@ -6479,6 +6523,12 @@ model GatewayGuardrail {
   description String?
   evaluatorId String
   evaluator   Evaluator                   @relation("EvaluatorGatewayGuardrails", fields: [evaluatorId], references: [id], onDelete: Restrict)
+  /// The deploy label the evaluator runs at; null runs its latest version (ADR-285).
+  evaluatorLabel String?
+  /// Which part of the call each evaluator variable reads: { name: "input" | "output" }.
+  variables   Json?
+  /// Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285.
+  usesMonitor Boolean                     @default(true)
   direction   GatewayGuardrailDirection
   failureMode GatewayGuardrailFailureMode @default(FAIL_CLOSED)
 

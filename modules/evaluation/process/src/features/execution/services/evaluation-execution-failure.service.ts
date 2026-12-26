@@ -24,7 +24,6 @@ import {
   isCustomerFixable,
   isRetriedLater,
   isSetupFailure,
-  scrubbedStackOf,
   type EvaluationFailureLog,
 } from "../../../rules/evaluation-failure-log.rules.ts";
 import {
@@ -172,10 +171,7 @@ export class EvaluationExecutionFailureService {
         "The project's setup refused the evaluation",
       );
     } else {
-      this.deps.logger.error(
-        { ...failure, ...scrubbedStackOf(error) },
-        "Evaluation execution failed",
-      );
+      this.deps.logger.error(failure, "Evaluation execution failed");
     }
 
     // The stack names our own files: the log line keeps it, the stored run keeps the message.

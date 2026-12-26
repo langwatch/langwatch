@@ -93,6 +93,25 @@ describe("holdTasksLease", () => {
     });
   });
 
+  describe("when another run takes the lease while the tasks run", () => {
+    /** @scenario "A move that loses the upgrade lease stops" */
+    it("tells what runs under it", async () => {
+      const table = leaseTable();
+      const told = holdTasksLease({
+        ...table,
+        timing: { ...FAST, heartbeatMs: 10 },
+        run: ({ signal }) => {
+          table.take({ owner: "upgrade-run", image: "3.21.0", host: "pod-2" });
+          return new Promise((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new Error("stopped")));
+          });
+        },
+      });
+
+      await expect(told).rejects.toThrow("stopped");
+    });
+  });
+
   describe("when an upgrade holds it past the wait", () => {
     /** @scenario "Legacy tasks refuse while an upgrade holds the lease" */
     it("refuses naming the upgrade and runs nothing", async () => {

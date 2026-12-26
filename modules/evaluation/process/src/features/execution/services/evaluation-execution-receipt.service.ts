@@ -82,7 +82,7 @@ export class EvaluationExecutionReceiptService {
           tenantId: input.tenantId,
           evaluatorId: input.cost.evaluatorId,
           traceId: input.cost.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Evaluation cost row could not be written",
       );

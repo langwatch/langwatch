@@ -16,6 +16,7 @@ export {
   errorFacts,
   holdsForeignText,
   markForeignText,
+  markOwnSentence,
   wordsOfPath,
 } from "./ai-sdk-error.ts";
 export type { JobContextMetadata, JobDataWithContext, RequestContext } from "./context/core.ts";

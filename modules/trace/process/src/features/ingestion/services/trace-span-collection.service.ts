@@ -354,7 +354,7 @@ export class TraceSpanCollectionService {
     closed: StagingClosedTally;
   }): SpanIngestionResult {
     input.otelSpanRef?.addEvent("span_ingestion_error", {
-      "error.message": error instanceof Error ? error.message : String(error),
+      "error.type": error instanceof Error ? error.name : typeof error,
       "tenant.id": input.tenantId,
     });
     if (isQueueStagingClosed(error)) {

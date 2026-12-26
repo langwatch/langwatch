@@ -12,9 +12,13 @@ import {
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
 import { createTestLogger } from "@langwatch/test-harness";
+import { fromDate } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import { PrismaGatewayGuardrailRepository } from "../prisma.gateway-guardrail.repository.ts";
+import {
+  type GatewayGuardrailDatabase,
+  PrismaGatewayGuardrailRepository,
+} from "../prisma.gateway-guardrail.repository.ts";
 
 const ROW = {
   id: "guardrail_1",
@@ -58,7 +62,14 @@ function repositoryBehindTheGuard() {
     }),
   );
 
-  return { guard, repository: PrismaGatewayGuardrailRepository.create(connection.client) };
+  // The guard answers every statement, so a transaction here is the client itself.
+  const { client } = connection;
+  const database: GatewayGuardrailDatabase = {
+    gatewayGuardrail: client.gatewayGuardrail,
+    $transaction: (work) => work(client),
+  };
+
+  return { guard, repository: PrismaGatewayGuardrailRepository.create(database) };
 }
 
 describe("given the Prisma guardrail repository behind the tenancy guard", () => {
@@ -77,7 +88,7 @@ describe("given the Prisma guardrail repository behind the tenancy guard", () =>
   });
 
   describe("when a guardrail is edited", () => {
-    it("is admitted because the write names the guardrail's project", async () => {
+    it("is admitted because every statement names the guardrail's project", async () => {
       const { guard, repository } = repositoryBehindTheGuard();
 
       await repository.update({
@@ -85,9 +96,10 @@ describe("given the Prisma guardrail repository behind the tenancy guard", () =>
         projectId: "project_1",
         name: "pii strict",
         actorUserId: "user_1",
+        readAt: fromDate(ROW.updatedAt),
       });
 
-      expect(guard.admitted).toEqual(["update"]);
+      expect(guard.admitted).toEqual(["queryRaw", "findFirst", "update"]);
     });
   });
 });

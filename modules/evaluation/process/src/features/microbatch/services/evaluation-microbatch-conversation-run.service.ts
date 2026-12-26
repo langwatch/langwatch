@@ -239,7 +239,7 @@ export class EvaluationMicrobatchConversationRunService {
         {
           ...asked.key,
           traces: traces.length,
-          error: failure instanceof Error ? failure.message : failure,
+          error: failure,
         },
         "A conversation micro-batch pass failed; its entries count one tick",
       );

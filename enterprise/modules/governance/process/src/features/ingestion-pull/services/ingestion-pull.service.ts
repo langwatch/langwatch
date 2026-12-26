@@ -275,7 +275,7 @@ export class IngestionPullService {
     if (isDispatchError(error) && !error.retryable) {
       this.metrics.count("failed_final");
       this.logger.warn(
-        { sourceId: input.pull.sourceId, attempt: input.attempt, error: detail },
+        { sourceId: input.pull.sourceId, attempt: input.attempt, error },
         "Ingestion pull refused by the provider; not retrying this run",
       );
       const refusal =
@@ -293,7 +293,7 @@ export class IngestionPullService {
     if (input.attempt < this.maxAttempts) {
       this.metrics.count("failed_retryable");
       this.logger.warn(
-        { sourceId: input.pull.sourceId, attempt: input.attempt, error: detail },
+        { sourceId: input.pull.sourceId, attempt: input.attempt, error },
         "Ingestion pull failed; retrying from durable cursor",
       );
       throw error;
