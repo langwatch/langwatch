@@ -29,8 +29,6 @@ export interface TraceImportMembers {
 
 const TraceImportApi = moduleApi<TraceImportMembers>()("trace");
 
-export const TRACE_IMPORT_PATH = "/api/trace-import";
-
 export const traceImportRest = defineRestRouter(TraceImportApi)
   .withNamespace("trace-import")
   .withVersion(MANAGEMENT_API_VERSION)

@@ -7,6 +7,7 @@ import { type OtlpKeyValue, type OtlpSpan } from "@langwatch/otlp/trace-request"
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   BLANK_TRACE_ID_SKIPPED,
+  IMPORTED_SPAN_ATTRIBUTE,
   MAX_PROCESSED_SPANS,
   ORIGIN_RESOLVED_EVENT_TYPE,
   ORIGIN_RESOLVED_EVENT_VERSION_LATEST,

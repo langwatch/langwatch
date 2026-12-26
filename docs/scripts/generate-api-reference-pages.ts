@@ -112,6 +112,8 @@ const SKIP_PATHS: Record<string, string> = {
     "Retired surface, intentionally undocumented: superseded by /api/traces/{traceId}.",
   "/api/docs-session":
     "Live surface, intentionally undocumented: the docs playground's own revoke call for its session key (ADR-185), not an API for integrations.",
+  "/api/trace-import":
+    "Live surface, intentionally undocumented: the self-hosted import door the esimport command calls, off by default (ADR-289), described in the upgrade guide.",
   "/api/checkup": UNDOCUMENTED_CHECKUP,
   "/api/v1/staff-access/functions": UNDOCUMENTED_STAFF_ACCESS,
   "/api/v1/staff-access/functions/{functionName}": UNDOCUMENTED_STAFF_ACCESS,

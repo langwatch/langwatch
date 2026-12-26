@@ -36,8 +36,10 @@ describe("trace usage subscribers on redelivery", () => {
     const { counts, usage } = compose();
     const subscriber = traceUsageSpanSubscriber(usage);
 
-    await subscriber.handle({}, CONTEXT);
-    await subscriber.handle({}, CONTEXT);
+    const data = { span: { attributes: [] } };
+
+    await subscriber.handle(data, CONTEXT);
+    await subscriber.handle(data, CONTEXT);
 
     expect(counts.rows).toHaveLength(1);
     await expect(

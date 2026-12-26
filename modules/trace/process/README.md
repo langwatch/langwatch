@@ -6,7 +6,7 @@ The server half of [trace](../README.md). Traces: ingestion and canonicalisation
 
 ## Installation
 
-`defineProcessModule("trace").withRepositories(traceRepositories).withChannels(traceChannels).withApi(TraceModule).withTransports(tracesTrpcTransport, sharedTraceTrpcTransport, spansTrpcTransport, exportProgressTrpcTransport, traceEditOverlayTrpcTransport, traceRemovalTrpcTransport, traceExportRest, traceLegacyRest, tracesRest, trackedEventRest, trackedEventLegacyPathRest, collectorRest, otlpIngestRest).provideMiddlewareContext(…).withDoors(…).withEventing(traceProcessingEventing).withEventing(traceProjectMilestonesEventing).withEventing(traceCollectorEvaluationsEventing).withEventing(traceIngestSourceBillingEventing).withEventing(traceRemovalEventing).withEventing(traceErasureEventing).withMigrations(…).withIdIndexes(TRACE_ID_INDEXES, …)`, `src/trace.module.ts:96`.
+`defineProcessModule("trace").withRepositories(traceRepositories).withChannels(traceChannels).withApi(TraceModule).withTransports(tracesTrpcTransport, sharedTraceTrpcTransport, spansTrpcTransport, exportProgressTrpcTransport, traceEditOverlayTrpcTransport, traceRemovalTrpcTransport, traceExportRest, traceLegacyRest, tracesRest, trackedEventRest, trackedEventLegacyPathRest, traceImportRest, collectorRest, otlpIngestRest).provideMiddlewareContext(…).withDoors(…).withEventing(traceProcessingEventing).withEventing(traceProjectMilestonesEventing).withEventing(traceCollectorEvaluationsEventing).withEventing(traceIngestSourceBillingEventing).withEventing(traceRemovalEventing).withEventing(traceErasureEventing).withMigrations(…).withIdIndexes(TRACE_ID_INDEXES, …)`, `src/trace.module.ts:97`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -1439,6 +1439,59 @@ type Body = z.infer<typeof traceExportRequestSchema>; // ../contract/src/feature
 type Response = unknown;
 ```
 
+### `traceImportRest`
+
+|             |                                                  |
+| ----------- | ------------------------------------------------ |
+| Declared at | `src/transport/trace-import.rest.ts:32`          |
+| Base URL    | `/api/trace-import`, twin `/api/v1/trace-import` |
+| Addressing  | dated                                            |
+| Credential  | project                                          |
+| Versions    | `2026-08-07`                                     |
+
+#### `GET /` · `getTraceImportSettings`
+
+Read the trace import settings
+
+Permission `traces:create`. Declared at `src/transport/trace-import.rest.ts:37`.
+
+Answers at `/api/trace-import`, `/api/v1/trace-import`; also, undocumented, `/api/trace-import/2026-08-07`, `/api/v1/trace-import/2026-08-07`, `/api/trace-import/latest`, `/api/v1/trace-import/latest`.
+
+```typescript
+// Response: traceImportSettingsSchema, ../contract/src/features/ingest/trace-import.ts:166
+interface Response {
+  project_id: string;
+  max_past_days: number;
+  retention_days: number;
+  max_traces: number;
+  max_body_bytes: number;
+}
+```
+
+#### `POST /` · `importTraces`
+
+Import old traces
+
+Permission `traces:create`. Declared at `src/transport/trace-import.rest.ts:55`.
+
+Answers at `/api/trace-import`, `/api/v1/trace-import`; also, undocumented, `/api/trace-import/2026-08-07`, `/api/v1/trace-import/2026-08-07`, `/api/trace-import/latest`, `/api/v1/trace-import/latest`.
+
+```typescript
+// Body: traceImportBodySchema, ../contract/src/features/ingest/trace-import.ts:125
+interface Body {
+  traces: Record<string, unknown>[];
+}
+// Response: traceImportResponseSchema, ../contract/src/features/ingest/trace-import.ts:149
+interface Response {
+  results: {
+    trace_id: string;
+    status: "imported" | "rejected" | "failed" | "over_limit";
+    counted: boolean;
+    error?: string;
+  }[];
+}
+```
+
 ### `traceLegacyRest`
 
 |             |                                          |
@@ -2608,16 +2661,18 @@ Declared at `src/features/removal/eventing/trace-removal.pipeline.ts:133`. Event
 
 | Kind   | Leaf                             | Environment variable                         | Declared at                          |
 | ------ | -------------------------------- | -------------------------------------------- | ------------------------------------ |
-| config | `spanProcessingShards`           | `TRACE_SPAN_PROCESSING_SHARDS`               | `../contract/src/trace.config.ts:16` |
-| config | `tokenizer.bpeDirectory`         | `TIKTOKENS_PATH`                             | `../contract/src/trace.config.ts:18` |
-| config | `tokenizer.fetchTimeoutMs`       | `TIKTOKEN_FETCH_TIMEOUT_MS`                  | `../contract/src/trace.config.ts:19` |
-| config | `tokenizer.disabled`             | `DISABLE_TOKENIZATION`                       | `../contract/src/trace.config.ts:23` |
-| config | `disableCodingAgentSpanFilter`   | `LANGWATCH_DISABLE_CODING_AGENT_SPAN_FILTER` | `../contract/src/trace.config.ts:31` |
-| config | `evaluationAnalyticsQuorumReads` | `TRACE_EVALUATION_ANALYTICS_QUORUM_READS`    | `../contract/src/trace.config.ts:39` |
-| config | `otlpTracesMaxBodyBytes`         | `OTLP_TRACES_MAX_BODY_BYTES`                 | `../contract/src/trace.config.ts:47` |
-| config | `foldCacheTtlSeconds`            | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`           | `../contract/src/trace.config.ts:51` |
-| config | `publicBaseUrl`                  | `BASE_HOST`                                  | `../contract/src/trace.config.ts:52` |
-| config | `objectRetentionConfirmed`       | `OBJECT_RETENTION_CONFIRMED`                 | `../contract/src/trace.config.ts:54` |
-| config | `legacySpoolRetentionConfirmed`  | `AZURE_BLOB_SPOOL_RETENTION_CONFIRMED`       | `../contract/src/trace.config.ts:55` |
+| config | `spanProcessingShards`           | `TRACE_SPAN_PROCESSING_SHARDS`               | `../contract/src/trace.config.ts:22` |
+| config | `tokenizer.bpeDirectory`         | `TIKTOKENS_PATH`                             | `../contract/src/trace.config.ts:24` |
+| config | `tokenizer.fetchTimeoutMs`       | `TIKTOKEN_FETCH_TIMEOUT_MS`                  | `../contract/src/trace.config.ts:25` |
+| config | `tokenizer.disabled`             | `DISABLE_TOKENIZATION`                       | `../contract/src/trace.config.ts:29` |
+| config | `disableCodingAgentSpanFilter`   | `LANGWATCH_DISABLE_CODING_AGENT_SPAN_FILTER` | `../contract/src/trace.config.ts:37` |
+| config | `evaluationAnalyticsQuorumReads` | `TRACE_EVALUATION_ANALYTICS_QUORUM_READS`    | `../contract/src/trace.config.ts:45` |
+| config | `otlpTracesMaxBodyBytes`         | `OTLP_TRACES_MAX_BODY_BYTES`                 | `../contract/src/trace.config.ts:53` |
+| config | `traceImportEnabled`             | `LANGWATCH_TRACE_IMPORT_ENABLED`             | `../contract/src/trace.config.ts:58` |
+| config | `isSaas`                         | `IS_SAAS`                                    | `../contract/src/trace.config.ts:65` |
+| config | `foldCacheTtlSeconds`            | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`           | `../contract/src/trace.config.ts:66` |
+| config | `publicBaseUrl`                  | `BASE_HOST`                                  | `../contract/src/trace.config.ts:67` |
+| config | `objectRetentionConfirmed`       | `OBJECT_RETENTION_CONFIRMED`                 | `../contract/src/trace.config.ts:69` |
+| config | `legacySpoolRetentionConfirmed`  | `AZURE_BLOB_SPOOL_RETENTION_CONFIRMED`       | `../contract/src/trace.config.ts:70` |
 
 <!-- readme:generated:end -->
