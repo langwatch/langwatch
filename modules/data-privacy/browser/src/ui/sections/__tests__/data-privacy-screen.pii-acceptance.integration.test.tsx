@@ -50,7 +50,7 @@ const switchButton = () =>
 
 const SWITCH_PROMPT = "Switch to the PII Redaction Model?";
 const SWITCH_COPY =
-  "$0.50 per 1M characters excl. VAT, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.";
+  "$0.50 per 1M characters, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.";
 
 /** Presses the switch prompt's own confirmation. */
 const confirmSwitch = async () =>
