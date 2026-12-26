@@ -5,7 +5,9 @@ Feature: A monitor evaluation is dated by the span it evaluated
   is the trace's last span end: its span-seeded start plus its wall-clock duration. The event's
   occurredAt carries it, so evaluation_analytics, the per-minute rollup, their partitions and
   their retention TTL all follow the span. The event's createdAt keeps the processing time.
-  Manual, batch and API-reported evaluations (guardrails included) are dated as before.
+  A batch-level online evaluation is dated on the last millisecond of its window
+  (online-evaluation-late-traces.feature). Manual and API-reported evaluations, guardrails
+  included, and evaluations of an experiment are dated as before.
 
   # trace-evaluation-trigger.subscriber.ts, evaluation-reported-event.service.ts
 

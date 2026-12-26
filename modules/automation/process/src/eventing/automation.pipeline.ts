@@ -491,11 +491,15 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("traceOriginTriggerMatch", {
       eventType: ORIGIN_RESOLVED_EVENT_TYPE,
       data: originResolvedEventDataSchema,
-      options: settlePerAggregate({
-        lane: "traceOriginTriggerMatch",
-        delay: TRACE_MATCH_SETTLE_MS,
-        ttlMs: TRACE_MATCH_SETTLE_MS,
-      }),
+      options: {
+        ...settlePerAggregate({
+          lane: "traceOriginTriggerMatch",
+          delay: TRACE_MATCH_SETTLE_MS,
+          ttlMs: TRACE_MATCH_SETTLE_MS,
+        }),
+        // Dated at its trace's start (ADR-087): the settle window counts from when it was written.
+        scoreFn: (event) => event.createdAt,
+      },
       handle: (data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,
@@ -593,7 +597,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       options: GRAPH_ACTIVITY_OPTIONS,
       handle: (_data, context) =>
         deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
         ),
     })
@@ -605,7 +609,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
       handle: async (data, context) => {
         if (isUnreactedEvaluationOrigin(data.origin)) return;
         await deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
         );
       },
