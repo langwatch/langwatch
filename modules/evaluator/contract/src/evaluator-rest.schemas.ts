@@ -309,6 +309,42 @@ export interface EvaluatorVersionsRestParamsSchema extends Named<
 export const evaluatorVersionsRestParamsSchema: EvaluatorVersionsRestParamsSchema =
   evaluatorVersionsRestParamsSchemaDefinition;
 
+const evaluatorVersionRestParamsSchemaDefinition = z.object({
+  evaluatorId: z.string().min(1).describe("The evaluator id."),
+  version: z.coerce.number().int().positive().describe("The version number to restore."),
+});
+export interface EvaluatorVersionRestParamsSchema extends Named<
+  typeof evaluatorVersionRestParamsSchemaDefinition
+> {}
+export const evaluatorVersionRestParamsSchema: EvaluatorVersionRestParamsSchema =
+  evaluatorVersionRestParamsSchemaDefinition;
+
+const evaluatorRestoreRestBodySchemaDefinition = z.object({
+  commitMessage: z
+    .string()
+    .max(500)
+    .optional()
+    .describe('A note kept on the version this saves. Left out, it says "Restored version N".'),
+});
+export interface EvaluatorRestoreRestBodySchema extends Named<
+  typeof evaluatorRestoreRestBodySchemaDefinition
+> {}
+export const evaluatorRestoreRestBodySchema: EvaluatorRestoreRestBodySchema =
+  evaluatorRestoreRestBodySchemaDefinition;
+
+const evaluatorRestoreResponseSchemaDefinition = z.object({
+  saved: z
+    .boolean()
+    .describe("False when the evaluator already was that version, so no new version was saved."),
+  restoredVersion: z.number().int().describe("The version number whose content is now the latest."),
+  evaluator: evaluatorWireSchema.describe("The evaluator as it now stands, at its latest version."),
+});
+export interface EvaluatorRestoreResponseSchema extends Named<
+  typeof evaluatorRestoreResponseSchemaDefinition
+> {}
+export const evaluatorRestoreResponseSchema: EvaluatorRestoreResponseSchema =
+  evaluatorRestoreResponseSchemaDefinition;
+
 const evaluatorLabelRestParamsSchemaDefinition = z.object({
   evaluatorId: z.string().min(1).describe("The evaluator id."),
   label: z.string().min(1).max(64).describe("The deploy label, for example production."),

@@ -172,6 +172,21 @@ export const assignEvaluatorLabelInputSchema: AssignEvaluatorLabelInputSchema =
   assignEvaluatorLabelInputSchemaDefinition;
 export type AssignEvaluatorLabelInput = z.infer<typeof assignEvaluatorLabelInputSchema>;
 
+/** Writes a whole older version back: name, type, config, engine and workflow. */
+export type RestoreEvaluatorVersionInput = Readonly<{
+  projectId: string;
+  evaluatorId: string;
+  version: number;
+  commitMessage?: string;
+}>;
+
+/** What a restore did; `version` is the latest number after it. */
+export type EvaluatorVersionRestore = Readonly<{
+  /** False when the evaluator already was that version, so nothing was written. */
+  saved: boolean;
+  version: number;
+}>;
+
 const removeEvaluatorLabelInputSchemaDefinition = z.object({
   projectId: z.string(),
   evaluatorId: z.string(),

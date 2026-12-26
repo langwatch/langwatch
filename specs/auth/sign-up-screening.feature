@@ -690,7 +690,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: Every door that reaches the workflow runner carries the runsCode mark
     Then scenario runs and agent tests, the HTTP agent test, workflow runs, studio events and optimization, suite and run-plan runs, prompt execution, experiment runs, evaluations and guardrails, and creating, changing, switching or copying a monitor, an experiment saved as one included, are marked runsCode
-    And warming the evaluator runner, creating, changing or copying an evaluator, and saving a workflow as an evaluator are marked runsCode
+    And warming the evaluator runner, creating, changing, restoring or copying an evaluator, and saving a workflow as an evaluator are marked runsCode
     And a route or procedure marked runsCode asks the door about its caller's account for the runner
 
   @integration
