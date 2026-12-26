@@ -22,6 +22,7 @@ import { allModelOptions } from "@langwatch/model-provider-contract";
 import {
   codeForVariables,
   engineTileOf,
+  exactCheckMissingOf,
   isExactCheck,
   isMessagesJudge,
   isStarterCode,
@@ -30,6 +31,7 @@ import {
   type JudgeIssue,
   type JudgeMessage,
   type JudgePromptMode,
+  type SavedEvaluator,
   withMessages,
   withPrompt,
   withPromptMode,
@@ -406,6 +408,7 @@ function ExactChecks({
           checks={judge.exact}
           onChange={(exact) => onChange({ ...judge, exact })}
           error={issueOf(issues, "exact")}
+          missing={exactCheckMissingOf({ check: engine, checks: judge.exact, variables })[0]}
           onShowCode={onShowCode}
         />
       )}

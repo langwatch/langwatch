@@ -181,6 +181,25 @@ export function exactCheckReadsOf({
   );
 }
 
+/** What the check reads and the query does not select, in words. Empty when it has all of it. */
+export function exactCheckMissingOf({
+  check,
+  checks,
+  variables,
+}: {
+  check: ExactCheckKind;
+  checks: ExactChecks;
+  variables: readonly string[];
+}): string[] {
+  const missing = exactCheckReadsOf({ check, checks }).filter((name) => !variables.includes(name));
+  if (missing.length === 0) return [];
+  const verb = check === "exact_match" ? "compares" : "read";
+  const them = missing.length > 1 ? "them" : "it";
+  return [
+    `${EXACT_CHECK_LABELS[check]} ${verb} ${missing.join(" and ")}, which the query does not select. Add ${them} in What to evaluate.`,
+  ];
+}
+
 /** What stops a check from saving; an empty list saves. */
 export function exactCheckIssuesOf({
   check,
@@ -196,13 +215,5 @@ export function exactCheckIssuesOf({
   if (check === "text_rules" && checks.rules.some(({ value }) => value === "")) {
     issues.push("Write the text of each rule, or remove the empty one.");
   }
-  const missing = exactCheckReadsOf({ check, checks }).filter((name) => !variables.includes(name));
-  if (missing.length > 0) {
-    const names = missing.join(" and ");
-    const verb = check === "exact_match" ? "compares" : "read";
-    issues.push(
-      `${EXACT_CHECK_LABELS[check]} ${verb} ${names}, which the query does not select. Add ${missing.length > 1 ? "them" : "it"} in What to evaluate.`,
-    );
-  }
-  return issues;
+  return [...issues, ...exactCheckMissingOf({ check, checks, variables })];
 }

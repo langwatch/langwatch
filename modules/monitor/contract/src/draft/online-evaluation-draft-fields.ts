@@ -116,7 +116,7 @@ export function readDailyCap(text: string): DailyCapReading {
 /** Why a field cannot be written, by the API's name for it. */
 export type DraftIssue = Readonly<{ field: string; message: string }>;
 
-/** The daily cap a save writes. A check that calls no model costs nothing, so it holds none (ADR-247). */
+/** The daily cap a save writes. One that calls no model has none (ADR-247). */
 export function sentDailyCapOf({ dailyCap, judge }: { dailyCap: string; judge: JudgeDraft }): {
   usd: number | null;
   /** Why what was typed is no amount; the cap is then not known, and nothing may be written. */

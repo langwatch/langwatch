@@ -113,6 +113,7 @@ describe("given Exact checks on a new evaluation", () => {
   /** @scenario "Exact match saves its switches" */
   it("writes langevals/exact_match with its switches and no daily cap", async () => {
     await openNew({ statement: BOTH_OUTPUTS });
+    expect(screen.queryByTestId("exact-check-missing")).toBeNull();
     await user().click(choice("Ignore upper and lower case"));
     expect(screen.queryByTestId("daily-cap")).toBeNull();
     await save();
@@ -138,6 +139,14 @@ describe("given Exact checks on a new evaluation", () => {
       "Exact match compares expected_output, which the query does not select. Add it in What to evaluate.",
     );
     expect(wrote("evaluators.create")).toEqual([]);
+  });
+
+  /** @scenario "A check says what the query does not select before anyone saves" */
+  it("says at once that the query does not select the expected output", async () => {
+    await openNew();
+    expect(screen.getByTestId("exact-check-missing")).toHaveTextContent("expected_output");
+    await pickCheck("Text rules");
+    expect(screen.queryByTestId("exact-check-missing")).toBeNull();
   });
 
   /** @scenario "Text rules saves its rules" */

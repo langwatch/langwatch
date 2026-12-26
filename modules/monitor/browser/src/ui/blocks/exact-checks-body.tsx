@@ -4,12 +4,14 @@
  * @see modules/monitor/specs/online-evaluation-editor-exact-checks.feature
  */
 import {
+  Alert,
   Box,
   Button,
   HStack,
   IconButton,
   Input,
   NativeSelect,
+  Text,
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
@@ -200,7 +202,9 @@ function ExactMatchSwitches({
             checked={match[key]}
             onCheckedChange={({ checked }) => onChange({ ...match, [key]: checked })}
           >
-            {label}
+            <Text as="span" textStyle="sm">
+              {label}
+            </Text>
           </Switch>
         ))}
       </VStack>
@@ -213,12 +217,15 @@ export function ExactChecksBody({
   checks,
   onChange,
   error,
+  missing,
   onShowCode,
 }: {
   check: ExactCheckKind;
   checks: ExactChecks;
   onChange: (checks: ExactChecks) => void;
   error?: string | undefined;
+  /** What the check reads and the query does not select, said before anyone tries to save. */
+  missing?: string | undefined;
   /** Absent while the code is already open. */
   onShowCode?: (() => void) | undefined;
 }) {
@@ -236,6 +243,12 @@ export function ExactChecksBody({
           onChange={(rules) => onChange({ ...checks, rules })}
           error={error}
         />
+      )}
+      {missing && !error && (
+        <Alert.Root status="info" size="sm" data-testid="exact-check-missing">
+          <Alert.Indicator />
+          <Alert.Title>{missing}</Alert.Title>
+        </Alert.Root>
       )}
       {onShowCode && (
         <EditorRow label="">

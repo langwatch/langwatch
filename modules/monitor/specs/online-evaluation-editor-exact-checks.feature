@@ -41,6 +41,12 @@ Feature: Exact checks in the online evaluation editor
     And Exact match says the query does not select expected_output
 
   @integration
+  Scenario: A check says what the query does not select before anyone saves
+    Given the query selects only the trace's input and output
+    When the member picks Exact match
+    Then it says the query does not select expected_output
+
+  @integration
   Scenario: Text rules saves its rules
     When the member writes that the output does not contain "as an AI" and adds a rule on the input
     And the member saves
