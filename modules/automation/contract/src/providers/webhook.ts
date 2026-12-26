@@ -4,7 +4,7 @@ import {
   sanitizeWebhookHeaders,
   webhookMethodSchema,
   type WebhookMethod,
-} from "@langwatch/webhook-contract";
+} from "@langwatch/webhook-contract/request";
 import { z } from "zod";
 
 import type { PreviewEnvelope, SharedDef } from "../provider-types.ts";
