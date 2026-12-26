@@ -112,9 +112,9 @@ export function isDispatchableTraceSpan(
 }
 
 /**
- * Evaluation's peer reaction to trace's span_received and origin_resolved: reads the folded
- * summary, applies the origin, cap and loop guards, then queues one evaluation per enabled
- * on-message monitor. A missing summary is waited for, bounded in time, then the job completes.
+ * Evaluation's peer reaction to trace's span_received and origin_resolved: with no enabled
+ * on-message monitor it stops; else it reads the folded summary, applies the guards and queues
+ * one evaluation per monitor. A missing summary is waited for, bounded in time.
  */
 export function createTraceEvaluationTrigger(
   deps: TraceEvaluationTriggerDeps,
@@ -137,6 +137,9 @@ export function createTraceEvaluationTrigger(
       logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
       return;
     }
+    // Monitors first: the Postgres read is cheaper than the summary read and its waits.
+    const monitors = await deps.monitors.getEnabledOnMessageMonitors(tenantId);
+    if (monitors.length === 0) return;
     // Anchored on the event's own time; a full miss reads 31 days once, so retries stay cheap.
     const folded = await deps.findSummary({
       projectId: tenantId,
@@ -144,18 +147,7 @@ export function createTraceEvaluationTrigger(
       occurredAtMs: event.occurredAt,
     });
     if (!folded) {
-      // Bounded in time: a summary that never folds must not keep a trigger waiting forever.
-      const waitedMs = now() - (event.createdAt ?? event.occurredAt);
-      if (waitedMs <= TRACE_EVALUATION_TRIGGER_SUMMARY_WAIT_MS) {
-        throw new TraceSummaryNotFoldedError({
-          traceId,
-          retryAfterMs: summaryRetryAfterMs(waitedMs),
-        });
-      }
-      logger.warn(
-        { tenantId, observedTraceId: traceId, eventType: event.type, waitedMs },
-        "Skipping evaluation dispatch: trace has no folded summary after the settle window and its wait",
-      );
+      waitForSummary({ tenantId, traceId, event, now });
       return;
     }
     const foldState = withResolvedOrigin(folded, event.origin);
@@ -163,8 +155,41 @@ export function createTraceEvaluationTrigger(
     if (hasReachedProcessingCap({ tenantId, traceId, foldState })) return;
     if (await causalityLoopGuardFired({ deps, event, foldState, tenantId, traceId })) return;
 
-    await dispatchEvaluations({ deps, tenantId, traceId, foldState, occurredAt: event.occurredAt });
+    await dispatchEvaluations({
+      deps,
+      monitors,
+      tenantId,
+      traceId,
+      foldState,
+      occurredAt: event.occurredAt,
+    });
   };
+}
+
+/** Throws a planned wait while the fold may still land; past the bound it only warns. */
+function waitForSummary({
+  tenantId,
+  traceId,
+  event,
+  now,
+}: {
+  tenantId: string;
+  traceId: string;
+  event: TraceEvaluationTriggerEvent;
+  now: () => number;
+}): void {
+  // Bounded in time: a summary that never folds must not keep a trigger waiting forever.
+  const waitedMs = now() - (event.createdAt ?? event.occurredAt);
+  if (waitedMs <= TRACE_EVALUATION_TRIGGER_SUMMARY_WAIT_MS) {
+    throw new TraceSummaryNotFoldedError({
+      traceId,
+      retryAfterMs: summaryRetryAfterMs(waitedMs),
+    });
+  }
+  logger.warn(
+    { tenantId, observedTraceId: traceId, eventType: event.type, waitedMs },
+    "Skipping evaluation dispatch: trace has no folded summary after the settle window and its wait",
+  );
 }
 
 /** Oversized-trace guard: skips eval past MAX_PROCESSED_SPANS. Keeps data, drops work only. */
@@ -280,20 +305,19 @@ function extractCausalityDepthFromOtlpAttrs(
 
 async function dispatchEvaluations({
   deps,
+  monitors,
   tenantId,
   traceId,
   foldState,
   occurredAt,
 }: {
   deps: TraceEvaluationTriggerDeps;
+  monitors: readonly MonitorSummary[];
   tenantId: string;
   traceId: string;
   foldState: TraceSummaryData;
   occurredAt: number;
 }): Promise<void> {
-  const monitors = await deps.monitors.getEnabledOnMessageMonitors(tenantId);
-  if (monitors.length === 0) return;
-
   // One executeEvaluation command per monitor; the command's dedup and delay handle the rest.
   const traceFields = buildTraceEvaluationFields(foldState);
   for (const monitor of monitors) {
