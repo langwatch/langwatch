@@ -180,6 +180,13 @@ Feature: What to evaluate in the online evaluation editor
     Then the cost reads "None yet" and the strip says to pick a decision model
     And no price per 1,000 shows beside the model, which still reads "Pick a decision model"
     And Test it shows what a run costs only once a model is picked
+    And the same holds while the list of decision models loads or cannot be loaded
+
+  @integration
+  Scenario: A picked hosted model keeps its price for a member who cannot read its release
+    Given a saved judge on LangWatch's hosted model and no decision model of the project's own
+    When a member without analytics:view opens it
+    Then the hosted model is not listed for them, and the cost of the saved judge still shows
 
   @integration
   Scenario: The cost strip prices no LLM judge model the project cannot call
@@ -187,6 +194,7 @@ Feature: What to evaluate in the online evaluation editor
     Then the cost reads "None yet" and the strip says to pick a model the project can call
     And no price shows beside the model
     And the matches and calls are still shown
+    And the price stays when the project's providers cannot be read
 
   @integration
   Scenario: The cost strip bridges a per call price to a per token one
@@ -199,6 +207,7 @@ Feature: What to evaluate in the online evaluation editor
     When the picked Decision model is the project's own
     Then the cost reads "Not priced" and the strip says its provider bills it, from the estimate's own-model basis
     And no price per 1,000 shows beside the model
+    And Test it shows no price and does not say the calls are billed
 
   @integration
   Scenario: A call whose size could not be read is not billed to an own model
@@ -214,8 +223,8 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: A project with no decision model shows no cost for one
     When the Decision model engine is picked and the project has no decision model
-    Then the cost reads "None yet" and the strip says to turn on Instant Evals in the trace search bar
-    And the model row says the same in plain words, and that a decision model can be set up in Model providers
+    Then the cost reads "None yet" and the strip says to set up a decision model
+    And the model row says where one is turned on or set up
     And the matches and calls are still shown
 
   @integration

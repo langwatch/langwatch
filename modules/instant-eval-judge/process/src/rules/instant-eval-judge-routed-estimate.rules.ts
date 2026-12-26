@@ -10,6 +10,7 @@ import {
   instantEvalPriceUsd,
   instantEvalSpentCostUsd,
   isInstantEvalJudgeLlmKind,
+  type InstantEvalJudgeRouteGate,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
@@ -25,7 +26,10 @@ import {
   instantEvalJudgeSpendAfterCall,
   type InstantEvalJudgeSpend,
 } from "./instant-eval-judge-route-cost.rules.ts";
-import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
+import {
+  instantEvalJudgeFirstSendLeadsOf,
+  instantEvalJudgeKindGroupsOf,
+} from "./instant-eval-judge-route-merge.rules.ts";
 import {
   instantEvalJudgeRoutePlanOf,
   isInstantEvalJudgeFirstSendCompared,
@@ -57,19 +61,36 @@ export function instantEvalJudgeRoutedEstimateOf({
   // No questions, or a kind the table does not route, take the single classifier call.
   const groups = instantEvalJudgeKindGroupsOf({ questions, table });
   if (groups.length === 0) return UNROUTED;
-  const sends: Send[] = groups.flatMap(({ kind, questions: ofKind }) =>
-    sendsOfKind({
-      plan: instantEvalJudgeRoutePlanOf({ route, text, questions: ofKind, table, kind }),
+  const plans = groups.map(({ kind, questions: ofKind }) =>
+    instantEvalJudgeRoutePlanOf({ route, text, questions: ofKind, table, kind }),
+  );
+  // Kinds whose plans make the same first send share it, as the router sends it.
+  const leads = instantEvalJudgeFirstSendLeadsOf({ plans, table });
+  const sends = plans.flatMap((plan, at) => {
+    if (leads[at] !== at) return [];
+    const shared = groups.flatMap(({ questions: ofKind }, other) =>
+      leads[other] === at ? [{ plan: plans[other]!, questions: ofKind }] : [],
+    );
+    return sendsOfPlan({
+      plan,
       table,
       pricing,
-      text,
-      questions: ofKind,
-    }),
-  );
-  const spend = sends.reduce<InstantEvalJudgeSpend>(
-    (sofar, send) => instantEvalJudgeSpendAfterCall({ spend: sofar, pricing, ...send }).spend,
-    { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 },
-  );
+      questions: shared.flatMap(({ questions: asked }) => asked),
+      comparedIds: new Set(
+        shared.flatMap(({ plan: own, questions: asked }) =>
+          isInstantEvalJudgeFirstSendCompared(own) ? asked.map(({ id }) => id) : [],
+        ),
+      ),
+    });
+  });
+  let isUnpriced = sends.length === 0;
+  let spend: InstantEvalJudgeSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
+  for (const send of sends) {
+    const after = instantEvalJudgeSpendAfterCall({ spend, pricing, ...send });
+    spend = after.spend;
+    isUnpriced ||= after.isUnpriced;
+  }
+  if (isUnpriced) return { outcome: "unpriced", judgedTokens: spend.inputTokens };
   // The charge's own steps: every routed token is covered by the summed cost, then the markup.
   const costUsd = instantEvalSpentCostUsd({
     inputTokens: spend.inputTokens,
@@ -85,81 +106,119 @@ export function instantEvalJudgeRoutedEstimateOf({
 
 type Send = { backend: string; inputTokens: number; outputTokens: number };
 
-/** One kind's first legs: its gate per question, then its primary and its pair. */
-function sendsOfKind({
+type Plan = ReturnType<typeof instantEvalJudgeRoutePlanOf>;
+
+/** A plan's first legs: its gate per question, then its primary and its pair, or what stands in. */
+function sendsOfPlan({
   plan,
   table,
   pricing,
-  text,
   questions,
+  comparedIds,
 }: {
-  plan: ReturnType<typeof instantEvalJudgeRoutePlanOf>;
+  plan: Plan;
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
-  text: string;
   questions: readonly InstantEvalQuestion[];
+  comparedIds: ReadonlySet<string>;
 }): Send[] {
-  const sends: Send[] = [];
-  if (plan.gate) {
-    const { gate } = plan;
-    for (const question of questions) {
-      const asked = instantEvalJudgeGateQuestionOf({ name: gate.question, id: question.id });
-      const input = instantEvalJudgeGateInputOf({
-        job: plan.job,
-        task: question.instructions,
-        text,
-      });
-      sends.push({
-        backend: gate.backend,
-        inputTokens: estimateInstantEvalRequestTokens({ text: input, questions: [asked] }),
-        outputTokens: 0,
-      });
-    }
+  const { gate, primary, pairWith, escalateTo } = plan;
+  const isGateOff = gate !== undefined && table.backends[gate.backend]?.enabled !== true;
+  const ask = { plan, table, pricing, questions };
+  const gateSends = gate && !isGateOff ? gateSendsOf({ plan, gate, questions }) : [];
+  // A gate that is switched off rates nothing, so every question goes the hard way.
+  const legs = isGateOff
+    ? []
+    : [
+        askedBackendOf({ backend: primary, skip: pairWith ?? (gate && escalateTo), plan, table }),
+        askedBackendOf({ backend: pairWith, skip: primary, plan, table }),
+      ].filter((backend) => backend !== undefined);
+  if (legs.length > 0) {
+    return [...gateSends, ...legs.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds }))];
   }
-  for (const backend of [plan.primary, plan.pairWith]) {
-    if (backend === undefined) continue;
-    sends.push(...sendsOf({ backend, plan, table, pricing, questions }));
-  }
-  return sends;
+  // With no first leg to ask, the escalation answers, and its answer is compared with nothing.
+  const last =
+    askedBackendOf({ backend: escalateTo, plan, table }) ??
+    (gate ? askedBackendOf({ backend: primary, plan, table }) : undefined);
+  if (last === undefined) return gateSends;
+  return [...gateSends, ...sendsOf({ ...ask, backend: last, comparedIds: new Set() })];
 }
 
-/** One backend's sends: an LLM per question, Jev once for all, Decisions per question. */
+/** The backend a leg asks: its own when switched on, else its first fallback but `skip`. */
+function askedBackendOf({
+  backend,
+  skip,
+  plan,
+  table,
+}: {
+  backend: string | undefined;
+  skip?: string | undefined;
+  plan: Plan;
+  table: InstantEvalJudgeRouteTable;
+}): string | undefined {
+  if (backend === undefined) return undefined;
+  return [backend, ...(plan.fallbacks[backend] ?? [])].find(
+    (name) => name !== skip && table.backends[name]?.enabled === true,
+  );
+}
+
+/** The gate rates each question in a send of its own. */
+function gateSendsOf({
+  plan,
+  gate,
+  questions,
+}: {
+  plan: Plan;
+  gate: InstantEvalJudgeRouteGate;
+  questions: readonly InstantEvalQuestion[];
+}): Send[] {
+  return questions.map((question) => {
+    const asked = instantEvalJudgeGateQuestionOf({ name: gate.question, id: question.id });
+    const text = instantEvalJudgeGateInputOf({
+      job: plan.job,
+      task: question.instructions,
+      text: plan.fullText,
+    });
+    return {
+      backend: gate.backend,
+      inputTokens: estimateInstantEvalRequestTokens({ text, questions: [asked] }),
+      outputTokens: 0,
+    };
+  });
+}
+
+/** One backend's sends: an LLM per question, a decision model one with all its questions. */
 function sendsOf({
   backend,
   plan,
   table,
   pricing,
   questions,
+  comparedIds,
 }: {
   backend: string;
-  plan: ReturnType<typeof instantEvalJudgeRoutePlanOf>;
+  plan: Plan;
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   questions: readonly InstantEvalQuestion[];
+  comparedIds: ReadonlySet<string>;
 }): Send[] {
-  const kind = table.backends[backend]?.kind;
-  if (kind !== undefined && isInstantEvalJudgeLlmKind(kind)) {
-    // An answer a threshold compares is asked how sure it is, in a longer prompt and tool.
-    const asksSureness = isInstantEvalJudgeFirstSendCompared(plan);
-    return questions.map((question) => {
-      const { system, user, tool } = instantEvalLlmJudgePromptOf({
-        job: plan.job,
-        question,
-        text: plan.text,
-        asksSureness,
-      });
-      return {
-        backend,
-        inputTokens: estimateJudgedTextTokens({ text: system + user + JSON.stringify(tool) }),
-        outputTokens:
-          pricing.backends[backend]?.expectedOutputTokens ?? LLM_OUTPUT_ALLOWANCE_TOKENS,
-      };
-    });
+  if (!isInstantEvalJudgeLlmKind(table.backends[backend]?.kind)) {
+    const inputTokens = estimateInstantEvalRequestTokens({ text: plan.text, questions });
+    return [{ backend, inputTokens, outputTokens: 0 }];
   }
-  const asks = kind === "jev" ? [questions] : questions.map((question) => [question]);
-  return asks.map((asked) => ({
-    backend,
-    inputTokens: estimateInstantEvalRequestTokens({ text: plan.text, questions: asked }),
-    outputTokens: 0,
-  }));
+  return questions.map((question) => {
+    const { system, user, tool } = instantEvalLlmJudgePromptOf({
+      job: plan.job,
+      question,
+      text: plan.fullText,
+      // An answer a threshold compares is asked how sure it is, in a longer prompt and tool.
+      asksSureness: comparedIds.has(question.id),
+    });
+    return {
+      backend,
+      inputTokens: estimateJudgedTextTokens({ text: system + user + JSON.stringify(tool) }),
+      outputTokens: pricing.backends[backend]?.expectedOutputTokens ?? LLM_OUTPUT_ALLOWANCE_TOKENS,
+    };
+  });
 }

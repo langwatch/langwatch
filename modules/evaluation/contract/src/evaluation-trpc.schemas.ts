@@ -520,7 +520,7 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     prompt: z.string().max(100_000).optional(),
     /**
      * Questions a decision model asks in one request: the verdict, the most extra questions an
-     * editor keeps and a reason.
+     * editor keeps and a reason. Absent, one for each of `questionKinds`, else one.
      */
     questions: z.number().int().min(1).max(DECISION_ASKS_MAX).optional(),
     /** The kind of each question a decision engine asks, verdict first; absent, yes or no. */
@@ -529,7 +529,12 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
       .max(DECISION_ASKS_MAX)
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ questions, questionKinds }) =>
+      questions === undefined || questionKinds === undefined || questions === questionKinds.length,
+    { path: ["questionKinds"], message: "Name one kind for each question, or leave one out." },
+  );
 export interface OnlineEvaluationEstimateEngineSchema extends Named<
   typeof onlineEvaluationEstimateEngineSchemaDefinition
 > {}

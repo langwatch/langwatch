@@ -5,7 +5,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { onlineEvaluationEstimateSchema } from "../evaluation-trpc.schemas.ts";
+import {
+  onlineEvaluationEstimateEngineSchema,
+  onlineEvaluationEstimateSchema,
+} from "../evaluation-trpc.schemas.ts";
 
 const ESTIMATE = {
   valid: true,
@@ -19,6 +22,25 @@ const ESTIMATE = {
   countedAt: "2026-12-13T00:00:00Z",
   isCached: false,
 };
+
+describe("the engine a draft is priced as", () => {
+  const engineOf = (over: object) =>
+    onlineEvaluationEstimateEngineSchema.safeParse({ kind: "decision", ...over });
+
+  /** @scenario "A draft's question kinds and question count have to agree" */
+  it("refuses two lengths that differ and takes either one alone", () => {
+    const questionKinds = ["score", "boolean", "category"];
+
+    expect(engineOf({ questionKinds, questions: 3 }).success).toBe(true);
+    expect(engineOf({ questionKinds }).success).toBe(true);
+    expect(engineOf({ questions: 3 }).success).toBe(true);
+    for (const questions of [1, 4]) {
+      expect(engineOf({ questionKinds, questions }).error?.issues[0]?.path).toEqual([
+        "questionKinds",
+      ]);
+    }
+  });
+});
 
 describe("the online evaluation estimate schema", () => {
   /** @scenario An estimate from a server that does not name what it counted still reads */

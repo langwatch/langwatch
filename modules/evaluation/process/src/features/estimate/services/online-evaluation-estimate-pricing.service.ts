@@ -89,7 +89,9 @@ export class OnlineEvaluationEstimatePricingService {
   }: {
     input: OnlineEvaluationEstimateInput;
     textBytes: number;
-  }): Promise<"own_model" | Readonly<{ priceUsd: number; judgedTokens: number }> | undefined> {
+  }): Promise<
+    "own_model" | Readonly<{ priceUsd: number | null; judgedTokens: number }> | undefined
+  > {
     if (engine.kind !== "decision") return undefined;
     const call = estimatedDecisionCallOf({ engine, textBytes });
     const chosen = await this.#routeOf({ projectId, model: engine.model, call });
@@ -98,7 +100,8 @@ export class OnlineEvaluationEstimatePricingService {
     try {
       // Asked with no route too: where no hosted classifier answers, the judge gives the call one.
       const estimate = await this.deps.judges.routedJudgeEstimate({ ...chosen, ...call });
-      return estimate.outcome === "estimated" ? estimate : undefined;
+      if (estimate.outcome === "unrouted") return undefined;
+      return estimate.outcome === "estimated" ? estimate : { ...estimate, priceUsd: null };
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },

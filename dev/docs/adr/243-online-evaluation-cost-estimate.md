@@ -90,7 +90,11 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
      `InstantEvalJudgeApi.routedJudgeEstimate` for every route. It plans the call on the route
      table, takes the legs sent first (a gate, the primary and its pair) and prices them at the
      table's prices, with the charge's own sum, markup and nano-USD rounding
-     (`instantEvalSpentCostUsd`, `instantEvalPriceUsd`). An LLM leg counts its prompt and the
+     (`instantEvalSpentCostUsd`, `instantEvalPriceUsd`). A decision-model leg is one request with
+     the text once and all its questions, and kinds whose first send is the same share it, as the
+     router sends them. The text is first cut to the room the questions leave, as the judge cuts
+     it. A backend that is switched off is priced as the one that answers for it, and a call no
+     priced backend can answer has no price. An LLM leg counts its prompt and the
      text once per question, plus one answer per question. Where a threshold compares its answer,
      the prompt includes the words that ask how sure it is (ADR-190 decision 19). No average rate
      is stored, so a new table or price list reprices drafts with no code change. The basis is

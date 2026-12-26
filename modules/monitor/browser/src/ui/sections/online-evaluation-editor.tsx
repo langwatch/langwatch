@@ -145,8 +145,16 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
   return judge.resultType === "score" ? "score" : "verdict";
 }
 
-function pricedAs(costPerCallUsd: number | null): TestEstimate {
-  return costPerCallUsd === null ? { isUnpriced: true } : { costPerCallUsd };
+/** A call's price for Test it; none on an own decision model, which LangWatch does not bill. */
+function pricedAs({
+  costPerCallUsd,
+  pricing,
+}: Pick<
+  Extract<CostEstimate, { status: "estimated" }>["estimate"],
+  "costPerCallUsd" | "pricing"
+>): TestEstimate {
+  if (costPerCallUsd !== null) return { costPerCallUsd };
+  return pricing.basis === "own_model" ? {} : { isUnpriced: true };
 }
 
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
@@ -158,12 +166,12 @@ function testEstimateOf({
   engine: OnlineEvaluationForm["judge"]["engine"];
 }): TestEstimate {
   if (estimate.status !== "estimated") return {};
-  const { matched, window, costPerCallUsd } = estimate.estimate;
+  const { matched, window } = estimate.estimate;
   const isWholeCount = window.days === 7 && !matched.isAtLeast;
   const isPriced = estimate.engine === engine && !estimate.withheld;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(isPriced ? pricedAs(costPerCallUsd) : {}),
+    ...(isPriced ? pricedAs(estimate.estimate) : {}),
   };
 }
 
@@ -474,17 +482,18 @@ function shownIssuesOf({
   return { judge: isPicked ? form.issues.judge : [] };
 }
 
-/** Whether the judge's call is sized, but no cost rule or catalogue entry prices it. */
+/** Whether the model picked for an LLM judge has no price: its call is sized, but no rate is known. */
 function isUnpricedJudge({
   estimate,
-  engine,
+  judge,
 }: {
   estimate: CostEstimate;
-  engine: string | null;
+  judge: OnlineEvaluationForm["judge"];
 }): boolean {
-  if (estimate.status !== "estimated" || estimate.engine !== "llm_judge") return false;
+  if (judge.engine !== "llm_judge" || judge.llmModel === "") return false;
+  if (estimate.status !== "estimated" || estimate.withheld) return false;
   const { basis, tokensPerCall } = estimate.estimate.pricing;
-  return engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
+  return estimate.engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
 }
 
 export function OnlineEvaluationEditor({
@@ -730,7 +739,7 @@ export function OnlineEvaluationEditor({
                     onChange: form.setDailyCap,
                     error: issues.dailyCap,
                     isWorkflow: picked?.type === "workflow",
-                    isUnpriced: isUnpricedJudge({ estimate, engine: running.engine }),
+                    isUnpriced: isUnpricedJudge({ estimate, judge: running }),
                   }
             }
           />

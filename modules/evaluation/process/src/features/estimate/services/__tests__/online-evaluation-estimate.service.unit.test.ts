@@ -46,6 +46,7 @@ import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { instantEvalJudgeTextRoomBytes } from "../../../../rules/instant-eval-judge-question.rules.ts";
 import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
 import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
@@ -1036,6 +1037,45 @@ describe("OnlineEvaluationEstimateService", () => {
           "boolean",
           "category",
         ]);
+      });
+
+      /** @scenario "A draft's question kinds and question count have to agree" */
+      it("asks one question for each kind when no count is named", async () => {
+        const { service, estimatedCalls } = serviceOf({ flagsOn });
+        await service.estimate(
+          inputOf({ engine: { ...engine, questionKinds: ["score", "boolean"] } }),
+          BY,
+        );
+
+        expect(estimatedCalls[0]?.questions.map(({ kind }) => kind)).toEqual(["score", "boolean"]);
+      });
+
+      /** @scenario "A decision call is priced on the text the judge sends" */
+      it("asks for the text cut to the room its questions leave", async () => {
+        const { service, estimatedCalls } = serviceOf({
+          flagsOn,
+          analytics: analyticsOf({
+            sampleRows: [{ TraceId: "t1", input: "x".repeat(300_000), output: "" }],
+          }),
+        });
+        await service.estimate(inputOf({ engine }), BY);
+
+        const roomBytes = instantEvalJudgeTextRoomBytes({ questions: [question] });
+        expect(roomBytes).toBeLessThan(100_000);
+        expect(estimatedCalls[0]?.text).toHaveLength(roomBytes);
+      });
+
+      /** @scenario "A draft the judge would route is priced at the judge's own expected charge" */
+      it("leaves the call unpriced where the judge knows no price for it", async () => {
+        const { service } = serviceOf({
+          flagsOn,
+          judgeEstimate: async () => ({ outcome: "unpriced", judgedTokens: 321 }),
+        });
+        const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
+
+        expect(estimate.pricing).toMatchObject({ basis: "unpriced", tokensPerCall: 321 });
+        expect(estimate.costPerCallUsd).toBeNull();
+        expect(estimate.costPerDayUsd).toBeNull();
       });
 
       const unreadable: {

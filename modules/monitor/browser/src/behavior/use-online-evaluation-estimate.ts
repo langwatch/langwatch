@@ -33,8 +33,6 @@ export type CostEstimate =
       estimate: Extract<OnlineEvaluationEstimate, { valid: true }>;
       /** The engine it was priced as; absent, the hosted decision model before one is picked. */
       engine: EstimatedEngine["kind"] | undefined;
-      /** Whether the draft names a model; absent, the price is for the default decision model. */
-      isModelPicked: boolean;
       /**
        * Why no cost is shown though the counts are: the project has no decision model to run the
        * draft on, none is chosen yet, or the LLM judge's model is one the project cannot call.
@@ -108,6 +106,5 @@ export function useOnlineEvaluationEstimate({
     status: "estimated",
     estimate: data,
     engine: settled.engine?.kind,
-    isModelPicked: settled.engine?.model !== undefined,
   };
 }

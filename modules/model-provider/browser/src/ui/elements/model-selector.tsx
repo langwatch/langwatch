@@ -248,9 +248,8 @@ function SelectedModelValue({
           data-testid="model-selector-detail"
           textStyle="xs"
           color="fg.subtle"
-          minWidth={0}
-          flexShrink={4}
-          truncate
+          flexShrink={0}
+          whiteSpace="nowrap"
         >
           {detail}
         </Box>

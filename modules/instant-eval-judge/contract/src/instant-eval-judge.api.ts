@@ -278,9 +278,13 @@ export interface InstantEvalRoutedJudgeEstimateInput {
   readonly questions: readonly InstantEvalQuestion[];
 }
 
-/** `priceUsd`: the customer price of the legs the plan sends first; `judgedTokens` their input. */
+/**
+ * `priceUsd`: the customer price of the legs the plan sends first; `judgedTokens` their input.
+ * Unpriced where no backend that could answer is switched on, or one of them has no price.
+ */
 export type InstantEvalRoutedJudgeEstimate =
   | Readonly<{ outcome: "unrouted" }>
+  | Readonly<{ outcome: "unpriced"; judgedTokens: number }>
   | Readonly<{ outcome: "estimated"; priceUsd: number; judgedTokens: number }>;
 
 /** The most questions a `yes_no` routed call takes: Evals' own cap; LLM legs send one each. */

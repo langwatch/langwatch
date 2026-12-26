@@ -19,14 +19,13 @@ import {
   JUDGE_MEDIA_MAX_FILES,
 } from "../../../rules/evaluation-judge-media.rules.ts";
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
+import { instantEvalJudgeTextRoomBytes } from "../../../rules/instant-eval-judge-question.rules.ts";
 import type { EstimateMedia } from "./online-evaluation-estimate.rules.ts";
 
 /** The judge's system framing and verdict tool, sent on every call beside the content. */
 export const LLM_JUDGE_FRAMING_TOKENS = 250;
 /** What a judge answers with: its reasoning and the verdict. */
 export const LLM_JUDGE_ANSWER_TOKENS = 150;
-/** The most text a decision call is sized from: past its 32k-token state budget, which cuts it. */
-const DECISION_TEXT_BYTES_CAP = 256_000;
 const BYTES_PER_TOKEN = 4;
 /** What an audio clip is taken to last: its length is not on the trace. */
 export const ESTIMATE_CLIP_SECONDS = 60;
@@ -103,8 +102,8 @@ export function priceEstimateCall({
    * is never priced at the hosted rate.
    */
   isOwnModel?: boolean;
-  /** The judge's own expected charge for a decision call it would route (ADR-190 decision 3). */
-  routedJudge?: Readonly<{ priceUsd: number; judgedTokens: number }> | undefined;
+  /** The judge's own expected charge for a call it would route, null where it knows no price. */
+  routedJudge?: Readonly<{ priceUsd: number | null; judgedTokens: number }> | undefined;
   priceModelCall: PriceModelCall;
 }): EstimateCallPrice {
   const promptBytes = Buffer.byteLength(engine.prompt ?? "", "utf8");
@@ -125,7 +124,7 @@ export function priceEstimateCall({
       if (routedJudge) {
         return {
           costPerCallUsd: routedJudge.priceUsd,
-          basis: "routed_judge_price",
+          basis: routedJudge.priceUsd === null ? "unpriced" : "routed_judge_price",
           tokensPerCall: routedJudge.judgedTokens,
         };
       }
@@ -207,8 +206,8 @@ function priceJudgeCall({
 }
 
 /**
- * The text and questions a decision call is priced from, as large as the real ones and of the
- * kinds the check asks, since the judge routes and charges each kind on its own.
+ * The text and questions a decision call is priced from: the kinds the check asks, since the judge
+ * routes each on its own, and the text cut to the room they leave, as the judge cuts it.
  */
 export function estimatedDecisionCallOf({
   engine,
@@ -218,12 +217,12 @@ export function estimatedDecisionCallOf({
   textBytes: number;
 }): { text: string; questions: InstantEvalQuestion[] } {
   const instructions = engine.prompt ?? "";
-  return {
-    text: "x".repeat(Math.min(textBytes, DECISION_TEXT_BYTES_CAP)),
-    questions: Array.from({ length: engine.questions ?? 1 }, (_, at) =>
-      standInQuestionOf({ id: `q${at}`, kind: engine.questionKinds?.[at], instructions }),
-    ),
-  };
+  const asked = engine.questions ?? Math.max(1, engine.questionKinds?.length ?? 1);
+  const questions = Array.from({ length: asked }, (_, at) =>
+    standInQuestionOf({ id: `q${at}`, kind: engine.questionKinds?.[at], instructions }),
+  );
+  const roomBytes = instantEvalJudgeTextRoomBytes({ questions });
+  return { text: "x".repeat(Math.min(textBytes, roomBytes)), questions };
 }
 
 function standInQuestionOf({

@@ -118,11 +118,10 @@ describe("the routed judge call's expected price", () => {
   });
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
-  it("plans a kind the table routes on that kind's slot, one plan per kind", () => {
+  it("plans a kind the table routes on that kind's slot, and shares a first send of two kinds", () => {
     const table = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
     const score = rating("s", "how polite");
     const scoreTokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [score] });
-    const yesNoTokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [Q] });
 
     const estimate = estimateOf({ table, questions: [score] });
 
@@ -132,8 +131,11 @@ describe("the routed judge call's expected price", () => {
       (Math.round(scoreTokens * 0.1 * 1_000) * MARKUP) / 1e9,
       12,
     );
+    // Both kinds send decision-a first, so the router sends it once with both questions.
+    const together = estimateInstantEvalRequestTokens({ text: TEXT, questions: [Q, score] });
     const mixed = estimateOf({ table, questions: [Q, score] });
-    expect(mixed).toMatchObject({ outcome: "estimated", judgedTokens: yesNoTokens + scoreTokens });
+    expect(mixed).toMatchObject({ outcome: "estimated", judgedTokens: together });
+    expect(priceOf(mixed)).toBeCloseTo((Math.round(together * 0.1 * 1_000) * MARKUP) / 1e9, 12);
   });
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
@@ -264,20 +266,91 @@ describe("the routed judge call's expected price", () => {
   );
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
-  it("counts the text once per question past 20 questions too", () => {
+  it("counts the text once in a decision leg, however many questions it asks", () => {
     const questions = Array.from({ length: 21 }, (_, at) => ({ ...Q, id: `q${at}` }));
-    const tokens = questions.map((question) =>
-      estimateInstantEvalRequestTokens({ text: TEXT, questions: [question] }),
-    );
 
     expect(estimateOf({ questions })).toMatchObject({
       outcome: "estimated",
-      judgedTokens: tokens.reduce((sum, count) => sum + count, 0),
+      judgedTokens: estimateInstantEvalRequestTokens({ text: TEXT, questions }),
+    });
+  });
+
+  describe("given a backend that is switched off", () => {
+    const tableOf = ({
+      backends,
+      entry,
+    }: {
+      backends: Record<string, unknown>;
+      entry: Record<string, unknown>;
+    }) => {
+      const base = syntheticRouteTable();
+      return {
+        ...base,
+        backends: { ...base.backends, ...backends },
+        routes: {
+          ...base.routes,
+          llm_judge: { ...base.routes.llm_judge, short: { instant: entry } },
+        },
+      } as ReturnType<typeof syntheticRouteTable>;
+    };
+    const off = { ...syntheticRouteTable().backends["decision-a"], enabled: false };
+    const tokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [Q] });
+
+    /** @scenario "A switched-off backend is estimated as the one that answers for it" */
+    it("prices the primary's first enabled fallback", () => {
+      const table = tableOf({
+        backends: { "decision-a": { ...off, fallbacks: ["decision-b"] } },
+        entry: { primary: "decision-a" },
+      });
+
+      const estimate = estimateOf({ table, mode: "instant" });
+
+      expect(estimate).toMatchObject({ outcome: "estimated", judgedTokens: tokens });
+      expect(priceOf(estimate)).toBeCloseTo((Math.round(tokens * 0.05 * 1_000) * MARKUP) / 1e9, 12);
+    });
+
+    /** @scenario "A switched-off backend is estimated as the one that answers for it" */
+    it("prices the escalation when no first leg can be asked, without the sureness words", () => {
+      const table = tableOf({
+        backends: { "decision-a": { ...off, fallbacks: [] } },
+        entry: { primary: "decision-a", escalateTo: "llm-b", threshold: 0.6 },
+      });
+
+      expect(estimateOf({ table, mode: "instant" })).toEqual(estimateOf({ mode: "accurate" }));
+    });
+
+    /** @scenario "A switched-off backend is estimated as the one that answers for it" */
+    it("prices no gate and the hard branch when the gate is off", () => {
+      const gated = gatedRouteTable();
+      const table = {
+        ...gated,
+        backends: {
+          ...gated.backends,
+          "gate-a": { ...gated.backends["gate-a"]!, enabled: false },
+        },
+      };
+
+      expect(estimateOf({ table })).toEqual(estimateOf({ mode: "accurate" }));
+    });
+
+    /** @scenario "A switched-off backend is estimated as the one that answers for it" */
+    it("is unpriced when nothing can answer, or when the backend that answers has no price", () => {
+      const table = tableOf({
+        backends: { "decision-a": { ...off, fallbacks: [] } },
+        entry: { primary: "decision-a" },
+      });
+      const { "decision-a": _, ...backends } = PRICING.backends;
+
+      expect(estimateOf({ table, mode: "instant" })).toMatchObject({ outcome: "unpriced" });
+      expect(estimateOf({ pricing: { ...PRICING, backends } })).toEqual({
+        outcome: "unpriced",
+        judgedTokens: tokens,
+      });
     });
   });
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
-  it("counts the gate once per question, then the primary once per question", () => {
+  it("counts the gate once per question, then the primary once for them all", () => {
     const second = { ...Q, id: "q2", instructions: "is the user rude" };
     const gatedPricing: InstantEvalJudgeRoutePricing = {
       version: "test",
@@ -295,15 +368,11 @@ describe("the routed judge call's expected price", () => {
         }),
         questions: [instantEvalJudgeGateQuestionOf({ name: "difficulty_v1", id: question.id })],
       });
-    const primaryTokens = (question: InstantEvalQuestion) =>
-      estimateInstantEvalRequestTokens({ text: TEXT, questions: [question] });
     const asked = [Q, second];
+    const primaryTokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: asked });
     const costNanoUsd = asked.reduce(
-      (sum, question) =>
-        sum +
-        Math.round(gateTokens(question) * 0.05 * 1_000) +
-        Math.round(primaryTokens(question) * 0.1 * 1_000),
-      0,
+      (sum, question) => sum + Math.round(gateTokens(question) * 0.05 * 1_000),
+      Math.round(primaryTokens * 0.1 * 1_000),
     );
 
     const estimate = estimateOf({
@@ -314,32 +383,24 @@ describe("the routed judge call's expected price", () => {
 
     expect(estimate).toMatchObject({
       outcome: "estimated",
-      judgedTokens: asked.reduce(
-        (sum, question) => sum + gateTokens(question) + primaryTokens(question),
-        0,
-      ),
+      judgedTokens: asked.reduce((sum, question) => sum + gateTokens(question), primaryTokens),
     });
     expect(priceOf(estimate)).toBeCloseTo((costNanoUsd * MARKUP) / 1e9, 12);
   });
 
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
-  it("counts a pair's second backend, and sends a single-send backend once for all questions", () => {
+  it("counts both backends of a pair, each sent once for all questions", () => {
     const second = { ...Q, id: "q2", instructions: "is the user rude" };
     const asked = [Q, second];
-    const perQuestion = asked.map((question) =>
-      estimateInstantEvalRequestTokens({ text: TEXT, questions: [question] }),
-    );
     const together = estimateInstantEvalRequestTokens({ text: TEXT, questions: asked });
-    // instant mode on a short text pairs a per-question backend with a single-send backend.
-    const costNanoUsd =
-      perQuestion.reduce((sum, tokens) => sum + Math.round(tokens * 0.1 * 1_000), 0) +
-      Math.round(together * 0.05 * 1_000);
+    // instant mode on a short text pairs the two decision models.
+    const costNanoUsd = Math.round(together * 0.1 * 1_000) + Math.round(together * 0.05 * 1_000);
 
     const estimate = estimateOf({ mode: "instant", questions: asked });
 
     expect(estimate).toMatchObject({
       outcome: "estimated",
-      judgedTokens: perQuestion[0]! + perQuestion[1]! + together,
+      judgedTokens: 2 * together,
     });
     expect(priceOf(estimate)).toBeCloseTo((costNanoUsd * MARKUP) / 1e9, 12);
   });

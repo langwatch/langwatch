@@ -103,7 +103,7 @@ function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimat
 }
 
 const WITHHELD_NOTE = {
-  no_decision_model: "Turn on Instant Evals in the trace search bar to see a cost",
+  no_decision_model: "Set up a decision model to see a cost",
   no_model_picked: "Pick a decision model to see a cost",
   model_not_callable: "Pick a model your project can call to see a cost",
 } as const;

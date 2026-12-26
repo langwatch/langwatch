@@ -239,6 +239,19 @@ Feature: Cost strip for a draft online evaluation
       And the call is priced as routed
 
     @unit
+    Scenario: A draft's question kinds and question count have to agree
+      Given a draft that names the kind of each question a Decision model asks
+      When it names a number of questions that differs
+      Then the draft is refused, naming the kinds
+      And with no number named, one question is priced for each kind
+
+    @unit
+    Scenario: A decision call is priced on the text the judge sends
+      Given a conversation longer than the room a Decision model's questions leave
+      When the viewer asks for the estimate
+      Then the route and the price are asked for the text cut to that room, as the judge cuts it
+
+    @unit
     Scenario: With no hosted classifier every hosted draft is priced as routed, flags off
       Given the deployed route table names no hosted classifier
       And no routing flag is on
@@ -286,6 +299,7 @@ Feature: Cost strip for a draft online evaluation
       And each question is sent with its kind, and a draft that names no kind asks yes or no questions
       And the answer says the price is the expected charge on LangWatch Instant (preview)
       And a judge that says unrouted or cannot be read leaves the decision rate
+      And a judge that knows no price for the call leaves it unpriced, never at 0
 
     @unit
     Scenario: A code check costs nothing

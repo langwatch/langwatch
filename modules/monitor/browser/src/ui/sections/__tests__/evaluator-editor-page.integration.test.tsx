@@ -477,11 +477,14 @@ describe("given a new evaluator", () => {
       { timeout: 3_000 },
     );
     expect(screen.queryByText(/per 1,000/)).not.toBeInTheDocument();
+    await row("trace_1");
+    expect(screen.getByTestId("judge-test-summary")).not.toHaveTextContent("to run");
     await user().click(model);
     await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
     expect(
       await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
     ).toBeVisible();
+    expect(screen.getByTestId("judge-test-summary")).toHaveTextContent("to run");
   });
 
   /** @scenario "Specialised model opens the ready-made evaluators" */

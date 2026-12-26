@@ -29,8 +29,17 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When its price is estimated
     Then each kind is priced on its own slot, and a guardrail as the same check run directly
     And an LLM backend counts the prompt and the text once per question, plus an answer for each
+    And a decision model counts the text once for all its questions, and once for kinds that share the send
     And an answer counts the output tokens the backend's prices name, else a fixed allowance
     And a new route table or price list changes the estimate with no code change
+
+  @unit
+  Scenario: A switched-off backend is estimated as the one that answers for it
+    Given a route whose primary or gate is switched off
+    When the price of a call on it is estimated
+    Then the primary's first enabled fallback is priced, or the escalation when it has none
+    And a gate that is off is not priced, and its questions are priced on the escalation
+    And a call no priced backend can answer has no price, never a price of 0
 
   @unit
   Scenario: An LLM asked how sure it is is estimated with the longer prompt it is sent

@@ -60,7 +60,11 @@ function withheldOf({
   isModelCallable: boolean;
 }): Extract<CostEstimate, { status: "estimated" }>["withheld"] {
   if (judge.engine === "llm_judge") return isModelCallable ? undefined : "model_not_callable";
-  if (judge.engine !== "decision" || decisionModels.status !== "ready") return undefined;
-  if (decisionModels.models.length === 0) return "no_decision_model";
-  return judge.decisionModel ? undefined : "no_model_picked";
+  if (judge.engine !== "decision") return undefined;
+  const isPicked = judge.decisionModel !== "";
+  if (decisionModels.status === "ready" && decisionModels.models.length === 0) {
+    // A picked model may be the hosted one, which this member is not shown.
+    if (!isPicked || !decisionModels.isHostedUnread) return "no_decision_model";
+  }
+  return isPicked ? undefined : "no_model_picked";
 }
