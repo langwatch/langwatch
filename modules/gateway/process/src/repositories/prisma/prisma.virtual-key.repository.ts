@@ -278,9 +278,12 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     );
   }
 
-  async findUnrevokedInOrganization(organizationId: string): Promise<VirtualKeyWithScopes[]> {
+  async findUnrevokedInOrganization(
+    organizationId: string,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<VirtualKeyWithScopes[]> {
     return toVirtualKeyRecordsFrom(
-      this.client().virtualKey.findMany({
+      this.client(transaction).virtualKey.findMany({
         where: { organizationId, revokedAt: null },
         include: {
           scopes: true,
