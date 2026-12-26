@@ -87,6 +87,13 @@ Feature: Vendor span canonicalisation
 
   Rule: OpenInference canonicalises its spans to the shared shape
 
+    @unit @regression
+    Scenario: A Google ADK invocation exposes the user message and final reply
+      Given an OpenInference invocation with a new message and a final event
+      When the span is canonicalised
+      Then the input and output messages preserve the order of the text parts
+      And the original invocation arguments and event remain available
+
     @unimplemented
     Scenario: A span emitted by OpenInference instrumentation canonicalises to the shared shape
 

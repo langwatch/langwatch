@@ -1,4 +1,4 @@
-/** Maps OpenInference span kind, context, and token usage to canonical keys. */
+/** Maps OpenInference span kind, context, messages and token usage to canonical keys. */
 
 import { ATTR_KEYS } from "./attributeKeys.ts";
 import {
@@ -6,8 +6,9 @@ import {
   type ExtractorContext,
   takeAttribute,
 } from "./canonicalAttributes.ts";
-import { ALLOWED_SPAN_TYPES } from "./canonicalExtraction.ts";
-import { asNumber } from "./canonicalGuard.ts";
+import { ALLOWED_SPAN_TYPES, recordValueType } from "./canonicalExtraction.ts";
+import { asNumber, isRecord } from "./canonicalGuard.ts";
+import { convertGeminiContent } from "./geminiContent.ts";
 
 export class OpenInferenceCanonicaliserService implements AttributeCanonicaliser {
   static create(): OpenInferenceCanonicaliserService {
@@ -116,9 +117,40 @@ export class OpenInferenceCanonicaliserService implements AttributeCanonicaliser
     }
   }
 
+  private applyAdkInvocation(ctx: ExtractorContext): void {
+    if (
+      ctx.span.instrumentationScope.name !== "openinference.instrumentation.google_adk" ||
+      !ctx.span.name.startsWith("invocation [")
+    ) {
+      return;
+    }
+
+    // Keep the envelopes for the legacy OTel pass so the full run config and event stay available.
+    const { attrs } = ctx.bag;
+    for (const [source, field, defaultRole, target] of [
+      [ATTR_KEYS.INPUT_VALUE, "new_message", "user", ATTR_KEYS.GEN_AI_INPUT_MESSAGES],
+      [ATTR_KEYS.OUTPUT_VALUE, "content", "assistant", ATTR_KEYS.GEN_AI_OUTPUT_MESSAGES],
+    ] as const) {
+      const payload = attrs.get(source);
+      if (!isRecord(payload) || attrs.has(target) || ctx.out[target] !== void 0) {
+        continue;
+      }
+
+      const messages = convertGeminiContent({ content: payload[field], defaultRole });
+      if (messages.length === 0) {
+        continue;
+      }
+
+      ctx.setAttr(target, messages);
+      recordValueType(ctx, target, "chat_messages");
+      ctx.recordRule(`${this.id}:google_adk.${field}->${target}`);
+    }
+  }
+
   apply(ctx: ExtractorContext): void {
     this.applySpanType(ctx);
     this.applyIdentity(ctx);
     this.applyTokenCounts(ctx);
+    this.applyAdkInvocation(ctx);
   }
 }
