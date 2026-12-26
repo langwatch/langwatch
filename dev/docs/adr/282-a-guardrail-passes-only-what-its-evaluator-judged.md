@@ -16,7 +16,7 @@
 
 ## Decision
 
-1. **One switch.** The rules below apply while the project has `release_online_evaluations_editor` on. With it off, or when the flag cannot be read within 2 seconds, every call answers as before: a judge that fails lets the request through.
+1. **One switch.** The rules below apply while the project has `release_online_evaluations_editor` on. With it off, or when the flag cannot be read within 2 seconds, every call answers as before: a judge that fails lets the request through. One case does not: a code evaluator that got no free slot to run in answers `passed: false` with the flag off too, as a timeout does.
 2. **Not judged is not passed.** An evaluator that errors, throws, skips or is not found, a judge whose provider refuses included, or that answers no pass, fail or score, answers `passed: false` with a `code` and a reason. An evaluation someone switched off still answers `skipped` with `passed: true`: it was turned off on purpose. So does a PII guardrail that is not paid for (ADR-213).
 3. **These answers are HTTP 200.** The status is 200 so that installed SDKs read the body. A call cut by a deploy stays a retryable 499, now with `passed: false`. Authentication, size and malformed body refusals, and a key that may not run evaluations, stay 4xx, because they happen before the guardrail is known.
 4. **Two deadlines.** The evaluator is stopped at 28 seconds and its timeout is recorded. The whole call answers at 30 seconds, also when the time went to reading the flag or finding the evaluator. A verdict waits at most 1 second for its cost and its record to be written; after that it is answered and they are written behind the answer. A refused cost write does not change the verdict.

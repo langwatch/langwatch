@@ -303,3 +303,9 @@ Feature: Any evaluation answers as a guardrail
     Given a project with release_online_evaluations_editor off
     When a guardrail whose evaluator errors is called
     Then it answers passed true
+
+  @integration
+  Scenario: A code evaluator guardrail that got no free slot does not pass
+    Given a code evaluator whose code never started, as too many code runs were in progress
+    When a guardrail call runs it, with release_online_evaluations_editor on or off
+    Then it answers 200 with passed false and says to try again

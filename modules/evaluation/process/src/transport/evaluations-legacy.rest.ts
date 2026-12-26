@@ -1654,7 +1654,8 @@ function publishedResult({
   checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
-    const { kind, hint, message } = evaluatorResultFailureOf(result);
+    const { cause, kind, hint, message } = evaluatorResultFailureOf(result);
+    const passesUnrun = guardrailPassesWhenUnrun({ evaluatorType: checkType, kind, cause });
 
     return {
       status: "error",
@@ -1663,9 +1664,7 @@ function publishedResult({
       ...(failsClosed ? { code: kind } : {}),
       hint,
       details: message,
-      ...(isGuardrail
-        ? { passed: !failsClosed && guardrailPassesWhenUnrun({ evaluatorType: checkType, kind }) }
-        : {}),
+      ...(isGuardrail ? { passed: !failsClosed && passesUnrun } : {}),
     };
   }
 

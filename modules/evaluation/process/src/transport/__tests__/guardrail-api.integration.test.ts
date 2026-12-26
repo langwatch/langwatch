@@ -14,7 +14,11 @@ import type {
   RunEvaluatorInput,
   SavedEvaluatorResolution,
 } from "@langwatch/evaluation-contract";
-import { EvaluatorNotFoundError, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  EvaluatorNotFoundError,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization, restTestProjectDoor } from "@langwatch/test-harness/trpc-members";
@@ -570,6 +574,29 @@ describe("given a guardrail whose evaluator did not judge", () => {
 
     expect(body).toMatchObject({ status: "error", passed: true });
     expect(body).not.toHaveProperty("code");
+  });
+
+  /** @scenario "A code evaluator guardrail that got no free slot does not pass" */
+  it.each([true, false])("does not pass busy code with the flag on: %s", async (isOn) => {
+    const { post } = door({
+      isOn,
+      resolveSavedEvaluator: async () => CODE,
+      runEvaluator: async () => ({
+        status: "error",
+        error_type: CODE_ENGINE_ERROR_TYPES.busy,
+        details: "no turn came free",
+        traceback: [],
+      }),
+    });
+
+    const { status, body } = await post(CODE_PATH, { data: { reply: "Done", order: ORDER } });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      status: "error",
+      passed: false,
+      hint: "Too many code evaluators are running at once. Try again in a moment.",
+    });
   });
 });
 
