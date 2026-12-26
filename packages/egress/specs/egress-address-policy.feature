@@ -24,6 +24,12 @@ Feature: Egress address policy and the pinned fetch
     Then the line holds the address's origin and nothing after it
 
   @unit
+  Scenario: A log line calls an outbound address by the name its caller gave
+    Given a caller that knows of a secret in an address's host and names the address for log lines
+    When the address is admitted, refused, cannot be resolved or redirects to its own origin
+    Then every line that would name the address or its host holds the given name
+
+  @unit
   Scenario: A fully-qualified hostname with a trailing dot is judged as the same name
     When a destination names a hostname with one trailing dot
     Then it is judged exactly as the hostname without the dot

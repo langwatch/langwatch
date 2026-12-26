@@ -41,6 +41,8 @@ export interface ScenarioHttpResponse {
 export interface ScenarioHttp {
   fetch(input: {
     url: string;
+    /** What log lines call the address. */
+    logName: string;
     init: { method: string; headers: Record<string, string>; body?: string };
   }): Promise<ScenarioHttpResponse>;
 }
@@ -356,6 +358,7 @@ export class HttpSerializedHttpAgentChannel extends SerializedAgentChannel {
       }
       response = await this.httpPort.fetch({
         url,
+        logName: loggedUrl,
         init: {
           method,
           headers,
