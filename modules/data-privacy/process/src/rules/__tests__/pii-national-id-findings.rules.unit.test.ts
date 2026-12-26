@@ -345,7 +345,7 @@ describe("maskNationalIdsInText", () => {
     expect(merged.anonymized).toBeUndefined();
   });
 
-  it("masks a CPF that stands past the native engine's scan limit", () => {
+  it("masks a CPF that stands past 250,000 characters", () => {
     const text = `${"a".repeat(250_001)} CPF 123.456.789-09`;
 
     expect(maskNationalIdsInText(text)).toBe(`${"a".repeat(250_001)} CPF [BR_CPF]`);

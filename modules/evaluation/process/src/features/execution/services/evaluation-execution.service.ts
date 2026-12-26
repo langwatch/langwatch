@@ -18,6 +18,7 @@ import {
   type EvaluatorTypes,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
+  isExactCheckType,
   isLlmJudgeEvaluator,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
@@ -55,6 +56,7 @@ import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluat
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
+import { EvaluationExactCheckService } from "./evaluation-exact-check.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
@@ -227,6 +229,7 @@ export class EvaluationExecutionService {
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly languageDetection: EvaluationLanguageDetectionService;
+  private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
 
@@ -239,6 +242,7 @@ export class EvaluationExecutionService {
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     const { langevalsRun } = this;
     this.languageDetection = EvaluationLanguageDetectionService.create({ ...deps, langevalsRun });
+    this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
     this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
   }
@@ -482,6 +486,10 @@ export class EvaluationExecutionService {
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
       return this.languageDetection.run({ ...run, evaluator });
+    }
+    if (isExactCheckType(builtInType)) {
+      const exactCheck = { ...run, evaluatorType: builtInType, evaluator };
+      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }

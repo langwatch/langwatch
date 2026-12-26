@@ -7,11 +7,12 @@
 import {
   compilePiiExceptPatterns,
   ESSENTIAL_PII_ENTITIES,
+  type EssentialPiiOptions,
   maskEssentialPii,
-  redactEssentialPiiInText,
 } from "./essentialPii.ts";
 import { reservesTraceAddress } from "./identifierHoldout.ts";
 import { mayHoldJson, TextScan } from "./jsonEscapes.ts";
+import { inOneGo, inTurns, pauseIn, type ScanSteps } from "./scanSteps.ts";
 import {
   compileSecretPatterns,
   isSensitiveAttributeKey,
@@ -54,8 +55,10 @@ export function nativePiiEntitiesForPolicy(policy: RedactionPolicy): "all" | str
   }
 }
 
+type RedactedText = { text: string; redactedCount: number };
+
 /** The passes over text that may hold JSON: every one marks its ranges, applied at the end. */
-function redactJsonText({
+function* redactJsonText({
   text,
   isStrict,
   secretOptions,
@@ -64,34 +67,23 @@ function redactJsonText({
   text: string;
   isStrict: boolean;
   secretOptions: Parameters<typeof secretRules>[0] | null;
-  piiOptions: Omit<Parameters<typeof maskEssentialPii>[0], "scan"> | null;
-}): { text: string; redactedCount: number } {
+  piiOptions: EssentialPiiOptions | null;
+}): ScanSteps<RedactedText> {
   const scan = new TextScan(text);
   let redactedCount = secretOptions ? scan.replace(secretRules(secretOptions)) : 0;
-  if (piiOptions) redactedCount += maskEssentialPii({ scan, ...piiOptions });
+  if (piiOptions) redactedCount += yield* maskEssentialPii({ scan, ...piiOptions });
   if (isStrict) {
     const edits = scan.edits.length;
     redactedCount += scan.maskJoinedPasswords(SECRETS_REDACTION_MARKER);
     // A password masked with the text after it may end inside a number, so look once more.
-    if (scan.edits.length > edits && piiOptions) maskEssentialPii({ scan, ...piiOptions });
+    if (scan.edits.length > edits && piiOptions) yield* maskEssentialPii({ scan, ...piiOptions });
   }
+  yield* pauseIn(text);
   return { text: scan.redacted(), redactedCount };
 }
 
-/**
- * Runs secrets then essential PII, the floor even at `strict` — scrubbed
- * here so nothing leaks while the external names/locations service is
- * unreachable. `shouldTreatAsIdentifier` exempts values that joins rely on.
- */
-export function redactStringNative({
-  text,
-  policy,
-  compiledSecretPatterns,
-  compiledPiiExceptions,
-  isAttributeValue = false,
-  skipSecretRuleIds,
-  shouldTreatAsIdentifier = false,
-}: {
+/** One string to redact; `shouldTreatAsIdentifier` exempts values that joins rely on. */
+export type NativeStringInput = {
   text: string;
   policy: RedactionPolicy;
   compiledSecretPatterns?: readonly RegExp[];
@@ -99,7 +91,30 @@ export function redactStringNative({
   isAttributeValue?: boolean;
   skipSecretRuleIds?: readonly string[];
   shouldTreatAsIdentifier?: boolean;
-}): { text: string; redactedCount: number } {
+};
+
+/**
+ * Runs secrets then essential PII, the floor even at `strict` — scrubbed
+ * here so nothing leaks while the external names/locations service is unreachable.
+ */
+export function redactStringNative(input: NativeStringInput): RedactedText {
+  return inOneGo(redactString(input));
+}
+
+/** `redactStringNative` for a server: a long text gives the event loop a turn between slices. */
+export function redactStringInTurns(input: NativeStringInput): Promise<RedactedText> {
+  return inTurns(redactString(input));
+}
+
+function* redactString({
+  text,
+  policy,
+  compiledSecretPatterns,
+  compiledPiiExceptions,
+  isAttributeValue = false,
+  skipSecretRuleIds,
+  shouldTreatAsIdentifier = false,
+}: NativeStringInput): ScanSteps<RedactedText> {
   const secretOptions = policy.secrets.enabled
     ? { customPatterns: compiledSecretPatterns, skipRuleIds: skipSecretRuleIds }
     : null;
@@ -116,15 +131,17 @@ export function redactStringNative({
 
   if (typeof text === "string" && mayHoldJson(text)) {
     const isStrict = needsStrictAnalysis(policy);
-    return redactJsonText({ text, isStrict, secretOptions, piiOptions });
+    return yield* redactJsonText({ text, isStrict, secretOptions, piiOptions });
   }
 
   const secrets = secretOptions
     ? redactSecretsInText({ text, ...secretOptions })
     : { text, redactedCount: 0 };
-  if (!piiOptions) return secrets;
-  const pii = redactEssentialPiiInText({ text: secrets.text, ...piiOptions });
-  return { text: pii.text, redactedCount: secrets.redactedCount + pii.redactedCount };
+  if (!piiOptions || typeof text !== "string" || text.length === 0) return secrets;
+  const scan = new TextScan(secrets.text);
+  const redactedCount = yield* maskEssentialPii({ scan, ...piiOptions });
+  yield* pauseIn(text);
+  return { text: scan.redacted(), redactedCount: secrets.redactedCount + redactedCount };
 }
 
 /**
@@ -160,25 +177,37 @@ function isSensitiveSecretAttribute({
  * the whole value regardless of shape; otherwise it runs the normal native
  * passes. An identifier-named key ({@link isIdentifierAttributeName}) skips both.
  */
-export function redactAttributeNative({
-  key,
-  value,
-  policy,
-  compiledSecretPatterns,
-  compiledPiiExceptions,
-}: {
+export function redactAttributeNative(input: NativeAttributeInput): RedactedText {
+  return inOneGo(redactAttribute(input));
+}
+
+/** `redactAttributeNative` for a server, as `redactStringInTurns` is. */
+export function redactAttributeInTurns(input: NativeAttributeInput): Promise<RedactedText> {
+  return inTurns(redactAttribute(input));
+}
+
+export type NativeAttributeInput = {
   key: string;
   value: string;
   policy: RedactionPolicy;
   compiledSecretPatterns?: readonly RegExp[];
   compiledPiiExceptions?: readonly RegExp[];
-}): { text: string; redactedCount: number } {
+};
+
+function* redactAttribute({
+  key,
+  value,
+  policy,
+  compiledSecretPatterns,
+  compiledPiiExceptions,
+}: NativeAttributeInput): ScanSteps<RedactedText> {
   const reservesAnAddress = reservesTraceAddress({ key, value });
   const namesAnIdentifier = isIdentifierAttributeName(key);
+
   if (isSensitiveSecretAttribute({ policy, value, namesAnIdentifier, key })) {
     return { text: SECRETS_REDACTION_MARKER, redactedCount: 1 };
   }
-  return redactStringNative({
+  return yield* redactString({
     text: value,
     policy,
     skipSecretRuleIds: namesAnIdentifier ? SHAPE_ONLY_SECRET_RULE_IDS : undefined,

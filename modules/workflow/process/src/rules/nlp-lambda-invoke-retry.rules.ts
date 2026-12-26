@@ -22,6 +22,11 @@ const CONNECT_FAILED_ERROR_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AG
 
 type InvokeFailure = { name?: unknown; code?: unknown; cause?: { code?: unknown } | null } | null;
 
+/** Whether AWS refused the invoke for load; an invoke that still throws was already retried. */
+export function isInvokeThrottled(error: unknown): boolean {
+  return error instanceof Error && INVOKE_REFUSED_ERROR_NAMES.has(error.name);
+}
+
 /** True only for a failure that proves the function never started; anything else is ambiguous. */
 export function invokeNeverStarted(error: unknown): boolean {
   const failure = (typeof error === "object" ? error : null) as InvokeFailure;
