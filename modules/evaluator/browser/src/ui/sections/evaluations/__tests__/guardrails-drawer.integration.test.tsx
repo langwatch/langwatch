@@ -202,6 +202,7 @@ describe("GuardrailsDrawer", () => {
 
       await waitFor(() => expect(document.body.textContent).toContain("thread_id=thread_id"));
       expect(document.body.textContent).not.toContain('"conversation"');
+      expect(document.body.textContent).toContain('"input": user_input');
     });
 
     /** @scenario "A Deterministic evaluator shows why it cannot be a guardrail" */
