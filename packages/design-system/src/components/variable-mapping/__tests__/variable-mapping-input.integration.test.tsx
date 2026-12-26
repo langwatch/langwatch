@@ -6,9 +6,11 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { renderWithDesignSystem } from "../../../testing/index.tsx";
+import { Popover } from "../../overlays/popover.tsx";
 import type { AvailableSource } from "../types.ts";
 import { VariableMappingInput } from "../variable-mapping-input.tsx";
 
@@ -57,6 +59,26 @@ describe("VariableMappingInput", () => {
         "data-missing-column",
         "true",
       );
+    });
+  });
+
+  describe("given the picker sits in an open popover", () => {
+    /** @scenario "A field picker inside a popover opens its list above it" */
+    it("draws its list above the popover", async () => {
+      const layer = { "data-testid": "popover-layer" };
+      renderWithDesignSystem(
+        <Popover.Root open>
+          <Popover.Content positionerProps={layer}>
+            <VariableMappingInput availableSources={sources} />
+          </Popover.Content>
+        </Popover.Root>,
+      );
+
+      await userEvent.click(await screen.findByRole("textbox"));
+
+      const layerOf = (testId: string) =>
+        Number(getComputedStyle(screen.getByTestId(testId)).zIndex);
+      expect(layerOf("mapping-dropdown")).toBeGreaterThan(layerOf("popover-layer"));
     });
   });
 });
