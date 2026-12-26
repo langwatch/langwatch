@@ -13,6 +13,7 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
+import type { KeptCondition, KeptConditions } from "@langwatch/monitor-contract/draft";
 import { X } from "lucide-react";
 import { useId } from "react";
 
@@ -24,8 +25,6 @@ import {
   isRetiredConditionField,
   withConditionField,
   type ConditionsApply,
-  type KeptCondition,
-  type KeptConditions,
 } from "../../model/online-evaluation-preconditions.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 

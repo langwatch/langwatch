@@ -443,7 +443,6 @@ export function useEvaluatorForm({
     projectId,
     judge: heldJudge,
     setJudge,
-    enabled: true,
   });
   const piiUnavailable = usePiiModelUnavailability({ projectId, enabled: judge.engine === "pii" });
   const trimmed = name.trim();

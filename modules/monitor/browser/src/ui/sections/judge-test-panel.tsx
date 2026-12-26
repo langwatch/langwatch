@@ -171,6 +171,8 @@ function datasetAdderOf({
 
 type JudgeTestPanelProps = Readonly<{
   projectId: string;
+  /** Absent for a new evaluator. */
+  evaluatorId: string | undefined;
   judge: JudgeDraft;
   write: JudgeWrite;
   variables: readonly string[];
@@ -194,6 +196,7 @@ type JudgeTestPanelProps = Readonly<{
 
 export function JudgeTestPanel({
   projectId,
+  evaluatorId,
   judge,
   write,
   variables,
@@ -332,6 +335,7 @@ export function JudgeTestPanel({
       {isMounted(TRACES_SOURCE) && (
         <QuerySource
           projectId={projectId}
+          evaluatorId={evaluatorId}
           start={start}
           own={work.query}
           onOwnQuery={held.query}
@@ -348,6 +352,7 @@ export function JudgeTestPanel({
           <QuerySource
             key={origin.monitor.id}
             projectId={projectId}
+            evaluatorId={evaluatorId}
             origin={origin}
             judge={judge}
             variables={variables}

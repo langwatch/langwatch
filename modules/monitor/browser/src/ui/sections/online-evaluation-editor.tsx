@@ -23,6 +23,7 @@ import {
   useFollowUpSave,
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
+import { useEvaluationDraft } from "../../behavior/open-drafts.store.ts";
 import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
@@ -54,6 +55,7 @@ import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-eval
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
+import { openedEvaluationOf } from "../../model/online-evaluation-opened-draft.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
   checkedConditionsOf,
@@ -541,14 +543,12 @@ export function OnlineEvaluationEditor({
   const canViewCost = host.hasPermission("cost:view");
   const origin = edit?.origin;
   const listHref = `/${projectSlug}/online-evaluations`;
-  const what = useWhatToEvaluate({
+  const held = useEvaluationDraft({
     projectId,
-    initialStatement: origin?.monitor.query ?? start?.statement,
-    isSaved: origin !== undefined,
-    initialLevel: origin?.monitor.level ?? start?.level,
-    initialEndRule: origin?.monitor.endRule,
-    initialSchedule: origin?.monitor.schedule,
+    monitorId: origin?.monitor.id,
+    opens: () => openedEvaluationOf({ projectId, origin, start }),
   });
+  const what = useWhatToEvaluate({ projectId, held });
   const langy = useLangyEdit({ what, firstTab: "plain" });
   const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
@@ -561,6 +561,7 @@ export function OnlineEvaluationEditor({
   };
   const form = useOnlineEvaluationForm({
     projectId,
+    held,
     what,
     origin,
     assignedLabels: versions.labels.map((row) => row.label),

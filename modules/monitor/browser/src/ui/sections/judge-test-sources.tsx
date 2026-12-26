@@ -186,6 +186,7 @@ function QueryCard({
  */
 export function QuerySource({
   projectId,
+  evaluatorId,
   origin,
   start,
   own,
@@ -199,6 +200,8 @@ export function QuerySource({
   children,
 }: {
   projectId: string;
+  /** The evaluator tested; absent until it is saved. */
+  evaluatorId: string | undefined;
   /** The online evaluation whose query it is; absent for the member's own. */
   origin?: EditOrigin | undefined;
   start?: TemplateStart | undefined;
@@ -214,7 +217,7 @@ export function QuerySource({
   onQuery?: (query: SharedQuery) => void;
   children: (view: RowsView) => ReactNode;
 }) {
-  const query = useQueryRows({ projectId, origin, start, own, variables, isShown });
+  const query = useQueryRows({ projectId, evaluatorId, origin, start, own, variables, isShown });
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
   const { what, picks } = query;
   const langy = useLangyEdit({ what, firstTab: "plain", saved });

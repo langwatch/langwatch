@@ -4,36 +4,39 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
+import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import {
+  acceptQuery,
   type BatchSchedule,
   codeInputsOf,
-  codeWithRename,
-  DEFAULT_JUDGE,
-  detectVariableRename,
+  editJudge,
+  type EditorDraft,
   type EndRuleIssues,
   endRuleOf,
+  fillModel,
   hasEndRuleIssues,
   isSameJudge,
   type JudgeDraft,
   judgeIssuesOf,
   judgeOverSelection,
   judgeRunOf,
-  type JudgeSource,
-  judgeSourceOf,
   type JudgeWrite,
   judgeWriteOf,
+  type KeptCondition,
+  type KeptConditions,
   type NamedExpression,
   type QuerySelection,
+  readDailyCap,
   savedCheckTypeOf,
   type SavedEvaluator,
-  sourceAfterEdit,
-  sourceOverQuery,
-  sourceWithRename,
-  type VariableRename,
-  withQueryColumnFor,
+  sentConditionsOf,
+  setConditions,
+  setDailyCap,
+  setLabel,
+  setName,
+  setSample,
 } from "@langwatch/monitor-contract/draft";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
 import {
@@ -46,22 +49,17 @@ import {
   endRuleRefusalOf,
   hasIssues,
   queryRefusalOf,
-  readDailyCap,
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
+import { savedLabelOf } from "../model/online-evaluation-opened-draft.ts";
 import { ownInputsOf, type OwnInputs } from "../model/online-evaluation-own-inputs.ts";
-import {
-  keptConditionsIssueOf,
-  keptConditionsOf,
-  sentConditionsOf,
-  type KeptCondition,
-  type KeptConditions,
-} from "../model/online-evaluation-preconditions.ts";
+import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
+import type { HeldDraft } from "./open-drafts.store.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
-import { useJudgeWithModel, type DefaultJudgeModel } from "./use-default-judge-model.ts";
+import { useDefaultJudgeModel, type DefaultJudgeModel } from "./use-default-judge-model.ts";
 import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
@@ -221,19 +219,6 @@ function issuesOf({
   };
 }
 
-/** A deterministic result column the query stopped selecting follows it to one it selects. */
-function judgeOverQuery({
-  judge,
-  variables,
-}: {
-  judge: JudgeDraft;
-  variables: readonly string[];
-}): JudgeDraft {
-  if (judge.engine !== "query") return judge;
-  const query = withQueryColumnFor(judge.query, variables);
-  return query === judge.query ? judge : { ...judge, query };
-}
-
 /**
  * Each variable the judge is given once: the query's, or the evaluation's own inputs while the
  * query selects none, then those of the evaluation it follows.
@@ -254,44 +239,68 @@ function givenVariablesOf({
   return [...given.values()];
 }
 
-/**
- * The judge shown, worked out each time from the one last typed or saved and the accepted query.
- * Only a deterministic column it moved to is kept, so the old one back does not revert it.
- */
-function useJudgeOverQuery({
-  heldSource,
-  setSource,
-  given,
+/** What the judge is given, and the selection its text is shown over once the query was read. */
+function readGiven({
   what,
+  origin,
+  judge,
 }: {
-  heldSource: JudgeSource;
-  setSource: (source: JudgeSource) => void;
-  given: readonly NamedExpression[];
-  what: Pick<WhatToEvaluate, "variablesLevel" | "isRead">;
-}): { judge: JudgeDraft; setJudge: (judge: JudgeDraft) => void } {
-  const [seen, setSeen] = useState(given);
-  const rename = detectVariableRename({ before: seen, after: given });
-  if (JSON.stringify(seen) !== JSON.stringify(given)) setSeen(given);
+  what: WhatToEvaluate;
+  origin: EditOrigin | undefined;
+  judge: JudgeDraft;
+}): {
+  ownInputs: OwnInputs | undefined;
+  given: NamedExpression[];
+  variables: string[];
+  selection: QuerySelection;
+} {
+  const ownInputs = ownInputsOf({
+    origin,
+    judge,
+    hasQueryVariables: what.parts.variables.length > 0,
+    level: what.level,
+    isBatch: what.isBatch,
+    codeInputs: origin ? codeInputsOf(origin.base) : [],
+  });
+  const given = givenVariablesOf({ what, ownInputs });
   const variables = given.map((variable) => variable.name);
-  const selection: QuerySelection = {
+  const selection = {
     level: what.variablesLevel,
     variables: what.isRead ? variables : undefined,
   };
-  const named =
-    rename === undefined ? heldSource : sourceWithNewName({ source: heldSource, rename });
-  const source = sourceOverQuery({ source: named, selection });
-  if (source !== heldSource) setSource(source);
-  const shown = judgeOverSelection({ source, selection });
-  const setJudge = (next: JudgeDraft) => setSource(sourceAfterEdit({ source, next, selection }));
-  const judge = judgeOverQuery({ judge: shown, variables });
-  if (judge !== shown) setJudge(judge);
-  return { judge, setJudge };
+  return { ownInputs, given, variables, selection };
 }
 
-/** A renamed variable read under its new name by the words and the code. */
-function sourceWithNewName({ source, rename }: { source: JudgeSource; rename: VariableRename }) {
-  const code = codeWithRename({ code: source.judge.code, rename });
-  return { ...sourceWithRename({ source, rename }), judge: { ...source.judge, code } };
+/**
+ * The draft fitted to the query read and to the project's default model, as the page shows it.
+ * What it corrects is written back before the page is drawn, and is no edit of the member's.
+ */
+function useFittedDraft({
+  projectId,
+  held,
+  given,
+  selection,
+}: {
+  projectId: string;
+  held: HeldDraft<EditorDraft>;
+  given: readonly NamedExpression[];
+  selection: QuerySelection;
+}): { draft: EditorDraft; judge: JudgeDraft; defaultModel: DefaultJudgeModel } {
+  const { draft, edit } = held;
+  const read = acceptQuery({ draft, given, selection });
+  const onQuery = judgeOverSelection({ source: read.form.judge, selection });
+  const { defaultModel, model } = useDefaultJudgeModel({
+    projectId,
+    judge: onQuery,
+    enabled: onQuery.engine !== "specialised",
+  });
+  const fitted = model === undefined ? read : fillModel({ draft: read, model, selection });
+  useLayoutEffect(() => {
+    // An edit made since this was drawn is fitted when it is drawn itself.
+    if (fitted !== draft) edit((now) => (now === draft ? fitted : now));
+  });
+  const judge = judgeOverSelection({ source: fitted.form.judge, selection });
+  return { draft: fitted, judge, defaultModel };
 }
 
 /**
@@ -406,13 +415,6 @@ function writtenJudgeOf(input: Parameters<typeof judgeSaveOf>[0]): string {
   return JSON.stringify(judgeSaveOf(input).write);
 }
 
-/** The label an edit opens on: none once the evaluator that had it is gone. */
-function labelOf(origin: EditOrigin | undefined): string | undefined {
-  return origin?.evaluatorId === undefined
-    ? undefined
-    : (origin.monitor.evaluatorLabel ?? undefined);
-}
-
 /** A label belongs to one evaluator, so another one starts on its latest version. */
 function labelAfterJudge({
   label,
@@ -427,11 +429,45 @@ function labelAfterJudge({
 }): string | undefined {
   const target = targetEvaluatorOf({ judge: next, origin });
   if (target === targetEvaluatorOf({ judge, origin })) return label;
-  return target === origin?.evaluatorId ? labelOf(origin) : undefined;
+  return target === origin?.evaluatorId ? savedLabelOf(origin) : undefined;
+}
+
+/** The member's edits of the form, each made on the draft as it is at that moment. */
+function formEditsOf({
+  edit,
+  judge,
+  selection,
+  origin,
+}: {
+  edit: HeldDraft<EditorDraft>["edit"];
+  /** The judge as the page shows it, which the member edits. */
+  judge: JudgeDraft;
+  selection: QuerySelection;
+  origin: EditOrigin | undefined;
+}): Pick<
+  OnlineEvaluationForm,
+  "setName" | "setJudge" | "setSample" | "setDailyCap" | "setLabel" | "setConditions"
+> {
+  return {
+    setName: (name) => edit((draft) => setName({ draft, name })),
+    setJudge: (next) =>
+      edit((draft) =>
+        setLabel({
+          draft: editJudge({ draft, shown: judge, next, selection }),
+          label: labelAfterJudge({ label: draft.form.label, judge, next, origin }),
+        }),
+      ),
+    setSample: (sample) => edit((draft) => setSample({ draft, sample })),
+    setDailyCap: (dailyCap) => edit((draft) => setDailyCap({ draft, dailyCap })),
+    setLabel: (label) => edit((draft) => setLabel({ draft, label })),
+    setConditions: (conditions) =>
+      edit((draft) => setConditions({ draft, conditions: { kind: "list", conditions } })),
+  };
 }
 
 export function useOnlineEvaluationForm({
   projectId,
+  held,
   what,
   origin,
   assignedLabels = [],
@@ -441,6 +477,8 @@ export function useOnlineEvaluationForm({
   isFollowUpBlocked,
 }: {
   projectId: string;
+  /** The draft the form edits; `what` is its query as read. */
+  held: HeldDraft<EditorDraft>;
   what: WhatToEvaluate;
   origin?: EditOrigin | undefined;
   /** The saved evaluator's labels that point at a version. */
@@ -460,18 +498,6 @@ export function useOnlineEvaluationForm({
   const monitor = origin?.monitor;
   // The start as it opened: a refetch of its evaluator must not part it from the judge held here.
   const [start] = useState(openedStart);
-  const [name, setName] = useState(monitor?.name ?? start?.name ?? "");
-  const [heldSource, setSource] = useState<JudgeSource>(() =>
-    judgeSourceOf({
-      judge: origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
-      level: what.variablesLevel,
-      followsDefaults: writesNewEvaluator({ origin, start }),
-    }),
-  );
-  const [sample, setSample] = useState(monitor?.sample ?? 1);
-  const [dailyCap, setDailyCap] = useState(initialDailyCapOf(monitor));
-  const [label, setLabel] = useState(() => labelOf(origin));
-  const [conditions, setKeptConditions] = useState<KeptConditions>(() => keptConditionsOf(origin));
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
   // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
@@ -484,37 +510,18 @@ export function useOnlineEvaluationForm({
 
   const api = useSaveApi();
 
-  const ownInputs = ownInputsOf({
-    origin,
-    judge: heldSource.judge,
-    hasQueryVariables: what.parts.variables.length > 0,
-    level: what.level,
-    isBatch: what.isBatch,
-    codeInputs: origin ? codeInputsOf(origin.base) : [],
-  });
-  const given = givenVariablesOf({ what, ownInputs });
-  const variables = given.map((variable) => variable.name);
-  const { judge: judgeOnQuery, setJudge } = useJudgeOverQuery({
-    heldSource,
-    setSource,
-    given,
+  const { ownInputs, given, variables, selection } = readGiven({
     what,
+    origin,
+    judge: held.draft.form.judge.judge,
   });
-  const { judge, defaultModel, filledModel } = useJudgeWithModel({
-    projectId,
-    judge: judgeOnQuery,
-    setJudge,
-    enabled: judgeOnQuery.engine !== "specialised",
-  });
+  const { draft, judge, defaultModel } = useFittedDraft({ projectId, held, given, selection });
+  const { name, sample, dailyCap, label, conditions, filledModel } = draft.form;
   const inputs = { origin, start, variables, savedEvaluatorId };
   const { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged } = judgeSaveOf({
     ...inputs,
     judge,
   });
-  const changeJudge = (next: JudgeDraft) => {
-    setLabel(labelAfterJudge({ label, judge, next, origin }));
-    setJudge(next);
-  };
   const endRule = sentEndRuleOf(what);
   const refusal = useQueryRefusal({
     statement: what.statement,
@@ -625,21 +632,16 @@ export function useOnlineEvaluationForm({
   };
 
   return {
+    ...formEditsOf({ edit: held.edit, judge, selection, origin }),
     name,
-    setName,
     judge,
-    setJudge: changeJudge,
     defaultModel,
     variables,
     ownInputs,
     sample,
-    setSample,
     dailyCap,
-    setDailyCap,
     label,
-    setLabel,
     conditions,
-    setConditions: (next) => setKeptConditions({ kind: "list", conditions: next }),
     issues,
     canSave: !isBlocked,
     asksPiiPrice,
@@ -709,7 +711,7 @@ function usePiiPriceOnSave({
   const savedVersionRunsPii = useVersionRunsPii({
     projectId,
     evaluatorId: origin?.evaluatorId,
-    label: labelOf(origin),
+    label: savedLabelOf(origin),
     replacesLatest: false,
   });
   const asksPiiPrice = asksPiiPriceOnSave({
@@ -871,17 +873,6 @@ export function judgeAnswersOf(write: JudgeWrite): {
 /** An evaluator this form wrote, and the judge it wrote, so a retry knows if it changed since. */
 type WrittenEvaluator = Readonly<{ id: string; write: JudgeWrite }>;
 
-/** Whether the judge is a new evaluator's, neither edited in place nor reused from a saved one. */
-function writesNewEvaluator({
-  origin,
-  start,
-}: {
-  origin: EditOrigin | undefined;
-  start: TemplateStart | undefined;
-}): boolean {
-  return origin === undefined && start?.reuse === undefined;
-}
-
 /** The saved evaluator a new evaluation started from, reused while its judge is as saved. */
 function reusedEvaluatorOf(start: TemplateStart | undefined): WrittenEvaluator | undefined {
   if (!start?.reuse) return undefined;
@@ -934,12 +925,6 @@ function settingsOf({
   const stored = monitor?.parameters;
   if (!isJudgeKept || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
   return stored;
-}
-
-/** A new evaluation starts with the 1 USD daily cap a template gets; an edit keeps its own. */
-function initialDailyCapOf(monitor: SavedMonitor | undefined): string {
-  if (!monitor) return String(TEMPLATE_DAILY_CAP_USD);
-  return monitor.dailyCapUsd ? String(monitor.dailyCapUsd) : "";
 }
 
 function dailyCapUsdOf(text: string): number | null {

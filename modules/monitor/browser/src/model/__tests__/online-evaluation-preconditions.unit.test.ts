@@ -1,11 +1,8 @@
+import type { KeptConditions } from "@langwatch/monitor-contract/draft";
 /** @see modules/monitor/specs/online-evaluation-editor-moved.feature */
 import { describe, expect, it } from "vitest";
 
-import {
-  checkedConditionsOf,
-  hasKeptConditions,
-  type KeptConditions,
-} from "../online-evaluation-preconditions.ts";
+import { checkedConditionsOf, hasKeptConditions } from "../online-evaluation-preconditions.ts";
 
 const REFUND = { field: "input", rule: "contains", value: "refund" };
 
