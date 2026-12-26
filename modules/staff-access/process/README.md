@@ -618,8 +618,10 @@ Declared at `src/eventing/staff-access-request.pipeline.ts:29`. Events: `staffAc
 
 | Kind   | Leaf                      | Environment variable        | Declared at                                 |
 | ------ | ------------------------- | --------------------------- | ------------------------------------------- |
-| config | `publicBaseUrl`           | `BASE_HOST`                 | `../contract/src/staff-access.config.ts:19` |
-| config | `prometheusQueryEndpoint` | `PROMETHEUS_QUERY_ENDPOINT` | `../contract/src/staff-access.config.ts:21` |
-| config | `tempoQueryEndpoint`      | `TEMPO_QUERY_ENDPOINT`      | `../contract/src/staff-access.config.ts:23` |
+| config | `publicBaseUrl`           | `BASE_HOST`                 | `../contract/src/staff-access.config.ts:25` |
+| config | `prometheusQueryEndpoint` | `PROMETHEUS_QUERY_ENDPOINT` | `../contract/src/staff-access.config.ts:27` |
+| config | `tempoQueryEndpoint`      | `TEMPO_QUERY_ENDPOINT`      | `../contract/src/staff-access.config.ts:29` |
+| config | `logReaderEndpoint`       | `LOG_READER_ENDPOINT`       | `../contract/src/staff-access.config.ts:31` |
+| config | `logReaderTokenFile`      | `LOG_READER_TOKEN_FILE`     | `../contract/src/staff-access.config.ts:33` |
 
 <!-- readme:generated:end -->

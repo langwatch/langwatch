@@ -11,6 +11,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
+import { judgeFiles } from "../support/judge-files.fixtures.ts";
 import {
   MATRIX_ORGANIZATION_ID,
   modelProviderOverNlpgo,
@@ -25,7 +26,13 @@ const KEYED_PROVIDERS: readonly { provider: string; key: string; endpoint?: stri
   { provider: "anthropic", key: "ANTHROPIC_API_KEY", endpoint: "ANTHROPIC_BASE_URL" },
   { provider: "gemini", key: "GEMINI_API_KEY" },
   { provider: "mistral", key: "MISTRAL_API_KEY", endpoint: "MISTRAL_BASE_URL" },
+  // Any OpenAI-compatible address, such as our own gateway in front of a provider above.
+  { provider: "custom", key: "CUSTOM_API_KEY", endpoint: "CUSTOM_BASE_URL" },
 ];
+
+function listOf(value: string | undefined): string[] {
+  return (value ?? "").split(",").filter(Boolean);
+}
 
 /** The provider rows the environment holds credentials for; a provider with none is absent. */
 export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>): {
@@ -67,7 +74,8 @@ export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>):
     // A stand-in server, or our own gateway in front of the same provider.
     const baseUrl = endpoint === undefined ? undefined : env[`MATRIX_${endpoint}`];
     if (endpoint !== undefined && baseUrl) customKeys[endpoint] = baseUrl;
-    rows.push({ provider, customKeys });
+    const customModels = provider === "custom" ? listOf(env.MATRIX_CUSTOM_MODELS) : [];
+    rows.push({ provider, customKeys, customModels });
   }
   return { rows, missing };
 }
@@ -108,6 +116,7 @@ export async function matrixJudge({
 }> {
   const { models, stop } = await modelProviderOverNlpgo({ nlpServiceUrl, nlpInternalSecret, rows });
   const judge = EvaluationLlmJudgeService.create({
+    media: judgeFiles(),
     models,
     flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
     projects: createApiFixture<ProjectApi>({

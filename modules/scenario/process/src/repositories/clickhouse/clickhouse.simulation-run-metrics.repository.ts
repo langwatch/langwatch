@@ -77,7 +77,7 @@ export class ClickHouseSimulationRunMetricsRepository implements SimulationRunMe
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.warn(
-        { tenantId, count: rows.length, error: errorMessage },
+        { tenantId, count: rows.length, error },
         "Failed to insert simulation run metrics into ClickHouse",
       );
       throw new StoreError({
@@ -145,7 +145,7 @@ export class ClickHouseSimulationRunMetricsRepository implements SimulationRunMe
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.warn(
-        { tenantId, scenarioRunId, error: errorMessage },
+        { tenantId, scenarioRunId, error },
         "Failed to read simulation run metrics from ClickHouse",
       );
       throw new StoreError({

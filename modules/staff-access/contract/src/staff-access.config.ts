@@ -13,6 +13,12 @@ const optionalOrigin = z.preprocess(
     .optional(),
 );
 
+/** An optional absolute path; blank reads as unset. */
+const optionalPath = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().startsWith("/", "is an absolute path").optional(),
+);
+
 /** Staff access's settings. */
 export const staffAccessConfig = Config.define((c) => ({
   /** The deployment origin approval links are built on. */
@@ -21,6 +27,10 @@ export const staffAccessConfig = Config.define((c) => ({
   prometheusQueryEndpoint: c.env("PROMETHEUS_QUERY_ENDPOINT", optionalOrigin),
   /** Tempo's HTTP query address, such as http://tempo:3200; unset, the trace functions refuse. */
   tempoQueryEndpoint: c.env("TEMPO_QUERY_ENDPOINT", optionalOrigin),
+  /** The log reader's address; with the token file unset too, the log functions refuse. */
+  logReaderEndpoint: c.env("LOG_READER_ENDPOINT", optionalOrigin),
+  /** The file holding the token the log reader takes; it is rotated in place. */
+  logReaderTokenFile: c.env("LOG_READER_TOKEN_FILE", optionalPath),
 }));
 
 export type StaffAccessServerConfig = ConfigOf<typeof staffAccessConfig>;

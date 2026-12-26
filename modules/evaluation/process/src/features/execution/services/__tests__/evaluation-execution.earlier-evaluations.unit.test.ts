@@ -4,12 +4,14 @@ import type { TraceEvaluationData } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { Trace } from "@langwatch/trace-contract";
+import type { Protections, Trace, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import type { EvaluationRunRepository } from "../../../../repositories/evaluation.repository.ts";
+import { withMappedInputs } from "../evaluation-draft-test-mapped.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 
 const EARLIER: TraceEvaluationData = {
@@ -51,10 +53,11 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     ownProof({ projectId }),
   );
   const service = EvaluationExecutionService.create({
-    traces: {
+    media: judgeFiles(),
+    traces: createApiFixture<TraceApi>({
       readTracesWithSpans: async () => [trace],
       readThreadsTraces: async () => [],
-    },
+    }),
     runs: { findTraceEvaluations },
     authz: { authorizeInternal },
     spanDigest: { format: async () => "", formatThread: async () => "" },
@@ -147,5 +150,107 @@ describe("a mapping that reads the trace's earlier evaluations", () => {
 
     expect(findTraceEvaluations).not.toHaveBeenCalled();
     expect(authorizeInternal).not.toHaveBeenCalled();
+  });
+});
+
+describe("the earlier evaluations a member's own run reads", () => {
+  const WITH_DETAILS: TraceEvaluationData = {
+    ...EARLIER,
+    status: "error",
+    label: "match",
+    details: "said hello",
+  };
+  const VERDICT = { status: "error", score: 1, passed: true, label: "match" };
+  const FULL = {
+    ...VERDICT,
+    details: "said hello",
+    error: { message: "it broke" },
+    inputs: { input: "hello" },
+  };
+  const BLANK = {
+    ...VERDICT,
+    details: null,
+    error: { has_error: true, message: "" },
+    inputs: null,
+  };
+  const viewerOf = ({
+    input = true,
+    output = true,
+    tools = true,
+  }: {
+    input?: boolean;
+    output?: boolean;
+    tools?: boolean;
+  }): Protections => ({
+    canSeeCosts: true,
+    canSeeCapturedInput: input,
+    canSeeCapturedOutput: output,
+    contentCategories: {
+      input: { canSee: input, restrictVisibleTo: null },
+      output: { canSee: output, restrictVisibleTo: null },
+      system: { canSee: true, restrictVisibleTo: null },
+      tools: { canSee: tools, restrictVisibleTo: "Admins" },
+    },
+  });
+
+  async function previewedFor({ viewer }: { viewer: Protections }) {
+    const { service } = buildService({ earlier: [WITH_DETAILS] });
+    const [previewed] = await withMappedInputs({
+      deps: {
+        execution: service,
+        traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => viewer }),
+      },
+      projectId: params.projectId,
+      userId: "user-1",
+      level: "trace",
+      // A code evaluator takes the mapped data as built.
+      mapped: { evaluatorType: "code/evaluator-1", mappings: READS_EVALUATIONS },
+      hasVariables: false,
+      traces: [{ traceId: params.traceId, variables: {} }],
+    });
+    // A mapped list reaches the evaluator as JSON text.
+    return JSON.parse(String(previewed?.variables.earlier)) as unknown;
+  }
+
+  async function rescoredFor({ viewer }: { viewer: Protections }) {
+    const { service, trace } = buildService({ earlier: [WITH_DETAILS] });
+    await service.rescoreTrace({
+      input: { ...params, settings: {}, mappings: READS_EVALUATIONS },
+      protections: viewer,
+    });
+    return trace.evaluations;
+  }
+
+  describe.each([
+    { door: "a preview of an unsaved evaluation", readFor: previewedFor },
+    { door: "an evaluation run on a trace", readFor: rescoredFor },
+  ])("given $door", ({ readFor }) => {
+    /** @scenario "Earlier evaluations' details follow the viewer's access to the trace's content" */
+    it.each([
+      { hidden: "input and output", viewer: viewerOf({ input: false, output: false }) },
+      { hidden: "output", viewer: viewerOf({ output: false }) },
+      { hidden: "input", viewer: viewerOf({ input: false }) },
+      { hidden: "only tool calls", viewer: viewerOf({ tools: false }) },
+      {
+        hidden: "an unstated set of categories",
+        viewer: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
+      },
+    ])("keeps the verdict and blanks the text when $hidden is hidden", async ({ viewer }) => {
+      expect(await readFor({ viewer })).toMatchObject([BLANK]);
+    });
+
+    /** @scenario "Earlier evaluations' details follow the viewer's access to the trace's content" */
+    it("gives them in full to a member who may read input, output and tool calls", async () => {
+      expect(await readFor({ viewer: viewerOf({}) })).toMatchObject([FULL]);
+    });
+  });
+
+  /** @scenario "Earlier evaluations' details follow the viewer's access to the trace's content" */
+  it("gives them in full to a run no member asked for", async () => {
+    const { service, trace } = buildService({ earlier: [WITH_DETAILS] });
+
+    await service.executeForTrace({ ...params, mappings: READS_EVALUATIONS });
+
+    expect(trace.evaluations).toMatchObject([FULL]);
   });
 });

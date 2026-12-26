@@ -12,7 +12,7 @@ import { type TokenIdentity } from "@langwatch/module";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ResourceScope } from "@langwatch/process";
-import type { Encryption } from "@langwatch/process-stores";
+import type { Encryption, RateLimiter } from "@langwatch/process-stores";
 import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -204,7 +204,13 @@ async function installGateway({
       config: { spendSettlementGraceMs: undefined },
       repositorySelection: {
         tier: "live",
-        members: { prisma, clickhouse, encryption: createApiFixture<Encryption>(), redis },
+        members: {
+          prisma,
+          clickhouse,
+          encryption: createApiFixture<Encryption>(),
+          redis,
+          rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
+        },
       },
       role: "api",
       secrets,

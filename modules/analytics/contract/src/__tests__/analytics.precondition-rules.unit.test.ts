@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 import { PRECONDITION_FIELD_MATCHERS } from "../analytics.precondition-matchers.ts";
 import {
   findPreconditionProblems,
+  findPreconditionRunProblems,
   matchesPreconditions,
   PRECONDITION_OFFERED_FIELDS,
+  type PreconditionCondition,
 } from "../analytics.precondition-rules.ts";
 
 describe("the precondition problems no run can apply", () => {
@@ -54,6 +56,45 @@ describe("the precondition problems no run can apply", () => {
         { field: "events.metrics.key", key: "thumbs_up_down", rule: "is", value: "vote" },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("a not_contains on a field no run reads", () => {
+  const unread: PreconditionCondition[] = [
+    { field: "evaluations.label", rule: "not_contains", value: "x" },
+    { field: "traces.name", rule: "not_contains", value: "health" },
+    { field: "metadata.value", rule: "not_contains", value: "free" },
+  ];
+
+  /** @scenario "A new not_contains on a field no run reads is still refused on write" */
+  it("is still a problem for a write or a try-out", () => {
+    expect(findPreconditionProblems(unread).map((problem) => problem.path)).toEqual([
+      [0, "field"],
+      [1, "field"],
+      [2, "key"],
+    ]);
+  });
+
+  it("does not hold a stored run, and holds for a trace that has no such field", () => {
+    expect(findPreconditionRunProblems(unread)).toEqual([]);
+    expect(matchesPreconditions({ traceData: {}, preconditions: unread })).toBe(true);
+  });
+
+  it("still holds a stored run on a value, rule or key no run can read", () => {
+    const problems = findPreconditionRunProblems([
+      { field: "evaluations.label", rule: "not_contains", value: "" },
+      { field: "evaluations.label", rule: "contains", value: "x" },
+      { field: 7, rule: "not_contains", value: "x" },
+      { field: "metadata.value", key: 7, rule: "not_contains", value: "x" },
+    ]);
+
+    expect(problems.map((problem) => problem.path)).toEqual([
+      [0, "value"],
+      [1, "field"],
+      [2, "field"],
+      [3, "key"],
+      [3, "key"],
+    ]);
   });
 });
 
