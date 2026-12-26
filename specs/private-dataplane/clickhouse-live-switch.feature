@@ -242,6 +242,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When one of them does not answer, still has the database or did not end the drop in time
     Then the server does not count as closed, and that replica is named
 
+  # A Replicated database lists its servers as a cluster of its own name, beside the configured one.
+  @integration
+  Scenario: A cluster named like its Replicated database counts each replica once
+    Given a server of three replicas whose cluster and Replicated database have the same name
+    When the driver reads what the server is
+    Then it waits for three replicas, not for six
+
   @unit
   Scenario: The driver waits until every replica has the rows written before it asked
     Given a server of three replicas with rows that one of them has not fetched
@@ -255,6 +262,74 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given a row that one replica of the old server does not have
     When the driver compares both servers
     Then the partition of that row differs, and that replica is named
+
+  # An organization with many rows has some that were written in the same millisecond.
+  @integration
+  Scenario: A row that differs in its key alone is a difference
+    Given a row of the old server and one of the new server with equal times and other keys
+    When the driver compares both servers
+    Then the partition of those rows differs, though both count one row
+
+  # A query of one week alone reads the row of that week, so it must be there.
+  @integration
+  Scenario: An old row that a newer one in another week hides is compared as well
+    Given a trace with a row in each of two weeks on the old server
+    When the new server has the newer row alone
+    Then the week of the old row differs
+
+  @integration
+  Scenario: An evaluation with another result is a difference
+    Given an evaluation that both servers hold at the same revision
+    When its status differs, or its label is empty on one of them only
+    Then the partition of that evaluation differs
+
+  # Merges and the writes of other organizations go on all the time. A comparison that takes them
+  # for changes reads most weeks of most tables while the writes of this one wait.
+  @integration
+  Scenario Outline: The hold compares every partition where rows of the organization changed
+    Given both servers were compared and hold the same rows
+    When <change> before writes stop
+    Then the hold compares the partition of that row
+
+    Examples:
+      | change                                                        |
+      | a row is deleted                                              |
+      | a row gets a new version                                      |
+      | a row arrives in an old week                                  |
+      | a row with another key and the same time arrives              |
+      | a row arrives and a merge joins it to older ones              |
+      | an insert ends that got its number before the comparison      |
+      | another organization deletes rows of the same week            |
+      | a week is dropped and another organization fills it again     |
+
+  @integration
+  Scenario Outline: The hold does not compare what did not change for the organization
+    Given both servers were compared and hold the same rows
+    When <event> before writes stop
+    Then the hold does not compare that partition
+
+    Examples:
+      | event                                                         |
+      | a merge joins the rows of a week                              |
+      | another organization writes to a week the organization has    |
+
+  @integration
+  Scenario: Where the parts do not tell what changed, the hold compares every recent partition
+    Given a table without a version, one with a delete that still runs, or a project made since
+    When the hold compares the servers
+    Then it compares each partition with a part that was written lately
+
+  @integration
+  Scenario Outline: A change in an old week during the hold is not lost
+    Given a move that is about to stop the writes of the old server
+    When <change> in an old week, with an old write time
+    Then the hold finds that the servers differ, and opens the writes again
+    And the move copies that week again and switches with every row
+
+    Examples:
+      | change               |
+      | a row arrives        |
+      | a row changes        |
 
   # A service may keep a system table from its administrator. Found in the middle of a move, that
   # would hold writes for nothing, or make a wait run to its end.
@@ -318,6 +393,21 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the driver opens the writes again, copies the table in full and holds once more
     And the new server has the sum once
 
+  # LangWatchQL allows one organization on a server and database, and replaces the row policies there.
+  @unit
+  Scenario: A route to another organization's server starts no move
+    Given the staged route of "org_1" names the server and database of another organization's route
+    When its move starts, or is only planned
+    Then it stops before it reaches a server, and names both variables
+    And it stops too where another organization's route cannot be read
+    And a route that names no database counts as one to the database "default"
+
+  @unit
+  Scenario: The routes of other organizations keep none from leaving or from an undo
+    Given a route of another organization that cannot be read
+    When the move of "org_1" is undone, or "org_1" moves back
+    Then its servers are found as if that route were not there
+
   @integration
   Scenario: Two labels that begin alike keep their own ways
     Given a stopped move under the label "acme_eu" and another one under "acme"
@@ -354,6 +444,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then a LangWatchQL read with the key of a project of "org_1" gets the rows of that project
     And it gets no row of the other organization, and the other organization's key gets no row
     And a project made after that has its key there once the move prepares the switch
+
+  @integration
+  Scenario: A project made just before the switch has its LangWatchQL key soon after it
+    Given a move whose keys were written when it prepared the switch
+    When the organization is switched to its staged server
+    Then the keys are written there once more, before the move watches for late rows
 
   @integration
   Scenario: A move stops before the copy when LangWatchQL is not ready on the staged server
@@ -398,6 +494,15 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the hold reaches its limit
     Then the driver opens the writes on the old server and tries again later
     And what it gave up on sends no insert after that
+
+  # The move holds the platform's upgrade lease, and a statement to a server that went away waits up
+  # to 10 minutes for its answer.
+  @integration
+  Scenario: A server that does not answer keeps no lease
+    Given a move that failed during the hold, and a server that does not answer the drop of its database
+    When the driver has opened the writes on the old server
+    Then it stops within the time a drop may take, and says that leftovers may stay
+    And the next run drops them first
 
   @integration
   Scenario: Closing the old server ends with the hold
@@ -462,6 +567,18 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the driver only plans the move
     Then it says how long writes are expected to wait and how long they may
     And it writes nothing
+
+  @integration
+  Scenario: The estimate counts the partitions written in the last minutes
+    Given the organization wrote to one week, and another organization to another one
+    When the driver says how long writes would wait
+    Then it counts the comparison of the week the organization wrote to alone
+
+  @integration
+  Scenario: The last delta says how long the last copy takes
+    Given a last delta that copied for less time than the plan of the last copy tells
+    When the driver says how long writes would wait
+    Then it counts the time of that delta
 
   @integration
   Scenario: A hold that is expected to take too long is refused
@@ -565,12 +682,93 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then "org_1" is served and written as before the move
     And the record of the move says why
 
+  # A row is late where its writer did not follow the move. The new server is live by then, so rows
+  # are only added to it: never over one as new or newer, and never one it deleted since the switch.
   @integration
-  Scenario: A row written to the old server after the flip is reported
+  Scenario: A row written to the old server after the switch is brought over
     Given "org_1" was switched to "acme"
-    When a row of "org_1" is found on the shared server that was written after the hold
-    Then the driver names its table and how many rows there are
-    And a run that only finishes an earlier switch says that it did not look for late rows
+    When rows of "org_1" and of another organization reach the shared server after that
+    Then the driver adds the late rows of "org_1" to the staged server and says how many
+    And a row that was deleted on the staged server since the switch does not come back
+    And no row of the other organization is on the staged server
+
+  @integration
+  Scenario: A run after a driver that died at the switch brings the late rows over
+    Given a driver that died right after it switched "org_1"
+    And a row of "org_1" that reached the shared server after that
+    When the operator runs the same move again, twice
+    Then the late row is on the staged server once
+
+  # A sum takes no row twice, and no server tells which of its rows is late.
+  @integration
+  Scenario: A late change that no added row brings over is reported
+    Given "org_1" was switched to "acme"
+    When a count of "org_1" grows on the shared server after that, and a row is deleted there
+    Then the driver names both tables, and changes neither on the staged server
+
+  @integration
+  Scenario: A row deleted on the new server while late rows are added stays deleted
+    Given "org_1" was switched to "acme" and two of its rows reached the shared server after that
+    When the staged server deletes one of them just before the driver adds both
+    Then the staged server has the other one only
+
+  @integration
+  Scenario: A late row does not hide a late delete
+    Given "org_1" was switched to "acme"
+    When a row of "org_1" is deleted on the shared server after that, and another one arrives there
+    Then the driver brings the new row over, and still names the table
+
+  @integration
+  Scenario: A late delete of the last rows of a week is reported
+    Given "org_1" was switched to "acme"
+    When the only row "org_1" has in an old week is deleted on the shared server after that
+    Then the driver names the table and the partition of that week
+    And it names them as well where a late row of that table arrives in another week
+
+  @integration
+  Scenario: Deletes the old server no longer remembers are not passed over
+    Given a driver that died right after it switched "org_1"
+    And the shared server forgot some of the deletes that ran after that
+    When the operator runs the same move again
+    Then the driver names the table as one it could not check
+
+  @integration
+  Scenario: A move that loses the upgrade lease after the switch says that it switched
+    Given "org_1" was switched to "acme" and one of its rows reached the shared server after that
+    When another run takes the upgrade lease while the driver adds the row
+    Then the driver stops, and says that "org_1" is switched and how the late rows come over
+
+  @integration
+  Scenario: A server that does not answer after the switch keeps no lease
+    Given "org_1" was switched to "acme", and a server that does not answer the drop of a helper table
+    When the driver drops what the move made
+    Then the move ends within the time a drop may take, and says that leftovers may stay
+
+  @integration
+  Scenario: A row that arrives while the driver works after the switch is late as well
+    Given the work after the switch of "org_1" takes many minutes
+    When a row of "org_1" reaches the shared server at its start
+    Then the driver adds the row to the staged server
+
+  @integration
+  Scenario: A run after a driver that died at the switch names a late delete
+    Given a driver that died right after it switched "org_1"
+    And a row of "org_1" that was deleted on the shared server after that
+    When the operator runs the same move again
+    Then the driver names the table as one it could not check
+
+  # The condition of such a delete matches rows of other partitions as well.
+  @integration
+  Scenario: A delete of one partition on the new server keeps late rows of its table out
+    Given "org_1" was switched to "acme" and the staged server ran a delete in one partition
+    When a row of that table reaches the shared server
+    Then the driver adds no row to the table, and names it
+
+  @integration
+  Scenario: A move whose LangWatchQL keys could not be written says so at its end
+    Given the keys of LangWatchQL cannot be written after the switch
+    When the move ends
+    Then its last lines say that LangWatchQL waits for the keys of new projects
 
   @unit
   Scenario: A failed migration on a staged server in use stops the deploy
@@ -616,8 +814,63 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And a row of another organization that it would match is still there
 
   @integration
+  Scenario: A table that forgot some of its deletes is copied again in full
+    Given a table of the old server that remembers fewer finished deletes than the server's others
+    When more rows of it are deleted than it remembers
+    Then the move names the table as one to copy again in full
+
+  @integration
   Scenario: A row deleted just before or during the first copy does not come back
     Given a delete that ended before the move, one that still runs, and one sent after the first copy
     When the organization moves
     Then the first copy waits for the delete that still runs
     And none of the three rows is on the new server
+
+  # ---------------------------------------------------------------------------
+  # A move back to the server an organization left
+  # ---------------------------------------------------------------------------
+
+  # The rows an organization left stay on the old server. A move back starts from them, so it takes
+  # as long as what changed since, and needs the disk space of that alone.
+  @integration
+  Scenario: A move back copies only what changed since the switch
+    Given an organization that moved to its own server and left its old rows on the shared one
+    And its app added a row, changed a row and deleted a row since
+    When it moves back
+    Then the shared server has its rows as they were on its own server
+    And no full copy ran, and no old row was deleted by the move
+    And the rows of another organization are untouched
+
+  @integration
+  Scenario: A move back copies again the partitions whose old rows are gone
+    Given an organization that moved to its own server
+    And its old rows of one week are no longer on the shared server
+    When it moves back
+    Then the rows of that week are copied again
+    And the rows of the other weeks are not
+
+  @integration
+  Scenario: A sum is right after a move back that starts from the old rows
+    Given an organization whose rollup counted on both servers
+    When it moves back
+    Then each count is in the shared server's rollup once
+
+  @integration
+  Scenario: A move back that stopped goes on from the old rows
+    Given a move back that starts from the old rows and stops before the switch
+    When it is run again
+    Then it moves the organization back and no full copy runs
+
+  @integration
+  Scenario: The record keeps the time of a switch for the move back
+    Given a move that switched
+    When its record is read
+    Then it says when it switched, under the same label alone
+    And it says so no more once a move back recorded its own copy
+
+  @integration
+  Scenario: A table with a longer memory of its deletes is not copied in full
+    Given a table that keeps more ended deletes than the server's own setting
+    And more deletes than that setting ran on it since the switch
+    When the organization moves back
+    Then its deletes are repeated and the table is not replaced

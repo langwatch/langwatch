@@ -15,6 +15,7 @@ import type {
   MonitorAppliedTemplates,
   MonitorApplyTemplatesInput,
   MonitorTemplateSpanNames,
+  MonitorTemplatesPreview,
 } from "./monitor-template.ts";
 import type {
   EnabledGuardrailMonitor,
@@ -26,6 +27,8 @@ import type {
   MonitorIdInput,
   MonitorNameAvailabilityInput,
   MonitorPatchInput,
+  MonitorPreviewEnableInput,
+  MonitorSpendingPreview,
   MonitorReplicationInput,
   MonitorSummary,
   MonitorToggleInput,
@@ -93,6 +96,8 @@ export interface MonitorApi {
    * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
    */
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;
+  /** What {@link applyTemplates} would turn on, after the same checks and the same refusals. */
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview>;
   /** The tool span names the project sent in the last 7 days, most sent first. */
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** One monitor, or `undefined` when the project has none. */
@@ -107,6 +112,8 @@ export interface MonitorApi {
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }>;
   /** Refuses, before anything is written, a check type or settings no run can use. */
   create(input: MonitorCreateInput): Promise<Monitor>;
+  /** What {@link create} would switch on, after the same checks and the same refusals. */
+  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
   /**
    * Applies a partial change, keeping every field the caller did not mention. A query sent with
@@ -114,6 +121,8 @@ export interface MonitorApi {
    * @throws MonitorChangedError when `revision` is sent and the monitor was written since.
    */
   patch(input: MonitorPatchInput): Promise<Monitor>;
+  /** What enabling would switch on; changes sent with it are refused as {@link patch} does. */
+  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview>;
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor>;
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;

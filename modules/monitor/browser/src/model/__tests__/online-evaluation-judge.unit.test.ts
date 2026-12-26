@@ -945,7 +945,7 @@ describe("given the query changes under a judge question", () => {
         const { from, to } = step.rename;
         const variables = selection.variables?.map((name) => (name === from ? to : name));
         selection = { ...selection, variables };
-        source = sourceWithRename({ source, rename: step.rename, level: selection.level });
+        source = sourceWithRename({ source, rename: step.rename });
       }
       source = sourceOverQuery({ source, selection });
       for (const edit of "type" in step ? step.type : []) {
@@ -989,26 +989,26 @@ describe("given the query changes under a judge question", () => {
       name: "type, change view and back, undo, change view",
       prompt: OWN,
       steps: [TALK, TYPED, TRACE, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "type, change view, undo, change view",
       prompt: OWN,
       steps: [TYPED, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "type, remove, undo, add back",
       prompt: COMPARE,
       written: BOTH,
       steps: [TYPED, TALK, UNDONE, { query: BOTH }],
-      shown: COMPARE,
+      shown: "Compare {{conversation}} with {{conversation}}.",
     },
     {
       name: "type and undo, type, change view, undo, change view",
       prompt: OWN,
       steps: [TYPED_AND_UNDONE, TYPED, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "add a column, type, change view, undo, type again, change view",
@@ -1023,6 +1023,35 @@ describe("given the query changes under a judge question", () => {
       shown: `${OWN}!`,
     },
     {
+      name: "change view, type, add the variable back, undo, change view",
+      prompt: POLITE,
+      steps: [TALK, TYPED, { query: BOTH }, UNDONE, TRACE],
+      shown: POLITE,
+    },
+    {
+      name: "type in a default, change view, undo, change view",
+      prompt: DEFAULT_PROMPTS.pass_fail,
+      steps: [TYPED, TALK, UNDONE, TRACE],
+      shown: DEFAULT_PROMPTS.pass_fail,
+    },
+    {
+      name: "break a variable, type elsewhere, mend it, change view",
+      prompt: OWN,
+      steps: [TALK, { type: [cut, (shown) => `So: ${shown}`, (shown) => `${shown}}`] }, TRACE],
+      shown: "So: Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
+    },
+    {
+      name: "remove, add another column, rename it to the name the prompt reads",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [
+        TALK,
+        { query: over("conversation", ["last_output", "conversation"]) },
+        { rename: { from: "last_output", to: "output" } },
+      ],
+      shown: COMPARE,
+    },
+    {
       name: "type in one view, type and undo in the other",
       prompt: "Was {{input}} kind?",
       steps: [TALK, TYPED, TRACE, TYPED_AND_UNDONE, TALK],
@@ -1032,13 +1061,13 @@ describe("given the query changes under a judge question", () => {
       name: "type in both views, undo both",
       prompt: OWN,
       steps: [TALK, TYPED, TRACE, TYPED, UNDONE, TALK, UNDONE, TRACE],
-      shown: OWN,
+      shown: "Question: {{input}} and {{output}} / Answer: {{input}} and {{output}}",
     },
     {
       name: "type, change view",
       prompt: POLITE,
       steps: [TALK, TYPED, TRACE],
-      shown: "Is {{input}} and {{output}} polite?!",
+      shown: "Is {{output}} polite?!",
     },
     {
       name: "write another prompt, then the shown words again",
@@ -1061,7 +1090,7 @@ describe("given the query changes under a judge question", () => {
       prompt: POLITE,
       written: over("conversation"),
       steps: [{ query: BOTH }, TYPED_AND_UNDONE, TALK],
-      shown: POLITE,
+      shown: "Is {{conversation}} polite?",
     },
     {
       name: "rename, type, undo, rename back",

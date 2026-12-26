@@ -8,7 +8,7 @@ import { performance } from "node:perf_hooks";
 // handler's binding and dies in its temporal dead zone.
 import { pid } from "node:process";
 
-import { createLogger, errorFacts, type Logger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import {
   type Attributes,
   context as otelContext,
@@ -143,6 +143,7 @@ import {
   WORKER_LIVENESS_REFRESH_MS,
 } from "./scripts.ts";
 import { TransientBlobStoreError } from "./tieredBlobStore.ts";
+import { wrappedHandlerStack } from "./wrappedHandlerStack.ts";
 
 const REDIS_OUT_OF_MEMORY_NEXT =
   "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
@@ -308,11 +309,6 @@ function namedGroups({ groupIds, total }: { groupIds: readonly string[]; total: 
  */
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-/** Where a wrapped handler error was thrown, as frames: a stack's first line is the message. */
-function wrappedHandlerStack(lastError: Error | undefined): string | undefined {
-  return lastError?.cause instanceof Error ? errorFacts(lastError.cause).stack : undefined;
 }
 
 /**

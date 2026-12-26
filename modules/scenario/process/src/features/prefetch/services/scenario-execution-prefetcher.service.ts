@@ -7,7 +7,6 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
 import {
   isAgentTestScenarioId,
-  type RunSecretCiphertext,
   type ScenarioChildEnvironment,
   type ScenarioExecutionPrefetchInput,
   type ScenarioExecutionPrefetchResult,
@@ -170,7 +169,7 @@ export class ScenarioExecutionPrefetcherService {
     // An agent test has no scenario row: it reads the project and the agent, as on main.
     if (isAgentTestScenarioId(context.scenarioId)) return this.prepareAgentTest(input);
 
-    const runSecrets = this.decryptRunSecrets(context.secretParameters);
+    const runSecrets = this.decryptRunSecrets(context);
     if (!runSecrets.success) {
       return this.failedPreparation(runSecrets.error);
     }
@@ -270,7 +269,10 @@ export class ScenarioExecutionPrefetcherService {
     return { childEnvironment, result };
   }
 
-  private decryptRunSecrets(ciphertext: RunSecretCiphertext | undefined): DecryptedRunSecrets {
+  private decryptRunSecrets({
+    projectId,
+    secretParameters: ciphertext,
+  }: ScenarioExecutionPrefetchInput["context"]): DecryptedRunSecrets {
     if (!ciphertext || Object.keys(ciphertext).length === 0) {
       return { success: true, values: {} };
     }
@@ -278,6 +280,7 @@ export class ScenarioExecutionPrefetcherService {
     try {
       return { success: true, values: this.runSecrets.decrypt(ciphertext) };
     } catch (error) {
+      logger.warn({ projectId, error }, "Secret parameters of a run could not be decrypted");
       return {
         success: false,
         error: error instanceof Error ? error.message : String(error),

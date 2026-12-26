@@ -93,15 +93,16 @@ Feature: Conversation level in the online evaluation editor
     And they write the first query back, which Conversation refuses, and pick Trace
     Then the question reads {{output}} again
 
-  # The question last typed or saved is the source: the one shown is worked out from it each time.
+  # The question shown is the source. A change of the query replaces only names it does not select,
+  # and the one before that change is remembered, to come back while nothing was edited.
   @integration @unit
   Scenario: Putting a variable back in the query brings the question's own words back
     Given a conversation-level question "Compare {{output}} with {{conversation}}." over a query that selects both
     When the member removes output from the query, and later puts it back
     Then the question reads exactly as it was written
     And one that reads a variable the query renamed reads it by its new name while the query selects that
-    And a rename ends once its own view selects the old name without the new one
-    But not while the old name is another renamed variable's name
+    And it reads the old name again once the query selects that without the new one
+    But not once another variable has the old name: the new name stays, and is reported as missing
     And a trace-level question is back with its first query, however many queries over conversations came between
 
   # Undone in any order: type, change view, rename, remove and add back, as one table of sequences.
@@ -111,15 +112,38 @@ Feature: Conversation level in the online evaluation editor
     When the member types a character in it, deletes it and picks Trace
     Then the question reads exactly as it was written
     And so does one that lost a variable, once that variable is back in the query
-    And so does one edited before the query changed and put back after it
+    And so does one cleared and undone after a column was added
     And an edit deleted and typed again reads as it was first typed
-    And an edit that stays is the question from then on
+
+  @unit
+  Scenario: An edited question gives a variable back when one variable is behind it
+    Given a trace-level question that reads {{output}}, shown over conversations as {{conversation}}
+    When the member edits it there and picks Trace
+    Then it reads {{output}} wherever it read {{conversation}}, and the edit stays
+    But one whose {{input}} and {{output}} both became {{conversation}} reads "{{input}} and {{output}}" there
+
+  @unit
+  Scenario: Only a variable the query lost is replaced in an edited question
+    Given a question the member edited after its variables were replaced or renamed
+    When a query is accepted that selects a variable it reads
+    Then that variable stays, also when another one read the same before
+
+  # Checked with random orders of edits, renames, view changes and columns put in or taken out.
+  @unit
+  Scenario: The words a member typed never change
+    Given a question the member wrote over any query
+    When they edit it, rename variables and change the query in any order
+    Then the question shows exactly what they typed until the query changes
+    And a change of the query replaces whole variables only, never the words around them
+    And an edited question never loses a variable the query selects
+    And a question typed over a query is back with that query while nothing was edited since
 
   @unit
   Scenario: Messages that read alike keep their own words
     Given a judge written as a user message {{input}} and an assistant message {{output}}, which both read {{conversation}} over conversations
     When the member removes the user message there and picks Trace
     Then the message left reads {{output}}
+    And with no message removed, one whose role alone changed there keeps its own words too
     And so does the single prompt, when the member switches to one
 
   @unit
@@ -146,6 +170,7 @@ Feature: Conversation level in the online evaluation editor
     Given a conversation-level question that reads {{output}}, which the query never selected
     When the member adds another variable to the query
     Then the question still reads {{output}}
+    But a query that reads the other view replaces it, unless that query selects it
 
   @unit
   Scenario: Changing the level rewrites the judge's messages too

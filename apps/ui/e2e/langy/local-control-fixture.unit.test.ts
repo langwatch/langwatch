@@ -10,9 +10,12 @@ import { describe, expect, it } from "vitest";
 import { type LangyToolEvent, toolEventOf } from "./langy-agent";
 import {
   answerOfTurn,
+  cardFollowUp,
+  cardFollowUpParts,
   deleteOrderFailure,
   isDeleteCommand,
   demoReposToPrune,
+  isPlatformCard,
   judgeMessages,
   listeningPids,
   pendingWaitDispatches,
@@ -450,6 +453,24 @@ describe("pendingWaitDispatches", () => {
     });
   });
 
+  describe("when a turn is still running", () => {
+    /** @scenario "The harness clicks a platform card once the turn is idle" */
+    it("leaves the platform's card and answers the one the turn is waiting on", () => {
+      const waits = [
+        wait({ waitId: "wait_platform", kind: "question", toolCallId: "wait_platform" }),
+        wait({ waitId: "wait_asked", kind: "question", toolCallId: "call_1" }),
+        wait({ waitId: "wait_folder", toolCallId: "call_2" }),
+      ];
+      const answered = new Set<string>();
+      const idsWhen = (answersPlatformCards: boolean) =>
+        pendingWaitDispatches({ waits, answered, answersPlatformCards }).map(
+          ({ entry }) => entry.waitId,
+        );
+      expect(idsWhen(false)).toEqual(["wait_asked", "wait_folder"]);
+      expect(idsWhen(true)).toEqual(["wait_platform", "wait_asked", "wait_folder"]);
+    });
+  });
+
   describe("when a card needs nothing", () => {
     it("leaves an answered card alone, so one answer is sent once", () => {
       expect(
@@ -719,5 +740,58 @@ describe("toolEventOf", () => {
       turnId: "turn_1",
     });
     expect(event?.output).toBe("langy_confirmation_required");
+  });
+});
+
+describe("isPlatformCard", () => {
+  it.each([
+    ["a stream card with no tool call", { type: "question", waitId: "w" }, true],
+    ["a record card keyed by its own id", { kind: "question", waitId: "w", toolCallId: "w" }, true],
+    ["a question Langy asked", { type: "question", waitId: "w", toolCallId: "call" }, false],
+    ["a permission card", { kind: "permission", waitId: "w" }, false],
+  ])("reads %s", (_name, entry, expected) => {
+    expect(isPlatformCard(entry)).toBe(expected);
+  });
+});
+
+describe("cardFollowUp", () => {
+  const ask = {
+    waitId: "wait_1",
+    questions: [
+      {
+        question: 'Delete evaluator "X"?',
+        options: [{ label: "Yes, delete" }, { label: "No, keep it", quiet: true }],
+      },
+    ],
+  };
+  const followUpOf = (answer: { selected: string[]; other?: string }) =>
+    cardFollowUp({
+      conversationId: "conv_1",
+      ask: { ...ask, answered: [{ question: 'Delete evaluator "X"?', ...answer }] },
+    });
+
+  /** @scenario "The harness sends the click as the next message" */
+  it("sends the click with the card it was on, the way the panel does", () => {
+    const click = followUpOf({ selected: ["Yes, delete"] });
+    expect(click?.conversationId).toBe("conv_1");
+    expect(click && cardFollowUpParts([click])).toEqual([
+      {
+        type: "langy-choice-selection",
+        blockId: "question:wait_1:0",
+        optionIds: ["opt-1"],
+      },
+      { type: "text", text: "Chose: Yes, delete" },
+    ]);
+  });
+
+  it("sends typed words as words, with no option picked", () => {
+    expect(followUpOf({ selected: [], other: "No. Do not do that." })).toMatchObject({
+      selection: { optionIds: [], otherText: "No. Do not do that." },
+      text: "Chose: No. Do not do that.",
+    });
+  });
+
+  it("sends nothing for a card nothing was picked on", () => {
+    expect(followUpOf({ selected: [] })).toBeNull();
   });
 });

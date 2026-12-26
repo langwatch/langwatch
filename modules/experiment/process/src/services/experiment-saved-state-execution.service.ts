@@ -1,7 +1,6 @@
 import {
   type BoardResults,
   type CarriedOverCell,
-  type CellId,
   createInitialUIState,
   type EvaluationsV3State,
   type ExecutionScope,
@@ -14,7 +13,6 @@ import {
   planComparisonSeeding,
   remapResultRows,
   runInputsBodySchema,
-  type SeedableResults,
   type SeedTargetOutputs,
 } from "@langwatch/experiment-contract";
 import type { VersionedPrompt } from "@langwatch/prompt-contract";
@@ -37,7 +35,7 @@ type LoadedExecutionData = Extract<
  * `POST /api/experiments/:slug/run` and the UI-action backend executor, so a run started
  * with no browser attached goes through exactly the load path a CI run does.
  */
-interface SavedStateExecution {
+export interface SavedStateExecution {
   experiment: { id: string; slug: string };
   workbenchState: z.infer<typeof persistedEvaluationsV3StateSchema>;
   state: EvaluationsV3State;
@@ -63,29 +61,51 @@ export class ExperimentSavedStateExecutionService {
   }
 
   /**
-   * The saved outputs a scoped run may reuse instead of producing again.
+   * What a scoped run reuses from the board for its comparisons, and the board cells it carries
+   * rather than produces. The columns a comparison needs and the board lacks run too.
    */
-  findSavedRunSeeding({
+  planSavedRunReuse({
     prepared,
     scope,
+    boardRowIndices,
   }: {
     prepared: SavedStateExecution;
     scope: ExecutionScope;
-  }): SeedTargetOutputs | undefined {
-    const { seedTargetOutputs } = planComparisonSeeding({
-      targets: prepared.state.targets,
-      evaluators: prepared.state.evaluators,
+    /** The board row of each run row, when the run read another version than the board shows. */
+    boardRowIndices?: readonly (number | null)[];
+  }): { carriedOverCells: CarriedOverCell[]; seedTargetOutputs?: SeedTargetOutputs } {
+    const { targets, evaluators } = prepared.state;
+    const board = prepared.workbenchState.results as Partial<BoardResults> | undefined;
+    // Board cells sit at board rows; the run reads them at its own rows, by row id.
+    const results =
+      board && boardRowIndices
+        ? remapResultRows({ results: board, rowIndices: invertRowIndices(boardRowIndices) })
+        : board;
+    const { seedTargetOutputs, extraCells } = planComparisonSeeding({
+      targets,
+      evaluators,
       scope,
       rowCount: prepared.datasetRows.length,
-      results: prepared.workbenchState.results as SeedableResults | undefined,
+      results: {
+        targetOutputs: results?.targetOutputs ?? {},
+        targetMetadata: results?.targetMetadata ?? {},
+      },
+    });
+    const carriedOverCells = planBoardCarryOver({
+      targets,
+      evaluators,
+      scope,
+      datasetRows: prepared.datasetRows,
+      ...(results ? { results } : {}),
+      extraCells,
     });
 
-    return Object.keys(seedTargetOutputs).length > 0 ? seedTargetOutputs : undefined;
+    return {
+      carriedOverCells,
+      ...(Object.keys(seedTargetOutputs).length > 0 ? { seedTargetOutputs } : {}),
+    };
   }
 
-  /**
-   * The board cells a run with no page attached carries rather than produces.
-   */
   /** A saved run's body: empty is no inputs; anything else must be JSON main's inputs accept. */
   parseRunInputs({ body }: { body: string }): z.infer<typeof runInputsBodySchema> {
     let rawBody: unknown = {};
@@ -103,34 +123,6 @@ export class ExperimentSavedStateExecutionService {
     }
 
     return inputsParse.data;
-  }
-
-  planSavedRunCarryOver({
-    prepared,
-    scope,
-    extraCells,
-    boardRowIndices,
-  }: {
-    prepared: SavedStateExecution;
-    scope: ExecutionScope;
-    extraCells?: CellId[];
-    /** The board row of each run row, when the run read another version than the board shows. */
-    boardRowIndices?: readonly (number | null)[];
-  }): CarriedOverCell[] {
-    const board = prepared.workbenchState.results as Partial<BoardResults> | undefined;
-    // Board cells sit at board rows; the run carries them at its own rows, by row id.
-    const results =
-      board && boardRowIndices
-        ? remapResultRows({ results: board, rowIndices: invertRowIndices(boardRowIndices) })
-        : board;
-    return planBoardCarryOver({
-      targets: prepared.state.targets,
-      evaluators: prepared.state.evaluators,
-      scope,
-      datasetRows: prepared.datasetRows,
-      ...(results ? { results } : {}),
-      ...(extraCells ? { extraCells } : {}),
-    });
   }
 
   buildStateFromWorkbench(

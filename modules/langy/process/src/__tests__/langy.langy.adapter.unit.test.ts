@@ -99,7 +99,8 @@ function composition(
     commands: commands(),
     credentials: {
       sessionKeys: { mint: vi.fn(), revokeManaged: vi.fn() },
-      teamKeys: { mintRunKey: vi.fn() },
+      teamKeys: { createHeld: vi.fn() },
+      teamKeyBindings: { saveKeyBinding: vi.fn() },
       virtualKeys: { provision: vi.fn() },
       github: { enabled: false, findTurnTokens: vi.fn() },
       runtime: {

@@ -50,6 +50,7 @@ export {
   MOVE_TIMING,
   OrganizationMove,
   OrganizationMoveStoppedError,
+  OrganizationMoveUnfinishedError,
 } from "./organization-move.ts";
 export type {
   MoveCopyRequest,
