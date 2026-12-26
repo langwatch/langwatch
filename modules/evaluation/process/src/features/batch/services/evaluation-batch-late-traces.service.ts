@@ -188,10 +188,7 @@ export class EvaluationBatchLateTracesService {
     } catch (error) {
       if (error instanceof BatchWindowHaltedError) throw error;
       const { projectId, id: monitorId } = monitor;
-      logger.error(
-        { projectId, monitorId, error: error instanceof Error ? error.message : String(error) },
-        failure,
-      );
+      logger.error({ projectId, monitorId, error }, failure);
     }
   }
 

@@ -127,6 +127,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Given a draft whose stored conditions no run can read, sent as a condition no trace meets
     When the member previews and tests the draft
     Then no trace is listed and no judge runs
+    And no trace's summary, spans or events are read
 
   @unit
   Scenario: A batch is tested without the kept conditions, as it runs

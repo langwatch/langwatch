@@ -337,7 +337,7 @@ describe("given a private ClickHouse whose admin lacks a grant", () => {
       },
     });
 
-    await expect(done).resolves.toBeUndefined();
+    await expect(done).resolves.toEqual(["org-other"]);
 
     expect(converged).toHaveBeenCalledTimes(2);
     const warning = logCalls.find((call) => call.level === "warn");

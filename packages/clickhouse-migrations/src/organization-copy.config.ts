@@ -4,6 +4,8 @@
  * never their values. Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import {
+  ADMIN_ROUTE_ENV_PREFIX,
+  administeredRouteOf,
   parseRetiredRoutingTable,
   parseRoutingTable,
   parseStagedRoutingTable,
@@ -30,6 +32,8 @@ export interface OrganizationCopyEndpoints {
   readonly sourceUrl: string;
   readonly sourceDatabase: string;
   readonly targetUrl: string;
+  /** The app's own URL where `targetUrl` signs in as the managed target's administrator. */
+  readonly targetAppUrl?: string;
   readonly targetDatabase: string;
   /** The variable the target came from, by name. */
   readonly targetVariable: string;
@@ -228,7 +232,8 @@ export function resolveOrganizationCopyEndpoints({
     label,
     bothSet: "remove the staged one once the route is live",
   });
-  const targetUrl = parsed({ value: target.url, variable: target.variable });
+  const administered = administeredRouteOf({ organizationId, route: target.url, env: source });
+  const targetUrl = parsed({ value: administered.url, variable: target.variable });
   if (sameServer({ left: shared, right: targetUrl })) {
     throw new OrganizationCopyConfigurationError(`${target.variable} names the shared server`);
   }
@@ -237,6 +242,7 @@ export function resolveOrganizationCopyEndpoints({
     sourceUrl: shared.toString(),
     sourceDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
     targetUrl: targetUrl.toString(),
+    ...(administered.appUrl === undefined ? {} : { targetAppUrl: administered.appUrl }),
     targetDatabase: databaseOf({ url: targetUrl, variable: target.variable }),
     targetVariable: target.variable,
     targetStaged: target.first,
@@ -277,7 +283,8 @@ export function resolveOrganizationCopyBackEndpoints({
     label,
     bothSet: "rename the live one to the retired one when the route flips back",
   });
-  const sourceUrl = parsed({ value: route.url, variable: route.variable });
+  const administered = administeredRouteOf({ organizationId, route: route.url, env: source });
+  const sourceUrl = parsed({ value: administered.url, variable: route.variable });
   if (sameServer({ left: shared, right: sourceUrl })) {
     throw new OrganizationCopyConfigurationError(`${route.variable} names the shared server`);
   }
@@ -294,5 +301,66 @@ export function resolveOrganizationCopyBackEndpoints({
       password: undefined,
       kind: serverKindOf({ organizationId, parsed: parseServerKinds(source) }),
     }),
+  };
+}
+
+/** Where a move reads and writes: the two servers, and how the one that copies dials the other. */
+export interface OrganizationMoveEndpoints {
+  readonly direction: "out" | "back";
+  readonly shared: { readonly url: string; readonly database: string };
+  /** The organization's staged server, which every process holds the route of. */
+  readonly staged: {
+    readonly url: string;
+    readonly database: string;
+    /** A managed server's own URL of the app, whose rights the move takes and gives back. */
+    readonly appUrl?: string;
+  };
+  readonly isStagedManaged: boolean;
+  readonly access: CopySourceAccess;
+}
+
+/** Both ways use the staged route: a live one would serve the organization whatever is recorded. */
+export function resolveOrganizationMoveEndpoints({
+  source,
+  organizationId,
+  label,
+  direction,
+  sharedPassword,
+}: {
+  source: Record<string, string | undefined>;
+  organizationId: string;
+  label: string;
+  direction: "out" | "back";
+  /** From `CLICKHOUSE_PASSWORD_FILE` when the shared URL carries no password. */
+  sharedPassword?: string | undefined;
+}): OrganizationMoveEndpoints {
+  const out = resolveOrganizationCopyEndpoints({ source, organizationId, label, sharedPassword });
+  if (!out.targetStaged) {
+    throw new OrganizationCopyConfigurationError(
+      `${out.targetVariable} is a live route, which only a restart changes: a move needs ${STAGED_ROUTE_ENV_PREFIX}${label}__${organizationId}`,
+    );
+  }
+  const isStagedManaged = out.targetKind === "managed";
+  if (isStagedManaged && out.targetAppUrl === undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `${ADMIN_ROUTE_ENV_PREFIX}${label}__${organizationId} is not set: a move closes the managed server for the app's own user, so the app must not be its administrator`,
+    );
+  }
+  const staged = new URL(out.targetUrl);
+  // Shared dials a managed server either way, and a self-run one to take its rows back.
+  const access =
+    direction === "out" || isStagedManaged
+      ? out.access
+      : accessOf({ source, server: staged, password: undefined });
+  return {
+    direction,
+    shared: { url: out.sourceUrl, database: out.sourceDatabase },
+    staged: {
+      url: out.targetUrl,
+      database: out.targetDatabase,
+      ...(out.targetAppUrl === undefined ? {} : { appUrl: out.targetAppUrl }),
+    },
+    isStagedManaged,
+    access,
   };
 }

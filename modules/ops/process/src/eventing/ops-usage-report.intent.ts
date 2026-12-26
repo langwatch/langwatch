@@ -29,10 +29,7 @@ export function runUsageReport(deps: UsageReportRunDeps): () => Promise<void> {
         before: startedAt - REPORT_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "usage report outbox retention failed",
-      );
+      logger.warn({ error }, "usage report outbox retention failed");
     }
   };
 }

@@ -15,15 +15,12 @@ import {
   type AppWriterInput,
   parseConnectionUrl,
   renderAppReaderDdl,
-  resolveClickHouseMigrationTaskConfig,
-  resolveStagedClickHouseEndpoints,
 } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 import {
   clickhouseRoutesOf,
   MANAGED_SERVER_QUERY_SETTINGS,
   parseServerKinds,
-  privateRouteNameOf,
 } from "@langwatch/process-stores";
 import { PROJECT_ID_PAGE_LIMIT, type ProjectApi } from "@langwatch/project-contract";
 import { Task } from "@langwatch/task";
@@ -80,10 +77,8 @@ import {
 } from "../rules/langwatch-ql-config-store.rules.ts";
 import {
   classifyLwqlSetupFailure,
-  findKeyPeppers,
   type LwqlSecretFamilyLookup,
   type LwqlSecretLookup,
-  resolveLwqlSource,
   withChainedSecrets,
   withLwqlDefaultCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
@@ -91,22 +86,22 @@ import {
   hiddenSystemTablesOf,
   LWQL_RENAMED_SYSTEM_TABLES_SQL,
 } from "../rules/lwql-managed-server.rules.ts";
-import {
-  type LwqlKeyMapMode,
-  parsePrivateKeyMapModes,
-} from "../rules/lwql-private-key-map-mode.rules.ts";
-import { parsePrivateReaderPasswords } from "../rules/lwql-private-reader.rules.ts";
+import { type LwqlKeyMapMode } from "../rules/lwql-private-key-map-mode.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
 import type { LangWatchQLFilledJoin } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLManagedServerGuardService } from "../services/langwatch-ql-managed-server-guard.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
 import {
   assertRenderedPrivateServer,
-  type LwqlPrivateEndpoint,
   LwqlPrivateReplicasUnreachableError,
   provisionLwqlPrivateTargets,
   readPushedKeyMapTable,
 } from "./lwql-private-targets.task.ts";
+import {
+  lwqlProvisioningEndpointsOf,
+  privateTargetInputsOf,
+  sharedLwqlPlanOf,
+} from "./lwql-provision-plan.task.ts";
 
 const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
 const clusterGuard = LangWatchQLSqlModeClusterGuardService.create();
@@ -1611,58 +1606,6 @@ export async function convergeAppReaders({
   return failed;
 }
 
-/** The pool size `DATABASE_URL` names, as plan fields: empty where it names none. */
-function connectionLimitFields(databaseUrl: string | undefined): { connectionLimit?: number } {
-  try {
-    const limit = Number(new URL(databaseUrl ?? "").searchParams.get("connection_limit"));
-    return Number.isInteger(limit) && limit > 0 ? { connectionLimit: limit } : {};
-  } catch {
-    return {};
-  }
-}
-
-/**
- * The private and staged routes, or none: a malformed route variable warns and never fails the
- * upgrade. A staged server is provisioned before cut-over, so its first routed query finds it
- * ready.
- */
-export function lwqlProvisioningEndpointsOf({
-  source,
-}: {
-  source: Record<string, string | undefined>;
-}): readonly LwqlPrivateEndpoint[] {
-  return [
-    ...endpointsOrNone({
-      read: () => resolveClickHouseMigrationTaskConfig({ ...source }).privateEndpoints,
-      family: "private",
-    }),
-    ...endpointsOrNone({
-      read: () => resolveStagedClickHouseEndpoints({ ...source }),
-      family: "staged",
-    }),
-  ];
-}
-
-/** One route family, or none: a broken staged family never drops the live private routes. */
-function endpointsOrNone({
-  read,
-  family,
-}: {
-  read: () => readonly LwqlPrivateEndpoint[];
-  family: "private" | "staged";
-}): readonly LwqlPrivateEndpoint[] {
-  try {
-    return read();
-  } catch (error) {
-    // The error name only: a route's text can carry its credentials.
-    logger.warn(
-      { error: error instanceof Error ? error.name : typeof error, family },
-      "LangWatchQL provisioning skipped a route family: its ClickHouse route variables could not be read",
-    );
-    return [];
-  }
-}
-
 /** The app reader on every server, then LangWatchQL; a reader failure fails the upgrade too. */
 async function runLwqlProvisioningTask({
   database,
@@ -1696,34 +1639,20 @@ async function runLangWatchQLProvisioning({
   /** The launching environment with the runner's secrets chained in. */
   source: Record<string, string | undefined>;
 }): Promise<void> {
-  const { source, isDerived } = resolveLwqlSource(chained);
-  const selfProvision = selfProvisioning.request({ source });
-  if (!selfProvision.requested) {
+  const shared = sharedLwqlPlanOf({ source: chained });
+  if (shared.kind === "off") {
     logger.info("LWQL not configured, skipping");
     return;
   }
-  if (!selfProvision.complete) {
+  if (shared.kind === "incomplete") {
     logger.warn(
-      { missing: selfProvision.missing },
+      { missing: shared.missing },
       "LangWatchQL is partially configured — skipping provisioning this boot; queries stay refused (fail-closed) until the configuration is complete",
     );
     return;
   }
 
-  const plan: LwqlConvergencePlan = {
-    request: selfProvision,
-    names: lwqlProvisioning.names({ connection: selfProvision.connection }),
-    sourceDatabase: () =>
-      parseConnectionUrl({
-        connectionUrl: source.CLICKHOUSE_URL,
-        clusterName: source.CLICKHOUSE_CLUSTER,
-      }).database,
-    schema: lwqlProvisioning.postgresSchemaFromDatabaseUrl(source.DATABASE_URL),
-    ...connectionLimitFields(source.DATABASE_URL),
-    settings: source,
-    openRepository: () =>
-      ClickHouseLangWatchQLProvisioningRepository.open({ url: source.CLICKHOUSE_URL }),
-  };
+  const { plan, isDerived, source } = shared;
   const isConverged = await attemptLwqlConvergence({ database, failOnError, isDerived, plan });
   if (!isConverged) {
     logger.warn("LangWatchQL private provisioning skipped: the shared converge did not complete");
@@ -1731,11 +1660,7 @@ async function runLangWatchQLProvisioning({
   }
   await provisionLwqlPrivateTargets({
     endpoints: lwqlProvisioningEndpointsOf({ source }),
-    sharedUrl: source.CLICKHOUSE_URL,
-    keyPepper: findKeyPeppers(source)[0],
-    readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),
-    keyMapModes: parsePrivateKeyMapModes({ source, nameOf: privateRouteNameOf }),
-    shared: plan,
+    ...privateTargetInputsOf({ source, plan }),
     converge: (privatePlan) => convergeLwqlPrivateClickHouse({ database, plan: privatePlan }),
   });
 }

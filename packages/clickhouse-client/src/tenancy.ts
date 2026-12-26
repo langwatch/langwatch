@@ -365,6 +365,9 @@ async function routeForOrganization({
 
   assertConfiguredRoutable({ table, refusal, organizationId });
   const recorded = await directory.recordedPrivateDataplaneOf?.(organizationId);
+  // A process that follows a move takes the route up at any time, also while it was looked up.
+  const followed = table.routes.get(organizationId);
+  if (followed !== undefined) return { kind: "private", organizationId, url: followed };
   if (recorded?.clickhouseLabel != null && !movedBack({ table, organizationId, recorded })) {
     const variable = privateRouteVariableOf({
       prefix: PRIVATE_ROUTE_ENV_PREFIX,

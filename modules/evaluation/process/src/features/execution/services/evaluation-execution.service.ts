@@ -24,7 +24,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
-import { EvaluatorConfigError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 
@@ -45,11 +45,6 @@ import {
 } from "../../../rules/evaluation-read-protections.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
-import {
-  type EvaluatorInstallEnvironment,
-  findUnavailability,
-  unavailableEvaluatorMessage,
-} from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
@@ -63,10 +58,6 @@ import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts
 import type { EvaluationJudgeRouting } from "./evaluation-judge-route.service.ts";
 import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
-import {
-  EvaluationLanguageDetectionService,
-  LANGUAGE_DETECTION_EVALUATOR,
-} from "./evaluation-language-detection.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -76,6 +67,7 @@ import type {
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -92,8 +84,6 @@ export interface EvaluationExecutionDeps {
   spanDigest: Pick<EvaluationSpanDigestService, "format" | "formatThread">;
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   langevalsClient: Pick<LangevalsEvaluatorService, "evaluate">;
-  /** Language detection in nlpgo (ADR-281); absent, langevals runs it. */
-  languageDetectionClient?: Pick<LangevalsEvaluatorService, "evaluate">;
   evaluators: EvaluatorApi;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
@@ -101,19 +91,18 @@ export interface EvaluationExecutionDeps {
   /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
   privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
-  decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
+  decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /**
+   * The hosted product, where LangWatch Instant answers when the project has no model of its own
+   * for Instant Evals.
+   */
+  isSaas: boolean;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
   judgeRouting: EvaluationJudgeRouting;
   /** A monitor's kept Instant Evals verdicts, behind `release_instant_eval_results` (ADR-189). */
   monitorJudgments: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
   /** The project's organization, looked up at most once per judge call for every flag read. */
   projects: Pick<ProjectApi, "findOrganizationId">;
-  /**
-   * The install environment the optional evaluators read their opt-out
-   * switches from. Stated by the process rather than read here, because a
-   * package does not read `process.env`.
-   */
-  installEnvironment: EvaluatorInstallEnvironment;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
@@ -230,7 +219,7 @@ export class EvaluationExecutionService {
   private readonly piiModel: EvaluationPiiModelService;
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
-  private readonly languageDetection: EvaluationLanguageDetectionService;
+  private readonly retired: EvaluationRetiredEvaluatorService;
   private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
@@ -242,8 +231,8 @@ export class EvaluationExecutionService {
     this.piiModel = EvaluationPiiModelService.create(deps);
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
+    this.retired = EvaluationRetiredEvaluatorService.create(deps);
     const { langevalsRun } = this;
-    this.languageDetection = EvaluationLanguageDetectionService.create({ ...deps, langevalsRun });
     this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
     this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
@@ -440,20 +429,24 @@ export class EvaluationExecutionService {
     });
   }
 
-  /** An evaluator this install left out fails with how to get it, never langevals' bare 404. */
-  private assertInstalled(evaluatorType: EvaluatorTypes): void {
-    const unavailability = findUnavailability({
-      evaluatorType,
-      environment: this.deps.installEnvironment,
+  /** A retired evaluator's id runs the judge it means (ADR-286); any other runs as it is. */
+  private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const [judge] = await this.retired.judgesOf({
+      projectId: params.projectId,
+      evaluatorType: params.evaluatorType,
+      settings: params.settings,
     });
-    if (unavailability) {
-      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability }), {
-        meta: { evaluatorType },
-      });
-    }
+    if (!judge) return this.runEvaluator(params);
+    const { evaluatorType, settings, engine } = judge;
+    const monitor = params.monitor && { ...params.monitor, engine };
+    const reading = this.retired.readingOf({ judge, data: params.data.data });
+    if (reading.kind === "skipped") return reading.result;
+    const data = { ...params.data, data: reading.data };
+    const result = await this.runEvaluator({ ...params, evaluatorType, settings, monitor, data });
+    return this.retired.resultOf({ judge, result });
   }
 
-  private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+  private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
     const { projectId, evaluatorType, data, settings, trace, idempotencyKey, signal } = params;
 
     if (data.type === "custom") {
@@ -465,7 +458,6 @@ export class EvaluationExecutionService {
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
-    this.assertInstalled(builtInType);
 
     const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
@@ -486,9 +478,6 @@ export class EvaluationExecutionService {
     const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
-    if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
-      return this.languageDetection.run({ ...run, evaluator });
-    }
     if (isExactCheckType(builtInType)) {
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator };
       return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail });

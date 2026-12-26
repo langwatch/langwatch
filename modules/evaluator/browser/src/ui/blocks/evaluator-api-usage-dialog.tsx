@@ -9,11 +9,7 @@ import { Dialog } from "@langwatch/design-system/dialog";
  */
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { Box, HStack, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
-import {
-  AVAILABLE_EVALUATORS,
-  type Evaluator,
-  type EvaluatorTypes,
-} from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions, type Evaluator } from "@langwatch/evaluator-contract";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 
@@ -48,7 +44,7 @@ export function EvaluatorApiUsageDialog({
   // Get evaluator definition for field information
   const config = evaluator.config as { evaluatorType?: string } | null;
   const evaluatorType = config?.evaluatorType ?? "";
-  const evaluatorDef = evaluatorType ? AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes] : null;
+  const [evaluatorDef] = findEvaluatorDefinitions(evaluatorType);
 
   const allFields = [
     ...(evaluatorDef?.requiredFields ?? []),

@@ -146,6 +146,14 @@ Feature: The Automations page lists every trigger as one statement
       Given a statement over traces that matches about 3,000 a day and sends Slack messages
       When the estimate answers
       Then the editor suggests alerting on a rate instead of every match
+      And it shows a query that returns one number over the alert's window
+
+    # A saved automation keeps its kind: a save that turns matches into a value is refused.
+    @integration
+    Scenario: A saved automation with many matches is told to alert from a separate one
+      Given a saved automation over traces that matches about 3,000 a day
+      When the estimate answers
+      Then the editor suggests a separate alert, with the same query
 
     @integration
     Scenario: Saving writes the statement and the value rule

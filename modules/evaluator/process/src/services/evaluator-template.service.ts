@@ -10,8 +10,7 @@ import {
   type EvaluatorProposalInput,
   type EvaluatorTemplate,
 } from "@langwatch/evaluator-contract";
-import { HandledError, isZodLikeError } from "@langwatch/handled-error";
-import { AiCallFailedError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import { structuredFailureOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 
 import {
   evaluatorProposalDraftSchema,
@@ -76,8 +75,11 @@ export class EvaluatorTemplateService {
       );
       return proposalOfDraft(draft);
     } catch (error) {
-      if (error instanceof HandledError || !isModelFailure(error)) throw error;
-      throw proposalFailureOf(error);
+      throw structuredFailureOf({
+        error,
+        feature: PROPOSAL_FEATURE,
+        invalidAnswer: "The model answered without a valid proposal",
+      });
     }
   }
 
@@ -86,44 +88,4 @@ export class EvaluatorTemplateService {
     if (!template) throw new EvaluatorTemplateNotFoundError(input.templateId);
     return template;
   }
-}
-
-const TIMEOUT_NAMES: ReadonlySet<string> = new Set(["TimeoutError", "AbortError"]);
-
-/**
- * An answer outside the schema: a Zod error where the model answers through a tool (Anthropic and
- * Bedrock), the model library's own error where it is asked for JSON (every other provider).
- */
-function isInvalidAnswer(error: unknown): boolean {
-  if (isZodLikeError(error)) return true;
-  return error instanceof Error && error.name === "AI_NoObjectGeneratedError";
-}
-
-/** The provider's failure, a timeout or an invalid answer; anything else is LangWatch's own. */
-function isModelFailure(error: unknown): boolean {
-  if (isZodLikeError(error)) return true;
-  if (!(error instanceof Error)) return false;
-  // The model library names every error it throws with this prefix.
-  return error.name.startsWith("AI_") || TIMEOUT_NAMES.has(error.name);
-}
-
-/** A provider failure is retryable; an answer that misses the schema is the model's own. */
-function proposalFailureOf(error: unknown): AiCallFailedError {
-  const invalidAnswer = isInvalidAnswer(error);
-  const reason = error instanceof Error ? error.message : String(error);
-  const message = invalidAnswer ? "The model answered without a valid proposal" : reason;
-  return new AiCallFailedError({
-    ...PROPOSAL_FEATURE,
-    originalErrorMessage: message.split("\n")[0]!.slice(0, 600),
-    retryable: !invalidAnswer && retryableOf(error),
-    ...(error instanceof Error ? { reasons: [error] } : {}),
-  });
-}
-
-/** A provider's own refusal (a 4xx) says it is not retryable; a timeout or outage is. */
-function retryableOf(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return true;
-  // Out of retries, the library wraps the last attempt's error.
-  if ("lastError" in error) return retryableOf(error.lastError);
-  return !("isRetryable" in error) || error.isRetryable !== false;
 }

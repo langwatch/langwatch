@@ -341,6 +341,27 @@ describe("createTenantRouter, given organizations recorded as private", () => {
     };
   };
 
+  describe("when the route is taken up while the record is read", () => {
+    /** @scenario "A read that began before the switch goes to the server that serves now" */
+    it("routes to the server that serves the organization now", async () => {
+      const table = tableOf({});
+      const routes = new Map<string, string>();
+      const directory: TenantDirectory = {
+        organizationForTenant: async () => "org_1",
+        recordedPrivateDataplaneOf: async () => {
+          routes.set("org_1", "http://acme:8123");
+          return { clickhouseLabel: "acme", s3Label: null };
+        },
+      };
+      const router = createTenantRouter({ table: { ...table, routes }, directory });
+
+      await expect(router.route("project_a")).resolves.toMatchObject({
+        kind: "private",
+        url: "http://acme:8123",
+      });
+    });
+  });
+
   describe("when the recorded organization's route is present", () => {
     /** @scenario "A recorded private organization with its route present routes to its own server" */
     it("routes it to its own server without asking for the record", async () => {

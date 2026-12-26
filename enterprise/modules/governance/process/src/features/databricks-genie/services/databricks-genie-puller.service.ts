@@ -207,7 +207,7 @@ export class DatabricksGeniePullerService implements PullerAdapter<DatabricksGen
         {
           adapter: this.id,
           workspaceUrl: config.workspaceUrl,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "databricks genie could not enumerate spaces; leaving the cursor where it was",
       );
