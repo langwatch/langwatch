@@ -6,6 +6,7 @@ import type { DatasetApi } from "@langwatch/dataset-contract";
 import type {
   EvaluationCostRecord,
   OnlineEvaluationBacktestRunStartInput,
+  OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
@@ -112,6 +113,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
   };
   const calls: DraftRun[] = [];
   const costs: EvaluationCostRecord[] = [];
+  const previews: OnlineEvaluationTestPreviewInput[] = [];
   const stamped = { runs: new Set<number>(), rows: new Set<number>() };
   const runs = MemoryEvaluationBacktestRunRepository.create();
   const erased = new Set<string>();
@@ -221,12 +223,15 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     budgets,
     commands,
     tests: {
-      preview: async ({ input }) => ({
-        window: { from: "2026-12-17T00:00:00Z", to: "2026-12-24T00:00:00Z" },
-        cutToDays: null,
-        traces: world.traces.slice(0, input.limit),
-        hasMore: false,
-      }),
+      preview: async ({ input }) => {
+        previews.push(input);
+        return {
+          window: { from: "2026-12-17T00:00:00Z", to: "2026-12-24T00:00:00Z" },
+          cutToDays: null,
+          traces: world.traces.slice(0, input.limit),
+          hasMore: false,
+        };
+      },
     },
   });
   const getRun = async (backtestId: string) => {
@@ -241,6 +246,7 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
     world,
     calls,
     costs,
+    previews,
     budgetChecks: spend.checked,
     stamped,
     runs,

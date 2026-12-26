@@ -182,10 +182,23 @@ export function testCostWordsOf({
   return cost < 0.01 ? "under $0.01" : `about ${USD.format(cost)}`;
 }
 
+/** How many of the matches the conditions were checked on met them, when others went unchecked. */
+export function testCheckedWordsOf({
+  listed,
+  checkedMatches,
+}: {
+  listed: number;
+  checkedMatches: number | undefined;
+}): string | undefined {
+  if (checkedMatches === undefined) return undefined;
+  return `${COUNT.format(listed)} of the first ${COUNT.format(checkedMatches)} match`;
+}
+
 /** The line under the menus before a run; "" when there is nothing to say. */
 export function testPlanLineOf(input: {
   listed: number;
   hasMore: boolean;
+  checkedMatches?: number | undefined;
   range: TestRange;
   estimate: TestEstimate;
 }): string {
@@ -194,9 +207,9 @@ export function testPlanLineOf(input: {
     count: input.listed,
     costPerCallUsd: input.estimate.costPerCallUsd,
   });
-  return [matchedWordsOf(input), cost && `${cost} to run`]
-    .filter((words) => words !== "")
-    .join(" · ");
+  const { listed, checkedMatches } = input;
+  const matched = testCheckedWordsOf({ listed, checkedMatches }) ?? matchedWordsOf(input);
+  return [matched, cost && `${cost} to run`].filter((words) => words !== "").join(" · ");
 }
 
 /** Said when the project no longer keeps the start of the picked range. */

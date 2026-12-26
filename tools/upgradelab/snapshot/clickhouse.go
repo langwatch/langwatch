@@ -42,9 +42,11 @@ type ClickHouseFacts struct {
 // DatabasePlaceholder stands for the target database in schema.sql.
 const DatabasePlaceholder = "${CLICKHOUSE_DATABASE}"
 
-func isView(engine string) bool {
+// holdsNoRows says a table only shows rows kept elsewhere: a view, or LangWatchQL's tables over the cell's Postgres,
+// whose rows the Postgres fingerprint already counts.
+func holdsNoRows(engine string) bool {
 	switch engine {
-	case "View", "MaterializedView", "LiveView", "WindowView", "Dictionary":
+	case "View", "MaterializedView", "LiveView", "WindowView", "Dictionary", "PostgreSQL":
 		return true
 	}
 	return false
@@ -54,7 +56,7 @@ func isView(engine string) bool {
 func splitViews(tables []ClickHouseTable) (data, views []ClickHouseTable) {
 	for _, table := range tables {
 		switch {
-		case isView(table.Engine):
+		case holdsNoRows(table.Engine):
 			views = append(views, table)
 		case !strings.HasPrefix(table.Name, ".inner"):
 			data = append(data, table)

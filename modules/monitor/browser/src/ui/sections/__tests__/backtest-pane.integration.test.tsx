@@ -28,6 +28,7 @@ const store = vi.hoisted(() => ({
   listed: [] as Record<string, unknown>[],
   cutToDays: null as number | null,
   hasMore: false,
+  checkedMatches: undefined as number | undefined,
   traceSent: [] as { traceIds: string[] }[],
   traceRefusal: undefined as string | undefined,
   /** The traces whose request fails while the others answer. */
@@ -151,6 +152,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
                 traces: store.traceRows.map(({ traceId }) => ({ traceId, variables: {} })),
                 hasMore: store.hasMore,
                 cutToDays: store.cutToDays,
+                checkedMatches: store.checkedMatches,
               };
             },
           },
@@ -235,6 +237,7 @@ beforeEach(() => {
   store.listed = [];
   store.cutToDays = null;
   store.hasMore = false;
+  store.checkedMatches = undefined;
   store.traceRows = [
     traceRowOf("trace_1", "Torn jacket, refund 129", { passed: true }),
     traceRowOf("trace_2", "Where is my order?", { passed: false }),
@@ -500,6 +503,18 @@ describe("given the Backtest tab on past traces", () => {
     const notes = await screen.findByTestId("backtest-notes");
     await waitFor(() => expect(notes).toHaveTextContent("Ran on the latest 3 traces"));
     expect(notes).toHaveTextContent("This project keeps traces for 14 days");
+  });
+
+  /** @scenario "Test it says how many matches its conditions were checked on when it lists too few" */
+  it("says how many matches were checked when none of them met the conditions", async () => {
+    store.traceRows = [];
+    store.hasMore = true;
+    store.checkedMatches = 200;
+    renderPane();
+    await user().click(screen.getByTestId("run-backtest"));
+    expect(await screen.findByTestId("backtest-empty")).toHaveTextContent(
+      "0 of the first 200 match.",
+    );
   });
 
   /** @scenario "Backtest on past traces shows each verdict as it comes and counts what did not run" */

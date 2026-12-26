@@ -45,6 +45,14 @@ type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
     topics: EvaluationTopics;
   }>;
 
+function isTopicsDraft({ level, engine }: Draft): boolean {
+  return level === "batch" && isTopicClusteringEngine(engine);
+}
+
+function costOf(judged: readonly OnlineEvaluationTestTrace[]): number {
+  return judged.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+}
+
 /**
  * Runs an unsaved online evaluation on a few recent traces (or conversations, ADR-260) its query
  * matches, as the member: keys pass, page pass, then the draft evaluator on each. Nothing is
@@ -129,13 +137,27 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, schedule, limit, mapped, window: asked } = input;
-    const signal = AbortSignal.timeout(this.deadlineMs());
-    const { window, cutToDays, traces, hasMore } = await this.reads.read({
+    const {
       projectId,
       level,
       query,
       schedule,
+      preconditions,
+      limit,
+      mapped,
+      window: asked,
+    } = input;
+    const signal = AbortSignal.timeout(this.deadlineMs());
+    const {
+      traces,
+      tooLarge: _tooLarge,
+      ...listing
+    } = await this.reads.read({
+      projectId,
+      level,
+      query,
+      schedule,
+      ...(preconditions === undefined ? {} : { preconditions }),
       limit,
       mapped,
       ...(asked === undefined ? {} : { window: asked }),
@@ -143,7 +165,7 @@ export class EvaluationDraftTestService {
       signal,
     });
     const listed = traces.map(({ mapped: _input, ...trace }) => trace);
-    return { window, cutToDays, traces: listed, hasMore };
+    return { ...listing, traces: listed };
   }
 
   private async run({
@@ -169,13 +191,14 @@ export class EvaluationDraftTestService {
   }): Promise<OnlineEvaluationTestResult> {
     const by = { id: userId };
     // Topics are found over a window, so a topic clustering draft reads it whole, never a few rows.
-    const isTopics = draft.level === "batch" && isTopicClusteringEngine(draft.engine);
+    const isTopics = isTopicsDraft(draft);
     const named = isTopics ? undefined : traceIds;
     const matched = await this.reads.read({
       projectId,
       level: draft.level,
       query: draft.query,
       schedule: draft.schedule,
+      ...(draft.preconditions === undefined ? {} : { preconditions: draft.preconditions }),
       limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
       mapped: draft.mappings === undefined ? undefined : { ...draft, mappings: draft.mappings },
       mediaFor: draft.evaluatorType,
@@ -222,8 +245,7 @@ export class EvaluationDraftTestService {
     // Run on one listed row, a topic draft still groups the window and answers for that row.
     const wanted = isTopics && traceIds !== undefined ? new Set(traceIds) : undefined;
     const traces = wanted ? judged.filter((trace) => wanted.has(trace.traceId)) : judged;
-    const totalCostUsd =
-      grouped?.costUsd ?? judged.reduce((sum, trace) => sum + (trace.costUsd ?? 0), 0);
+    const totalCostUsd = grouped?.costUsd ?? costOf(judged);
     const hasLateCosts = traces.some((trace) => trace.details === TIMED_OUT.details);
     return { window, traces, hasMore, totalCostUsd, hasLateCosts };
   }

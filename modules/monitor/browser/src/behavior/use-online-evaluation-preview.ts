@@ -7,7 +7,13 @@ import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
+import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useDebouncedValue } from "./use-debounced-value.ts";
+
+const NO_CONDITIONS: readonly CheckedCondition[] = [];
+/** How long typing in a condition pauses before the list is read again. */
+const CONDITIONS_DEBOUNCE_MS = 500;
 
 export function useOnlineEvaluationPreview({
   projectId,
@@ -15,6 +21,7 @@ export function useOnlineEvaluationPreview({
   level = "trace",
   schedule,
   ownInputs,
+  preconditions = NO_CONDITIONS,
   window,
   limit,
   parses,
@@ -27,6 +34,8 @@ export function useOnlineEvaluationPreview({
   schedule?: BatchSchedule | undefined;
   /** What each trace is listed with when the query selects no variable (ADR-274). */
   ownInputs?: OwnInputs | undefined;
+  /** The conditions under Only when a listed trace must also meet. */
+  preconditions?: readonly CheckedCondition[] | undefined;
   /** The picked range; absent, the last 7 days, or at batch level the latest batch. */
   window?: OnlineEvaluationTestWindow | undefined;
   limit: number;
@@ -34,6 +43,10 @@ export function useOnlineEvaluationPreview({
   parses: boolean;
 }) {
   const query = statement.trim();
+  const written = JSON.stringify(preconditions);
+  const settled = useDebouncedValue({ value: written, delayMs: CONDITIONS_DEBOUNCE_MS });
+  // Removing the last condition, or leaving the level that reads them, waits for no typing.
+  const checked = preconditions.length === 0 ? [] : (JSON.parse(settled) as CheckedCondition[]);
   const mapped = ownInputs && {
     evaluatorType: ownInputs.evaluatorType,
     mappings: ownInputs.mappings,
@@ -46,6 +59,7 @@ export function useOnlineEvaluationPreview({
       query,
       ...(schedule ? { schedule } : {}),
       ...(mapped ? { mapped } : {}),
+      ...(checked.length > 0 ? { preconditions: checked } : {}),
       ...(window ? { window } : {}),
       limit,
     },

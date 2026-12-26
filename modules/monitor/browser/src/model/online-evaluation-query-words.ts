@@ -1,9 +1,13 @@
 /**
  * The words the editor's What to evaluate section shows for one LangWatchQL statement, and the
- * printer that turns edits made in Plain words or Variables back into that statement. Pure:
+ * printer that turns edits made in Simple or Variables back into that statement. Pure:
  * the parse itself comes from monitor.describeQuery. ADR-235.
  */
-import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
+import {
+  APPLICATION_TRAFFIC_WORDS,
+  applicationTrafficConditionOf,
+  isApplicationTrafficCondition,
+} from "@langwatch/evaluator-contract";
 import {
   MONITOR_DEFAULT_VARIABLES,
   printMonitorQuery,
@@ -37,7 +41,7 @@ export type LevelChoice = EditorLevel | "batch";
  */
 export type ConditionScope = EditorLevel | "conversation_end";
 
-/** The fields a condition can be written on from Plain words or Variables. */
+/** The fields a condition can be written on from Simple or Variables. */
 export const CONDITION_FIELDS = [
   { key: "metadata", label: "Metadata", ops: ["=", "!="], numeric: false, needsKey: true },
   {
@@ -373,13 +377,8 @@ export function conditionWords(condition: QueryCondition): ConditionWords | unde
 
 /** The condition keeping the live application's traffic, as each item prints it. */
 function readApplicationCondition(text: string): ConditionWords | undefined {
-  const spaced = text
-    .replace(/\s+/g, " ")
-    .replace(/\( | \)/g, (paren) => paren.trim())
-    .replace(/ ?, ?/g, ", ")
-    .replace(/ in ?\(/i, " IN (");
   for (const item of ["trace", "conversation"] as const) {
-    if (spaced === applicationTrafficConditionOf(item)) {
+    if (isApplicationTrafficCondition({ condition: text, item })) {
       return { field: APPLICATION_FIELD_KEYS[item], op: "yes", value: "" };
     }
   }
@@ -628,9 +627,6 @@ export function conditionWordsProblemInput(words: ConditionWords): "key" | "valu
   if (conditionField(words.field).needsKey && !/^[\w.-]+$/.test(key)) return "key";
   return conditionWordsProblem(words) === undefined ? undefined : "value";
 }
-
-/** How the condition keeping application traffic reads, after "Every trace". */
-export const APPLICATION_TRAFFIC_WORDS = "from your live application, not tests or simulations";
 
 /** Whether a condition keeps only the live application's traffic. */
 export function isApplicationCondition(condition: QueryCondition): boolean {
@@ -902,8 +898,8 @@ export function defaultPartsFor(level: EditorLevel): QueryParts {
 }
 
 /**
- * The parts a level change starts from when the statement does not print back in words. Only a new
- * evaluation gets the default conditions: a saved one never had them, so it would judge less.
+ * The parts a level change starts from when no statement is written. Only a new evaluation gets the
+ * default conditions: a saved one never had them, so it would judge less.
  */
 export function unreadPartsFor({
   level,

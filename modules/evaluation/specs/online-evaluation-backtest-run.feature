@@ -24,6 +24,12 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     And no trace's text is recorded with them
 
   @unit
+  Scenario: A backtest on past traces keeps to the conditions a match must meet
+    Given the evaluation still has conditions under Only when
+    When the member starts a background backtest on the latest 200 traces
+    Then the run holds only traces that meet them, and its pages check them again
+
+  @unit
   Scenario: A dataset shorter than the count is judged whole
     Given a dataset of 120 rows
     When the member starts a background backtest on its first 500 rows

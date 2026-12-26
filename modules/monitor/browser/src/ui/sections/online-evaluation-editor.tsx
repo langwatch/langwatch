@@ -64,6 +64,7 @@ import {
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
+  checkedConditionsOf,
   conditionsApplyOf,
   hasKeptConditions,
 } from "../../model/online-evaluation-preconditions.ts";
@@ -74,13 +75,13 @@ import {
   versionBlockedReason,
 } from "../../model/online-evaluation-test-gate.ts";
 import {
+  testCheckedWordsOf,
   testCutNoteOf,
   type TestEstimate,
   testPlanLineOf,
 } from "../../model/online-evaluation-test-range.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { OnlyWhenConditions } from "../blocks/only-when-conditions.tsx";
-import { KeptConditionsTestNote } from "../blocks/own-inputs-note.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
@@ -244,6 +245,7 @@ function useEditorTest({
   const level = what.savedLevel;
   const schedule = what.isBatch ? what.schedule : undefined;
   const parses = what.isConfirmed && picks.issue === undefined;
+  const preconditions = checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch });
   // With nothing for the judge to read the listing is refused; How to judge says what is missing.
   const isRead = form.ownInputs !== undefined || form.variables.length > 0;
   const preview = useOnlineEvaluationPreview({
@@ -252,6 +254,7 @@ function useEditorTest({
     level,
     schedule,
     ownInputs: form.ownInputs,
+    preconditions,
     ...reads,
     parses: parses && isRead,
   });
@@ -286,6 +289,7 @@ function useEditorTest({
     level,
     schedule,
     mappings: form.ownInputs?.mappings,
+    preconditions,
     savedCodeEvaluatorId,
     savedCodeVersion,
     workflowId: picked?.workflowId ?? undefined,
@@ -324,8 +328,13 @@ function useEditorTest({
       planLine: testPlanLineOf({
         listed: preview.data?.traces.length ?? 0,
         hasMore: preview.data?.hasMore ?? false,
+        checkedMatches: preview.data?.checkedMatches,
         range,
         estimate,
+      }),
+      checkedWords: testCheckedWordsOf({
+        listed: preview.data?.traces.length ?? 0,
+        checkedMatches: preview.data?.checkedMatches,
       }),
       cutNote: testCutNoteOf(preview.data?.cutToDays),
     },
@@ -713,6 +722,7 @@ export function OnlineEvaluationEditor({
     parses: what.isConfirmed,
     engine: estimateEngineOf(form.judge),
     sample: judgedShareOf({ what, sample: form.sample }),
+    preconditions: checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch }),
   });
   // What the judge is once it runs: a picked evaluator this editor can read is that judge.
   const running = judgeRunOf(form.judge);
@@ -880,7 +890,6 @@ export function OnlineEvaluationEditor({
                   noun: test.noun,
                 }}
               />
-              <KeptConditionsTestNote conditions={form.conditions} />
             </Box>
           </Grid>
           <CostStrip

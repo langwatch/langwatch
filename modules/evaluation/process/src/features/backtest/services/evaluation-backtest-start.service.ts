@@ -117,7 +117,7 @@ export class EvaluationBacktestStartService {
     source: SourceOf<"traces">;
     by: Readonly<{ id: string }>;
   }): Promise<Picked> {
-    const { evaluatorType, mappings, settings } = draft;
+    const { evaluatorType, mappings, settings, preconditions } = draft;
     const { window, traces } = await this.deps.tests.preview({
       input: {
         projectId,
@@ -125,6 +125,7 @@ export class EvaluationBacktestStartService {
         query: draft.query,
         schedule: draft.schedule,
         ...(mappings === undefined ? {} : { mapped: { evaluatorType, mappings, settings } }),
+        ...(preconditions === undefined ? {} : { preconditions }),
         limit,
         window: asked,
       },

@@ -95,6 +95,19 @@ describe("Feature: Starting a background backtest", () => {
     expect(JSON.stringify(started)).not.toContain("What the customer said");
   });
 
+  /** @scenario "A backtest on past traces keeps to the conditions a match must meet" */
+  it("reads the traces under the draft's conditions, and keeps them for its pages", async () => {
+    const opened = harness({ traces: [judgedTraceOf("trace-1")] });
+    const preconditions = [{ field: "input", rule: "contains", value: "refund" }] as const;
+    const draft = { ...startInputOf().draft, preconditions: [...preconditions] };
+
+    const { backtestId } = await opened.start({ draft, source: tracesSource });
+
+    expect(opened.previews).toMatchObject([{ preconditions, limit: 200 }]);
+    const started = await startedOf(opened, backtestId);
+    expect(started.definition.draft).toMatchObject({ preconditions });
+  });
+
   /** @scenario "A dataset shorter than the count is judged whole" */
   it("records the dataset's own count when it is shorter", async () => {
     const opened = harness({ rows: datasetRowsOf(120) });

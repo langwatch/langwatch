@@ -159,13 +159,16 @@ function traceRequestKeyOf(request: TraceBacktestRequest): string {
 /** The read that lists the traces a run judges, the latest of the range first. */
 function listInputOf({ projectId, request }: { projectId: string; request: TraceBacktestRequest }) {
   const { window, limit } = request;
-  const { level, query, schedule, evaluatorType, mappings, settings } = testDraftOf(request.draft);
+  const { level, query, schedule, evaluatorType, mappings, settings, preconditions } = testDraftOf(
+    request.draft,
+  );
   return {
     projectId,
     level,
     query,
     ...(schedule ? { schedule } : {}),
     ...(mappings ? { mapped: { evaluatorType, mappings, settings } } : {}),
+    ...(preconditions ? { preconditions } : {}),
     window,
     limit,
   };
@@ -232,8 +235,8 @@ export function useOnlineEvaluationTraceBacktest({ projectId }: { projectId: str
     setRanFor(traceRequestKeyOf(request));
     setRun({ status: "running" });
     try {
-      const { traces, hasMore, cutToDays } = await list(request);
-      const listing = { traces, hasMore, cutToDays };
+      const { traces, hasMore, cutToDays, checkedMatches } = await list(request);
+      const listing = { traces, hasMore, cutToDays, checkedMatches };
       const show = (
         status: "running" | "done",
         judged: { answers: OnlineEvaluationTraceBacktestResult[]; stoppedBy?: unknown },
