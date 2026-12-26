@@ -615,6 +615,21 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the delete is repeated there for the organization's rows alone
     And a row of another organization that it would match is still there
 
+  # A managed server remembers only the last 10 finished deletes of a table. An older one is in no
+  # list any more, and a row it deleted would stay on the server the organization returns to.
+  @integration
+  Scenario: A move back repeats more deletes than its server usually remembers
+    Given an organization on its own server, which remembers two finished deletes of a table
+    When five rows of that table are deleted after the first copy of the move back
+    Then every one of the five deletes is repeated on the shared server
+    And the shared server's own tables keep the number they had
+
+  @integration
+  Scenario: A table that forgot some of its deletes is copied again in full
+    Given a table of the old server that remembers fewer finished deletes than the server's others
+    When more rows of it are deleted than it remembers
+    Then the move names the table as one to copy again in full
+
   @integration
   Scenario: A row deleted just before or during the first copy does not come back
     Given a delete that ended before the move, one that still runs, and one sent after the first copy

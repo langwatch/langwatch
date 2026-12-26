@@ -29,6 +29,18 @@ const POLL_MS = 200;
 const SETTLE_WITHIN_MS = 3 * 60_000;
 /** Deletes and updates of one table repeated as one mutation, which rewrites its parts once. */
 const COMMANDS_AT_ONCE = 20;
+/** Finished deletes each table remembers while a move leaves an organization's own server. */
+const DELETES_REMEMBERED = 1_000;
+const TABLES_AT_ONCE = 6;
+
+/** How many finished deletes each table remembers: its own setting, or that of its engine. */
+const FINISHED_MUTATIONS_KEPT = `SELECT name AS table, toUInt32(multiIf(
+    match(engine_full, 'finished_mutations_to_keep = [0-9]+'),
+      extract(engine_full, 'finished_mutations_to_keep = ([0-9]+)'),
+    startsWith(engine, 'Replicated'),
+      (SELECT value FROM system.replicated_merge_tree_settings WHERE name = 'finished_mutations_to_keep'),
+    (SELECT value FROM system.merge_tree_settings WHERE name = 'finished_mutations_to_keep'))) AS kept
+  FROM system.tables WHERE database = {database:String} AND engine LIKE '%MergeTree'`;
 
 /** A replica did not say that it closed, so the organization must open again where it was. */
 export class MoveServerNotClosedError extends Error {
@@ -106,6 +118,22 @@ export class OrganizationMoveServer {
     });
   }
 
+  /**
+   * Has every table remember its finished deletes for a whole move: a managed server keeps the last
+   * 10, and one it forgot can neither be repeated nor named. The server is left by the move.
+   */
+  async rememberDeletes(): Promise<void> {
+    const onCluster = await this.onClusterIn({ database: this.database });
+    await eachAtOnce({
+      items: await this.movedTables(),
+      atOnce: TABLES_AT_ONCE,
+      run: (table) =>
+        this.client.command({
+          query: `ALTER TABLE ${this.named(table)}${onCluster} MODIFY SETTING finished_mutations_to_keep = ${DELETES_REMEMBERED}`,
+        }),
+    });
+  }
+
   /** Every table a write of the organization may name. */
   async tables(): Promise<string[]> {
     const rows = await rowsOf<{ name: string }>({
@@ -157,13 +185,7 @@ export class OrganizationMoveServer {
     const tables = await this.tables();
     const move = quoted({ identifier: name });
     await this.client.command({ query: `CREATE DATABASE ${move}${this.onCluster()}` });
-    const [created] = await rowsOf<{ engine: string }>({
-      client: this.client,
-      query: "SELECT engine FROM system.databases WHERE name = {name:String}",
-      params: { name },
-    });
-    // A Replicated database takes its own DDL to its replicas, and refuses ON CLUSTER beside it.
-    const onCluster = created?.engine === "Replicated" ? "" : this.onCluster();
+    const onCluster = await this.onClusterIn({ database: name });
     await eachAtOnce({
       items: tables,
       atOnce: ALIASES_AT_ONCE,
@@ -342,9 +364,11 @@ export class OrganizationMoveServer {
     const incomplete = await rowsOf<{ table: string }>({
       client: this.client,
       query: `SELECT m.table AS table FROM system.mutations AS m
-        WHERE m.database = {database:String} GROUP BY m.table
-        HAVING countIf(m.is_done) >= {kept:UInt32} AND min(m.create_time) >= toDateTime({since:UInt32})`,
-      params: { ...params, kept: await this.finishedMutationsKept() },
+        INNER JOIN (${FINISHED_MUTATIONS_KEPT}) AS k ON k.table = m.table
+        WHERE m.database = {database:String} GROUP BY m.table, k.kept
+        HAVING k.kept > 0 AND countIf(m.is_done) >= k.kept
+          AND min(m.create_time) >= toDateTime({since:UInt32})`,
+      params,
     });
     return {
       mutations: mutations.filter(isMoved),
@@ -437,18 +461,18 @@ export class OrganizationMoveServer {
     return everyReplicaOf({ cluster: this.cluster, table });
   }
 
-  private onCluster(): string {
-    return this.cluster === undefined ? "" : ` ON CLUSTER ${quoted({ identifier: this.cluster })}`;
+  /** A Replicated database takes its own DDL to its replicas, and refuses ON CLUSTER beside it. */
+  private async onClusterIn({ database }: { database: string }): Promise<string> {
+    const [found] = await rowsOf<{ engine: string }>({
+      client: this.client,
+      query: "SELECT engine FROM system.databases WHERE name = {database:String}",
+      params: { database },
+    });
+    return found?.engine === "Replicated" ? "" : this.onCluster();
   }
 
-  private async finishedMutationsKept(): Promise<number> {
-    const [row] = await rowsOf<{ kept: number }>({
-      client: this.client,
-      query:
-        "SELECT toUInt32(value) AS kept FROM system.merge_tree_settings WHERE name = 'finished_mutations_to_keep'",
-      params: {},
-    });
-    return row?.kept ?? 100;
+  private onCluster(): string {
+    return this.cluster === undefined ? "" : ` ON CLUSTER ${quoted({ identifier: this.cluster })}`;
   }
 
   private perReplica({ counted, from, name }: { counted: string; from: string; name: string }) {

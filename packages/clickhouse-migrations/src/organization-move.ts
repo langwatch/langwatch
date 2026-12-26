@@ -246,6 +246,7 @@ export class OrganizationMove {
     await this.options.fences.source.assertReady();
     await this.options.fences.target.assertReady();
     await this.undo({ note: "Opened again by a new run of the move" });
+    if (this.options.direction === "back") await this.options.source.rememberDeletes();
     await this.copyInFull({ record });
     const preparedAt = await this.prepare();
     try {
