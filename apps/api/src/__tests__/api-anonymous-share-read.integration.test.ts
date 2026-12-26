@@ -17,6 +17,7 @@ import {
   removeSeededTraces,
   removeSignedUpRows,
   seedOrganization,
+  seedRestrictedProjectKey,
   seedTraceSummary,
   type LiveApi,
 } from "./api-live.fixture.ts";
@@ -36,6 +37,7 @@ const freshAddress = () => `203.0.${113 + Math.floor(addresses / 250)}.${(addres
 describe.skipIf(!liveStoresConfigured)("the anonymous shared-trace read", () => {
   let api: LiveApi;
   let projectId: string;
+  let organizationId: string;
 
   /** A public share link on a trace the live ClickHouse answers to; answers its token. */
   async function shareLink(): Promise<string> {
@@ -64,7 +66,8 @@ describe.skipIf(!liveStoresConfigured)("the anonymous shared-trace read", () => 
   beforeAll(async () => {
     api = await bootLiveApi({ withWorker: true });
     const seeded = await seedOrganization({ prisma, label: "share-read" });
-    organizationIds.push(seeded.organization.id);
+    organizationId = seeded.organization.id;
+    organizationIds.push(organizationId);
     projectId = seeded.project.id;
     projectIds.push(projectId);
   }, 180_000);
@@ -72,9 +75,42 @@ describe.skipIf(!liveStoresConfigured)("the anonymous shared-trace read", () => 
   afterAll(async () => {
     await api?.close();
     await removeSeededTraces({ tenantIds: projectIds });
+    if (organizationId) {
+      // A key holds on to its organization, so it goes first.
+      await prisma.auditLog.deleteMany({ where: { organizationId } });
+      await prisma.role.deleteMany({ where: { organizationId } });
+      await prisma.apiKey.deleteMany({ where: { organizationId } });
+    }
     await removeSignedUpRows({ prisma, userIds: [], organizationIds });
     await database?.close();
   }, 60_000);
+
+  describe("when a trace is shared through the REST API with a key that has no user", () => {
+    /** @scenario "The path the API answers opens the trace" */
+    it("answers a path that opens the trace for a visitor", async () => {
+      const traceId = `trace-shared-${generate("test").toString()}`;
+      await seedTraceSummary({ tenantId: projectId, traceId });
+      const key = await seedRestrictedProjectKey({
+        prisma,
+        organizationId,
+        projectId,
+        userId: null,
+        permissions: ["traces:share", "traces:view"],
+        name: "share links",
+      });
+
+      const response = await api.fetch(`/api/trace/${traceId}/share`, {
+        method: "POST",
+        headers: { "x-auth-token": key },
+      });
+      expect(response.status).toBe(200);
+      const { path } = (await response.json()) as { path: string };
+
+      const opened = await open({ token: path.replace("/share/", ""), address: freshAddress() });
+      expect(opened.status).toBe(200);
+      expect((opened.data as { project: { id: string } }).project.id).toBe(projectId);
+    });
+  });
 
   describe("given the API process composed the observability collaborators", () => {
     describe("when somebody with no session opens a shared trace link", () => {

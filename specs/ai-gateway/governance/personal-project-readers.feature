@@ -429,6 +429,19 @@ Feature: What reads across an organisation keeps personal projects private
       When "Acme" is open
       Then only Olive's link opens, and Adam is refused to pin and unpin the trace
 
+    @integration
+    Scenario: PP48c A link that would open nothing is not made
+      When a trace of Olive's is shared in Adam's name or in nobody's
+      Then the share is refused as private to its owner
+      And no link, no grant and no pin is written
+      And a link of Olive's own is made, and stops opening once the project is no longer hers
+
+    @integration
+    Scenario: PP48d Only the owner's own key shares her traces through the API
+      When a trace of Olive's is shared through the API
+      Then her own key gets a link that opens, for a visitor and for a signed-in member
+      And Adam's key, a key Adam made for Olive, a key with no user and the project's old key are refused, and nothing is written
+
     # The right is one to look: Ada and Vera hold it. A few routes ask only a view permission and yet
     # change the project, so they ask once more.
 

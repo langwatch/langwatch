@@ -31,6 +31,74 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When I create a second share link with a different visibility
       Then both links exist and resolve independently
 
+  Rule: A link made through the API works as one made in the app does
+
+    # `POST /api/trace/{id}/share`, called with an API key, a CLI login or a project's old key.
+
+    @integration
+    Scenario: The path the API answers opens the trace
+      Given a trace in a shared project
+      When it is shared through the API
+      Then the answer is a status and a path, and the path carries the link's secret token
+      And opening that path opens the trace, for a visitor and for a signed-in person
+
+    @integration
+    Scenario: The API records who made the link
+      When a trace is shared through the API with a person's key, with their CLI login, with a key that has no user and with the project's old key
+      Then the first two links name that person as their maker
+      And the other two name nobody
+      And a maker named in the request body is not read
+
+    @integration
+    Scenario: A key that may share but not view makes no link
+      Given a restricted key that may share traces and may not view them
+      When it shares a trace through the API
+      Then it is refused for the permission to view traces, and no link is made
+
+    @integration
+    Scenario: A staff access key makes no link
+      Given a staff access key with everything an operator may approve
+      When it shares a trace through the API, in a shared or in a personal project
+      Then it is refused for the permission to share traces, and no link is made
+
+    @integration
+    Scenario: A shared project's old key still makes links
+      When the old key of a shared project shares a trace through the API
+      Then the link is made and opens
+
+    @integration
+    Scenario: Each call through the API makes a link of its own
+      Given Alice shared a trace through the API
+      When Bob shares the same trace through the API
+      Then Bob gets a link of his own
+      And Alice's link keeps its maker, its visibility and its token, and still opens
+
+    @integration
+    Scenario: A link of a shared project outlives its maker's access
+      Given a member of a shared project shared a trace through the API
+      When that member loses access to the project
+      Then the link still opens, as one made in the app does
+
+    @integration
+    Scenario: A visitor sees no content, cost field or span data the link's maker may not
+      Given a member who may not see captured input, captured output or costs
+      When they share a trace through the API, or in the app
+      Then a visitor who opens the link sees no input and no output, and the cost fields are hidden
+      And no more of the span data than the member and their key read themselves
+      And a full member who opens it sees no input and no output there either, and the cost fields they may see in the project
+
+    @integration
+    Scenario: A visitor sees no content, cost field or span data the key that made the link may not
+      Given a full member's key that may only share and view traces
+      When it shares a trace through the API
+      Then a visitor who opens the link sees the input and the output, as the key does, and the cost fields are hidden
+      And no more of the span data than the key reads through the API
+
+    @integration
+    Scenario: A link's token stays out of what we record of the call
+      When a trace is shared through the API
+      Then the audit row names the trace and the project, and does not carry the token
+
   Rule: Visibility scopes who may resolve a link
 
     @integration
@@ -361,6 +429,19 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When a member creates a share link for a trace
       Then the answer is the link as the share contract declares it, with no project context
 
+    @unit @integration
+    Scenario: A new share link is answered once its row is there
+      Given an organization served by the authorization engine
+      When a member creates a share link and its row lands a moment after its grant
+      Then the call waits for the row and answers the link, and makes no second one
+
+    @unit @integration
+    Scenario: A share link whose row never came is taken back
+      Given an organization served by the authorization engine
+      When a member creates a share link and its row does not land in time
+      Then the call fails and the link is revoked
+      And a row that lands later is removed, so no link is left that nobody was told of
+
   Rule: Legacy links keep working; the legacy UI no longer offers sharing
 
     @integration @unimplemented
@@ -375,6 +456,12 @@ Feature: Share a trace behind a secret, scoped, expiring link
       Then there is no Share button
 
   Rule: The kill switch works at both the organization and project level
+
+    @integration
+    Scenario: No link is written while trace sharing is off
+      Given a project, or its organization, with trace sharing off
+      When a trace is shared by somebody who may
+      Then the share is refused, and no link, no grant and no pin is written
 
     @integration
     Scenario: Disabling trace sharing for a project revokes all its links

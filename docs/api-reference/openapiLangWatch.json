@@ -158585,7 +158585,8 @@
             "project_api_key"
           ],
           "permissions": [
-            "traces:share"
+            "traces:share",
+            "traces:view"
           ]
         },
         "parameters": [

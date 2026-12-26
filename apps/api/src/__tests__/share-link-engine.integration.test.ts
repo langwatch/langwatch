@@ -103,6 +103,9 @@ function liveStores(): StoresMemberSource {
   };
 }
 
+/** trace-share-link-live holds back writes of this table for ten seconds, on the same database. */
+const HOOK_TIMEOUT_MS = 60_000;
+
 describe.skipIf(!databaseUrl)("given a cut-over organization's capped share link", () => {
   let organization: Organization;
   let team: Team;
@@ -195,7 +198,7 @@ describe.skipIf(!databaseUrl)("given a cut-over organization's capped share link
         occurredAt: new Date(),
       },
     });
-  });
+  }, HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     if (organization?.id) {
@@ -211,7 +214,7 @@ describe.skipIf(!databaseUrl)("given a cut-over organization's capped share link
     }
 
     await connection?.closeOnce();
-  });
+  }, HOOK_TIMEOUT_MS);
 
   describe("when the engine reads the link back", () => {
     /** @scenario "A cut-over organization's share link consumes its remaining budget" */
