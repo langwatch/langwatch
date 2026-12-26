@@ -1,0 +1,862 @@
+/**
+ * Moves one organization to its staged ClickHouse server, or back, while the platform runs: at
+ * any time at most one server accepts its writes, and a driver that dies leaves it on the old one.
+ * Spec: specs/private-dataplane/clickhouse-live-switch.feature
+ */
+import { type Instant, Temporal } from "@langwatch/time";
+
+import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
+import type { ServerMemoryGate } from "./organization-copy.memory.ts";
+import { messageOf, pause } from "./organization-copy.replicas.ts";
+import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
+import { isOwnMutation } from "./organization-copy.sql.ts";
+import type { CopyLimit } from "./organization-copy.ts";
+import {
+  type ContentDifference,
+  lateRowsOf,
+  type OrganizationMoveContents,
+  type SourceContents,
+} from "./organization-move.contents.ts";
+import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
+import { type MoveMutation, type OrganizationMoveServer } from "./organization-move.server.ts";
+
+export type MoveDirection = "out" | "back";
+
+/** What the driver needs of the move's record in Postgres. */
+export interface MoveLedger {
+  read(): Promise<MoveRecord>;
+  now(): Promise<Instant>;
+  prepare(input: { from: MoveRecord; direction: MoveDirection; way: MoveWay }): Promise<number>;
+  recordCopied(input: { direction: MoveDirection; since: Instant }): Promise<void>;
+  hold(input: { number: number; forMs: number }): Promise<number>;
+  renew(input: { number: number; forMs: number; maxMs: number }): Promise<void>;
+  flip(input: {
+    number: number;
+    preparedNumber: number;
+    label: string | null;
+    goneAfterMs: number;
+  }): Promise<{ heldForMs: number; notFollowing: readonly Follower[] }>;
+  undo(input: { note: string }): Promise<boolean>;
+  followers(input: { number: number; goneAfterMs: number }): Promise<readonly Follower[]>;
+}
+
+export interface MoveRecord {
+  readonly number: number;
+  readonly phase: "open" | "held";
+  readonly writeDatabase: string | null;
+  readonly writeRole: string | null;
+  readonly direction: MoveDirection | null;
+  readonly recordedLabel: string | null;
+  readonly copiedSince: Instant | null;
+  readonly note: string | null;
+}
+
+export interface Follower {
+  readonly processId: string;
+  readonly role: string;
+  readonly image: string;
+  readonly state: "follows" | "behind" | "silent";
+  readonly silentForMs: number;
+}
+
+/** Which copy a step asks for; the task builds it over the two servers' own access. */
+export interface MoveCopyRequest {
+  readonly kind: "full" | "delta" | "last";
+  readonly tenantIds: readonly string[];
+  readonly window: CopyWindow;
+  readonly only?: readonly string[];
+  readonly replaced?: readonly string[];
+  /** Set where writes wait for the copy. */
+  readonly limit?: CopyLimit;
+  /** Ends the copy once the move may not write any more. */
+  readonly signal?: AbortSignal | undefined;
+}
+
+export interface MoveCopy {
+  plan(): Promise<OrganizationCopyReport>;
+  copy(): Promise<OrganizationCopyReport>;
+  dropHelperTables(): Promise<void>;
+}
+
+export interface MoveTiming {
+  /** A process silent for longer has died: past its liveness kill and its longest statement. */
+  readonly goneAfterMs: number;
+  /** How long a live process may take to follow a prepared move before the driver names it. */
+  readonly followWithinMs: number;
+  /** How far ahead of now each renewal of the hold reaches, and how often it is renewed. */
+  readonly holdForMs: number;
+  readonly renewEveryMs: number;
+  /**
+   * The longest hold. An API request waits a little longer than this, and the shortest client of
+   * the API that is ours gives up after 20 s.
+   */
+  readonly maxHoldMs: number;
+  /**
+   * The longest the hold waits for one insert of the last copy, or for a delete that still runs.
+   * An insert takes 1 to 2 s on a busy server; one that waits for Keeper would outlast the hold.
+   */
+  readonly statementWithinMs: number;
+  /** How long writes run on the old server between two holds. */
+  readonly holdAgainAfterMs: number;
+  /** How long after the switch the old server is watched for rows that came late. */
+  readonly watchLateMs: number;
+}
+
+export const MOVE_TIMING: MoveTiming = {
+  goneAfterMs: 20 * 60_000,
+  followWithinMs: 90_000,
+  holdForMs: 10_000,
+  renewEveryMs: 2_000,
+  maxHoldMs: 15_000,
+  statementWithinMs: 5_000,
+  holdAgainAfterMs: 60_000,
+  watchLateMs: 11 * 60_000,
+};
+
+/** How far back writes are looked for: their stamps come from another clock, or an earlier try. */
+const DELTA_MARGIN_MS = 10 * 60_000;
+/** Before any statement of any server. */
+const EVER = Temporal.Instant.fromEpochMilliseconds(0);
+/** Deltas before the hold: each is shorter than the one before, until one is short enough. */
+const MOST_DELTAS = 6;
+const SHORT_DELTA_MS = 60_000;
+/** The last deltas are compared however long they took, so what differs can still be replaced. */
+const ROUNDS_TO_REPLACE = 2;
+/** A hold expected to take more than this part of its limit is never begun. */
+const HOLD_SHARE = 0.7;
+/** The drop and its proof on three replicas under load took 1.5 to 7.5 s in tests. */
+const CLOSE_EXPECTED_MS = 5_000;
+const MOST_HOLDS = 3;
+const MUTATIONS_END_WITHIN_MS = 10 * 60_000;
+/** A process reports each 15 s. */
+const HEARD_OF_WITHIN_MS = 60_000;
+/** How long the replicas may take to agree on a new database, role or right. */
+const AGREE_WITHIN_MS = 60_000;
+
+/** The move stopped before the switch; the organization is served and written where it was. */
+export class OrganizationMoveStoppedError extends Error {
+  readonly code = "organization_move_stopped";
+
+  constructor(reason: string, options?: ErrorOptions) {
+    super(`The move stopped and nothing was switched: ${reason}`, options);
+    this.name = "OrganizationMoveStoppedError";
+  }
+}
+
+/** Something changed during the hold that a new delta takes in, so the hold may be tried again. */
+class HoldAgainError extends Error {
+  constructor(
+    message: string,
+    /** Tables the next delta replaces in full. */
+    readonly replaced: readonly string[] = [],
+  ) {
+    super(message);
+  }
+}
+
+export interface MoveEstimate {
+  readonly expectedHoldMs: number;
+  readonly allowedHoldMs: number;
+  readonly parts: Readonly<Record<string, number>>;
+}
+
+export interface MoveOutcome {
+  readonly heldForMs: number;
+  /** Rows on the old server that are not on the new one, written after the last copy. */
+  readonly late: readonly ContentDifference[];
+  /** False where an earlier run switched: what the old server held at the switch is not known. */
+  readonly isLateWatched: boolean;
+}
+
+export interface OrganizationMoveOptions {
+  readonly ledger: MoveLedger;
+  readonly direction: MoveDirection;
+  readonly label: string;
+  /** The organization's id and those of its projects now: one can be made while the move runs. */
+  readonly tenantIds: () => Promise<readonly string[]>;
+  readonly source: OrganizationMoveServer;
+  readonly target: OrganizationMoveServer;
+  readonly fences: { readonly source: MoveFence; readonly target: MoveFence };
+  readonly contents: OrganizationMoveContents;
+  readonly copyOf: (request: MoveCopyRequest) => MoveCopy;
+  /** Holds the work before the hold back while a server has little memory left. */
+  readonly memory?: Pick<ServerMemoryGate, "assertReadable" | "untilRoom">;
+  readonly say: (line: string) => void;
+  readonly timing?: Partial<MoveTiming>;
+  /** Aborted once the move no longer holds the upgrade lease: an upgrade may run from then on. */
+  readonly signal?: AbortSignal | undefined;
+  /** Called as each step ends, so a test can stop the driver there. */
+  readonly afterStep?: (step: MoveStep) => Promise<void>;
+}
+
+export type MoveStep = "copied" | "prepared" | "held" | "closed" | "last copy" | "switched";
+
+/** The organization's writes go through `way` since the move's `number`. */
+interface Opened {
+  readonly number: number;
+  readonly way: MoveWay;
+}
+
+/** What the deltas before the hold leave for it. */
+interface Prepared extends Opened {
+  /** Rows written before this are on the target already. */
+  readonly since: Instant;
+}
+
+export class OrganizationMove {
+  private readonly timing: MoveTiming;
+  private readonly goneAfterMs: number;
+  private readonly say: (line: string) => void;
+  /** What the source held at the last comparison of each partition; its writes stop there. */
+  private readonly held = new Map<string, { rows: number; hash: string }>();
+  /** Deletes and updates the target has: they ended on the source before its rows were copied. */
+  private readonly repeated = new Set<string>();
+  /** Every tenant of the organization this run has seen, one deleted meanwhile included. */
+  private readonly tenants = new Set<string>();
+  private targetTables: ReadonlySet<string> = new Set();
+
+  private constructor(private readonly options: OrganizationMoveOptions) {
+    this.timing = { ...MOVE_TIMING, ...options.timing };
+    // A server that refuses direct writes itself needs no wait for a process that only fell silent.
+    this.goneAfterMs = options.fences.source.refusesDirectWrites
+      ? Math.min(this.timing.goneAfterMs, HEARD_OF_WITHIN_MS)
+      : this.timing.goneAfterMs;
+    this.say = options.say;
+  }
+
+  static create(options: OrganizationMoveOptions): OrganizationMove {
+    return new OrganizationMove(options);
+  }
+
+  /**
+   * Runs the move from wherever an earlier run left it. Until the switch every failure opens the
+   * organization again on the server it was on; after it, running again only looks for late rows.
+   */
+  async run(): Promise<MoveOutcome> {
+    const { ledger } = this.options;
+    const record = await ledger.read();
+    this.assertServedHere(record);
+    if (this.isSwitched(record)) {
+      this.say(
+        "Already switched by an earlier run: this one only drops leftovers. If that run did not end, rows written late to the old server were not looked for",
+      );
+      return { heldForMs: 0, late: await this.finish({ isWatched: false }), isLateWatched: false };
+    }
+    await this.assertReadable();
+    await this.options.fences.source.assertReady();
+    await this.options.fences.target.assertReady();
+    await this.undo({ note: "Opened again by a new run of the move" });
+    await this.copyInFull({ record });
+    const preparedAt = await this.prepare();
+    try {
+      const outcome = await this.switchWithin({ preparedAt });
+      await this.options.afterStep?.("switched");
+      return { ...outcome, late: await this.finish({ isWatched: true }), isLateWatched: true };
+    } catch (error) {
+      if (!this.isSwitched(await ledger.read())) {
+        await this.undo({ note: messageOf(error) });
+        this.say("Opened again on the server it was on");
+      }
+      throw error;
+    }
+  }
+
+  /** Opens the organization on the server that serves it, and drops what earlier runs left. */
+  async undo({ note }: { note: string }): Promise<void> {
+    const { ledger, fences } = this.options;
+    const serving = this.isSwitched(await ledger.read()) ? fences.target : fences.source;
+    await OrganizationMove.reopen({ ledger, serving, note });
+    // A process that has not read this yet is refused, holds its write, and reads it within 1 s.
+    await fences.source.dropAll();
+    await fences.target.dropAll();
+  }
+
+  /** Opens the organization with the server that serves it alone: the other one may be down. */
+  static async reopen({
+    ledger,
+    serving,
+    note,
+  }: {
+    ledger: Pick<MoveLedger, "undo">;
+    serving: MoveFence;
+    note: string;
+  }): Promise<void> {
+    await serving.openDirect({ timeoutMs: AGREE_WITHIN_MS });
+    await ledger.undo({ note });
+  }
+
+  /** The rows of an organization that a third server serves are on neither of these two. */
+  private assertServedHere({ recordedLabel }: MoveRecord): void {
+    if (recordedLabel === null || recordedLabel === this.options.label) return;
+    throw new OrganizationMoveStoppedError(
+      `the organization is served by the server labelled ${recordedLabel}, not ${this.options.label}`,
+    );
+  }
+
+  private async readTenants(): Promise<void> {
+    for (const id of await this.options.tenantIds()) this.tenants.add(id);
+  }
+
+  private assertLeased(): void {
+    if (this.options.signal?.aborted === true) throw this.leaseLost();
+  }
+
+  /** Work that the loss of the lease ends, and that then fails by that name. */
+  private async whileLeased<Result>(
+    work: (signal: AbortSignal | undefined) => Promise<Result>,
+  ): Promise<Result> {
+    this.assertLeased();
+    try {
+      const result = await work(this.options.signal);
+      this.options.signal?.throwIfAborted();
+      return result;
+    } catch (error) {
+      if (this.options.signal?.aborted !== true) throw error;
+      throw this.leaseLost(`: ${messageOf(error)}`);
+    }
+  }
+
+  private leaseLost(how = ""): OrganizationMoveStoppedError {
+    const reason = `the upgrade lease was lost, so an upgrade may run${how}`;
+    return new OrganizationMoveStoppedError(reason, { cause: this.options.signal?.reason });
+  }
+
+  /** How long the hold would take now, measured with reads only: nothing is written. */
+  async estimate(): Promise<MoveEstimate> {
+    const { ledger } = this.options;
+    await this.assertReadable();
+    await this.readTenants();
+    const record = await ledger.read();
+    this.assertServedHere(record);
+    const { copiedSince, direction } = record;
+    const recent = (await ledger.now()).subtract({ milliseconds: SHORT_DELTA_MS });
+    const isCopied = copiedSince !== null && direction === this.options.direction;
+    return this.estimateFrom({ since: recent, readsTarget: isCopied });
+  }
+
+  /** Whatever a server does not let the move read stops it here, before anything is changed. */
+  private async assertReadable(): Promise<void> {
+    const { source, target } = this.options;
+    for (const [side, server] of Object.entries({ old: source, new: target })) {
+      await server.assertReadable().catch((error: unknown) => {
+        const reason = `the ${side} server: ${messageOf(error)}`;
+        throw new OrganizationMoveStoppedError(reason, { cause: error });
+      });
+    }
+    this.targetTables = new Set(await target.movedTables());
+    await this.options.memory?.assertReadable().catch((error: unknown) => {
+      throw new OrganizationMoveStoppedError(messageOf(error), { cause: error });
+    });
+  }
+
+  private isSwitched({ recordedLabel }: MoveRecord): boolean {
+    return recordedLabel === this.destinationLabel();
+  }
+
+  private destinationLabel(): string | null {
+    return this.options.direction === "out" ? this.options.label : null;
+  }
+
+  /** The first copy, which takes the longest and holds nothing up; a later run builds on it. */
+  private async copyInFull({ record }: { record: MoveRecord }): Promise<void> {
+    const { ledger, direction, copyOf, source } = this.options;
+    if (record.copiedSince !== null && record.direction === direction) return;
+    // One that began before the copy and ends in the middle of it is in no delta.
+    await this.readTenants();
+    const { mutations } = await source.mutationsSince({
+      since: EVER,
+      tenantIds: [...this.tenants],
+    });
+    await this.waitForMutations({ mutations, withinMs: MUTATIONS_END_WITHIN_MS });
+    await this.readTenants();
+    const since = await ledger.now();
+    await source.settle({ tables: await source.movedTables() });
+    this.assertLeased();
+    const report = await this.whileLeased((signal) =>
+      copyOf({ kind: "full", tenantIds: [...this.tenants], window: {}, signal }).copy(),
+    );
+    this.say(`Full copy ended; ${report.shortfalls.length} tables still behind`);
+    await ledger.recordCopied({ direction, since });
+    await this.options.afterStep?.("copied");
+  }
+
+  /** Sends the organization's writes through the move's own way and waits until all follow. */
+  private async prepare(): Promise<Opened> {
+    const { ledger, fences, direction } = this.options;
+    const from = await ledger.read();
+    const timeoutMs = AGREE_WITHIN_MS;
+    const way = await fences.source.open({ number: from.number + 1, timeoutMs });
+    const number = await ledger.prepare({ from, direction, way });
+    try {
+      await this.waitForFollowers({ number });
+      await fences.source.closeDirect({ timeoutMs });
+      // Closed for as long as the organization was not served there.
+      await fences.target.openDirect({ timeoutMs });
+    } catch (error) {
+      await this.undo({ note: messageOf(error) });
+      throw error;
+    }
+    this.say(`Prepared: every process writes through ${way.writeDatabase ?? way.writeRole}`);
+    await this.options.afterStep?.("prepared");
+    return { number, way };
+  }
+
+  /**
+   * Waits for every process that may still write. One that fell silent is waited for until it
+   * must have died, since it can wake with a write no database refuses; one that is alive and
+   * does not follow never will, so the move stops and names it.
+   */
+  private async waitForFollowers({ number }: { number: number }): Promise<void> {
+    const { goneAfterMs } = this;
+    const { ledger } = this.options;
+    const behindSince = new Map<string, number>();
+    let saidSilent = "";
+    for (;;) {
+      this.assertLeased();
+      const waiting = (await ledger.followers({ number, goneAfterMs })).filter(
+        ({ state }) => state !== "follows",
+      );
+      if (waiting.length === 0) return;
+      saidSilent = this.saySilent({ waiting, said: saidSilent });
+      const never = this.behindTooLong({ waiting, behindSince });
+      if (never.length > 0) throw notFollowed(never);
+      await pause(500);
+    }
+  }
+
+  /** Names the silent processes once for each change of them; answers the names it said last. */
+  private saySilent({ waiting, said }: { waiting: readonly Follower[]; said: string }): string {
+    const silent = waiting.filter(({ state }) => state === "silent");
+    const names = silent.map(({ processId }) => processId).join(", ");
+    if (names === said || names === "") return names;
+    const left = silent.map(({ silentForMs }) => this.goneAfterMs - silentForMs);
+    const longest = seconds(Math.max(0, ...left));
+    this.say(`Waiting up to ${longest} until silent processes have died: ${names}`);
+    return names;
+  }
+
+  /** The live processes that did not follow for longer than one may take. */
+  private behindTooLong({
+    waiting,
+    behindSince,
+  }: {
+    waiting: readonly Follower[];
+    behindSince: Map<string, number>;
+  }): Follower[] {
+    const now = performance.now();
+    const behind = waiting.filter(({ state }) => state === "behind");
+    const ids = new Set(behind.map(({ processId }) => processId));
+    for (const id of behindSince.keys()) if (!ids.has(id)) behindSince.delete(id);
+    for (const id of ids) behindSince.set(id, behindSince.get(id) ?? now);
+    return behind.filter(
+      ({ processId }) => now - (behindSince.get(processId) ?? now) > this.timing.followWithinMs,
+    );
+  }
+
+  /** Deltas until the rest is small, then the hold; a change it cannot take in repeats both. */
+  private async switchWithin({
+    preparedAt,
+  }: {
+    preparedAt: Opened;
+  }): Promise<{ heldForMs: number }> {
+    let prepared = preparedAt;
+    let replaced: readonly string[] = [];
+    for (let attempt = 1; ; attempt += 1) {
+      const since = await this.catchUp({ replaced });
+      const estimate = await this.estimateFrom({ since, readsTarget: true });
+      this.say(describeEstimate(estimate));
+      if (estimate.expectedHoldMs > estimate.allowedHoldMs) {
+        throw new OrganizationMoveStoppedError(
+          `the hold would take about ${seconds(estimate.expectedHoldMs)}, over the ${seconds(estimate.allowedHoldMs)} it may`,
+        );
+      }
+      try {
+        return await this.hold({ prepared: { ...prepared, since } });
+      } catch (error) {
+        if (!(error instanceof HoldAgainError) || attempt >= MOST_HOLDS) throw error;
+        this.say(`Writes run again on the old server, and the move tries again: ${error.message}`);
+        await this.undo({ note: error.message });
+        await pause(this.timing.holdAgainAfterMs);
+        replaced = error.replaced;
+        prepared = await this.prepare();
+      }
+    }
+  }
+
+  /**
+   * Brings the target up to date while writes run, and compares every partition: rows deleted or
+   * changed on the source are repeated there, and a table that still differs is replaced in full.
+   */
+  private async catchUp(asked: { replaced: readonly string[] }): Promise<Instant> {
+    const { ledger, source, direction, copyOf, contents } = this.options;
+    let { replaced } = asked;
+    for (let round = 1; round <= MOST_DELTAS; round += 1) {
+      this.assertLeased();
+      await this.readTenants();
+      const { copiedSince } = await ledger.read();
+      if (copiedSince === null) throw new OrganizationMoveStoppedError("no full copy is recorded");
+      await this.whileLeased(async (signal) => this.options.memory?.untilRoom(signal));
+      const began = performance.now();
+      const since = await ledger.now();
+      await source.settle({ tables: await source.movedTables() });
+      const settledAt = performance.now();
+      const { incomplete } = await this.repeatMutations({
+        since: copiedSince,
+        signal: this.options.signal,
+      });
+      const repeatedAt = performance.now();
+      const replacedNow = [...new Set([...replaced, ...incomplete])];
+      const changed = await source.changedSince({ since: earlier(copiedSince) });
+      await this.whileLeased((signal) =>
+        copyOf({
+          kind: "delta",
+          tenantIds: [...this.tenants],
+          window: windowFrom(copiedSince),
+          only: [...new Set([...changed.keys(), ...replacedNow])],
+          replaced: replacedNow,
+          signal,
+        }).copy(),
+      );
+      replaced = [];
+      await ledger.recordCopied({ direction, since });
+      const ended = performance.now();
+      const tookMs = ended - began;
+      const parts = [
+        `waiting for the replicas ${seconds(settledAt - began)}`,
+        `deletes and updates ${seconds(repeatedAt - settledAt)}`,
+        `copying ${seconds(ended - repeatedAt)}`,
+      ];
+      this.say(`Delta ${round} took ${seconds(tookMs)} (${parts.join(", ")})`);
+      if (tookMs > SHORT_DELTA_MS && round < MOST_DELTAS - ROUNDS_TO_REPLACE) continue;
+
+      const { differences, source: held } = await contents.differences({
+        tenantIds: [...this.tenants],
+        withLimits: true,
+      });
+      this.remember(held);
+      const recent = await source.changedSince({ since: earlier(since) });
+      const settled = differences.filter(
+        ({ table, partition }) => recent.get(table)?.includes(partition) !== true,
+      );
+      if (settled.length === 0) return since;
+      replaced = [...new Set(settled.map(({ table }) => table))];
+      this.say(`Different after a delta, replaced in full: ${describeDifferences(settled)}`);
+    }
+    throw new OrganizationMoveStoppedError(
+      `the servers still differ after ${MOST_DELTAS} deltas, in ${replaced.join(", ") || "tables that are written faster than they are copied"}`,
+    );
+  }
+
+  private remember(contents: SourceContents): void {
+    for (const [key, content] of contents) this.held.set(key, content);
+  }
+
+  /**
+   * Repeats on the target what the app deleted or changed on the source. The full copy waited for
+   * every one that began before it, so what is repeated from before it changes nothing there, and
+   * rows written again since are in the window of the copy that follows.
+   */
+  private async repeatMutations({
+    since,
+    withinMs = MUTATIONS_END_WITHIN_MS,
+    signal,
+  }: {
+    since: Instant;
+    withinMs?: number;
+    /** Set where writes wait: what was given up on repeats no statement afterwards. */
+    signal?: AbortSignal | undefined;
+  }) {
+    const { source, target } = this.options;
+    const tenantIds = [...this.tenants];
+    const { mutations: all, incomplete } = await source.mutationsSince({
+      since: earlier(since),
+      tenantIds,
+    });
+    const keyOf = ({ table, id }: MoveMutation) => `${table} ${id}`;
+    const mutations = all.filter(
+      (mutation) => !isOwnMutation(mutation) && !this.repeated.has(keyOf(mutation)),
+    );
+    await this.waitForMutations({ mutations, withinMs });
+    await target.repeat({ mutations, tenantIds, signal });
+    for (const mutation of mutations) this.repeated.add(keyOf(mutation));
+    if (mutations.length > 0) {
+      this.say(`Repeated ${mutations.length} deletes and updates on the target`);
+    }
+    return { incomplete };
+  }
+
+  private async waitForMutations({
+    mutations,
+    withinMs,
+  }: {
+    mutations: readonly MoveMutation[];
+    withinMs: number;
+  }): Promise<void> {
+    const deadline = performance.now() + withinMs;
+    for (;;) {
+      this.assertLeased();
+      const left = await this.options.source.pendingOf({ mutations });
+      if (left.length === 0) return;
+      if (performance.now() > deadline) {
+        throw new HoldAgainError(`deletes or updates still run on ${left.join(", ")}`);
+      }
+      await pause(250);
+    }
+  }
+
+  private async estimateFrom({
+    since,
+    readsTarget,
+  }: {
+    since: Instant;
+    readsTarget: boolean;
+  }): Promise<MoveEstimate> {
+    const { source, contents, copyOf } = this.options;
+    const tenantIds = [...this.tenants];
+    const changed = await source.changedSince({ since: earlier(since) });
+    const only = [...changed.keys()];
+    const planMs = await timed(() =>
+      copyOf({ kind: "last", tenantIds, window: windowFrom(since), only }).plan(),
+    );
+    const compareMs = readsTarget
+      ? await timed(() =>
+          contents.differences({ tenantIds, partitions: changed, withLimits: false }),
+        )
+      : 0;
+    // A copied table is counted before and after, and read, written and settled in between.
+    const copyMs = planMs * 3;
+    const parts = {
+      "closing the old server": CLOSE_EXPECTED_MS,
+      [`copying ${only.length} tables`]: Math.round(copyMs),
+      "comparing every replica": Math.round(compareMs),
+    };
+    return {
+      expectedHoldMs: Object.values(parts).reduce((sum, ms) => sum + ms, 0),
+      allowedHoldMs: this.timing.maxHoldMs * HOLD_SHARE,
+      parts,
+    };
+  }
+
+  /**
+   * The hold: closes the old server, takes the rest over, compares it on every replica and
+   * switches. A renewal that fails ends it, and any process then opens the organization again.
+   */
+  private async hold({ prepared }: { prepared: Prepared }): Promise<{ heldForMs: number }> {
+    const { ledger, fences } = this.options;
+    const { holdForMs, maxHoldMs } = this.timing;
+    // Whatever is repeated now is not repeated while writes wait.
+    await this.repeatMutations({ since: prepared.since, withinMs: AGREE_WITHIN_MS });
+    this.assertLeased();
+    const number = await ledger.hold({ number: prepared.number, forMs: holdForMs });
+    const renewal = this.renewHold({ number });
+    try {
+      await this.options.afterStep?.("held");
+      await renewal.whileHeld(() =>
+        fences.source.close({ way: prepared.way, timeoutMs: holdForMs }),
+      );
+      await this.options.afterStep?.("closed");
+      renewal.assertHeld();
+      await renewal.whileHeld((signal) =>
+        this.takeOver({ since: prepared.since, withinMs: maxHoldMs, signal }),
+      );
+      await this.options.afterStep?.("last copy");
+      renewal.assertHeld();
+      const { heldForMs, notFollowing } = await ledger.flip({
+        number,
+        preparedNumber: prepared.number,
+        label: this.destinationLabel(),
+        goneAfterMs: this.goneAfterMs,
+      });
+      if (notFollowing.length > 0) throw notFollowed(notFollowing);
+      this.say(`Switched. Writes waited ${seconds(heldForMs)}`);
+      return { heldForMs };
+    } finally {
+      renewal.stop();
+    }
+  }
+
+  /** Copies what was written since the last delta, and proves each replica of the target has it. */
+  private async takeOver({
+    since,
+    withinMs,
+    signal,
+  }: {
+    since: Instant;
+    withinMs: number;
+    signal: AbortSignal;
+  }): Promise<void> {
+    const { source, target, contents } = this.options;
+    // A project made since the last delta: its rows are later than that, so the last copy has them.
+    await this.readTenants();
+    const changed = await source.changedSince({ since: earlier(since) });
+    const only = [...changed.keys()];
+    await source.settle({ tables: only, withinMs });
+    signal.throwIfAborted();
+    const { incomplete } = await this.repeatMutations({
+      since,
+      signal,
+      withinMs: this.timing.statementWithinMs,
+    });
+    if (incomplete.length > 0) {
+      throw new HoldAgainError(
+        `too many deletes to name them all on ${incomplete.join(", ")}`,
+        incomplete,
+      );
+    }
+    await this.copyLast({ since, only, signal });
+    // One the target lacks is never copied: the first copy refuses any other. None answers for it.
+    const onTarget = only.filter((table) => this.targetTables.has(table));
+    await target.settle({ tables: onTarget, withinMs });
+    const { differences, source: held } = await contents.differences({
+      tenantIds: [...this.tenants],
+      partitions: changed,
+      withLimits: false,
+    });
+    if (differences.length > 0) {
+      throw new HoldAgainError(`the servers differ in ${describeDifferences(differences)}`, [
+        ...new Set(differences.map(({ table }) => table)),
+      ]);
+    }
+    this.remember(held);
+  }
+
+  private async copyLast({
+    since,
+    only,
+    signal,
+  }: {
+    since: Instant;
+    only: readonly string[];
+    signal: AbortSignal;
+  }): Promise<void> {
+    const limit = { signal, statementMs: this.timing.statementWithinMs };
+    try {
+      const tenantIds = [...this.tenants];
+      const window = windowFrom(since);
+      await this.options.copyOf({ kind: "last", tenantIds, window, only, limit }).copy();
+    } catch (error) {
+      if (error instanceof CopyCutShortError) throw new HoldAgainError(error.message);
+      // A sum with no kept base takes no row twice: the next delta replaces it and keeps one.
+      if (error instanceof OrganizationCopyRefusedError) {
+        const refused = error.report.tables.filter(({ plan }) => plan.action === "blocked");
+        throw new HoldAgainError(
+          error.message,
+          refused.map(({ plan }) => plan.table),
+        );
+      }
+      throw error;
+    }
+  }
+
+  private renewHold({ number }: { number: number }) {
+    const { holdForMs, maxHoldMs, renewEveryMs } = this.timing;
+    let failure: unknown;
+    const began = performance.now();
+    const timer = setInterval(() => {
+      this.options.ledger
+        .renew({ number, forMs: holdForMs, maxMs: maxHoldMs })
+        .catch((error: unknown) => {
+          failure ??= error;
+        });
+    }, renewEveryMs);
+    const limit = new AbortController();
+    const reachedLimit = () =>
+      new HoldAgainError(`the hold reached its limit of ${seconds(maxHoldMs)}`);
+    const end = setTimeout(() => limit.abort(reachedLimit()), maxHoldMs);
+    const { signal } = this.options;
+    const onLeaseLost = () => limit.abort(this.leaseLost());
+    signal?.addEventListener("abort", onLeaseLost, { once: true });
+    return {
+      stop: () => {
+        signal?.removeEventListener("abort", onLeaseLost);
+        clearInterval(timer);
+        clearTimeout(end);
+      },
+      /** Waits for work no longer than the hold may last, whatever the work waits for. */
+      whileHeld: (work: (signal: AbortSignal) => Promise<void>): Promise<void> => {
+        limit.signal.throwIfAborted();
+        const over = new Promise<never>((_resolve, reject) => {
+          limit.signal.addEventListener("abort", () => reject(limit.signal.reason));
+        });
+        return Promise.race([work(limit.signal), over]);
+      },
+      assertHeld: () => {
+        this.assertLeased();
+        if (performance.now() - began >= maxHoldMs) {
+          throw reachedLimit();
+        }
+        if (failure !== undefined) {
+          throw new OrganizationMoveStoppedError(messageOf(failure), { cause: failure });
+        }
+      },
+    };
+  }
+
+  /**
+   * Watches the old server for rows a process still wrote there, longer than any statement may
+   * run, then drops the helper tables. Late rows are named with their counts, never dropped.
+   */
+  private async finish({ isWatched }: { isWatched: boolean }): Promise<ContentDifference[]> {
+    const { fences, copyOf } = this.options;
+    const late = isWatched ? await this.watchLateRows() : [];
+    if (late.length > 0) {
+      this.say(`Rows on the old server only: ${describeDifferences(late)}`);
+    }
+    await this.readTenants();
+    await copyOf({ kind: "delta", tenantIds: [...this.tenants], window: {} }).dropHelperTables();
+    await fences.source.dropAll();
+    return late;
+  }
+
+  private async watchLateRows(): Promise<ContentDifference[]> {
+    const { contents, source, ledger } = this.options;
+    const switchedAt = await ledger.now();
+    this.say(`Watching the old server for ${seconds(this.timing.watchLateMs)} for late rows`);
+    await pause(this.timing.watchLateMs);
+    const partitions = await source.changedSince({ since: earlier(switchedAt) });
+    const after = await contents.sourceContents({ tenantIds: [...this.tenants], partitions });
+    return lateRowsOf({ before: this.held, after });
+  }
+}
+
+function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedError {
+  const names = processes.map(({ processId, image, state }) => `${processId} (${image}, ${state})`);
+  return new OrganizationMoveStoppedError(
+    `these processes serve and do not follow the move: ${names.join(", ")}`,
+  );
+}
+
+/** A time some minutes earlier, so a row stamped by a clock that is behind is still in. */
+function earlier(time: Instant): Instant {
+  return time.subtract({ milliseconds: DELTA_MARGIN_MS });
+}
+
+function windowFrom(time: Instant): CopyWindow {
+  return { since: earlier(time).toString({ smallestUnit: "millisecond" }) };
+}
+
+async function timed(run: () => Promise<unknown>): Promise<number> {
+  const began = performance.now();
+  await run();
+  return performance.now() - began;
+}
+
+function seconds(ms: number): string {
+  return `${(ms / 1_000).toFixed(1)} s`;
+}
+
+export function describeEstimate({ expectedHoldMs, allowedHoldMs, parts }: MoveEstimate): string {
+  const each = Object.entries(parts).map(([name, ms]) => `${name} ${seconds(ms)}`);
+  return `Writes are expected to wait ${seconds(expectedHoldMs)} of the ${seconds(allowedHoldMs)} allowed (${each.join(", ")})`;
+}
+
+function describeDifferences(differences: readonly ContentDifference[]): string {
+  const named = differences
+    .slice(0, 10)
+    .map(
+      ({ table, partition, sourceRows, targetRows, replica }) =>
+        `${table} partition ${partition} on ${replica} (${sourceRows} rows, ${targetRows} there)`,
+    );
+  const more = differences.length - named.length;
+  return more > 0 ? `${named.join(", ")} and ${more} more` : named.join(", ");
+}
