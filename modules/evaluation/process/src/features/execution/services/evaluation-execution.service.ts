@@ -209,6 +209,8 @@ type RunEvaluationParams = {
   parentCausalityDepth?: number;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;

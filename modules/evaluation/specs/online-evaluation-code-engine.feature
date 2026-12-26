@@ -130,6 +130,13 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     And a run outside the queue answers the error to its caller
 
   @unit
+  Scenario: A workflow evaluator whose code got no turn is busy like a code evaluator
+    Given a workflow evaluator with a code block
+    When the sandbox answers that too many code runs are in progress
+    Then the evaluator's result is an error with the cause evaluator_busy that says to try again
+    And a queued online run is tried again after 5 seconds instead of recording it
+
+  @unit
   Scenario: A queued online run that stays busy past the retry window records the error
     Given a queued online evaluation on code whose next attempt is after its retry window
     When the sandbox answers that too many code runs are in progress

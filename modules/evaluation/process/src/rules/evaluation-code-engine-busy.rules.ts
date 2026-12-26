@@ -1,8 +1,8 @@
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import {
-  CODE_ENGINE_ERROR_TYPES,
-  type SingleEvaluationResult,
-} from "@langwatch/evaluator-contract";
+  deriveEvaluatorResultCause,
+  EvaluatorExecutionError,
+} from "@langwatch/evaluation-contract";
+import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 /** How long a run whose code got no turn in the sandbox waits before it is tried again. */
 const BUSY_RETRY_AFTER_MS = 5_000;
@@ -15,7 +15,7 @@ export function throwIfCodeEngineBusy({
   result: SingleEvaluationResult;
   evaluatorType: string;
 }): void {
-  if (result.status !== "error" || result.error_type !== CODE_ENGINE_ERROR_TYPES.busy) return;
+  if (result.status !== "error" || deriveEvaluatorResultCause(result) !== "evaluator_busy") return;
   throw new EvaluatorExecutionError(result.details, {
     meta: { evaluatorType, retryAfterMs: BUSY_RETRY_AFTER_MS },
     httpStatus: 503,

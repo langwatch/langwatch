@@ -117,6 +117,28 @@ describe("EvaluatorCodeService execute", () => {
     });
   });
 
+  describe("when the caller waits a set time for the answer", () => {
+    /** @scenario "A guardrail names its own time limit to the engine" */
+    it("names that time on the engine call", async () => {
+      const waits: (number | undefined)[] = [];
+      const service = buildService({
+        execute: async ({ timeoutMs }) => {
+          waits.push(timeoutMs);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+
+      await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+        answerWithinMs: 28_000,
+      });
+
+      expect(waits).toEqual([28_000]);
+    });
+  });
+
   describe("when the caller has already stopped waiting", () => {
     /** @scenario "the caller's cancellation reaches the evaluator" */
     it("starts no run and answers an error result", async () => {

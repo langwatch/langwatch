@@ -11,6 +11,8 @@ import {
   type WorkflowNlpDispatchInput,
   type WorkflowNlpDispatchResponse,
 } from "../../app/workflow.app.ts";
+import { LAMBDA_INVOCATION_TIMEOUT_SECONDS } from "../../rules/nlp-lambda-config.rules.ts";
+import { STUDIO_SYNC_TIMEOUT_DEFAULT_MS } from "../../rules/studio-sync.rules.ts";
 import {
   type NlpLambdaFunctionReader,
   type NlpLambdaInvoke,
@@ -91,6 +93,8 @@ type NlpRuntimeOptions = {
   stagingConfig?: Partial<NlpInvokeStagingConfig> | undefined;
   /** The engine hop's shared credential, as the process resolved it. */
   internalSecret?: string | undefined;
+  /** How long a call that names no time waits: `fetch` gives up then, or the function ends. */
+  longestWaitMs: number;
 };
 
 /**
@@ -126,6 +130,7 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
     return new HttpWorkflowNlpRuntimeAdapter({
       ...rest,
       targetFor: () => Promise.resolve(serviceUrl),
+      longestWaitMs: STUDIO_SYNC_TIMEOUT_DEFAULT_MS,
     });
   }
 
@@ -146,6 +151,7 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
       staging,
       stagingConfig,
       targetFor: (projectId) => functions.arnFor({ projectId }),
+      longestWaitMs: LAMBDA_INVOCATION_TIMEOUT_SECONDS * 1000,
     });
   }
 
@@ -159,7 +165,7 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
       projectId: input.projectId,
       ...(input.causalityDepth === undefined ? {} : { causalityDepth: input.causalityDepth }),
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
-      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+      timeoutMs: input.timeoutMs ?? this.options.longestWaitMs,
       ...(input.signal ? { signal: input.signal } : {}),
       ...(input.privateEndpointsHeaders
         ? { privateEndpointsHeaders: input.privateEndpointsHeaders }

@@ -200,7 +200,7 @@ describe("an evaluation whose evaluator service is not up", () => {
 });
 
 describe("an evaluation whose code got no turn in the sandbox", () => {
-  /** @scenario "A queued online run that stays busy past the retry window records the error" */
+  /** @scenario "A queued online run whose code got no turn is tried again" */
   it("is tried again after 5 seconds while its retry window is open", async () => {
     const deps = buildExecutionDeps({ executionError: sandboxBusy() });
 

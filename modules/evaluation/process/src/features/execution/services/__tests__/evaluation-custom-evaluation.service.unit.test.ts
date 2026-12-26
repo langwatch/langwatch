@@ -7,6 +7,7 @@ import {
   type CodeEvaluatorExecutionInput,
   type EvaluatorApi,
   type EvaluatorWorkflowRun,
+  WORKFLOW_ERROR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -102,6 +103,41 @@ describe("given a code evaluator whose code got no turn in the sandbox", () => {
   });
 
   /** @scenario "A queued online run whose code got no turn is tried again" */
+  it("answers the error to every other caller", async () => {
+    expect(await service.run(run)).toEqual(busy);
+  });
+});
+
+describe("given a workflow evaluator whose code got no turn in the sandbox", () => {
+  const busy = {
+    status: "error" as const,
+    error_type: WORKFLOW_ERROR_TYPE,
+    reason: "evaluator_busy",
+    details: "Too many code evaluators are running at once.",
+    traceback: [],
+  };
+  const service = EvaluationCustomEvaluationService.create({
+    evaluators: createApiFixture<EvaluatorApi>({
+      resolveWorkflowVersion: async () => ({ kind: "published" }),
+    }),
+    workflowExecutor: createApiFixture<Pick<WorkflowEvaluationService, "run">>({
+      run: async () => ({ status: "error", result: busy }),
+    }),
+  });
+  const run = { projectId: "project-1", evaluatorType: "custom/workflow_1", data: {} };
+
+  /** @scenario "A workflow evaluator whose code got no turn is busy like a code evaluator" */
+  it("throws a retryable refusal for a queued online run", async () => {
+    const monitor = { id: "monitor-1", isGuardrail: false, queued: true, isThreadLevel: false };
+
+    await expect(service.run({ ...run, monitor })).rejects.toMatchObject({
+      code: "evaluator_execution_error",
+      retryable: true,
+      meta: { retryAfterMs: 5_000 },
+    });
+  });
+
+  /** @scenario "A workflow evaluator whose code got no turn is busy like a code evaluator" */
   it("answers the error to every other caller", async () => {
     expect(await service.run(run)).toEqual(busy);
   });
@@ -203,5 +239,20 @@ describe("given a code or workflow evaluator run whose run key may still be pend
       expect(code.asked[0]).not.toHaveProperty("waitForPendingGrant");
       expect(workflow.ran[0]).not.toHaveProperty("waitForPendingGrant");
     });
+  });
+});
+
+describe("given a caller that waits a set time for the answer", () => {
+  /** @scenario "A guardrail names its own time limit to the engine" */
+  it("names that time on a code run and on a workflow run", async () => {
+    const code = serviceRecordingCode();
+    const workflow = serviceRecordingWorkflowRuns();
+    const run = { projectId: "project-1", data: {}, answerWithinMs: 28_000 };
+
+    await code.service.run({ ...run, evaluatorType: "code/evaluator-1" });
+    await workflow.service.run({ ...run, evaluatorType: "custom/workflow_1" });
+
+    expect(code.asked[0]).toMatchObject({ answerWithinMs: 28_000 });
+    expect(workflow.ran[0]).toMatchObject({ answerWithinMs: 28_000 });
   });
 });

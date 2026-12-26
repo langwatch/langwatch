@@ -142,13 +142,14 @@ describe("WorkflowNlpExecutionService", () => {
     const result = await WorkflowNlpExecutionService.create({
       ...runtime,
       studioEvents,
-    }).execute(input);
+    }).execute({ ...input, timeoutMs: 12_000 });
 
     expect(result).toEqual({ result: {}, status: "success" });
     expect(dispatchNlp).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project_1",
         origin: "workflow",
+        timeoutMs: 12_000,
         body: expect.objectContaining({
           payload: expect.objectContaining({ trace_id: "trace_generated" }),
         }),

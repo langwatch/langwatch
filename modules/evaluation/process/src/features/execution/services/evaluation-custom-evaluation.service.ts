@@ -38,6 +38,8 @@ type CustomEvaluationParams = {
   unsavedCode?: CodeEvaluatorConfig | undefined;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   /** The monitor an online run is for; its inline code engine runs with the engine's checks. */
   monitor?: EvaluationMonitorReference | undefined;
   /** The online evaluation the run's spend rows name (ADR-275). */
@@ -62,6 +64,7 @@ export class EvaluationCustomEvaluationService {
       evaluatorVersion,
       unsavedCode,
       signal,
+      answerWithinMs,
       monitor,
     } = params;
     if (isCodeEvaluatorCheckType(evaluatorType)) {
@@ -77,6 +80,7 @@ export class EvaluationCustomEvaluationService {
         parentCausalityDepth,
         parentTrace: extractParentTraceForNlpgo(trace),
         ...(signal === undefined ? {} : { signal }),
+        ...(answerWithinMs === undefined ? {} : { answerWithinMs }),
         ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       });
       // A busy sandbox is a wait, not a verdict, where the queue tries the run again.
@@ -116,6 +120,7 @@ export class EvaluationCustomEvaluationService {
     evaluatorVersion,
     parentCausalityDepth,
     signal,
+    answerWithinMs,
     monitor,
     onlineEvaluation,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
@@ -152,11 +157,13 @@ export class EvaluationCustomEvaluationService {
       causalityDepth: parentCausalityDepth,
       ...(parentTrace === undefined ? {} : { parentTrace }),
       ...(signal === undefined ? {} : { signal }),
+      ...(answerWithinMs === undefined ? {} : { answerWithinMs }),
       // A queued run's own retry waits out a pending run key, never a wait inside the run too.
       ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       ...(onlineEvaluation ? { onlineEvaluation } : {}),
     });
 
+    if (monitor?.queued) throwIfCodeEngineBusy({ result: response.result, evaluatorType });
     if (response.status !== "success") {
       return { ...response.result, status: "error" } as SingleEvaluationResult;
     }

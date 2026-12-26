@@ -305,7 +305,15 @@ Feature: Any evaluation answers as a guardrail
     Then it answers passed true
 
   @integration
-  Scenario: A code evaluator guardrail that got no free slot does not pass
-    Given a code evaluator whose code never started, as too many code runs were in progress
+  Scenario: A code or workflow evaluator guardrail that got no free slot does not pass
+    Given a code or workflow evaluator whose code never started, as too many code runs were in progress
     When a guardrail call runs it, with release_online_evaluations_editor on or off
     Then it answers 200 with passed false and says to try again
+
+  # The engine makes a run wait for a free slot for half of this time at most,
+  # so the busy answer comes before the guardrail's own timeout.
+  @integration
+  Scenario: A guardrail names its own time limit to the engine
+    Given a guardrail with a code or workflow evaluator
+    When it is called over the evaluate API or by the gateway
+    Then the evaluator is told what is left of the 28 seconds, or the gateway's own limit
