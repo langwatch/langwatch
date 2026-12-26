@@ -170,6 +170,13 @@ Feature: Using ops agent access
     Then the caller is answered with the failure's status, and its error code unless the answer masks a server error as "internal_error"
     And each session it names holds exactly that one row, with that status and the failure's own error code
 
+  @unit
+  Scenario: A store that is not set up or does not answer is named to the caller
+    Given a function whose log, counter or trace store is not configured, or did not answer
+    When the refusal is rendered for the caller
+    Then it answers 503 with the error's own code and tips, and names the store or the reason
+    And it never answers a bare "internal_error"
+
   @integration
   Scenario: A refused call whose trail row cannot be written is answered as before
     Given a staff key or an ops token whose refusal is reported
