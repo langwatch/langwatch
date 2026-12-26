@@ -93,6 +93,7 @@ const defaultProps = {
   onEdit: vi.fn(),
   onReplicate: vi.fn(),
   onToggle: vi.fn(),
+  onConfirmPrice: vi.fn(),
   onDelete: vi.fn(),
 };
 

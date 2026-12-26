@@ -6,12 +6,21 @@
 
 import { defineBrowserModule } from "@langwatch/browser";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import { EvaluationCorrectionFormToken, EvaluatorEditorPageToken } from "@langwatch/monitor-client";
+import {
+  EvaluationCorrectionFormToken,
+  EvaluatorEditorPageToken,
+  PiiPriceQuestionToken,
+} from "@langwatch/monitor-client";
 
 export const monitorWeb = defineBrowserModule("monitor")
   .withHosts({
     requires: ["MonitorHostApi"],
     mounts: { MonitorHostApi: { load: () => import("./behavior/monitor-host-mount.tsx") } },
+  })
+  .lends(PiiPriceQuestionToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/pii-price-question.tsx")).PiiPriceQuestion,
+    }),
   })
   .withScreens({
     "pages/[project]/online-evaluations/[monitorId]": {

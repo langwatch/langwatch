@@ -34,6 +34,7 @@ import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
+import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -63,6 +64,7 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
+import { PII_GUARDRAIL_OFF, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
@@ -70,9 +72,11 @@ import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-lates
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
+import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip, LevelChip } from "../elements/result-words.tsx";
 import { OnlineEvaluationReview } from "./online-evaluation-review.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 
 type DetailsTab = "results" | "review";
 
@@ -569,6 +573,40 @@ function ResultsLoadError({
   );
 }
 
+/** Beside a PII guardrail that is off, what that means; on without a yes, its price again. */
+function PiiStatusLine({
+  monitor,
+  isPriced,
+  canManage,
+  onConfirm,
+}: {
+  monitor:
+    | (Omit<Parameters<typeof piiStatusOf>[0], "isPriced"> & { id: string; name: string })
+    | undefined;
+  isPriced: boolean;
+  canManage: boolean;
+  onConfirm: (change: { id: string; enabled: boolean }) => void;
+}) {
+  const status = monitor ? piiStatusOf({ ...monitor, isPriced }) : null;
+  if (!monitor || !status) return null;
+  if (status === "off_guardrail") {
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="pii-guardrail-off">
+        {PII_GUARDRAIL_OFF}
+      </Text>
+    );
+  }
+  if (!canManage) return null;
+  return (
+    <Box>
+      <ConfirmPiiPrice
+        name={monitor.name}
+        onConfirm={() => onConfirm({ id: monitor.id, enabled: true })}
+      />
+    </Box>
+  );
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -607,6 +645,7 @@ export default function OnlineEvaluationDetailsScreen() {
     projectId,
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
+  const piiPrice = usePiiPriceConfirm();
   // Read for every evaluation shown: its runs' stored errors are worded by the plan too.
   const pausePlan = useAutoPausedPlan({ enabled: !!monitor.data });
   const editTarget = useEditTarget({
@@ -656,6 +695,12 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
+  const switchTo = pricedSwitchOf({
+    monitor: data,
+    isPii: engine?.kind === "pii",
+    ask: piiPrice.ask,
+    setEnabled: toggle.setEnabled,
+  });
   const backLink = (
     <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
       Online evaluations
@@ -663,6 +708,7 @@ export default function OnlineEvaluationDetailsScreen() {
   );
   return (
     <>
+      <PiiPriceDialog projectId={projectId} asked={piiPrice} />
       <PageLayout.Header>
         {data && (
           <>
@@ -676,7 +722,7 @@ export default function OnlineEvaluationDetailsScreen() {
               <MonitorStatus
                 monitor={data}
                 canManage={canManage}
-                onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+                onToggle={(enabled) => switchTo({ id: data.id, enabled })}
               />
               {canManage && (
                 <ManageActions
@@ -700,6 +746,12 @@ export default function OnlineEvaluationDetailsScreen() {
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
           <EditLookupError target={editTarget} />
+          <PiiStatusLine
+            monitor={data}
+            isPriced={host.isPiiPriced()}
+            canManage={canManage}
+            onConfirm={switchTo}
+          />
           <MonitorLoadError monitor={monitor} />
           {data && !data.enabled && data.autoPausedReason && (
             <AutoPausedNotice
@@ -708,7 +760,7 @@ export default function OnlineEvaluationDetailsScreen() {
               plan={pausePlan}
               {...stoppedAtPropOf({ autoPausedAt: data.autoPausedAt, timeZone })}
               canManage={canManage}
-              onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
+              onResume={() => switchTo({ id: data.id, enabled: true })}
               onNavigate={(to) => host.navigate(to)}
             />
           )}
