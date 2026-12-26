@@ -276,13 +276,14 @@ describe("the routed judge call's expected price", () => {
   });
 
   describe("given a backend that is switched off", () => {
+    type Table = ReturnType<typeof syntheticRouteTable>;
     const tableOf = ({
       backends,
       entry,
     }: {
-      backends: Record<string, unknown>;
-      entry: Record<string, unknown>;
-    }) => {
+      backends: Table["backends"];
+      entry: Table["routes"]["llm_judge"][string]["instant"];
+    }): Table => {
       const base = syntheticRouteTable();
       return {
         ...base,
@@ -291,9 +292,9 @@ describe("the routed judge call's expected price", () => {
           ...base.routes,
           llm_judge: { ...base.routes.llm_judge, short: { instant: entry } },
         },
-      } as ReturnType<typeof syntheticRouteTable>;
+      };
     };
-    const off = { ...syntheticRouteTable().backends["decision-a"], enabled: false };
+    const off = { ...syntheticRouteTable().backends["decision-a"]!, enabled: false };
     const tokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [Q] });
 
     /** @scenario "A switched-off backend is estimated as the one that answers for it" */
