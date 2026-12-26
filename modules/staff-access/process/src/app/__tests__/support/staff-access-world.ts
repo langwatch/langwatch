@@ -76,7 +76,12 @@ import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
-import { modelPeers, modelRunPeers, modelRunState } from "./staff-access-model-peers.ts";
+import {
+  modelPeers,
+  modelRunPeers,
+  modelRunState,
+  MONITOR_PROMPT_CONDITIONS,
+} from "./staff-access-model-peers.ts";
 import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
@@ -659,6 +664,7 @@ export function staffAccessWorld({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
         countByOwnModel: modelPeers.monitors,
         findEnabledOnModels: modelRunPeers.monitors(state.modelRuns),
+        findPromptConditions: async () => MONITOR_PROMPT_CONDITIONS,
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),

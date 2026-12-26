@@ -40,6 +40,7 @@ import {
   countMonitorsByOwnModel,
   type MonitorModelRunRow,
 } from "../../rules/monitor-model-count.rules.ts";
+import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -103,6 +104,22 @@ export class MemoryMonitorRepository implements MonitorRepository {
 
   async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
     return countMonitorsByOwnModel({ rows: this.#rows, models });
+  }
+
+  async findWithPromptTags(): Promise<MonitorPromptRow[]> {
+    return this.#rows
+      .filter(({ parameters }) => JSON.stringify(parameters ?? null).includes("{%"))
+      .map((row) => this.#withEvaluator(row))
+      .map((row) => ({
+        monitorId: row.id,
+        projectId: row.projectId,
+        enabled: row.enabled,
+        checkType: row.checkType,
+        parameters: row.parameters,
+        evaluatorId: row.evaluatorId ?? null,
+        evaluatorLabel: row.evaluatorLabel ?? null,
+        evaluator: row.evaluator ?? null,
+      }));
   }
 
   async findEnabledOnModels({

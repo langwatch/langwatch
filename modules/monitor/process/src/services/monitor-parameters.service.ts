@@ -7,17 +7,24 @@ import {
   MonitorParametersUnusedError,
   monitorSettingsSchema,
   type MonitorModelRun,
+  type MonitorPromptConditions,
   type MonitorPatchInput,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
 import { type MonitorModelRunRow, monitorModelRunOf } from "../rules/monitor-model-count.rules.ts";
+import {
+  findMonitorPromptConditions,
+  type MonitorPromptRow,
+} from "../rules/monitor-prompt-conditions.rules.ts";
 
 type MonitorParametersOptions = Readonly<{
   evaluators: Pick<EvaluatorApi, "getById" | "findById" | "atLabelOrLatest">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
 }>;
+
+type LabelledRow = Pick<MonitorModelRunRow, "evaluatorId" | "evaluatorLabel" | "projectId">;
 
 const logger = createLogger("langwatch:monitor:parameters");
 
@@ -98,8 +105,20 @@ export class MonitorParametersService {
     );
   }
 
+  /** The tags in the judge prompts monitors run from their own settings. */
+  async promptConditionsOf(rows: readonly MonitorPromptRow[]): Promise<MonitorPromptConditions[]> {
+    if (rows.length === 0) return [];
+    const recoveryDisabled = await this.readRecoveryDisabled();
+    const found = await Promise.all(
+      rows.map(async (row) =>
+        findMonitorPromptConditions({ row: await this.atItsLabel(row), recoveryDisabled }),
+      ),
+    );
+    return found.flat();
+  }
+
   /** The row with its evaluator at the pinned label, else as it is. */
-  private async atItsLabel(row: MonitorModelRunRow): Promise<MonitorModelRunRow> {
+  private async atItsLabel<Row extends LabelledRow>(row: Row): Promise<Row> {
     const { evaluatorId, evaluatorLabel: label, projectId } = row;
     if (evaluatorId === null || label === null) return row;
     const evaluator = await this.options.evaluators.findById({ id: evaluatorId, projectId });

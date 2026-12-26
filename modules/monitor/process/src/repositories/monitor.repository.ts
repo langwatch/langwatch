@@ -21,6 +21,7 @@ import type {
 import type { Instant } from "@langwatch/time";
 
 import type { MonitorModelRunRow } from "../rules/monitor-model-count.rules.ts";
+import type { MonitorPromptRow } from "../rules/monitor-prompt-conditions.rules.ts";
 
 /** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
 export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
@@ -149,4 +150,6 @@ export interface MonitorRepository {
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
   /** Enabled evaluations and guardrails naming the models or the evaluators, oldest first. */
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRunRow[]>;
+  /** Every monitor with a `{%` in its own settings, enabled or not. */
+  findWithPromptTags(): Promise<MonitorPromptRow[]>;
 }

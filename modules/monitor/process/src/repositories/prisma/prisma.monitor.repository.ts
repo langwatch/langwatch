@@ -39,6 +39,7 @@ import {
   countMonitorsByOwnModel,
   type MonitorModelRunRow,
 } from "../../rules/monitor-model-count.rules.ts";
+import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -232,6 +233,23 @@ export class PrismaMonitorRepository
       ORDER BY m."createdAt", m."id"
       ${skipTenantCheck({
         // Staff read which projects run a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  async findWithPromptTags(): Promise<MonitorPromptRow[]> {
+    return this.database.$queryRaw<MonitorPromptRow[]>`
+      SELECT m."id" AS "monitorId", m."projectId", m."enabled", m."checkType", m."parameters",
+        m."evaluatorId", m."evaluatorLabel",
+        CASE WHEN e."id" IS NOT NULL
+          THEN jsonb_build_object('id', e."id", 'type', e."type", 'config', e."config",
+            'engine', e."engine", 'workflowId', e."workflowId") END AS "evaluator"
+      FROM "Monitor" m
+      LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
+      WHERE POSITION('{%' IN m."parameters"::text) > 0
+      ${skipTenantCheck({
+        // Staff read which monitors hold a condition in a prompt of their own (ADR-202)
         SKIP_TENANT_CHECK: true,
       })}
     `;

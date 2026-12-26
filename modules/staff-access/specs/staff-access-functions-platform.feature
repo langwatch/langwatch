@@ -294,9 +294,10 @@ Feature: Platform ops functions
   Scenario: evaluators.prompt_conditions answers the judges whose prompts hold tags, by form
     Given a redeemed "ops:read" session naming "evaluators.prompt_conditions"
     And a judge with closed and unclosed conditions, and an archived one with tags only in older versions
-    When the agent calls "evaluators.prompt_conditions" with a limit of 1, then with the cursor it answered
-    Then each page carries how many judges hold each form in their latest version and in older ones
-    And each judge's project id, evaluator id and counts, and no prompt text
+    And a disabled monitor with tags in a judge prompt of its own
+    When the agent calls "evaluators.prompt_conditions" with a limit of 2, then with the cursor it answered
+    Then each page carries how many evaluators hold each form in their latest version and in older ones, and how many monitors do
+    And each row's project id, evaluator or monitor id and counts, and no prompt text
 
   @integration
   Scenario: models.shutdown_projects reads the guardrail monitor the gateway runs

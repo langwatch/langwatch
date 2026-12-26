@@ -1,3 +1,4 @@
+import type { EvaluatorPromptTagCounts } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
@@ -48,6 +49,14 @@ export type MonitorModelCount = Readonly<{
 export type MonitorModelRunQuery = Readonly<{
   models: readonly string[];
   evaluatorIds: readonly string[];
+}>;
+
+/** One monitor that runs a judge on its own settings, and the `{% %}` tags they hold. */
+export type MonitorPromptConditions = Readonly<{
+  projectId: string;
+  monitorId: string;
+  enabled: boolean;
+  tags: EvaluatorPromptTagCounts;
 }>;
 
 /** An enabled monitor that runs one of the asked models, or one of the asked evaluators. */
@@ -178,6 +187,8 @@ export interface MonitorApi {
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
   /** Enabled monitors on the models or the evaluators, in every project, oldest first (staff). */
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
+  /** Monitors whose own judge prompt holds `{% %}` tags, in every project (staff). */
+  findPromptConditions(): Promise<MonitorPromptConditions[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

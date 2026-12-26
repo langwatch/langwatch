@@ -321,27 +321,43 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     scope: "platform",
     answers:
       "How many saved LLM judges hold a {% if name %} closed by its {% endif %}, one that nothing " +
-      "closes, or any other {% %} form, in their latest version and in older ones, and which " +
-      "evaluators they are. Ids and counts only, never prompt text.",
+      "closes, or any other {% %} form, in their latest version and in older ones, how many " +
+      "monitors do in a judge prompt of their own, and which evaluators and monitors they are. " +
+      "Ids and counts only, never prompt text.",
     input: z.object({ ...pageInput }).strict(),
     output: z
       .object({
-        /** Judges whose latest version holds each form; one with two forms counts in both. */
-        judgesByLatest: promptTagCounts,
-        /** Judges with an older version that holds each form. */
-        judgesByOlderVersions: promptTagCounts,
+        /** Saved evaluators whose latest version holds each form; two forms count in both. */
+        evaluatorsByLatest: promptTagCounts,
+        /** Saved evaluators with an older version that holds each form. */
+        evaluatorsByOlderVersions: promptTagCounts,
+        /** Monitors that run a judge on their own settings, by the forms those hold. */
+        monitorsOnOwnSettings: promptTagCounts,
         judges: staffAccessPageSchema(
-          z
-            .object({
-              projectId: z.string(),
-              evaluatorId: z.string(),
-              isArchived: z.boolean(),
-              /** Tags in the latest version's prompt and messages. */
-              latest: promptTagCounts,
-              /** Older versions that hold each form. */
-              olderVersions: promptTagCounts,
-            })
-            .strict(),
+          z.discriminatedUnion("kind", [
+            z
+              .object({
+                kind: z.literal("evaluator"),
+                projectId: z.string(),
+                evaluatorId: z.string(),
+                isArchived: z.boolean(),
+                /** Tags in the latest version's prompt and messages. */
+                latest: promptTagCounts,
+                /** Older versions that hold each form. */
+                olderVersions: promptTagCounts,
+              })
+              .strict(),
+            z
+              .object({
+                kind: z.literal("monitor"),
+                projectId: z.string(),
+                monitorId: z.string(),
+                enabled: z.boolean(),
+                /** Tags in the prompt and messages of the monitor's own settings. */
+                tags: promptTagCounts,
+              })
+              .strict(),
+          ]),
         ),
       })
       .strict(),

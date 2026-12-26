@@ -72,7 +72,7 @@ type PlatformReadsDeps = Readonly<{
     | "getAllMembers"
     | "findProvisioningSummary"
   >;
-  monitors: Pick<MonitorApi, "list">;
+  monitors: Pick<MonitorApi, "list" | "findPromptConditions">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;

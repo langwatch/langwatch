@@ -1,6 +1,10 @@
 import type { EvaluatorModelUse, EvaluatorPromptConditions } from "@langwatch/evaluator-contract";
 import type { GatewayAttachedGuardrail } from "@langwatch/gateway-contract";
-import type { MonitorModelRun, MonitorModelRunQuery } from "@langwatch/monitor-contract";
+import type {
+  MonitorModelRun,
+  MonitorModelRunQuery,
+  MonitorPromptConditions,
+} from "@langwatch/monitor-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 /**
@@ -183,6 +187,16 @@ export const PROMPT_CONDITIONS: EvaluatorPromptConditions[] = [
     isArchived: false,
     latest: { closedConditions: 3, unclosedConditions: 1, otherTags: 0 },
     olderVersions: { closedConditions: 4, unclosedConditions: 0, otherTags: 0 },
+  },
+];
+
+/** The monitor evaluators.prompt_conditions finds on settings of its own. */
+export const MONITOR_PROMPT_CONDITIONS: MonitorPromptConditions[] = [
+  {
+    projectId: PROJECTS.acme,
+    monitorId: "monitor_conditions",
+    enabled: false,
+    tags: { closedConditions: 0, unclosedConditions: 2, otherTags: 1 },
   },
 ];
 

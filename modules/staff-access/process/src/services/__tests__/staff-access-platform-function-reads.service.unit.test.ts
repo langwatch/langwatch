@@ -213,7 +213,7 @@ function typeStore({
         return [{ id: `user_${organizationId}` }] as never;
       },
     }),
-    monitors: createApiFixture<Pick<MonitorApi, "list">>({
+    monitors: createApiFixture<Pick<MonitorApi, "list" | "findPromptConditions">>({
       list: async ({ projectId }) => {
         read.projects.push(`monitors:${projectId}`);
         if (monitorType === undefined) return [];

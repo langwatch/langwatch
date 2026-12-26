@@ -34,6 +34,7 @@ import {
   type MonitorMatchPlan,
   type MonitorModelRun,
   type MonitorModelRunQuery,
+  type MonitorPromptConditions,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
   type MonitorReplicationInput,
@@ -204,6 +205,10 @@ export class MonitorService {
   async findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
     const rows = await this.options.repository.findEnabledOnModels(input);
     return this.parameters.modelRunsOf({ rows, models: input.models });
+  }
+
+  async findPromptConditions(): Promise<MonitorPromptConditions[]> {
+    return this.parameters.promptConditionsOf(await this.options.repository.findWithPromptTags());
   }
 
   /** The monitor as it runs: its evaluator at the pinned label, else the latest, numbered. */

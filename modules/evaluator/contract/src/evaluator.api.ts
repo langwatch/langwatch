@@ -35,6 +35,7 @@ import type {
 } from "./evaluator.schemas.ts";
 import type { Evaluator, EvaluatorConfig, EvaluatorWithFields } from "./evaluator.ts";
 import type { SingleEvaluationResult } from "./evaluators.catalogue.ts";
+import type { EvaluatorPromptTagCounts } from "./prompt-variables.ts";
 
 /** Which workflow version a workflow evaluator's run uses. */
 export type EvaluatorWorkflowRun =
@@ -126,16 +127,6 @@ export type EvaluatorModelUse = Readonly<{
   labels: readonly string[];
   /** The evaluator's other labels, whose versions are not. */
   otherLabels: readonly string[];
-}>;
-
-/** What a judge's texts hold in Liquid's `{% %}` tags, per form. */
-export type EvaluatorPromptTagCounts = Readonly<{
-  /** `{% if name %}` closed by its `{% endif %}`. */
-  closedConditions: number;
-  /** `{% if name %}` that nothing closes. */
-  unclosedConditions: number;
-  /** Any other form, such as `{%- if %}`, `{% elsif %}` or `{% for %}`; a whole block is one. */
-  otherTags: number;
 }>;
 
 /** One saved judge whose prompt or messages hold `{% %}` tags. */

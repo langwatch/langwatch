@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { promptTagCountsOf } from "../evaluator-prompt-conditions.rules.ts";
+import { promptTagCountsOf } from "../prompt-variables.ts";
 
 const counts = ({ closed = 0, unclosed = 0, other = 0 }) => ({
   closedConditions: closed,

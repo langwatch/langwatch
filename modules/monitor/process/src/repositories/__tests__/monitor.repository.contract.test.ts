@@ -286,6 +286,43 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when staff read which monitors hold tags in their own settings", () => {
+    /** @scenario "Monitors with tags in their own settings are read across every project" */
+    it("answers the enabled and the disabled ones with their saved evaluator", async () => {
+      const repository = backend.repository();
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      const evaluatorId = backend.judgeId();
+      const prompt = "{% if input %}Asked{% endif %}";
+      const alone = await repository.create({ ...withoutEvaluator, parameters: { prompt } });
+      const paused = await repository.create({
+        ...creation({ evaluatorId }),
+        enabled: false,
+        parameters: { prompt },
+      });
+      await repository.create({ ...creation(), parameters: { prompt: "Is it right?" } });
+
+      const found = (await repository.findWithPromptTags()).filter(
+        ({ projectId }) => projectId === backend.projectId(),
+      );
+
+      const { projectId, checkType } = alone;
+      const own = { projectId, checkType, parameters: { prompt }, evaluatorLabel: null };
+      expect(found).toHaveLength(2);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          { ...own, monitorId: alone.id, enabled: true, evaluatorId: null, evaluator: null },
+          {
+            ...own,
+            monitorId: paused.id,
+            enabled: false,
+            evaluatorId,
+            evaluator: expect.objectContaining({ id: evaluatorId, type: "evaluator" }),
+          },
+        ]),
+      );
+    });
+  });
+
   describe("when the usage report counts monitors", () => {
     it("counts the named projects only, and dates the first", async () => {
       const projectIds = [backend.projectId()];
