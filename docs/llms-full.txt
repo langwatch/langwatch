@@ -90100,11 +90100,11 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
-### Evaluator model calls refuse local addresses (Helm)
+### Evaluators and model servers on private addresses (Helm)
 
-LLM evaluators now follow the same outbound policy as workflows and the AI gateway, and the chart turns it on for them: `langevals.security.blockLocalHTTPCalls` defaults to `true`. Workflows (`langwatch_nlp`) and the gateway still default to `false`.
+LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
 
-After the upgrade, an evaluator whose model server sits on a private or loopback address, such as an Ollama or vLLM host on your network, an internal LiteLLM proxy or an Azure private endpoint, gets a "private or local address" error instead of an answer. To keep reaching it, list each such host in `langevals.security.allowedProxyHosts`:
+Charts 3.35.0 to 3.37.0 turned the block on for evaluators only. On those versions, an evaluator whose model server sits on a private or loopback address gets a "private or local address" error instead of an answer. List each such host in `langevals.security.allowedProxyHosts`, host name only:
 
 ```yaml
 langevals:
@@ -90113,7 +90113,7 @@ langevals:
       - ollama.internal.example.com
 ```
 
-Or set `langevals.security.blockLocalHTTPCalls: false` to keep the old behaviour. `helm upgrade` prints a note while the setting is on.
+Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
