@@ -64,18 +64,6 @@ export interface InstantEvalJudgeRoutePlan {
 }
 
 /**
- * Whether the run compares how sure the first send is: against the escalation threshold, or a
- * pair's one answer against the other. A gate decides before any answer, so it compares none.
- */
-export function isInstantEvalJudgeFirstSendCompared(
-  plan: Pick<InstantEvalJudgeRoutePlan, "gate" | "pairWith" | "escalateTo" | "threshold">,
-): boolean {
-  if (plan.gate) return false;
-  if (plan.pairWith !== undefined) return true;
-  return plan.escalateTo !== undefined && plan.threshold !== undefined;
-}
-
-/**
  * The plan for one routed call. Its questions share one kind, and a score or category kind is
  * one the table routes; the caller checked both.
  */

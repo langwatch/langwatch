@@ -28,6 +28,7 @@ import {
   instantEvalMergedJudgementOf,
   type InstantEvalJudgeKindPart,
 } from "../rules/instant-eval-judge-route-merge.rules.ts";
+import { instantEvalJudgeComparedIdsOf } from "../rules/instant-eval-judge-route-sureness.rules.ts";
 import { instantEvalJudgeRoutePlanOf } from "../rules/instant-eval-judge-route.rules.ts";
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import {
@@ -105,7 +106,14 @@ export class InstantEvalJudgeRouterService {
       // A gated plan sends nothing first: its gate picks the backend that is asked.
       if (leads[at] !== at || plans[at]!.gate) return undefined;
       const shared = groups.flatMap(({ questions }, other) =>
-        leads[other] === at ? [{ questions, compared: runs[other]!.comparedIdsOf(questions) }] : [],
+        leads[other] === at
+          ? [
+              {
+                questions,
+                compared: instantEvalJudgeComparedIdsOf({ plan: plans[other]!, questions }),
+              },
+            ]
+          : [],
       );
       return run.firstLeg({
         questions: shared.flatMap(({ questions }) => questions),

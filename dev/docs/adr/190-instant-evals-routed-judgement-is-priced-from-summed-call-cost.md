@@ -106,6 +106,7 @@
     - **Asked only where it is compared:** the first send of an entry with an `escalateTo` and a `threshold`, its fallbacks included. An LLM that answers alone, as the escalation, behind a gate or on a guardrail keeps its prompt, tokens and answers.
     - **Never shown.** It is the model's own claim, not a calibrated probability. Verdicts keep a probability of one or zero, a score or a label.
     - **Scenario judging** asks one number per criterion key in the shared verdict call. A verdict tool that does not list its criteria is sent as it came, so its criteria escalate.
+    - **A model is not asked again what it answered.** A fallback that stood in for the primary and is also the escalation keeps its answer. When it is a fallback of the escalation, it is left out there.
     - **Pairs stay for decision models.** A model's own claim and a decision model's probability are not one scale, so a pair could not compare them.
     - The field name and every word about it are in `INSTANT_EVAL_LLM_SURENESS`. A threshold belongs to that wording and that model: change either and measure the threshold again.
 

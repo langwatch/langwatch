@@ -11,6 +11,7 @@ import {
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
+  instantEvalJudgeRouteTableSchema,
   type InstantEvalQuestion,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
@@ -31,6 +32,7 @@ import {
 } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
 import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge-router.service.ts";
+import { instantEvalJudgeSendWorstCaseNanoUsd } from "../instant-eval-judge-route-cost.rules.ts";
 import {
   instantEvalJudgeSearchCallOf,
   isSearchReachingAnLlm,
@@ -409,6 +411,38 @@ async function spentOn({
 }
 
 describe("a routed search call's ceiling", () => {
+  /** @scenario "Only an LLM answer the router compares is asked how sure it is" */
+  it("adds up an LLM primary's longer prompt and the escalation's plain one", () => {
+    const base = syntheticRouteTable();
+    const entry = { primary: "llm-a", escalateTo: "llm-b", threshold: 0.6 };
+    const table = instantEvalJudgeRouteTableSchema.parse({
+      ...base,
+      routes: {
+        ...base.routes,
+        search: { ...base.routes.search, short: { instant: entry, balanced: entry } },
+      },
+    });
+    const worstCaseOf = (backend: string, comparedIds?: ReadonlySet<string>) =>
+      instantEvalJudgeSendWorstCaseNanoUsd({
+        backend,
+        table,
+        pricing: PRICING,
+        job: "search",
+        text: TEXT,
+        questions: [Q],
+        comparedIds,
+      });
+    const compared = worstCaseOf("llm-a", new Set([Q.id]));
+
+    const call = callOf({ table });
+
+    expect(compared).toBeGreaterThan(worstCaseOf("llm-a"));
+    expect(call).toMatchObject({
+      outcome: "routed",
+      ceilingNanoUsd: compared + worstCaseOf("llm-b"),
+    });
+  });
+
   /** @scenario "A routed call is held at its worst case" */
   it.each(
     [1, 2, 3].flatMap((count) => [

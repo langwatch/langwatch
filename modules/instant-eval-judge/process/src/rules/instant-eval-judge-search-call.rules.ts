@@ -24,10 +24,10 @@ import {
 } from "./instant-eval-judge-gate.rules.ts";
 import { instantEvalJudgeSendWorstCaseNanoUsd } from "./instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
+import { isInstantEvalJudgeFirstSendCompared } from "./instant-eval-judge-route-sureness.rules.ts";
 import {
   instantEvalJudgeRoutePlanOf,
   type InstantEvalJudgeRoutePlan,
-  isInstantEvalJudgeFirstSendCompared,
   usableEntryOf,
 } from "./instant-eval-judge-route.rules.ts";
 
