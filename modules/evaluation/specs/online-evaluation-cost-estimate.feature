@@ -233,6 +233,145 @@ Feature: Cost strip for a draft online evaluation
       Then each call is priced at the Instant Evals rate for the sampled text and the questions
 
     @unit
+    Scenario: The estimate asks the judge's route rule with the kinds the draft asks
+      Given every Instant call of the project's organization is routed
+      And the draft asks a score, a yes or no question and a reason
+      When the viewer asks for the estimate
+      Then the judge's own route rule is asked with one question of each kind
+      And the call is priced as routed
+
+    @unit
+    Scenario: A draft's questions and question count have to agree
+      Given a draft that names the extra questions and the reasons of a Decision model
+      When it names a number of questions that differs
+      Then the draft is refused, naming the count
+      And either one alone is taken
+
+    @unit
+    Scenario: A draft still being written is priced
+      Given a Decision model draft with an answer that has no name yet
+      When the viewer asks for the estimate
+      Then the draft is taken as it stands
+
+    @unit
+    Scenario: No estimate writes out more levels than a judge asks
+      Given a draft with an extra score question
+      When its range is not 2 to 10 whole levels
+      Then the draft is refused, naming the range
+      And a verdict on a wider scale is priced on ten levels, as a run asks it
+
+    @unit
+    Scenario: A draft past what a save takes is refused
+      Given a draft whose extra questions, their answers or its reasons are past the saved limits
+      Or two extra questions with the same id, or one with an id the run itself uses
+      When the viewer asks for the estimate
+      Then the draft is refused
+
+    @unit
+    Scenario: A category check is estimated up to the answers a judge runs
+      Given a category check with 255 categories
+      When the viewer asks for the estimate
+      Then the draft is taken, and one with 256 is refused
+
+    @unit
+    Scenario: A score with one bound is priced on the scale a run asks
+      Given a score check that sets only its lowest or only its highest score
+      When the viewer asks for the estimate
+      Then the bound left out is the one a run fills in, 0 or 1, and the other one is kept
+
+    @unit
+    Scenario: A decision call is priced on each question's own words
+      Given a Decision model draft with extra questions much shorter than its prompt
+      Or one with extra questions much longer than its prompt
+      When the viewer asks for the estimate
+      Then the price is asked for the questions a run of it sends, each in its own words
+      And the reason question names every reason and the check it is about
+
+    @unit
+    Scenario: A draft that only counts its questions is priced with the prompt for each
+      Given a REST caller that sends how many questions a Decision model asks and not their text
+      When it asks for the estimate
+      Then each question it does not name is priced with the prompt as its text
+
+    @unit
+    Scenario: A draft no hosted model may answer has no price
+      Given LangWatch's hosted model is switched off for the organization
+      When the estimate of a draft on it is asked for, from the editor, over REST or for a backfill
+      Then the cost reads as unpriced and says hosted models are off, because a run is skipped
+      And the matches and calls are still counted
+
+    @unit
+    Scenario: A client published before routed prices reads every estimate
+      Given a published client that refuses a basis it does not know
+      When an estimate is priced as routed or runs on the organization's own Decision model
+      Then the basis is one the client knows: the decision rate, or unpriced
+      And an optional field says what the basis leaves out
+
+    @unit
+    Scenario: A decision call is priced on the text the judge sends
+      Given a conversation longer than the room a Decision model's questions leave
+      When the viewer asks for the estimate
+      Then the route and the price are asked for the text cut to that room, as the judge cuts it
+
+    @unit
+    Scenario: With no hosted classifier every hosted draft is priced as routed, flags off
+      Given the deployed route table names no hosted classifier
+      And no routing flag is on
+      When the viewer asks for the estimate of a draft on LangWatch's decision model
+      Then the call is priced as routed
+      And a route that cannot be read is left to the judge, which gives the call the search route
+
+    @unit
+    Scenario: With the routed Instant flag off a yes or no judge keeps the decision rate
+      Given the project's organization has release_instant_evals_routed off
+      When the viewer asks for the estimate of a yes or no judge on LangWatch Instant
+      Then the estimate is the one answered before the flag existed
+
+    @unit
+    Scenario: A decision call that would not be routed keeps the decision rate
+      Given the project's organization has release_instant_evals_routed on
+      And the hosted classifier answers calls that are not routed
+      When the judge module says the call is not routed
+      Or the model or the route cannot be read
+      Then the estimate is the same as with the flag off
+
+    @unit
+    Scenario: A draft on the organization's own decision model is not priced at our rate
+      Given the draft runs on the organization's own decision model, with the routed flags on or off
+      When the viewer asks for the estimate
+      Then the cost reads as unpriced and says the organization's own provider bills the call
+      And a call that is unpriced because its size could not be read says no such thing
+      And the matches and calls are still counted
+      And no route is asked for
+
+    @unit
+    Scenario: A draft on an own decision model that cannot run is not said to be billed
+      Given the draft names the organization's own decision model
+      And its provider has no key, is switched off or is not there
+      When the viewer asks for the estimate
+      Then the cost reads as unpriced and says that model can't run
+      And nothing says a provider bills the call
+
+    @unit
+    Scenario: The routed Instant flag changes no other engine's estimate
+      Given the project's organization has release_instant_evals_routed on
+      When the viewer asks for the estimate of an LLM judge, code, query or specialised draft
+      Then the estimate is the same as with the flag off
+      And no route is asked for
+
+    @unit
+    Scenario: A draft the judge would route is priced at the judge's own expected charge
+      Given the judge would send the draft's call on the search or the LLM-judge route
+      And the draft runs on LangWatch's decision model
+      When the viewer asks for the estimate
+      Then each call is priced at what the judge says it would charge for the sampled text
+      And the price is the one the charge's rules give for the deployed table and prices, at the markup
+      And each question is sent with its kind, and a draft that names no result type asks a yes or no verdict
+      And the answer says the price is the expected charge on LangWatch Instant (preview)
+      And a judge that says unrouted or cannot be read leaves the decision rate
+      And a judge that knows no price for the call leaves it unpriced, never at 0
+
+    @unit
     Scenario: A code check costs nothing
       Given the draft is judged by a code check
       When the viewer asks for the estimate
@@ -274,6 +413,13 @@ Feature: Cost strip for a draft online evaluation
       When the viewer changes one condition
       Then the matches are counted again
       And the call size comes from the cache
+
+    @unit
+    Scenario: Turning the routed Instant flag on or off reprices a cached draft
+      Given the viewer asked for the estimate of a yes or no judge on LangWatch Instant
+      When release_instant_evals_routed changes and the viewer asks again within 5 minutes
+      Then the counts come from the cache
+      And the call is priced by the flag as it is now
 
     @unit
     Scenario: A cached count expires after 5 minutes

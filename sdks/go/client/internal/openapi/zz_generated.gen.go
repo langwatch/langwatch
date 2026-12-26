@@ -29367,6 +29367,51 @@ func (e GetApiMonitorsDefaultsParamsLevel) Valid() bool {
 	}
 }
 
+// Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0Kind.
+const (
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0KindBoolean GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0Kind = "boolean"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0Kind enum.
+func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0Kind) Valid() bool {
+	switch e {
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0KindBoolean:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind.
+const (
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1KindScore GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind enum.
+func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind) Valid() bool {
+	switch e {
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1KindScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2Kind.
+const (
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2KindCategory GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2Kind = "category"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2Kind enum.
+func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2Kind) Valid() bool {
+	switch e {
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2KindCategory:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind.
 const (
 	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKindAgent       GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind = "agent"
@@ -29394,6 +29439,27 @@ func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind) Valid() b
 	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKindQuery:
 		return true
 	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKindSpecialised:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType.
+const (
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeCategory GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType = "category"
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypePassFail GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType = "pass_fail"
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeScore    GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType enum.
+func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType) Valid() bool {
+	switch e {
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeCategory:
+		return true
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypePassFail:
+		return true
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeScore:
 		return true
 	default:
 		return false
@@ -29799,6 +29865,51 @@ func (e PostApiMonitorsDescribeQuery200JSONResponseBody1Valid) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0Kind.
+const (
+	PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0KindBoolean PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0Kind = "boolean"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0Kind enum.
+func (e PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0Kind) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0KindBoolean:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind.
+const (
+	PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1KindScore PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind = "score"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind enum.
+func (e PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1KindScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2Kind.
+const (
+	PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2KindCategory PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2Kind = "category"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2Kind enum.
+func (e PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2Kind) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2KindCategory:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiMonitorsEstimateJSONBodyEngineKind.
 const (
 	PostApiMonitorsEstimateJSONBodyEngineKindAgent       PostApiMonitorsEstimateJSONBodyEngineKind = "agent"
@@ -29826,6 +29937,27 @@ func (e PostApiMonitorsEstimateJSONBodyEngineKind) Valid() bool {
 	case PostApiMonitorsEstimateJSONBodyEngineKindQuery:
 		return true
 	case PostApiMonitorsEstimateJSONBodyEngineKindSpecialised:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyEngineResultType.
+const (
+	PostApiMonitorsEstimateJSONBodyEngineResultTypeCategory PostApiMonitorsEstimateJSONBodyEngineResultType = "category"
+	PostApiMonitorsEstimateJSONBodyEngineResultTypePassFail PostApiMonitorsEstimateJSONBodyEngineResultType = "pass_fail"
+	PostApiMonitorsEstimateJSONBodyEngineResultTypeScore    PostApiMonitorsEstimateJSONBodyEngineResultType = "score"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyEngineResultType enum.
+func (e PostApiMonitorsEstimateJSONBodyEngineResultType) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyEngineResultTypeCategory:
+		return true
+	case PostApiMonitorsEstimateJSONBodyEngineResultTypePassFail:
+		return true
+	case PostApiMonitorsEstimateJSONBodyEngineResultTypeScore:
 		return true
 	default:
 		return false
@@ -29889,6 +30021,30 @@ func (e PostApiMonitorsEstimate200JSONResponseBody0PricingBasis) Valid() bool {
 	case NoModelCall:
 		return true
 	case Unpriced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimate200JSONResponseBody0PricingDetail.
+const (
+	HostedOff        PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "hosted_off"
+	OwnModel         PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "own_model"
+	OwnUnavailable   PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "own_unavailable"
+	RoutedJudgePrice PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "routed_judge_price"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimate200JSONResponseBody0PricingDetail enum.
+func (e PostApiMonitorsEstimate200JSONResponseBody0PricingDetail) Valid() bool {
+	switch e {
+	case HostedOff:
+		return true
+	case OwnModel:
+		return true
+	case OwnUnavailable:
+		return true
+	case RoutedJudgePrice:
 		return true
 	default:
 		return false
@@ -62131,7 +62287,9 @@ type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 struct {
 	Id           string                                                         `json:"id"`
 	Instructions string                                                         `json:"instructions"`
 	Kind         GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62237,7 +62395,9 @@ type PostApiEvaluatorsJSONBodyDecisionAsksQuestions1 struct {
 	Id           string                                              `json:"id"`
 	Instructions string                                              `json:"instructions"`
 	Kind         PostApiEvaluatorsJSONBodyDecisionAsksQuestions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62309,7 +62469,9 @@ type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 struct {
 	Id           string                                                          `json:"id"`
 	Instructions string                                                          `json:"instructions"`
 	Kind         PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62508,7 +62670,9 @@ type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1 struct
 	Id           string                                                                   `json:"id"`
 	Instructions string                                                                   `json:"instructions"`
 	Kind         GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62612,7 +62776,9 @@ type PutApiEvaluatorsByIdJSONBodyDecisionAsks0Questions1 struct {
 	Id           string                                                  `json:"id"`
 	Instructions string                                                  `json:"instructions"`
 	Kind         PutApiEvaluatorsByIdJSONBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62694,7 +62860,9 @@ type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1 struct {
 	Id           string                                                             `json:"id"`
 	Instructions string                                                             `json:"instructions"`
 	Kind         PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -66499,10 +66667,35 @@ type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0 struct {
 
 	// Engine The engine to send to POST /api/v1/monitors/estimate to price it.
 	Engine struct {
-		Kind      GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind `json:"kind"`
-		Model     *string                                                       `json:"model,omitempty"`
-		Prompt    *string                                                       `json:"prompt,omitempty"`
-		Questions *int                                                          `json:"questions,omitempty"`
+		// Categories A category verdict's answers.
+		Categories *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"categories,omitempty"`
+
+		// ExtraQuestions The questions a Decision model asks beside its verdict, each in its own words.
+		ExtraQuestions *[]GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item `json:"extraQuestions,omitempty"`
+		Kind           GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind                       `json:"kind"`
+		Model          *string                                                                             `json:"model,omitempty"`
+		Prompt         *string                                                                             `json:"prompt,omitempty"`
+
+		// Questions How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.
+		Questions *int `json:"questions,omitempty"`
+
+		// Range A score verdict's lowest and highest score; unset, a bound reads as 0 or 1.
+		Range *struct {
+			Max *float32 `json:"max,omitempty"`
+			Min *float32 `json:"min,omitempty"`
+		} `json:"range,omitempty"`
+
+		// Reasons The reasons a Decision model picks from when the check fails.
+		Reasons *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"reasons,omitempty"`
+
+		// ResultType What a Decision model's verdict question answers; absent, pass or fail.
+		ResultType *GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType `json:"resultType,omitempty"`
 	} `json:"engine"`
 
 	// MissingVariables The names it reads that the default query above does not select.
@@ -66515,8 +66708,56 @@ type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0 struct {
 	Variables []string `json:"variables"`
 }
 
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0 defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0 struct {
+	Id           *string                                                                      `json:"id,omitempty"`
+	Instructions string                                                                       `json:"instructions"`
+	Kind         GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0Kind `json:"kind"`
+}
+
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0Kind defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0Kind string
+
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1 defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1 struct {
+	Id           *string                                                                      `json:"id,omitempty"`
+	Instructions string                                                                       `json:"instructions"`
+	Kind         GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind `json:"kind"`
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
+		Max int `json:"max"`
+		Min int `json:"min"`
+	} `json:"range"`
+}
+
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind string
+
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2 defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2 struct {
+	Id           *string                                                                      `json:"id,omitempty"`
+	Instructions string                                                                       `json:"instructions"`
+	Kind         GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2Kind `json:"kind"`
+	Options      []struct {
+		Description *string `json:"description,omitempty"`
+		Name        string  `json:"name"`
+	} `json:"options"`
+}
+
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2Kind defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2Kind string
+
+// GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item struct {
+	union json.RawMessage
+}
+
 // GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind defines parameters for GetApiMonitorsDefaults.
 type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind string
+
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType string
 
 // GetApiMonitorsDefaults200JSONResponseBody_Evaluator defines parameters for GetApiMonitorsDefaults.
 type GetApiMonitorsDefaults200JSONResponseBody_Evaluator struct {
@@ -66656,18 +66897,91 @@ type PostApiMonitorsDescribeQuery200JSONResponseBody struct {
 // PostApiMonitorsEstimateJSONBody defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBody struct {
 	Engine struct {
-		Kind      PostApiMonitorsEstimateJSONBodyEngineKind `json:"kind"`
-		Model     *string                                   `json:"model,omitempty"`
-		Prompt    *string                                   `json:"prompt,omitempty"`
-		Questions *int                                      `json:"questions,omitempty"`
+		// Categories A category verdict's answers.
+		Categories *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"categories,omitempty"`
+
+		// ExtraQuestions The questions a Decision model asks beside its verdict, each in its own words.
+		ExtraQuestions *[]PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item `json:"extraQuestions,omitempty"`
+		Kind           PostApiMonitorsEstimateJSONBodyEngineKind                     `json:"kind"`
+		Model          *string                                                       `json:"model,omitempty"`
+		Prompt         *string                                                       `json:"prompt,omitempty"`
+
+		// Questions How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.
+		Questions *int `json:"questions,omitempty"`
+
+		// Range A score verdict's lowest and highest score; unset, a bound reads as 0 or 1.
+		Range *struct {
+			Max *float32 `json:"max,omitempty"`
+			Min *float32 `json:"min,omitempty"`
+		} `json:"range,omitempty"`
+
+		// Reasons The reasons a Decision model picks from when the check fails.
+		Reasons *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"reasons,omitempty"`
+
+		// ResultType What a Decision model's verdict question answers; absent, pass or fail.
+		ResultType *PostApiMonitorsEstimateJSONBodyEngineResultType `json:"resultType,omitempty"`
 	} `json:"engine"`
 	Level  PostApiMonitorsEstimateJSONBodyLevel `json:"level"`
 	Query  string                               `json:"query"`
 	Sample *float32                             `json:"sample,omitempty"`
 }
 
+// PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 struct {
+	Id           *string                                                  `json:"id,omitempty"`
+	Instructions string                                                   `json:"instructions"`
+	Kind         PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0Kind `json:"kind"`
+}
+
+// PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0Kind defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0Kind string
+
+// PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1 struct {
+	Id           *string                                                  `json:"id,omitempty"`
+	Instructions string                                                   `json:"instructions"`
+	Kind         PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind `json:"kind"`
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
+		Max int `json:"max"`
+		Min int `json:"min"`
+	} `json:"range"`
+}
+
+// PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind string
+
+// PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2 struct {
+	Id           *string                                                  `json:"id,omitempty"`
+	Instructions string                                                   `json:"instructions"`
+	Kind         PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2Kind `json:"kind"`
+	Options      []struct {
+		Description *string `json:"description,omitempty"`
+		Name        string  `json:"name"`
+	} `json:"options"`
+}
+
+// PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2Kind defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2Kind string
+
+// PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item struct {
+	union json.RawMessage
+}
+
 // PostApiMonitorsEstimateJSONBodyEngineKind defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBodyEngineKind string
+
+// PostApiMonitorsEstimateJSONBodyEngineResultType defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineResultType string
 
 // PostApiMonitorsEstimateJSONBodyLevel defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBodyLevel string
@@ -66690,7 +67004,10 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 	// MatchedUnit What matched counts: traces, or conversations.
 	MatchedUnit *PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit `json:"matchedUnit,omitempty"`
 	Pricing     struct {
-		Basis         PostApiMonitorsEstimate200JSONResponseBody0PricingBasis      `json:"basis"`
+		Basis PostApiMonitorsEstimate200JSONResponseBody0PricingBasis `json:"basis"`
+
+		// Detail What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.
+		Detail        *PostApiMonitorsEstimate200JSONResponseBody0PricingDetail    `json:"detail,omitempty"`
 		SizedFrom     *PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom `json:"sizedFrom"`
 		TokensPerCall *int                                                         `json:"tokensPerCall"`
 	} `json:"pricing"`
@@ -66711,6 +67028,9 @@ type PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit string
 
 // PostApiMonitorsEstimate200JSONResponseBody0PricingBasis defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0PricingBasis string
+
+// PostApiMonitorsEstimate200JSONResponseBody0PricingDetail defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimate200JSONResponseBody0PricingDetail string
 
 // PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom string
@@ -131897,6 +132217,94 @@ func (t *GetApiMonitorsDefaults200JSONResponseBody_EndRule) UnmarshalJSON(b []by
 	return err
 }
 
+// AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0 returns the union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item as a GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0
+func (t GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0() (GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0, error) {
+	var body GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0 overwrites any union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item as the provided GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0
+func (t *GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) FromGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0(v GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0 performs a merge with any union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item, using the provided GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0
+func (t *GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) MergeGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0(v GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1 returns the union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item as a GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1
+func (t GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1() (GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1, error) {
+	var body GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1 overwrites any union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item as the provided GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1
+func (t *GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) FromGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1(v GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1 performs a merge with any union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item, using the provided GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1
+func (t *GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) MergeGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1(v GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2 returns the union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item as a GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2
+func (t GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2() (GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2, error) {
+	var body GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2 overwrites any union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item as the provided GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2
+func (t *GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) FromGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2(v GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2 performs a merge with any union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item, using the provided GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2
+func (t *GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) MergeGetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2(v GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0 returns the union data inside the GetApiMonitorsDefaults200JSONResponseBody_Evaluator as a GetApiMonitorsDefaults200JSONResponseBodyEvaluator0
 func (t GetApiMonitorsDefaults200JSONResponseBody_Evaluator) AsGetApiMonitorsDefaults200JSONResponseBodyEvaluator0() (GetApiMonitorsDefaults200JSONResponseBodyEvaluator0, error) {
 	var body GetApiMonitorsDefaults200JSONResponseBodyEvaluator0
@@ -131991,6 +132399,94 @@ func (t PostApiMonitorsDescribeQuery200JSONResponseBody) MarshalJSON() ([]byte, 
 }
 
 func (t *PostApiMonitorsDescribeQuery200JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 returns the union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item as a PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0
+func (t PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) AsPostApiMonitorsEstimateJSONBodyEngineExtraQuestions0() (PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0, error) {
+	var body PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item as the provided PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0
+func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) FromPostApiMonitorsEstimateJSONBodyEngineExtraQuestions0(v PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item, using the provided PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0
+func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) MergePostApiMonitorsEstimateJSONBodyEngineExtraQuestions0(v PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyEngineExtraQuestions1 returns the union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item as a PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1
+func (t PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) AsPostApiMonitorsEstimateJSONBodyEngineExtraQuestions1() (PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1, error) {
+	var body PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyEngineExtraQuestions1 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item as the provided PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1
+func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) FromPostApiMonitorsEstimateJSONBodyEngineExtraQuestions1(v PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyEngineExtraQuestions1 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item, using the provided PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1
+func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) MergePostApiMonitorsEstimateJSONBodyEngineExtraQuestions1(v PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyEngineExtraQuestions2 returns the union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item as a PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2
+func (t PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) AsPostApiMonitorsEstimateJSONBodyEngineExtraQuestions2() (PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2, error) {
+	var body PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyEngineExtraQuestions2 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item as the provided PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2
+func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) FromPostApiMonitorsEstimateJSONBodyEngineExtraQuestions2(v PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyEngineExtraQuestions2 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item, using the provided PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2
+func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) MergePostApiMonitorsEstimateJSONBodyEngineExtraQuestions2(v PostApiMonitorsEstimateJSONBodyEngineExtraQuestions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

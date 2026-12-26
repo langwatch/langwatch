@@ -56,6 +56,9 @@ const store = vi.hoisted(() => ({
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
+  /** What the price read answers; none while undefined. */
+  estimate: undefined as unknown,
+  priced: [] as Record<string, unknown>[],
   /** When the stored online evaluation was last changed, which a patch must name. */
   revision: "",
   rewrite: {
@@ -261,7 +264,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: () => read({ "presidio/pii_detection": {} }) },
-            estimateOnlineEvaluationCost: { useQuery: () => read(undefined) },
+            estimateOnlineEvaluationCost: {
+              useQuery: (input: Input, options: { enabled: boolean }) => {
+                if (options.enabled) store.priced.push(input);
+                return read(store.estimate);
+              },
+            },
             testEvaluator: {
               useMutation: () => ({
                 mutateAsync: async (input: unknown) => answerTest(input as TestInput),
@@ -375,6 +383,8 @@ beforeEach(() => {
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
+  store.estimate = undefined;
+  store.priced = [];
   store.revision = savedAt(0);
   store.rewrite.writes = [];
   store.rewrite.answer = { outcome: "rewritten", query: FILTERED };
@@ -478,6 +488,43 @@ describe("given a new evaluator", () => {
     }
     expect(screen.queryByTestId("engine-query")).not.toBeInTheDocument();
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "A price shows once a decision model is picked" */
+  it("shows no price for a decision model nobody picked, and one once it is picked", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: false },
+      matched: { perDay: 200, isAtLeast: false },
+      calls: { perDay: 200, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.08,
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderPage({}, [...GRANTS, "analytics:view"]);
+    await user().click(await screen.findByTestId("engine-decision"));
+    const model = await screen.findByRole("combobox", { name: "Model" });
+    await waitFor(
+      () => expect(store.priced.at(-1)).toMatchObject({ engine: { kind: "decision" } }),
+      { timeout: 3_000 },
+    );
+    expect(screen.queryByText(/per 1,000/)).not.toBeInTheDocument();
+    await row("trace_1");
+    expect(screen.getByTestId("judge-test-summary")).not.toHaveTextContent("to run");
+    await user().click(model);
+    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
+    expect(
+      await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
+    ).toBeVisible();
+    expect(screen.getByTestId("judge-test-summary")).toHaveTextContent("to run");
   });
 
   /** @scenario "Specialised model opens the ready-made evaluators" */

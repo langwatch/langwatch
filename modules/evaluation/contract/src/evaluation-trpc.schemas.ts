@@ -3,11 +3,20 @@
  * specific: nothing here is part of the callable capability's own vocabulary.
  */
 import {
+  askedScoreRangeOf,
   codeEvaluatorConfigSchema,
+  decisionDraftQuestionsSchema,
+  decisionDraftReasonsSchema,
+  type DecisionQuestion,
+  DECISION_QUESTIONS_MAX,
+  type DecisionReasons,
   evaluatorEngineSchema,
+  type EvaluatorJudgeResultType,
+  evaluatorJudgeResultTypeSchema,
   evaluatorsSchema,
   isRetiredEvaluatorType,
 } from "@langwatch/evaluator-contract";
+import { INSTANT_EVAL_CLASSIFIER_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { Named } from "@langwatch/module";
 import { Temporal } from "@langwatch/time";
 import { checkPreconditionsSchema } from "@langwatch/trace-contract";
@@ -508,6 +517,25 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
   "pii",
 ] as const;
 
+/** The most questions one decision call asks: the verdict, the extra questions and a reason. */
+export const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
+
+/**
+ * The verdict's answers as a draft holds them: up to as many as the judge asks, and unlike a
+ * saved one's, a name may still be blank.
+ */
+const estimateCategoriesSchema = z
+  .array(
+    z
+      .object({ name: z.string().max(10_000), description: z.string().max(10_000).optional() })
+      .strict(),
+  )
+  .max(INSTANT_EVAL_CLASSIFIER_LIMITS.maxCategoryOptions);
+/** The verdict's scale; a run fills in a bound left out and asks a wide one as ten levels. */
+const estimateRangeSchema = z
+  .object({ min: z.number().optional(), max: z.number().optional() })
+  .strict();
+
 /** The engine a draft is priced as. */
 const onlineEvaluationEstimateEngineSchemaDefinition = z
   .object({
@@ -516,16 +544,98 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     model: z.string().min(1).max(200).optional(),
     /** The judge's prompt, counted into every call. */
     prompt: z.string().max(100_000).optional(),
-    /** Questions a decision model asks in one request: the verdict, four extra and the reasons. */
-    questions: z.number().int().min(1).max(6).optional(),
+    questions: z
+      .number()
+      .int()
+      .min(1)
+      .max(DECISION_ASKS_MAX)
+      .optional()
+      .describe(
+        "How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.",
+      ),
+    resultType: evaluatorJudgeResultTypeSchema
+      .optional()
+      .describe("What a Decision model's verdict question answers; absent, pass or fail."),
+    range: estimateRangeSchema
+      .optional()
+      .describe("A score verdict's lowest and highest score; unset, a bound reads as 0 or 1."),
+    categories: estimateCategoriesSchema.optional().describe("A category verdict's answers."),
+    extraQuestions: decisionDraftQuestionsSchema
+      .optional()
+      .describe("The questions a Decision model asks beside its verdict, each in its own words."),
+    reasons: decisionDraftReasonsSchema
+      .optional()
+      .describe("The reasons a Decision model picks from when the check fails."),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ questions, extraQuestions, reasons }) =>
+      questions === undefined ||
+      (extraQuestions === undefined && reasons === undefined) ||
+      questions === 1 + (extraQuestions?.length ?? 0) + (reasons ? 1 : 0),
+    {
+      path: ["questions"],
+      message: "Count the verdict, each of extraQuestions and the reasons, or leave this out.",
+    },
+  );
 export interface OnlineEvaluationEstimateEngineSchema extends Named<
   typeof onlineEvaluationEstimateEngineSchemaDefinition
 > {}
 export const onlineEvaluationEstimateEngineSchema: OnlineEvaluationEstimateEngineSchema =
   onlineEvaluationEstimateEngineSchemaDefinition;
 export type OnlineEvaluationEstimateEngine = z.infer<typeof onlineEvaluationEstimateEngineSchema>;
+
+type EstimateAsks = Pick<
+  OnlineEvaluationEstimateEngine,
+  "questions" | "resultType" | "range" | "categories" | "extraQuestions" | "reasons"
+>;
+
+const isNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/** The answers a judge's settings list, with any entry that names none left out. */
+function categoriesOf(value: unknown): NonNullable<EstimateAsks["categories"]> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item: unknown) => {
+    const { name, description } = (item ?? {}) as Record<string, unknown>;
+    if (typeof name !== "string") return [];
+    return [{ name, ...(typeof description === "string" ? { description } : {}) }];
+  });
+}
+
+/** A stored score question past ten levels is asked on ten, so its price is asked for on ten. */
+function askedQuestionOf(question: DecisionQuestion): DecisionQuestion {
+  if (question.kind !== "score") return question;
+  return { ...question, range: askedScoreRangeOf(question.range) };
+}
+
+/**
+ * What a decision model judge asks, as its estimate names it, so a call is priced from the same
+ * questions it sends (ADR-243). The editor, a backfill and the defaults read build it here.
+ */
+export function onlineEvaluationEstimateAsksOf({
+  engine: { resultType, questions = [], reasons },
+  settings,
+}: {
+  engine: Readonly<{
+    resultType: EvaluatorJudgeResultType;
+    questions?: readonly DecisionQuestion[] | undefined;
+    reasons?: DecisionReasons | undefined;
+  }>;
+  /** The judge's settings: a score's `min` and `max`, a category's `categories`. */
+  settings: Readonly<Record<string, unknown>> | null | undefined;
+}): EstimateAsks {
+  const { min, max, categories } = settings ?? {};
+  const range = { ...(isNumber(min) ? { min } : {}), ...(isNumber(max) ? { max } : {}) };
+  return {
+    questions: 1 + questions.length + (reasons ? 1 : 0),
+    resultType,
+    ...(resultType === "score" && Object.keys(range).length > 0 ? { range } : {}),
+    ...(resultType === "category" ? { categories: categoriesOf(categories) } : {}),
+    ...(questions.length > 0 ? { extraQuestions: questions.map(askedQuestionOf) } : {}),
+    ...(reasons ? { reasons: reasons.options } : {}),
+  };
+}
 
 /** A draft online evaluation the cost strip estimates: its query, level, sample and engine. */
 const onlineEvaluationEstimateInputSchemaDefinition = z
@@ -582,7 +692,14 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
       costPerDayUsd: z.number().min(0).nullable(),
       pricing: z
         .object({
+          /** Closed: a published client refuses a value it does not know; `detail` tells more. */
           basis: z.enum(["model_rate", "decision_rate", "no_model_call", "unpriced"]),
+          detail: z
+            .enum(["routed_judge_price", "own_model", "own_unavailable", "hosted_off"])
+            .optional()
+            .describe(
+              "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.",
+            ),
           /** Input tokens one call sends, as priced; null when no model is called. */
           tokensPerCall: z.number().int().min(0).nullable(),
           /** Measured from sampled matches, or the default size when none could be read. */

@@ -1,6 +1,7 @@
 /**
- * Which route a judge call on LangWatch's hosted model sends: the judge router's, else the routed
- * Instant one (ADR-190 decisions 8, 14 and 18). A guardrail check sends the same, marked as one.
+ * Which route a judge call on LangWatch's hosted model sends, and the cost estimate prices: the
+ * judge router's, else the routed Instant one (ADR-190 decisions 8, 14 and 18). A guardrail check
+ * sends the same, marked as one.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 import {

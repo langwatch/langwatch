@@ -716,6 +716,20 @@ describe("the evaluators REST family", () => {
       expect(saved.decisionAsks).toEqual(judge.decisionAsks);
       expect(none.decisionAsks).toBeNull();
     });
+
+    /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+    it("answers a stored 0 to 100 question as it is saved", async () => {
+      const range = { min: 0, max: 100 };
+      const questions = [{ id: "effort", kind: "score", instructions: "How much effort?", range }];
+      const engine = { kind: "decision", resultType: "pass_fail", questions };
+      const row = { ...enriched, engine } as typeof enriched;
+      const { hono } = buildApi({ findByIdOrSlugWithFields: vi.fn(async () => row) });
+
+      const response = await request(hono, "/api/evaluators/evaluator_1");
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ decisionAsks: { questions } });
+    });
   });
 
   describe("when a create names a deterministic evaluator", () => {

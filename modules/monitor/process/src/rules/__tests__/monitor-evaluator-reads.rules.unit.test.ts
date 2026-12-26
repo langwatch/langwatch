@@ -198,7 +198,29 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
       },
     );
 
-    expect(engine).toMatchObject({ kind: "decision", questions: 6 });
+    expect(engine).toMatchObject({
+      kind: "decision",
+      questions: 6,
+      resultType: "pass_fail",
+      extraQuestions: questions,
+      reasons: [{ name: "rude", description: "" }],
+    });
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+  });
+
+  /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  it("answers a stored 0 to 100 question on the ten levels a run asks, which an estimate takes", () => {
+    const effort = { id: "effort", kind: "score", instructions: "How much effort?" };
+    const { engine } = judge(
+      { settings: { prompt: "{{input}}", model: "langwatch/instant-evals" } },
+      {
+        kind: "decision",
+        resultType: "pass_fail",
+        questions: [{ ...effort, range: { min: 0, max: 100 } }],
+      },
+    );
+
+    expect(engine).toMatchObject({ extraQuestions: [{ ...effort, range: { min: 1, max: 10 } }] });
     expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
   });
 });

@@ -71,6 +71,25 @@ describe("EvaluatorEngineMoveService", () => {
     });
   });
 
+  describe("when a stored judge scores a question from 0 to 100", () => {
+    /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+    it("moves it with the question as it was", async () => {
+      const { repository, service, create } = setup();
+      const effort = { id: "effort", kind: "score", instructions: "How much effort?" } as const;
+      const engine = {
+        kind: "decision" as const,
+        resultType: "pass_fail" as const,
+        questions: [{ ...effort, range: { min: 0, max: 100 } }],
+      };
+      await create({ id: "wide", config: judge("langevals/llm_boolean", OWN_MODEL), engine });
+
+      await service.moveToEngines({ projectId, dryRun: false });
+
+      const row = await repository.findById({ id: "wide", projectId });
+      expect(row?.engine).toEqual(engine);
+    });
+  });
+
   describe("when a language detection evaluator runs", () => {
     const language = (settings?: Record<string, unknown>) => ({
       evaluatorType: LANGUAGE_DETECTION,

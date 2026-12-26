@@ -201,6 +201,33 @@ describe("Feature: A decision model judge asks several questions in one request"
       });
     });
 
+    describe("when a stored judge scores a question from 0 to 100", () => {
+      const wide = { min: 0, max: 100 };
+      const effort = { id: "effort", kind: "score", instructions: "How much effort?" } as const;
+      const stored: EvaluatorEngine = {
+        kind: "decision",
+        resultType: "pass_fail",
+        questions: [{ ...effort, range: wide }],
+      };
+
+      /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+      /** @scenario "No request asks a score question on more than ten levels" */
+      it("asks it on ten levels and writes the answer on its own range", async () => {
+        const { service, calls } = buildService({
+          judge: answering([
+            { questionId: "judge", probability: 0.9 },
+            { questionId: "effort", score: 5.5 },
+          ]),
+        });
+
+        const result = await service.execute(run(stored));
+
+        expect(calls[0]?.questions[1]).toEqual({ ...effort, range: { min: 1, max: 10 } });
+        expect(result).toMatchObject({ status: "processed", passed: true });
+        expect(result.details?.split("\n\n").at(-1)).toBe("How much effort?\nAnswer: 50");
+      });
+    });
+
     describe("when a decision judge with no questions or reasons, or a run with no monitor, runs", () => {
       /** @scenario Only a monitor's decision engine asks extra questions */
       it("asks the verdict question alone", async () => {
