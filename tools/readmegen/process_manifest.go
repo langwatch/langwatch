@@ -32,6 +32,14 @@ type Gate struct {
 	Kind     string `json:"kind"`
 	Detail   string `json:"detail"`
 	Resolved bool   `json:"resolved"`
+	// WhenPresent lists the permissions asked only when a field is sent.
+	WhenPresent []FieldPermission `json:"whenPresent,omitempty"`
+}
+
+// FieldPermission is a `.withPermissionWhenPresent({ field, permission })` declaration.
+type FieldPermission struct {
+	Field      string `json:"field"`
+	Permission string `json:"permission"`
 }
 
 // Entitlement is a `.withEntitlement(entitlement, { feature })` declaration.

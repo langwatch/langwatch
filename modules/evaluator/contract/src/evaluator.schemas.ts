@@ -15,7 +15,7 @@ import {
   newEvaluatorId,
 } from "./evaluator.ts";
 import type { Evaluator, EvaluatorWithFields } from "./evaluator.ts";
-import { evaluatorsSchema } from "./evaluators.generated.ts";
+import { evaluatorsSchema } from "./evaluators.catalogue.ts";
 
 /** One project. The list read names it and nothing else. */
 const evaluatorApiProjectInputSchemaDefinition = z.object({ projectId: z.string() });
@@ -24,6 +24,22 @@ export interface EvaluatorApiProjectInputSchema extends Named<
 > {}
 export const evaluatorApiProjectInputSchema: EvaluatorApiProjectInputSchema =
   evaluatorApiProjectInputSchemaDefinition;
+
+/** What the plan says about creating one more evaluator, counted over the organization. */
+const evaluatorCreationAllowanceSchemaDefinition = z.discriminatedUnion("capped", [
+  z.object({ capped: z.literal(false) }),
+  z.object({
+    capped: z.literal(true),
+    used: z.number().int().nonnegative(),
+    max: z.number().int().nonnegative(),
+  }),
+]);
+export interface EvaluatorCreationAllowanceSchema extends Named<
+  typeof evaluatorCreationAllowanceSchemaDefinition
+> {}
+export const evaluatorCreationAllowanceSchema: EvaluatorCreationAllowanceSchema =
+  evaluatorCreationAllowanceSchemaDefinition;
+export type EvaluatorCreationAllowance = z.infer<typeof evaluatorCreationAllowanceSchema>;
 
 /** One evaluator inside one project, addressed by `id`. */
 const evaluatorApiEvaluatorIdInputSchemaDefinition = z.object({

@@ -20,6 +20,7 @@ export type ModelsSpendSeedIds = Readonly<{
   foreignProject: string;
 }>;
 
+/** One spend row as the fold writes it, confirmed unless told otherwise. */
 function state({
   model,
   requestType,
@@ -71,9 +72,9 @@ function state({
 }
 
 /**
- * Counted: a 50-request run and a plain row of Instant, an Evals row, a PII row, an unknown
- * model, and a request written twice. Left out: an unconfirmed row, the customer's own model,
- * a row before the window and a row of another organization.
+ * Counted: a 50-request run and a plain row of Instant, an Evals row, a credit-paid Judge call,
+ * a PII row, an unknown model, and a request written twice. Left out: an unconfirmed row, the
+ * customer's own model, a row before the window and a row of another organization.
  */
 export async function seedModelsSpend({
   spendEvents,
@@ -141,6 +142,18 @@ export async function seedModelsSpend({
       costNanoUsd: 130_000,
       inputTokens: 1_000_000,
       metadata: { instant_eval: { requests: 1 } },
+      occurredAtMs: day0,
+    }),
+  );
+  await write(
+    ids.projectA,
+    "api-key-judge",
+    state({
+      ...own,
+      model: "langwatch/judge-preview",
+      requestType: "langwatch_models",
+      costNanoUsd: 22_100,
+      inputTokens: 900,
       occurredAtMs: day0,
     }),
   );
@@ -230,6 +243,7 @@ export const EXPECTED_SEEDED_GROUPS = (ids: ModelsSpendSeedIds) =>
       55_000n,
     ],
     ["2026-09-14", "langwatch-judge", "instant_eval", ids.projectB, 1, 1_000_000, 0, 130_000n],
+    ["2026-09-14", "langwatch/judge-preview", "langwatch_models", ids.projectA, 1, 900, 0, 22_100n],
     ["2026-09-16", "mystery-model", "instant_eval", ids.projectB, 1, 5, 0, 7n],
     ["2026-09-16", "pii-redaction-model", "pii_redaction", ids.projectB, 1, 0, 96_100, 48_050n],
   ] as const;

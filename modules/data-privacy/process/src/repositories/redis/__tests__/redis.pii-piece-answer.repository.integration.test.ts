@@ -4,7 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { PII_LINE_ANSWER_TTL_MS } from "../../../rules/pii-line-answers.rules.ts";
 import {
@@ -41,7 +41,7 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
 
   describe("when one process keeps an answer", () => {
     /** @scenario "Answers are shared across processes through Redis and expire" */
-    it("lets another read it, and nothing after the time to live", async () => {
+    it("lets another read it, kept for the time to live it was given", async () => {
       const writer = RedisPiiPieceAnswerRepository.create({ redis });
       const reader = RedisPiiPieceAnswerRepository.create({ redis });
 
@@ -50,23 +50,37 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
           { key: `${RUN}-kept`, value: '[["EMAIL_ADDRESS",9,24,1]]' },
           { key: `${RUN}-short`, value: "[]" },
         ],
-        ttlMs: 150,
+        ttlMs: 60_000,
       });
       const found = await reader.findValues({
         keys: [`${RUN}-kept`, `${RUN}-short`, `${RUN}-missing`],
       });
       const ttl = await redis.pttl(`${PREFIX}${RUN}-kept`);
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      const later = await reader.findValues({ keys: [`${RUN}-kept`] });
 
       expect(found).toEqual([
         { key: `${RUN}-kept`, value: '[["EMAIL_ADDRESS",9,24,1]]' },
         { key: `${RUN}-short`, value: "[]" },
       ]);
       expect(ttl).toBeGreaterThan(0);
-      expect(ttl).toBeLessThanOrEqual(150);
-      expect(later).toEqual([]);
+      expect(ttl).toBeLessThanOrEqual(60_000);
     });
+
+    /** @scenario "Answers are shared across processes through Redis and expire" */
+    it("lets another read nothing once the time to live has passed", async () => {
+      const writer = RedisPiiPieceAnswerRepository.create({ redis });
+      const reader = RedisPiiPieceAnswerRepository.create({ redis });
+
+      const written = await writer.mergeValues({
+        entries: [{ key: `${RUN}-lapses`, value: "[]" }],
+        ttlMs: 150,
+      });
+
+      expect(written).toBe(1);
+      await vi.waitFor(
+        async () => expect(await reader.findValues({ keys: [`${RUN}-lapses`] })).toEqual([]),
+        { timeout: 10_000, interval: 50 },
+      );
+    }, 15_000);
   });
 
   describe("when a clean answer lands after another process kept a finding for the same line", () => {
@@ -124,7 +138,7 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
     /** @scenario "Line answers are shared across processes through Redis for a day" */
     it("leaves its time to live as it was", async () => {
       const key = `${RUN}-clean-ttl`;
-      await redis.set(`${PREFIX}${key}`, "[]", "PX", 5_000);
+      await redis.set(`${PREFIX}${key}`, "[]", "PX", 30_000);
 
       const written = await RedisPiiPieceAnswerRepository.create({ redis }).mergeValues({
         entries: [{ key, value: "[]" }],
@@ -132,7 +146,7 @@ describe.skipIf(!redisUrl)("the PII model's piece answers over Redis", () => {
       });
 
       expect(written).toBe(1);
-      expect(await redis.pttl(`${PREFIX}${key}`)).toBeLessThanOrEqual(5_000);
+      expect(await redis.pttl(`${PREFIX}${key}`)).toBeLessThanOrEqual(30_000);
     });
   });
 

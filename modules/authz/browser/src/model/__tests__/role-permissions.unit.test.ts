@@ -3,10 +3,17 @@
  * Spec: specs/identity/org-access-cluster.feature
  */
 
-import { AUTHZ_RESOURCES } from "@langwatch/authorization";
+import {
+  AUTHZ_RESOURCES,
+  type AuthzPermission,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
+  PERSONAL_PROJECTS_VIEWER_LABEL,
+} from "@langwatch/authorization";
 import { describe, expect, it } from "vitest";
 
+import { ORDERED_RESOURCES } from "../permission-catalogue.ts";
 import {
+  isReadOnlyResource,
   levelOf,
   offeredActions,
   offeredAreas,
@@ -132,6 +139,13 @@ describe("given the access level of one resource", () => {
       expect(offeredActions("cost")).toEqual(["view"]);
       expect(offeredActions("auditLog")).toEqual(["view"]);
     });
+
+    /** @scenario A role is built one part of the product at a time */
+    it("reads as read once held, the only level its picker offers beside none", () => {
+      for (const resource of ORDERED_RESOURCES.filter(isReadOnlyResource)) {
+        expect(levelOf({ resource, selected: [`${resource}:view`] })).toBe("read");
+      }
+    });
   });
 
   describe("when a resource is only called", () => {
@@ -162,6 +176,58 @@ describe("given the access level of one resource", () => {
         blurb: "Create, change and remove braids, and manage signing keys.",
         area: "Data and analysis",
       });
+    });
+  });
+});
+
+describe("given the right to look inside other people's personal projects", () => {
+  describe("when the role editor lists it", () => {
+    it("is one switch of its own, under Organization, named by the shared label", () => {
+      const organization = offeredAreas().find((group) => group.area === "Organization");
+
+      expect(organization?.resources).toContain("personalProjects");
+      expect(offeredActions("personalProjects")).toEqual(["view"]);
+      expect(isReadOnlyResource("personalProjects")).toBe(true);
+      expect(resourceCopy("personalProjects")).toEqual({
+        label: PERSONAL_PROJECTS_VIEWER_LABEL,
+        blurb:
+          "Look inside other people's personal projects. Works only while overseer access is on for your organization. Looks are recorded in the audit log.",
+        area: "Organization",
+      });
+    });
+
+    it("reads as a sentence in the role preview", () => {
+      expect(permissionSentence(PERSONAL_PROJECTS_VIEW_PERMISSION)).toBe(
+        "Look inside other people's personal projects",
+      );
+    });
+
+    it("does nothing from a team or a project", () => {
+      expect(permissionsNeedingOrganizationScope([PERSONAL_PROJECTS_VIEW_PERMISSION])).toEqual([
+        PERSONAL_PROJECTS_VIEW_PERMISSION,
+      ]);
+    });
+  });
+
+  describe("when every other resource is set to full access", () => {
+    it("stays off", () => {
+      const others = ORDERED_RESOURCES.filter((resource) => resource !== "personalProjects");
+      const selected = others.reduce<AuthzPermission[]>(
+        (held, resource) => setLevel({ resource, level: "full", selected: held }),
+        [],
+      );
+
+      expect(selected).toContain("project:manage");
+      expect(selected).not.toContain(PERSONAL_PROJECTS_VIEW_PERMISSION);
+      expect(levelOf({ resource: "personalProjects", selected })).toBe("none");
+    });
+  });
+
+  describe("when its own line is switched on", () => {
+    it("adds that one permission", () => {
+      expect(setLevel({ resource: "personalProjects", level: "read", selected: [] })).toEqual([
+        PERSONAL_PROJECTS_VIEW_PERMISSION,
+      ]);
     });
   });
 });

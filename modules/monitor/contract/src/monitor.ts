@@ -1,7 +1,9 @@
 import { findPreconditionProblems } from "@langwatch/analytics-contract";
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
+  evaluatorModelsOf,
   evaluatorSchema,
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
@@ -16,6 +18,9 @@ import {
   monitorScheduleSchema,
   monitorQueryWriteSchema,
 } from "./monitor-query.ts";
+
+/** The stored pause cause of a monitor whose query reads what the privacy settings hide. */
+export const MONITOR_QUERY_REFUSED_CAUSE = "monitor_query_refused";
 
 export const monitorExecutionModeSchema = z.enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"]);
 export type MonitorExecutionMode = z.infer<typeof monitorExecutionModeSchema>;
@@ -131,10 +136,12 @@ const monitorSchemaDefinition = z
     threadIdleTimeout: z.number().int().positive().nullable(),
     createdAt: z.date(),
     updatedAt: z.date(),
-    /** When the monitor paused itself because its evaluations mostly errored; cleared on enable. */
+    /** From when it stopped judging, when it paused itself; cleared on enable. */
     autoPausedAt: z.date().nullish(),
     /** Why it paused itself, in words a person reads. */
     autoPausedReason: z.string().nullish(),
+    /** The cause of its most common error, or MONITOR_QUERY_REFUSED_CAUSE; null when unknown. */
+    autoPausedCause: z.string().nullish(),
     evaluatorLabel: z.string().nullish(),
     /** Null for monitors created before creators were recorded. */
     createdById: z.string().nullish(),
@@ -154,6 +161,8 @@ const monitorSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where a batch-level evaluation's first window starts; the clock catches up from it. */
     batchStartsAt: z.date().nullish(),
+    /** Since when it runs the evaluator it runs now; null since it was made. */
+    evaluatorSince: z.date().nullish(),
     /**
      * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
      * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
@@ -440,3 +449,31 @@ export interface MonitorRunnableCheckInputSchema extends Named<
 export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
   monitorRunnableCheckInputSchemaDefinition;
 export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
+
+const settingsRecordSchema = z.record(z.string(), z.unknown());
+
+/** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
+export type MonitorModelSettings = {
+  evaluator?: { type?: string; config?: unknown } | null | undefined;
+  parameters?: unknown;
+};
+
+/** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
+export function monitorModelsOf({ evaluator, parameters }: MonitorModelSettings): {
+  models: string[];
+  isOwn: boolean;
+} {
+  const type = evaluator?.type ?? "evaluator";
+  const { settings, source } = resolveEvaluatorEffectiveSettings({
+    config: settingsRecordSchema.safeParse(evaluator?.config).data,
+    parameters: settingsRecordSchema.safeParse(parameters).data,
+    evaluatorRecordType: type,
+  });
+  const models = evaluatorModelsOf({ type, config: settings });
+  return { models, isOwn: source === "monitor-parameters" };
+}
+
+/** The model a monitor is saved on, read as its run reads it. Empty when it names none. */
+export function savedModelOfMonitor(monitor: MonitorModelSettings): string {
+  return monitorModelsOf(monitor).models[0] ?? "";
+}

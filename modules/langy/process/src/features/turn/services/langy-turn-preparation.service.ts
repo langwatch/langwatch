@@ -95,6 +95,7 @@ export class LangyTurnPreparationService {
     >;
     holdKey?: string;
     ciFollowUp?: Omit<NonNullable<StartConversationTurnInput["ciFollowUp"]>, "countTurn">;
+    startedByApiKeyId?: string;
     worker: NonNullable<LangyTurnServiceDependencies["worker"]>;
     accessStore: LangyTurnServiceDependencies["accessStore"];
     handoffStore: LangyTurnServiceDependencies["handoffStore"];
@@ -410,18 +411,7 @@ export class LangyTurnPreparationService {
               },
             }
           : {}),
-        ...(!args.isRetry && args.lastUserMessage?.role === "user"
-          ? {
-              userMessage: {
-                userId: args.userId,
-                messageId: args.identity.messageId,
-                role: args.lastUserMessage.role,
-                parts: args.lastUserMessage.parts,
-                title,
-                ...(args.ciFollowUp ? { ciFollowUp: args.ciFollowUp } : {}),
-              },
-            }
-          : {}),
+        ...acceptedUserMessage({ args, title }),
         ...(prepared.pendingHandoff
           ? { consumeHandoffTurnId: prepared.pendingHandoff.turnId }
           : {}),
@@ -488,4 +478,20 @@ export class LangyTurnPreparationService {
         );
       });
   }
+}
+
+/** The person's own message, as the turn is accepted with it; a retry has it stored already. */
+function acceptedUserMessage({ args, title }: { args: PrepareArgs; title: string | null }) {
+  if (args.isRetry || args.lastUserMessage?.role !== "user") return {};
+  return {
+    userMessage: {
+      userId: args.userId,
+      messageId: args.identity.messageId,
+      role: args.lastUserMessage.role,
+      parts: args.lastUserMessage.parts,
+      title,
+      ...(args.ciFollowUp ? { ciFollowUp: args.ciFollowUp } : {}),
+      ...(args.startedByApiKeyId ? { startedByApiKeyId: args.startedByApiKeyId } : {}),
+    },
+  };
 }

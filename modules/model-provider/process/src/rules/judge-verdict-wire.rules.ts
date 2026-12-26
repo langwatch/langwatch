@@ -1,5 +1,6 @@
 /** How a judge call gets its verdict back, by what the model that runs accepts (ADR-236). */
-import { pickServedModelMetadata } from "@langwatch/model-provider-contract";
+import { pickServedModelMetadata, servedModelIdOf } from "@langwatch/model-provider-contract";
+import { APICallError, RetryError } from "ai";
 
 /**
  * `forced_tool`: the provider makes the model call the verdict tool. `asked_tool`: the model is
@@ -37,11 +38,31 @@ function refusesForcedTools(model: string): boolean {
 }
 
 /**
+ * Whether OpenAI's own chat completions answer the call: on OpenAI, on Azure, or behind a custom
+ * endpoint whose model is named as OpenAI's. The gpt-oss models run on anyone's server.
+ */
+export function runsOnOpenAiChat(model: string): boolean {
+  if (/^(?:openai|azure)\//.test(model)) return true;
+  if (!model.startsWith("custom/")) return false;
+  return /^openai\/(?!gpt-oss)/.test(servedModelIdOf(model));
+}
+
+/**
+ * Whether the provider refused the verdict tool because the model reasons. The catalogue cannot
+ * tell for a deployment or alias the customer named, so the refusal itself is read.
+ */
+export function isToolRefusedForReasoning(error: unknown): boolean {
+  const refusal = RetryError.isInstance(error) ? error.lastError : error;
+  if (!APICallError.isInstance(refusal) || refusal.statusCode !== 400) return false;
+  return /function tools/i.test(refusal.message) && /reasoning_effort/i.test(refusal.message);
+}
+
+/**
  * OpenAI and Azure chat completions refuse tools on a model that reasons and cannot stop (GPT-6.1
  * Sol and later). A reasoning model the catalogue gives no effort values for reads as one.
  */
 function refusesToolsWhileReasoning(model: string): boolean {
-  if (!/^(?:openai|azure)\//.test(model)) return false;
+  if (!runsOnOpenAiChat(model)) return false;
   const metadata = pickServedModelMetadata(model);
   const parameters = metadata?.supportedParameters ?? [];
   if (!parameters.includes("reasoning_effort") || !parameters.includes("structured_outputs")) {
