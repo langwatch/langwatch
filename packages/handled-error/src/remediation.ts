@@ -1270,6 +1270,7 @@ const registry = {
   pii_checks_not_paid: {
     tips: [
       "An organization admin accepts the price in Settings, then Data privacy (/settings/data-privacy)",
+      "At the monthly maximum, checks run again next month (UTC); write to support@langwatch.ai to raise it",
       "If the page says we cannot charge for it on this plan yet, write to support@langwatch.ai",
       "Nothing was charged",
     ],

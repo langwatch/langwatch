@@ -3,6 +3,7 @@
 import { GROWTH_SEAT_PLAN_TYPES } from "@langwatch/enterprise-billing-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
+import { acceptancesInOrder } from "../../rules/pii-redaction-meter.rules.ts";
 import {
   type BillingReportOrganizationLookup,
   BillingReportOrganizationRepository,
@@ -119,10 +120,13 @@ export class PrismaBillingReportOrganizationRepository extends BillingReportOrga
   }): Promise<number | null> {
     const organization = await this.prisma.organization.findUnique({
       where: { id: organizationId },
-      select: { piiRedactionModelAcceptedAt: true },
+      select: { piiRedactionModelAcceptedAt: true, piiChecksPriceAcceptedAt: true },
     });
-
-    return organization?.piiRedactionModelAcceptedAt?.getTime() ?? null;
+    const [first = null] = acceptancesInOrder([
+      organization?.piiRedactionModelAcceptedAt?.getTime(),
+      organization?.piiChecksPriceAcceptedAt?.getTime(),
+    ]);
+    return first;
   }
 
   /**

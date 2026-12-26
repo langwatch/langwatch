@@ -152,9 +152,12 @@ export class PiiGatewayCallService {
    * paid-only call (ADR-276) names its payer itself, so neither LangWatch nor the rules stand in.
    */
   async #coverOf({ organizationId, paidOnly }: Payer): Promise<PiiCheckCover> {
-    if (paidOnly) return { kind: "organization" };
-    if (this.deps.selfHosted) return { kind: "langwatch", exempt: false };
-    return this.deps.checkPayers.coverOf({ organizationId, use: "gateway" });
+    if (this.deps.selfHosted) {
+      return paidOnly
+        ? { kind: "organization", checksPriceAccepted: false }
+        : { kind: "langwatch", exempt: false };
+    }
+    return this.deps.checkPayers.coverOf({ organizationId, use: "gateway", paidOnly });
   }
 
   /**
@@ -230,8 +233,8 @@ export class PiiGatewayCallService {
     }
     const free = cover.kind === "langwatch";
     // An operator's exemption asks for no price: accepting one would end what LangWatch pays.
-    const isExempt = cover.kind === "langwatch" && cover.exempt;
-    if (!isExempt && !(await this.deps.acceptance.isAccepted({ organizationId }))) {
+    const needsNoAsking = cover.kind === "langwatch" ? cover.exempt : cover.checksPriceAccepted;
+    if (!needsNoAsking && !(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
     }
     const switchedOn = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FLAG, {

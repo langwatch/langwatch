@@ -1,5 +1,6 @@
 import type {
   LicensePurchaseNotificationPayload,
+  PiiChecksMaximumNotice,
   PiiFinancingCapNotice,
   PlanLimitNotificationContext,
   ResourceLimitNotificationContext,
@@ -14,6 +15,7 @@ import {
   creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  piiChecksMaximumNotice,
   piiFinancingCapNotice,
   piiNotChargeableNotice,
   planLimitReachedNotice,
@@ -37,6 +39,8 @@ import type { UsageLimitEmailChannel } from "../channels/usage-limit-email.chann
 import {
   type HubspotFormBody,
   hubspotFormUrl,
+  piiCapPropsOf,
+  piiChecksPropsOf,
   planLimitFormBody,
   signupFormBody,
 } from "../rules/billing-usage-notice-copy.rules.ts";
@@ -46,8 +50,6 @@ import {
 } from "./billing-error-reporter.service.ts";
 
 const logger = createLogger("ee:notification-service");
-
-const NANO_USD_PER_USD = 1_000_000_000;
 
 const DEFAULT_APP_URL = "https://app.langwatch.ai";
 
@@ -164,6 +166,22 @@ export class NotificationService {
       this.errorReporter.capture(error instanceof Error ? error : new Error(String(error)));
       return false;
     }
+  }
+
+  /** To the plan-limit channel; `about` names the notice in the logs. */
+  private sendPiiMessage({
+    about,
+    message,
+  }: {
+    about: string;
+    message: (origin: NoticeOrigin) => BillingAlertMessage;
+  }): Promise<boolean> {
+    return this.sendSlackMessage({
+      channelUrl: this.config.slackPlanLimitChannel,
+      message,
+      missingConfigLog: `SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the ${about} alert`,
+      errorLog: `Failed to send the Slack ${about} notification`,
+    });
   }
 
   async sendUsageLimitEmail({
@@ -291,43 +309,29 @@ export class NotificationService {
   }
 
   /** Operators hear that the PII model we pay for nears or passed its cap; false if unsent. */
-  async sendSlackPiiFinancingCap(input: PiiFinancingCapNotice): Promise<boolean> {
-    return this.sendSlackMessage({
-      channelUrl: this.config.slackPlanLimitChannel,
-      message: (origin) =>
-        piiFinancingCapNotice.render({
-          props: {
-            organizationId: input.organizationId,
-            alert: input.alert,
-            at: input.at,
-            month: input.month,
-            spentUsd: input.spentNanoUsd / NANO_USD_PER_USD,
-            capUsd: input.capNanoUsd / NANO_USD_PER_USD,
-            adminUrl: this.getAdminLink(input.organizationId),
-          },
-          origin,
-        }),
-      missingConfigLog:
-        "SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the PII financing cap alert",
-      errorLog: "Failed to send the Slack PII financing cap notification",
+  sendSlackPiiFinancingCap(input: PiiFinancingCapNotice): Promise<boolean> {
+    const props = { ...piiCapPropsOf(input), adminUrl: this.getAdminLink(input.organizationId) };
+    return this.sendPiiMessage({
+      about: "PII financing cap",
+      message: (origin) => piiFinancingCapNotice.render({ props, origin }),
+    });
+  }
+
+  /** Operators hear that PII checks near their monthly maximum or paused; false if unsent. */
+  sendSlackPiiChecksMaximum(input: PiiChecksMaximumNotice): Promise<boolean> {
+    const props = { ...piiChecksPropsOf(input), adminUrl: this.getAdminLink(input.organizationId) };
+    return this.sendPiiMessage({
+      about: "PII checks maximum",
+      message: (origin) => piiChecksMaximumNotice.render({ props, origin }),
     });
   }
 
   /** Operators hear an admin accepted the PII price on a plan that cannot bill it. */
-  async sendSlackPiiNotChargeable(input: {
-    organizationId: string;
-    planName: string;
-  }): Promise<boolean> {
-    return this.sendSlackMessage({
-      channelUrl: this.config.slackPlanLimitChannel,
-      message: (origin) =>
-        piiNotChargeableNotice.render({
-          props: { ...input, adminUrl: this.getAdminLink(input.organizationId) },
-          origin,
-        }),
-      missingConfigLog:
-        "SLACK_PLAN_LIMIT_CHANNEL is not configured; skipping the PII not chargeable alert",
-      errorLog: "Failed to send the Slack PII not chargeable notification",
+  sendSlackPiiNotChargeable(input: { organizationId: string; planName: string }): Promise<boolean> {
+    const props = { ...input, adminUrl: this.getAdminLink(input.organizationId) };
+    return this.sendPiiMessage({
+      about: "PII not chargeable",
+      message: (origin) => piiNotChargeableNotice.render({ props, origin }),
     });
   }
 

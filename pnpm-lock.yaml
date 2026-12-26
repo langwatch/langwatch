@@ -4256,6 +4256,9 @@ importers:
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../../../../modules/coding-agent/contract
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/data-privacy/contract
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../billing/contract

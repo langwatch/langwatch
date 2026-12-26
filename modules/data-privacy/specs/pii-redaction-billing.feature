@@ -230,6 +230,14 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the meter's total counts only the spend from the moment of acceptance on
 
     @unit
+    Scenario: Checks are billed from the first of the two acceptances
+      Given an organization whose admin accepted the price for checks alone on the 4th
+      And accepted the price for the whole organization on the 10th, or never
+      When its usage month is reported
+      Then the meter counts priced spend from the 4th
+      And its traces add nothing before the 10th, as they are not priced until then
+
+    @unit
     Scenario: The PII redaction month starts at the later of its price line and the acceptance
       Given a PII redaction price line added on the 3rd and an acceptance on the 10th, or the other way round
       And PII redaction spend on the 5th and the 20th

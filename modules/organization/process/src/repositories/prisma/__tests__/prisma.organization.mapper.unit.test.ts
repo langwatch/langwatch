@@ -99,6 +99,8 @@ describe("organizationFromRecord", () => {
       instantEvalsEnabledByUserId: null,
       piiRedactionModelAcceptedAt: null,
       piiRedactionModelAcceptedByUserId: null,
+      piiChecksPriceAcceptedAt: null,
+      piiChecksPriceAcceptedByUserId: null,
       connectServicesDisabled: [],
       connectLastSyncAt: null,
       connectLastSyncError: null,

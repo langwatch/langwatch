@@ -23,6 +23,7 @@
   "dependencies": {
     "@langwatch/auth-contract": "workspace:*",
     "@langwatch/coding-agent-contract": "workspace:*",
+    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/enterprise-billing-contract": "workspace:*",
     "@langwatch/enterprise-governance-contract": "workspace:*",
     "@langwatch/enterprise-nurturing-contract": "workspace:*",

@@ -1,0 +1,111 @@
+/**
+ * Tells an organization's admins (through a fact nurturing reads) and operators that its PII
+ * checks near their monthly maximum, or paused at it, once each a month.
+ * Spec: modules/data-privacy/specs/pii-checks-monthly-maximum.feature
+ */
+import type { PiiChecksMaximumNoticedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
+import { createLogger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
+
+import type { PiiModelFinancingRepository } from "../repositories/pii-model-financing.repository.ts";
+import {
+  alertDayOf,
+  monthNameOf,
+  nextUtcMonthStartOf,
+  utcMinuteOf,
+  utcMonthStartOf,
+} from "../rules/pii-model-financing.rules.ts";
+
+const logger = createLogger("langwatch:data-privacy:pii-check-notices");
+
+type CheckNotice = Readonly<{
+  organizationId: string;
+  alert: "warning" | "maximum";
+  usedNanoUsd: number;
+  maximumNanoUsd: number;
+  charged: boolean;
+  guardrails: boolean;
+}>;
+
+type CheckNoticesDependencies = {
+  repository: Pick<PiiModelFinancingRepository, "claimChecksNotice" | "releaseChecksNotice">;
+  billing: Pick<BillingApi, "noticePiiChecksMaximum">;
+  /** Records the fact nurturing tells the admins from. */
+  recordNoticed: (fact: PiiChecksMaximumNoticedEventData) => Promise<void>;
+  now: () => number;
+};
+
+export class PiiCheckNoticesService {
+  static create(
+    input: Omit<CheckNoticesDependencies, "now"> & { now?: () => number },
+  ): PiiCheckNoticesService {
+    return new PiiCheckNoticesService({
+      ...input,
+      now: input.now ?? (() => nowInstant().epochMilliseconds),
+    });
+  }
+
+  /** Organizations whose unsent notice could not be given back yet, by the day it is kept under. */
+  readonly #unreleased = new Map<string, number>();
+
+  private constructor(private readonly deps: CheckNoticesDependencies) {}
+
+  /** Never throws. A notice that did not reach operators is given back and tried again. */
+  async tell(notice: CheckNotice): Promise<void> {
+    const { organizationId, alert } = notice;
+    const now = this.deps.now();
+    const monthStart = utcMonthStartOf(now);
+    const noticeDay = alertDayOf({ monthStart, alert: alert === "maximum" ? "cap" : "warning" });
+    try {
+      await this.#releaseUnsent({ organizationId });
+      if (!(await this.deps.repository.claimChecksNotice({ organizationId, noticeDay }))) return;
+      if (await this.#send({ notice, now, month: monthNameOf(monthStart) })) return;
+      this.#unreleased.set(organizationId, noticeDay);
+      await this.#releaseUnsent({ organizationId });
+    } catch (error) {
+      logger.error({ organizationId, error }, "could not record the PII checks maximum notice");
+    }
+  }
+
+  /** The fact is recorded once whatever repeats it, so a retry reaches operators alone. */
+  async #send({
+    notice,
+    now,
+    month,
+  }: {
+    notice: CheckNotice;
+    now: number;
+    month: string;
+  }): Promise<boolean> {
+    const { organizationId, alert, usedNanoUsd, maximumNanoUsd, guardrails } = notice;
+    try {
+      await this.deps.recordNoticed({
+        ...notice,
+        tenantId: organizationId,
+        occurredAt: now,
+        month,
+        resumesAt: nextUtcMonthStartOf(now),
+      });
+      return await this.deps.billing.noticePiiChecksMaximum({
+        organizationId,
+        alert,
+        at: utcMinuteOf(now),
+        month,
+        usedNanoUsd,
+        maximumNanoUsd,
+        guardrails,
+      });
+    } catch (error) {
+      logger.error({ organizationId, error }, "the PII checks maximum notice was not sent");
+      return false;
+    }
+  }
+
+  async #releaseUnsent({ organizationId }: { organizationId: string }): Promise<void> {
+    const noticeDay = this.#unreleased.get(organizationId);
+    if (noticeDay === undefined) return;
+    await this.deps.repository.releaseChecksNotice({ organizationId, noticeDay });
+    this.#unreleased.delete(organizationId);
+  }
+}

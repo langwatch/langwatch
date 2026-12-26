@@ -18,6 +18,10 @@ import {
   fireOnlineEvaluationCappedCustomerIo,
   isOnlineEvaluationCappedSignal,
 } from "./nurturing-online-evaluation-capped.rules.ts";
+import {
+  firePiiChecksMaximumCustomerIo,
+  isPiiChecksMaximumSignal,
+} from "./nurturing-pii-checks-maximum.rules.ts";
 
 type ScenarioRunCapKind = "scenario_runs_threshold_reached" | "scenario_run_grace_ended";
 type ScenarioRunCapSignal = NurturingSignalOf<ScenarioRunCapKind>;
@@ -129,6 +133,9 @@ export function customerIoRouteOf(signal: NurturingSignal): CustomerIoRoute {
   }
   if (isOnlineEvaluationCappedSignal(signal)) {
     return { kind: "direct", calls: fireOnlineEvaluationCappedCustomerIo(signal) };
+  }
+  if (isPiiChecksMaximumSignal(signal)) {
+    return { kind: "direct", calls: firePiiChecksMaximumCustomerIo(signal) };
   }
   return { kind: "routed" };
 }

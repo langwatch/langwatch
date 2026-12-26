@@ -60,7 +60,7 @@ export function financingOverMemory({
 
 /** The checks' payer where every organization is priced as before, for a suite about traces. */
 export const everyCheckPriced = {
-  coverOf: async () => ({ kind: "organization" as const }),
+  coverOf: async () => ({ kind: "organization" as const, checksPriceAccepted: false }),
 };
 
 /** One day's unpriced calls of an organization, as the tally flushes them. */

@@ -31,6 +31,7 @@ export type MemoryBillingOrganization = {
   sentPlanLimitAlert?: Instant | null;
   /** When an admin accepted the PII Redaction Model's price; absent reads as never. */
   piiRedactionModelAcceptedAt?: Instant | null;
+  piiChecksPriceAcceptedAt?: Instant | null;
 };
 
 /** A membership as organization's shared OrganizationUser table shows it to billing. */

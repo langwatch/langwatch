@@ -21,6 +21,7 @@ import {
 function laneAliases() {
   return buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    organizationAdmins: async () => ["user-1"],
     projectOrganization: async () => null,
     deliver: async () => undefined,
     guidedTurnFailed: async () => undefined,

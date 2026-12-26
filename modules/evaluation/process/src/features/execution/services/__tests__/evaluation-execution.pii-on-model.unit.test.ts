@@ -5,6 +5,7 @@
  */
 import { PII_CHECK_REFUSAL_TEXTS } from "@langwatch/data-privacy-contract";
 import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
+import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
 import type {
   EvaluatorApi,
   EvaluatorResultAugmentationInput,
@@ -502,6 +503,35 @@ describe("given the PII evaluator on the PII model", () => {
         details: PII_CHECK_REFUSAL_TEXTS.price_not_accepted,
       });
       expect(run.augmented).toEqual([]);
+    });
+  });
+
+  describe("when the organization's checks reached their monthly maximum", () => {
+    /** @scenario "A paused guardrail lets the text pass, marked as not checked" */
+    it("skips the guardrail with its reason and says the text was not checked", async () => {
+      const run = await executionOver({ accepted: true, checksUsedUsd: 100 });
+      const check = EvaluationGuardrailCheckService.create({
+        runner: { runEvaluation: (input) => run.service.executeForData(input) },
+        ledger: { recordCost: async (input) => ({ id: input.id }) },
+      });
+
+      const outcome = await check.check({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: DATA,
+        settings: {},
+        direction: "request",
+        guardrail: { id: "guardrail-1", name: "No PII", monitorId: "monitor-1" },
+      });
+
+      expect(outcome).toMatchObject({
+        result: {
+          status: "skipped",
+          reason: EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+          details: PII_CHECK_REFUSAL_TEXTS.monthly_maximum_reached,
+        },
+      });
+      expect(run.modelCalls()).toEqual([]);
     });
   });
 

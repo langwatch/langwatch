@@ -6,6 +6,7 @@ import type {
 import type { PiiModelDay } from "../../rules/pii-model-financing.rules.ts";
 import { addedUsage, usageKeyOf, utcDaysOf } from "../../rules/pii-redaction-outcome.rules.ts";
 import {
+  type PiiCheckCharacters,
   PiiRedactionOutcomeRepository,
   type PiiRedactionOutcomeTally,
 } from "../pii-redaction-outcome.repository.ts";
@@ -77,6 +78,28 @@ export class MemoryPiiRedactionOutcomeRepository extends PiiRedactionOutcomeRepo
       });
     }
     return [...days.values()].toSorted((a, b) => a.day - b.day);
+  }
+
+  async sumCheckCharacters({
+    organizationId,
+    ...range
+  }: {
+    organizationId: string;
+    since: number;
+    until: number;
+  }): Promise<PiiCheckCharacters> {
+    const answered = inRange({ rows: [...this.usage.values()], range }).filter(
+      (row) =>
+        row.organizationId === organizationId &&
+        row.use !== "trace_masking" &&
+        (row.outcome === "ok" || row.outcome === "held"),
+    );
+    const sumOf = (rows: PiiRedactionOutcomeTally[]) =>
+      rows.reduce((total, row) => total + row.characters, 0);
+    return {
+      characters: sumOf(answered),
+      guardrailCharacters: sumOf(answered.filter((row) => row.use === "guardrail")),
+    };
   }
 }
 

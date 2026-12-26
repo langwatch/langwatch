@@ -47,13 +47,15 @@ export const piiModelFinancingSchema: PiiModelFinancingSchema = piiModelFinancin
 export type PiiModelFinancing = z.infer<typeof piiModelFinancingSchema>;
 
 /**
- * Why a PII evaluator, guardrail or /v1/pii call has no payer: no accepted price, no bill, or, for
- * an evaluator or guardrail of an organization whose traces LangWatch paid for, no paid plan.
+ * Why a PII evaluator, guardrail or /v1/pii call does not run: no accepted price, no bill, the
+ * month's maximum, or, for an evaluator or guardrail of an organization whose traces LangWatch
+ * paid for, no paid plan.
  */
 export const PII_CHECK_REFUSALS = [
   "price_not_accepted",
   "not_chargeable",
   "plan_required",
+  "monthly_maximum_reached",
 ] as const;
 export type PiiCheckRefusal = (typeof PII_CHECK_REFUSALS)[number];
 
@@ -67,6 +69,8 @@ export const PII_CHECK_REFUSAL_TEXTS: Readonly<Record<PiiCheckRefusal, string>> 
     "PII checks are a paid feature, and we cannot charge for them on this plan yet. Contact support@langwatch.ai to turn them on.",
   plan_required:
     "PII evaluators and guardrails need a paid plan. Upgrade the plan and accept the price of the PII model to turn them on.",
+  monthly_maximum_reached:
+    "Not checked for PII: this month's maximum for PII checks is reached. Checks run again next month (UTC). Contact support@langwatch.ai to raise the maximum.",
 };
 
 export type PiiModelKeptFreeWrite = Readonly<{ organizationId: string; keptFree: boolean }>;

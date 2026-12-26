@@ -5,6 +5,7 @@
 import {
   PiiModelScopeNeedsStrictError,
   type DataPrivacyApi,
+  type PiiCheckTermsWrite,
   type PiiModelKeptFreeWrite,
   type PiiModelScope,
   type PiiModelScopeWrite,
@@ -27,12 +28,13 @@ export type PrivacyPeerState = {
   /** Every scope write data privacy was asked for, with the audit rows written before it. */
   writes: (PiiModelScopeWrite & { auditRowsBefore: number })[];
   keptFree: (PiiModelKeptFreeWrite & { auditRowsBefore: number })[];
+  checkTerms: (PiiCheckTermsWrite & { auditRowsBefore: number })[];
   reads: { organizationId: string; projectId: string }[];
   scopes: Map<string, PiiModelScope>;
 };
 
 export function privacyPeerState(): PrivacyPeerState {
-  return { writes: [], keptFree: [], reads: [], scopes: new Map() };
+  return { writes: [], keptFree: [], checkTerms: [], reads: [], scopes: new Map() };
 }
 
 export function privacyPeer({
@@ -43,7 +45,11 @@ export function privacyPeer({
   audit: readonly unknown[];
 }): Pick<
   DataPrivacyApi,
-  "findPiiReadAroundEstimates" | "getPiiModelScope" | "setPiiModelScope" | "setPiiModelKeptFree"
+  | "findPiiReadAroundEstimates"
+  | "getPiiModelScope"
+  | "setPiiModelScope"
+  | "setPiiModelKeptFree"
+  | "setPiiCheckTerms"
 > {
   const scopeOf = ({
     organizationId,
@@ -79,6 +85,15 @@ export function privacyPeer({
     setPiiModelKeptFree: async (input) => {
       state.keptFree.push({ ...input, auditRowsBefore: audit.length });
       return { keptFree: input.keptFree, onFreeList: true };
+    },
+    setPiiCheckTerms: async (input) => {
+      state.checkTerms.push({ ...input, auditRowsBefore: audit.length });
+      return {
+        terms: { kind: input.kind === "kept_free" ? "kept_free" : "not_accepted" },
+        monthlyMaximumNanoUsd: (input.kind === "none" ? 100 : input.monthlyMaximumUsd) * 1e9,
+        usedNanoUsd: 2_400_000_000,
+        pausedUntil: input.kind === "kept_free" ? Date.UTC(2027, 0, 1) : null,
+      };
     },
     setPiiModelScope: async (input) => {
       state.writes.push({ ...input, auditRowsBefore: audit.length });

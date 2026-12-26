@@ -488,6 +488,8 @@ export interface LwqlPrismaRows {
     readonly instantEvalsEnabledByUserId: "String?";
     readonly piiRedactionModelAcceptedAt: "DateTime?";
     readonly piiRedactionModelAcceptedByUserId: "String?";
+    readonly piiChecksPriceAcceptedAt: "DateTime?";
+    readonly piiChecksPriceAcceptedByUserId: "String?";
     readonly connectLastSyncAt: "DateTime?";
     readonly connectLastSyncError: "String?";
   };
@@ -3678,6 +3680,9 @@ export interface LwqlPrismaRows {
     readonly endedByUserId: "String?";
     readonly keptFree: "Boolean";
     readonly capNoticedMonth: "DateTime?";
+    readonly checksFreeMonthlyNanoUsd: "BigInt?";
+    readonly checksMaximumNanoUsd: "BigInt?";
+    readonly checksNoticedMonth: "DateTime?";
     readonly updatedAt: "DateTime";
   };
 }

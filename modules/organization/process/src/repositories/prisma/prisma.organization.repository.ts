@@ -26,6 +26,7 @@ import {
   type OrganizationCurrency,
   ORGANIZATION_KIND,
   readDirectorySeat,
+  type PiiPriceAcceptances,
 } from "@langwatch/organization-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient, type Team } from "@langwatch/prisma-client/generated";
@@ -423,6 +424,40 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
              "updatedAt" = now()
        WHERE "id" = ${input.organizationId}
          AND "piiRedactionModelAcceptedAt" IS NULL
+    `;
+  }
+
+  async getPiiPriceAcceptances({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<PiiPriceAcceptances> {
+    const row = await this.database.organization.findUnique({
+      where: { id: organizationId },
+      select: { piiRedactionModelAcceptedAt: true, piiChecksPriceAcceptedAt: true },
+    });
+    return {
+      organizationAcceptedAt: row?.piiRedactionModelAcceptedAt?.getTime() ?? null,
+      checksAcceptedAt: row?.piiChecksPriceAcceptedAt?.getTime() ?? null,
+    };
+  }
+
+  async recordPiiChecksPriceAcceptance(input: {
+    organizationId: string;
+    userId: string;
+    at: Instant;
+  }): Promise<void> {
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // An organization is addressed by its own primary key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Organization"
+         SET "piiChecksPriceAcceptedAt" = ${toDate(input.at)},
+             "piiChecksPriceAcceptedByUserId" = ${input.userId},
+             "updatedAt" = now()
+       WHERE "id" = ${input.organizationId}
+         AND "piiChecksPriceAcceptedAt" IS NULL
     `;
   }
 
