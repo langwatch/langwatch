@@ -10,9 +10,7 @@ function errorsUnder(error: Error): unknown[] {
 /** The stack above its first frame: the message the error was made with, whatever it says now. */
 function stackHeading({ stack = "" }: Error): string {
   const lines = stack.split("\n");
-  const firstFrame = lines.findIndex(
-    (line, index) => index > 0 && line.trimStart().startsWith("at "),
-  );
+  const firstFrame = lines.findIndex((line, index) => index > 0 && /^\s+at /.test(line));
 
   return firstFrame === -1 ? stack : lines.slice(0, firstFrame).join("\n");
 }

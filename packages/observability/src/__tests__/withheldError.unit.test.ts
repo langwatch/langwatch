@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { holdsForeignText } from "../ai-sdk-error.ts";
 import { createLoggerFactory } from "../logger.ts";
 import { withholdWhere } from "../withheld-error.ts";
 
@@ -25,8 +26,14 @@ class HandledRefusal extends TypeError {
   readonly reasons = [new Error("refused", { cause: new Error(`bad key ${KEY}`) })];
 }
 
-/** Its sentence was cleaned after the stack was written. */
-const cleaned = Object.assign(new TypeError(`refused ${KEY}`), { message: "refused" });
+/** Its sentence was cleaned after the stack was written, which Node does when it is first read. */
+const cleaned = new TypeError(`refused ${KEY}`);
+const writtenStack = cleaned.stack;
+cleaned.message = "refused";
+
+/** The line that holds the key reads like a call site, without the spaces before one. */
+const likeAFrame = new TypeError("refused");
+likeAFrame.stack = `TypeError: refused\nat noon with ${KEY}\n    at open (/app/refuse.ts:1:1)`;
 
 describe("given a thrown value that goes into a log line", () => {
   describe("when its sentence, or the one under it, holds a key", () => {
@@ -34,6 +41,7 @@ describe("given a thrown value that goes into a log line", () => {
     it.each([
       ["its own", new TypeError(`refused ${KEY}`)],
       ["its stack's", cleaned],
+      ['its stack\'s, in a line that starts with "at"', likeAFrame],
       ["its cause's", new TypeError("refused", { cause: new Error(`bad key ${KEY}`) })],
       ["a reason's", new HandledRefusal("refused")],
       [
@@ -45,6 +53,18 @@ describe("given a thrown value that goes into a log line", () => {
 
       expect(line).toContain('"type":"TypeError"');
       expect(line).not.toContain(KEY);
+    });
+  });
+
+  describe("when only its stack still holds the key", () => {
+    /** @scenario "An evaluator's error that holds a key is logged without its sentence" */
+    it("withholds it for what the stack says", () => {
+      expect(writtenStack).toContain(KEY);
+      expect(cleaned.message).not.toContain(KEY);
+      expect(cleaned.stack).toBe(writtenStack);
+      expect(
+        holdsForeignText(withholdWhere({ error: cleaned, holds: (t) => t.includes(KEY) })),
+      ).toBe(true);
     });
   });
 
