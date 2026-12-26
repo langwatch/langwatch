@@ -210,9 +210,9 @@ type PlainPromptSetting = (typeof PLAIN_PROMPT_SETTINGS)[number];
 type PromptSetting = PlainPromptSetting | "promptingTechnique" | "demonstrations";
 export type PromptVersionFields = Pick<
   VersionedPrompt,
-  "prompt" | "messages" | "inputs" | "outputs" | "model"
+  "messages" | "inputs" | "outputs" | "model"
 > &
-  Partial<Pick<VersionedPrompt, PromptSetting>>;
+  Partial<Pick<VersionedPrompt, "prompt" | PromptSetting>>;
 
 type Demonstrations = NonNullable<VersionedPrompt["demonstrations"]>;
 type Technique = NonNullable<VersionedPrompt["promptingTechnique"]>;
@@ -233,10 +233,15 @@ function techniqueWithoutDatasetLink(technique: Technique): Technique {
   return { ...rest, ...inlineDemonstrations(demonstrations) };
 }
 
-/** The configuration one prompt version carries; ids, authors, tags and lineage stay behind. */
+/**
+ * The configuration one prompt version carries; ids, authors, tags and lineage stay behind.
+ * When \`messages\` already carries a system message, omit \`prompt\` so the prompt service does not
+ * reject the write with \`prompt_system_prompt_conflict\`.
+ */
 export function promptFields(version: VersionedPrompt): PromptVersionFields {
+  const hasSystemMessage = version.messages.some((message) => message.role === "system");
   return {
-    prompt: version.prompt,
+    ...(hasSystemMessage ? {} : { prompt: version.prompt }),
     messages: version.messages,
     inputs: version.inputs,
     outputs: version.outputs,
