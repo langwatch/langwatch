@@ -570,6 +570,11 @@ const presentations = {
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
   },
+  trace_edit_changed_meanwhile: {
+    title: "Someone else changed this correction",
+    describe: () =>
+      "They saved it while you were saving, so nothing of yours was saved. Reload the trace and try again.",
+  },
   trace_edit_hidden_value_unclear: {
     title: "Some values are hidden",
     describe: (error) => {

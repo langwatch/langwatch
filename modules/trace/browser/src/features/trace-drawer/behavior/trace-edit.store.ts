@@ -839,7 +839,7 @@ export function buildTraceEditPatch(state: TraceEditDraftState): TraceEditOverla
   return {
     version: TRACE_EDIT_OVERLAY_PATCH_VERSION,
     ...(trace ? { trace } : {}),
-    spans: mergeSpanPatches({ state, deletedSpanIds }),
+    spans: mergeSpanPatches(state),
     deletedSpanIds,
   };
 }
@@ -858,26 +858,17 @@ function mergeDeletedSpanIds(state: TraceEditDraftState): string[] {
 }
 
 /** The per-span corrections, layered on whatever was already stored. */
-function mergeSpanPatches({
-  state,
-  deletedSpanIds,
-}: {
-  state: TraceEditDraftState;
-  deletedSpanIds: string[];
-}): TraceEditSpanPatch[] {
+function mergeSpanPatches(state: TraceEditDraftState): TraceEditSpanPatch[] {
   const base = state.basePatch;
-  const deleted = new Set(deletedSpanIds);
   const spanIds = new Set([
     ...(base?.spans ?? []).map((span) => span.spanId),
     ...Object.keys(state.spanDrafts),
   ]);
 
+  // A deleted span keeps its corrections, typed drafts included: deletion hides them from every
+  // reader, and restoring the span brings them back. Spec: trace-deleted-span-corrections.feature
   const spans: TraceEditSpanPatch[] = [];
   for (const spanId of spanIds) {
-    // A span that is being removed carries no field corrections: the span is
-    // going away, so an edit to it would only make the stored patch disagree
-    // with what the reader sees.
-    if (deleted.has(spanId)) continue;
     const merged = mergeSpanPatch({
       base: basePatchForSpan(base, spanId),
       draft: state.spanDrafts[spanId],

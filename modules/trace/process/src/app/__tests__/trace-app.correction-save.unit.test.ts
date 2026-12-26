@@ -1775,3 +1775,309 @@ describe("given a stored correction partly hidden from each kind of saver", () =
     );
   });
 });
+
+describe("given a span whose correction the drawer deletes and restores", () => {
+  type Original = { params: Record<string, unknown> };
+  type CorrectionOf = (original: Original) => Partial<TraceEditOverlayPatch>;
+  const CORRECTED_TEMPERATURE = 0.93;
+
+  const twoSpans = () => appWithSpan({}, {}, { otherSpan: { "langwatch.span.type": "tool" } });
+  const fullCorrection: CorrectionOf = ({ params }) => ({
+    spans: [
+      {
+        spanId: SPAN_ID,
+        name: "renamed step",
+        input: { type: "text", value: "corrected question" },
+        output: { type: "text", value: "corrected answer" },
+        params: mergedParams({
+          baseline: params,
+          edits: { "gen_ai.request.temperature": CORRECTED_TEMPERATURE },
+        }),
+      },
+    ],
+  });
+  const withDeletion =
+    (correction: CorrectionOf, deletedSpanIds: string[]): CorrectionOf =>
+    (original) => ({ ...correction(original), deletedSpanIds });
+  const deleting = (patch: TraceEditOverlayPatch) => ({ ...patch, deletedSpanIds: [SPAN_ID] });
+  const restoring = (patch: TraceEditOverlayPatch) => ({ ...patch, deletedSpanIds: [] });
+  const storedSpan = async (editOverlay: TraceEditOverlayService) =>
+    (await editOverlay.findByTraceId(TARGET))?.patch.spans.find((s) => s.spanId === SPAN_ID);
+
+  /** An admin's correction built over the trace as captured; corrections store whole params. */
+  async function seedOverOriginal({
+    app,
+    editOverlay,
+    correction,
+  }: {
+    app: TraceModule;
+    editOverlay: TraceEditOverlayService;
+    correction: CorrectionOf;
+  }) {
+    const trace = await app.getTraceForViewer({ ...TARGET, viewerUserId: "admin" });
+    const span = trace.spans.find((s) => s.span_id === SPAN_ID);
+    const params = (span?.params ?? {}) as Record<string, unknown>;
+    await editOverlay.upsert({
+      ...TARGET,
+      userId: "admin",
+      patch: { version: 1, spans: [], deletedSpanIds: [], ...correction({ params }) },
+    });
+  }
+
+  const readOverlay = async ({ app, viewer }: { app: TraceModule; viewer: Viewer }) =>
+    (
+      await app.readTraceEditOverlayForViewer({
+        ...TARGET,
+        viewerUserId: viewer,
+        authorization: ownProof({ projectId: TARGET.projectId }),
+      })
+    ).overlay;
+
+  /** What the drawer sends: the stored correction as the saver read it, with their change. */
+  const saveShown = async ({
+    app,
+    edit,
+    viewer = "admin",
+  }: {
+    app: TraceModule;
+    edit: (patch: TraceEditOverlayPatch) => TraceEditOverlayPatch;
+    viewer?: Viewer;
+  }) =>
+    app.saveTraceEditOverlayAsViewer({
+      ...TARGET,
+      viewerUserId: viewer,
+      patch: edit((await readOverlay({ app, viewer }))!.patch),
+    });
+
+  describe("when an admin deletes it and saves, then restores it and saves", () => {
+    /** @scenario "A deleted span keeps its corrections through a save and a restore" */
+    it("stores the rename, input, output and attribute again and no deletion", async () => {
+      const { app, editOverlay } = twoSpans();
+      await seedOverOriginal({ app, editOverlay, correction: fullCorrection });
+      const seeded = await storedSpan(editOverlay);
+
+      await saveShown({ app, edit: deleting });
+      expect(await storedSpan(editOverlay)).toEqual(seeded);
+      expect((await editOverlay.findByTraceId(TARGET))!.patch.deletedSpanIds).toEqual([SPAN_ID]);
+      await saveShown({ app, edit: restoring });
+
+      expect(await storedSpan(editOverlay)).toEqual(seeded);
+      expect(seeded).toMatchObject({
+        name: "renamed step",
+        params: { gen_ai: { request: { temperature: CORRECTED_TEMPERATURE } } },
+      });
+      expect((await editOverlay.findByTraceId(TARGET))!.patch.deletedSpanIds).toEqual([]);
+    });
+  });
+
+  describe("when someone else saves a correction while the only deletion is being restored", () => {
+    /** @scenario "Restoring the only deleted span never removes someone else's newer correction" */
+    it("refuses the save and keeps the other person's correction", async () => {
+      const { app, editOverlay } = twoSpans();
+      const onlyDeletion = { version: 1 as const, spans: [], deletedSpanIds: [SPAN_ID] };
+      await editOverlay.upsert({ ...TARGET, userId: "admin", patch: onlyDeletion });
+      const newer = { ...onlyDeletion, spans: [{ spanId: OTHER_SPAN_ID, name: "newer name" }] };
+      const read = editOverlay.findByTraceId.bind(editOverlay);
+      vi.spyOn(editOverlay, "findByTraceId").mockImplementationOnce(async (target) => {
+        const stored = await read(target);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await editOverlay.upsert({ ...TARGET, userId: "member", patch: newer });
+        return stored;
+      });
+
+      const refusal = await app
+        .saveTraceEditOverlayAsViewer({
+          ...TARGET,
+          viewerUserId: "admin",
+          patch: { ...onlyDeletion, deletedSpanIds: [] },
+        })
+        .catch((error: unknown) => error);
+
+      expect((await read(TARGET))?.patch).toEqual(newer);
+      expect(refusal).toMatchObject({ code: "trace_edit_changed_meanwhile" });
+    });
+  });
+
+  describe("when the corrected trace is read while the span is deleted", () => {
+    /** @scenario "Nothing of a deleted span's correction shows while it is deleted" */
+    it("leaves the span out and shows none of its corrected values", async () => {
+      const { app, editOverlay } = twoSpans();
+      await seedOverOriginal({
+        app,
+        editOverlay,
+        correction: withDeletion(fullCorrection, [SPAN_ID]),
+      });
+
+      const trace = await app.getTraceForViewer({
+        ...TARGET,
+        viewerUserId: "admin",
+        withEditOverlay: true,
+      });
+
+      expect(trace.spans.map((span) => span.span_id)).toEqual([OTHER_SPAN_ID]);
+      const read = JSON.stringify(trace);
+      for (const value of ["renamed step", "corrected question", "corrected answer", "0.93"]) {
+        expect(read).not.toContain(value);
+      }
+    });
+  });
+
+  type RedactedViewer = [viewer: Viewer, hidden: string];
+
+  describe.each<RedactedViewer>([
+    ["inputBarred", "corrected question"],
+    ["outputBarred", "corrected answer"],
+    ["member", "platinum"],
+  ])("when %s reads the correction of the deleted span", (viewer, hidden) => {
+    /** @scenario "A deleted span's kept corrections are hidden as if it weren't deleted" */
+    it("answers the same redaction as for the span not deleted", async () => {
+      const { app, editOverlay } = twoSpans();
+      const correction: CorrectionOf = (original) => {
+        const span = fullCorrection(original).spans![0]!;
+        const params = mergedParams({
+          baseline: original.params,
+          edits: { "app.tier": "platinum" },
+        });
+        return { spans: [{ ...span, params }] };
+      };
+      await seedOverOriginal({ app, editOverlay, correction });
+      const notDeleted = (await readOverlay({ app, viewer }))!.patch.spans;
+      await seedOverOriginal({ app, editOverlay, correction: withDeletion(correction, [SPAN_ID]) });
+
+      const deleted = (await readOverlay({ app, viewer }))!.patch;
+      const saved = await saveShown({ app, viewer, edit: (patch) => patch });
+
+      expect(deleted.spans).toEqual(notDeleted);
+      expect(JSON.stringify([deleted, saved])).not.toContain(hidden);
+    });
+  });
+
+  type EmptyingViewer = [viewer: Viewer];
+
+  describe.each<EmptyingViewer>([["admin"], ["member"]])(
+    "when %s restores the only span the correction deleted",
+    (viewer) => {
+      /** @scenario "Restoring the only corrected span leaves the trace uncorrected" */
+      it("saves and leaves no correction stored", async () => {
+        const { app, editOverlay } = twoSpans();
+        await seedOverOriginal({
+          app,
+          editOverlay,
+          correction: () => ({ deletedSpanIds: [SPAN_ID] }),
+        });
+
+        await saveShown({ app, viewer, edit: restoring });
+
+        expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+      });
+    },
+  );
+
+  describe.each<EmptyingViewer>([["admin"], ["member"]])(
+    "when %s saves a correction that changes nothing on an uncorrected trace",
+    (viewer) => {
+      /** @scenario "A save that corrects nothing on an uncorrected trace is still refused" */
+      it("refuses the save as invalid and stores nothing", async () => {
+        const { app, editOverlay } = twoSpans();
+
+        const refusal = await refusalOf(
+          app.saveTraceEditOverlayAsViewer({
+            ...TARGET,
+            viewerUserId: viewer,
+            patch: { version: 1, spans: [], deletedSpanIds: [] },
+          }),
+        );
+
+        expect(refusal).toMatchObject({ code: "validation_error" });
+        expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+      });
+    },
+  );
+
+  describe("when the restored span is one of several corrected spans", () => {
+    /** @scenario "Restoring one of several corrected spans keeps the others" */
+    it("keeps the other span's rename beside the restored span's corrections", async () => {
+      const { app, editOverlay } = twoSpans();
+      const rename = { spanId: OTHER_SPAN_ID, name: "renamed tool" };
+      await seedOverOriginal({
+        app,
+        editOverlay,
+        correction: (original) => ({
+          spans: [...fullCorrection(original).spans!, rename],
+          deletedSpanIds: [SPAN_ID],
+        }),
+      });
+      const seeded = await storedSpan(editOverlay);
+
+      await saveShown({ app, edit: restoring });
+
+      const stored = (await editOverlay.findByTraceId(TARGET))!.patch;
+      expect(stored.spans).toEqual([seeded, rename]);
+      expect(stored.deletedSpanIds).toEqual([]);
+    });
+  });
+
+  type HiddenBeside = [name: string, viewer: Viewer, correction: CorrectionOf, sent: string];
+  const EMPTY: TraceEditOverlayPatch = { version: 1, spans: [], deletedSpanIds: [] };
+  const correctedInput: CorrectionOf = () => ({
+    spans: [{ spanId: SPAN_ID, input: { type: "text", value: "corrected question" } }],
+  });
+  const correctedTier: CorrectionOf = ({ params }) => ({
+    spans: [
+      {
+        spanId: SPAN_ID,
+        params: mergedParams({ baseline: params, edits: { "app.tier": "platinum" } }),
+      },
+    ],
+  });
+
+  describe.each<HiddenBeside>([
+    ["a corrected input", "inputBarred", correctedInput, "what they were shown"],
+    ["a corrected input", "inputBarred", correctedInput, "nothing"],
+    ["a corrected hidden attribute", "member", correctedTier, "what they were shown"],
+    ["a corrected hidden attribute", "member", correctedTier, "nothing"],
+  ])(
+    "when the saver isn't shown %s and restores the other span, sending %s",
+    (_name, viewer, correction, sent) => {
+      /** @scenario "A save left empty for the saver keeps what they weren't shown" */
+      it("keeps the correction they weren't shown", async () => {
+        const { app, editOverlay } = twoSpans();
+        await seedOverOriginal({
+          app,
+          editOverlay,
+          correction: withDeletion(correction, [OTHER_SPAN_ID]),
+        });
+        const seeded = await storedSpan(editOverlay);
+
+        await saveShown({ app, viewer, edit: sent === "nothing" ? () => EMPTY : restoring });
+
+        const stored = (await editOverlay.findByTraceId(TARGET))!.patch;
+        expect(stored.spans).toEqual([seeded]);
+        expect(stored.deletedSpanIds).toEqual([]);
+      });
+    },
+  );
+
+  describe("when a correction stored without the deleted span's changes is restored", () => {
+    /** @scenario "A correction saved without the deleted span's changes restores it as captured" */
+    it("reads the span as captured and stores no correction", async () => {
+      const { app, editOverlay } = twoSpans();
+      const captured = await app.getTraceForViewer({ ...TARGET, viewerUserId: "admin" });
+      await seedOverOriginal({
+        app,
+        editOverlay,
+        correction: () => ({ deletedSpanIds: [SPAN_ID] }),
+      });
+
+      await saveShown({ app, edit: restoring });
+
+      const read = await app.getTraceForViewer({
+        ...TARGET,
+        viewerUserId: "admin",
+        withEditOverlay: true,
+      });
+      expect(read.spans).toEqual(captured.spans);
+      expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+    });
+  });
+});

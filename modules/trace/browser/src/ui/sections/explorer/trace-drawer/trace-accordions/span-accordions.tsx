@@ -16,6 +16,10 @@ import { useAnchoredAnnotations } from "../../../../../features/annotation/behav
 import { useSpanDetail } from "../../../../../features/span/behavior/use-span-detail.ts";
 import { useSpanLogs } from "../../../../../features/span/behavior/use-span-logs.ts";
 import {
+  selectIsSpanDeleted,
+  useTraceEditStore,
+} from "../../../../../features/trace-drawer/behavior/trace-edit.store.ts";
+import {
   logEventTone,
   summarizeLogEvent,
 } from "../../../../../model/explorer/trace-drawer/trace-accordions/log-summary.ts";
@@ -79,7 +83,9 @@ export function SpanAccordions({
 }) {
   const detailQuery = useSpanDetail();
   const detail = detailQuery.data;
-  const isEditing = useTraceDrawer((s) => s.isEditing);
+  // A deleted span opens read-only and as captured, so the corrections it keeps stay out of sight.
+  const isDeleted = useTraceEditStore((s) => selectIsSpanDeleted(s, span.spanId));
+  const isEditing = useTraceDrawer((s) => s.isEditing) && !isDeleted;
   // What a stored correction changed about this span, and the span exactly as
   // captured, so each corrected field can show what it replaced.
   const { changedFields, captured } = useSpanCorrection(span.spanId);

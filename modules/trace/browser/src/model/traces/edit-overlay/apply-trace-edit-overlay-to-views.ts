@@ -109,7 +109,7 @@ function spanDetailFieldValue({
   }
 }
 
-/** Applies a correction to the v2 span detail. */
+/** Applies a correction to the v2 span detail; a span it deletes reads as captured. */
 export function applyOverlayToSpanDetail({
   detail,
   patch,
@@ -124,7 +124,9 @@ export function applyOverlayToSpanDetail({
    */
   spanPatches?: Map<string, TraceEditSpanPatch>;
 }): SpanDetail {
-  if (!patch || !patchHasAnyEdit(patch)) return detail;
+  if (!patch || !patchHasAnyEdit(patch) || patch.deletedSpanIds.includes(detail.spanId)) {
+    return detail;
+  }
   const spanPatch = (spanPatches ?? indexSpanPatches(patch)).get(detail.spanId);
   if (!spanPatch) return detail;
 
@@ -253,4 +255,16 @@ export function changedSpanFields({
   const spanPatch = patch.spans.find((entry) => entry.spanId === spanId);
   if (!spanPatch) return [];
   return TRACE_EDIT_SPAN_FIELDS.filter((field) => spanPatch[field] !== undefined);
+}
+
+/** The fields a reader of the corrected span sees changed: none on a span it deletes. */
+export function changedSpanFieldsShown({
+  patch,
+  spanId,
+}: {
+  patch: TraceEditOverlayPatch | null | undefined;
+  spanId: string;
+}): TraceEditSpanField[] {
+  if (patch?.deletedSpanIds.includes(spanId)) return [];
+  return changedSpanFields({ patch, spanId });
 }

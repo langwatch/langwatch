@@ -30,12 +30,10 @@ export function useSpanAttributeEditing({
 
   const baselineParams = useMemo(
     () =>
-      selectSpanParamsBaseline({
-        basePatch,
-        spanId,
-        captured: capturedParams,
-      }),
-    [basePatch, spanId, capturedParams],
+      enabled
+        ? selectSpanParamsBaseline({ basePatch, spanId, captured: capturedParams })
+        : capturedParams,
+    [enabled, basePatch, spanId, capturedParams],
   );
 
   const onEditAttribute = useCallback(
