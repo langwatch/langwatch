@@ -133,7 +133,8 @@ export class MoveHarness {
     private readonly access: { address: string; secure: boolean; user: string; password: string },
   ) {}
 
-  static async open(): Promise<MoveHarness> {
+  /** `memoryMib` is what each statement of a driver, of `shared` and of `own` may take. */
+  static async open({ memoryMib }: { memoryMib?: number } = {}): Promise<MoveHarness> {
     const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const [shared, own] = await startMigratedTestClickHouses({
       suite: "organization-move",
@@ -152,7 +153,12 @@ export class MoveHarness {
       user: decodeURIComponent(server.username) || "default",
       password: decodeURIComponent(server.password),
     };
-    const clients = [createClient({ url: shared.url }), createClient({ url: own.url })] as const;
+    const settings =
+      memoryMib === undefined
+        ? {}
+        : { max_memory_usage: String(memoryMib * 1_048_576), max_threads: 2 };
+    const clientOf = (url: string) => createClient({ url, clickhouse_settings: settings });
+    const clients = [clientOf(shared.url), clientOf(own.url)] as const;
     const databases = { shared: shared.database, own: own.database };
     return new MoveHarness(...clients, admin, databases, server.origin, access);
   }
@@ -333,6 +339,24 @@ export class MoveHarness {
     });
   }
 
+  /** One step of a move out by itself. `keysAtOnce` is how many keys its joins hold at once. */
+  async copyOut({
+    request,
+    keysAtOnce,
+  }: {
+    request: Omit<MoveCopyRequest, "tenantIds">;
+    keysAtOnce?: number;
+  }): Promise<ClickHouseOrganizationCopy> {
+    return this.copyBetween({
+      source: await this.server("shared"),
+      target: await this.server("own"),
+      request: { ...request, tenantIds: this.tenants },
+      memory: undefined,
+      push: false,
+      keysAtOnce,
+    });
+  }
+
   /** Settles when a driver says a line like this. */
   saidThat(pattern: RegExp): Promise<void> {
     return new Promise((resolve) => {
@@ -366,12 +390,14 @@ export class MoveHarness {
     request: { kind, tenantIds, window, only, written, replaced, limit, signal },
     memory,
     push,
+    keysAtOnce,
   }: {
     source: OrganizationMoveServer;
     target: OrganizationMoveServer;
     request: MoveCopyRequest;
     memory: DriverOptions["memory"];
     push: boolean;
+    keysAtOnce?: number | undefined;
   }): ClickHouseOrganizationCopy {
     return ClickHouseOrganizationCopy.create({
       source: source.client,
@@ -387,6 +413,7 @@ export class MoveHarness {
       targetMigrated: true,
       isComparedLater: kind !== "full",
       tablesAtOnce: 8,
+      ...(keysAtOnce === undefined ? {} : { keysAtOnce }),
       signal,
       ...(kind === "last" ? {} : { memory }),
       ...(only === undefined ? {} : { only }),

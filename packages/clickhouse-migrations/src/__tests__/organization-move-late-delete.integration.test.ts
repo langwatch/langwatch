@@ -68,6 +68,45 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
     expect(await harness.tracesOn(own)).toEqual(["t1", "t2"]);
   }, 180_000);
 
+  /** @scenario "A deleted row that came back is deleted again after a failure" */
+  it.each([
+    ["in the same run", { finds: true, first: ["late 2", "t1", "t2"] }],
+    ["in the next run", { finds: false, first: ["late 1", "late 2", "t1", "t2"] }],
+  ])(
+    "takes the deleted row back %s, where the wait for the replicas fails",
+    async (_when, { finds, first }) => {
+      const { shared, own } = harness;
+      const driver = await harness.driver({
+        direction: "out",
+        timing: LATE_WATCHED,
+        afterStep: async (step) => {
+          if (step !== "switched") return;
+          for (const trace of ["late 1", "late 2"]) await harness.add({ into: shared, trace });
+        },
+        copyOf: ({ request, copy }) => ({
+          plan: () => copy.plan(),
+          copy: () => copy.copy(),
+          addLacking: async (input) => {
+            if (request.kind === "late") await harness.remove({ from: own, trace: "late 1" });
+            await copy.addLacking(input);
+            throw new Error("Not every replica has the rows");
+          },
+          // A replica that is behind does not show the row that came back.
+          dropReturned: async (input) => (finds ? copy.dropReturned(input) : undefined),
+          dropHelperTables: () => copy.dropHelperTables(),
+        }),
+      });
+      await expect(driver.run()).rejects.toThrow("Not every replica has the rows");
+      const afterFirst = await harness.tracesOn(own);
+      const outcome = await (await harness.driver({ direction: "out" })).run();
+
+      expect(afterFirst).toEqual(first);
+      expect(outcome).toMatchObject({ unchecked: [], isLateWatched: true });
+      expect(await harness.tracesOn(own)).toEqual(["late 2", "t1", "t2"]);
+    },
+    180_000,
+  );
+
   /** @scenario "Deletes the old server no longer remembers are not passed over" */
   it("names a table that forgot deletes in a second run", async () => {
     const { shared } = harness;
