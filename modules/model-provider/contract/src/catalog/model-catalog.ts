@@ -147,20 +147,19 @@ export function pickModelMetadata(modelId: string): ModelMetadata | null {
 }
 
 /**
- * The catalogue entry of the model a served id runs: the id itself, else the model behind a
- * Bedrock inference profile, else the OpenAI model an Azure deployment is named after (the Azure
- * convention; trusted for temperature and reasoning, never to refuse media).
+ * The catalogue id of the model a served id runs: the id itself, else the model behind a Bedrock
+ * inference profile, else the one an Azure deployment or a custom endpoint's model is named after
+ * (trusted for temperature and reasoning, never to refuse media). An unknown id answers itself.
  */
+export function servedModelIdOf(modelId: string): string {
+  const [, provider, name] = /^(azure|custom)\/(.+)$/i.exec(modelId) ?? [];
+  const candidates = provider ? [`${name}`, `openai/${name}`] : bedrockCatalogueIdsOf(modelId);
+  return [modelId, ...candidates].find((id) => llmModels.models[id] !== undefined) ?? modelId;
+}
+
+/** The catalogue entry of the model a served id runs. */
 export function pickServedModelMetadata(modelId: string): ModelMetadata | null {
-  const own = pickModelMetadata(modelId);
-  if (own) return own;
-  const azure = /^azure\/(.+)$/i.exec(modelId)?.[1];
-  const candidates = azure ? [`openai/${azure}`] : bedrockCatalogueIdsOf(modelId);
-  for (const candidate of candidates) {
-    const served = pickModelMetadata(candidate);
-    if (served) return served;
-  }
-  return null;
+  return pickModelMetadata(servedModelIdOf(modelId));
 }
 
 export function getAllModels(): Record<string, LLMModelEntry> {

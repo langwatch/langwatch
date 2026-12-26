@@ -1,7 +1,7 @@
 /**
- * `/api/files` — the bytes of one stored object, for a project key. The key is
- * pinned to its own project and reads every file there, as on main; the owner
- * is resolved by the module and must be the key's project.
+ * `/api/files`: the bytes of one stored object, for a project key. The module resolves the owner,
+ * which must be the key's own project. A key reads every file there, unless that is a personal
+ * project closed to it (ADR-272).
  */
 import { anyAuthenticated } from "@langwatch/api/access";
 import {
@@ -55,15 +55,16 @@ export const storedObjectFileRest = defineRestRouter(StoredObjectFileApi)
   // browser downloads it under its own name; the bytes are the scoped route's.
   .get("/api/files/:projectId/:storedObjectId/:filename", "readNamedProjectStoredObjectBytes")
   .withParams(storedObjectFileRouteNamedParamsSchema)
+  .withCredential("project", { key: true })
   .withAccess(anyAuthenticated({ reason: KEY_PINNED_TO_OWNER }))
   .servesContent()
   .withResponse("bytes", { produces: SERVED_MEDIA_TYPES })
   .methods(["GET", "HEAD"])
-  .handle(async ({ app, input, scope, response }) =>
+  .handle(async ({ app, input, scope, key, response }) =>
     served({
       response,
       file: await app.readFile({
-        caller: { apiKeyProjectId: scope.id },
+        caller: { apiKeyProjectId: scope.id, key },
         id: input.storedObjectId,
         claimedProjectId: input.projectId,
         requestedFilename: input.filename,
@@ -74,15 +75,16 @@ export const storedObjectFileRest = defineRestRouter(StoredObjectFileApi)
   .get("/api/files/:projectId/:storedObjectId", "readProjectStoredObjectBytes")
   .withParams(storedObjectFileRouteScopedParamsSchema)
   .withQuery(storedObjectFileRouteFilenameQuerySchema)
+  .withCredential("project", { key: true })
   .withAccess(anyAuthenticated({ reason: KEY_PINNED_TO_OWNER }))
   .servesContent()
   .withResponse("bytes", { produces: SERVED_MEDIA_TYPES })
   .methods(["GET", "HEAD"])
-  .handle(async ({ app, input, scope, response }) =>
+  .handle(async ({ app, input, scope, key, response }) =>
     served({
       response,
       file: await app.readFile({
-        caller: { apiKeyProjectId: scope.id },
+        caller: { apiKeyProjectId: scope.id, key },
         id: input.storedObjectId,
         claimedProjectId: input.projectId,
         requestedFilename: input.filename,
@@ -93,15 +95,16 @@ export const storedObjectFileRest = defineRestRouter(StoredObjectFileApi)
   .get("/api/files/:storedObjectId", "readStoredObjectBytes")
   .withParams(storedObjectFileRouteIdParamsSchema)
   .withQuery(storedObjectFileRouteFilenameQuerySchema)
+  .withCredential("project", { key: true })
   .withAccess(anyAuthenticated({ reason: KEY_PINNED_TO_OWNER }))
   .servesContent()
   .withResponse("bytes", { produces: SERVED_MEDIA_TYPES })
   .methods(["GET", "HEAD"])
-  .handle(async ({ app, input, scope, response }) =>
+  .handle(async ({ app, input, scope, key, response }) =>
     served({
       response,
       file: await app.readFile({
-        caller: { apiKeyProjectId: scope.id },
+        caller: { apiKeyProjectId: scope.id, key },
         id: input.storedObjectId,
         requestedFilename: input.filename,
       }),

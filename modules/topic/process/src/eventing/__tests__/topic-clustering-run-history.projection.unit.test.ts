@@ -180,6 +180,50 @@ describe("TopicClusteringRunHistoryFoldProjection", () => {
     });
   });
 
+  describe("when the organization is suspended between two pages of a walk", () => {
+    /** @scenario "A run suspended between pages reads as skipped and keeps what it found" */
+    it("settles the entry as skipped with the earlier pages' counts", () => {
+      let state = projection.handleTopicClusteringRunCompleted(
+        completedEvent({
+          occurredAt: 2_000,
+          data: {
+            runId: "run-1",
+            page: 1,
+            tracesProcessed: 2_000,
+            topicsCount: 5,
+            subtopicsCount: 9,
+            nextSearchAfter: [123, "trace-a"],
+          },
+        }),
+        initState(),
+      );
+      state = projection.handleTopicClusteringRunCompleted(
+        completedEvent({
+          occurredAt: 3_000,
+          data: {
+            runId: "run-1",
+            page: 2,
+            mode: "incremental",
+            tracesProcessed: 0,
+            topicsCount: 0,
+            subtopicsCount: 0,
+            skippedReason: "organization_suspended",
+          },
+        }),
+        state,
+      );
+      expect(state.Runs).toHaveLength(1);
+      expect(state.Runs[0]).toMatchObject({
+        outcome: TOPIC_CLUSTERING_RUN_OUTCOME.SKIPPED,
+        skippedReason: "organization_suspended",
+        mode: "batch",
+        tracesProcessed: 2_000,
+        topicsCount: 5,
+        subtopicsCount: 9,
+      });
+    });
+  });
+
   describe("when a completion arrives for a run that never announced", () => {
     it("opens and settles the entry dated from the completion", () => {
       const state = projection.handleTopicClusteringRunCompleted(

@@ -82,6 +82,11 @@ vi.mock("../../../../behavior/use-simulation-update-listener.ts", () => ({
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ push: vi.fn(), query: {}, pathname: "/" }),
 }));
+// Trace lends the thread; a synchronous stand-in keeps this suite on what the drawer passes it.
+vi.mock("../../../../behavior/lent-trace.tsx", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ConversationThread: (await import("./stub-conversation-thread.tsx")).StubConversationThread,
+}));
 
 import { ScenarioRunDetailDrawer } from "../scenario-run-detail-drawer.tsx";
 
@@ -99,11 +104,13 @@ function buildRunState({
   hooks,
   targetType = "connected",
   results = PASSED,
+  messages = [],
 }: {
   status?: ScenarioRunStatus;
   hooks?: ScenarioRunHooks;
   targetType?: TargetType;
   results?: ScenarioRunData["results"];
+  messages?: ScenarioRunData["messages"];
 }): ScenarioRunData {
   return {
     scenarioId: "scenario_1",
@@ -119,13 +126,17 @@ function buildRunState({
       },
     },
     results,
-    messages: [],
+    messages,
     timestamp: 1785177315009,
     durationInMs: 8400,
   };
 }
 
 const SETUP_OK: ScenarioHookResult = { status: "ok", durationMs: 400, state: { order_id: "42" } };
+
+function isBefore(first: Element, second: Element): boolean {
+  return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
 
 function renderDrawer() {
   renderWithDesignSystem(<ScenarioRunDetailDrawer open={true} />);
@@ -262,6 +273,130 @@ describe("<ScenarioRunDetailDrawer/> setup and teardown", () => {
       const band = screen.getByTestId("hook-band-teardown");
       expect(band).toHaveTextContent("Returned by teardown");
       expect(within(band).getByTestId("hook-teardown-returned")).toHaveTextContent('"deleted": 3');
+    });
+  });
+
+  describe("given a setup that returned changes and a state", () => {
+    /** @scenario "The run shows what setup changed, with the handoff state collapsed" */
+    it("lists the changes once and keeps the state collapsed until it is opened", async () => {
+      const user = userEvent.setup();
+      mocks.runState = buildRunState({
+        hooks: {
+          setup: {
+            status: "ok",
+            durationMs: 400,
+            state: { account: { id: "acct_42" } },
+            changes: ["Created account acct_42", "Added order ord_7"],
+          },
+        },
+      });
+
+      renderDrawer();
+
+      const band = screen.getByTestId("hook-band-setup");
+      const changes = within(band).getAllByRole("listitem");
+      expect(changes.map((item) => item.textContent)).toEqual([
+        "Created account acct_42",
+        "Added order ord_7",
+      ]);
+      expect(within(band).queryByTestId("hook-created")).toBeNull();
+      expect(within(band).queryByTestId("hook-setup-state")).toBeNull();
+      expect(within(band).queryByTestId("hook-setup-asks-for-changes")).toBeNull();
+
+      await user.click(within(band).getByRole("button", { name: /Handoff state/ }));
+
+      expect(await within(band).findByTestId("hook-setup-state")).toHaveTextContent("acct_42");
+    });
+  });
+
+  describe("given a setup that returned a state and no changes", () => {
+    /** @scenario "A setup that returns no changes shows its state and a hint to return changes" */
+    it("asks for changes first, then shows the state under Handoff state", () => {
+      mocks.runState = buildRunState({
+        hooks: { setup: { status: "ok", durationMs: 400, state: { accountId: "acct_42" } } },
+      });
+
+      renderDrawer();
+
+      const band = screen.getByTestId("hook-band-setup");
+      const note = within(band).getByTestId("hook-setup-asks-for-changes");
+      const state = within(band).getByTestId("hook-setup-state");
+      expect(note).toHaveTextContent(
+        "Setup returned no changes, so the judge and the simulated user read this state.",
+      );
+      expect(isBefore(note, state)).toBe(true);
+      expect(state).toHaveTextContent("acct_42");
+      expect(band).toHaveTextContent("Handoff state");
+      expect(band).not.toHaveTextContent("State at start");
+    });
+  });
+
+  describe("given a setup that returned an empty list of changes and no state", () => {
+    /** @scenario "A setup that returns an empty list of changes says so" */
+    it("says setup reported no changes", () => {
+      mocks.runState = buildRunState({
+        hooks: { setup: { status: "ok", durationMs: 400, changes: [] } },
+      });
+
+      renderDrawer();
+
+      const band = screen.getByTestId("hook-band-setup");
+      expect(band).toHaveTextContent("Setup reported no changes.");
+      expect(band).not.toHaveTextContent("No state returned.");
+    });
+  });
+
+  describe("given a teardown that returned changes and another field", () => {
+    /** @scenario "A teardown's changes are shown on the run" */
+    it("lists the changes first, above what else teardown returned", () => {
+      mocks.runState = buildRunState({
+        hooks: {
+          setup: SETUP_OK,
+          teardown: {
+            status: "ok",
+            durationMs: 200,
+            changes: ["Deleted account acct_42"],
+            returned: { deleted: 1 },
+          },
+        },
+      });
+
+      renderDrawer();
+
+      const band = screen.getByTestId("hook-band-teardown");
+      const changes = within(band).getByTestId("hook-teardown-changes");
+      const summary = within(band).getByTestId("hook-teardown-summary");
+      const returned = within(band).getByTestId("hook-teardown-returned");
+      expect(changes).toHaveTextContent("Deleted account acct_42");
+      expect(isBefore(changes, summary)).toBe(true);
+      expect(isBefore(summary, returned)).toBe(true);
+    });
+  });
+
+  describe("given a run whose call block reported changes on its turns", () => {
+    /**
+     * @scenario "A call block's changes show under their turn"
+     * @scenario "Call block changes over the cap are dropped and marked"
+     */
+    it("passes the turns' changes and the over-cap mark to the conversation", () => {
+      mocks.runState = buildRunState({
+        hooks: {
+          setup: SETUP_OK,
+          calls: [{ turn: 0, changes: ["Refunded order ord_7"] }],
+          callsTooLarge: true,
+        },
+        messages: [
+          { id: "m1", role: "user", content: "Refund my order" },
+          { id: "m2", role: "assistant", content: "Refunded." },
+        ],
+      });
+
+      renderDrawer();
+
+      expect(screen.getByText("Refunded.").nextElementSibling).toHaveTextContent(
+        "Refunded order ord_7",
+      );
+      expect(screen.getByTestId("turn-changes-too-large")).toBeInTheDocument();
     });
   });
 

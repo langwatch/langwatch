@@ -8,10 +8,14 @@ import { createHash } from "node:crypto";
 
 import { curatedBoardPointerId, curatedBoardWidgetById } from "@langwatch/analytics-catalogue";
 import {
+  INSIGHT_RUN_MAX_INSIGHTS_CHOICES,
   type InsightEntry,
   insightFolder,
   type InsightReplay,
   type InsightRunBoard,
+  type InsightRunOutcome,
+  type InsightRunReason,
+  type InsightRunSettledEventData,
 } from "@langwatch/insight-contract";
 import { Temporal } from "@langwatch/time";
 
@@ -61,6 +65,79 @@ export function runInsightId({
   return `insight_run_${digest([scheduleId, runId, String(position)])}`;
 }
 
+/**
+ * The id of the card a run's board check files under `key`: the same on a retry, whatever else
+ * that attempt found, and never the id of a finding.
+ */
+export function boardCheckInsightId({
+  scheduleId,
+  runId,
+  key,
+}: {
+  scheduleId: string;
+  runId: string;
+  key: string;
+}): string {
+  return `insight_check_${digest([scheduleId, runId, key])}`;
+}
+
+type RunRef = Readonly<{ scheduleId: string; runId: string }>;
+
+/** Whether the run's board check filed this card, on any attempt. */
+export function isBoardCheckCardOfRun({
+  entry: { id, findingKey },
+  run: { scheduleId, runId },
+}: {
+  entry: Pick<InsightEntry, "id" | "findingKey">;
+  run: RunRef;
+}): boolean {
+  return findingKey !== null && id === boardCheckInsightId({ scheduleId, runId, key: findingKey });
+}
+
+/** No run files more findings than this, so no finding's id names a later position. */
+const MOST_FINDINGS = Math.max(...INSIGHT_RUN_MAX_INSIGHTS_CHOICES);
+
+/** The stored insights the run filed itself, on any attempt; one it only renewed is not. */
+export function insightIdsFiledByRun({
+  entries,
+  run,
+}: {
+  entries: readonly InsightEntry[];
+  run: RunRef;
+}): string[] {
+  const { scheduleId, runId } = run;
+  const findingIds = new Set(
+    Array.from({ length: MOST_FINDINGS }, (_, position) =>
+      runInsightId({ scheduleId, runId, position }),
+    ),
+  );
+  return entries
+    .filter((entry) => findingIds.has(entry.id) || isBoardCheckCardOfRun({ entry, run }))
+    .map(({ id }) => id);
+}
+
+/** How many insights a run filed, as its outcome records it. */
+export type RunFiledCount = Pick<InsightRunSettledEventData, "filedCount" | "isFiledCountUnknown">;
+
+/** What the rows and the audit line keep of a recorded count: null when it is not known. */
+export function toKnownFiledCount({
+  filedCount,
+  isFiledCountUnknown,
+}: RunFiledCount): number | null {
+  return isFiledCountUnknown === true ? null : filedCount;
+}
+
+/**
+ * A run's end with what it filed counted in. A run that found nothing else still filed
+ * something; one that was skipped or failed stays so, and says how many it filed.
+ */
+export function withFiledCount<
+  End extends Readonly<{ outcome: InsightRunOutcome; reason: InsightRunReason | null }>,
+>({ end, filed }: { end: End; filed: RunFiledCount }): End & RunFiledCount {
+  if (end.outcome !== "nothing" || filed.filedCount === 0) return { ...end, ...filed };
+  return { ...end, ...filed, outcome: "filed", reason: null };
+}
+
 /** A half-open `[start, end)` in epoch milliseconds. */
 type RunWindow = Readonly<{ start: number; end: number }>;
 
@@ -89,13 +166,20 @@ export function dailyRunWindows({
   };
 }
 
-/** The run's window as an insight's query replays it, with the values the query takes. */
+/**
+ * The run's window as an insight's query replays it, with the values the query takes and the
+ * axis titles Langy wrote for its chart, kept only when there are some.
+ */
 export function dailyRunReplay({
   window,
   parameters = {},
+  yLabel = null,
+  xLabel = null,
 }: {
   window: RunWindow;
   parameters?: InsightReplay["parameters"];
+  yLabel?: string | null;
+  xLabel?: string | null;
 }): InsightReplay {
   return {
     start: window.start,
@@ -103,6 +187,8 @@ export function dailyRunReplay({
     granularitySeconds: DAILY_RUN_GRANULARITY_SECONDS,
     period: null,
     parameters,
+    ...(yLabel === null ? {} : { yLabel }),
+    ...(xLabel === null ? {} : { xLabel }),
   };
 }
 
@@ -167,6 +253,8 @@ type BoardInsights = Readonly<{
   entries: readonly InsightEntry[];
   boardId: string;
   slot: number;
+  /** `release_insight_actions` for the project: off, a stored postponement holds nothing open. */
+  actionsEnabled: boolean;
 }>;
 
 /**
@@ -178,13 +266,14 @@ export function matchableInsightsOfBoard({
   entries,
   boardId,
   slot,
+  actionsEnabled,
 }: BoardInsights): InsightEntry[] {
   return entries
     .filter(
       (entry) =>
         entry.board?.id === boardId &&
         entry.filedAt < slot &&
-        insightFolder({ entry, now: slot }) !== "stale",
+        insightFolder({ entry, now: slot, actionsOn: actionsEnabled }) !== "stale",
     )
     .toSorted((a, b) => b.filedAt - a.filedAt || a.id.localeCompare(b.id));
 }

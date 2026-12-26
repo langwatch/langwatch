@@ -96,8 +96,8 @@ export class GatewaySpendCommandIngestService {
 
   /**
    * Appends one call LangWatch made with stored provider credentials. Rated here, at the same
-   * seam that prices a drained outcome, and attributed to the project's team and organization so
-   * the debit writer charges every budget it falls under (ADR-193).
+   * seam that prices a drained outcome, unless it carries the project's own price; attributed to
+   * the project's team and organization so the debit writer charges every budget (ADR-193).
    */
   async recordProviderUsage(input: GatewayProviderUsage): Promise<GatewayProviderUsageResult> {
     const pipeline = this.members.spend;
@@ -112,8 +112,11 @@ export class GatewaySpendCommandIngestService {
       return { status: "unattributed" } as const;
     }
     const usage = spendUsageSchema.parse(input.usage);
-    // An entry sums a run's calls per model and cannot say one call's prompt: base rates.
-    const rated = pipeline.rating.rate({ model: input.model, usage, promptTokensForTier: 0 });
+    // The project's own price is the run's price for the call (10986). Without one, an entry may
+    // sum a run's calls per model and cannot say one call's prompt: base rates.
+    const rated =
+      input.projectPrice ??
+      pipeline.rating.rate({ model: input.model, usage, promptTokensForTier: 0 });
     await sender.send(
       providerUsageCommandData({
         input,
