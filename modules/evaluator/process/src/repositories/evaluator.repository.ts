@@ -5,6 +5,7 @@ import type {
   EvaluatorEngine,
   EvaluatorModelCount,
   EvaluatorModelUse,
+  EvaluatorPromptConditions,
   EvaluatorTemplateRef,
   EvaluatorUpdateInput,
   EvaluatorVersionAuthorKind,
@@ -141,6 +142,8 @@ export interface EvaluatorRepository {
   findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
   /** The workflow versions active evaluators run: pinned on the row, or on a labelled version. */
   findPinnedWorkflowVersionIds(): Promise<string[]>;
+  /** Judges with `{% %}` tags in their latest or an older version, archived ones included. */
+  findPromptConditions(): Promise<EvaluatorPromptConditions[]>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
   /**

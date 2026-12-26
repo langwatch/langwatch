@@ -19,13 +19,24 @@ const pinned: MonitorModelRunRow = {
   evaluator: { type: "evaluator", config: {} },
 };
 
-function serviceOver({ row, atLabel }: { row: MonitorModelRunRow; atLabel: unknown }) {
+function serviceOver({
+  row,
+  atLabel,
+  isRecoveryDisabled = false,
+}: {
+  row: MonitorModelRunRow;
+  atLabel?: unknown;
+  isRecoveryDisabled?: boolean;
+}) {
   const evaluators = new FakeMonitorEvaluators();
   evaluators.labelled.evaluator_1 = { production: atLabel };
   return MonitorService.create({
     repository: createApiFixture<MonitorRepository>({ findEnabledOnModels: async () => [row] }),
     evaluators,
-    featureFlags: createApiFixture<FeatureFlagApi>({}),
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (flag) =>
+        isRecoveryDisabled && flag === "ops_evaluator_settings_recovery_disabled",
+    }),
     users: createApiFixture<UserApi>({}),
     generateId: () => "monitor_1",
   });
@@ -40,6 +51,37 @@ describe("which model a monitor pinned to a deploy label runs", () => {
       const service = serviceOver({ row: pinned, atLabel: { settings: { model: SAVED } } });
 
       await expect(service.findEnabledOnModels(input)).resolves.toMatchObject([{ ownModels: [] }]);
+    });
+  });
+
+  describe("when the saved evaluator keeps its settings at the top level of its config", () => {
+    const evaluator = { type: "evaluator", config: { model: SAVED } };
+    const row = { ...pinned, evaluatorLabel: null, evaluator };
+
+    /** @scenario "The settings recovery switch decides whose model a monitor runs" */
+    it("runs the saved evaluator's settings while the recovery is on", async () => {
+      await expect(serviceOver({ row }).findEnabledOnModels(input)).resolves.toMatchObject([
+        { isOnOwnSettings: false, ownModels: [] },
+      ]);
+    });
+
+    /** @scenario "The settings recovery switch decides whose model a monitor runs" */
+    it("runs the monitor's own settings once operators switch the recovery off", async () => {
+      const service = serviceOver({ row, isRecoveryDisabled: true });
+
+      await expect(service.findEnabledOnModels(input)).resolves.toMatchObject([
+        { isOnOwnSettings: true, ownModels: [OWN] },
+      ]);
+    });
+
+    /** @scenario "The settings recovery switch decides whose model a monitor runs" */
+    it("runs settings the evaluator saves in their own place whatever the switch says", async () => {
+      const nested = { type: "evaluator", config: { settings: { model: SAVED } } };
+      const service = serviceOver({ row: { ...row, evaluator: nested }, isRecoveryDisabled: true });
+
+      await expect(service.findEnabledOnModels(input)).resolves.toMatchObject([
+        { isOnOwnSettings: false, ownModels: [] },
+      ]);
     });
   });
 

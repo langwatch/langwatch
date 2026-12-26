@@ -257,14 +257,28 @@ function contractCases(backend: Backend): void {
         models: [model],
         evaluatorIds: [evaluatorId],
       });
-      const found = rows.map((row) => monitorModelRunOf({ row, models: [model] }));
+      const found = rows.map((row) =>
+        monitorModelRunOf({ row, models: [model], recoveryDisabled: false }),
+      );
 
       const projectId = backend.projectId();
-      const unlabelled = { projectId, evaluatorId, evaluatorLabel: null, ownModels: [] };
+      const unlabelled = {
+        projectId,
+        evaluatorId,
+        evaluatorLabel: null,
+        isOnOwnSettings: false,
+        ownModels: [],
+      };
       expect(found).toHaveLength(3);
       expect(found).toEqual(
         expect.arrayContaining([
-          { ...unlabelled, evaluatorId: null, isGuardrail: false, ownModels: [model] },
+          {
+            ...unlabelled,
+            evaluatorId: null,
+            isGuardrail: false,
+            isOnOwnSettings: true,
+            ownModels: [model],
+          },
           { ...unlabelled, evaluatorLabel: "production", isGuardrail: false },
           { ...unlabelled, isGuardrail: true },
         ]),

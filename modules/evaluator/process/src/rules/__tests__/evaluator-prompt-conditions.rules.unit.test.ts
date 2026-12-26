@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+
+import { promptTagCountsOf } from "../evaluator-prompt-conditions.rules.ts";
+
+const counts = ({ closed = 0, unclosed = 0, other = 0 }) => ({
+  closedConditions: closed,
+  unclosedConditions: unclosed,
+  otherTags: other,
+});
+
+describe("the tags of a judge's prompt", () => {
+  /** @scenario "The tags of a prompt are counted by form" */
+  it.each([
+    ["no tag", "Is {{output}} right? 100% {sure}", counts({})],
+    ["a tag that never ends", "{% if input", counts({})],
+    ["a condition", "{% if input %}Asked {{input}}{% endif %}", counts({ closed: 1 })],
+    ["a condition with an else", "{% if a.b %}x{% else %}y{% endif %}", counts({ closed: 1 })],
+    ["tight and wide spacing", "{%if a%}x{%  endif  %}", counts({ closed: 1 })],
+    ["nested conditions", "{% if a %}{% if b %}x{% endif %}{% endif %}", counts({ closed: 2 })],
+  ])("reads %s", (_, prompt, expected) => {
+    expect(promptTagCountsOf(prompt)).toEqual(expected);
+  });
+
+  /** @scenario "The tags of a prompt are counted by form" */
+  it.each([
+    ["one that nothing closes", "{% if a %}x", counts({ unclosed: 1 })],
+    [
+      "the outer of two with one endif",
+      "{% if a %}{% if b %}x{% endif %}",
+      counts({ closed: 1, unclosed: 1 }),
+    ],
+    [
+      "one left open inside another block",
+      "{% for x in y %}{% if a %}",
+      counts({ unclosed: 1, other: 1 }),
+    ],
+  ])("counts an unclosed condition: %s", (_, prompt, expected) => {
+    expect(promptTagCountsOf(prompt)).toEqual(expected);
+  });
+
+  /** @scenario "The tags of a prompt are counted by form" */
+  it.each([
+    ["an operator", '{% if a == "x" %}y{% endif %}'],
+    ["a filter", "{% if a | size %}y{% endif %}"],
+    ["trimmed opener", "{%- if a %}y{% endif %}"],
+    ["trimmed closer", "{% if a %}y{%- endif %}"],
+    ["an elsif", "{% if a %}x{% elsif b %}y{% endif %}"],
+    ["a second else", "{% if a %}x{% else %}y{% else %}z{% endif %}"],
+    ["a reserved word", "{% if true %}y{% endif %}"],
+    ["a loop around a condition", "{% for x in y %}{% if a %}x{% endif %}{% endfor %}"],
+    ["an unless", "{% unless a %}x{% endunless %}"],
+    ["a tag that is no block", '{% assign a = "x" %}'],
+    ["an endif alone", "x{% endif %}"],
+  ])("counts another form once: %s", (_, prompt) => {
+    expect(promptTagCountsOf(prompt)).toEqual(counts({ other: 1 }));
+  });
+});

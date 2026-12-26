@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:131`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:152`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -68,6 +68,14 @@ Workflow versions unarchived evaluators are pinned to, across every project (sta
 
 ```typescript
 findPinnedWorkflowVersionIds(): Promise<string[]>;
+```
+
+#### `findPromptConditions`
+
+Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads).
+
+```typescript
+findPromptConditions(): Promise<EvaluatorPromptConditions[]>;
 ```
 
 #### `getAll`

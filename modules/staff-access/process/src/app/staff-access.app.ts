@@ -345,6 +345,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
+          evaluators: dependencies.evaluators,
           automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
           gateway: dependencies.gateway,

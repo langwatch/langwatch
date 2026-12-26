@@ -33,6 +33,7 @@ import {
   type EvaluatorIdOrSlugInput,
   type EvaluatorModelCount,
   type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
@@ -327,6 +328,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
     return this.#dependencies.evaluators.findModelUses(input);
+  }
+
+  findPromptConditions(): Promise<EvaluatorPromptConditions[]> {
+    return this.#dependencies.evaluators.findPromptConditions();
   }
 
   findPinnedWorkflowVersionIds(): Promise<string[]> {

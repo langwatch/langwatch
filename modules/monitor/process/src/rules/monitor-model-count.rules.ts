@@ -27,22 +27,27 @@ export function countMonitorsByOwnModel({
 
 /** A monitor with its settings, and its saved evaluator's, that say which model it runs. */
 export type MonitorModelRunRow = MonitorModelSettings &
-  Omit<MonitorModelRun, "isGuardrail" | "ownModels"> & { executionMode: string };
+  Omit<MonitorModelRun, "isGuardrail" | "isOnOwnSettings" | "ownModels"> & {
+    executionMode: string;
+  };
 
 /** The monitor as staff read which model it runs, keeping only the asked models. */
 export function monitorModelRunOf({
   row,
   models,
+  recoveryDisabled,
 }: {
   row: MonitorModelRunRow;
   models: readonly string[];
+  recoveryDisabled: boolean;
 }): MonitorModelRun {
-  const { models: named, isOwn } = monitorModelsOf(row);
+  const { models: named, isOwn } = monitorModelsOf({ ...row, recoveryDisabled });
   return {
     projectId: row.projectId,
     evaluatorId: row.evaluatorId,
     evaluatorLabel: row.evaluatorLabel,
     isGuardrail: row.executionMode === "AS_GUARDRAIL",
+    isOnOwnSettings: isOwn,
     ownModels: isOwn ? named.filter((model) => models.includes(model)) : [],
   };
 }

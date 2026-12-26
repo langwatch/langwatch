@@ -58,6 +58,8 @@ export type MonitorModelRun = Readonly<{
   evaluatorLabel: string | null;
   /** False for an online evaluation, true for a guardrail a call asks for. */
   isGuardrail: boolean;
+  /** Whether it runs its own settings, and not its saved evaluator's. */
+  isOnOwnSettings: boolean;
   /** The asked models its own settings run; empty when its saved evaluator's settings apply. */
   ownModels: readonly string[];
 }>;

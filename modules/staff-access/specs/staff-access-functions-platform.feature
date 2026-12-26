@@ -282,6 +282,22 @@ Feature: Platform ops functions
     Then the monitor is on its own model only when the pinned version saves no settings
     And the evaluator's latest version does not decide it
 
+  @unit
+  Scenario: The settings recovery switch decides whose model a monitor runs
+    Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
+    When monitor answers what runs by itself on that model
+    Then the saved evaluator's settings apply while the recovery is on
+    And the monitor is on its own model once operators switch the recovery off
+    And settings the evaluator saves in their own place apply either way
+
+  @integration
+  Scenario: evaluators.prompt_conditions answers the judges whose prompts hold tags, by form
+    Given a redeemed "ops:read" session naming "evaluators.prompt_conditions"
+    And a judge with closed and unclosed conditions, and an archived one with tags only in older versions
+    When the agent calls "evaluators.prompt_conditions" with a limit of 1, then with the cursor it answered
+    Then each page carries how many judges hold each form in their latest version and in older ones
+    And each judge's project id, evaluator id and counts, and no prompt text
+
   @integration
   Scenario: models.shutdown_projects reads the guardrail monitor the gateway runs
     Given a gateway guardrail on an evaluator with two guardrail monitors, the older one on another model

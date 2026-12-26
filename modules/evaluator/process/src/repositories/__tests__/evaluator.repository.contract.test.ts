@@ -185,6 +185,73 @@ function contractCases(backend: Backend): void {
       );
     });
 
+    /** @scenario "Saved judges with tags are found across every project, by version" */
+    it("finds the judges with tags in their latest or an older version, and no other check", async () => {
+      const repository = backend.repository();
+      const closed = "{% if input %}Asked {{input}}{% endif %}";
+      const judge = (suffix: string, settings: Record<string, unknown>, projectId?: string) =>
+        create({
+          id: backend.id(suffix),
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings },
+          ...(projectId === undefined ? {} : { projectId }),
+        });
+      const save = (id: string, prompt: string) =>
+        repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: { config: { evaluatorType: "langevals/llm_boolean", settings: { prompt } } },
+        });
+      const edited = await judge("tags-edited", { prompt: closed });
+      await save(edited.id, closed + "{% for a in b %}{% endfor %}");
+      await save(edited.id, "{% if input %}Asked");
+      const elsewhere = await judge(
+        "tags-messages",
+        { messages: [{ role: "system", content: closed + closed }] },
+        backend.otherProjectId(),
+      );
+      const archived = await judge("tags-archived", { prompt: closed });
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+      await judge("tags-none", { prompt: "Is {{output}} right?" });
+      await create({
+        id: backend.id("tags-other-check"),
+        name: "tags-other-check",
+        config: { evaluatorType: "langevals/exact_match", settings: { prompt: closed } },
+      });
+
+      const found = (await repository.findPromptConditions()).filter(({ projectId }) =>
+        [backend.projectId(), backend.otherProjectId()].includes(projectId),
+      );
+
+      const none = { closedConditions: 0, unclosedConditions: 0, otherTags: 0 };
+      expect(found).toHaveLength(3);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          {
+            projectId: backend.projectId(),
+            evaluatorId: edited.id,
+            isArchived: false,
+            latest: { ...none, unclosedConditions: 1 },
+            olderVersions: { ...none, closedConditions: 2, otherTags: 1 },
+          },
+          {
+            projectId: backend.otherProjectId(),
+            evaluatorId: elsewhere.id,
+            isArchived: false,
+            latest: { ...none, closedConditions: 2 },
+            olderVersions: none,
+          },
+          {
+            projectId: backend.projectId(),
+            evaluatorId: archived.id,
+            isArchived: true,
+            latest: { ...none, closedConditions: 1 },
+            olderVersions: none,
+          },
+        ]),
+      );
+    });
+
     /** @scenario "Saved models are counted across every project from what still runs" */
     it("names the workflow versions evaluators and labelled versions are pinned to", async () => {
       const repository = backend.repository();

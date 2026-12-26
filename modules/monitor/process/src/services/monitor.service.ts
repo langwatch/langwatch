@@ -45,7 +45,6 @@ import {
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import { monitorModelRunOf } from "../rules/monitor-model-count.rules.ts";
 import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
@@ -201,23 +200,10 @@ export class MonitorService {
     return Promise.all(monitors.map((monitor) => this.readable(monitor)));
   }
 
-  /** What runs by itself on the models. A pinned label's version says whose settings apply. */
+  /** What runs by itself on the models. */
   async findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
-    const { models } = input;
     const rows = await this.options.repository.findEnabledOnModels(input);
-    return Promise.all(
-      rows.map(async (row) => {
-        const { evaluatorId, evaluatorLabel: label, projectId } = row;
-        const isNamed = models.some((model) => Object.values(row.parameters ?? {}).includes(model));
-        if (evaluatorId === null || label === null || !isNamed) {
-          return monitorModelRunOf({ row, models });
-        }
-        const evaluator = await this.options.evaluators.findById({ id: evaluatorId, projectId });
-        const pinned =
-          evaluator && (await this.options.evaluators.atLabelOrLatest({ evaluator, label }));
-        return monitorModelRunOf({ row: pinned ? { ...row, evaluator: pinned } : row, models });
-      }),
-    );
+    return this.parameters.modelRunsOf({ rows, models: input.models });
   }
 
   /** The monitor as it runs: its evaluator at the pinned label, else the latest, numbered. */

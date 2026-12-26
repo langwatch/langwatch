@@ -118,6 +118,7 @@ function evaluatorErrorsOver({
       gateway: createApiFixture({}),
       billing: createApiFixture({}),
       automations: createApiFixture({}),
+      evaluators: createApiFixture({}),
       modelShutdowns: createApiFixture({}),
       modelShutdownProjects: createApiFixture({}),
       lease: createApiFixture({}),

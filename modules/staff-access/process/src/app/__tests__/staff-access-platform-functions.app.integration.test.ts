@@ -7,6 +7,7 @@ import { Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
+import { PROMPT_CONDITIONS } from "./support/staff-access-model-peers.ts";
 import {
   ACME,
   GLOBEX,
@@ -476,6 +477,35 @@ describe("the platform ops functions", () => {
 
       expect(answered.output).toMatchObject({ total: 2 });
       expect(JSON.stringify(answered.output)).not.toContain(INITECH_PROJECT);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming evaluators.prompt_conditions", () => {
+    /** @scenario "evaluators.prompt_conditions answers the judges whose prompts hold tags, by form" */
+    it("answers how many judges hold each form and which, a page at a time", async () => {
+      const call = await opsRead(world(), ["evaluators.prompt_conditions"]);
+      const judges = {
+        judgesByLatest: { closedConditions: 1, unclosedConditions: 1, otherTags: 0 },
+        judgesByOlderVersions: { closedConditions: 2, unclosedConditions: 0, otherTags: 1 },
+      };
+
+      const first = await call("evaluators.prompt_conditions", { limit: 1 });
+
+      expect(first.output).toMatchObject({
+        ...judges,
+        judges: { items: [PROMPT_CONDITIONS[1]], total: 2, truncated: true },
+      });
+      const { nextCursor } = (first.output as { judges: { nextCursor: string } }).judges;
+      const second = await call("evaluators.prompt_conditions", { limit: 1, cursor: nextCursor });
+      expect(second.output).toEqual({
+        ...judges,
+        judges: {
+          items: [PROMPT_CONDITIONS[0]],
+          total: 2,
+          truncated: false,
+          nextCursor: null,
+        },
+      });
     });
   });
 

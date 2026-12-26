@@ -6,13 +6,16 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorParametersUnusedError,
   monitorSettingsSchema,
+  type MonitorModelRun,
   type MonitorPatchInput,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
+import { type MonitorModelRunRow, monitorModelRunOf } from "../rules/monitor-model-count.rules.ts";
+
 type MonitorParametersOptions = Readonly<{
-  evaluators: Pick<EvaluatorApi, "getById" | "findById">;
+  evaluators: Pick<EvaluatorApi, "getById" | "findById" | "atLabelOrLatest">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
 }>;
 
@@ -78,6 +81,33 @@ export class MonitorParametersService {
     if (source === "monitor-parameters" || isDeepStrictEqual(settings, parameters)) return;
 
     throw new MonitorParametersUnusedError(evaluator.id);
+  }
+
+  /** Which models each monitor runs. A pinned label's version says whose settings apply. */
+  async modelRunsOf(input: {
+    rows: readonly MonitorModelRunRow[];
+    models: readonly string[];
+  }): Promise<MonitorModelRun[]> {
+    const { rows, models } = input;
+    if (rows.length === 0) return [];
+    const recoveryDisabled = await this.readRecoveryDisabled();
+    return Promise.all(
+      rows.map(async (row) =>
+        monitorModelRunOf({ row: await this.atItsLabel(row), models, recoveryDisabled }),
+      ),
+    );
+  }
+
+  /** The row with its evaluator at the pinned label, else as it is. */
+  private async atItsLabel(row: MonitorModelRunRow): Promise<MonitorModelRunRow> {
+    const { evaluatorId, evaluatorLabel: label, projectId } = row;
+    if (evaluatorId === null || label === null) return row;
+    const evaluator = await this.options.evaluators.findById({ id: evaluatorId, projectId });
+    if (!evaluator) return row;
+    return {
+      ...row,
+      evaluator: await this.options.evaluators.atLabelOrLatest({ evaluator, label }),
+    };
   }
 
   /** The operator's rollback switch; unreadable leaves recovery active, as the runner does. */

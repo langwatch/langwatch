@@ -190,7 +190,7 @@ export class StaffAccessModelShutdownProjectsService {
     const guardrailMonitors = await this.guardrailMonitorsOf({ models, guardrails });
     const modelsAt = modelsAtLabelOf(uses);
     const modelsOf = (monitor: MonitorModelRun) =>
-      monitor.ownModels.length > 0 ? monitor.ownModels : modelsAt(monitor);
+      monitor.isOnOwnSettings ? monitor.ownModels : modelsAt(monitor);
     return [
       ...monitors.flatMap((monitor) =>
         modelsOf(monitor).map((model) => ({

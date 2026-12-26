@@ -14,6 +14,7 @@ import {
   type EvaluatorEngine,
   type EvaluatorModelCount,
   type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -32,6 +33,10 @@ import {
   countEvaluatorsByModel,
   findEvaluatorModelUses,
 } from "../../rules/evaluator-model-count.rules.ts";
+import {
+  type EvaluatorPromptVersionRow,
+  findEvaluatorPromptConditions,
+} from "../../rules/evaluator-prompt-conditions.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -368,6 +373,30 @@ export class PrismaEvaluatorRepository
       })}
     `;
     return findEvaluatorModelUses({ rows, models });
+  }
+
+  async findPromptConditions(): Promise<EvaluatorPromptConditions[]> {
+    const rows = await this.database.$queryRaw<EvaluatorPromptVersionRow[]>`
+      SELECT e."id", e."projectId", e."archivedAt" IS NOT NULL AS "isArchived",
+        TRUE AS "isLatest", e."type", e."config", e."engine"
+      FROM "Evaluator" e
+      WHERE POSITION('{%' IN e."config"::text) > 0
+      UNION ALL
+      SELECT e."id", e."projectId", e."archivedAt" IS NOT NULL, FALSE,
+        v."type", v."config", v."engine"
+      FROM "EvaluatorVersion" v
+      JOIN "Evaluator" e ON e."id" = v."evaluatorId"
+      WHERE POSITION('{%' IN v."config"::text) > 0
+        AND EXISTS (
+          SELECT 1 FROM "EvaluatorVersion" later
+          WHERE later."evaluatorId" = v."evaluatorId" AND later."version" > v."version"
+        )
+      ${skipTenantCheck({
+        // Staff read which saved judges hold a condition in their prompt (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return findEvaluatorPromptConditions({ rows });
   }
 
   async findPinnedWorkflowVersionIds(): Promise<string[]> {

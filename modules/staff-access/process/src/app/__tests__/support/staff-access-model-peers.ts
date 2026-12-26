@@ -1,4 +1,4 @@
-import type { EvaluatorModelUse } from "@langwatch/evaluator-contract";
+import type { EvaluatorModelUse, EvaluatorPromptConditions } from "@langwatch/evaluator-contract";
 import type { GatewayAttachedGuardrail } from "@langwatch/gateway-contract";
 import type { MonitorModelRun, MonitorModelRunQuery } from "@langwatch/monitor-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -112,6 +112,7 @@ const online = (evaluatorId: string, evaluatorLabel: string | null): MonitorMode
   evaluatorId,
   evaluatorLabel,
   isGuardrail: false,
+  isOnOwnSettings: false,
   ownModels: [],
 });
 
@@ -120,13 +121,20 @@ const MONITORS: MonitorModelRun[] = [
   online("judge_labelled", null),
   online("judge_latest", null),
   online("judge_latest", "staging"),
-  { ...online("judge_own", null), isGuardrail: true, ownModels: [NANO] },
+  {
+    ...online("judge_own", null),
+    isGuardrail: true,
+    isOnOwnSettings: true,
+    ownModels: [NANO],
+  },
+  // On its own settings, which run another model, whatever the saved evaluator's latest runs.
+  { ...online("judge_latest", null), isOnOwnSettings: true },
   { ...online("judge_archived", null), projectId: ARCHIVED_PROJECT },
 ];
 
 /** Two guardrail monitors on one evaluator, oldest first: the gateway runs the older one. */
 const OLDER_GUARDRAIL = { ...online("judge_two_monitors", null), isGuardrail: true };
-const NEWER_GUARDRAIL = { ...OLDER_GUARDRAIL, ownModels: [NANO] };
+const NEWER_GUARDRAIL = { ...OLDER_GUARDRAIL, isOnOwnSettings: true, ownModels: [NANO] };
 
 const GUARDRAILS: GatewayAttachedGuardrail[] = [
   {
@@ -159,6 +167,24 @@ function newestTraceBefore({ until, isQuiet }: { until: number; isQuiet: boolean
   const time = LAST_QUIET_TRACE % DAY_MS;
   return Math.floor((end - 1 - time) / DAY_MS) * DAY_MS + time;
 }
+
+/** The judges evaluators.prompt_conditions finds, as evaluator answers them. */
+export const PROMPT_CONDITIONS: EvaluatorPromptConditions[] = [
+  {
+    projectId: PROJECTS.globex,
+    evaluatorId: "judge_older_only",
+    isArchived: true,
+    latest: { closedConditions: 0, unclosedConditions: 0, otherTags: 0 },
+    olderVersions: { closedConditions: 1, unclosedConditions: 0, otherTags: 2 },
+  },
+  {
+    projectId: PROJECTS.acme,
+    evaluatorId: "judge_conditions",
+    isArchived: false,
+    latest: { closedConditions: 3, unclosedConditions: 1, otherTags: 0 },
+    olderVersions: { closedConditions: 4, unclosedConditions: 0, otherTags: 0 },
+  },
+];
 
 /** What runs by itself on GPT-5 and GPT-5.4 nano, for models.shutdown_projects. */
 export const modelRunPeers = {

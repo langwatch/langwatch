@@ -327,10 +327,8 @@ export class GatewayService {
     return this.cacheRules.archive(input);
   }
 
-  findAttachedGuardrails(input: {
-    evaluatorIds: readonly string[];
-  }): Promise<GatewayAttachedGuardrail[]> {
-    return this.guardrails.findAttached(input);
+  findAttachedGuardrails(evaluatorIds: readonly string[]): Promise<GatewayAttachedGuardrail[]> {
+    return this.guardrails.findAttached({ evaluatorIds });
   }
 
   guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {

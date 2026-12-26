@@ -66,6 +66,18 @@ const piiUses = {
   api: piiTalliedFigures,
 };
 
+/** The forms of Liquid's {% %} tags a judge's prompt and messages can hold. */
+const promptTagCounts = z
+  .object({
+    /** {% if name %} closed by its {% endif %}. */
+    closedConditions: z.number().int(),
+    /** {% if name %} that nothing closes. */
+    unclosedConditions: z.number().int(),
+    /** Any other form; a whole block is one. */
+    otherTags: z.number().int(),
+  })
+  .strict();
+
 /** Runs of one evaluator type, or of all, split by whether they name the judging version. */
 const versionCoverageFigures = {
   runs: z.number().int(),
@@ -303,6 +315,36 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         })
         .strict(),
     ),
+  }),
+  "evaluators.prompt_conditions": entry({
+    title: "Saved judges whose prompt or messages hold {% %} tags, by form",
+    scope: "platform",
+    answers:
+      "How many saved LLM judges hold a {% if name %} closed by its {% endif %}, one that nothing " +
+      "closes, or any other {% %} form, in their latest version and in older ones, and which " +
+      "evaluators they are. Ids and counts only, never prompt text.",
+    input: z.object({ ...pageInput }).strict(),
+    output: z
+      .object({
+        /** Judges whose latest version holds each form; one with two forms counts in both. */
+        judgesByLatest: promptTagCounts,
+        /** Judges with an older version that holds each form. */
+        judgesByOlderVersions: promptTagCounts,
+        judges: staffAccessPageSchema(
+          z
+            .object({
+              projectId: z.string(),
+              evaluatorId: z.string(),
+              isArchived: z.boolean(),
+              /** Tags in the latest version's prompt and messages. */
+              latest: promptTagCounts,
+              /** Older versions that hold each form. */
+              olderVersions: promptTagCounts,
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
   }),
   "evaluators.version_coverage": entry({
     title: "Evaluation runs with and without the evaluator version, per evaluator type",
