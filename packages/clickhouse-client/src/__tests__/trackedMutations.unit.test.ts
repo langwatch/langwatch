@@ -40,7 +40,7 @@ function serverOf({
   let asked = 0;
   const query = async <Row>({ sql, table }: QueryRequest) => {
     read.push(sql);
-    if (table === "system.replicas") return { rows: [{ replicas }] as Row[] };
+    if (table === "system.replicas") return { rows: [{ replicas, named: 1 }] as Row[] };
     if (table !== "system.mutations") return { rows: [] };
     const listed = answers[Math.min(asked, answers.length - 1)];
     asked += 1;

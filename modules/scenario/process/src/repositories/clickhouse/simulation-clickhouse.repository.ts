@@ -314,7 +314,8 @@ export class SimulationClickHouseRepository extends SimulationRepository {
       `,
       params: { tenantId, traceIds: [...traceIds] },
     });
-    return found.rows.map((row) => row.scenarioRunId);
+    // In one order, so a retry asks for the same chunks and finds their deletes.
+    return found.rows.map((row) => row.scenarioRunId).toSorted();
   }
 
   async eraseRuns({

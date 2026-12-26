@@ -42,6 +42,12 @@ Feature: A long delete is sent once and waited for across retries
       Then it waits for the running delete and sends none
 
     @integration
+    Scenario: An ID that only occurs inside another ID is not covered
+      Given a delete that still runs for an ID with a quote and a second ID inside its text
+      When the second ID's own delete is asked for
+      Then it is sent
+
+    @integration
     Scenario: A finished delete is not sent again while its rows are gone
       Given a delete that finished
       When the same delete is asked for again

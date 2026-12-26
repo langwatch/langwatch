@@ -36,6 +36,20 @@ export function erasureFailureStanding({
   return chunk?.erasedBy.includes(failure.owner) ? "settled" : "behind";
 }
 
+/** Whether it is the first failure since the last Retry, the one its requester is emailed for. */
+export function isFirstErasureFailure({
+  timeline,
+  failure,
+}: Pick<TraceErasureRequestState, "timeline"> & { failure: TraceErasureFailure }): boolean {
+  const lastRetry = timeline.findLastIndex(({ kind }) => kind === "retried");
+  const first = timeline.slice(lastRetry + 1).find(({ kind }) => kind === "failed");
+  return (
+    first?.at === failure.failedAt &&
+    first.projectId === failure.projectId &&
+    first.owner === failure.owner
+  );
+}
+
 /** One email per round: every failure until the next Retry shares this key. */
 export function erasureFailedEmailKey({
   requestId,

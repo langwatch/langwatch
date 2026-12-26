@@ -269,8 +269,14 @@ function markOf({ tenantId, table, change, where, params }: TrackedMutation): st
 function coversRowsOf({ params }: TrackedMutation): (row: MutationRow) => boolean {
   const ids = Object.values(params).flatMap((value) => (typeof value === "string" ? [] : value));
   const written = [...new Set(ids)].map(storedLiteral);
-  return ({ command }) => written.every((id) => command.includes(id));
+  return ({ command }) => {
+    const named = new Set(command.match(STRING_LITERALS));
+    return written.every((id) => named.has(id));
+  };
 }
+
+/** Whole literals, read from the start: one inside another's text is not named by the statement. */
+const STRING_LITERALS = /'(?:[^'\\]|\\.)*'/gs;
 
 const ESCAPES: Readonly<Record<string, string>> = {
   "\\": "\\\\",

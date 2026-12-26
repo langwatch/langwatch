@@ -168,7 +168,8 @@ export class EventLogErasure {
   }): Promise<string[]> {
     if (aggregateIds.length === 0 || eventIds.length === 0) return [];
     assertErasable({ tenantId, aggregateType, aggregateIds });
-    const statements = Math.ceil(eventIds.length / EVENT_IDS_PER_ERASE);
+    const ordered = eventIds.toSorted();
+    const statements = Math.ceil(ordered.length / EVENT_IDS_PER_ERASE);
     await this.client.mutate({
       mutations: Array.from({ length: statements }, (_, i) => ({
         tenantId,
@@ -179,7 +180,7 @@ export class EventLogErasure {
           tenantId,
           aggregateType,
           aggregateIds: [...aggregateIds],
-          eventIds: eventIds.slice(i * EVENT_IDS_PER_ERASE, (i + 1) * EVENT_IDS_PER_ERASE),
+          eventIds: ordered.slice(i * EVENT_IDS_PER_ERASE, (i + 1) * EVENT_IDS_PER_ERASE),
         },
       })),
     });

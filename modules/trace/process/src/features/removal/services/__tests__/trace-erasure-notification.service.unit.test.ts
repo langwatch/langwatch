@@ -22,6 +22,7 @@ import {
 } from "../../rules/trace-erasure-request.rules.ts";
 import {
   erasureFailedEmailKey,
+  isFirstErasureFailure,
   type TraceErasureFailure,
 } from "../../rules/trace-erasure-standing.rules.ts";
 import { TraceErasureNotificationService } from "../trace-erasure-notification.service.ts";
@@ -124,10 +125,14 @@ async function compose(state: Partial<TraceErasureRequestState> = {}) {
   return { users, ana, delivered, tellDone, tellFailed };
 }
 
+function failedEntry(owner: string): TraceErasureRequestState["timeline"][number] {
+  return { at: 100, kind: "failed", projectId: "support-agent", owner };
+}
+
 /** The request once these owners gave up on its only chunk. */
 function failedBy(
   owners: string[],
-  timeline: TraceErasureRequestState["timeline"] = [],
+  timeline: TraceErasureRequestState["timeline"] = owners.map(failedEntry),
 ): Partial<TraceErasureRequestState> {
   const failure = { owners, reason: "Timeout exceeded: 30 s", traceIds: ["trace-secret"] };
   return {
@@ -236,6 +241,21 @@ describe("given an erasure request for user ID cust_8812 on which owners gave up
     });
 
     /** @scenario A request that fails in several places is one email until it is retried */
+    it("asks for it from the first one alone, for a provider that ignores the key", () => {
+      const asks = (owner: string, failedAt: number, timeline = [failedEntry("evaluation")]) =>
+        isFirstErasureFailure({
+          timeline: [...timeline, { ...failedEntry("log"), at: failedAt }],
+          failure: { requestId: REQUEST, projectId: "support-agent", owner, failedAt },
+        });
+
+      expect(asks("evaluation", 100)).toBe(true);
+      expect(asks("log", 120)).toBe(false);
+      expect(asks("log", 200, [failedEntry("evaluation"), { at: 150, kind: "retried" }])).toBe(
+        true,
+      );
+    });
+
+    /** @scenario A request that fails in several places is one email until it is retried */
     it("asks for a new one when it fails again after a Retry", () => {
       const keyAfter = (timeline: TraceErasureRequestState["timeline"]) =>
         erasureFailedEmailKey({ requestId: REQUEST, timeline });
@@ -251,7 +271,7 @@ describe("given an erasure request for user ID cust_8812 on which owners gave up
     /** @scenario No email goes out for a failure that a Retry already took up */
     it("sends nothing", async () => {
       const { delivered, tellFailed } = await compose(
-        failedBy(["log"], [{ at: 150, kind: "retried" }]),
+        failedBy(["log"], [failedEntry("evaluation"), { at: 150, kind: "retried" }]),
       );
 
       await tellFailed();
@@ -285,6 +305,7 @@ describe("given an erasure request for user ID cust_8812 on which owners gave up
     it("sends the same email", async () => {
       const { delivered, tellFailed } = await compose({
         status: "failed",
+        timeline: [failedEntry("marking")],
         progress: {
           "support-agent": {
             chunkCount: null,

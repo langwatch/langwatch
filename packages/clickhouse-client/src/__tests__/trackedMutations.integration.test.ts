@@ -207,6 +207,23 @@ describe("ClickHouseQueryClient.mutate", () => {
         await release();
       }
     });
+
+    /** @scenario An ID that only occurs inside another ID is not covered */
+    it("sends the delete of an ID written inside another one", async () => {
+      const [inside, outer] = ["a", "prefix'a"];
+      await store([inside, outer]);
+      await hold();
+      try {
+        for (const id of [outer, inside]) {
+          await expect(newWorker().mutate({ mutations: [deleteOf([id])] })).rejects.toBeInstanceOf(
+            ClickHouseMutationRunningError,
+          );
+        }
+        expect(await sentDeletes()).toBe(2);
+      } finally {
+        await release();
+      }
+    });
   });
 
   describe("given a delete that finished", () => {

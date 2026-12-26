@@ -281,7 +281,7 @@ Feature: Archive traces and delete them forever (GDPR)
   Scenario: A request that fails in several places is one email until it is retried
     Given an erasure request on which two owners give up
     When both failures are recorded
-    Then both ask for the same email, so Ana gets one
+    Then the first one asks for the email, so Ana gets one whichever provider sends it
     And a failure after a Retry is a new email
 
   @unit

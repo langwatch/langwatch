@@ -188,7 +188,8 @@ const utcDayStartMs = (day: string): number =>
 
 /** Each id once, in statement-sized groups. */
 function erasureChunks(ids: readonly string[]): string[][] {
-  const unique = [...new Set(ids)];
+  // In one order, so a retry asks for the same chunks and finds their mutations.
+  const unique = [...new Set(ids)].toSorted();
   return Array.from({ length: Math.ceil(unique.length / ERASURE_CHUNK) }, (_, index) =>
     unique.slice(index * ERASURE_CHUNK, (index + 1) * ERASURE_CHUNK),
   );
@@ -272,8 +273,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     tenantId: string;
     gatewayRequestIds: readonly string[];
   }): Promise<void> {
-    const holding = await this.findRequestIdsHoldingCallerData({ tenantId, gatewayRequestIds });
-    for (const requestIds of erasureChunks(holding)) {
+    for (const requestIds of erasureChunks(gatewayRequestIds)) {
       await this.erasure().mutate({
         mutations: [
           {

@@ -245,12 +245,14 @@ Eval keep rows by trace ID and store no event that holds a trace's content.
     reads `system.mutations` until it is done on every replica (`trackedMutations.ts`). One still
     running after 10 seconds puts the job back in the queue as a planned wait, which spends no
     delivery. The next one finds the statement by its mark, on any worker, and sends no other. A
-    delete that is done is sent again only when rows it names were stored since. One the server
+    delete that is done is sent again only when rows it names were stored since. A server too slow to
+    say so counts as none for 24 hours: sending again would end in the same question, and point 9
+    keeps late spans out. One the server
     reports as failing, or that ran for 24 hours, is an error and spends deliveries. On a replicated
     server the replicas are asked together by `CLICKHOUSE_CLUSTER`; without it only the answering
     replica is asked.
 21. **A failure is emailed and alerted.** The person who filed the request gets one email per try,
-    however many owners failed, asking them to press Retry. `trace_erasure_failures_total`, by owner,
+    for its first failure, asking them to press Retry. `trace_erasure_failures_total`, by owner,
     and one error line per failure are for the operator's own alerts, and are written even when the
     email cannot be sent. A Retry marks the traces again with the start date they were first marked
     with, so the owners still search from there.

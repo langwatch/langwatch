@@ -567,8 +567,10 @@ export class EventingClickHouseEventRepository implements EventRepository {
         { aggregateType },
       );
     }
-    for (let at = 0; at < aggregateIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
-      const chunk = aggregateIds.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
+    // In one order, so a retry asks for the same chunks and finds their deletes.
+    const ordered = aggregateIds.toSorted();
+    for (let at = 0; at < ordered.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
+      const chunk = ordered.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
       if (scope.kind === "traces") {
         await erasure.eraseEventsOfTraces({
           tenantId,

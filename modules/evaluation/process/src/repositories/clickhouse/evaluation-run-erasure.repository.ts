@@ -79,7 +79,10 @@ export class EvaluationRunClickHouseErasureRepository {
       `,
       params,
     });
-    const evaluationIds = [...new Set([...knownIds, ...found.rows.map((row) => row.evaluationId)])];
+    // In one order, so a retry asks for the same chunks and finds their deletes.
+    const evaluationIds = [
+      ...new Set([...knownIds, ...found.rows.map((row) => row.evaluationId)]),
+    ].toSorted();
     const eventLog = EventLogErasure.create({ client: clickhouse });
     for (let at = 0; at < evaluationIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
       await eventLog.eraseAggregates({

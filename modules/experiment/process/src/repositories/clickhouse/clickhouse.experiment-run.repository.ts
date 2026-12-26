@@ -239,6 +239,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
           TargetId AS targetId
         FROM experiment_run_items
         WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}
+        ORDER BY experimentId, runId, index, targetId
       `,
       params: { tenantId, traceIds: [...traceIds] },
     });

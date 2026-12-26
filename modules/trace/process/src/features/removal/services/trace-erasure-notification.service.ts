@@ -11,6 +11,7 @@ import type {
 import {
   erasureFailedEmailKey,
   erasureFailureStanding,
+  isFirstErasureFailure,
   type TraceErasureFailure,
 } from "../rules/trace-erasure-standing.rules.ts";
 import { erasureRecordPath, erasureRequestLabel } from "../rules/trace-removal.rules.ts";
@@ -78,6 +79,8 @@ export class TraceErasureNotificationService {
     const standing = record ? erasureFailureStanding({ record, failure }) : "behind";
     if (!record || standing === "behind") throw new TraceErasureRequestBehindError(requestId);
     if (standing === "settled") return;
+    // Email providers differ in whether they read the key, so only one failure asks for the email.
+    if (!isFirstErasureFailure({ timeline: record.timeline, failure })) return;
     await this.emailRequester({
       record,
       idempotencyKey: erasureFailedEmailKey(record),
