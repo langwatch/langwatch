@@ -71,8 +71,10 @@ export class ModelProviderEvaluatorModelEnvService {
 
     const prefix = embeddings ? "X_LITELLM_EMBEDDINGS_" : "X_LITELLM_";
     const call = await this.#modelProviders.prepareLangevalsExecution({ model, projectId });
-    const envResult: Record<string, string> = Object.fromEntries(
-      Object.entries(call.parameters).map(([key, value]) => [`${prefix}${key}`, value]),
+    const envResult: Record<string, string> = litellmEnv(
+      call.parameters,
+      modelProvider,
+      embeddings,
     );
 
     // Generation settings belong to the judge: an embeddings call takes none, and Bedrock
@@ -111,19 +113,7 @@ export class ModelProviderEvaluatorModelEnvService {
   }: EvaluatorModelInput & { embeddings: boolean }): Promise<LegacyModelProviderExecution> {
     const modelProviders = await getProjectModelProviders(this.#modelProviders, projectId);
     const provider = model.split("/")[0]!;
-    const modelProvider = modelProviders[provider];
-
-    if (!modelProvider) {
-      throw new EvaluatorConfigError(`Provider ${provider} is not configured`, {
-        meta: MODEL_NOT_ENABLED,
-      });
-    }
-    if (!modelProvider.enabled) {
-      throw new EvaluatorConfigError(`Provider ${provider} is not enabled`, {
-        meta: MODEL_NOT_ENABLED,
-      });
-    }
-
+    const modelProvider = getEnabledProvider(modelProviders, model, embeddings);
     const modelName = model.split("/").slice(1).join("/");
     const modelList = embeddings ? modelProvider.embeddingsModels : modelProvider.models;
     const customModelList = embeddings
@@ -187,4 +177,98 @@ function generationParamsEnv({
     }
   }
   return env;
+}
+
+type ProjectModelProviders = Awaited<ReturnType<typeof getProjectModelProviders>>;
+
+/**
+ * The project's row for the model's provider. Throws `EvaluatorConfigError`
+ * when the provider is missing or disabled; for an embeddings model the error
+ * also lists the enabled providers that do serve embeddings.
+ */
+function getEnabledProvider(
+  modelProviders: ProjectModelProviders,
+  model: string,
+  embeddings: boolean,
+): LegacyModelProviderExecution {
+  const provider = model.split("/")[0]!;
+  const modelProvider = modelProviders[provider];
+  if (modelProvider?.enabled) return modelProvider;
+
+  const status = modelProvider ? "not enabled" : "not configured";
+  throw embeddings
+    ? embeddingsProviderError(modelProviders, model, status)
+    : new EvaluatorConfigError(`Provider ${provider} is ${status}`, { meta: MODEL_NOT_ENABLED });
+}
+
+function embeddingsProviderError(
+  modelProviders: ProjectModelProviders,
+  model: string,
+  status: "not configured" | "not enabled",
+): EvaluatorConfigError {
+  const provider = model.split("/")[0]!;
+  const availableProviders = Object.entries(modelProviders)
+    .filter(
+      ([, candidate]) =>
+        candidate.enabled &&
+        !candidate.embeddingsUnsupported &&
+        ((candidate.embeddingsModels?.length ?? 0) > 0 ||
+          (candidate.customEmbeddingsModels?.length ?? 0) > 0),
+    )
+    .map(([name]) => name)
+    .toSorted();
+  const availability =
+    availableProviders.length > 0
+      ? ` Available embeddings providers: ${availableProviders.join(", ")}.`
+      : " No enabled embeddings providers are available.";
+
+  return new EvaluatorConfigError(
+    `settings.embeddings_model is "${model}", but provider "${provider}" is ${status}. Set the project's EMBEDDINGS default or select an enabled embeddings model.${availability}`,
+    {
+      meta: {
+        ...MODEL_NOT_ENABLED,
+        setting: "settings.embeddings_model",
+        model,
+        provider,
+        status,
+        availableEmbeddingsProviders: availableProviders,
+      },
+    },
+  );
+}
+
+/**
+ * The X_LITELLM_* block for the model's litellm params. An Azure deployment
+ * name is not a litellm call param, so it goes on its own env key instead.
+ */
+function litellmEnv(
+  litellmParams: Record<string, string>,
+  modelProvider: LegacyModelProviderExecution,
+  embeddings: boolean,
+): Record<string, string> {
+  const prefix = embeddings ? "X_LITELLM_EMBEDDINGS_" : "X_LITELLM_";
+  const { deployment, ...callParams } = litellmParams;
+  return {
+    ...Object.fromEntries(
+      Object.entries(callParams).map(([key, value]) => [`${prefix}${key}`, value]),
+    ),
+    ...azureDeploymentEnv(modelProvider, deployment, embeddings),
+  };
+}
+
+/** An Azure provider's deployment name, on the env key for this model kind. */
+function azureDeploymentEnv(
+  modelProvider: LegacyModelProviderExecution,
+  deployment: unknown,
+  embeddings: boolean,
+): Record<string, string> {
+  if (
+    modelProvider.provider !== "azure" ||
+    typeof deployment !== "string" ||
+    deployment.trim() === ""
+  ) {
+    return {};
+  }
+  const key = embeddings ? "AZURE_EMBEDDINGS_DEPLOYMENT_NAME" : "AZURE_DEPLOYMENT_NAME";
+  return { [key]: deployment };
 }
