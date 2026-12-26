@@ -678,6 +678,23 @@ describe("buildEvaluatorTargetNode", () => {
   });
 });
 
+const structuredOutputs = () => [
+  {
+    identifier: "items",
+    type: "json_schema" as const,
+    json_schema: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { label: { type: "string" } },
+        required: ["label"],
+        additionalProperties: false,
+      },
+    },
+  },
+  { identifier: "summary", type: "str" as const },
+];
+
 // Prompt-identity forwarding lets nlpgo emit the PromptApiService.get +
 // Prompt.compile spans, gated on `data.configId` (see
 // services/nlpgo/app/engine/prompt_spans_emit_test.go and
@@ -742,6 +759,18 @@ describe("buildSignatureNodeFromPrompt", () => {
           targetConfig: createPromptTargetConfig(),
           cell: createCell(),
         });
+
+      /** @scenario Experiment workflows preserve the output schema of a saved prompt */
+      it("preserves the nested output schema alongside a plain output", () => {
+        const node = buildSignatureNodeFromPrompt({
+          nodeId: "target-1",
+          prompt: { ...createVersionedPrompt(), outputs: structuredOutputs() },
+          targetConfig: createPromptTargetConfig(),
+          cell: createCell(),
+        });
+
+        expect(node.data.outputs).toStrictEqual(structuredOutputs());
+      });
 
       it("forwards configId, handle and versionMetadata from the saved prompt", () => {
         const data = buildNode().data as LlmPromptConfigComponent;
@@ -859,6 +888,20 @@ describe("buildSignatureNodeFromLocalConfig", () => {
 
   describe("given a local prompt edited from a saved base", () => {
     describe("when building the signature node", () => {
+      /** @scenario Experiment workflows preserve the output schema of an edited prompt */
+      it("uses the draft's nested schema even when the saved output is plain text", () => {
+        const node = buildSignatureNodeFromLocalConfig({
+          nodeId: "target-1",
+          name: "support-router",
+          localConfig: { ...createLocalPromptConfig(), outputs: structuredOutputs() },
+          targetConfig: createTargetConfig(),
+          cell: createCell(),
+          basePrompt: createBasePrompt(),
+        });
+
+        expect(node.data.outputs).toStrictEqual(structuredOutputs());
+      });
+
       it("keeps the base prompt identity and flags promptDraft", () => {
         const node = buildSignatureNodeFromLocalConfig({
           nodeId: "target-1",
