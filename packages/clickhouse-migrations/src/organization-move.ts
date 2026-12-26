@@ -1028,6 +1028,7 @@ export class OrganizationMove {
           });
         },
         dropReturned: async (returned) => {
+          signal?.throwIfAborted();
           const only = returned.map(({ table }) => table);
           await copyOf({ kind: "late", tenantIds, window: {}, only, signal }).dropReturned({
             returned,

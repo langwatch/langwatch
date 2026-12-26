@@ -835,7 +835,7 @@ export class ClickHouseOrganizationCopy {
     return added.flat();
   }
 
-  /** Deletes again what the live target deleted while its lacking rows were added. */
+  /** Deletes again what the live target deleted and a move added after that. */
   async dropReturned({ returned }: { returned: readonly ReturnedRows[] }): Promise<void> {
     const planned = await this.planWith({ migrated: true, isCounted: false });
     for (const each of returned) {

@@ -18,12 +18,12 @@ export interface LackingRows {
   readonly expiresAt: string | null;
 }
 
-/** Rows added while the live server deleted them: they came back, and have to go again. */
+/** Rows the live server deleted and a move added again: they came back, and have to go again. */
 export interface ReturnedRows extends Pick<
   LackingRows,
   "table" | "partitions" | "key" | "version"
 > {
-  /** Conditions of the deletes the live server ran since the lacking rows were looked for. */
+  /** Conditions of the deletes the live server ran since the switch. */
   readonly deletedSince: readonly string[];
 }
 

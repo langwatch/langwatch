@@ -720,6 +720,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the staged server has the other one only
 
   @integration
+  Scenario: A deleted row that came back is deleted again after a failure
+    Given "org_1" was switched to "acme" and two of its rows reached the shared server after that
+    And the staged server deletes one of them just before the driver adds both
+    When the wait for its replicas fails, and the driver stops
+    Then the driver deletes that row again before it stops, or in the next run
+    And the staged server has the other one only
+
+  @integration
   Scenario: A late row does not hide a late delete
     Given "org_1" was switched to "acme"
     When a row of "org_1" is deleted on the shared server after that, and another one arrives there
