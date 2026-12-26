@@ -5,7 +5,8 @@
  * @see specs/setup/helm-langevals-memory.feature
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -214,8 +215,11 @@ function sumContainers(manifest: Manifest): { requests: Quantities; limits: Quan
 /** Every manifest the chart renders with these values. */
 function renderManifests(values: string[]): Manifest[] {
   const args = ["template", "lw", path.join(REPO_ROOT, CHART_DIR), "--set", "autogen.enabled=true"];
-  for (const value of values)
-    args.push(...(value.includes("=") ? ["--set", value] : ["-f", path.join(REPO_ROOT, value)]));
+  for (const value of values) {
+    // A temporary directory can have "=" in its path.
+    const isAssignment = value.includes("=") && !path.isAbsolute(value);
+    args.push(...(isAssignment ? ["--set", value] : ["-f", path.resolve(REPO_ROOT, value)]));
+  }
   return parseYaml(
     execFileSync("helm", args, {
       encoding: "utf8",
@@ -344,6 +348,20 @@ function expectBulletMatches(bullet: Bullet, workload: Workload): void {
 }
 
 const PROFILE_TOTAL = /^- Total: ~(\S+) CPU, ~(\S+) Gi RAM requests$/m;
+
+/** The example values the Helm page writes inline, by the heading each sits under. */
+const PRODUCTION_EXAMPLE = {
+  heading: "### 2. Create a Values File",
+  file: "values-production.yaml",
+};
+const HA_EXAMPLE = { heading: "## High-Availability Deployment", file: "values-ha.yaml" };
+
+/** The first YAML block of an example's section, checked by the file name it opens with. */
+function exampleValues(doc: string, { heading, file }: typeof HA_EXAMPLE): string {
+  const block = /```yaml\n([\s\S]*?)```/.exec(section(doc, heading))?.[1];
+  if (!block?.startsWith(`# ${file}`)) throw new Error(`No ${file} example under "${heading}"`);
+  return block;
+}
 
 describe("Helm sizing for the evaluations service", () => {
   describe("when a profile configures the evaluations service", () => {
@@ -571,5 +589,31 @@ describeHelm("Helm sizing as the sizing and install pages quote it", () => {
       ) ?? [];
     expectApprox(overviewCpu!, dev.cpu, "dev overlay CPU on the overview page");
     expectApprox(overviewMemory!, dev.memory, "dev overlay memory on the overview page");
+  });
+
+  /** @scenario "The Helm install page quotes the total its example values request" */
+  it.each([
+    { ...PRODUCTION_EXAMPLE, layers: [PRODUCTION_EXAMPLE] },
+    // The high availability values extend the production ones, so both are rendered.
+    { ...HA_EXAMPLE, layers: [PRODUCTION_EXAMPLE, HA_EXAMPLE] },
+  ])("matches the total above the $file example", ({ heading, file, layers }) => {
+    const doc = readRepoFile(HELM_DOC);
+    const directory = mkdtempSync(path.join(tmpdir(), "helm-page-example-"));
+    try {
+      const files = layers.map((layer) => {
+        const target = path.join(directory, layer.file);
+        writeFileSync(target, exampleValues(doc, layer));
+        return target;
+      });
+      // The examples bring their own Secrets, so they have to render without generated ones.
+      const total = totalRequests(renderWorkloads([...files, "autogen.enabled=false"]));
+      const [, cpu, memory] =
+        /requests approximately \*\*~(\S+) CPU and ~(\S+) Gi RAM\*\*/.exec(section(doc, heading)) ??
+        [];
+      expectApprox(cpu!, total.cpu, `${file} CPU on the Helm page`);
+      expectApprox(memory!, total.memory, `${file} memory on the Helm page`);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

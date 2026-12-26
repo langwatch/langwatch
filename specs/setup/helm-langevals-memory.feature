@@ -85,3 +85,11 @@ Feature: Every shipped install profile can hold the evaluations service it start
     And each profile's total, the PII model's addition, the defaults table and the Redis limit in the throughput table match the render
     And the per-profile totals on the Helm install page and the dev figure on the self-hosting overview match the render too
     And nobody sizes a cluster from a number the chart stopped using
+
+  @unit
+  Scenario: The Helm install page quotes the total its example values request
+    Given the Helm install page writes out production and high availability example values
+    And the high availability example extends the production one
+    When the chart is rendered with each example
+    Then the CPU and memory total above that example matches the render
+    And a wrong total fails naming the example it belongs to
