@@ -11,6 +11,7 @@ import {
   type WorkflowServerConfig,
 } from "@langwatch/workflow-contract";
 
+import type { WorkflowNlpRuntime } from "../../app/workflow.app.ts";
 import {
   buildStudioLambdaConfig,
   studioLambdaEgress,
@@ -46,6 +47,22 @@ function fleetClientCredentials(credentials: NlpLambdaFleetCredentials) {
   }
 
   return { accessKeyId: credentials.accessKeyId, secretAccessKey: credentials.secretAccessKey };
+}
+
+/**
+ * The one shared service, beside a fleet. Its credential (ADR-132) never reaches a
+ * per-project function, since user code there can read its invokes.
+ */
+function sharedRuntimeAt({
+  serviceUrl,
+  secrets,
+}: {
+  serviceUrl: string;
+  secrets: ScopedSecrets;
+}): Promise<WorkflowNlpRuntime> {
+  return secrets.into(nlpInternalSecret, (internalSecret) =>
+    HttpWorkflowNlpRuntimeAdapter.create({ serviceUrl, internalSecret }),
+  );
 }
 
 /**
@@ -133,6 +150,11 @@ export class HttpWorkflowChannels {
           }),
           streamInvoke: AwsNlpLambdaStreamInvokeChannel.create({ lambda }),
           invoke: AwsNlpLambdaInvokeChannel.create({ lambda: invokeLambda }),
+          ...(config.nlpServiceUrl
+            ? {
+                sharedRuntime: await sharedRuntimeAt({ serviceUrl: config.nlpServiceUrl, secrets }),
+              }
+            : {}),
           fleet: AwsNlpLambdaFleetChannel.create({ lambda, logs, logger }),
           imageUri: lambdaConfig.imageUri,
           imageOrder: lambdaConfig.imageOrder,

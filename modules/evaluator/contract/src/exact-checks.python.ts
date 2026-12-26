@@ -3,9 +3,9 @@
  * read and edited by people once its evaluator is saved as code, so it holds only its own check.
  */
 
-type Program = Readonly<{ imports: string; body: string }>;
+export type ExactCheckPython = Readonly<{ imports: string; body: string }>;
 
-export const EXACT_MATCH_CODE: Program = {
+export const EXACT_MATCH_CODE: ExactCheckPython = {
   imports: "import json\n",
   body: String.raw`def normalise(text):
     if TRIM_WHITESPACE:
@@ -122,7 +122,7 @@ class Code:
 `,
 };
 
-export const BASIC_CHECK_CODE: Program = {
+export const BASIC_CHECK_CODE: ExactCheckPython = {
   imports: "import re\n",
   body: String.raw`def holds(rule, value, text):
     if rule == "contains":
@@ -153,7 +153,7 @@ class Code:
 `,
 };
 
-export const COMPETITOR_BLOCKLIST_CODE: Program = {
+export const COMPETITOR_BLOCKLIST_CODE: ExactCheckPython = {
   imports: "import re\n",
   body: String.raw`class Code:
     def __call__(self, input: str, output: str):
@@ -188,7 +188,7 @@ const VALID = `
 
 type Format = "json" | "markdown" | "python" | "sql";
 
-export const VALID_FORMAT_CODE: Readonly<Record<Format, Program>> = {
+export const VALID_FORMAT_CODE: Readonly<Record<Format, ExactCheckPython>> = {
   json: {
     imports: "import json\n",
     body: `${INVALID}${whitespaceOnly("json")}

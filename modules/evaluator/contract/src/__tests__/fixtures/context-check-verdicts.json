@@ -1,0 +1,2532 @@
+[
+  {
+    "name": "context precision, levenshtein: the same context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, levenshtein: nothing retrieved and nothing expected",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [],
+      "expected_contexts": []
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0,
+      "details": "No contexts retrieved, but also no contexts expected, so that's a perfect precision of 1"
+    }
+  },
+  {
+    "name": "context precision, levenshtein: nothing expected",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": []
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0,
+      "details": "No contexts expected, yet some were retrieved, precision is 0"
+    }
+  },
+  {
+    "name": "context precision, levenshtein: nothing retrieved",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [],
+      "expected_contexts": [
+        "The Eiffel Tower is in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0,
+      "details": "No contexts retrieved, precision is 0"
+    }
+  },
+  {
+    "name": "context precision, levenshtein: a reworded context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, levenshtein: relevant ones first and last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.8333333332916666
+    }
+  },
+  {
+    "name": "context precision, levenshtein: the relevant one last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.3333333333
+    }
+  },
+  {
+    "name": "context precision, levenshtein: one of three retrieved",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, levenshtein: exactly half the characters",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, levenshtein: other letters in another order",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, levenshtein: text outside ASCII",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, levenshtein: long texts",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, levenshtein: a context twice",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995
+    }
+  },
+  {
+    "name": "context precision, hamming: the same context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, hamming: a reworded context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, hamming: relevant ones first and last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.8333333332916666
+    }
+  },
+  {
+    "name": "context precision, hamming: the relevant one last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.3333333333
+    }
+  },
+  {
+    "name": "context precision, hamming: one of three retrieved",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, hamming: exactly half the characters",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, hamming: other letters in another order",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, hamming: text outside ASCII",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, hamming: long texts",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, hamming: a context twice",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995
+    }
+  },
+  {
+    "name": "context precision, jaro: the same context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro: a reworded context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro: relevant ones first and last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999666667
+    }
+  },
+  {
+    "name": "context precision, jaro: the relevant one last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999666667
+    }
+  },
+  {
+    "name": "context precision, jaro: one of three retrieved",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro: exactly half the characters",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro: other letters in another order",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro: text outside ASCII",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro: long texts",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995
+    }
+  },
+  {
+    "name": "context precision, jaro: a context twice",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999666667
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: the same context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: a reworded context",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: relevant ones first and last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999666667
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: the relevant one last",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999666667
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: one of three retrieved",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: exactly half the characters",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: other letters in another order",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: text outside ASCII",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: long texts",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995
+    }
+  },
+  {
+    "name": "context precision, jaro_winkler: a context twice",
+    "evaluatorType": "ragas/context_precision",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999666667
+    }
+  },
+  {
+    "name": "context recall, levenshtein: the same context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: nothing retrieved and nothing expected",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [],
+      "expected_contexts": []
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0,
+      "details": "No contexts retrieved, but also no contexts expected, so that's a perfect recall of 1"
+    }
+  },
+  {
+    "name": "context recall, levenshtein: nothing expected",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": []
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0,
+      "details": "No contexts expected, meaning nothing was missing, so that's a perfect recall of 1"
+    }
+  },
+  {
+    "name": "context recall, levenshtein: nothing retrieved",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [],
+      "expected_contexts": [
+        "The Eiffel Tower is in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0,
+      "details": "No contexts retrieved, recall is 0"
+    }
+  },
+  {
+    "name": "context recall, levenshtein: a reworded context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: relevant ones first and last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: the relevant one last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: one of three retrieved",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.3333333333333333
+    }
+  },
+  {
+    "name": "context recall, levenshtein: exactly half the characters",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: other letters in another order",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: text outside ASCII",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: long texts",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, levenshtein: a context twice",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, hamming: the same context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, hamming: a reworded context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, hamming: relevant ones first and last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, hamming: the relevant one last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, hamming: one of three retrieved",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.3333333333333333
+    }
+  },
+  {
+    "name": "context recall, hamming: exactly half the characters",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0
+    }
+  },
+  {
+    "name": "context recall, hamming: other letters in another order",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, hamming: text outside ASCII",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, hamming: long texts",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.5
+    }
+  },
+  {
+    "name": "context recall, hamming: a context twice",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: the same context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: a reworded context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: relevant ones first and last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: the relevant one last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: one of three retrieved",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: exactly half the characters",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: other letters in another order",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: text outside ASCII",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: long texts",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro: a context twice",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: the same context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: a reworded context",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: relevant ones first and last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: the relevant one last",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: one of three retrieved",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: exactly half the characters",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: other letters in another order",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: text outside ASCII",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: long texts",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context recall, jaro_winkler: a context twice",
+    "evaluatorType": "ragas/context_recall",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0
+    }
+  },
+  {
+    "name": "context f1, levenshtein: the same context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: nothing retrieved and nothing expected",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [],
+      "expected_contexts": []
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 1.0,
+      "details": "Precision: 1.0, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: nothing expected",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": []
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0,
+      "details": "Precision: 0.0, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: nothing retrieved",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [],
+      "expected_contexts": [
+        "The Eiffel Tower is in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0,
+      "details": "Precision: 0.0, Recall: 0.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: a reworded context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: relevant ones first and last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9090909090661157,
+      "details": "Precision: 0.8333333332916666, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: the relevant one last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.4999999999625,
+      "details": "Precision: 0.3333333333, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: one of three retrieved",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.4999999999875,
+      "details": "Precision: 0.9999999999, Recall: 0.3333333333333333"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: exactly half the characters",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0,
+      "details": "Precision: 0.9999999999, Recall: 0.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: other letters in another order",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: text outside ASCII",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: long texts",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, levenshtein: a context twice",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {},
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.999999999975,
+      "details": "Precision: 0.99999999995, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: the same context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: a reworded context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: relevant ones first and last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9090909090661157,
+      "details": "Precision: 0.8333333332916666, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: the relevant one last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.4999999999625,
+      "details": "Precision: 0.3333333333, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: one of three retrieved",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.4999999999875,
+      "details": "Precision: 0.9999999999, Recall: 0.3333333333333333"
+    }
+  },
+  {
+    "name": "context f1, hamming: exactly half the characters",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.0,
+      "details": "Precision: 0.9999999999, Recall: 0.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: other letters in another order",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: text outside ASCII",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, hamming: long texts",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.6666666666444444,
+      "details": "Precision: 0.9999999999, Recall: 0.5"
+    }
+  },
+  {
+    "name": "context f1, hamming: a context twice",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "hamming"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.999999999975,
+      "details": "Precision: 0.99999999995, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: the same context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: a reworded context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: relevant ones first and last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999833333,
+      "details": "Precision: 0.9999999999666667, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: the relevant one last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999833333,
+      "details": "Precision: 0.9999999999666667, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: one of three retrieved",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: exactly half the characters",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: other letters in another order",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: text outside ASCII",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: long texts",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.999999999975,
+      "details": "Precision: 0.99999999995, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro: a context twice",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999833333,
+      "details": "Precision: 0.9999999999666667, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: the same context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: a reworded context",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: relevant ones first and last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "The Eiffel Tower is in Paris.",
+        "Bananas are rich in potassium and fibre.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "The Eiffel Tower is located in Paris.",
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999833333,
+      "details": "Precision: 0.9999999999666667, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: the relevant one last",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Bananas are rich in potassium and fibre.",
+        "Berlin is in Germany.",
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999833333,
+      "details": "Precision: 0.9999999999666667, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: one of three retrieved",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre.",
+        "Opening hours are nine to five."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: exactly half the characters",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "abcd"
+      ],
+      "expected_contexts": [
+        "abxy"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: other letters in another order",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "martha dwayne"
+      ],
+      "expected_contexts": [
+        "marhta duane"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: text outside ASCII",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "café 😀 naïve 東京"
+      ],
+      "expected_contexts": [
+        "cafe 😀 naive 東京都"
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.99999999995,
+      "details": "Precision: 0.9999999999, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: long texts",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. ",
+        "Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within "
+      ],
+      "expected_contexts": [
+        "Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. Parcels arrive within ten days. ",
+        "arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. Parcels arrive within two days. "
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.999999999975,
+      "details": "Precision: 0.99999999995, Recall: 1.0"
+    }
+  },
+  {
+    "name": "context f1, jaro_winkler: a context twice",
+    "evaluatorType": "ragas/context_f1",
+    "settings": {
+      "distance_measure": "jaro_winkler"
+    },
+    "data": {
+      "contexts": [
+        "Paris is the capital of France.",
+        "Paris is the capital of France.",
+        "Bananas are rich in potassium and fibre."
+      ],
+      "expected_contexts": [
+        "Paris is the capital of France."
+      ]
+    },
+    "langevals": {
+      "status": "processed",
+      "score": 0.9999999999833333,
+      "details": "Precision: 0.9999999999666667, Recall: 1.0"
+    }
+  }
+]

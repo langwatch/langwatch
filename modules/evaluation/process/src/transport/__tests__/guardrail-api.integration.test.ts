@@ -8,11 +8,12 @@ import {
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
-import type {
-  EvaluationApi,
-  EvaluationMonitorSummary,
-  RunEvaluatorInput,
-  SavedEvaluatorResolution,
+import {
+  type EvaluationApi,
+  type EvaluationMonitorSummary,
+  EvaluatorExecutionError,
+  type RunEvaluatorInput,
+  type SavedEvaluatorResolution,
 } from "@langwatch/evaluation-contract";
 import {
   CODE_ENGINE_ERROR_TYPES,
@@ -482,6 +483,46 @@ describe("given a guardrail whose evaluator did not judge", () => {
     expect(body.passed).toBe(false);
     expect(body.code).toBeTruthy();
     expect(body.details).toBeTruthy();
+  });
+
+  /** @scenario "A guardrail call whose check found no room in the sandbox does not pass" */
+  it("does not pass an exact check the sandbox had no room for", async () => {
+    const { post, runEvaluator } = door({
+      runEvaluator: async () => {
+        throw new EvaluatorExecutionError("Evaluator cannot be reached", {
+          httpStatus: 503,
+          retryable: true,
+        });
+      },
+    });
+
+    const { status, body } = await post("/api/guardrails/langevals/basic/evaluate", {
+      output: "Refund issued",
+    });
+
+    expect(runEvaluator).toHaveBeenCalledOnce();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ status: "error", passed: false });
+    expect(body.code).toBeTruthy();
+  });
+
+  /** @scenario "A guardrail call does not start a timed-out check again" */
+  it("runs an exact check once when the sandbox stopped it", async () => {
+    const { post, runEvaluator } = door({
+      runEvaluator: async () => ({
+        status: "error",
+        error_type: CODE_ENGINE_ERROR_TYPES.timeout,
+        details: "The code timed out and was stopped.",
+        traceback: [],
+      }),
+    });
+
+    const { body } = await post("/api/guardrails/langevals/basic/evaluate", {
+      output: "Refund issued",
+    });
+
+    expect(runEvaluator).toHaveBeenCalledOnce();
+    expect(body).toMatchObject({ code: "evaluator_timeout", passed: false });
   });
 
   describe("when it answered no pass or fail", () => {

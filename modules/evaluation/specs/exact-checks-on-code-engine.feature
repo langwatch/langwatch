@@ -4,16 +4,17 @@ Feature: Exact checks run on the code engine
   I want those checks to keep giving the same verdicts
   So that my evaluations and guardrails need no change when langevals goes away
 
-  ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist` and
-  `langevals/valid_format` keep their type, settings and results. Each runs as a short Python
-  program written from its settings, in the NLP service's code sandbox. langevals answers only a
-  guardrail call, and a server whose sandbox cannot run the program.
+  ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist`,
+  `langevals/valid_format`, `ragas/context_precision`, `ragas/context_recall` and
+  `ragas/context_f1` keep their type, settings and results. Each runs as a short Python
+  program written from its settings, in the NLP service's code sandbox, guardrails included.
+  langevals answers only a streamed chunk, and a server whose sandbox cannot run the program.
 
   Rule: the code engine answers, with nothing for the customer to set up
 
     @unit
     Scenario: An exact check runs on the code engine under its stored type
-      Given an evaluation that runs one of the four exact checks with its stored settings
+      Given an evaluation that runs one of the seven exact checks with its stored settings
       When it judges an answer
       Then the code engine runs the program for those settings, and langevals is not called
       And the verdict and the score are the evaluation's result
@@ -35,6 +36,13 @@ Feature: Exact checks run on the code engine
       Given the answer is the number 42 and the expected answer is true
       When "langevals/exact_match" runs
       Then the program reads "42" and "true"
+
+    @unit
+    Scenario: Contexts reach the program as the list of texts langevals reads
+      Given retrieved contexts that are RAG chunks and expected contexts that are texts
+      When "ragas/context_precision", "ragas/context_recall" or "ragas/context_f1" runs
+      Then the program reads two lists of texts, with empty contexts left out
+      And a missing list is refused with its field named, and no code runs
 
     @unit
     Scenario: An exact match with no text to compare is refused
@@ -59,16 +67,74 @@ Feature: Exact checks run on the code engine
       And a program that needs a library is the one recorded beside that answer
 
     @unit
+    Scenario: Long contexts are judged within a guardrail's time
+      Given 20 retrieved and 10 expected contexts of 20,000 characters, none of them alike
+      When a context check compares them
+      Then it has its score within 8 seconds
+
+    @unit
     Scenario: A setting with quotes, line breaks or code in it stays text
       Given a rule whose value is a quote, a line break and a line of Python
       When the program is written
       Then the value is one string in it, and the program runs only the check
 
+  Rule: a guardrail runs as code too, and never passes unjudged
+
+    @unit
+    Scenario: A guardrail runs on the code engine within its own time
+      Given a guardrail on a request, on a response, or on an API call
+      When it runs an exact check
+      Then the code engine runs the program, and langevals is not called
+      And the code is stopped after 10 seconds
+
+    @unit
+    Scenario: A guardrail answers while its project's function is being updated
+      Given a deployment that gives each project its own NLP function, beside one shared NLP service
+      And a project whose function is being created or updated
+      When a guardrail of that project runs an exact check
+      Then the shared service runs the program and the guardrail has its verdict
+      And the project's function is not asked
+
+    @unit
+    Scenario: A guardrail the shared service does not take runs on the project's function
+      Given a shared NLP service that is down or has no room for the run
+      When a guardrail runs an exact check
+      Then the project's own function runs the program
+      And the log names the project and why, and never the texts
+
+    @unit
+    Scenario: Customer code never runs on the shared service
+      Given a program LangWatch wrote, the texts it reads and its time limit
+      When it is sent to the shared service
+      Then the run is built from them alone: one block of code, no key and no project secret
+
+    @unit
+    Scenario: A guardrail whose check got no answer follows its failure mode
+      Given a gateway guardrail that runs an exact check
+      When the check is stopped at its time limit, or the code engine has no room for it
+      Then the check gives no verdict, and langevals is not called
+      And a guardrail that fails closed answers a retryable 503, not a block
+      And one that fails open lets the call through, listed as failed open
+      And the log names the project, the guardrail and why, and never the texts
+
+    @integration
+    Scenario: A guardrail call does not start a timed-out check again
+      Given a guardrail call that runs an exact check
+      When the check is stopped at its time limit
+      Then the call answers with passed false, and the check ran once
+
+    @integration
+    Scenario: A guardrail call whose check found no room in the sandbox does not pass
+      Given a project whose guardrail calls fail closed (ADR-282)
+      When a guardrail call runs an exact check, and the code engine has no room for it
+      Then the call answers 200 with passed false and a code
+
   Rule: langevals answers only where the code engine cannot
 
     @unit
-    Scenario: A guardrail call stays on langevals
-      When an exact check runs as a guardrail
+    Scenario: A streamed chunk stays on langevals
+      Given a gateway guardrail that reads each chunk of a streamed answer, and has 50 ms for it
+      When an exact check runs on a chunk
       Then langevals answers, and the code engine is not asked
 
     @unit
