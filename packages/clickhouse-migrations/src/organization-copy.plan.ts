@@ -64,13 +64,23 @@ export type TableCopyPlan =
   | { readonly table: string; readonly action: "skip"; readonly reason: string }
   | { readonly table: string; readonly action: "blocked"; readonly reason: string };
 
-/** Tables a server fills for itself; copying them would clash with what it wrote. */
+/**
+ * Tables a server fills for itself; copying them would clash with what it wrote. One may be on one
+ * of two servers only, so a move does not repeat its deletes there and does not wait for it.
+ */
 const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
   ["goose_db_version", "goose's own history: the target's migrations write it"],
   ["lwql_api_key_tenant_map", "LangWatchQL provisioning writes it on each server"],
   // A table of its own on a server with a pushed key map, a view elsewhere.
   ["lwql_project_keys", "LangWatchQL provisioning writes it on each server"],
 ]);
+
+/** The copy makes helper tables with such a name, and ClickHouse the ones inside a view. */
+const INTERNAL_TABLE = /^[._]/;
+
+export function isServerOwned({ table }: { table: string }): boolean {
+  return SERVER_OWNED_TABLES.has(table) || INTERNAL_TABLE.test(table);
+}
 
 /** The tenant column, in the order looked for: a project or organization id. */
 export const TENANT_COLUMNS = ["TenantId", "project_id"] as const;
@@ -201,7 +211,7 @@ function skipReasonOf({
     return "a materialized view: never copied, it fires on the target's own inserts";
   }
   if (!table.engine.endsWith("MergeTree")) return `engine ${table.engine} holds no tenant rows`;
-  if (table.name.startsWith(".") || table.name.startsWith("_")) return "an internal table";
+  if (INTERNAL_TABLE.test(table.name)) return "an internal table";
   return SERVER_OWNED_TABLES.get(table.name);
 }
 

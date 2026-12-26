@@ -10,6 +10,7 @@ import { text } from "node:stream/consumers";
 
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { isMoveNameOf, moveNameOf } from "@langwatch/clickhouse-client";
+import { nowInstant } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { assertFits } from "../organization-copy.fit.ts";
@@ -191,6 +192,25 @@ describe("given a shared server of three replicas", () => {
         "not each of 3 replicas answers for event_log",
       );
     });
+  });
+
+  /** @scenario "A table on one server only holds no writes up" */
+  it("names no table a server fills for itself as moved, changed or deleted from", async () => {
+    const tables = ["event_log", "lwql_project_keys", "lwql_api_key_tenant_map", "_helper"];
+    const rows = tables.map((table) => ({ name: table, table, partitions: ["all"], id: "0" }));
+    answers = [
+      ["system.mutations", lines(rows.map((row) => ({ ...row, command: "(DELETE WHERE 1)" })))],
+      ["system.parts", lines(rows)],
+      ["SELECT name FROM system.tables", lines(rows)],
+      ["system.merge_tree_settings", lines([{ kept: 100, value: "100" }])],
+    ];
+    const since = nowInstant();
+
+    expect(await server.movedTables()).toEqual(["event_log"]);
+    expect([...(await server.changedSince({ since })).keys()]).toEqual(["event_log"]);
+    const { mutations, incomplete } = await server.mutationsSince({ since, tenantIds: ["a"] });
+    expect(mutations.map(({ table }) => table)).toEqual(["event_log"]);
+    expect(incomplete).toEqual(["event_log"]);
   });
 
   describe("when the driver waits for the rows of two tables", () => {

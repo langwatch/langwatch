@@ -8,7 +8,7 @@ import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
 import { type Instant, nowInstant } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
-import { TENANT_COLUMNS } from "./organization-copy.plan.ts";
+import { isServerOwned, TENANT_COLUMNS } from "./organization-copy.plan.ts";
 import {
   assertCanRead,
   assertReplicasAnswer,
@@ -45,6 +45,8 @@ export interface MoveMutation {
   readonly id: string;
   readonly command: string;
 }
+
+const isMoved = ({ table }: { table: string }) => !isServerOwned({ table });
 
 export class OrganizationMoveServer {
   readonly client: ClickHouseClient;
@@ -116,9 +118,14 @@ export class OrganizationMoveServer {
     return rows.map(({ name }) => name).filter((name) => !NOT_ALIASED.has(name));
   }
 
+  /** The tables a move copies, compares and waits for. */
+  async movedTables(): Promise<string[]> {
+    return (await this.tables()).filter((table) => !isServerOwned({ table }));
+  }
+
   /** Runs each read a move makes here, some of them only once writes wait. */
   async assertReadable(): Promise<void> {
-    const tables = await this.tables();
+    const tables = await this.movedTables();
     const since = nowInstant();
     const mutation = { table: "", id: "", command: "" };
     const reads: Record<string, () => Promise<unknown>> = {
@@ -300,7 +307,7 @@ export class OrganizationMoveServer {
           AND modification_time >= toDateTime({since:UInt32}) GROUP BY table`,
       params: { database: this.database, since: Math.floor(since.epochMilliseconds / 1_000) },
     });
-    return new Map(rows.map(({ table, partitions }) => [table, partitions]));
+    return new Map(rows.filter(isMoved).map(({ table, partitions }) => [table, partitions]));
   }
 
   /**
@@ -339,7 +346,10 @@ export class OrganizationMoveServer {
         HAVING countIf(m.is_done) >= {kept:UInt32} AND min(m.create_time) >= toDateTime({since:UInt32})`,
       params: { ...params, kept: await this.finishedMutationsKept() },
     });
-    return { mutations, incomplete: incomplete.map(({ table }) => table) };
+    return {
+      mutations: mutations.filter(isMoved),
+      incomplete: incomplete.filter(isMoved).map(({ table }) => table),
+    };
   }
 
   /** The tables where some of `mutations` have not ended on every replica. */

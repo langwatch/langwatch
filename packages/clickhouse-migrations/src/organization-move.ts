@@ -213,6 +213,7 @@ export class OrganizationMove {
   private readonly repeated = new Set<string>();
   /** Every tenant of the organization this run has seen, one deleted meanwhile included. */
   private readonly tenants = new Set<string>();
+  private targetTables: ReadonlySet<string> = new Set();
 
   private constructor(private readonly options: OrganizationMoveOptions) {
     this.timing = { ...MOVE_TIMING, ...options.timing };
@@ -342,6 +343,7 @@ export class OrganizationMove {
         throw new OrganizationMoveStoppedError(reason, { cause: error });
       });
     }
+    this.targetTables = new Set(await target.movedTables());
     await this.options.memory?.assertReadable().catch((error: unknown) => {
       throw new OrganizationMoveStoppedError(messageOf(error), { cause: error });
     });
@@ -368,7 +370,7 @@ export class OrganizationMove {
     await this.waitForMutations({ mutations, withinMs: MUTATIONS_END_WITHIN_MS });
     await this.readTenants();
     const since = await ledger.now();
-    await source.settle({ tables: await source.tables() });
+    await source.settle({ tables: await source.movedTables() });
     this.assertLeased();
     const report = await this.whileLeased((signal) =>
       copyOf({ kind: "full", tenantIds: [...this.tenants], window: {}, signal }).copy(),
@@ -496,7 +498,7 @@ export class OrganizationMove {
       await this.whileLeased(async (signal) => this.options.memory?.untilRoom(signal));
       const began = performance.now();
       const since = await ledger.now();
-      await source.settle({ tables: await source.tables() });
+      await source.settle({ tables: await source.movedTables() });
       const settledAt = performance.now();
       const { incomplete } = await this.repeatMutations({
         since: copiedSince,
@@ -702,7 +704,9 @@ export class OrganizationMove {
       );
     }
     await this.copyLast({ since, only, signal });
-    await target.settle({ tables: only, withinMs });
+    // One the target lacks is never copied: the first copy refuses any other. None answers for it.
+    const onTarget = only.filter((table) => this.targetTables.has(table));
+    await target.settle({ tables: onTarget, withinMs });
     const { differences, source: held } = await contents.differences({
       tenantIds: [...this.tenants],
       partitions: changed,

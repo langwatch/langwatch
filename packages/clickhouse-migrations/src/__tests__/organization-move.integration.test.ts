@@ -7,9 +7,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { rowsOf } from "../organization-copy.replicas.ts";
+import { OrganizationMoveServer } from "../organization-move.server.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
 const UNEXPECTED = /Different|tries again|Opened again/;
+const UNEXPECTED_OR_REPEATED = /Different|tries again|Opened again|Repeated/;
+/** On the organization's own server only: one LangWatchQL fills, and one without a tenant. */
+const OWN_TABLES = ["lwql_project_keys", "own_notes"];
+const OWN_TABLE = "(KeyHash String, Owner String) ENGINE = MergeTree ORDER BY KeyHash";
+
+type Client = MoveHarness["own"];
+
+async function onEachOwnTable({ own, query }: { own: Client; query: (table: string) => string }) {
+  for (const table of OWN_TABLES) await own.command({ query: query(table) });
+}
+
+async function writeOwnTables({ own }: { own: Client }) {
+  await onEachOwnTable({
+    own,
+    query: (table) => `INSERT INTO ${table} VALUES ('k1', 'project_a')`,
+  });
+  await own.command({ query: "ALTER TABLE lwql_project_keys DELETE WHERE Owner = 'project_a'" });
+}
 
 describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", () => {
   let harness: MoveHarness;
@@ -54,6 +73,28 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
     expect(harness.said.filter((line) => line.startsWith("Repeated"))).toEqual([
       "Repeated 1 deletes and updates on the target",
     ]);
+  }, 180_000);
+
+  /** @scenario "A table on one server only holds no writes up" */
+  it("waits for no table that the shared server lacks, and repeats no delete there", async () => {
+    const { shared, own } = harness;
+    await move({ direction: "out" });
+    await onEachOwnTable({ own, query: (table) => `CREATE TABLE ${table} ${OWN_TABLE}` });
+    const settled = vi.spyOn(OrganizationMoveServer.prototype, "settle");
+    await move({
+      direction: "back",
+      afterStep: async (step) => {
+        if (step === "prepared") await writeOwnTables({ own });
+      },
+    });
+    // The last wait of a move is for the server it goes to.
+    const waitedFor = settled.mock.lastCall?.[0].tables;
+    settled.mockRestore();
+
+    expect(waitedFor).not.toContain("lwql_project_keys");
+    expect(waitedFor).not.toContain("own_notes");
+    expect(await harness.tracesOn(shared)).toEqual(["g1", "t1", "t2", "t3"]);
+    expect(harness.said.filter((line) => UNEXPECTED_OR_REPEATED.test(line))).toEqual([]);
   }, 180_000);
 
   /** @scenario "A repeated delete reaches the rows of one organization alone" */

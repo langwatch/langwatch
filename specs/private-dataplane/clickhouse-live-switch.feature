@@ -590,6 +590,16 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the shared server has its rows as they were on its own server
     And the only delete repeated there is the app's
 
+  # LangWatchQL fills its key table on the organization's own server. The shared server has no such
+  # table, so no replica there would ever answer for it, and the hold would run to its limit.
+  @integration @unit
+  Scenario: A table on one server only holds no writes up
+    Given tables the shared server lacks, one of them filled by LangWatchQL
+    And both get a row just before writes wait
+    When the organization moves back to the shared server
+    Then the move waits for neither of them there
+    And no delete of the LangWatchQL table is repeated there
+
   @integration @unit
   Scenario: A repeated delete reaches the rows of one organization alone
     Given a delete on the organization's own server that names no tenant
