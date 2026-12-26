@@ -1037,7 +1037,12 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     renderSaved();
     await user().click(await screen.findByTestId("engine-pii"));
     await save();
-    await user().click(await screen.findByTestId("save-version"));
+    const saveVersion = await screen.findByTestId("save-version");
+    // The save dialog hides all that is outside it a frame after it opens: the price dialog too,
+    // were it open by then.
+    const behind = screen.getByTestId("save-evaluator");
+    await waitFor(() => expect(behind.closest("[aria-hidden=true]")).not.toBeNull());
+    await user().click(saveVersion);
 
     const price = await screen.findByTestId("pii-price-dialog");
     await user().click(within(price).getByRole("button", { name: "Cancel" }));
