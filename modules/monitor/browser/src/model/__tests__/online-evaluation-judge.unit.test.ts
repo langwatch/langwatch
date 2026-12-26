@@ -520,6 +520,32 @@ describe("given a Decision model draft the cost strip prices", () => {
     expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
   });
 
+  /** @scenario "A draft at its saved limits is estimated" */
+  it("takes a draft whose questions, categories and reasons fill their limits", () => {
+    const at = (count: number, name: string) =>
+      Array.from({ length: count }, (_, index) => ({
+        name: `${name}_${index}`,
+        description: "d".repeat(500),
+      }));
+    const engine = estimateEngineOf({
+      ...DECISION,
+      resultType: "category",
+      prompt: "p".repeat(100_000),
+      categories: at(255, "category"),
+      questions: Array.from({ length: 4 }, (_, index) => ({
+        id: `question_${index + 1}`,
+        kind: "category" as const,
+        instructions: "q".repeat(2_000),
+        options: at(20, "answer"),
+      })),
+      reasons: Array.from({ length: 12 }, (_, index) => `${"r".repeat(60)}_${index}`),
+    });
+
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
+    // Well past what a server takes in a URL, so the strip sends it in a request's body.
+    expect(JSON.stringify(engine).length).toBeGreaterThan(200_000);
+  });
+
   /** @scenario "The estimate counts the questions a save keeps" */
   it.each([
     { name: "a blank question", questions: [{ ...score, instructions: " " }], count: 1 },

@@ -158,6 +158,8 @@ const store = vi.hoisted(() => ({
     | { kind: "found"; monitor: unknown },
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   estimated: [] as unknown[],
+  /** How each estimate was sent: a long draft asks to go in a request's body. */
+  estimateContexts: [] as unknown[],
   estimate: undefined as unknown,
   refetched: [] as string[],
   projectMonitors: [] as unknown[],
@@ -544,9 +546,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
             },
             estimateOnlineEvaluationCost: {
-              useQuery: (input: unknown, options: { enabled: boolean }) => {
+              useQuery: (
+                input: unknown,
+                options: { enabled: boolean; trpc?: { context?: unknown } },
+              ) => {
                 if (!options.enabled) return answered(undefined);
                 store.estimated.push(input);
+                store.estimateContexts.push(options.trpc?.context);
                 return answered(store.estimate);
               },
             },
@@ -728,6 +734,7 @@ beforeEach(() => {
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
+  store.estimateContexts = [];
   store.estimate = undefined;
   store.refetched = [];
   store.projectMonitors = [];
@@ -1556,6 +1563,26 @@ describe("given a priced model", () => {
     expect(screen.queryByText(/per 1,000/)).toBeNull();
     expect(screen.getByTestId("test-plan")).not.toHaveTextContent("billed");
     expect(screen.getByTestId("test-plan")).not.toHaveTextContent("to run");
+  });
+
+  /** @scenario "The cost strip says hosted models are off for the organization" */
+  it("says hosted models are off, not that the model has no price", async () => {
+    store.preview = MATCHED_PREVIEW;
+    store.estimate = estimateOf({
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", detail: "hosted_off", tokensPerCall: 300, sizedFrom: "sample" },
+    });
+    renderNew();
+    await pickEngine("decision");
+    await pickModel(/LangWatch Instant/);
+    await waitFor(
+      () => expect(stripNote()).toHaveTextContent(/^Hosted models are off for this organization$/),
+      { timeout: 3000 },
+    );
+    expect(strip()).toHaveTextContent("Not priced");
+    expect(screen.getByTestId("test-plan")).not.toHaveTextContent("billed");
+    expect(store.estimateContexts.at(-1)).toEqual({ longInput: true });
   });
 
   /** @scenario "A call whose size could not be read is not billed to an own model" */

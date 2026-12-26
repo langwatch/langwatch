@@ -135,3 +135,9 @@ Feature: A decision model judge asks several questions in one request, with a re
     When its engine is read with the legacy fields still naming a decision model
     Then the questions and reasons are read with it
     And once the legacy fields name another model, the LLM judge engine is read without them
+
+  @unit
+  Scenario: No request asks a score question on more than ten levels
+    Given an engine with a score question
+    When its range is not 2 to 10 whole levels
+    Then it is refused before a call writes the levels out, on a save, a test and an estimate

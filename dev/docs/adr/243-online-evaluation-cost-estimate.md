@@ -83,7 +83,9 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    - **One route rule.** A decision draft is put to the rule the judge routes by
      (`EvaluationJudgeRouteService`), with the questions a run sends: the verdict, each extra
      question in its own words and the reason, built by the rules a run builds them by. A caller
-     that sends only a count has the prompt repeated for each question it does not name. The
+     that sends only a count has the prompt repeated for each question it does not name. An extra
+     question is held to the limits of a saved one, 2 to 10 score levels among them, because every
+     level is written out to price it; a verdict on a wider scale is asked as ten levels. The
      flags, the route table and the case with no hosted classifier (ADR-190 decision 18) are read
      there and nowhere else. The rule also routes guardrails; the online evaluation editor writes
      none, so the estimate never asks for one.
@@ -105,7 +107,8 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    - **The basis is a closed list.** A published client refuses a basis it does not know, so what
      is new goes in the optional `detail` and the basis keeps the nearest value it had.
    - **No hosted model, no price.** Where LangWatch's hosted model is off for the organization, or
-     nothing deployed can answer the kind asked, a run is skipped, so the draft is unpriced. The
+     nothing deployed can answer the kind asked, a run is skipped, so the draft is unpriced. The first
+     case carries the detail `hosted_off`, and the strip says hosted models are off. The
      editor, a REST caller and a backfill preview all get the same answer.
    - **The answer's length is the one measured number.** The prompt, the text and the rates are
      known before the call; how many tokens an LLM writes is not. `INSTANT_EVAL_JUDGE_PRICING` may
@@ -181,6 +184,8 @@ monitor's cap beside the estimate without changing this read.
 - ADR-235 and ADR-239 (match plan), ADR-238 (online LLM judge), ADR-240 (Instant Evals questions),
   ADR-241 (daily cap)
 
-**Own decision model.** A draft that runs on the organization's own decision model has no price (basis `unpriced` with the detail `own_model`, and the call's input tokens), never the hosted rate: its provider bills it, not LangWatch. The strip says so, and a project with no decision model shows no cost for one.
+**Own decision model.** A draft that runs on the organization's own decision model has no price (basis `unpriced` with the detail `own_model`, and the call's input tokens), never the hosted rate: its provider bills it, not LangWatch. One that cannot run (no key, or a provider that is off) is skipped, so it is unpriced with no detail. The strip says so, and a project with no decision model shows no cost for one.
+
+**A long draft.** A draft at its saved limits is longer than a URL may be, so the strip sends this read as a POST with the draft in its body (`context: { longInput: true }` in `packages/browser/src/wire/transport.ts`).
 
 **The evaluator page** reads the same estimate for the price beside its model and the cost of a test run, and shows neither while the picked model cannot be priced.

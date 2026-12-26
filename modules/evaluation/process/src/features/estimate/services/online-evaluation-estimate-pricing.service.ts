@@ -4,10 +4,9 @@
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
-import {
-  estimateInstantEvalRequestTokens,
-  type InstantEvalJudgeApi,
-  type InstantEvalJudgeRouteRequest,
+import type {
+  InstantEvalJudgeApi,
+  InstantEvalJudgeRouteRequest,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   customRateAttributesOf,
@@ -26,6 +25,7 @@ import type {
 import {
   estimatedDecisionCallOf,
   priceEstimateCall,
+  type UnpricedDecision,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
 import type { EstimateMedia } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateRatesService } from "./online-evaluation-estimate-rates.service.ts";
@@ -77,17 +77,16 @@ export class OnlineEvaluationEstimatePricingService {
       engine,
       textBytes,
       media,
-      isOwnModel: routed === "own_model",
-      routedJudge: routed === "own_model" ? undefined : routed,
+      ...(typeof routed === "string" ? { unpriced: routed } : { routedJudge: routed }),
       priceModelCall: (call) =>
         rates.readable ? this.#priceModelCall({ ...call, rates: rates.rates }) : null,
     });
   }
 
   /**
-   * What the judge would charge this draft's call on the route it would send (no price where no
-   * hosted model may answer it), or that the organization's own model runs it. Undefined for a
-   * call the single hosted classifier answers and for an estimate that cannot be read.
+   * What the judge would charge this draft's call on the route it would send, or why no price of
+   * ours fits it. Undefined for a call the single hosted classifier answers and for an estimate
+   * that cannot be read.
    */
   async #routedOf({
     input: { projectId, engine },
@@ -96,16 +95,12 @@ export class OnlineEvaluationEstimatePricingService {
     input: OnlineEvaluationEstimateInput;
     textBytes: number;
   }): Promise<
-    "own_model" | Readonly<{ priceUsd: number | null; judgedTokens: number }> | undefined
+    UnpricedDecision | Readonly<{ priceUsd: number | null; judgedTokens: number }> | undefined
   > {
     if (engine.kind !== "decision") return undefined;
     const call = estimatedDecisionCallOf({ engine, textBytes });
     const chosen = await this.#routeOf({ projectId, model: engine.model, call });
-    // The organization's own model is billed by its provider: never priced at our hosted rate.
-    if (chosen === "own_model") return chosen;
-    if (chosen === "hosted_off") {
-      return { priceUsd: null, judgedTokens: estimateInstantEvalRequestTokens(call) };
-    }
+    if (typeof chosen === "string") return chosen;
     try {
       // Asked with no route too: where no hosted classifier answers, the judge gives the call one.
       const estimate = await this.deps.judges.routedJudgeEstimate({ ...chosen, ...call });
@@ -129,14 +124,15 @@ export class OnlineEvaluationEstimatePricingService {
     projectId: string;
     model: string | undefined;
     call: ReturnType<typeof estimatedDecisionCallOf>;
-  }): Promise<"own_model" | "hosted_off" | Readonly<{ route?: InstantEvalJudgeRouteRequest }>> {
+  }): Promise<UnpricedDecision | Readonly<{ route?: InstantEvalJudgeRouteRequest }>> {
     const pick = model === undefined ? {} : instantEvalJudgePickOf(model);
     try {
       const resolved = await this.deps.modelProviders.resolveDecisionModel({
         projectId,
         ...(pick.decisionModel === undefined ? {} : { model: pick.decisionModel }),
       });
-      if (resolved.kind !== "langwatch") return "own_model";
+      if (resolved.kind === "own") return "own_model";
+      if (resolved.kind === "own_unavailable") return resolved.kind;
       const organizationId = await this.deps.projects.findOrganizationId(projectId);
       if (await this.deps.judgeRouting.isHostedOff({ projectId, organizationId })) {
         return "hosted_off";

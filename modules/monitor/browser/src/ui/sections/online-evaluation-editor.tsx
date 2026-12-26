@@ -145,16 +145,19 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
   return judge.resultType === "score" ? "score" : "verdict";
 }
 
-/** A call's price for Test it; none on an own decision model, which LangWatch does not bill. */
+/**
+ * A call's price for Test it. A decision call with none is billed by the own model's provider or
+ * skipped, so nothing is said of it; any other call is billed at a price not known here.
+ */
 function pricedAs({
   costPerCallUsd,
-  pricing,
-}: Pick<
-  Extract<CostEstimate, { status: "estimated" }>["estimate"],
-  "costPerCallUsd" | "pricing"
->): TestEstimate {
+  engine,
+}: {
+  costPerCallUsd: number | null;
+  engine: OnlineEvaluationForm["judge"]["engine"];
+}): TestEstimate {
   if (costPerCallUsd !== null) return { costPerCallUsd };
-  return pricing.detail === "own_model" ? {} : { isUnpriced: true };
+  return engine === "decision" ? {} : { isUnpriced: true };
 }
 
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
@@ -166,12 +169,12 @@ function testEstimateOf({
   engine: OnlineEvaluationForm["judge"]["engine"];
 }): TestEstimate {
   if (estimate.status !== "estimated") return {};
-  const { matched, window } = estimate.estimate;
+  const { matched, window, costPerCallUsd } = estimate.estimate;
   const isWholeCount = window.days === 7 && !matched.isAtLeast;
   const isPriced = estimate.engine === engine && !estimate.withheld;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(isPriced ? pricedAs(estimate.estimate) : {}),
+    ...(isPriced ? pricedAs({ costPerCallUsd, engine }) : {}),
   };
 }
 

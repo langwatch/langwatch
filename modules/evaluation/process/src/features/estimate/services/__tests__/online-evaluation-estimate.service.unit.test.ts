@@ -1121,6 +1121,29 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(estimatedCalls[0]?.questions).toEqual(sent.questions);
       });
 
+      /** @scenario "A score with one bound is priced on the scale a run asks" */
+      it.each([
+        { name: "only the highest", settings: { max: 5 }, range: { min: 0, max: 5 } },
+        { name: "only the lowest", settings: { min: -3 }, range: { min: -3, max: 1 } },
+      ])("fills in the bound left out where $name is set", async ({ settings, range }) => {
+        const { service, estimatedCalls } = serviceOf({ flagsOn });
+        const asks = onlineEvaluationEstimateAsksOf({ engine: { resultType: "score" }, settings });
+        await service.estimate(inputOf({ engine: { ...engine, ...asks } }), BY);
+
+        expect(estimatedCalls[0]?.questions).toMatchObject([{ kind: "score", range }]);
+      });
+
+      /** @scenario "No estimate writes out more levels than a judge asks" */
+      it("prices a verdict on a very wide scale on ten levels, as a run asks it", async () => {
+        const { service, estimatedCalls } = serviceOf({ flagsOn });
+        const range = { min: 0, max: 1_000_000_000 };
+        await service.estimate(inputOf({ engine: { ...engine, resultType: "score", range } }), BY);
+
+        expect(estimatedCalls[0]?.questions).toMatchObject([
+          { kind: "score", range: { min: 1, max: 10 } },
+        ]);
+      });
+
       /** @scenario "A draft that only counts its questions is priced with the prompt for each" */
       it("repeats the prompt for each question that is counted and not named", async () => {
         const { service, estimatedCalls } = serviceOf({ flagsOn });
@@ -1143,8 +1166,7 @@ describe("OnlineEvaluationEstimateService", () => {
           });
           const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 
-          expect(estimate.pricing.basis).toBe("unpriced");
-          expect(estimate.pricing).not.toHaveProperty("detail");
+          expect(estimate.pricing).toMatchObject({ basis: "unpriced", detail: "hosted_off" });
           expect(estimate.pricing.tokensPerCall).toBeGreaterThan(1_000);
           expect(estimate.costPerCallUsd).toBeNull();
           expect(estimate.costPerDayUsd).toBeNull();
@@ -1241,8 +1263,8 @@ describe("OnlineEvaluationEstimateService", () => {
         expect(routedCalls).toEqual([]);
       });
 
-      /** @scenario "A draft on the organization's own decision model is not priced at our rate" */
-      it("leaves an own model whose key is unavailable unpriced too", async () => {
+      /** @scenario "A draft on an own decision model that cannot run is not said to be billed" */
+      it("leaves an own model whose key is unavailable unpriced, with no word of who bills it", async () => {
         const { service } = serviceOf({
           decisionModel: {
             kind: "own_unavailable",
@@ -1252,7 +1274,9 @@ describe("OnlineEvaluationEstimateService", () => {
         });
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 
-        expect(estimate.pricing).toMatchObject({ basis: "unpriced", detail: "own_model" });
+        expect(estimate.pricing.basis).toBe("unpriced");
+        expect(estimate.pricing).not.toHaveProperty("detail");
+        expect(estimate.costPerCallUsd).toBeNull();
         expect(estimate.costPerDayUsd).toBeNull();
       });
     });

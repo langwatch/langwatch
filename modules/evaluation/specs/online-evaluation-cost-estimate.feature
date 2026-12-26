@@ -252,6 +252,32 @@ Feature: Cost strip for a draft online evaluation
       Then the draft is taken as it stands
 
     @unit
+    Scenario: No estimate writes out more levels than a judge asks
+      Given a draft with an extra score question
+      When its range is not 2 to 10 whole levels
+      Then the draft is refused, naming the range
+      And a verdict on a wider scale is priced on ten levels, as a run asks it
+
+    @unit
+    Scenario: A draft past what a save takes is refused
+      Given a draft whose extra questions, their answers or its reasons are past the saved limits
+      Or two extra questions with the same id, or one with an id the run itself uses
+      When the viewer asks for the estimate
+      Then the draft is refused
+
+    @unit
+    Scenario: A category check is estimated up to the answers a judge runs
+      Given a category check with 255 categories
+      When the viewer asks for the estimate
+      Then the draft is taken, and one with 256 is refused
+
+    @unit
+    Scenario: A score with one bound is priced on the scale a run asks
+      Given a score check that sets only its lowest or only its highest score
+      When the viewer asks for the estimate
+      Then the bound left out is the one a run fills in, 0 or 1, and the other one is kept
+
+    @unit
     Scenario: A decision call is priced on each question's own words
       Given a Decision model draft with extra questions much shorter than its prompt
       Or one with extra questions much longer than its prompt
@@ -269,7 +295,7 @@ Feature: Cost strip for a draft online evaluation
     Scenario: A draft no hosted model may answer has no price
       Given LangWatch's hosted model is switched off for the organization
       When the estimate of a draft on it is asked for, from the editor, over REST or for a backfill
-      Then the cost reads as unpriced, because a run of it is skipped
+      Then the cost reads as unpriced and says hosted models are off, because a run is skipped
       And the matches and calls are still counted
 
     @unit
@@ -277,7 +303,7 @@ Feature: Cost strip for a draft online evaluation
       Given a published client that refuses a basis it does not know
       When an estimate is priced as routed or runs on the organization's own Decision model
       Then the basis is one the client knows: the decision rate, or unpriced
-      And an optional field says which of the two it is
+      And an optional field says what the basis leaves out
 
     @unit
     Scenario: A decision call is priced on the text the judge sends
@@ -315,6 +341,13 @@ Feature: Cost strip for a draft online evaluation
       And a call that is unpriced because its size could not be read says no such thing
       And the matches and calls are still counted
       And no route is asked for
+
+    @unit
+    Scenario: A draft on an own decision model that cannot run is not said to be billed
+      Given the draft names the organization's own decision model
+      And its provider has no key, is switched off or is not there
+      When the viewer asks for the estimate
+      Then the cost reads as unpriced, and nothing says a provider bills the call
 
     @unit
     Scenario: The routed Instant flag changes no other engine's estimate

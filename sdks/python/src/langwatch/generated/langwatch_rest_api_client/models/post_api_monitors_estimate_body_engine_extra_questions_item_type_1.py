@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+
+from attrs import define as _attrs_define
+
+from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.post_api_monitors_estimate_body_engine_extra_questions_item_type_1_range import (
+        PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range,
+    )
+
+
+T = TypeVar("T", bound="PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1")
+
+
+@_attrs_define
+class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1:
+    """
+    Attributes:
+        kind (Literal['score']):
+        instructions (str):
+        range_ (PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range):
+        id (str | Unset):
+    """
+
+    kind: Literal["score"]
+    instructions: str
+    range_: PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range
+    id: str | Unset = UNSET
+
+    def to_dict(self) -> dict[str, Any]:
+        kind = self.kind
+
+        instructions = self.instructions
+
+        range_ = self.range_.to_dict()
+
+        id = self.id
+
+        field_dict: dict[str, Any] = {}
+
+        field_dict.update(
+            {
+                "kind": kind,
+                "instructions": instructions,
+                "range": range_,
+            }
+        )
+        if id is not UNSET:
+            field_dict["id"] = id
+
+        return field_dict
+
+    @classmethod
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.post_api_monitors_estimate_body_engine_extra_questions_item_type_1_range import (
+            PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range,
+        )
+
+        d = dict(src_dict)
+        kind = cast(Literal["score"], d.pop("kind"))
+        if kind != "score":
+            raise ValueError(f"kind must match const 'score', got '{kind}'")
+
+        instructions = d.pop("instructions")
+
+        range_ = PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range.from_dict(d.pop("range"))
+
+        id = d.pop("id", UNSET)
+
+        post_api_monitors_estimate_body_engine_extra_questions_item_type_1 = cls(
+            kind=kind,
+            instructions=instructions,
+            range_=range_,
+            id=id,
+        )
+
+        return post_api_monitors_estimate_body_engine_extra_questions_item_type_1

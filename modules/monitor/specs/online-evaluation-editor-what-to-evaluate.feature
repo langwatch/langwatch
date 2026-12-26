@@ -210,6 +210,18 @@ Feature: What to evaluate in the online evaluation editor
     And Test it shows no price and does not say the calls are billed
 
   @integration
+  Scenario: The cost strip says hosted models are off for the organization
+    When the picked Decision model is hosted and hosted models are off for the organization
+    Then the cost reads "Not priced" and the strip says "Hosted models are off for this organization"
+    And Test it does not say the calls are billed
+
+  @unit
+  Scenario: A draft at its saved limits is estimated
+    Given a Decision model draft with its prompt, questions, categories and reasons at the saved limits
+    When the strip asks for the estimate
+    Then the estimate takes the draft, which is sent in the body of a request and not in its URL
+
+  @integration
   Scenario: A call whose size could not be read is not billed to an own model
     When a hosted Decision model's estimate is unpriced because the call's size could not be read
     Then the strip says the size of a call could not be read

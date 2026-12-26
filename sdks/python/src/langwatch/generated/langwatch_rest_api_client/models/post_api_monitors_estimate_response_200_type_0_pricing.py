@@ -28,7 +28,8 @@ class PostApiMonitorsEstimateResponse200Type0Pricing:
         sized_from (None | PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0):
         detail (PostApiMonitorsEstimateResponse200Type0PricingDetail | Unset): What the basis leaves out.
             routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because
-            the organization's own Decision model is billed by its provider.
+            the organization's own Decision model is billed by its provider. hosted_off: unpriced because LangWatch's hosted
+            models are off for the organization, so a run is skipped.
     """
 
     basis: PostApiMonitorsEstimateResponse200Type0PricingBasis

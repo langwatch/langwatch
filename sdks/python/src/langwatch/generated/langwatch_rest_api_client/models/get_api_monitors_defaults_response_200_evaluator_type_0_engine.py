@@ -17,8 +17,14 @@ if TYPE_CHECKING:
     from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_categories_item import (
         GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem,
     )
-    from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item import (
-        GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem,
+    from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_0 import (
+        GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0,
+    )
+    from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_1 import (
+        GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1,
+    )
+    from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_2 import (
+        GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2,
     )
     from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_range import (
         GetApiMonitorsDefaultsResponse200EvaluatorType0EngineRange,
@@ -44,11 +50,13 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
         result_type (GetApiMonitorsDefaultsResponse200EvaluatorType0EngineResultType | Unset): What a Decision model's
             verdict question answers; absent, pass or fail.
         range_ (GetApiMonitorsDefaultsResponse200EvaluatorType0EngineRange | Unset): A score verdict's lowest and
-            highest score.
+            highest score; unset, a bound reads as 0 or 1.
         categories (list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem] | Unset): A category
             verdict's answers.
-        extra_questions (list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem] | Unset): The
-            questions a Decision model asks beside its verdict, each in its own words.
+        extra_questions (list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0 |
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1 |
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2] | Unset): The questions a Decision
+            model asks beside its verdict, each in its own words.
         reasons (list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineReasonsItem] | Unset): The reasons a Decision
             model picks from when the check fails.
     """
@@ -60,10 +68,24 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
     result_type: GetApiMonitorsDefaultsResponse200EvaluatorType0EngineResultType | Unset = UNSET
     range_: GetApiMonitorsDefaultsResponse200EvaluatorType0EngineRange | Unset = UNSET
     categories: list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem] | Unset = UNSET
-    extra_questions: list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem] | Unset = UNSET
+    extra_questions: (
+        list[
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0
+            | GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1
+            | GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2
+        ]
+        | Unset
+    ) = UNSET
     reasons: list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineReasonsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_0 import (
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0,
+        )
+        from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_1 import (
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1,
+        )
+
         kind = self.kind.value
 
         model = self.model
@@ -91,7 +113,20 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
         if not isinstance(self.extra_questions, Unset):
             extra_questions = []
             for extra_questions_item_data in self.extra_questions:
-                extra_questions_item = extra_questions_item_data.to_dict()
+                extra_questions_item: dict[str, Any]
+                if isinstance(
+                    extra_questions_item_data,
+                    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0,
+                ):
+                    extra_questions_item = extra_questions_item_data.to_dict()
+                elif isinstance(
+                    extra_questions_item_data,
+                    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1,
+                ):
+                    extra_questions_item = extra_questions_item_data.to_dict()
+                else:
+                    extra_questions_item = extra_questions_item_data.to_dict()
+
                 extra_questions.append(extra_questions_item)
 
         reasons: list[dict[str, Any]] | Unset = UNSET
@@ -132,8 +167,14 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
         from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_categories_item import (
             GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem,
         )
-        from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item import (
-            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem,
+        from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_0 import (
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0,
+        )
+        from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_1 import (
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1,
+        )
+        from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_2 import (
+            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2,
         )
         from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_range import (
             GetApiMonitorsDefaultsResponse200EvaluatorType0EngineRange,
@@ -177,15 +218,54 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
                 categories.append(categories_item)
 
         _extra_questions = d.pop("extraQuestions", UNSET)
-        extra_questions: list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem] | Unset = UNSET
+        extra_questions: (
+            list[
+                GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0
+                | GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1
+                | GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2
+            ]
+            | Unset
+        ) = UNSET
         if _extra_questions is not UNSET:
             extra_questions = []
             for extra_questions_item_data in _extra_questions:
-                extra_questions_item = (
-                    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem.from_dict(
-                        extra_questions_item_data
+
+                def _parse_extra_questions_item(
+                    data: object,
+                ) -> (
+                    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0
+                    | GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1
+                    | GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2
+                ):
+                    try:
+                        if not isinstance(data, dict):
+                            raise TypeError()
+                        extra_questions_item_type_0 = (
+                            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0.from_dict(data)
+                        )
+
+                        return extra_questions_item_type_0
+                    except (TypeError, ValueError, AttributeError, KeyError):
+                        pass
+                    try:
+                        if not isinstance(data, dict):
+                            raise TypeError()
+                        extra_questions_item_type_1 = (
+                            GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1.from_dict(data)
+                        )
+
+                        return extra_questions_item_type_1
+                    except (TypeError, ValueError, AttributeError, KeyError):
+                        pass
+                    if not isinstance(data, dict):
+                        raise TypeError()
+                    extra_questions_item_type_2 = (
+                        GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2.from_dict(data)
                     )
-                )
+
+                    return extra_questions_item_type_2
+
+                extra_questions_item = _parse_extra_questions_item(extra_questions_item_data)
 
                 extra_questions.append(extra_questions_item)
 

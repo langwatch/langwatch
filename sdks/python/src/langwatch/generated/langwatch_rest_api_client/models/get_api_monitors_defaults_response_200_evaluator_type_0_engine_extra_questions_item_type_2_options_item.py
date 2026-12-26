@@ -7,11 +7,11 @@ from attrs import define as _attrs_define
 
 from ..types import UNSET, Unset
 
-T = TypeVar("T", bound="GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemOptionsItem")
+T = TypeVar("T", bound="GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2OptionsItem")
 
 
 @_attrs_define
-class GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemOptionsItem:
+class GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2OptionsItem:
     """
     Attributes:
         name (str):
@@ -45,9 +45,9 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemOpt
 
         description = d.pop("description", UNSET)
 
-        get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_options_item = cls(
+        get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_2_options_item = cls(
             name=name,
             description=description,
         )
 
-        return get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_options_item
+        return get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_2_options_item

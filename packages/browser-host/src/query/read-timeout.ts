@@ -50,22 +50,25 @@ function eitherSignal(
 }
 
 /**
- * A fetch that gives up on a GET after `timeoutMs`. tRPC sends queries as GET and mutations as
- * POST; only a read is limited, since a write the server may still apply must not be sent twice.
+ * A fetch that gives up on a read after `timeoutMs`: a GET, or any call when `isReadByPost`. A
+ * write is never limited, since one the server may still apply must not be sent twice.
  */
 export function readTimeoutFetch({
   fetch,
   timeoutMs = UI_READ_TIMEOUT_MS,
+  isReadByPost = false,
 }: {
   /** The fetch to send on. Defaults to the browser's, looked up per call. */
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
+  /** This fetch carries only reads whose input goes in the body of a POST. */
+  isReadByPost?: boolean;
 } = {}): typeof globalThis.fetch {
   return (input, init) => {
     const send = fetch ?? globalThis.fetch;
     const request = input instanceof Request ? input : undefined;
     const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
-    if (method !== "GET") return send(input, init);
+    if (method !== "GET" && !isReadByPost) return send(input, init);
     // An explicit `init.signal` replaces the Request's own, so the Request's is carried over.
     const limited = eitherSignal(init?.signal ?? request?.signal, timeoutMs);
     return send(input, { ...init, signal: limited.signal }).then(

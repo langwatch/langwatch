@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { judgeEngineOnSettings, readEvaluatorEngine, type EvaluatorEngine } from "../index.ts";
+import {
+  type EvaluatorEngine,
+  evaluatorEngineSchema,
+  judgeEngineOnSettings,
+  readEvaluatorEngine,
+} from "../index.ts";
 
 const DECISION_MODEL = "langwatch/decision-1";
 const isDecisionModel = (model: string) => model === DECISION_MODEL;
@@ -21,6 +26,21 @@ const STORED: EvaluatorEngine = {
 const configOn = (model: string) => ({
   evaluatorType: "langevals/llm_boolean",
   settings: { model, prompt: "Handled right?" },
+});
+
+describe("given an engine whose score question names its levels", () => {
+  const onLevels = (min: number, max: number) => ({
+    ...STORED,
+    questions: [{ id: "effort", kind: "score", instructions: "Effort?", range: { min, max } }],
+  });
+
+  /** @scenario "No request asks a score question on more than ten levels" */
+  it("takes 2 to 10 levels and refuses more, wherever an engine is sent", () => {
+    expect(evaluatorEngineSchema.validate(onLevels(1, 10))).toBe(true);
+    expect(evaluatorEngineSchema.validate(onLevels(1, 11))).toBe(false);
+    expect(evaluatorEngineSchema.validate(onLevels(0, 10_000_000))).toBe(false);
+    expect(evaluatorEngineSchema.validate(onLevels(4, 4))).toBe(false);
+  });
 });
 
 describe("Feature: A decision model judge's questions and reasons are read with its engine", () => {

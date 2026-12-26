@@ -3045,17 +3045,20 @@ from .get_api_monitors_defaults_response_200_evaluator_type_0_engine import (
 from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_categories_item import (
     GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem,
 )
-from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item import (
-    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem,
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_0 import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0,
 )
-from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_kind import (
-    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemKind,
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_1 import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1,
 )
-from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_options_item import (
-    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemOptionsItem,
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_1_range import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1Range,
 )
-from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_range import (
-    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemRange,
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_2 import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_2_options_item import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2OptionsItem,
 )
 from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_kind import (
     GetApiMonitorsDefaultsResponse200EvaluatorType0EngineKind,
@@ -9336,17 +9339,20 @@ from .post_api_monitors_describe_query_response_200_type_1_issues_item_field imp
 from .post_api_monitors_estimate_body import PostApiMonitorsEstimateBody
 from .post_api_monitors_estimate_body_engine import PostApiMonitorsEstimateBodyEngine
 from .post_api_monitors_estimate_body_engine_categories_item import PostApiMonitorsEstimateBodyEngineCategoriesItem
-from .post_api_monitors_estimate_body_engine_extra_questions_item import (
-    PostApiMonitorsEstimateBodyEngineExtraQuestionsItem,
+from .post_api_monitors_estimate_body_engine_extra_questions_item_type_0 import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType0,
 )
-from .post_api_monitors_estimate_body_engine_extra_questions_item_kind import (
-    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemKind,
+from .post_api_monitors_estimate_body_engine_extra_questions_item_type_1 import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1,
 )
-from .post_api_monitors_estimate_body_engine_extra_questions_item_options_item import (
-    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemOptionsItem,
+from .post_api_monitors_estimate_body_engine_extra_questions_item_type_1_range import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range,
 )
-from .post_api_monitors_estimate_body_engine_extra_questions_item_range import (
-    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemRange,
+from .post_api_monitors_estimate_body_engine_extra_questions_item_type_2 import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType2,
+)
+from .post_api_monitors_estimate_body_engine_extra_questions_item_type_2_options_item import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType2OptionsItem,
 )
 from .post_api_monitors_estimate_body_engine_kind import PostApiMonitorsEstimateBodyEngineKind
 from .post_api_monitors_estimate_body_engine_range import PostApiMonitorsEstimateBodyEngineRange
@@ -14791,10 +14797,11 @@ __all__ = (
     "GetApiMonitorsDefaultsResponse200EvaluatorType0",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0Engine",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem",
-    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem",
-    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemKind",
-    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemOptionsItem",
-    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemRange",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType0",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1Range",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType2OptionsItem",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineKind",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineRange",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineReasonsItem",
@@ -17732,10 +17739,11 @@ __all__ = (
     "PostApiMonitorsEstimateBody",
     "PostApiMonitorsEstimateBodyEngine",
     "PostApiMonitorsEstimateBodyEngineCategoriesItem",
-    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItem",
-    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemKind",
-    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemOptionsItem",
-    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemRange",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType0",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType2",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType2OptionsItem",
     "PostApiMonitorsEstimateBodyEngineKind",
     "PostApiMonitorsEstimateBodyEngineRange",
     "PostApiMonitorsEstimateBodyEngineReasonsItem",

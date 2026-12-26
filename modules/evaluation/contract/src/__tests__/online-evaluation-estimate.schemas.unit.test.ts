@@ -48,6 +48,70 @@ describe("the engine a draft is priced as", () => {
 
     expect(engineOf({ categories: [{ name: "" }], extraQuestions: [half] }).success).toBe(true);
   });
+
+  const scoreOver = (min: number, max: number) => ({
+    extraQuestions: [{ kind: "score", instructions: "How polite?", range: { min, max } }],
+  });
+  const boolean = { kind: "boolean", instructions: "Is it polite?" };
+  const namesOf = (count: number) =>
+    Array.from({ length: count }, (_, at) => ({ name: `answer_${at}` }));
+
+  /** @scenario "No estimate writes out more levels than a judge asks" */
+  it("takes an extra score question on 2 to 10 whole levels and refuses any other", () => {
+    expect(engineOf(scoreOver(0, 1)).success).toBe(true);
+    expect(engineOf(scoreOver(1, 10)).success).toBe(true);
+    for (const [min, max] of [
+      [1, 11],
+      [0, 10_000_000],
+      [3, 3],
+      [5, 1],
+      [0.5, 4],
+    ] as const) {
+      expect(engineOf(scoreOver(min, max)).error?.issues[0]?.path.slice(0, 3)).toEqual([
+        "extraQuestions",
+        0,
+        "range",
+      ]);
+    }
+  });
+
+  /** @scenario "A draft past what a save takes is refused" */
+  it.each([
+    {
+      name: "a long question",
+      over: { extraQuestions: [{ ...boolean, instructions: "q".repeat(2_001) }] },
+    },
+    {
+      name: "too many answers",
+      over: {
+        extraQuestions: [{ kind: "category", instructions: "Which?", options: namesOf(21) }],
+      },
+    },
+    { name: "too many reasons", over: { reasons: namesOf(13) } },
+    { name: "a long reason", over: { reasons: [{ name: "r".repeat(65) }] } },
+    {
+      name: "two questions under one id",
+      over: {
+        extraQuestions: [
+          { ...boolean, id: "tone" },
+          { ...boolean, id: "tone" },
+        ],
+      },
+    },
+    { name: "a reserved id", over: { extraQuestions: [{ ...boolean, id: "judge" }] } },
+    {
+      name: "an id another question gets from its place",
+      over: { extraQuestions: [boolean, { ...boolean, id: "question_1" }] },
+    },
+  ])("refuses $name", ({ over }) => {
+    expect(engineOf(over).success).toBe(false);
+  });
+
+  /** @scenario "A category check is estimated up to the answers a judge runs" */
+  it("takes as many categories as the judge asks and no more", () => {
+    expect(engineOf({ resultType: "category", categories: namesOf(255) }).success).toBe(true);
+    expect(engineOf({ resultType: "category", categories: namesOf(256) }).success).toBe(false);
+  });
 });
 
 describe("the online evaluation estimate schema", () => {

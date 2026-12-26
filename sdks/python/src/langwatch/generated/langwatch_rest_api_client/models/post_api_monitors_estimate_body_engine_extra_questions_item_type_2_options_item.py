@@ -7,11 +7,11 @@ from attrs import define as _attrs_define
 
 from ..types import UNSET, Unset
 
-T = TypeVar("T", bound="PostApiMonitorsEstimateBodyEngineExtraQuestionsItemOptionsItem")
+T = TypeVar("T", bound="PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType2OptionsItem")
 
 
 @_attrs_define
-class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemOptionsItem:
+class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType2OptionsItem:
     """
     Attributes:
         name (str):
@@ -45,9 +45,9 @@ class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemOptionsItem:
 
         description = d.pop("description", UNSET)
 
-        post_api_monitors_estimate_body_engine_extra_questions_item_options_item = cls(
+        post_api_monitors_estimate_body_engine_extra_questions_item_type_2_options_item = cls(
             name=name,
             description=description,
         )
 
-        return post_api_monitors_estimate_body_engine_extra_questions_item_options_item
+        return post_api_monitors_estimate_body_engine_extra_questions_item_type_2_options_item

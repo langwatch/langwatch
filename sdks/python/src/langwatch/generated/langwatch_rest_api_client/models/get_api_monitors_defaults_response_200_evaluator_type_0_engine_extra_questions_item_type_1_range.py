@@ -5,19 +5,19 @@ from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
 
-T = TypeVar("T", bound="PostApiMonitorsEstimateBodyEngineExtraQuestionsItemRange")
+T = TypeVar("T", bound="GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1Range")
 
 
 @_attrs_define
-class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemRange:
+class GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1Range:
     """
     Attributes:
-        min_ (float):
-        max_ (float):
+        min_ (int):
+        max_ (int):
     """
 
-    min_: float
-    max_: float
+    min_: int
+    max_: int
 
     def to_dict(self) -> dict[str, Any]:
         min_ = self.min_
@@ -42,9 +42,9 @@ class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemRange:
 
         max_ = d.pop("max")
 
-        post_api_monitors_estimate_body_engine_extra_questions_item_range = cls(
+        get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_1_range = cls(
             min_=min_,
             max_=max_,
         )
 
-        return post_api_monitors_estimate_body_engine_extra_questions_item_range
+        return get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_1_range

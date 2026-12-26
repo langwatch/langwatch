@@ -8,7 +8,7 @@ import type {
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
 } from "@langwatch/evaluation-contract";
-import type { DecisionQuestion } from "@langwatch/evaluator-contract";
+import { type DecisionQuestion, draftQuestionIdOf } from "@langwatch/evaluator-contract";
 import {
   estimateInstantEvalRequestTokens,
   type InstantEvalQuestion,
@@ -80,6 +80,9 @@ export const UNPRICED_CALL: EstimateCallPrice = {
   tokensPerCall: null,
 };
 
+/** A decision call no price of ours fits: on an own model, or one a run skips. */
+export type UnpricedDecision = "own_model" | "own_unavailable" | "hosted_off";
+
 /** A model's price for one call; null when neither a project rule nor the catalogue names it. */
 export type PriceModelCall = (input: {
   model: string;
@@ -95,7 +98,7 @@ export function priceEstimateCall({
   engine,
   textBytes,
   media = { images: 0, clips: 0 },
-  isOwnModel = false,
+  unpriced,
   routedJudge,
   priceModelCall,
 }: {
@@ -104,10 +107,10 @@ export function priceEstimateCall({
   /** The images and clips the matched traces hold beside that text. */
   media?: EstimateMedia;
   /**
-   * The call runs on the organization's own decision model, which its provider bills, not us: it
-   * is never priced at the hosted rate.
+   * Why a decision call has no price of ours: its provider bills the organization's own model, or
+   * a run is skipped. It is never priced at the hosted rate.
    */
-  isOwnModel?: boolean;
+  unpriced?: UnpricedDecision | undefined;
   /** The judge's own expected charge for a call it would route, null where it knows no price. */
   routedJudge?: Readonly<{ priceUsd: number | null; judgedTokens: number }> | undefined;
   priceModelCall: PriceModelCall;
@@ -118,11 +121,11 @@ export function priceEstimateCall({
     case "query":
       return { costPerCallUsd: 0, basis: "no_model_call", tokensPerCall: null };
     case "decision":
-      if (isOwnModel) {
+      if (unpriced) {
         return {
           costPerCallUsd: null,
           basis: "unpriced",
-          detail: "own_model",
+          ...(unpriced === "own_unavailable" ? {} : { detail: unpriced }),
           tokensPerCall: estimateInstantEvalRequestTokens(
             estimatedDecisionCallOf({ engine, textBytes }),
           ),
@@ -281,15 +284,10 @@ function estimatedJudgeOf({
 type DraftQuestion = NonNullable<Engine["extraQuestions"]>[number];
 
 function draftQuestionOf(question: DraftQuestion, at: number): DecisionQuestion {
-  const { id = `question_${at + 1}`, kind, instructions } = question;
-  switch (kind) {
-    case "boolean":
-      return { id, kind, instructions };
-    case "score":
-      return { id, kind, instructions, range: question.range ?? { min: 1, max: 5 } };
-    case "category":
-      return { id, kind, instructions, options: (question.options ?? []).map(answerOf) };
-  }
+  const id = draftQuestionIdOf({ id: question.id, at });
+  return question.kind === "category"
+    ? { ...question, id, options: question.options.map(answerOf) }
+    : { ...question, id };
 }
 
 function answerOf({ name, description = "" }: { name: string; description?: string | undefined }) {

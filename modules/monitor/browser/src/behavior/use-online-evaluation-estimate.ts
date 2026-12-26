@@ -84,7 +84,8 @@ export function useOnlineEvaluationEstimate({
       ...(settled.sample < 1 ? { sample: settled.sample } : {}),
       ...(settled.preconditions ? { preconditions: settled.preconditions } : {}),
     },
-    { enabled: isSettled },
+    // A draft at its saved limits is longer than a URL may be, so it goes in a POST's body.
+    { enabled: isSettled, trpc: { context: { longInput: true } } },
   );
 
   if (!parses) return { status: "waiting" };
