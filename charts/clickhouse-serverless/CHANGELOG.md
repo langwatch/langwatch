@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.6.0...clickhouse-serverless@v0.7.0) (2026-12-26)
+
+
+### Features
+
+* **clickhouse-serverless:** keep SQL access entities and named collections in Keeper behind a flag ([#10702](https://github.com/langwatch/langwatch/issues/10702)) ([b3942a5](https://github.com/langwatch/langwatch/commit/b3942a5d6099e3a99932d1859dd916fac2a72546))
+
 ## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.5.1...clickhouse-serverless@v0.6.0) (2026-12-07)
 
 
