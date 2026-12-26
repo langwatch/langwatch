@@ -2,12 +2,15 @@
  * Set membership over trace_summaries without dedup via TenantId-first predicate.
  */
 import {
+  ClickHouseColumns,
   type ClickHouseQueryClient,
   removedTraceKeys,
   withoutRemovedTraces,
 } from "@langwatch/clickhouse-client";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type {
+  LateArrival,
+  LateArrivalsInput,
   LateTraceCountInput,
   TraceCost,
   TraceHeadline,
@@ -15,7 +18,11 @@ import type {
   TraceStartTime,
   TraceUsageCount,
 } from "@langwatch/trace-contract";
-import { isStorageAnchoredVersion, LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
+import {
+  EVALUATION_QUEUE_ALLOWANCE_MS,
+  isStorageAnchoredVersion,
+  LATE_TRACE_LIMIT_MS,
+} from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { TraceExistenceRepository, type TraceProjectCount } from "../trace-existence.repository.ts";
@@ -44,6 +51,11 @@ const traceStartRowsSchema = z.array(
 const lateTraceRowsSchema = z.array(z.looseObject({ SinceMs: chNumber, Total: chNumber }));
 /** Stops a count the results page has stopped waiting for. */
 const LATE_TRACE_COUNT_MAX_SECONDS = 2;
+const lateArrivalRowsSchema = z.array(z.looseObject({ TraceId: chString, WindowEndMs: chNumber }));
+/** How far before a window was read a summary may be dated and still be written after it. */
+const SUMMARY_WRITE_LAG_MS = 5 * 60 * 1000;
+/** Goose 00154's column, read as NULL while the target lacks it (NO-HOLDS). */
+const FIRST_ARRIVAL_COLUMN = { FirstSpanArrivedAtMs: "CAST(NULL AS Nullable(UInt64))" } as const;
 const traceHeadlineRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TraceName: chString, DurationMs: chNumber.nullable() }),
 );
@@ -447,6 +459,80 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
       lateTraceRowsSchema.parse(await result.json()).map((row) => [row.SinceMs, row.Total]),
     );
     return since.map((from) => totals.get(from) ?? 0);
+  }
+
+  /**
+   * A summary first written after its window was read. Its first span's arrival, or `CreatedAt`
+   * when not stored, decides whether the trace is late or its summary was only rebuilt.
+   */
+  async findLateArrivals({ projectId, windows, limit }: LateArrivalsInput): Promise<LateArrival[]> {
+    if (windows.length === 0) return [];
+    const client = await this.resolveClient(projectId);
+    const input = { table: "trace_summaries", columns: FIRST_ARRIVAL_COLUMN };
+    const firstArrival = (await client.select?.(input)) ?? ClickHouseColumns.named(input);
+    const result = await client.query({
+      // ID_BOUND_SKIP: a list over when traces started and were stored, not a by-id read.
+      query: `
+        SELECT TraceId, tupleElement(ReadWindow, 2) AS WindowEndMs
+        FROM (
+          SELECT
+            TraceId,
+            StoredMs,
+            StartedMs,
+            ifNull(ArrivedMs, StoredMs) AS FirstMs,
+            arrayJoin(arrayFilter(
+              w -> OccurredMs >= tupleElement(w, 1) AND OccurredMs < tupleElement(w, 2)
+                AND StoredMs >= tupleElement(w, 3) - {writeLagMs:Int64}
+                AND FirstMs >= tupleElement(w, 3) - {queueMs:Int64}
+                AND TraceId > tupleElement(w, 4),
+              arrayZip(
+                {starts:Array(Int64)}, {ends:Array(Int64)}, {reads:Array(Int64)},
+                {afters:Array(String)}
+              )
+            )) AS ReadWindow
+          FROM (
+            SELECT
+              TraceId,
+              toInt64(min(FirstSpanArrivedAtMs)) AS ArrivedMs,
+              toUnixTimestamp64Milli(min(CreatedAt)) AS StoredMs,
+              toUnixTimestamp64Milli(argMax(OccurredAt, UpdatedAt)) AS OccurredMs,
+              toInt64(argMax(EarliestSpanStartMs, UpdatedAt)) AS SpansFromMs,
+              if(SpansFromMs > 0, SpansFromMs, OccurredMs) AS StartedMs
+            FROM (
+              SELECT
+                TraceId, CreatedAt, UpdatedAt, OccurredAt, EarliestSpanStartMs, ${firstArrival}
+              FROM trace_summaries
+              WHERE TenantId = {tenantId:String}
+                AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
+                AND OccurredAt < fromUnixTimestamp64Milli({untilMs:Int64})
+                AND CreatedAt >= fromUnixTimestamp64Milli({storedSinceMs:Int64})
+                AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+            )
+            GROUP BY TraceId
+          )
+        )
+        WHERE FirstMs - StartedMs <= {limitMs:Int64}
+        ORDER BY WindowEndMs, TraceId
+        LIMIT {limit:UInt32}`,
+      query_params: {
+        tenantId: projectId,
+        starts: windows.map((window) => window.startMs),
+        ends: windows.map((window) => window.endMs),
+        reads: windows.map((window) => window.readAtMs),
+        afters: windows.map((window) => window.afterTraceId ?? ""),
+        fromMs: Math.min(...windows.map((window) => window.startMs)),
+        untilMs: Math.max(...windows.map((window) => window.endMs)),
+        storedSinceMs: Math.min(...windows.map((window) => window.readAtMs)) - SUMMARY_WRITE_LAG_MS,
+        writeLagMs: SUMMARY_WRITE_LAG_MS,
+        queueMs: EVALUATION_QUEUE_ALLOWANCE_MS,
+        limitMs: LATE_TRACE_LIMIT_MS,
+        limit,
+      },
+      format: "JSONEachRow",
+    });
+    return lateArrivalRowsSchema
+      .parse(await result.json())
+      .map((row) => ({ traceId: row.TraceId, windowEndMs: row.WindowEndMs }));
   }
 
   /** Arrival times are the stored rows' write stamps; `SpanCount` counts each span id once. */

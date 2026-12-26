@@ -314,6 +314,8 @@ interface QueuedEventConsumerDefinition<E extends Event> {
   options: {
     eventTypes?: readonly string[];
     delay?: number;
+    /** The instant `delay` counts from; the event's own time when absent. */
+    scoreFn?: (event: E) => number;
     deduplication?: DeduplicationStrategy<E>;
     concurrency?: number;
     spanAttributes?: (event: E) => Record<string, string | number | boolean>;
@@ -621,7 +623,8 @@ export class QueueManager<EventType extends Event = Event> {
         preflightGroupKey: customGroupKeyFn
           ? undefined
           : this.buildPreflightGroupKey(`${jobPath}/${handlerName}`),
-        scoreFn: (event: EventType) => event.occurredAt ?? event.createdAt,
+        scoreFn:
+          handlerDef.options.scoreFn ?? ((event: EventType) => event.occurredAt ?? event.createdAt),
         process: async (event: EventType, delivery?: JobDelivery) => {
           await onEvent(handlerName, event, {
             tenantId: event.tenantId,
