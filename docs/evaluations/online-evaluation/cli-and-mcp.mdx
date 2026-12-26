@@ -91,7 +91,7 @@ Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dail
 
 ## Start from a template
 
-`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone costs nothing and has no cap.
+`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone is free of charge and has no cap.
 
 ```bash
 langwatch monitor apply-template task-resolved
@@ -223,7 +223,7 @@ langwatch evaluator restore <evaluatorId> 2
 langwatch evaluator deploy <evaluatorId> production --version 2
 ```
 
-`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, nothing is saved and the answer says so. A restore does not move a label.
+`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, no new version is saved and the answer says so. A restore does not move a label.
 
 ## Read the results
 

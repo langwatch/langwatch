@@ -44223,7 +44223,7 @@ Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dail
 
 ## Start from a template
 
-`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone costs nothing and has no cap.
+`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone is free of charge and has no cap.
 
 ```bash
 langwatch monitor apply-template task-resolved
@@ -44355,7 +44355,7 @@ langwatch evaluator restore <evaluatorId> 2
 langwatch evaluator deploy <evaluatorId> production --version 2
 ```
 
-`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, nothing is saved and the answer says so. A restore does not move a label.
+`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, no new version is saved and the answer says so. A restore does not move a label.
 
 ## Read the results
 
@@ -91442,9 +91442,9 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Wait for a completed result of that trace. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Wait until the result of that trace has the status `processed`. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
-   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>' AND Status = 'processed'"
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
 
 For a guardrail:
@@ -95275,9 +95275,9 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Wait for a completed result of that trace. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Wait until the result of that trace has the status `processed`. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
-   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>' AND Status = 'processed'"
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
 
 For a guardrail:

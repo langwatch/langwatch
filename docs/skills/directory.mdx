@@ -820,9 +820,9 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Wait for a completed result of that trace. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Wait until the result of that trace has the status `processed`. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
-   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>' AND Status = 'processed'"
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
 
 For a guardrail:
@@ -4653,9 +4653,9 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Wait for a completed result of that trace. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Wait until the result of that trace has the status `processed`. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
-   langwatch query run "SELECT TraceId, Passed, Score, Label, Details FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>' AND Status = 'processed'"
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
 
 For a guardrail:
