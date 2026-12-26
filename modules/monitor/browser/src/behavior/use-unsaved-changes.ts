@@ -12,11 +12,12 @@ const PARTS = ["evaluation", "judge"] as const;
 export function useUnsavedChanges({
   written,
   persisted,
-  isFollowUpChanged,
+  hasMore,
 }: {
   written: WrittenForm;
   persisted: Partial<WrittenForm>;
-  isFollowUpChanged: boolean;
+  /** Whether something else is left to write, such as a follow-up or a label. */
+  hasMore: boolean;
 }) {
   const [start, setStart] = useState(written);
   const [hasActed, setHasActed] = useState(false);
@@ -24,7 +25,7 @@ export function useUnsavedChanges({
   const act = () => setHasActed(true);
   const isFormChanged = PARTS.some((part) => (persisted[part] ?? start[part]) !== written[part]);
   return {
-    isChanged: (hasActed && isFormChanged) || isFollowUpChanged,
+    isChanged: (hasActed && isFormChanged) || hasMore,
     /** Spread on the editor: any press, key or typed value inside it counts as acting. */
     watch: {
       onPointerDownCapture: act,

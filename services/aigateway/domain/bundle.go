@@ -598,6 +598,9 @@ type GuardrailsConfig struct {
 	StreamChunk      []GuardrailEntry
 	RequestFailOpen  bool
 	ResponseFailOpen bool
+	// ResponseReadsRequest is set when a response guardrail reads the request
+	// too. The request is sent again only then: it can be a whole conversation.
+	ResponseReadsRequest bool
 }
 
 // GuardrailEntry identifies a single guardrail policy.

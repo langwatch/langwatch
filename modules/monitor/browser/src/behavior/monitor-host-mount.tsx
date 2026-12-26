@@ -17,6 +17,7 @@ import {
 import { setFlowCallbacks, useDrawer } from "@langwatch/browser-host/drawer";
 import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import { AddDatasetRecordDrawerToken, type DatasetRowValues } from "@langwatch/trace-client";
 import { useMemo, type ReactNode } from "react";
 
 import {
@@ -131,6 +132,12 @@ class HostServiceMonitorHost extends MonitorHostApi {
       onCreated: onSave,
       readInputs: () => inputs,
     });
+  }
+
+  addToDataset(rows: readonly DatasetRowValues[]): void {
+    // Kept for the whole flow: creating a dataset leaves the drawer and comes back to it.
+    setFlowCallbacks(AddDatasetRecordDrawerToken, { readRows: () => rows });
+    this.drawer.openDrawer(AddDatasetRecordDrawerToken, { isFromRows: true }, { resetStack: true });
   }
 
   succeeded(notice: MonitorSuccessNotice): void {

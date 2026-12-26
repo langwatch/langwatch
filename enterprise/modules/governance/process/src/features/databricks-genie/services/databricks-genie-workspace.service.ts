@@ -327,7 +327,7 @@ export class DatabricksGenieWorkspaceService {
         {
           adapter: DATABRICKS_GENIE_ADAPTER_ID,
           ...context,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         `databricks genie could not read ${what}; keeping the rest of the sweep and holding the watermark`,
       );
@@ -387,7 +387,7 @@ export class DatabricksGenieWorkspaceService {
           adapter: DATABRICKS_GENIE_ADAPTER_ID,
           userId,
           permanent: gone,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "could not resolve a genie author through SCIM; recording the message unattributed",
       );

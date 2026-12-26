@@ -80,6 +80,8 @@ export type FakeGatewayHostOptions = {
   project?: GatewayProject | null;
   currentUser?: GatewayActor | null;
   plan?: GatewayPlan;
+  /** The online evaluation editor flag, under which a guardrail names its evaluator itself. */
+  guardrailsNameEvaluators?: boolean;
   deployment?: GatewayDeployment;
   /** Path parameters the screen was opened with, for example `{ id: "vk_1" }`. */
   params?: Readonly<Record<string, string | undefined>>;
@@ -202,6 +204,10 @@ export class FakeGatewayHost extends GatewayHostApi {
 
   plan(): GatewayPlan {
     return this.options.plan ?? DEFAULT_PLAN;
+  }
+
+  guardrailsNameEvaluators(): boolean {
+    return this.options.guardrailsNameEvaluators ?? false;
   }
 
   deployment(): GatewayDeployment {

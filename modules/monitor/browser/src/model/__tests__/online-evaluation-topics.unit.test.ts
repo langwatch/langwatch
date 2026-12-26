@@ -27,10 +27,7 @@ describe("given Topic clustering picked", () => {
   it("lets Test it run, since the test groups the whole window", () => {
     const reason = testBlockedReason({
       isQueryConfirmed: true,
-      hasJudgeIssues: false,
-      write: judgeWriteOf({ judge: TOPICS, variables: ["conversation"] }),
-      savedCodeEvaluatorId: undefined,
-      isCodeChanged: false,
+      hasJudgeIssues: judgeIssuesOf({ judge: TOPICS, variables: ["conversation"] }).length > 0,
     });
 
     expect(reason).toBeUndefined();

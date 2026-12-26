@@ -25,10 +25,10 @@ export function failedRun({
       projectId,
       traceId,
       reference,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     },
     "An online evaluation test's evaluator call failed",
   );
-  const details = `The evaluator failed on this trace (reference ${reference}).`;
+  const details = `The evaluator failed (reference ${reference}).`;
   return { status: "error", error_type: "EvaluationTestError", details, traceback: [] };
 }

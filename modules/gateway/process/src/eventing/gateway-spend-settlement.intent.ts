@@ -26,11 +26,11 @@ export const SETTLEMENT_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
  * every in-flight request into a settlement storm. Parsed here once so the
  * REST policy and the sweeper cannot disagree about what was asked for.
  */
-export function settlementGraceMs(raw: string | undefined): number {
-  if (!raw) return SETTLEMENT_GRACE_MS_DEFAULT;
-  const parsed = Number(raw);
+export function settlementGraceMs(configured: string | undefined): number {
+  if (!configured) return SETTLEMENT_GRACE_MS_DEFAULT;
+  const parsed = Number(configured);
   if (!Number.isInteger(parsed) || parsed < 1000) {
-    logger.warn({ raw }, "ignoring invalid LW_SPEND_SETTLEMENT_GRACE_MS; using the default");
+    logger.warn({ configured }, "ignoring invalid LW_SPEND_SETTLEMENT_GRACE_MS; using the default");
     return SETTLEMENT_GRACE_MS_DEFAULT;
   }
   return parsed;

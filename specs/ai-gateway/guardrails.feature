@@ -132,8 +132,9 @@ Feature: Guardrails wrap every gateway dispatch
 
     @unit
     Scenario: the guardrail lookups stop at the direction's usual limit whatever evaluator they would have found
-      Given a check whose guardrail or monitor lookup does not answer
+      Given a check whose guardrail lookup does not answer
       Then a request-direction or response-direction check answers at 12 seconds that it has no verdict
+      And a lookup of the monitor or the evaluator that does not answer follows each guardrail's failure mode
 
     @unit
     Scenario: PII detection on a request or a response has 15 seconds

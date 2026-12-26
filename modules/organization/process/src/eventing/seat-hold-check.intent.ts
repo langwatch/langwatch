@@ -30,10 +30,7 @@ export function runSeatHoldCheck(deps: SeatHoldCheckDeps): () => Promise<void> {
         before: startedAt - CHECK_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Seat hold check outbox retention failed",
-      );
+      logger.warn({ error }, "Seat hold check outbox retention failed");
     }
   };
 }

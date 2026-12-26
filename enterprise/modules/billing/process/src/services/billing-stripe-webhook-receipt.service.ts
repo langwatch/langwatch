@@ -69,10 +69,7 @@ export class StripeWebhookReceiptService {
     try {
       return this.events.constructEvent({ rawBody, signature });
     } catch (error) {
-      logger.error(
-        { error: error instanceof Error ? error.message : String(error) },
-        "[stripeWebhook] Failed to construct event",
-      );
+      logger.error({ error }, "[stripeWebhook] Failed to construct event");
       throw new BadRequestError("Webhook Error: Invalid payload or signature");
     }
   }

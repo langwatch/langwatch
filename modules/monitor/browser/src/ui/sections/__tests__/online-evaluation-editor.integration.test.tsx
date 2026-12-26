@@ -1528,25 +1528,33 @@ describe("given Test it", () => {
     expect(screen.getByTestId("test-blocked")).toHaveTextContent("Finish How to judge to test it.");
   });
 
-  /** @scenario "Code is tested from its saved version" */
-  it("asks to save new code before testing it", async () => {
+  /** @scenario "Code is tested before it is saved" */
+  it("tests new code as written", async () => {
     renderNew();
     await pickEngine("code");
-    expect(screen.getByTestId("run-test")).toBeDisabled();
-    expect(screen.getByTestId("test-blocked")).toHaveTextContent(
-      "Save the evaluation to test its code.",
-    );
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: {
+        evaluatorType: "code/",
+        code: { code: expect.stringContaining("def __call__(self, input") },
+      },
+    });
   });
 
-  /** @scenario "Code is tested at the version the editor shows" */
-  it("tests saved code at the version its label shows", async () => {
+  /** @scenario "Code is tested as the editor shows it" */
+  it("tests saved code as its label shows it", async () => {
     store.saved = { kind: "found", monitor: savedCodeMonitor() };
     renderEdit();
     await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(1));
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
-      draft: { evaluatorType: "code/evaluator_saved", evaluatorVersion: 1 },
+      draft: {
+        evaluatorType: "code/evaluator_saved",
+        code: { code: SAVED_CODE },
+      },
     });
   });
 
@@ -1824,6 +1832,36 @@ describe("given Test it", () => {
     expect(new Set(named).size).toBe(50);
     expect(named).toHaveLength(50);
     await waitFor(() => expect(screen.getAllByTestId("test-verdict")).toHaveLength(50));
+  });
+
+  /** @scenario "Test it says its calls are billed when a judge call has no price" */
+  it("says each call is billed as a test beside the listed traces", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+      cutToDays: null,
+    };
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: false },
+      matched: { perDay: 180, isAtLeast: false },
+      calls: { perDay: 180, isAtLeast: false },
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", tokensPerCall: 900, sizedFrom: "sample" },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("test-plan")).toHaveTextContent("Each call is billed as a test"),
+      { timeout: 3_000 },
+    );
   });
 
   /** @scenario "Listed traces that did not run are counted" */
@@ -2197,6 +2235,7 @@ describe("given Save on a new evaluation", () => {
     expect(field).toHaveFocus();
     await user().keyboard("{Enter}");
     expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Tone");
+    expect(screen.getByTestId("edit-evaluation-name")).toHaveFocus();
   });
 
   /** @scenario "A new evaluation is on from its first save" */
@@ -3620,6 +3659,29 @@ describe("given PII detection", () => {
       expect(within(screen.getByTestId(`pii-kind-${kind}`)).getByRole("checkbox")).toBeChecked();
     }
     expect(screen.getByTestId("pii-threshold")).toHaveValue(0.5);
+  });
+
+  /** @scenario "The cost of PII detection never reads as a floor" */
+  it("shows the cost without at least when the calls are a floor", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: true },
+      matched: { perDay: 180, isAtLeast: true },
+      calls: { perDay: 180, isAtLeast: true },
+      costPerCallUsd: 0.01,
+      costPerDayUsd: 1.8,
+      pricing: { basis: "model_rate", tokensPerCall: 900, sizedFrom: "sample" },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("pii");
+
+    const strip = screen.getByTestId("cost-strip");
+    await waitFor(() => expect(strip).toHaveTextContent("$1.80 a day"), { timeout: 3_000 });
+    expect(strip).toHaveTextContent("at least 180 a day");
+    expect(strip).not.toHaveTextContent("at least $1.80");
   });
 
   /** @scenario "With redaction off the note offers to turn it on" */

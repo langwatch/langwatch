@@ -506,15 +506,16 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then Run is disabled and the panel says to finish How to judge
 
   @integration
-  Scenario: Code is tested from its saved version
+  Scenario: Code is tested before it is saved
     Given a new evaluation with code
-    Then Run is disabled and the panel says to save the evaluation to test its code
+    When Test it runs
+    Then evaluations.testOnlineEvaluation is asked for the code as written
 
   @integration
-  Scenario: Code is tested at the version the editor shows
+  Scenario: Code is tested as the editor shows it
     Given a saved code evaluation whose label shows version 1
     When Test it runs
-    Then evaluations.testOnlineEvaluation is asked for that code at version 1, not the latest
+    Then evaluations.testOnlineEvaluation is asked for the code on screen, not the latest version's
 
   @integration
   Scenario: A test with no matching traces says so
@@ -563,6 +564,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then it says how many it lists, of about how many where the cost estimate already counted them
     And it says what running the listed ones is expected to cost when a judge call has a price
     And no read is made for either
+
+  @unit @integration
+  Scenario: Test it says its calls are billed when a judge call has no price
+    Given a judge whose model has no known price, and traces the query matches
+    Then the line above the list says each call is billed as a test
+    And it does not for a judge that costs nothing
 
   @integration
   Scenario: Listed traces that did not run are counted

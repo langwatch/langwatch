@@ -1,80 +1,125 @@
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
+  GatewayGuardrailChangedError,
   GatewayGuardrailEvaluatorInvalidError,
   GatewayGuardrailNotFoundError,
   GatewayGuardrailProjectNotFoundError,
   type ArchiveGatewayGuardrailInput,
   type CreateGatewayGuardrailInput,
+  type GatewayConfigBundlePersistence,
+  type GatewayConfigGuardrailAttachment,
+  type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
-  type GatewayGuardrailBundleEntry,
   type UpdateGatewayGuardrailInput,
+  parseVirtualKeyConfig,
   serializeRowForAudit,
 } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
+import { fromDate } from "@langwatch/time";
 
 import type { GatewayAuditRepository } from "../repositories/gateway-audit.repository.ts";
-import type { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.repository.ts";
+import type { GatewayChangeEventsRepository } from "../repositories/gateway-change-event.repository.ts";
+import type {
+  GatewayGuardrailCreateRow,
+  GatewayGuardrailRepository,
+} from "../repositories/gateway-guardrail.repository.ts";
+import type {
+  GatewayPersistenceTransaction,
+  GatewayTransactionRepository,
+} from "../repositories/gateway-transaction.repository.ts";
+import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
+import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
+
+export type GatewayGuardrailBundle = Pick<
+  GatewayConfigBundlePersistence,
+  "guardrails" | "attachments"
+>;
+
+type GuardrailDependencies = {
+  repository: GatewayGuardrailRepository;
+  /** An edit, its announcements and its audit row land together or not at all. */
+  transactions: GatewayTransactionRepository;
+  evaluators: EvaluatorApi;
+  guardrailEvaluators: GatewayGuardrailEvaluatorService;
+  monitors: MonitorApi;
+  projects: ProjectApi;
+  audit: GatewayAuditRepository;
+  virtualKeys: Pick<GatewayVirtualKeyRepository, "findUnrevokedInOrganization">;
+  changes: Pick<GatewayChangeEventsRepository, "append">;
+};
 
 /** Private guardrail catalogue collaborator owned by the singular Gateway service. */
 export class GatewayGuardrailService {
-  static create(input: {
-    repository: GatewayGuardrailRepository;
-    evaluators: EvaluatorApi;
-    monitors: MonitorApi;
-    projects: ProjectApi;
-    audit: GatewayAuditRepository;
-  }): GatewayGuardrailService {
-    return new GatewayGuardrailService({
-      repository: input.repository,
-      evaluators: input.evaluators,
-      monitors: input.monitors,
-      projects: input.projects,
-      audit: input.audit,
-    });
+  static create(input: GuardrailDependencies): GatewayGuardrailService {
+    return new GatewayGuardrailService(input);
   }
 
   private readonly repository: GatewayGuardrailRepository;
+  private readonly transactions: GatewayTransactionRepository;
   private readonly evaluators: EvaluatorApi;
+  private readonly guardrailEvaluators: GatewayGuardrailEvaluatorService;
   private readonly monitors: MonitorApi;
   private readonly projects: ProjectApi;
   private readonly audit: GatewayAuditRepository;
+  private readonly virtualKeys: GuardrailDependencies["virtualKeys"];
+  private readonly changes: GuardrailDependencies["changes"];
 
-  private constructor({
-    repository,
-    evaluators,
-    monitors,
-    projects,
-    audit,
-  }: {
-    repository: GatewayGuardrailRepository;
-    evaluators: EvaluatorApi;
-    monitors: MonitorApi;
-    projects: ProjectApi;
-    audit: GatewayAuditRepository;
-  }) {
-    this.repository = repository;
-    this.evaluators = evaluators;
-    this.monitors = monitors;
-    this.projects = projects;
-    this.audit = audit;
+  private constructor(input: GuardrailDependencies) {
+    this.repository = input.repository;
+    this.transactions = input.transactions;
+    this.evaluators = input.evaluators;
+    this.guardrailEvaluators = input.guardrailEvaluators;
+    this.monitors = input.monitors;
+    this.projects = input.projects;
+    this.audit = input.audit;
+    this.virtualKeys = input.virtualKeys;
+    this.changes = input.changes;
   }
 
   list(projectId: string): Promise<GatewayGuardrailResource[]> {
     return this.repository.findAll(projectId);
   }
 
-  listBundleEntries(projectId: string): Promise<GatewayGuardrailBundleEntry[]> {
-    return this.repository.findBundleEntries(projectId);
+  /** The project's guardrails a key's bundle carries, and its attachments that still name one. */
+  async bundleFor({
+    traceProjectId,
+    guardrailAttachments,
+  }: {
+    traceProjectId: string | null;
+    guardrailAttachments: readonly GatewayConfigGuardrailAttachment[];
+  }): Promise<GatewayGuardrailBundle> {
+    if (!traceProjectId) return { guardrails: [], attachments: [] };
+
+    const guardrails = await this.repository.findBundleEntries(traceProjectId);
+    const available = new Set(guardrails.map(({ id }) => id));
+    const attachments = guardrailAttachments
+      .map(({ direction, guardrailIds }) => ({
+        direction,
+        guardrailIds: guardrailIds.filter((id) => available.has(id)),
+      }))
+      .filter(({ guardrailIds }) => guardrailIds.length > 0);
+    return { guardrails, attachments };
   }
 
   findById(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null> {
     return this.repository.findById(input);
   }
 
+  listEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]> {
+    return this.guardrailEvaluators.list(projectId);
+  }
+
+  getEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator> {
+    return this.guardrailEvaluators.getAt(input);
+  }
+
   async create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
-    await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
-    const row = await this.repository.create(input);
+    const row = await this.repository.create(await this.writeOf(input));
     await this.audit.append({
       organizationId: await this.organizationIdFor(input.projectId),
       projectId: input.projectId,
@@ -96,24 +141,32 @@ export class GatewayGuardrailService {
     if (!existing) {
       throw new GatewayGuardrailNotFoundError();
     }
-
-    if (input.evaluatorId !== undefined && input.evaluatorId !== existing.evaluatorId) {
-      await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+    if (input.seenUpdatedAt && input.seenUpdatedAt.getTime() !== existing.updatedAt.getTime()) {
+      throw new GatewayGuardrailChangedError();
     }
 
-    const row = await this.repository.update(input);
-    await this.audit.append({
-      organizationId: await this.organizationIdFor(input.projectId),
-      projectId: input.projectId,
-      actorUserId: input.actorUserId,
-      action: "gateway.guardrail.updated",
-      targetKind: "guardrail",
-      targetId: row.id,
-      before: serializeRowForAudit(existing),
-      after: serializeRowForAudit(row),
+    const change = await this.changeOf({ input, existing });
+    const organizationId = await this.organizationIdFor(input.projectId);
+    const { id, projectId, actorUserId } = input;
+    return this.transactions.run(async (transaction) => {
+      const readAt = fromDate(existing.updatedAt);
+      const row = await this.repository.update({ ...change, readAt }, transaction);
+      await this.announceTo({ organizationId, projectId, id, transaction });
+      await this.audit.append(
+        {
+          organizationId,
+          projectId,
+          actorUserId,
+          action: "gateway.guardrail.updated",
+          targetKind: "guardrail",
+          targetId: id,
+          before: serializeRowForAudit(existing),
+          after: serializeRowForAudit(row),
+        },
+        transaction,
+      );
+      return row;
     });
-
-    return row;
   }
 
   async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {
@@ -125,16 +178,97 @@ export class GatewayGuardrailService {
       throw new GatewayGuardrailNotFoundError();
     }
 
-    await this.repository.archive(input);
-    await this.audit.append({
-      organizationId: await this.organizationIdFor(input.projectId),
-      projectId: input.projectId,
-      actorUserId: input.actorUserId,
-      action: "gateway.guardrail.archived",
-      targetKind: "guardrail",
-      targetId: existing.id,
-      before: serializeRowForAudit(existing),
+    const organizationId = await this.organizationIdFor(input.projectId);
+    const { id, projectId, actorUserId } = input;
+    await this.transactions.run(async (transaction) => {
+      await this.repository.archive(input, transaction);
+      await this.announceTo({ organizationId, projectId, id, transaction });
+      await this.audit.append(
+        {
+          organizationId,
+          projectId,
+          actorUserId,
+          action: "gateway.guardrail.archived",
+          targetKind: "guardrail",
+          targetId: id,
+          before: serializeRowForAudit(existing),
+        },
+        transaction,
+      );
     });
+  }
+
+  /** Wakes the gateways holding a key that runs this guardrail, so they read its config again. */
+  private async announceTo({
+    organizationId,
+    projectId,
+    id,
+    transaction,
+  }: {
+    organizationId: string;
+    projectId: string;
+    id: string;
+    transaction: GatewayPersistenceTransaction;
+  }): Promise<void> {
+    const keys = await this.virtualKeys.findUnrevokedInOrganization(organizationId, transaction);
+    for (const key of keys) {
+      if (key.traceProjectId !== projectId) continue;
+      const { guardrailAttachments } = parseVirtualKeyConfig(key.config);
+      if (!guardrailAttachments.some(({ guardrailIds }) => guardrailIds.includes(id))) continue;
+      await this.changes.append(
+        { organizationId, kind: "VK_CONFIG_UPDATED", virtualKeyId: key.id },
+        transaction,
+      );
+    }
+  }
+
+  /** With the editor on, a guardrail names its evaluator; before it, a monitor does. */
+  private async writeOf(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailCreateRow> {
+    if (await this.guardrailEvaluators.namesEvaluatorItself(input.projectId)) {
+      const evaluatorLabel = input.evaluatorLabel ?? null;
+      const variables = await this.guardrailEvaluators.variablesFor({
+        projectId: input.projectId,
+        evaluatorId: input.evaluatorId,
+        label: evaluatorLabel,
+        direction: input.direction,
+        variables: input.variables,
+      });
+      return { ...input, evaluatorLabel, variables, usesMonitor: false };
+    }
+    await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+    return { ...input, evaluatorLabel: null, variables: null, usesMonitor: true };
+  }
+
+  /** What names the evaluator is fixed when the guardrail is made; an edit never moves it. */
+  private async changeOf({
+    input,
+    existing,
+  }: {
+    input: UpdateGatewayGuardrailInput;
+    existing: GatewayGuardrailResource;
+  }): Promise<UpdateGatewayGuardrailInput> {
+    if (existing.usesMonitor) {
+      if (input.evaluatorId !== undefined && input.evaluatorId !== existing.evaluatorId) {
+        await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+      }
+      return { ...input, evaluatorLabel: undefined, variables: undefined };
+    }
+
+    const { evaluatorId, evaluatorLabel, variables, direction } = input;
+    if ([evaluatorId, evaluatorLabel, variables, direction].every((part) => part === undefined)) {
+      return input;
+    }
+    const isSameEvaluator = evaluatorId === undefined || evaluatorId === existing.evaluatorId;
+    return {
+      ...input,
+      variables: await this.guardrailEvaluators.variablesFor({
+        projectId: input.projectId,
+        evaluatorId: evaluatorId ?? existing.evaluatorId,
+        label: evaluatorLabel === undefined ? existing.evaluatorLabel : evaluatorLabel,
+        direction: direction ?? existing.direction,
+        variables: variables ?? (isSameEvaluator ? (existing.variables ?? undefined) : undefined),
+      }),
+    };
   }
 
   private async assertEvaluatorEligible(evaluatorId: string, projectId: string): Promise<void> {

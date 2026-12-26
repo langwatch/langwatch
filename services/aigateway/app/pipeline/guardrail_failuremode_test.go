@@ -3,8 +3,12 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
@@ -50,6 +54,10 @@ func TestGuardrailOutcome(t *testing.T) {
 			if !herr.IsCode(err, domain.ErrGuardrailUpstreamUnavailable) {
 				t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailUpstreamUnavailable)
 			}
+			var refusal herr.E
+			if !errors.As(err, &refusal) || !refusal.Retryable {
+				t.Fatalf("err = %v, want one the client may retry", err)
+			}
 		})
 
 		t.Run("when the key opted into fail-open, the request proceeds", func(t *testing.T) {
@@ -77,6 +85,40 @@ func TestGuardrailOutcome(t *testing.T) {
 			}
 			if !herr.IsCode(err, domain.ErrGuardrailBlocked) {
 				t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailBlocked)
+			}
+		})
+
+		/** @scenario "a guardrail that failed open is recorded on the span" */
+		t.Run("when a guardrail failed open, the request proceeds and the span says so", func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+			t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+			spanCtx, span := provider.Tracer("test").Start(ctx, "gateway.request")
+			core, logged := observer.New(zap.WarnLevel)
+
+			err := guardrailOutcome(spanCtx, guardrailOutcomeInput{
+				direction: "request",
+				verdict: domain.GuardrailVerdict{
+					Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "gr-1: no verdict in time",
+				},
+				logger: zap.New(core),
+			})
+			span.End()
+
+			if err != nil {
+				t.Fatalf("expected the request to proceed, got %v", err)
+			}
+			recorded := exporter.GetSpans()[0]
+			if !slices.Contains(recorded.Attributes, attribute.Bool("langwatch.guardrail.fail_open", true)) {
+				t.Errorf("the pass was not recorded on the span: %+v", recorded.Attributes)
+			}
+			cause := attribute.String("langwatch.guardrail.cause", "gr-1: no verdict in time")
+			if len(recorded.Events) != 1 || !slices.Contains(recorded.Events[0].Attributes, cause) {
+				t.Errorf("expected one event with the cause, got %+v", recorded.Events)
+			}
+			line := fmt.Sprint(logged.FilterMessage("guardrail_fail_open").All()[0].ContextMap())
+			if !strings.Contains(line, "cause:") || strings.Contains(line, "no verdict in time") {
+				t.Errorf("expected the log line to state the cause without its text, got %s", line)
 			}
 		})
 

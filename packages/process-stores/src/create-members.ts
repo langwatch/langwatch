@@ -29,6 +29,7 @@ import {
   type StoreClients,
 } from "./members.ts";
 import { buildObjectStorage } from "./object-storage-member.ts";
+import { prismaOrganizationMoveRecords } from "./organization-move-records.ts";
 import { redisCache, redisIdempotency, redisRateLimiter } from "./redis-members.ts";
 import { buildClickHouseAdmin, buildDatabaseTarget } from "./store-targets.ts";
 import {
@@ -169,9 +170,11 @@ function holdsSystemCredential(config: ProcessConfig): boolean {
 
 function clickhouseMember({
   config,
+  read,
   tenantDirectory,
 }: {
   config: ProcessConfig;
+  read: ReadMember;
   tenantDirectory: () => TenantDirectory;
 }): BuiltMember<StoreClients["clickhouse"]> {
   const clickhouse = config.clickhouse;
@@ -181,7 +184,17 @@ function clickhouseMember({
       "set CLICKHOUSE_URL, CLICKHOUSE_READER_URL or a CLICKHOUSE_URL__<label>__<orgId> route",
     );
   }
-  return buildClickHouse({ config: clickhouse, directory: tenantDirectory(), role: config.role });
+  // Read only where an organization can move: every other process keeps its one lookup path.
+  const moveRecords =
+    (clickhouse.stagedRoutes?.length ?? 0) > 0
+      ? prismaOrganizationMoveRecords(read("prisma"))
+      : undefined;
+  return buildClickHouse({
+    config: clickhouse,
+    directory: tenantDirectory(),
+    role: config.role,
+    moveRecords,
+  });
 }
 
 function objectStorageMember({
@@ -233,9 +246,12 @@ function eventingMember({
   // Read BEFORE the runtime is built, so the reverse close drains the
   // queue before the clients it dispatches and appends through go away.
   const prisma = read("prisma");
+  const { privateRoutes = [], stagedRoutes = [] } = config.clickhouse ?? {};
   const privateTenants = privateTenantListing({
     prisma,
-    organizationIds: (config.clickhouse?.privateRoutes ?? []).map((r) => r.organizationId),
+    canBePrivate: privateRoutes.length + stagedRoutes.length > 0,
+    // Asked per listing: an organization that moves joins or leaves while this process runs.
+    organizationIds: () => [...read("clickhouse").privateRoutes().keys()],
   });
   // Main offloaded every role's oversized payloads through its storage registry.
   const storage =
@@ -411,7 +427,7 @@ export function buildProcessStores(options: BuildProcessStoresOptions): ProcessS
       prismaOperatorReads = built.operatorReads;
       return built;
     },
-    clickhouse: () => clickhouseMember({ config, tenantDirectory }),
+    clickhouse: () => clickhouseMember({ config, read, tenantDirectory }),
     // "Not configured" is an answer here, not a refusal: LangWatchQL is optional (ADR-159).
     clickhouseAdmin: () => buildClickHouseAdmin(config.clickhouse),
     databaseTarget: () => buildDatabaseTarget(config.database),

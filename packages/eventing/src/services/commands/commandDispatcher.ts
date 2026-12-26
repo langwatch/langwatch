@@ -228,7 +228,7 @@ export async function processCommand<EventType extends Event, Payload extends Te
         } catch (err) {
           log?.warn(
             {
-              error: err instanceof Error ? err.message : String(err),
+              error: err,
               commandType,
             },
             "Post-store cleanup failed (best-effort) — event is durable, cleanup skipped",
@@ -394,7 +394,7 @@ async function persistBatch<EventType extends Event, Payload extends TenantScope
       } catch (err) {
         log?.warn(
           {
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
             commandType,
           },
           "Post-store cleanup failed (best-effort) — event is durable, cleanup skipped",

@@ -19,6 +19,10 @@ export interface ResourceTileProps {
   /** "Updated 3 days ago", counts. */
   meta?: ReactNode;
   badges?: ReactNode;
+  /** One short tag at the top right, before the menu: "v3". */
+  tag?: ReactNode;
+  /** "beside" puts the title on the icon's row, with the description right under it. */
+  titlePlacement?: "below" | "beside";
   /** The row-actions overflow menu, top right. */
   menu?: ReactNode;
   /**
@@ -56,6 +60,8 @@ export function ResourceTile({
   description,
   meta,
   badges,
+  tag,
+  titlePlacement = "below",
   menu,
   opener,
   selected = false,
@@ -65,6 +71,12 @@ export function ResourceTile({
   if (typeof native === "string" && native !== "a" && native !== "button") {
     throw new Error(`ResourceTile: the opener must be a link or a button, not <${native}>`);
   }
+  const isBeside = titlePlacement === "beside";
+  const heading = (
+    <Text textStyle="sm" fontWeight="medium" color="fg" truncate>
+      {title}
+    </Text>
+  );
   const buttonType = native === "button" && opener.props.type === void 0 ? "button" : void 0;
   return (
     <VStack
@@ -90,26 +102,31 @@ export function ResourceTile({
           type: buttonType ?? opener.props.type,
         })}
       </Box>
-      <HStack gap={3} align="start">
+      <HStack gap={isBeside ? 2 : 3} align={isBeside ? "center" : "start"}>
         <Box color="fg" display="flex" flexShrink={0}>
           {icon}
         </Box>
+        {isBeside && heading}
         <Spacer />
+        {tag}
         {menu != null && (
           <Box position="relative" zIndex={2}>
             {menu}
           </Box>
         )}
       </HStack>
-      <Spacer />
-      <Text textStyle="sm" fontWeight="medium" color="fg" truncate>
-        {title}
-      </Text>
+      {!isBeside && (
+        <>
+          <Spacer />
+          {heading}
+        </>
+      )}
       {description && (
         <Text textStyle="sm" color="fg.muted" lineClamp={2}>
           {description}
         </Text>
       )}
+      {isBeside && <Spacer />}
       {(meta != null || badges != null) && (
         <HStack
           gap={2}

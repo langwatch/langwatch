@@ -1,12 +1,13 @@
 /** Spec: specs/observability/ai-error-content.feature */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { markForeignText } from "../ai-sdk-error.ts";
+import { markForeignText, markOwnSentence } from "../ai-sdk-error.ts";
 import { createLoggerFactory } from "../logger.ts";
 import { summarizeError } from "../request/errorSummary.ts";
 import {
   libraryErrors,
   libraryErrorsAboutTheServer,
+  refusedByPostgres,
   refusedRecipient,
 } from "./library-errors.fixture.ts";
 
@@ -142,6 +143,57 @@ describe("logging an error that holds a request", () => {
     for (const error of libraryErrorsAboutTheServer()) {
       expect(logged({ error }).parsed.error.message).toContain(error.message);
     }
+  });
+
+  /** @scenario "A database refusal keeps Postgres's own code" */
+  it("tells a deadlock from a statement that ran out of time", () => {
+    const deadlock = refusedByPostgres({
+      code: "P2034",
+      cause: {
+        originalCode: "40P01",
+        originalMessage: "deadlock detected",
+        kind: "TransactionWriteConflict",
+      },
+    });
+    const outOfTime = refusedByPostgres({
+      code: "P2010",
+      cause: {
+        originalCode: "57014",
+        originalMessage: "canceling statement due to statement timeout",
+        kind: "postgres",
+        code: "57014",
+        severity: "ERROR",
+        message: "canceling statement due to statement timeout",
+      },
+    });
+    const named = { modelName: "Project", target: ["projectId", "slug"] };
+
+    for (const key of ["error", "err", "failure"]) {
+      expect(logged({ [key]: deadlock }).parsed[key]).toMatchObject({
+        code: "P2034",
+        meta: {
+          ...named,
+          errors: [{ kind: "TransactionWriteConflict", databaseCode: "40P01" }],
+        },
+      });
+      expect(logged({ [key]: outOfTime }).parsed[key]).toMatchObject({
+        code: "P2010",
+        meta: { ...named, errors: [{ kind: "postgres", databaseCode: "57014" }] },
+      });
+    }
+  });
+
+  /** @scenario "An HTTP error of our own keeps its sentence" */
+  it("keeps the sentence of an error with a status that is marked as ours", () => {
+    const own = markOwnSentence(Object.assign(new Error("Guide not found"), { status: 404 }));
+    const besideForeign = new AggregateError([refusedRequest(), own], "All failed");
+
+    expect(logged({ error: own }).parsed.error).toMatchObject({
+      message: "Guide not found",
+      status: 404,
+    });
+    expect(logged({ error: besideForeign }).parsed.error.errors[1].message).toBe("Guide not found");
+    expect(logged({ error: markForeignText(own) }).parsed.error.message).not.toContain("Guide");
   });
 
   /** @scenario "An error that quotes another service's answer is logged without it" */

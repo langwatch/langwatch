@@ -464,7 +464,7 @@ describe("given an evaluation set up before online evaluations had a query", () 
     expect(screen.getByTestId("edit-not-here")).toHaveTextContent("runs where your code calls it");
     expect(screen.getByRole("link", { name: "Edit evaluator" })).toHaveAttribute(
       "href",
-      expect.stringContaining("drawer.evaluatorId=evaluator_saved"),
+      "/web-app/evaluators/evaluator_saved",
     );
     expect(screen.queryByTestId("how-to-judge")).toBeNull();
     expect(host.overlays).toEqual([]);

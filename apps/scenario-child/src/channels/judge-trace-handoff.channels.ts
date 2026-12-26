@@ -104,7 +104,7 @@ export class JudgeTraceHandoffChannel {
       signal?.addEventListener("abort", onAbort, { once: true });
       proc.on("message", listener);
       proc.send?.(message, (error) => {
-        if (error) finish(() => resolve({ error: error.message }));
+        if (error) finish(() => resolve({ error: "the message could not be sent to the worker" }));
       });
     });
   }
