@@ -85,12 +85,10 @@ def build_results_df(
         keys.append(
             (entry.get("index", 0), entry.get("traceId") or "", entry.get("targetId"))
         )
-        row: Dict[str, Any] = {"index": entry.get("index", 0)}
-        # Flatten entry data
         entry_data = entry.get("entry", {})
-        if isinstance(entry_data, dict):
-            for k, v in entry_data.items():
-                row[k] = v
+        row: dict[str, Any] = dict(entry_data) if isinstance(entry_data, dict) else {}
+        # The DataFrame index is the platform row identity, not an input field.
+        row["index"] = entry.get("index", 0)
         # Output from the target
         predicted = entry.get("predicted")
         if predicted is not None:
@@ -121,6 +119,10 @@ def build_results_df(
     if df.empty:
         return df
 
+    # Match target-specific scores against the untouched platform keys. If no rows
+    # carry a targetId, the legacy single-target response is matched by row index.
+    target_ids = {key[2] for key in keys if key[2]}
+    platform_targets = pd.Series([key[2] for key in keys], index=df.index)
     # Pivot evaluation scores into columns
     for ev in evaluations:
         idx = ev.get("index")
@@ -129,8 +131,8 @@ def build_results_df(
             continue
         mask = df["index"] == idx
         target_id = ev.get("targetId")
-        if target_id and "target" in df.columns:
-            mask = mask & (df["target"] == target_id)
+        if target_id and target_ids:
+            mask = mask & (platform_targets == target_id)
         score = ev.get("score")
         if score is not None:
             df.loc[mask, name] = score
@@ -138,11 +140,11 @@ def build_results_df(
         if passed is not None:
             df.loc[mask, f"{name}_passed"] = passed
 
-    # Set up proper indexing
-    if "target" in df.columns and len(df["target"].unique()) > 1:
+    # Set up proper indexing. Only the run's own target ids group rows: a dataset field
+    # merely named "target" is data, not a target the run was made against.
+    if len(target_ids) > 1 and "index" in df.columns:
         # Multi-target: use (target, index) MultiIndex for natural grouping
-        if "index" in df.columns:
-            df = df.set_index(["target", "index"]).sort_index()
+        df = df.set_index(["target", "index"]).sort_index()
     elif "index" in df.columns:
         df = df.set_index("index")
 

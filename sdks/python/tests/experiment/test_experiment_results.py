@@ -62,6 +62,77 @@ class TestBuildDfFromPlatform:
         assert df.loc[0, "cost"] == 0.003
         assert df.loc[0, "output"] == "AI is..."
 
+    # @scenario "A dataset field named index does not change evaluation attribution"
+    def test_a_dataset_index_field_does_not_move_evaluation_scores(self):
+        data = {
+            "dataset": [
+                {"index": 0, "entry": {"invoice": "00042", "index": 1}},
+                {"index": 1, "entry": {"invoice": "00043", "index": 0}},
+            ],
+            "evaluations": [
+                {"index": 0, "name": "accuracy", "score": 0.25, "passed": False},
+                {"index": 1, "name": "accuracy", "score": 0.90, "passed": True},
+            ],
+        }
+
+        df = Experiment._build_df_from_platform(data)
+
+        assert df.index.tolist() == [0, 1]
+        assert df["invoice"].tolist() == ["00042", "00043"]
+        assert df["accuracy"].tolist() == [0.25, 0.90]
+        assert df["accuracy_passed"].tolist() == [False, True]
+
+    # @scenario "A dataset field named target does not impersonate a target id"
+    def test_a_dataset_target_field_without_target_id_does_not_create_multi_index(self):
+        data = {
+            "dataset": [
+                {"index": 0, "entry": {"q": "a", "target": "input-a"}},
+                {"index": 1, "entry": {"q": "b", "target": "input-b"}},
+            ],
+            "evaluations": [
+                {"index": 0, "name": "score", "score": 0.5},
+                {"index": 1, "name": "score", "score": 0.75},
+            ],
+        }
+
+        df = Experiment._build_df_from_platform(data)
+
+        assert df["target"].tolist() == ["input-a", "input-b"]
+        assert df.index.tolist() == [0, 1]
+        assert df["q"].tolist() == ["a", "b"]
+        assert df["score"].tolist() == [0.5, 0.75]
+
+    # @scenario "A dataset target value does not filter platform evaluator scores"
+    def test_evaluator_target_matching_ignores_dataset_target_values(self):
+        data = {
+            "dataset": [
+                {"index": 0, "entry": {"q": "a", "target": "input-a"}},
+                {"index": 1, "entry": {"q": "b", "target": "input-b"}},
+            ],
+            "evaluations": [
+                {"index": 0, "targetId": "model", "name": "score", "score": 0.5},
+                {"index": 1, "targetId": "model", "name": "score", "score": 0.75},
+            ],
+        }
+        df = Experiment._build_df_from_platform(data)
+        assert df["target"].tolist() == ["input-a", "input-b"]
+        assert df["score"].tolist() == [0.5, 0.75]
+
+    # @scenario "A missing platform target id cannot impersonate a known target"
+    def test_input_target_cannot_impersonate_a_platform_target_id(self):
+        data = {
+            "dataset": [
+                {"index": 0, "targetId": "model", "entry": {"q": "a"}},
+                {"index": 0, "entry": {"q": "b", "target": "model"}},
+            ],
+            "evaluations": [
+                {"index": 0, "targetId": "model", "name": "score", "score": 0.5}
+            ],
+        }
+        df = Experiment._build_df_from_platform(data)
+        assert df["score"].iloc[0] == 0.5
+        assert pd.isna(df["score"].iloc[1])
+
     def test_multi_target_uses_target_as_top_level_index(self):
         data = {
             "dataset": [
