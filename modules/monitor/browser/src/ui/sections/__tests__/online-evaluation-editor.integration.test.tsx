@@ -800,7 +800,10 @@ function renderEdit({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> }
 }
 
 async function pickEngine(kind: string) {
-  await user().click(screen.getByTestId(`engine-${kind}`));
+  const isQueryResult = kind === "query";
+  await user().click(screen.getByTestId(`engine-${isQueryResult ? "exact_checks" : kind}`));
+  if (!isQueryResult) return;
+  await user().click(within(screen.getByTestId("exact-check-picker")).getByText("Query result"));
 }
 
 /**
@@ -836,7 +839,7 @@ describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
   it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
     renderNew({ editorEnabled: true });
-    for (const kind of ["llm_judge", "decision", "code", "query", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
@@ -2598,20 +2601,18 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
-  /** @scenario "Deterministic says why it is off where checks do not run every minute" */
-  it("says why Deterministic is off", async () => {
+  /** @scenario "Query result says why it is off where checks do not run every minute" */
+  it("says why Query result is off", async () => {
     renderNew();
-    expect(screen.getByTestId("engine-query")).toBeDisabled();
+    await pickEngine("exact_checks");
+    const picker = screen.getByTestId("exact-check-picker");
+    expect(within(picker).getByRole("radio", { name: /^Query result/ })).toBeDisabled();
     const why =
-      "Deterministic needs checks that run every minute, which this project does not have.";
-    const tile = screen.getByRole("group", { name: `Deterministic. ${why}` });
-    expect(tile).toHaveAttribute("tabindex", "0");
-    await user().hover(screen.getByTestId("engine-hint-query"));
-    expect(
-      await screen.findByText(
-        "Deterministic needs checks that run every minute, which this project does not have.",
-      ),
-    ).toBeInTheDocument();
+      "Query result needs checks that run every minute, which this project does not have.";
+    const off = screen.getByRole("note", { name: `Query result. ${why}` });
+    expect(off).toHaveAttribute("tabindex", "0");
+    await user().hover(off);
+    expect(await screen.findByText(why)).toBeInTheDocument();
   });
 
   /** @scenario "Specialised model lists the project's evaluators" */
@@ -3486,17 +3487,17 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "The editor offers Deterministic" */
-  it("offers Deterministic beside the LLM judge, the decision model and code", () => {
+  /** @scenario "The editor offers Query result" */
+  it("offers Query result beside Exact match and Text rules", async () => {
     renderWithMicrobatch();
-    for (const kind of ["llm_judge", "decision", "code", "query"]) {
-      expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
+    await pickEngine("exact_checks");
+    const picker = screen.getByTestId("exact-check-picker");
+    for (const name of ["Exact match", "Text rules", "Query result"]) {
+      expect(within(picker).getByRole("radio", { name })).toBeEnabled();
     }
-    expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
-    expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
   });
 
-  /** @scenario "Deterministic over the default query asks for a true or false column" */
+  /** @scenario "Query result over the default query asks for a true or false column" */
   it("asks for a true or false column instead of matching on the input", async () => {
     renderWithMicrobatch();
     await name("Token spike");
@@ -3547,7 +3548,7 @@ describe("given the micro-batch is on for the project", () => {
     );
   });
 
-  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
+  /** @scenario "Query result reads Matched or No match from a column the query selects" */
   it("reads matched as Matched or No match, a match failing, with no model and no cap", async () => {
     renderWithMicrobatch();
     await writeStatement(MATCHED);
@@ -3572,8 +3573,8 @@ describe("given the micro-batch is on for the project", () => {
     expect(screen.queryByTestId("daily-cap")).not.toBeInTheDocument();
   });
 
-  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
-  it("saves past a daily cap typed before Deterministic hid it", async () => {
+  /** @scenario "Query result reads Matched or No match from a column the query selects" */
+  it("saves past a daily cap typed before Query result hid it", async () => {
     renderWithMicrobatch();
     await name("Token spike");
     await writeStatement(MATCHED);
@@ -3673,6 +3674,7 @@ describe("given the micro-batch is on for the project", () => {
   });
 
   /** @scenario "A saved deterministic evaluation opens with its column and result type" */
+  /** @scenario "A saved query result evaluation opens on Query result" */
   it("opens a saved deterministic evaluation on its column, where a match passes", () => {
     store.saved = {
       kind: "found",
@@ -3690,7 +3692,9 @@ describe("given the micro-batch is on for the project", () => {
       }),
     };
     renderWithMicrobatch({ params: { monitorId: "monitor_1" } });
-    expect(screen.getByTestId("engine-query")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("engine-exact_checks")).toHaveAttribute("aria-pressed", "true");
+    const picker = screen.getByTestId("exact-check-picker");
+    expect(within(picker).getByRole("radio", { name: "Query result" })).toBeChecked();
     expect(screen.getByTestId("query-column")).toHaveValue("matched");
     expect(
       within(screen.getByTestId("query-fail-on-match")).getByRole("checkbox"),

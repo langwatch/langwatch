@@ -524,11 +524,13 @@ describe("given a new evaluator", () => {
     renderNew();
     expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{input\}\}/);
     expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
-    for (const kind of ["llm_judge", "decision", "code", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    expect(screen.queryByTestId("engine-query")).not.toBeInTheDocument();
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
+    await user().click(screen.getByTestId("engine-exact_checks"));
+    const checks = within(screen.getByTestId("exact-check-picker")).getAllByRole("radio");
+    expect(checks.map((one) => one.getAttribute("value"))).toEqual(["exact_match", "text_rules"]);
   });
 
   /** @scenario "A price shows once a decision model is picked" */

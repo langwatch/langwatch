@@ -18,8 +18,9 @@ Feature: The evaluator editor
   Scenario: A new evaluator starts as an LLM judge
     When the page opens on a new evaluator
     Then How to judge has LLM judge picked, with a prompt reading input and output
-    And it offers LLM judge, Decision model, Code, PII detection and Specialised model
-    And it does not offer Deterministic or Topic clustering, which read a query or a whole window
+    And it offers LLM judge, Decision model, Code, Exact checks, PII detection and Specialised model
+    And it does not offer Topic clustering, which reads a whole window
+    And Exact checks holds Exact match and Text rules there, without Query result, which reads a query
 
   @integration
   Scenario: A price shows once a decision model is picked
@@ -40,7 +41,7 @@ Feature: The evaluator editor
     And code with several classes gives those of the first, which is the one that runs
     And code that takes **kwargs keeps its saved inputs beside the parameters it names
     And a name in a parameter's type or default is not one
-    And PII detection gives input and output
+    And PII detection and Text rules give input and output, Exact match the output and expected output
     And a prompt that names no variable gives input and output, as the judge is sent both
 
   @unit

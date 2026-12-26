@@ -70,7 +70,7 @@ function Cell({
 const PRICED_AS = {
   llm_judge: "priced as the LLM judge's model",
   decision: "priced as the Decision model",
-  code: "code calls no model",
+  code: "no model is called",
   query: "the query's own result calls no model",
   pii: "at most the LangWatch PII model's rate per character read; free-listed and self-hosted organizations pay nothing",
   specialised: "topic clustering uses the project's topic models",

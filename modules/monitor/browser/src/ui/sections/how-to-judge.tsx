@@ -1,6 +1,6 @@
 /**
  * The editor's "How to judge" section: the engine, then its body. LLM judge and Decision model
- * share a prompt and answers; code takes the query's variables; Deterministic reads a column;
+ * share a prompt and answers; code takes the query's variables; Exact checks holds three checks;
  * Specialised model picks an evaluator. @see online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
@@ -21,7 +21,8 @@ import { ModelSelectorToken } from "@langwatch/model-provider-client";
 import { allModelOptions } from "@langwatch/model-provider-contract";
 import {
   codeForVariables,
-  codeParametersOf,
+  engineTileOf,
+  isExactCheck,
   isMessagesJudge,
   isStarterCode,
   type JudgeDraft,
@@ -29,8 +30,6 @@ import {
   type JudgeIssue,
   type JudgeMessage,
   type JudgePromptMode,
-  namesInUseOf,
-  type SavedEvaluator,
   withMessages,
   withPrompt,
   withPromptMode,
@@ -38,8 +37,7 @@ import {
   withResultType,
 } from "@langwatch/monitor-contract/draft";
 import { PromptTextareaToken } from "@langwatch/prompt-client";
-import { CodeBlockEditorToken } from "@langwatch/workflow-client";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
 import type { DefaultJudgeModel } from "../../behavior/use-default-judge-model.ts";
@@ -51,7 +49,9 @@ import {
 import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
+import { CodeJudgeBody } from "../blocks/code-judge-body.tsx";
 import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
+import { ExactCheckPicker, ExactChecksBody } from "../blocks/exact-checks-body.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
 import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
@@ -303,84 +303,6 @@ function JudgeBody({
   );
 }
 
-/** What the code may return; the editor offers them inside `return {...}`. */
-const CODE_OUTPUTS = [
-  { identifier: "passed", type: "bool" },
-  { identifier: "score", type: "float" },
-  { identifier: "label", type: "str" },
-  { identifier: "details", type: "str" },
-];
-
-function CodeBody({
-  judge,
-  onChange,
-  variables,
-  error,
-  hasQuery,
-}: {
-  /** Whether a query passes the variables, which the code may then not take. */
-  hasQuery: boolean;
-  judge: JudgeDraft;
-  onChange: (judge: JudgeDraft) => void;
-  variables: readonly string[];
-  error?: string | undefined;
-}) {
-  const errorId = useId();
-  const parameters = codeParametersOf(judge.code);
-  const isInStep =
-    parameters.length === variables.length && variables.every((name) => parameters.includes(name));
-  const inUse = namesInUseOf({ code: judge.code, variables });
-  return (
-    <VStack align="stretch" gap={3} data-testid="code-body">
-      <RowField label="Code" invalid={!!error}>
-        <Box
-          width="full"
-          aria-describedby={error ? errorId : undefined}
-          data-testid="judge-code-field"
-        >
-          <Lent
-            of={CodeBlockEditorToken}
-            props={{
-              code: judge.code,
-              onChange: (code: string) => onChange({ ...judge, code }),
-              language: "python",
-              inputs: variables.map((identifier) => ({ identifier, type: "str" })),
-              outputs: CODE_OUTPUTS,
-            }}
-            fallback={<Skeleton height="160px" borderRadius="md" />}
-          />
-        </Box>
-        {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
-      </RowField>
-      {hasQuery && !isInStep && variables.length > 0 && (
-        <Alert.Root status="info" size="sm" data-testid="code-inputs-differ">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>The code does not take the variables from What to evaluate.</Alert.Title>
-            <Alert.Description>
-              It takes {parameters.join(", ") || "nothing"}; What to evaluate passes{" "}
-              {variables.join(", ")}.
-              {inUse.length > 0 &&
-                ` The code already uses the name ${inUse.join(", ")} for something else. Rename the variable, or change that name in the code.`}
-            </Alert.Description>
-          </Alert.Content>
-          {inUse.length === 0 && (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                onChange({ ...judge, code: codeForVariables({ code: judge.code, variables }) })
-              }
-            >
-              Take those variables
-            </Button>
-          )}
-        </Alert.Root>
-      )}
-    </VStack>
-  );
-}
-
 /** PII detection's body, with what the PII model and Data privacy answer for this project. */
 function PiiBody({
   projectId,
@@ -436,6 +358,61 @@ function withEngine({
   return { ...judge, engine };
 }
 
+/** The engine a tile opens on: Exact checks opens on the check last edited, else Exact match. */
+function engineOfTile({ judge, tile }: { judge: JudgeDraft; tile: EngineKind }): JudgeEngineKind {
+  if (tile !== "exact_checks") return tile;
+  if (judge.engine && engineTileOf(judge.engine) === tile) return judge.engine;
+  return judge.ownCode?.check ?? "exact_match";
+}
+
+/** Exact checks: the check picked, then its own form (ADR-247 for Query result). */
+function ExactChecks({
+  judge,
+  onChange,
+  variables,
+  issues,
+  offersQueryResult,
+  isMicrobatchEnabled,
+  onShowCode,
+}: {
+  judge: JudgeDraft;
+  onChange: (judge: JudgeDraft) => void;
+  variables: readonly string[];
+  issues: readonly JudgeIssue[];
+  offersQueryResult: boolean;
+  isMicrobatchEnabled: boolean;
+  onShowCode: (() => void) | undefined;
+}) {
+  const { engine } = judge;
+  if (engine !== "query" && !isExactCheck(engine)) return null;
+  return (
+    <>
+      <ExactCheckPicker
+        value={engine}
+        onChange={(picked) => onChange(withEngine({ judge, engine: picked, variables }))}
+        offersQueryResult={offersQueryResult}
+        isMicrobatchEnabled={isMicrobatchEnabled}
+      />
+      {engine === "query" ? (
+        <QueryJudgeBody
+          judge={judge.query}
+          onChange={(query) => onChange({ ...judge, query })}
+          variables={variables}
+          error={issueOf(issues, "column")}
+        />
+      ) : (
+        <ExactChecksBody
+          check={engine}
+          checks={judge.exact}
+          onChange={(exact) => onChange({ ...judge, exact })}
+          error={issueOf(issues, "exact")}
+          onShowCode={onShowCode}
+        />
+      )}
+    </>
+  );
+}
+
 export function HowToJudgeSection({
   projectId,
   judge,
@@ -484,17 +461,20 @@ export function HowToJudgeSection({
   const engineError = issueOf(issues, "engine");
   const host = useMonitorHost();
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
+  const [isCodeShown, setCodeShown] = useState(false);
+  const showsCode = judge.engine === "code" || (isCodeShown && isExactCheck(judge.engine));
   return (
     <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         <EnginePicker
-          value={judge.engine}
-          isMicrobatchEnabled={isMicrobatchEnabled}
+          value={judge.engine && engineTileOf(judge.engine)}
           isBatch={isBatch}
           engines={standalone?.engines}
           onOpenSpecialised={standalone?.onOpenSpecialised}
-          onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
+          onChange={(tile) =>
+            onChange(withEngine({ judge, engine: engineOfTile({ judge, tile }), variables }))
+          }
         />
         {!judge.engine && (
           <Text
@@ -523,14 +503,15 @@ export function HowToJudgeSection({
             defaultModel={defaultModel}
           />
         )}
-        {judge.engine === "query" && (
-          <QueryJudgeBody
-            judge={judge.query}
-            onChange={(query) => onChange({ ...judge, query })}
-            variables={variables}
-            error={issueOf(issues, "column")}
-          />
-        )}
+        <ExactChecks
+          judge={judge}
+          onChange={onChange}
+          variables={variables}
+          issues={issues}
+          offersQueryResult={!standalone}
+          isMicrobatchEnabled={isMicrobatchEnabled}
+          onShowCode={isCodeShown ? undefined : () => setCodeShown(true)}
+        />
         {judge.engine === "pii" && (
           <PiiBody
             projectId={projectId}
@@ -553,13 +534,14 @@ export function HowToJudgeSection({
           />
         )}
         {judge.engine === "topics" && <TopicsBody error={engineError} />}
-        {judge.engine === "code" && (
-          <CodeBody
+        {showsCode && (
+          <CodeJudgeBody
             judge={judge}
             onChange={onChange}
             variables={variables}
             error={issueOf(issues, "code")}
             hasQuery={standalone === undefined}
+            onHide={() => setCodeShown(false)}
           />
         )}
         {!standalone && variables.length === 0 && readsVariables(judge) && (

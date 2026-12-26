@@ -257,7 +257,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A deterministic evaluation reads as matches, at no cost
       Given a deterministic evaluation where a match fails, which matched 42 of 2,140 traces this week at no cost
       When the viewer opens the online evaluations list
-      Then its row reads "Deterministic", "42 matched of 2,140" and "$0.00"
+      Then its row reads "Exact checks", "42 matched of 2,140" and "$0.00"
 
     @unit
     Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
@@ -267,7 +267,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @unit
     Scenario: A window mixing a judge version and a deterministic one reads as a pass rate
-      Given an evaluation that ran as an LLM judge, then as Deterministic, within the window
+      Given an evaluation that ran as an LLM judge, then as a query result, within the window
       When its window, or the judge version's row, is read
       Then it reads as a pass rate, not as matches
 

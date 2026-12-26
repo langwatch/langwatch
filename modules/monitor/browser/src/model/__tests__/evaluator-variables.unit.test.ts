@@ -80,6 +80,14 @@ describe("given an evaluator edited on its own page", () => {
     ]);
   });
 
+  /** @scenario "The variables are the ones the judge reads" */
+  it("reads what each exact check compares", () => {
+    const readBy = (engine: JudgeDraft["engine"]) =>
+      variablesReadBy({ judge: { ...DEFAULT_JUDGE, engine } });
+    expect(readBy("exact_match")).toEqual(["output", "expected_output"]);
+    expect(readBy("text_rules")).toEqual(["input", "output"]);
+  });
+
   /** @scenario "Code that takes nothing cannot be saved" */
   it("asks code that takes nothing for a variable to read, saved with inputs or not", () => {
     const judge: JudgeDraft = {

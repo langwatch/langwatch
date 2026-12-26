@@ -38,6 +38,7 @@ import {
 import { endRuleOf } from "./online-evaluation-end-rule.ts";
 import { judgeOverSelection, judgeSourceOf } from "./online-evaluation-judge-source.ts";
 import {
+  callsNoModel,
   DEFAULT_JUDGE,
   judgeOfEvaluator,
   judgeRunOf,
@@ -115,13 +116,13 @@ export function readDailyCap(text: string): DailyCapReading {
 /** Why a field cannot be written, by the API's name for it. */
 export type DraftIssue = Readonly<{ field: string; message: string }>;
 
-/** The daily cap a save writes. A deterministic check costs nothing, so it holds none (ADR-247). */
+/** The daily cap a save writes. A check that calls no model costs nothing, so it holds none (ADR-247). */
 export function sentDailyCapOf({ dailyCap, judge }: { dailyCap: string; judge: JudgeDraft }): {
   usd: number | null;
   /** Why what was typed is no amount; the cap is then not known, and nothing may be written. */
   issue: string | undefined;
 } {
-  if (judgeRunOf(judge).engine === "query") return { usd: null, issue: undefined };
+  if (callsNoModel(judgeRunOf(judge))) return { usd: null, issue: undefined };
   const cap = readDailyCap(dailyCap);
   return {
     usd: cap.kind === "amount" ? cap.usd : null,

@@ -9,8 +9,10 @@ import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Flex, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { isLangWatchDecisionModelId } from "@langwatch/model-provider-contract";
 import {
+  callsNoModel,
   describeBatchLimit,
   describeBatchOverlap,
+  isExactCheck,
   judgeRunOf,
   sentenceReadingOf,
   sentSampleOf,
@@ -152,6 +154,7 @@ type EstimatedDraft = Extract<CostEstimate, { status: "estimated" }>["estimate"]
 /** Whether results carry a score or a pass or fail; undefined for an engine that may do either. */
 function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | undefined {
   if (judge.engine === "query") return judge.query.resultType === "score" ? "score" : "verdict";
+  if (isExactCheck(judge.engine)) return "verdict";
   const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
   if (!isJudge) return undefined;
   return judge.resultType === "score" ? "score" : "verdict";
@@ -784,8 +787,8 @@ export function OnlineEvaluationEditor({
             estimate={estimate}
             promptCacheShare={promptCacheShare}
             dailyCap={
-              // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
-              running.engine === "query"
+              // An exact check calls no model, so it has no spend to cap (ADR-247).
+              callsNoModel(running)
                 ? undefined
                 : {
                     value: form.dailyCap,

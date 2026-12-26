@@ -16,6 +16,7 @@ import {
   evaluatorModelsOf,
   readEvaluatorEngine,
   PII_DETECTION_EVALUATOR,
+  PLAIN_CHECK_TYPES,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
@@ -59,7 +60,7 @@ const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
   decision: "Decision model",
   agent: "Agent judge",
   code: "Code",
-  query: "Deterministic",
+  query: "Exact checks",
   specialised: "Specialised model",
 };
 
@@ -117,7 +118,11 @@ export function engineBadgeOf({
   if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
     return PII_DETECTION_BADGE;
   }
-  return engineBadgeOfKind(engineRunsCode(read.engine) ? "code" : read.engine.kind);
+  const { engine } = read;
+  if (engine.kind === "specialised" && PLAIN_CHECK_TYPES.has(engine.evaluatorType)) {
+    return engineBadgeOfKind("query");
+  }
+  return engineBadgeOfKind(engineRunsCode(engine) ? "code" : engine.kind);
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */

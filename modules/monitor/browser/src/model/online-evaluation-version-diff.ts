@@ -5,11 +5,17 @@
  */
 
 import {
+  EXACT_CHECK_LABELS,
+  EXACT_MATCH_CHOICES,
+  isExactCheck,
   isMessagesJudge,
   type JudgeDraft,
   judgeOfEvaluator,
   PII_ENTITY_CHOICES,
 } from "@langwatch/monitor-contract/draft";
+
+import { exactWordsOf } from "./online-evaluation-judged-on.ts";
+
 export type VersionChangeStatus = "added" | "removed" | "changed";
 
 export type VersionChange = Readonly<{
@@ -38,7 +44,9 @@ const ENGINE_LABELS = {
   llm_judge: "LLM judge",
   decision: "Decision model",
   code: "Code",
-  query: "Deterministic",
+  exact_match: EXACT_CHECK_LABELS.exact_match,
+  text_rules: EXACT_CHECK_LABELS.text_rules,
+  query: "Query result",
   pii: "PII detection",
   topics: "Topic clustering",
   specialised: "Specialised model",
@@ -73,6 +81,21 @@ function withPiiFields(
   return fields;
 }
 
+/** An exact check's parts: each switch of Exact match, or the rules one per line. */
+function withExactFields(
+  fields: Map<string, { label: string; kind: "text" | "value"; text: string }>,
+  judge: JudgeDraft,
+) {
+  if (judge.engine === "text_rules") {
+    const text = exactWordsOf({ check: judge.engine, checks: judge.exact });
+    return fields.set("rules", { label: "Pass when", kind: "text", text });
+  }
+  for (const { key, label } of EXACT_MATCH_CHOICES) {
+    fields.set(key, { label, kind: "value", text: judge.exact.match[key] ? "On" : "Off" });
+  }
+  return fields;
+}
+
 /** The prompt as compared: a messages judge's messages each under its role. */
 function promptFieldText(judge: JudgeDraft): string {
   if (!isMessagesJudge(judge)) return judge.prompt;
@@ -98,6 +121,7 @@ function fieldsOf(
   }
   if (judge.engine === "query") return withQueryFields(fields, judge);
   if (judge.engine === "pii") return withPiiFields(fields, judge);
+  if (isExactCheck(judge.engine)) return withExactFields(fields, judge);
   if (judge.engine === "topics") return fields;
   fields.set("model", {
     label: "Model",

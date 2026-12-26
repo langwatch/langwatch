@@ -1,0 +1,132 @@
+Feature: Exact checks in the online evaluation editor
+  Exact checks is one tile of How to judge with three checks inside. Exact match compares the output
+  with the expected output. Text rules looks for text or a pattern in the input or the output. Query
+  result reads a column of the query (online-evaluation-editor-how-to-judge.feature). Exact match and
+  Text rules are the evaluators langevals/exact_match and langevals/basic, edited as plain choices.
+  Their program can be opened and changed (ADR-287): the first change turns the evaluator into the
+  member's own code, on the same evaluator, and a way back returns to the check.
+
+  Background:
+    Given a project with release_online_evaluations_editor on
+    And a member who manages evaluations opens the editor
+
+  # The tile
+
+  @integration
+  Scenario: Exact checks opens on Exact match and offers Text rules and Query result
+    When the member picks Exact checks
+    Then the check is Exact match, with Text rules and Query result beside it
+    And case, outer spaces and punctuation are ignored
+
+  @integration
+  Scenario: Switching the check keeps what each one holds
+    Given the member stopped ignoring punctuation in Exact match and wrote a rule in Text rules
+    When the member switches to Query result, then to each of the two again
+    Then the switch is still off and the rule is still there
+
+  # Saving
+
+  @integration
+  Scenario: Exact match saves its switches
+    Given the query selects output and expected_output
+    When the member stops ignoring upper and lower case and saves
+    Then the evaluator is written as langevals/exact_match, comparing case and overlooking the rest
+    And the online evaluation has no daily cap, as no model is called
+
+  @integration
+  Scenario: Exact match asks for the expected output
+    Given the query selects only the trace's input and output
+    When the member picks Exact match and presses Save
+    Then nothing is written
+    And Exact match says the query does not select expected_output
+
+  @integration
+  Scenario: Text rules saves its rules
+    When the member writes that the output does not contain "as an AI" and adds a rule on the input
+    And the member saves
+    Then the evaluator is written as langevals/basic with both rules in order
+
+  @integration
+  Scenario: An empty rule is refused
+    When the member picks Text rules and presses Save without writing a text
+    Then nothing is written
+    And Text rules says to write the text of each rule
+
+  @unit
+  Scenario: Text rules with no rule is refused
+    Given every rule was removed
+    Then the check says to add at least one
+
+  @unit
+  Scenario: A rule is asked only for the variable it reads
+    Given the query selects only the output
+    Then a rule on the output saves
+    And a rule on the input says the query does not select it
+
+  # Saved evaluators
+
+  @unit
+  Scenario: A saved exact match or basic evaluator opens on its check
+    Given evaluators saved as langevals/exact_match and langevals/basic
+    Then each opens on its switches or its rules, a setting saved empty reading as its default
+    And saving it unchanged writes the same evaluator, with the settings the form does not show
+
+  @unit
+  Scenario: A check whose settings cannot be shown is read only
+    Given a langevals/basic evaluator with a rule of a kind the editor does not know
+    Then the editor shows it as it is and writes nothing over it
+
+  @integration
+  Scenario: A saved query result evaluation opens on Query result
+    Given a saved online evaluation whose evaluator reads a column of the query
+    When the member opens it
+    Then Exact checks is picked on Query result, with its column and result type
+
+  # Its code
+
+  @integration
+  Scenario: Show code opens the whole program
+    Given the member picked Exact match
+    When the member presses Show code
+    Then the code box shows the program with the switches as they stand, helpers included
+    And turning a switch changes the program shown
+    And Hide code closes it
+
+  @integration
+  Scenario: Changing the code makes it the member's own
+    Given a saved exact match evaluation with its code shown
+    When the member changes the code
+    Then Code is picked and a note says "This is now your own code."
+    And saving updates the same evaluator as code, with a new version
+
+  @unit
+  Scenario: Code left as it was stays the check
+    When the code box hands back the program unchanged
+    Then the check is still picked and nothing is the member's own code
+
+  @unit
+  Scenario: The member's own code takes what the query passes
+    Given a query that selects input, output and expected_output
+    When the member changes the code of Exact match, which takes only two of them
+    Then the changed code takes all three
+    And code whose variables the member changed is left as written
+
+  @integration
+  Scenario: Going back to the check drops the changes
+    Given the member changed the code of Exact match
+    When the member presses Back to Exact match
+    Then a dialog says the changes are dropped
+    And once confirmed Exact match is picked with its switches as they were
+
+  # Where it shows
+
+  @unit
+  Scenario: The lists name an exact check as the editor does
+    Then an evaluation running exact match, text rules or a query result has the badge Exact checks
+    And an evaluator's card draws the same mark
+
+  @unit
+  Scenario: Compare shows what changed in an exact check
+    Given two versions of an exact match and two of text rules
+    When the member compares each newer one
+    Then the first shows the switch that changed, the second the rules before and after
