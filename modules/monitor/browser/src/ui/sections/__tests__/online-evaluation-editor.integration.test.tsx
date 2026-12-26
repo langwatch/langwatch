@@ -783,9 +783,10 @@ async function pickEngine(kind: string) {
 
 /** Types the name, opening the field with Edit when the name shows as the title. */
 async function name(text: string) {
+  await screen.findByTestId(/^(edit-)?evaluation-name$/);
   const edit = screen.queryByTestId("edit-evaluation-name");
   if (edit) await user().click(edit);
-  fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: text } });
+  fireEvent.change(await screen.findByTestId("evaluation-name"), { target: { value: text } });
 }
 
 async function pickResultType(label: string) {
