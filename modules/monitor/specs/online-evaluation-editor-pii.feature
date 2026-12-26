@@ -134,3 +134,10 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     When the member picks PII detection
     Then the body says PII detection needs a paid plan, or on a self-hosted server an Enterprise licence, naming only the one that applies
     And Save says PII detection cannot run here and writes nothing
+
+  @integration
+  Scenario: An organization with no payer for PII checks is sent to accept the price
+    Given an organization that has not accepted the price of PII checks
+    When the member picks PII detection
+    Then the body says PII checks are a paid feature and links to Data privacy, where an admin accepts the price
+    And Save writes nothing

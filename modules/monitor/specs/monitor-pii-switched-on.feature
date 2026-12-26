@@ -62,6 +62,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization without the paid plan or the licence
     When a member switches PII detection on, creates it, saves it on, or turns another evaluation into it
     Then the write is refused with "pii_model_plan_required" and nothing is written
+    And with the plan but the price of PII checks not accepted in Data privacy, it is switched on and its checks are skipped until an admin accepts
 
   @unit
   Scenario: Publishing PII detection from an experiment needs the plan when that switches it on
@@ -129,6 +130,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     When a member switches it on
     Then a euro subscription reads "PII detection costs €0.425 per 1M characters it reads, excl. VAT."
     And a dollar subscription reads "PII detection costs $0.50 per 1M characters it reads."
+    And a plan whose name says no currency is quoted in the one billing answers
     And without a subscription the currency is the one the plans page detects for the member
     And while the currency loads Switch on waits, and one that cannot be read offers to try again
 

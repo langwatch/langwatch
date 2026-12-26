@@ -94,6 +94,18 @@ describe("given an organization without the plan PII detection needs", () => {
   });
 
   /** @scenario "PII detection cannot be switched on without the plan" */
+  it("refuses a free plan whose traces LangWatch pays for, never a price still to accept", async () => {
+    const { app, plan, isOn } = appWithPlan({ kind: "not_paid", reason: "plan_required" });
+    const { id } = await app.create(creation({ enabled: false }));
+    const switchOn = () => app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+    await expect(switchOn()).rejects.toMatchObject(PLAN_REQUIRED);
+    plan.access = { kind: "not_paid", reason: "price_not_accepted" };
+    await switchOn();
+    expect(await isOn(id)).toBe(true);
+  });
+
+  /** @scenario "PII detection cannot be switched on without the plan" */
   it("refuses to create one that is on, a guardrail included", async () => {
     const { app } = appWithPlan(NOT_PAID);
 

@@ -93,14 +93,17 @@ export class MonitorPiiSwitchService {
   }
 
   /**
-   * Access that cannot be read, or a server with no PII model, lets the switch through: the run
-   * asks again, and bills nothing without the plan or the model.
+   * Access that cannot be read, a server with no PII model, or a price still to accept in Data
+   * privacy lets the switch through: the run asks again, and bills nothing without them.
    */
   private async switchOn(input: PriceAnswer & { projectId: string }): Promise<PiiSwitch> {
     const { projectId } = input;
     const access = await this.deps.privacy.getPiiEvaluationAccess({ projectId });
     if (access.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: access.selfHosted });
+    }
+    if (access.kind === "not_paid" && access.reason === "plan_required") {
+      throw new PiiModelPlanRequiredError({ selfHosted: false });
     }
     return { piiEnabledAt: nowInstant(), ...confirmedOf(input) };
   }

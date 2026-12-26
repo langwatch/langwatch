@@ -74,7 +74,7 @@ type DetailsClient = {
   };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
-  currency: { detectCurrency: Query };
+  currency: { billedCurrency: Query; detectCurrency: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
     listOnlineEvaluationSummaries: Query;
@@ -146,6 +146,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       ),
       currency: createApiFixture<DetailsClient["currency"]>(
         {
+          billedCurrency: { useQuery: () => ({ data: undefined, isError: false }) },
           detectCurrency: {
             useQuery: () => ({ data: { currency: "USD" }, isError: false, refetch: () => {} }),
           },

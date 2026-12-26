@@ -4,6 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-redaction-level-picker.feature
  */
 import { GROWTH_USAGE_EUR_PER_USD, parseGrowthSeatPlanType } from "./growth-seat-event.ts";
+import { PlanTypes } from "./plan-types.ts";
 import type { Currency } from "./pricing.ts";
 
 /** "loading" while the first read is in flight, "unknown" once it failed with no answer. */
@@ -17,21 +18,44 @@ type PlanRead = Readonly<{
   plan: Read<{ type: string }>;
 }>;
 
-/** Whether the subscription names no currency, so the reader's own is asked for. */
-export function needsDetectedCurrency({ mayReadPlan, plan }: PlanRead): boolean {
-  if (!mayReadPlan) return true;
-  return plan.data !== undefined && !parseGrowthSeatPlanType(plan.data.type);
+type BilledRead = PlanRead &
+  Readonly<{
+    /** Billing's answer; null when it knows no currency. */
+    billed: Read<{ currency: Currency | null }>;
+  }>;
+
+/** A Growth plan names its currency and a free one is not billed; any other is asked at billing. */
+export function needsBilledCurrency({ mayReadPlan, plan }: PlanRead): boolean {
+  const type = plan.data?.type;
+  if (!mayReadPlan || type === undefined) return false;
+  return type !== PlanTypes.FREE && !parseGrowthSeatPlanType(type);
 }
 
-/** The subscription's currency, else the one the plans page detects for the reader. */
+/** Whether no subscription names a currency, so the reader's own is asked for. */
+export function needsDetectedCurrency({ billed, ...read }: BilledRead): boolean {
+  if (!read.mayReadPlan || read.plan.data?.type === PlanTypes.FREE) return true;
+  return needsBilledCurrency(read) && billed.data?.currency === null;
+}
+
+/**
+ * The subscription's currency, else the one the plans page detects for the reader. A refresh that
+ * fails keeps the last answer.
+ */
 export function usageCurrencyOf({
   detected,
   ...read
-}: PlanRead & { detected: Read<{ currency: Currency }> }): UsageCurrencyReading {
-  const asked = needsDetectedCurrency(read) ? detected : read.plan;
-  if (!asked.data) return asked.isLoading ? "loading" : "unknown";
-  if ("currency" in asked.data) return asked.data.currency;
-  return parseGrowthSeatPlanType(asked.data.type)?.currency ?? "unknown";
+}: BilledRead & { detected: Read<{ currency: Currency }> }): UsageCurrencyReading {
+  if (needsDetectedCurrency(read)) return currencyIn(detected);
+  if (needsBilledCurrency(read)) return currencyIn(read.billed);
+  const { data, isLoading } = read.plan;
+  return currencyIn({ isLoading, data: data && parseGrowthSeatPlanType(data.type) });
+}
+
+function currencyIn({
+  isLoading,
+  data,
+}: Read<{ currency: Currency | null } | null>): UsageCurrencyReading {
+  return data?.currency ?? (isLoading ? "loading" : "unknown");
 }
 
 /** "$0.50", or "€0.425" for the same usage on a euro subscription. */

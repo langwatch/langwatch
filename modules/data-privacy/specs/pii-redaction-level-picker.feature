@@ -120,9 +120,17 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Given the organization's active plan as billing answers it
     When the plan is a Growth seat plan
     Then the price is quoted in that plan's currency
-    And any other plan, or one the reader may not read, quotes the currency the plans page detects
+    And a free plan, or one the reader may not read, quotes the currency the plans page detects
     And until that is answered, while it loads or when its read fails or answers nothing, no price is quoted at all
     And a refresh that fails keeps the last answer's currency
+
+  @unit @integration
+  Scenario: The price currency of a legacy or Enterprise plan is the one it is billed in
+    Given the organization's plan is a legacy tiered or an Enterprise one, whose name says no currency
+    When the page asks billing what the organization is billed in
+    Then the Strict card and the question before saving quote euros or dollars, as billing answers
+    And the currency the plans page detects is quoted when billing knows none
+    And no price is quoted while billing has not answered or its read failed
 
   @unit
   Scenario: The page reads the subscription's plan only on Cloud, for a reader allowed to

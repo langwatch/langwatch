@@ -8,8 +8,7 @@ import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract
 
 import {
   PII_EVALUATION_EMPTY_RESULT,
-  piiEvaluationErrorOf,
-  piiEvaluationResultOf,
+  piiEvaluationResultOfAnswer,
   piiEvaluationSettingsOf,
   piiEvaluationTextOf,
   piiNotPaidResultOf,
@@ -23,8 +22,9 @@ type EvaluationPiiModelDeps = {
 };
 
 /**
- * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a free
- * organization's refusal is thrown as the plan error, or skips a guardrail, which passes it.
+ * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a check
+ * with no payer is skipped. A free organization's refusal is thrown as the plan error, or skips a
+ * guardrail, which passes it.
  */
 export class EvaluationPiiModelService {
   static create(deps: EvaluationPiiModelDeps): EvaluationPiiModelService {
@@ -33,7 +33,7 @@ export class EvaluationPiiModelService {
 
   private constructor(private readonly deps: EvaluationPiiModelDeps) {}
 
-  /** The check's result, augmented as every built-in evaluator's is. */
+  /** The check's result, augmented as every built-in evaluator's is unless it was skipped. */
   async run({
     projectId,
     data,
@@ -55,7 +55,7 @@ export class EvaluationPiiModelService {
     /** The online evaluation the check's spend row names (ADR-275). */
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
-    const call = { projectId, data, settings, idempotencyKey, signal, onlineEvaluation };
+    const call = { projectId, data, settings, idempotencyKey, signal, guardrail, onlineEvaluation };
     const result = await this.#check(call).catch((error: unknown) => {
       if (guardrail && error instanceof PiiModelPlanRequiredError) return piiNotPaidResultOf(error);
       throw error;
@@ -77,6 +77,7 @@ export class EvaluationPiiModelService {
     settings,
     idempotencyKey,
     signal,
+    guardrail,
     onlineEvaluation,
   }: {
     projectId: string;
@@ -84,6 +85,8 @@ export class EvaluationPiiModelService {
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
+    /** The check runs as a guardrail: staff count it apart from evaluators. */
+    guardrail: boolean;
     onlineEvaluation: OnlineEvaluationSpendReference | undefined;
   }): Promise<SingleEvaluationResult> {
     const text = piiEvaluationTextOf(data);
@@ -96,13 +99,11 @@ export class EvaluationPiiModelService {
       entities,
       minThreshold,
       requestKey: idempotencyKey,
+      guardrail,
       signal,
       ...(onlineEvaluation ? { onlineEvaluation } : {}),
     });
-    const result =
-      answer.kind === "answered"
-        ? piiEvaluationResultOf({ answer, minThreshold })
-        : piiEvaluationErrorOf(answer.reason);
+    const result = piiEvaluationResultOfAnswer({ answer, minThreshold });
     this.deps.telemetry?.record({
       evaluatorType: PII_DETECTION_EVALUATOR,
       status: result.status,

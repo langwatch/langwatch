@@ -47,6 +47,34 @@ describe("EvaluatorTypePicker", () => {
     });
   });
 
+  describe("given an organization with no payer for PII checks", () => {
+    /** @scenario "A disabled PII evaluator card links to where it is turned on" */
+    it("says why on the card, links to Data privacy, and cannot be picked", async () => {
+      const onSelect = vi.fn();
+      const unavailable = {
+        reason: "PII checks are a paid feature on this plan.",
+        howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+        link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+      };
+      renderWithDesignSystem(
+        <EvaluatorTypePicker
+          category="safety"
+          availability={{ "presidio/pii_detection": { unavailable } }}
+          onSelect={onSelect}
+        />,
+      );
+
+      const card = await screen.findByTestId("evaluator-type-presidio-pii_detection");
+      expect(card).toHaveTextContent(unavailable.reason);
+      expect(screen.getByRole("link", { name: "Open Data privacy" })).toHaveAttribute(
+        "href",
+        "/settings/data-privacy",
+      );
+      await userEvent.setup().click(card);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given the project has no azure_safety provider configured", () => {
     const missingEnvVars = ["AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_KEY"];
     const availability = {

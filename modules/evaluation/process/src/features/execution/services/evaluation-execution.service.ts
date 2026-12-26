@@ -468,14 +468,13 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
+    const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
-      const native = { builtInType, data: data.data, settings };
-      return this.nativeRun.run({ ...native, droppedCategories });
+      return this.nativeRun.run({ ...check, builtInType });
     }
 
     const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
-    const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-    const run = { ...check, onlineEvaluation, droppedCategories };
+    const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {

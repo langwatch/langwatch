@@ -6,7 +6,6 @@
 
 import { createModuleApi, type ContractApiMap, type ModuleApi } from "@langwatch/api/web";
 import type { dataPrivacyTrpc } from "@langwatch/data-privacy-contract";
-import type { currencyTrpc } from "@langwatch/enterprise-billing-contract";
 
 /** Borrowed from entitlement: the plan type saying the organization holds an Enterprise licence. */
 type BorrowedProcedures = {
@@ -17,9 +16,7 @@ type BorrowedProcedures = {
   };
 };
 
-export type DataPrivacyApiMap = ContractApiMap<typeof dataPrivacyTrpc> &
-  ContractApiMap<typeof currencyTrpc> &
-  BorrowedProcedures;
+export type DataPrivacyApiMap = ContractApiMap<typeof dataPrivacyTrpc> & BorrowedProcedures;
 
 /**
  * The Data Privacy family's typed tRPC hooks. Same machinery, same transport

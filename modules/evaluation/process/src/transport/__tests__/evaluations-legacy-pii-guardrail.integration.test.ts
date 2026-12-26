@@ -8,7 +8,11 @@ import {
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
-import { PiiModelPlanRequiredError } from "@langwatch/data-privacy-contract";
+import {
+  PII_CHECK_REFUSALS,
+  PII_CHECK_REFUSAL_TEXTS,
+  PiiModelPlanRequiredError,
+} from "@langwatch/data-privacy-contract";
 import type { EvaluationApi, RunEvaluatorInput } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
@@ -91,13 +95,22 @@ describe("given a PII guardrail on a deployment without the PII model", () => {
   });
 });
 
+const NOT_PAID = [
+  ...PII_CHECK_REFUSALS.map((reason) => ({
+    unpaid: reason,
+    message: PII_CHECK_REFUSAL_TEXTS[reason],
+  })),
+  { unpaid: "no licence", message: new PiiModelPlanRequiredError({ selfHosted: true }).message },
+  { unpaid: "no paid plan", message: new PiiModelPlanRequiredError({ selfHosted: false }).message },
+];
+
 describe.each([
   { flag: "on", failsClosed: true },
   { flag: "off", failsClosed: false },
 ])("given a PII guardrail that is not paid for, with the editor flag $flag", ({ failsClosed }) => {
   /** @scenario "A PII guardrail that is not paid for lets text through" */
-  it("answers skipped with passed true, and the reason", async () => {
-    const { message } = new PiiModelPlanRequiredError({ selfHosted: true });
+  it.each(NOT_PAID)("answers skipped with passed true, and the reason: $unpaid", async (given) => {
+    const { message } = given;
     const call = guardrailDoor({
       failsClosed,
       runEvaluator: async () => piiNotPaidResultOf({ message }),

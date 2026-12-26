@@ -17,13 +17,14 @@ type Read = { data?: unknown; isLoading?: boolean; isError?: boolean };
 const reads = vi.hoisted(() => ({
   access: {} as Read,
   plan: {} as Read,
+  billed: {} as Read,
   detected: {} as Read,
   readAgain: vi.fn(),
   run: vi.fn(),
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
-  const query = (name: "access" | "plan" | "detected") => ({
+  const query = (name: "access" | "plan" | "billed" | "detected") => ({
     useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
       ...(enabled ? reads[name] : {}),
       refetch: () => reads.readAgain(name),
@@ -33,7 +34,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: {
       evaluations: { availableEvaluators: query("access") },
       plan: { getActivePlan: query("plan") },
-      currency: { detectCurrency: query("detected") },
+      currency: { billedCurrency: query("billed"), detectCurrency: query("detected") },
     },
   };
 });
@@ -72,6 +73,7 @@ const DOLLARS = "PII detection costs $0.50 per 1M characters it reads.";
 beforeEach(() => {
   reads.access = accessOf();
   reads.plan = { data: { type: "FREE" } };
+  reads.billed = {};
   reads.detected = {};
   reads.readAgain.mockReset();
   reads.run.mockReset();
@@ -103,6 +105,15 @@ describe("given PII detection on LangWatch Cloud", () => {
   });
 
   /** @scenario "The price is quoted in the currency the organization pays in" */
+  it("quotes an Enterprise plan the currency it is billed in", async () => {
+    reads.plan = { data: { type: "ENTERPRISE" } };
+    reads.billed = { data: { currency: "EUR" } };
+    await turnOn();
+
+    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(EUROS);
+  });
+
+  /** @scenario "The price is quoted in the currency the organization pays in" */
   it("quotes no price and waits while the currency loads", async () => {
     reads.detected = { isLoading: true };
     const user = await turnOn();
@@ -117,9 +128,11 @@ describe("given PII detection on LangWatch Cloud", () => {
   /** @scenario "The price is quoted in the currency the organization pays in" */
   it.each([
     { failed: "plan", plan: { isError: true } },
+    { failed: "billed", plan: { data: { type: "ENTERPRISE" } } },
     { failed: "detected", plan: { data: { type: "FREE" } } },
   ])("offers to try again when the $failed read fails", async ({ failed, plan }) => {
     reads.plan = plan;
+    reads.billed = { isError: true };
     reads.detected = { isError: true };
     const user = await turnOn();
 
