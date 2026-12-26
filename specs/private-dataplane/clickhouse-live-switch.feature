@@ -256,6 +256,19 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the driver compares both servers
     Then the partition of that row differs, and that replica is named
 
+  # An organization with many rows has some that were written in the same millisecond.
+  @integration
+  Scenario: A row that differs in its key alone is a difference
+    Given a row of the old server and one of the new server with equal times and other keys
+    When the driver compares both servers
+    Then the partition of those rows differs, though both count one row
+
+  @integration
+  Scenario: An evaluation with another result is a difference
+    Given an evaluation that both servers hold at the same revision
+    When its status differs, or its label is empty on one of them only
+    Then the partition of that evaluation differs
+
   # A service may keep a system table from its administrator. Found in the middle of a move, that
   # would hold writes for nothing, or make a wait run to its end.
   @integration @unit

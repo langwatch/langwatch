@@ -1,6 +1,6 @@
 /**
- * Whether two servers hold the same rows of one organization: a count and a sum of row hashes for
- * each partition, on every replica of both.
+ * Whether two servers hold the same rows of one organization: a count and a sum of hashes of each
+ * row's key and version, by partition, on every replica of both.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseSettings } from "@clickhouse/client";
@@ -22,7 +22,10 @@ export interface ComparedTable {
   readonly table: string;
   readonly tenantColumn: string;
   readonly isFinal: boolean;
-  /** The columns hashed: the sorting key, the version, the retention, and every whole sum. */
+  /**
+   * The expressions hashed: the sorting key, the version and the retention. Every column where rows
+   * are summed or collapse, as no version there says which values a row has.
+   */
   readonly columns: readonly string[];
   readonly sortingKey: readonly string[];
   /** The column whose highest value is the row that counts, where the engine names one. */
@@ -85,9 +88,11 @@ function isComparable({ type }: { type: string }): boolean {
   return !(/AggregateFunction\(\s*sum/.test(type) && type.includes("Float"));
 }
 
+/** Never null, as a hash with one null in it is null, and a sum of hashes passes over that row. */
 function hashedColumnOf({ name, type }: { name: string; type: string }): string {
   const column = quoted({ identifier: name });
-  return type.startsWith("AggregateFunction") ? `finalizeAggregation(${column})` : column;
+  const value = type.startsWith("AggregateFunction") ? `finalizeAggregation(${column})` : column;
+  return `ifNull(toString(${value}), '\\\\N')`;
 }
 
 /**
@@ -105,15 +110,13 @@ export function comparedTablesOf({
   return planOrganizationCopy({ tables, windowed: false }).flatMap((plan) => {
     const table = byName.get(plan.table);
     if (plan.action !== "copy" || table === undefined) return [];
-    const isAggregating = /(?:Aggregating|Summing)MergeTree$/.test(table.engine);
+    const isWhole = /(?:Aggregating|Summing|Collapsing)MergeTree$/.test(table.engine);
     const sortingKey = sortingKeys.get(plan.table) ?? [];
     const engineArguments = engineArgumentsOf(table);
     const [version] = table.engine.endsWith("ReplacingMergeTree") ? engineArguments : [];
     const named = new Set([...sortingKey, ...engineArguments, "_retention_days"]);
     const columns = table.columns
-      .filter(
-        ({ name, defaultKind }) => (isAggregating || named.has(name)) && defaultKind !== "ALIAS",
-      )
+      .filter(({ name, defaultKind }) => (isWhole || named.has(name)) && defaultKind !== "ALIAS")
       .filter(isComparable)
       .map(hashedColumnOf);
     return [
@@ -169,7 +172,7 @@ export class OrganizationMoveContents {
     const keys = await rowsOf<{ name: string; keys: string[] }>({
       client,
       query:
-        "SELECT table AS name, groupArray(name) AS keys FROM system.columns WHERE database = {database:String} AND is_in_sorting_key GROUP BY table",
+        "SELECT c.table AS name, groupArray(c.name) AS keys FROM system.columns AS c WHERE c.database = {database:String} AND c.is_in_sorting_key GROUP BY c.table",
       params: { database },
     });
     const tables = comparedTablesOf({
@@ -286,7 +289,7 @@ export class OrganizationMoveContents {
       client: server.client,
       query: `SELECT concat(hostName(), ':', toString(serverUUID())) AS replica,
           _partition_id AS partition, toUInt32(count()) AS rows,
-          toString(sum(cityHash64(${table.columns.map((column) => `toString(${column})`).join(", ")}))) AS hash
+          toString(sum(cityHash64(${table.columns.join(", ")}))) AS hash
         FROM ${from}${table.isFinal ? " FINAL" : ""} WHERE ${clauses.join(" AND ")}
         GROUP BY replica, partition`,
       params: {
