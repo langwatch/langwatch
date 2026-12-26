@@ -287,6 +287,8 @@ export interface ExperimentApi {
     projectId: string;
     slug: string;
     includeResults?: boolean;
+    /** Only for a caller that may read datasets: their row counts and first rows. */
+    includeDatasetRows?: boolean;
   }): Promise<SavedWorkbenchRead>;
 
   // ── Workbench writes, attributed to the caller who asked for them ──

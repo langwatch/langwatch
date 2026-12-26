@@ -65,6 +65,32 @@ Feature: Langy UI actions fall back to the backend and the page catches up
     When the backend serves the read
     Then the projection is marked source saved and carries the version
 
+  @regression @unit
+  Scenario: get-state counts and samples a saved dataset when no browser is attached
+    Given the saved workbench points at a saved dataset of 5000 rows
+    And no page answered a workbench.getState dispatch
+    When the backend serves the read
+    Then the projection carries the count of 5000 and the first three rows
+
+  @unit
+  Scenario: get-state counts and samples the dataset version a run would read
+    Given the saved workbench pins version 2 of a dataset that has changed since
+    When the backend serves the read
+    Then the projection carries the count and the first rows of version 2
+
+  @unit
+  Scenario: get-state says when a saved dataset's rows could not be read
+    Given the saved workbench points at a dataset that can no longer be read
+    When the backend serves the read
+    Then the rest of the workbench is still answered
+    And the dataset is marked as having its rows unavailable
+
+  @unit
+  Scenario: get-state leaves dataset rows out for a key that may not read datasets
+    Given a key that may view experiments but not datasets
+    When the backend serves the read
+    Then the workbench is answered without any dataset row or row count
+
   @integration
   Scenario: A run started with no browser covers what the workbench holds
     Given no page answered a workbench.run dispatch

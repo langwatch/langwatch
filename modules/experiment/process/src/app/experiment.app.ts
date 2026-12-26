@@ -369,6 +369,7 @@ export class ExperimentModule implements ExperimentApi {
     this.#workbenchVersions = ExperimentWorkbenchVersionService.create({
       experiments: dependencies.experiments,
       workbenchTargetNames: (input) => dependencies.workbenchTargetNames(input),
+      datasets: dependencies.dataset,
     });
     this.#workflowLinks = ExperimentWorkflowLinkService.create({
       experiments: dependencies.experiments,
@@ -1095,6 +1096,7 @@ export class ExperimentModule implements ExperimentApi {
     projectId: string;
     slug: string;
     includeResults?: boolean;
+    includeDatasetRows?: boolean;
   }): Promise<SavedWorkbenchRead> {
     return this.#workbenchVersions.projectSavedBySlug(input);
   }

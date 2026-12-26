@@ -50,16 +50,19 @@ export class LangyUiActionExperimentBackendService implements LangyUiActionBacke
     projectId,
     target,
     payload,
+    canReadDatasets,
   }: {
     projectId: string;
     target: string;
     payload: unknown;
+    canReadDatasets: boolean;
   }): Promise<{ version: number; projection: Record<string, unknown> }> {
     const { includeResults } = getStatePayloadSchema.parse(payload);
     const { version, ...projection } = await this.peers.experiments.projectSavedWorkbench({
       projectId,
       slug: target,
       includeResults,
+      includeDatasetRows: canReadDatasets,
     });
     return { version, projection };
   }

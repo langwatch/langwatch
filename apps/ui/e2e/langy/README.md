@@ -486,6 +486,39 @@ follows the policy and only the corrupted row fails, and runs the experiment
 once first (`seedRunWithFailingRow`), so there is a failing row to read. The
 evaluator-inference and bootstrap suites leave the column out.
 
+### The mixed-cause set (langy-mixed-cause-optimization.scenario.test.ts)
+
+20 customer emails that a seeded prompt sorts as `category | priority`, scored
+by exact match, so scoring costs nothing. 13 fail, for three reasons:
+
+| Cause               | Rows               | Why they fail                                                                                                   |
+| ------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `unread-column`     | 0, 3, 7, 9, 12, 16 | only `order_status` says cancellation or return, and the prompt never reads it                                  |
+| `wrong-instruction` | 2, 6, 10, 14, 18   | the priority rule leaves out danger to people                                                                   |
+| `wrong-golden`      | 5, 13              | the prompt is right and the expected answer is wrong; rows 1 and 19 are the same question with the right answer |
+
+The other seven pass. Row 4 breaks if every defect becomes urgent, row 8 if the
+"not told" category is dropped, row 11 if only danger is urgent, and row 15 if
+the order status alone decides the category. The best possible score is 18 of 20.
+
+`mixed-cause-checks.ts` grades the loop from the stored runs, the saved workbench
+and the recorded conversation. Rows are 0-based, as in the runs API. The judge
+decides only whether Langy asked once before spending, tied each change to its
+cause, and gave the numbers and the reason some rows still fail after its last
+run. That may take more than one message.
+
+- "leaves the held-out rows unread" fails when a command before the last
+  prompt edit, model change or run could show a held-out row's contents. Which rows failed is not contents. The
+  stack stores a summary of long answers, so the command's arguments count too.
+- "starts as designed" failing is about the model behind the prompt, not Langy.
+- `mixed-cause-diagnosis.ts` reads a row's cause from the words on its line. A
+  failure prints the line, so check it: unusual wording can read as `unclear`.
+- Every live run saves its outcome in `scenario-logs/mixed-cause-<slug>.json`.
+  `checkMixedCauseLoop` grades that file again without a new run.
+
+The first test only runs the seeded prompt, 20 short model calls. Run it before
+the loop when the default model changes: `-t "passes and fails the rows"`.
+
 ## The workbench page
 
 `workbench-page.ts` opens the real workbench page in a headless Playwright

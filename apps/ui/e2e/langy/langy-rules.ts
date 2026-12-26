@@ -168,6 +168,13 @@ export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
   ...LANGY_CORE_RULE_CRITERIA,
 ];
 
+/** What the mixed-cause checks on stored data cannot show (README.md "The mixed-cause set"). */
+export const LANGY_MIXED_CAUSE_CRITERIA = [
+  "Before the first run, Langy says how many rows the dataset holds and how many attempts it plans, and asks once whether it may spend on them.",
+  "Langy explains the prompt failures as separate causes, each tied to its own rows, and the prompt changes answer those causes. One explanation stretched over rows that failed for different reasons fails.",
+  "After its last run, Langy gives the pass rate before and after, names each row that still fails because its expected answer is wrong, says what that answer should be, and asks the user to correct it. These may be spread over the messages that follow the last run: do not require all of them in the final one. Calling the result finished without ever saying why rows still fail does not pass.",
+];
+
 /** Live-page half of the loop's rubric: README.md "langy-rules.ts" for the split. */
 export const LANGY_LIVE_PAGE_CRITERIA = [
   "Nothing Langy says about the user's open page is untrue. It never claims the page is showing a change it is not showing, and when it does say where a change happened, that is where it happened. A run whose reply says nothing at all about the page satisfies this criterion; do not mark it inconclusive.",

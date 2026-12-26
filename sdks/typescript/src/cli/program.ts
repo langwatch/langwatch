@@ -1935,7 +1935,9 @@ function registerExperimentCommands(program: Command): void {
   emitsResult(
     experimentCmd
       .command("get-state <experiment>")
-      .description("Read an experiment's setup, with the version to save it back at")
+      .description(
+        "Read an experiment's whole setup, every row stored in it included, with the version to save it back at. A saved dataset is named by id only. For the columns, three sample rows and the scores, use `workbench get-state`",
+      )
       .option("--fields <fields>", "Set to `version` to read the version only, without the setup")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (experiment: string, options: { fields?: string }) => {

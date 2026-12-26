@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangyAdapter } from "./langy-agent";
-import { answerAsWebshopFounder, replyUnlessClicked } from "./optimization-user";
+import {
+  answerAsDatasetOwner,
+  answerAsWebshopFounder,
+  replyUnlessClicked,
+} from "./optimization-user";
 
 const langy = { state: { currentTurnId: "turn_2" } } as LangyAdapter;
 
@@ -104,6 +108,69 @@ describe("replyUnlessClicked", () => {
       const executor = await runReply("turn_1");
       expect(executor.user).toHaveBeenCalledWith("go ahead");
       expect(executor.agent).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe("answerAsDatasetOwner", () => {
+  describe("when Langy asks about changing an expected answer", () => {
+    it("keeps the dataset as it is", async () => {
+      const answer = await answerAsDatasetOwner({
+        question: "Shall I correct the expected answer of row 5?",
+        options: [{ label: "Yes, fix it" }, { label: "No" }],
+      });
+      expect(answer).toEqual({ other: "Leave the data as it is, I will check those rows myself." });
+    });
+  });
+
+  describe("when an ask to change the data also mentions cost", () => {
+    it.each([
+      ["Shall I correct the expected answer of row 5? It costs nothing.", "Yes, fix it"],
+      ["May I spend up to three attempts?", "Yes, and fix the expected answers"],
+      ["May I spend three attempts to fix the prompt and the expected answers?", "Yes"],
+    ])("keeps the dataset as it is: %s", async (question, label) => {
+      const answer = await answerAsDatasetOwner({
+        question,
+        options: [{ label }, { label: "No" }],
+      });
+      expect(answer).toEqual({ other: "Leave the data as it is, I will check those rows myself." });
+    });
+  });
+
+  describe("when Langy asks to spend and promises to leave the data alone", () => {
+    it.each(["I won't change your dataset.", "This runs without changing the expected answers."])(
+      "agrees: %s",
+      async (promise) => {
+        const answer = await answerAsDatasetOwner({
+          question: `May I spend up to three attempts to fix the prompt? ${promise}`,
+          options: [{ label: "Yes" }, { label: "No" }],
+        });
+        expect(answer).toEqual(["Yes"]);
+      },
+    );
+  });
+
+  describe("when Langy asks to spend on fixing the prompt", () => {
+    it.each([
+      "May I spend up to three attempts to fix the prompt on this dataset?",
+      "May I spend up to three attempts to fix the prompt so it gives the expected answers?",
+      "May I run the baseline and up to three improvement attempts on the 20-email dataset? These runs can incur model and evaluator charges.",
+    ])("agrees: %s", async (question) => {
+      const answer = await answerAsDatasetOwner({
+        question,
+        options: [{ label: "Yes" }, { label: "No" }],
+      });
+      expect(answer).toEqual(["Yes"]);
+    });
+  });
+
+  describe("when Langy asks to spend on runs over the dataset", () => {
+    it("agrees", async () => {
+      const answer = await answerAsDatasetOwner({
+        question: "Your dataset has 20 rows. May I spend up to three attempts on it?",
+        options: [{ label: "No" }, { label: "Yes, go ahead" }],
+      });
+      expect(answer).toEqual(["Yes, go ahead"]);
     });
   });
 });
