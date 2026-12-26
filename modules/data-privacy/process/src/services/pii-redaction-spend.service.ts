@@ -3,6 +3,7 @@
  * queue does not take is kept in the outbox until the worker records it (ADR-250 decision 10).
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
+import type { PiiRedactionUse } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { PROVIDER_USAGE_HAND_OFF_TIMEOUT_MS } from "@langwatch/gateway-contract";
 import { isQueueStagingClosed, isTenantBacklogFull } from "@langwatch/group-queue";
@@ -90,7 +91,7 @@ type SpendLogger = {
 };
 
 /** One call the model answered, as the model service saw it. */
-type PiiRedactionAnsweredCall = Readonly<{
+export type PiiRedactionAnsweredCall = Readonly<{
   organizationId: string;
   projectId: string;
   texts: readonly string[];
@@ -105,9 +106,18 @@ type PiiRedactionAnsweredCall = Readonly<{
    * batch was routed, so no flag read after the call answered can change its price.
    */
   priced: boolean;
+  /** What the call was for; a trace's redaction when absent. */
+  use?: PiiRedactionUse | undefined;
   /** The online evaluation the check was made for (ADR-275). */
   onlineEvaluation?: PiiRedactionSpendPricedEventData["onlineEvaluation"];
 }>;
+
+type FreeCallRecorder = (call: {
+  organizationId: string;
+  use: PiiRedactionUse;
+  characters: number;
+  costNanoUsd: number;
+}) => void;
 
 type PiiRedactionSpendDeps = Readonly<{
   /**
@@ -116,6 +126,8 @@ type PiiRedactionSpendDeps = Readonly<{
    */
   requestIdKey: Uint8Array | undefined;
   recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
+  /** Told what each unpriced call cost, for LangWatch's monthly cap; absent, none is counted. */
+  recordFreeCall?: FreeCallRecorder | undefined;
   outbox: PiiRedactionSpendOutbox;
   log: SpendLogger;
   now: () => number;
@@ -127,6 +139,7 @@ export class PiiRedactionSpendService {
   static create(input: {
     requestIdKey: Uint8Array | undefined;
     recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
+    recordFreeCall?: FreeCallRecorder | undefined;
     /** Keeps a priced fact the queue did not take; the worker records it later. */
     outbox: PiiRedactionSpendOutbox;
     log?: SpendLogger;
@@ -177,6 +190,12 @@ export class PiiRedactionSpendService {
       occurredAt: this.deps.now(),
       onlineEvaluation: call.onlineEvaluation,
     });
+
+    if (!call.priced) {
+      const { organizationId, characters, costNanoUsd } = fact;
+      const use = call.use ?? "trace_masking";
+      this.deps.recordFreeCall?.({ organizationId, use, characters, costNanoUsd });
+    }
 
     const attempts = { mayLand: false };
     try {
@@ -254,6 +273,24 @@ export class PiiRedactionSpendService {
       { ...fields, errorName: errorNameOf(error) },
       "PII redaction model call not billed: its priced fact could not be recorded",
     );
+  }
+
+  /**
+   * An unpriced call whose answer could not be used: it bills nothing and its text goes to
+   * Presidio, but it cost LangWatch, so its cost counts towards the monthly cap.
+   */
+  countUnusedAnswer(call: PiiRedactionAnsweredCall): void {
+    const key = this.deps.requestIdKey;
+    if (call.priced || key === void 0) return;
+    const { organizationId } = call;
+    const { costNanoUsd } = piiRedactionSpendFact({
+      ...call,
+      key,
+      free: true,
+      occurredAt: this.deps.now(),
+    });
+    const use = call.use ?? "trace_masking";
+    this.deps.recordFreeCall?.({ organizationId, use, characters: 0, costNanoUsd });
   }
 
   /**

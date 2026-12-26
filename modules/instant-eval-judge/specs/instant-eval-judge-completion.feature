@@ -65,7 +65,8 @@ Feature: A completion is answered in the caller's JSON schema
     When the completion is asked with the project's routed Instant flag on
     Then the fitted question is checked as System One checks a call
     And the judge is sent the "search" route only when that check says routed
-    And with the flag off nothing is checked and no route is sent
+    And with the every-call flag on the check covers a score or category too
+    And with both flags off nothing is checked and no route is sent
 
   @unit
   Scenario: A paid completion writes one spend row at the answer's price

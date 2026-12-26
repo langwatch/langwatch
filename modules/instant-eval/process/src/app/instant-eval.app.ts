@@ -997,7 +997,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     return this.classifications.getJudgeLimits();
   }
 
-  priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number } {
+  priceOf(input: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  } {
     return this.classifications.priceOf(input);
   }
 
@@ -1009,6 +1012,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     costUsd: number;
     priceUsd: number;
     occurredAt: Instant;
+    batchId?: string;
   }): Promise<void> {
     return this.hostedSpend.recordSpend(input);
   }

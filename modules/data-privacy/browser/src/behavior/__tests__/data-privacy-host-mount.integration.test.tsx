@@ -30,13 +30,20 @@ vi.mock("../data-privacy-api.ts", async () => {
 });
 
 const credits = vi.hoisted(() => ({ summary: vi.fn() }));
+const billed = vi.hoisted(() => ({ currency: vi.fn() }));
 
 vi.mock("@langwatch/enterprise-billing-client", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   creditsClient: { credits: { summary: { useQuery: credits.summary } } },
+  currencyClient: { currency: { billedCurrency: { useQuery: billed.currency } } },
 }));
 
 const noRefetch = async () => ({});
+
+beforeEach(() => {
+  billed.currency.mockReset();
+  billed.currency.mockReturnValue({ isLoading: false, data: undefined, refetch: noRefetch });
+});
 
 class TestScope extends UiScope {
   activeScope(): UiActiveScope {
@@ -166,6 +173,47 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       renderOnCloud();
 
       expect(screen.getByTestId("currency")).toHaveTextContent("EUR");
+    });
+  });
+
+  describe("when the organization is billed in euros on a plan that names no currency", () => {
+    /** @scenario "The price currency of a legacy or Enterprise plan is the one it is billed in" */
+    it.each(["ACCELERATE", "ENTERPRISE"])("asks billing and reads euros on %s", (type) => {
+      api.activePlan.mockReturnValue({
+        isLoading: false,
+        isError: false,
+        data: { type },
+        refetch: noRefetch,
+      });
+      billed.currency.mockReturnValue({ data: { currency: "EUR" }, refetch: noRefetch });
+
+      renderOnCloud();
+
+      expect(screen.getByTestId("currency")).toHaveTextContent("EUR");
+      expect(billed.currency).toHaveBeenLastCalledWith(
+        { organizationId: "org-1" },
+        expect.objectContaining({ enabled: true }),
+      );
+    });
+  });
+
+  describe("when billing could not say what an Enterprise plan is billed in", () => {
+    /** @scenario "The price currency of a legacy or Enterprise plan is the one it is billed in" */
+    it("reads unknown, and asks billing again when the save tries again", async () => {
+      api.activePlan.mockReturnValue({
+        isLoading: false,
+        isError: false,
+        data: { type: "ENTERPRISE" },
+        refetch: noRefetch,
+      });
+      const refetch = vi.fn(async () => ({}));
+      billed.currency.mockReturnValue({ isLoading: false, data: undefined, refetch });
+
+      renderOnCloud();
+      expect(screen.getByTestId("currency")).toHaveTextContent("unknown");
+      await userEvent.setup().click(screen.getByRole("button", { name: "Read the plan again" }));
+
+      await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     });
   });
 
