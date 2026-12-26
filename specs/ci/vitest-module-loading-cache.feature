@@ -63,6 +63,21 @@ Feature: Vitest workers load installed packages from a cache
     Then the worker gets what Node read
     And nothing about it is cached
 
+  # Node reads such a file again with its own CommonJS loader. A replayed source would
+  # run it under the ESM loader's require, which cannot require() an ES module.
+  @unit
+  Scenario: An imported CommonJS file Node reads again with its own loader is not kept
+    Given Node loaded an imported CommonJS file and marked it to be read again by its CommonJS loader
+    When a worker loads it twice
+    Then Node answers both loads
+    And nothing about it is cached
+
+  @unit
+  Scenario: An imported CommonJS file that requires an ES module loads from a warm cache
+    Given a process that imported a CommonJS package which requires an ES module, and saved its cache
+    When a later process starts with that cache and imports the same package
+    Then the package loads and gives the same value
+
   @unit
   Scenario: A source larger than the cap is not kept
     Given an installed file larger than 8 MB

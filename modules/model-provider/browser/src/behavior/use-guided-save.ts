@@ -1,7 +1,9 @@
+import type { EditModelProviderFormProps } from "@langwatch/model-provider-client";
 import { findRecommendedChatModels } from "@langwatch/model-provider-contract";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { guidedModelCatalogFor } from "../model/guided-credential-fields.ts";
+import { useShowErrorToast } from "./model-provider-feedback.ts";
 import type {
   UseModelProviderFormActions,
   UseModelProviderFormState,
@@ -21,14 +23,19 @@ export function useGuidedSave({
   guided,
   providerKey,
   onSaved,
+  onFailed,
 }: {
   guided: boolean;
   providerKey: string;
-  onSaved: ((saved: GuidedSave) => void) | undefined;
+  onSaved: EditModelProviderFormProps["onSaved"];
+  onFailed: EditModelProviderFormProps["onFailed"];
 }) {
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [typed, setTyped] = useState("");
   const [connected, setConnected] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [retry, setRetry] = useState<GuidedSave | null>(null);
+  const showErrorToast = useShowErrorToast();
   const catalog = guidedModelCatalogFor({ providerKey });
   const models = useMemo(
     () =>
@@ -42,12 +49,21 @@ export function useGuidedSave({
     setPicked(model);
     setTyped("");
   };
-  const saved = onSaved
-    ? () => {
-        setConnected(true);
-        onSaved(chatModel ? { chatModel } : {});
-      }
-    : undefined;
+  async function finish(selection: GuidedSave) {
+    setFinishing(true);
+    try {
+      await onSaved?.(selection);
+      setConnected(true);
+      setRetry(null);
+    } catch (error) {
+      // The credential already exists. Retry only the caller's remaining writes.
+      setRetry(selection);
+      onFailed?.({ provider: providerKey, code: "save_failed" });
+      showErrorToast({ error, fallbackTitle: "Couldn't save the provider settings" });
+    } finally {
+      setFinishing(false);
+    }
+  }
 
   return {
     models,
@@ -57,7 +73,9 @@ export function useGuidedSave({
     type: setTyped,
     registersModel,
     connected,
-    onSaved: saved,
+    finishing,
+    retry: retry ? () => void finish(retry) : void 0,
+    onSaved: onSaved ? () => void finish(chatModel ? { chatModel } : {}) : void 0,
   };
 }
 

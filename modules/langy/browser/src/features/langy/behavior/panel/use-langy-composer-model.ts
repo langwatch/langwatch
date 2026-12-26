@@ -36,9 +36,7 @@ export function useLangyComposerModel({ projectId }: { projectId: string | undef
   );
   const resolvedDefaultModel = resolvedDefaultQuery.data?.model;
 
-  // No model resolves for Langy's gate key => the chat route will 409. Gate on
-  // SUCCESS, not on "no longer loading", so the inline setup never flashes.
-  const langyNeedsModel = !!projectId && resolvedDefaultQuery.isSuccess && !resolvedDefaultModel;
+  const guided = useLangyStore((state) => !!state.pendingKickoff);
 
   // The project's Langy key may narrow the picker to an allowlist; null falls
   // back to every model the project's providers offer.
@@ -51,7 +49,7 @@ export function useLangyComposerModel({ projectId }: { projectId: string | undef
 
   // Narrowed to the providers connected at this project, team, or organization
   // (ADR-021), the same ladder the turn's virtual key walks.
-  const { selectOptions } = useLangyModelOptions({
+  const { selectOptions, providers } = useLangyModelOptions({
     options: modelOptions,
     model: modelOverride,
     featureKey: LANGY_GATE_FEATURE_KEY,
@@ -66,7 +64,20 @@ export function useLangyComposerModel({ projectId }: { projectId: string | undef
     : null;
 
   const resolvedDefaultSettled = !resolvedDefaultQuery.isPending;
-  const settled = !resolvedDefaultQuery.isLoading && !modelsAllowedQuery.isLoading;
+  // A role assignment can outlive its provider. Keep the kickoff queued while
+  // the picker loads and while the inline setup reconnects the missing provider.
+  const defaultProvider = resolvedDefaultModel?.split("/")[0];
+  const missingProvider =
+    guided &&
+    providers.isSuccess &&
+    reachableModels.length === 0 &&
+    !providers.data.some((row) => row.enabled && row.provider === defaultProvider);
+  const langyNeedsModel =
+    !!projectId && resolvedDefaultQuery.isSuccess && (!resolvedDefaultModel || missingProvider);
+  const settled =
+    !resolvedDefaultQuery.isLoading &&
+    !modelsAllowedQuery.isLoading &&
+    (!guided || !providers.isLoading);
 
   useEffect(() => {
     const next = resolveComposerModel({

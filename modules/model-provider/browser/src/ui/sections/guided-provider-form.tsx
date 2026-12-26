@@ -74,12 +74,27 @@ export function GuidedProviderForm({
     <GuidedPanelHeader providerKey={providerKey} spec={spec} connected={guidedSave.connected} />
   );
 
+  if (isOAuthDeviceProvider && guidedSave.retry) {
+    return (
+      <VStack align="stretch" gap={4} width="full">
+        {header}
+        <GuidedConnectButton
+          ready
+          busy={guidedSave.finishing}
+          connected={false}
+          label={connectLabel}
+          onConnect={guidedSave.retry}
+        />
+      </VStack>
+    );
+  }
   if (isOAuthDeviceProvider) {
     return (
       <VStack align="stretch" gap={4} width="full">
         {header}
         <CodexSignIn
           guided
+          guidedConnected={guidedSave.connected}
           projectId={projectId}
           scopes={state.scopes}
           setAsCodingDefaults
@@ -90,7 +105,7 @@ export function GuidedProviderForm({
     );
   }
 
-  const locked = isBusy || guidedSave.connected;
+  const locked = isBusy || guidedSave.finishing || guidedSave.connected || !!guidedSave.retry;
   const modelChosen = guidedSave.models.length > 0 || Boolean(guidedSave.chatModel);
   const credentialsReady =
     isUsingEnvVars || areGuidedFieldsFilled({ fields: spec.fields, values: state.customKeys });
@@ -145,11 +160,11 @@ export function GuidedProviderForm({
           error={modelRefusal}
         />
         <GuidedConnectButton
-          ready={canResolveTarget && credentialsReady && modelChosen}
-          busy={isBusy}
+          ready={!!guidedSave.retry || (canResolveTarget && credentialsReady && modelChosen)}
+          busy={isBusy || guidedSave.finishing}
           connected={guidedSave.connected}
           label={connectLabel}
-          onConnect={onConnect}
+          onConnect={guidedSave.retry ?? onConnect}
         />
       </VStack>
     </VStack>
