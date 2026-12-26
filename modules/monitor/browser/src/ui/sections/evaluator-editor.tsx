@@ -6,6 +6,7 @@
 import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Badge, Box, Grid, HStack, VStack } from "@langwatch/design-system/primitives";
+import type { PiiPriceAnswer } from "@langwatch/monitor-client";
 import { History, Play } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -13,6 +14,7 @@ import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import {
   type EvaluatorForm,
   type SavedEvaluator,
+  type SaveEvaluatorInput,
   type SharedQuery,
   useEvaluatorForm,
 } from "../../behavior/use-evaluator-form.ts";
@@ -20,12 +22,15 @@ import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useJudgeTestWork } from "../../behavior/use-judge-test-work.ts";
+import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
+import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
   type AssignedLabel,
   type EvaluatorUse,
   evaluatorUsesOf,
   sharedQueriesOf,
+  startsPiiIn,
 } from "../../model/evaluator-uses.ts";
 import { EVALUATOR_PAGE_ENGINES } from "../../model/evaluator-variables.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -50,6 +55,7 @@ import { SaveIssues } from "../elements/save-issues.tsx";
 import { SectionRule } from "../elements/section-rule.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
 import { JudgeTestPanel } from "./judge-test-panel.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 
 /** What the prompt completes after {{ beside the variables it reads: the fields a query gives. */
@@ -134,14 +140,23 @@ function SaveButton({
   );
 }
 
-/** The save dialog of a changed judge, once the versions it names were read or could not be. */
+/**
+ * The save dialog of a changed judge, once the versions it names were read or could not be. A
+ * version that starts PII detection in an evaluation that is on asks for the price before it saves.
+ */
 function SaveVersion({
+  projectId,
+  saved,
+  monitors,
   form,
   versions,
   uses,
   isAsked,
   onClose,
 }: {
+  projectId: string;
+  saved: SavedEvaluator;
+  monitors: readonly SavedMonitor[];
   form: EvaluatorForm;
   versions: ReturnType<typeof useEvaluatorVersions>;
   uses: readonly EvaluatorUse[];
@@ -149,28 +164,52 @@ function SaveVersion({
   onClose: () => void;
 }) {
   const host = useMonitorHost();
+  const piiPrice = usePiiPriceConfirm();
+  const { confirmPiiPrice } = useToggleMonitor({
+    projectId,
+    onError: (error) => host.failed({ error, fallbackTitle: "Couldn't confirm the price" }),
+  });
   if (!isAsked || !form.isJudgeChanged || !versions.isRead) return null;
+
+  const onSave = (input: SaveEvaluatorInput) => {
+    const starting = startsPiiIn({
+      monitors,
+      evaluatorId: saved.id,
+      isPii: form.judge.engine === "pii",
+      wasPii: saved.judge.engine === "pii",
+      movedLabels: input.labels,
+      versions: versions.versions,
+      labels: versions.labels,
+    });
+    const save = async ({ confirmsPiiPrice }: PiiPriceAnswer) => {
+      if (!(await form.save(input))) return;
+      onClose();
+      // The yes is kept on each evaluation it was given for, once the version it runs is written.
+      if (confirmsPiiPrice) for (const id of starting) confirmPiiPrice(id);
+    };
+    piiPrice.ask({ isPii: starting.length > 0, run: (answer) => void save(answer) });
+  };
+
   return (
-    <SaveEvaluatorDialog
-      open
-      onClose={onClose}
-      nextVersion={versions.latest === null ? null : versions.latest + 1}
-      isVersionsUnread={versions.isFailed}
-      uses={uses}
-      labels={versions.labels}
-      pendingLabels={form.pendingLabels}
-      variables={form.variables}
-      editedQueries={Object.fromEntries(
-        form.changedQueries.map(({ origin, variables }) => [origin.monitor.id, variables]),
-      )}
-      canMoveLabels={host.hasPermission("evaluators:deploy")}
-      isSaving={form.isSaving}
-      onSave={(input) => {
-        void form.save(input).then((ok) => {
-          if (ok) onClose();
-        });
-      }}
-    />
+    <>
+      <SaveEvaluatorDialog
+        open
+        onClose={onClose}
+        nextVersion={versions.latest === null ? null : versions.latest + 1}
+        isVersionsUnread={versions.isFailed}
+        uses={uses}
+        labels={versions.labels}
+        pendingLabels={form.pendingLabels}
+        variables={form.variables}
+        editedQueries={Object.fromEntries(
+          form.changedQueries.map(({ origin, variables }) => [origin.monitor.id, variables]),
+        )}
+        canMoveLabels={host.hasPermission("evaluators:deploy")}
+        isSaving={form.isSaving}
+        onSave={onSave}
+      />
+      <PiiPriceDialog projectId={projectId} asked={piiPrice} />
+    </>
   );
 }
 
@@ -398,6 +437,9 @@ export function EvaluatorEditor({
         {saved && (
           <>
             <SaveVersion
+              projectId={projectId}
+              saved={saved}
+              monitors={monitors}
               form={form}
               versions={versions}
               uses={uses}

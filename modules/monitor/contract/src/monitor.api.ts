@@ -34,6 +34,7 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
+  MonitorsOfEvaluatorInput,
 } from "./monitor.ts";
 
 /** How many monitors of one project name one model in their own settings. */
@@ -105,10 +106,9 @@ export interface MonitorApi {
   /** The project's monitor carrying this slug, or none. */
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
   /** The project's monitors that run one evaluator, by id and name. */
-  findByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ id: string; name: string }[]>;
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]>;
+  /** The guardrails that run one evaluator, on or off, each with the version it runs. */
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }>;
   /** Refuses, before anything is written, a check type or settings no run can use. */
   create(input: MonitorCreateInput): Promise<Monitor>;

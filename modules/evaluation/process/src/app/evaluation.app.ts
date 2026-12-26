@@ -21,6 +21,7 @@ import {
   type EvaluationMonitorSummary,
   type EvaluationProjectScope,
   type EvaluationRunOutcome,
+  type EvaluationGuardrailsLookup,
   type EvaluationSlugLookup,
   type EvaluationSlugMatch,
   type ExecuteEvaluationCommandData,
@@ -231,6 +232,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
     report: { reportEvaluation: async () => unavailable("evaluation report pipeline") },
     slugs: {
       findMonitorBySlug: async () => unavailable("monitor directory"),
+      isPiiGuardrailSwitchedOff: async () => unavailable("monitor directory"),
       findDatasetBySlug: async () => unavailable("dataset directory"),
     },
     savedEvaluators: {
@@ -281,6 +283,7 @@ export interface EvaluationRunAnalytics {
 /** The monitors and datasets an evaluate call addresses by slug. */
 interface EvaluationSlugDirectory {
   findMonitorBySlug(input: EvaluationSlugLookup): Promise<EvaluationMonitorSummary | null>;
+  isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean>;
   findDatasetBySlug(input: EvaluationSlugLookup): Promise<EvaluationSlugMatch | null>;
 }
 
@@ -849,6 +852,7 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         slugs: {
           findMonitorBySlug: (input) => monitorLookup.findMonitorBySlug(input),
+          isPiiGuardrailSwitchedOff: (input) => monitorLookup.isPiiGuardrailSwitchedOff(input),
           findDatasetBySlug: (input) => datasets.findDatasetBySlug(input),
         },
         savedEvaluators: EvaluationSavedEvaluatorService.create(dependencies.evaluators),
@@ -1233,6 +1237,8 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#savedEvaluators.resolveForExecution(input);
   findMonitorBySlug: EvaluationApiContract["findMonitorBySlug"] = (input) =>
     this.#slugs.findMonitorBySlug(input);
+  isPiiGuardrailSwitchedOff: EvaluationApiContract["isPiiGuardrailSwitchedOff"] = (input) =>
+    this.#slugs.isPiiGuardrailSwitchedOff(input);
   findDatasetBySlug: EvaluationApiContract["findDatasetBySlug"] = (input) =>
     this.#slugs.findDatasetBySlug(input);
   findModelForFeature: EvaluationApiContract["findModelForFeature"] = (input) =>

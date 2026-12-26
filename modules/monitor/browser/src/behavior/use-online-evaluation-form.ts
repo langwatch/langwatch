@@ -7,10 +7,16 @@
 import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
 import { useEffect, useRef, useState } from "react";
 
+import { useMonitorHost } from "../model/monitor-host.ts";
 import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import { codeWithRename } from "../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../model/online-evaluation-deterministic.ts";
-import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
+import {
+  asksPiiPriceOnSave,
+  versionRunsPiiOf,
+  type EditOrigin,
+  type SavedMonitor,
+} from "../model/online-evaluation-edit.ts";
 import {
   endRuleOf,
   hasEndRuleIssues,
@@ -72,7 +78,12 @@ import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 export type SaveState =
   | Readonly<{ status: "idle" }>
   /** Save was pressed while the query was still being checked; it saves once the check passes. */
-  | Readonly<{ status: "waiting"; version: SaveVersionInput | undefined }>
+  | Readonly<{
+      status: "waiting";
+      version: SaveVersionInput | undefined;
+      /** Whether the member said yes to the PII price before this save. */
+      isPriceAnswered: boolean;
+    }>
   | Readonly<{ status: "saving" }>
   | Readonly<{ status: "failed" }>;
 
@@ -114,6 +125,8 @@ export type OnlineEvaluationForm = Readonly<{
   issues: FormIssues;
   /** Whether the form itself can save; a refused query alone does not block a retry. */
   canSave: boolean;
+  /** Whether a save switches PII detection on, which has a price to say yes to first. */
+  asksPiiPrice: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
   /** Whether a save writes a version of the evaluator it runs; always true for a new evaluation. */
@@ -292,10 +305,12 @@ function sourceWithNewName({ source, rename }: { source: JudgeSource; rename: Va
 /**
  * Save pressed while the query is still being checked waits: it writes once the check accepts the
  * query and the form has no issue over it, and settles false otherwise, so the issue shows then.
+ * It also stops when the judge now needs a yes to the PII price: the next Save asks for it.
  */
 function useSaveAfterQueryCheck({
   what,
   hasFormIssues,
+  needsPriceAnswer,
   saveState,
   setSaveState,
   commit,
@@ -303,6 +318,8 @@ function useSaveAfterQueryCheck({
   what: WhatToEvaluate;
   /** Worked out in the same render as `what`, so the confirmed query's variables are read. */
   hasFormIssues: boolean;
+  /** Saving the judge as it stands needs a yes to the PII price. */
+  needsPriceAnswer: boolean;
   saveState: SaveState;
   setSaveState: (state: SaveState) => void;
   commit: (version: SaveVersionInput | undefined) => Promise<boolean>;
@@ -312,18 +329,20 @@ function useSaveAfterQueryCheck({
   useEffect(() => {
     if (saveState.status !== "waiting") return;
     const settle = settleWaiting.current;
-    if (what.isConfirmed && !hasFormIssues) {
+    const lacksPriceAnswer = needsPriceAnswer && !saveState.isPriceAnswered;
+    if (what.isConfirmed && !hasFormIssues && !lacksPriceAnswer) {
       settleWaiting.current = undefined;
       void commit(saveState.version).then((ok) => settle?.(ok));
-    } else if (what.isConfirmed || isQueryWrong(what)) {
+    } else if (what.isConfirmed || lacksPriceAnswer || isQueryWrong(what)) {
       settleWaiting.current = undefined;
       setSaveState({ status: "idle" });
       settle?.(false);
     }
-  }, [saveState, what, hasFormIssues, commit, setSaveState]);
+  }, [saveState, what, hasFormIssues, needsPriceAnswer, commit, setSaveState]);
 
   return (version) => {
-    setSaveState({ status: "waiting", version });
+    // Save asks for the price before it gets here, so a judge that needs a yes has it.
+    setSaveState({ status: "waiting", version, isPriceAnswered: needsPriceAnswer });
     return new Promise((resolve) => {
       settleWaiting.current = resolve;
     });
@@ -529,12 +548,21 @@ export function useOnlineEvaluationForm({
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
   const issues = withRefusal({ formIssues, refusal });
 
+  const { asksPiiPrice, needsPriceAnswer } = usePiiPriceOnSave({
+    projectId,
+    judge,
+    origin,
+    label,
+    isJudgeChanged,
+  });
   const reused = reusedEvaluatorOf(origin ? undefined : start);
   const writer: Omit<SaveWriter, "onWritten"> = {
     projectId,
     write,
     savedWrite,
     isJudgeChanged,
+    // Save asks for the price first wherever this is true, so reaching a write is the yes.
+    confirms: needsPriceAnswer ? { confirmsPiiPrice: true } : {},
     adopted,
     keepsEvaluator,
     fields: {
@@ -591,6 +619,7 @@ export function useOnlineEvaluationForm({
   const waitForCheck = useSaveAfterQueryCheck({
     what,
     hasFormIssues: isBlocked,
+    needsPriceAnswer,
     saveState,
     setSaveState,
     commit,
@@ -621,6 +650,7 @@ export function useOnlineEvaluationForm({
     setConditions: (next) => setKeptConditions({ kind: "list", conditions: next }),
     issues,
     canSave: !isBlocked,
+    asksPiiPrice,
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
@@ -632,6 +662,72 @@ export function useOnlineEvaluationForm({
     written,
     persisted,
   };
+}
+
+/** Whether the version an evaluation runs detects PII; undefined without one, or until read. */
+function useVersionRunsPii({
+  projectId,
+  evaluatorId,
+  label,
+  replacesLatest,
+}: {
+  projectId: string;
+  evaluatorId: string | undefined;
+  label: string | undefined;
+  replacesLatest: boolean;
+}): boolean | undefined {
+  const { data } = monitorApi.evaluators.listVersions.useQuery(
+    { projectId, evaluatorId: evaluatorId ?? "" },
+    { enabled: !!evaluatorId },
+  );
+  return versionRunsPiiOf({
+    label,
+    replacesLatest,
+    versions: data?.versions ?? [],
+    labels: data?.labels ?? [],
+  });
+}
+
+/**
+ * Whether this save switches PII detection on, by the version it runs once saved, and whether
+ * that has a price here to say yes to.
+ */
+function usePiiPriceOnSave({
+  projectId,
+  judge,
+  origin,
+  label,
+  isJudgeChanged,
+}: {
+  projectId: string;
+  judge: JudgeDraft;
+  origin: EditOrigin | undefined;
+  label: string | undefined;
+  isJudgeChanged: boolean;
+}): { asksPiiPrice: boolean; needsPriceAnswer: boolean } {
+  const isPriced = useMonitorHost().isPiiPriced();
+  const evaluatorId = targetEvaluatorOf({ judge, origin });
+  const writesVersion = isJudgeChanged && judge.engine !== "specialised";
+  const versionRunsPii = useVersionRunsPii({
+    projectId,
+    evaluatorId,
+    label,
+    replacesLatest: writesVersion,
+  });
+  const savedVersionRunsPii = useVersionRunsPii({
+    projectId,
+    evaluatorId: origin?.evaluatorId,
+    label: labelOf(origin),
+    replacesLatest: false,
+  });
+  const asksPiiPrice = asksPiiPriceOnSave({
+    judge,
+    origin,
+    versionRunsPii,
+    savedVersionRunsPii,
+    writesVersion,
+  });
+  return { asksPiiPrice, needsPriceAnswer: isPriced && asksPiiPrice };
 }
 
 /**
@@ -724,6 +820,8 @@ type SaveWriter = Readonly<{
   write: JudgeWrite;
   savedWrite: JudgeWrite | undefined;
   isJudgeChanged: boolean;
+  /** The yes to the PII price, given in the dialog Save opened. */
+  confirms: Readonly<{ confirmsPiiPrice?: true }>;
   /** The evaluator of the project picked as it is; a save points at it and writes nothing to it. */
   adopted: SavedEvaluator | undefined;
   /** An edit goes on running the evaluator it was saved with. */
@@ -938,6 +1036,7 @@ async function saveNew({
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
+      ...writer.confirms,
       checkType: checkTypeOf({ write: writer.write, evaluatorId: id, adopted: writer.adopted }),
       preconditions: [],
       evaluatorId: id,
@@ -1063,6 +1162,7 @@ async function updateSavedMonitor({
   try {
     await writer.api.updateMonitor.mutateAsync({
       ...writer.fields,
+      ...writer.confirms,
       checkType,
       id: saved.monitor.id,
       preconditions: sentConditionsOf(writer.conditions),
