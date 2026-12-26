@@ -28,6 +28,7 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   type MonitorModelCount,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
@@ -36,6 +37,7 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
+import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -97,6 +99,25 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return this.#rows
       .filter((row) => row.projectId === input.projectId)
       .toSorted(compareMonitorsForList)
+      .map((row) => this.#withEvaluator(row));
+  }
+
+  async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
+    const { projectId, evaluatorId } = input;
+    return this.#rows
+      .filter((row) => row.projectId === projectId && row.evaluatorId === evaluatorId)
+      .map(({ id, name }) => ({ id, name }))
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  async findGuardrailsByEvaluator(
+    input: MonitorsOfEvaluatorInput,
+  ): Promise<MonitorWithEvaluator[]> {
+    const { projectId, evaluatorId } = input;
+    return this.#rows
+      .filter((row) => row.projectId === projectId && row.evaluatorId === evaluatorId)
+      .filter((row) => row.executionMode === "AS_GUARDRAIL")
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
       .map((row) => this.#withEvaluator(row));
   }
 
@@ -180,6 +201,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           parameters: row.parameters,
           evaluatorLabel: row.evaluatorLabel ?? null,
           mappings: row.mappings ?? null,
+          piiPriceConfirmedAt: row.piiPriceConfirmedAt ?? null,
           workflowId: row.evaluator?.type === "workflow" ? row.evaluator.workflowId : null,
         }),
       );
@@ -229,9 +251,13 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput): Promise<void> {
+  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     const row = this.#require(input);
-    Object.assign(row, { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) });
+    Object.assign(row, {
+      enabled: input.enabled ?? row.enabled,
+      ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
+    });
     row.updatedAt = toDate(nowInstant());
   }
 
@@ -262,6 +288,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -293,6 +321,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: input.systemCreated ?? false,
       batchStartsAt: input.batchStartsAt ?? null,
       preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
+      ...piiSwitchOf(input),
       createdAt: now,
       updatedAt: now,
     });
@@ -307,6 +336,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: false,
       batchStartsAt: null,
       evaluatorSince: null,
+      piiEnabledAt: null,
+      piiPriceConfirmedAt: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -353,6 +384,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    switchOff?: true;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -360,6 +392,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
     if (input.query && row.query != null) return false;
     if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
+    if (input.switchOff) {
+      const updatedAt = toDate(switchOffRevisionOf(input.revision));
+      Object.assign(row, { enabled: false, piiPriceConfirmedAt: null, updatedAt });
+    }
     if (input.queryOnlyPreconditions) {
       row.preconditions = structuredClone(input.queryOnlyPreconditions);
     }
@@ -393,6 +429,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -461,6 +499,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -474,6 +514,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: input.enabled,
       executionMode: input.executionMode,
       ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
     };
 
     const existing = this.#rows.find(
