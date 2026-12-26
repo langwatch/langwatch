@@ -68,10 +68,17 @@ Feature: A long backtest runs in the background from the editor
     And a finished run is shown too, also on an evaluation not saved yet
 
   @integration
+  Scenario: A background backtest of another draft says so
+    Given a member ran a background backtest on a new evaluation and left it unsaved
+    When they open another new evaluation with the same query and another prompt
+    Then the run found is headed as a backtest of another draft, with when it started
+    And a run on the draft in the editor is headed with only when it started
+
+  @integration
   Scenario: A background backtest stays on screen when it ends
     Given a background backtest that ends while the pane is open
     Then its result stays, also beside a short run made meanwhile
-    And it makes room once a short run starts after it ended
+    And it makes room once a short run starts after it ended, with the same source still open
 
   @integration
   Scenario: A background backtest on past traces compares with the current version

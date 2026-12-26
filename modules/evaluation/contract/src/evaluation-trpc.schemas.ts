@@ -631,8 +631,19 @@ export type OnlineEvaluationBacktestRunFindInput = z.infer<
   typeof onlineEvaluationBacktestRunFindInputSchema
 >;
 
+const draftShape = onlineEvaluationDraftSchemaDefinition.shape;
 const backtestRunSchemaDefinition = z.object({
   backtestId: z.string(),
+  /** What the run judged with, so a later draft is not shown its verdicts as its own. */
+  draft: z
+    .object({
+      level: draftShape.level,
+      query: draftShape.query,
+      evaluatorType: draftShape.evaluatorType,
+      settings: draftShape.settings,
+      engine: draftShape.engine,
+    })
+    .nullable(),
   source: z.enum(["dataset", "traces"]),
   /** The dataset column each verdict is compared with; null when none was picked. */
   expectedColumn: z.string().nullable(),

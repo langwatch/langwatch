@@ -20,6 +20,7 @@ import type {
   EvaluationBacktestRunRepository,
   StoredBacktestRun,
 } from "../../../repositories/evaluation-backtest-run.repository.ts";
+import { isDraftSavedAs } from "../../../rules/evaluation-backtest-definition.rules.ts";
 import {
   BACKTEST_FOUND_MS,
   backtestEndingOf,
@@ -81,7 +82,7 @@ export class EvaluationBacktestReadService {
 
   /**
    * The evaluation's latest run of the last day. A saved evaluation without one answers the run
-   * its author started on the same query before saving it.
+   * its author started before saving it, with the same query and judge.
    */
   private async findLatest({
     projectId,
@@ -103,9 +104,10 @@ export class EvaluationBacktestReadService {
       monitorId: null,
       untilMs: monitor.createdAt.getTime(),
     });
-    // A save trims the statement the draft was sent with.
-    const query = monitor.query?.trim();
-    return unsaved.filter(({ state }) => state.definition?.draft.query.trim() === query);
+    return unsaved.filter(
+      ({ state: { definition } }) =>
+        definition !== null && isDraftSavedAs({ draft: definition.draft, monitor }),
+    );
   }
 
   async listRows({
@@ -194,6 +196,12 @@ export class EvaluationBacktestReadService {
 const isoOf = (epochMs: number): string =>
   Temporal.Instant.fromEpochMilliseconds(epochMs).toString();
 
+function draftViewOf(definition: StoredBacktestRun["state"]["definition"]) {
+  if (definition === null) return null;
+  const { level, query, evaluatorType, settings, engine } = definition.draft;
+  return { level, query, evaluatorType, settings, engine };
+}
+
 function viewOf({
   run: { state, updatedAt },
   nowMs,
@@ -207,6 +215,7 @@ function viewOf({
   const { status, errorCode, finishedAt } = backtestEndingOf({ state, updatedAt, nowMs });
   return {
     backtestId: state.backtestId,
+    draft: draftViewOf(state.definition),
     source: source?.kind ?? "dataset",
     expectedColumn: source?.kind === "dataset" ? source.expectedColumn : null,
     status,

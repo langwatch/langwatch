@@ -25,7 +25,7 @@
 8. **A run always ends.** With no judged page for 15 minutes the process ends it as failed, or as stopped if a member had asked. If no worker comes back at all, a run with no change for 30 minutes reads as failed.
 9. **Stop takes effect before the next page.** The stop is checked again just before the rows are claimed, so a page still reading its rows judges none. A page past that point is kept, because its calls are paid for.
 10. **Permissions.** Starting needs `evaluations:manage`, `traces:view` and `datasets:view`; stopping needs `evaluations:manage`; reading needs `evaluations:view`. Costs and captured text are hidden from a member who may not see them on the traces themselves: a verdict can quote a tool call, so the text also needs tool calls to be visible, and a trace that started before the plan's cutoff shows none.
-11. **The editor asks first and polls.** Above 100 rows a dialog shows the expected cost. The pane reads the run every 3 seconds while it is active, and finds the evaluation's latest run of the last day after a reload, finished or not. A run on a new evaluation is found by the member who started it, also after they save the evaluation with the same query.
+11. **The editor asks first and polls.** Above 100 rows a dialog shows the expected cost. The pane reads the run every 3 seconds while it is active, and finds the evaluation's latest run of the last day after a reload, finished or not. A run on a new evaluation is found by the member who started it, also after they save the evaluation with the same query and judge. A run carries the draft it judged with, so the pane says when it is another draft's.
 
 ## Alternatives
 

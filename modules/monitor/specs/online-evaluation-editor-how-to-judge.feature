@@ -771,6 +771,11 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the pane says about $0.12, the cost of the 60 rows there are
 
   @integration
+  Scenario: Backtest on an empty dataset says it has no rows
+    When the member picks a dataset without rows
+    Then the pane says "This dataset has no rows." and Run backtest is not available
+
+  @integration
   Scenario: Backtest on a dataset shows each page of verdicts as it comes
     Given a dataset of 25 rows
     When the member runs Backtest on 50 rows

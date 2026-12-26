@@ -326,6 +326,18 @@ describe("given the Backtest tab", () => {
     expect(store.sent).toEqual([expect.objectContaining({ page: 1, limit: 5 })]);
   });
 
+  /** @scenario "Backtest on an empty dataset says it has no rows" */
+  it("says an empty dataset has no rows, and asks nothing", async () => {
+    store.rows = [];
+    renderPane();
+    await pickDataset();
+
+    expect(screen.getByText("This dataset has no rows.")).toBeInTheDocument();
+    expect(screen.getByTestId("run-backtest")).toBeDisabled();
+    expect(screen.queryByTestId("backtest-failed")).toBeNull();
+    expect(store.sent).toEqual([]);
+  });
+
   /** @scenario "Backtest on a dataset shows each page of verdicts as it comes" */
   it("asks for ten rows at a time and shows the agreement so far", async () => {
     store.rows = agreeingRows(25);

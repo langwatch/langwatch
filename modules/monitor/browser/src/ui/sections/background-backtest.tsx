@@ -24,6 +24,7 @@ import { useState } from "react";
 
 import {
   type BackgroundBacktest,
+  type BackgroundBacktestInput,
   useBackgroundBacktestRows,
 } from "../../behavior/use-background-backtest.ts";
 import {
@@ -200,11 +201,14 @@ function ReadNotice({ background }: { background: BackgroundBacktest }) {
 export function BackgroundBacktestRun({
   projectId,
   background,
+  draft,
   noun,
   canViewCost,
 }: {
   projectId: string;
   background: BackgroundBacktest;
+  /** The draft in the editor now, which the run may not have judged with. */
+  draft: BackgroundBacktestInput["draft"];
   /** What one row is called: "rows", "traces" or "conversations". */
   noun: string;
   canViewCost: boolean;
@@ -227,7 +231,7 @@ export function BackgroundBacktestRun({
     <VStack align="stretch" gap={2} data-testid="background-backtest">
       <HStack justify="space-between" gap={2}>
         <Text textStyle="xs" fontWeight="semibold" truncate>
-          {backgroundHeadingOf(run)}
+          {backgroundHeadingOf({ run, draft })}
         </Text>
         {isActive && (
           <Button

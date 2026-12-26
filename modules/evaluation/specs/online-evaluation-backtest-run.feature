@@ -175,6 +175,18 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     And no other member finds it, and a run started after the save is left out
 
   @unit
+  Scenario: A saved evaluation does not show the run of another draft on the same query
+    Given a member started a background backtest on a new evaluation and left it unsaved
+    When they save another new evaluation with the same query and another prompt, judge or level
+    Then the saved evaluation finds no run
+
+  @unit
+  Scenario: A run says which draft it judged with
+    Given a member started a background backtest on a new evaluation
+    When they open a new evaluation within a day
+    Then the run is found with the query, the level and the judge it was started with
+
+  @unit
   Scenario: A run answers how its rows were judged
     Given a run whose rows passed, failed or were only scored
     When a member reads it

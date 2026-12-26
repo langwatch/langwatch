@@ -112,9 +112,9 @@ vi.mock("../../../behavior/monitor-api.ts", async () => {
           {
             backtestOnlineEvaluation: {
               useMutation: () => ({
-                mutateAsync: () =>
+                mutateAsync: ({ page }: { page: number }) =>
                   Promise.resolve({
-                    rows: store.paneRows,
+                    rows: page === 1 ? store.paneRows : [],
                     rowCount: store.rowCount ?? 0,
                     agreement: { matched: 0, compared: 0 },
                     totalCostUsd: 0.002,
@@ -197,6 +197,13 @@ const DRAFT = {
 function runOf(overrides: Partial<OnlineEvaluationBacktestRun> = {}): OnlineEvaluationBacktestRun {
   return {
     backtestId: "backtest_1",
+    draft: {
+      level: DRAFT.level,
+      query: DRAFT.statement,
+      evaluatorType: DRAFT.write.evaluatorType,
+      settings: DRAFT.write.settings,
+      engine: DRAFT.write.engine,
+    },
     source: "dataset",
     expectedColumn: "label",
     status: "running",
@@ -478,6 +485,16 @@ describe("given a background backtest", () => {
     expect(screen.getByTestId("backtest-row-agrees_1")).toBeInTheDocument();
   });
 
+  /** @scenario "A background backtest of another draft says so" */
+  it("names a run on the same query with another prompt as another draft's", () => {
+    const { draft } = runOf();
+    store.run = runOf({ draft: { ...draft!, settings: { prompt: "Was the answer polite?" } } });
+    renderWithMonitorHost(pane());
+    expect(screen.getByTestId("background-backtest")).toHaveTextContent(
+      "Backtest of another draft, started 24 Dec",
+    );
+  });
+
   /** @scenario "A background backtest stays on screen when it ends" */
   it("keeps a new evaluation's run that ends while the pane is open", async () => {
     store.run = runOf();
@@ -504,6 +521,7 @@ describe("given a background backtest", () => {
 
     await runShort();
     expect(screen.queryByTestId("background-backtest")).toBeNull();
+    expect(screen.getByTestId("backtest-dataset")).toBeInTheDocument();
   });
 
   /** @scenario "A background backtest on past traces compares with the current version" */

@@ -428,7 +428,7 @@ function BackgroundResult({
           testId="background-backtest-refused"
         />
       )}
-      {!isOther && <BackgroundBacktestRun background={background} {...shown} />}
+      {!isOther && <BackgroundBacktestRun background={background} draft={input.draft} {...shown} />}
     </>
   );
 }
@@ -576,7 +576,7 @@ function DatasetBacktest({
           noun="rows"
           estimate={estimate}
           isRunning={run.status === "running"}
-          isBlocked={waiting !== ""}
+          isBlocked={waiting !== "" || rowCount === 0}
           onRun={start}
           onBackgroundRun={backtest.clear}
         />
@@ -878,6 +878,10 @@ export function BacktestPane(props: BacktestPaneProps) {
     start: (input, onStarted) => {
       setPicked(input.source.kind);
       found.start(input, onStarted);
+    },
+    leave: (kind) => {
+      setPicked(kind);
+      found.leave(kind);
     },
   };
   // A background run found again opens on what it runs over.

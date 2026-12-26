@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   backgroundConfirmWordsOf,
+  backgroundHeadingOf,
   backgroundProgressLineOf,
   backgroundTallyLineOf,
   backgroundUncomparedLineOf,
@@ -51,6 +52,39 @@ describe("given a backtest's size", () => {
     expect(costOf({ costPerCallUsd: 0 })).toContain("This judge costs nothing.");
     expect(costOf({ isCounting: true })).toContain("Counting the cost.");
     expect(costOf({ costPerCallUsd: 0.002 })).toContain("Costs about $1.00.");
+  });
+});
+
+describe("given the draft a background backtest judged with", () => {
+  const draft = {
+    level: "trace" as const,
+    query: "SELECT TraceId FROM traces",
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-5-mini", prompt: "Was a refund given?" },
+    engine: { kind: "llm_judge" as const, resultType: "pass_fail" as const, failOn: ["false"] },
+  };
+  const run = { startedAt: "2026-12-24T14:02:00Z", draft };
+  const settings = { prompt: "Was a refund given?", model: "openai/gpt-5-mini" };
+
+  /** @scenario "A background backtest of another draft says so" */
+  it("knows the same draft whatever order its settings come back in", () => {
+    expect(backgroundHeadingOf({ run, draft: { ...draft, settings } })).toMatch(
+      /^Backtest started/,
+    );
+  });
+
+  /** @scenario "A background backtest of another draft says so" */
+  it("names a draft with another query, prompt or failing answer as another one", () => {
+    const others = [
+      { query: "SELECT TraceId FROM spans" },
+      { settings: { ...settings, prompt: "Was the answer polite?" } },
+      { engine: { ...draft.engine, failOn: ["true"] } },
+    ];
+    for (const other of others) {
+      expect(backgroundHeadingOf({ run, draft: { ...draft, ...other } })).toMatch(
+        /^Backtest of another draft, started/,
+      );
+    }
   });
 });
 

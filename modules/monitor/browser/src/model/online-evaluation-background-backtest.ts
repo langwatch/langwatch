@@ -3,7 +3,10 @@
  * before it starts, and how its progress and its end read.
  * @see modules/monitor/specs/online-evaluation-editor-background-backtest.feature
  */
-import type { OnlineEvaluationBacktestRun } from "@langwatch/evaluation-contract";
+import type {
+  OnlineEvaluationBacktestRun,
+  OnlineEvaluationBacktestRunStartInput,
+} from "@langwatch/evaluation-contract";
 import { format, Temporal, toDate } from "@langwatch/time";
 
 import {
@@ -15,6 +18,8 @@ import { testCostWordsOf, type TestEstimate } from "./online-evaluation-test-ran
 
 /** The most rows the pane judges with its own requests; a longer run goes to the background. */
 const PANE_MAX_ROWS = 100;
+
+type BacktestedDraft = OnlineEvaluationBacktestRun["draft"];
 
 const COUNT = new Intl.NumberFormat("en-US");
 
@@ -79,11 +84,36 @@ export function backgroundConfirmWordsOf({
   };
 }
 
-/** "Backtest started 24 Dec, 14:02", so an earlier run is not read as the draft's. */
+/** Object keys in one order: a stored judge comes back with its settings in another. */
+function inKeyOrder(_key: string, value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** What makes two drafts judge alike. */
+function judgeKeyOf({
+  level,
+  query,
+  evaluatorType,
+  settings,
+  engine,
+}: NonNullable<BacktestedDraft>): string {
+  const failOn = engine && "failOn" in engine ? (engine.failOn ?? []) : [];
+  return JSON.stringify([level, query.trim(), evaluatorType, settings, failOn], inKeyOrder);
+}
+
+/** "Backtest started 24 Dec, 14:02", and whether another draft than the one shown was judged. */
 export function backgroundHeadingOf({
-  startedAt,
-}: Pick<OnlineEvaluationBacktestRun, "startedAt">): string {
-  return `Backtest started ${format(toDate(Temporal.Instant.from(startedAt)), "d MMM, HH:mm")}`;
+  run: { startedAt, draft: judged },
+  draft: { settings = {}, engine = null, ...draft },
+}: {
+  run: Pick<OnlineEvaluationBacktestRun, "startedAt" | "draft">;
+  draft: OnlineEvaluationBacktestRunStartInput["draft"];
+}): string {
+  const isOther =
+    judged !== null && judgeKeyOf(judged) !== judgeKeyOf({ ...draft, settings, engine });
+  const start = format(toDate(Temporal.Instant.from(startedAt)), "d MMM, HH:mm");
+  return isOther ? `Backtest of another draft, started ${start}` : `Backtest started ${start}`;
 }
 
 /** How far the run got, and how many of its rows failed. */

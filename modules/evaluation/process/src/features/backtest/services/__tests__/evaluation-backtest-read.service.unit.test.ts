@@ -42,21 +42,32 @@ const storedRun = (state: Partial<EvaluationBacktestRunState>, updatedAt = NOW -
     updatedAt,
   });
 
-/** A run started before the evaluation was saved, on the query it was then saved with. */
+/** The draft the evaluation was saved from. */
+const SAVED_DRAFT = {
+  level: "trace" as "trace" | "batch",
+  query: SAVED_QUERY,
+  evaluatorType: "langevals/llm_boolean",
+  settings: { model: "openai/gpt-5-mini", prompt: "Was a refund given?" },
+  engine: { kind: "llm_judge" as const, resultType: "pass_fail" as const, failOn: ["false"] },
+};
+/** The saved evaluation's evaluator; the store hands its settings back in another key order. */
+const SAVED_EVALUATOR = {
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { prompt: "Was a refund given?", model: "openai/gpt-5-mini" },
+  },
+  engine: { resultType: "pass_fail", kind: "llm_judge", failOn: ["false"] },
+};
+
+/** A run started before the evaluation was saved, on the draft it was then saved from. */
 const unsavedRun = ({
-  query = SAVED_QUERY,
+  draft = {},
   ...state
-}: Partial<EvaluationBacktestRunState> & { query?: string } = {}) =>
+}: Partial<EvaluationBacktestRunState> & { draft?: Partial<typeof SAVED_DRAFT> } = {}) =>
   storedRun({
     monitorId: null,
     definition: {
-      draft: {
-        level: "trace",
-        query,
-        evaluatorType: "langevals/llm_boolean",
-        settings: { prompt: "Was a refund given?" },
-        engine: { kind: "llm_judge", resultType: "pass_fail" },
-      },
+      draft: { ...SAVED_DRAFT, ...draft },
       source: { kind: "dataset", datasetId: "dataset-1", columns: {}, expectedColumn: null },
     },
     ...state,
@@ -95,7 +106,14 @@ function harness({
       findById: async () =>
         saved === undefined
           ? undefined
-          : ({ ...saved, createdAt: new Date(saved.createdAt), query: SAVED_QUERY } as never),
+          : ({
+              level: "trace",
+              query: SAVED_QUERY,
+              checkType: "langevals/llm_boolean",
+              evaluator: SAVED_EVALUATOR,
+              ...saved,
+              createdAt: new Date(saved.createdAt),
+            } as never),
     }),
     now: () => NOW,
   });
@@ -150,7 +168,7 @@ describe("Feature: Reading a background backtest", () => {
       const { runs, latest } = harness({ saved });
       await runs.upsert({
         projectId: PROJECT_ID,
-        run: unsavedRun({ query: `${SAVED_QUERY}\n` }),
+        run: unsavedRun({ draft: { query: `${SAVED_QUERY}\n` } }),
       });
 
       expect(await latest({ monitorId: "monitor-1", by: STARTER })).toMatchObject({
@@ -173,7 +191,10 @@ describe("Feature: Reading a background backtest", () => {
 
     /** @scenario "A run started before its evaluation was saved is found after the save" */
     it("leaves out a run on another query, and one started after the save", async () => {
-      const others = [{ query: "SELECT TraceId FROM traces" }, { startedAt: NOW - MINUTE_MS }];
+      const others = [
+        { draft: { query: "SELECT TraceId FROM traces" } },
+        { startedAt: NOW - MINUTE_MS },
+      ];
       for (const other of others) {
         const { runs, latest } = harness({ saved });
         await runs.upsert({ projectId: PROJECT_ID, run: unsavedRun(other) });
@@ -181,6 +202,31 @@ describe("Feature: Reading a background backtest", () => {
         expect(await latest({ monitorId: "monitor-1", by: STARTER })).toBeNull();
       }
     });
+
+    /** @scenario "A saved evaluation does not show the run of another draft on the same query" */
+    it("leaves out a run on the same query with another judge or level", async () => {
+      const { settings, engine } = SAVED_DRAFT;
+      const others: Partial<typeof SAVED_DRAFT>[] = [
+        { settings: { ...settings, prompt: "Was the answer polite?" } },
+        { evaluatorType: "langevals/llm_score" },
+        { engine: { ...engine, failOn: ["true"] } },
+        { level: "batch" },
+      ];
+      for (const draft of others) {
+        const { runs, latest } = harness({ saved });
+        await runs.upsert({ projectId: PROJECT_ID, run: unsavedRun({ draft }) });
+
+        expect(await latest({ monitorId: "monitor-1", by: STARTER })).toBeNull();
+      }
+    });
+  });
+
+  /** @scenario "A run says which draft it judged with" */
+  it("answers the draft's query and judge with a new evaluation's run", async () => {
+    const { runs, latest } = harness();
+    await runs.upsert({ projectId: PROJECT_ID, run: unsavedRun() });
+
+    expect((await latest({ monitorId: null, by: STARTER }))?.draft).toEqual(SAVED_DRAFT);
   });
 
   /** @scenario "A run answers how its rows were judged" */
