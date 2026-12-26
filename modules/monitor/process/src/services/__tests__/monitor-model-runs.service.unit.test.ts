@@ -38,6 +38,7 @@ function serviceOver({
         isRecoveryDisabled && flag === "ops_evaluator_settings_recovery_disabled",
     }),
     users: createApiFixture<UserApi>({}),
+    privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
     generateId: () => "monitor_1",
   });
 }
