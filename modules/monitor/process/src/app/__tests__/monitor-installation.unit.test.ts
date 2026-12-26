@@ -127,19 +127,14 @@ describe("monitor app installation", () => {
 
     try {
       expect(runtime.migrationSteps(isDeclaredMigrationStep)).toEqual(
-        (
-          [
-            ["monitor:move-to-queries", true],
-            ["monitor:move-retired-evaluators", false],
-          ] as const
-        ).map(([id, enrolledAutomatically]) =>
+        ["monitor:move-to-queries", "monitor:move-retired-evaluators"].map((id) =>
           expect.objectContaining({
             id,
             kind: "tenant",
             mode: "background",
             tenants: "organization",
             runsAutomaticallyOnSelfHosted: true,
-            enrolledAutomatically,
+            enrolledAutomatically: true,
             requiresOperatorConfirmation: false,
             needsOldWritersGone: true,
           }),

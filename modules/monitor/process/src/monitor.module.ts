@@ -50,12 +50,12 @@ export const monitorProcessModule: PublishedProcessModule<
       tenants: "organization",
       title: "Language detection checks move to a judge you can edit",
       description:
-        "Gives each saved evaluator of a retired id, language detection first, one new version that asks a decision model the same question, with the language its own settings or its online evaluations name.",
+        "Gives each saved evaluator of a retired id, language detection first, one new version that asks a decision model the same question, with the language its own settings or its online evaluations name. An online evaluation that is off stays off.",
       // An older image can save the retired id again after the pass.
       needsOldWritersGone: true,
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
-      enrolledAutomatically: false,
+      enrolledAutomatically: true,
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),

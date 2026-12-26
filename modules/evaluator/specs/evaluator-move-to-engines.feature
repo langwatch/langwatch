@@ -59,6 +59,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the step `monitor:move-retired-evaluators` runs
     Then each language detection evaluator is moved, and its online evaluations name the judge
     And no other evaluator and no query is written
+    And an online evaluation that was off stays off, its evaluator moved too
     And on Cloud a project whose editor flag is off is held
     And a second pass writes nothing
 

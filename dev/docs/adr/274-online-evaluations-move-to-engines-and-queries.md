@@ -160,7 +160,7 @@ every row the move writes, and so does this release with the editor flag turned 
    cleared, and the idle timeout stays as written. An edit in the old drawer with the flag off never
    leaves a stale query or quiet end.
 
-8. **Rollout.** Both steps set `runsAutomaticallyOnSelfHosted: true`,
+8. **Rollout.** Both steps and `monitor:move-retired-evaluators` set `runsAutomaticallyOnSelfHosted: true`,
    `enrolledAutomatically: true` and `requiresOperatorConfirmation: false`, and
    `release_online_evaluations_editor` is on by default from the same release.
    - Cloud: the first release of the steps enrolled one organization at a time, run by an operator

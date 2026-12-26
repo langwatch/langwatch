@@ -28,10 +28,11 @@ The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledge
 
 ### The online evaluations editor is on by default
 
-After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Four things change:
+After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Five things change:
 
 - **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
 - **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
+- **Language detection becomes a question you can edit.** Each saved `lingua/language_detection` check becomes a yes or no question on a decision model, and keeps its language. An online evaluation that is off stays off. The check now costs [what one question costs](/features/instant-evals/limits-and-cost) and needs LangWatch Instant or a decision model. See [Checking the language of a reply](/evaluations/evaluators/built-in-evaluators#checking-the-language-of-a-reply).
 - **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 
