@@ -4,7 +4,10 @@
  */
 
 import { evaluatorResultFailureOf, hasNoVerdict } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  PII_DETECTION_EVALUATOR,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 
 type GuardrailDecision = "allow" | "block" | "modify";
 
@@ -13,7 +16,7 @@ export type GuardrailCheckVerdict = {
   reason: string | null;
   modified_content: Record<string, unknown> | null;
   policies_triggered: string[];
-  /** Guardrails on fail open that let the call through without a verdict, each with why. */
+  /** Guardrails that let the call through without a verdict, each with why. */
   failed_open: { id: string; reason: string }[];
 };
 
@@ -60,12 +63,29 @@ export function guardrailFailureVerdict({
   };
 }
 
-/** The verdict an evaluator's result gives: a failed run fails by the guardrail's mode. */
-export function guardrailVerdictOf({
+/**
+ * PII detection skips only when it is not paid for. That never blocks the traffic, whatever the
+ * failure mode, and the answer names the guardrail with why its text was not checked.
+ */
+function piiNotPaidVerdict({
   guardrail,
   result,
 }: {
+  guardrail: Pick<GuardrailIdentity, "id">;
+  result: Extract<SingleEvaluationResult, { status: "skipped" }>;
+}): GuardrailCheckVerdict {
+  const reason = result.details ?? "PII detection was skipped";
+  return { ...GUARDRAIL_ALLOW, reason, failed_open: [{ id: guardrail.id, reason }] };
+}
+
+/** The verdict an evaluator's result gives: a failed run fails by the guardrail's mode. */
+export function guardrailVerdictOf({
+  guardrail,
+  checkType,
+  result,
+}: {
   guardrail: GuardrailIdentity;
+  checkType: string;
   result: SingleEvaluationResult;
 }): GuardrailCheckVerdict {
   if (result.status === "error") {
@@ -79,6 +99,7 @@ export function guardrailVerdictOf({
   }
 
   if (result.status === "skipped") {
+    if (checkType === PII_DETECTION_EVALUATOR) return piiNotPaidVerdict({ guardrail, result });
     // One made on a monitor keeps passing what its evaluator skipped.
     if (guardrail.usesMonitor) return GUARDRAIL_ALLOW;
     const why = result.details ? `: ${result.details}` : "";

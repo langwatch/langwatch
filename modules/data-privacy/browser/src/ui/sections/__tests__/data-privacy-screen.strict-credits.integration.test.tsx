@@ -44,7 +44,7 @@ const page = ({
   });
 
 const PRICE =
-  "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go.";
+  "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go.";
 
 async function openTurnOnStrict() {
   await userEvent.setup().click(levelRadio("Strict"));

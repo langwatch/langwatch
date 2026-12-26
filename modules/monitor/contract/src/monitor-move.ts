@@ -49,13 +49,15 @@ export type MonitorQueryMoveLeftReason = z.infer<typeof monitorQueryMoveLeftReas
 /**
  * What a moved conversation-level monitor judges differently from the thread path (ADR-274): a
  * sample below 1 keeps other conversations, a late end is lost, and the end fires at the latest
- * trace by time. `query_only_marked`: a row with its own query got the query-only precondition.
+ * trace by time. `query_only_marked`: a row with its own query is now query-only.
  */
 export const MONITOR_QUERY_MOVE_NOTES = [
   "conversation_sample_subset",
   "conversation_late_end",
   "conversation_end_by_time",
   "query_only_marked",
+  // Paid PII detection, off until someone switches it on.
+  "pii_switched_off",
 ] as const;
 export const monitorQueryMoveNoteSchema = z.enum(MONITOR_QUERY_MOVE_NOTES);
 export type MonitorQueryMoveNote = z.infer<typeof monitorQueryMoveNoteSchema>;

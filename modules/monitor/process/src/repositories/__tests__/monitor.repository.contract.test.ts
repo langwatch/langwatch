@@ -288,6 +288,36 @@ function contractCases(backend: Backend): void {
       expect(found[0]?.mappings).toEqual(mappings);
     });
 
+    /** @scenario "A switched-off PII guardrail lets text through" */
+    it("lists one evaluator's guardrails, on or off, and no online evaluation", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const projectId = backend.projectId();
+      const guardrail = { executionMode: "AS_GUARDRAIL" as const, evaluatorId };
+      const base = id("guardrails");
+      const on = await backend.repository().create(creation({ ...guardrail, id: `${base}-a` }));
+      const off = await backend
+        .repository()
+        .create({ ...creation({ ...guardrail, id: `${base}-b` }), enabled: false });
+      await backend.repository().create(creation({ evaluatorId }));
+      await backend
+        .repository()
+        .create(creation({ executionMode: "AS_GUARDRAIL", evaluatorId: backend.judgeId() }));
+
+      const found = await backend
+        .repository()
+        .findGuardrailsByEvaluator({ projectId, evaluatorId });
+
+      expect(found.map((row) => [row.id, row.enabled, row.evaluator?.id])).toEqual([
+        [on.id, true, evaluatorId],
+        [off.id, false, evaluatorId],
+      ]);
+      await expect(
+        backend
+          .repository()
+          .findGuardrailsByEvaluator({ projectId: backend.otherProjectId(), evaluatorId }),
+      ).resolves.toEqual([]);
+    });
+
     /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
     it("reads a workflow evaluator's saved workflow, and none for any other evaluator", async () => {
       const workflow = backend.workflowEvaluator();
@@ -461,6 +491,28 @@ function contractCases(backend: Backend): void {
         autoPausedAt: null,
         autoPausedReason: null,
         autoPausedCause: null,
+      });
+    });
+
+    /** @scenario "A yes to the price on its own leaves a paused evaluation paused" */
+    it("keeps the pause and its reason when only a yes to the price is written", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      await backend.repository().autoPause({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
+        reason: "every evaluation failed",
+        cause: null,
+      });
+      const piiPriceConfirmedAt = fromDate(new Date("2026-12-26T06:00:00.000Z"));
+
+      await backend.repository().setEnabled({ ...key, piiPriceConfirmedAt });
+
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        enabled: false,
+        autoPausedReason: "every evaluation failed",
+        piiPriceConfirmedAt: new Date("2026-12-26T06:00:00.000Z"),
       });
     });
 
@@ -664,6 +716,32 @@ function contractCases(backend: Backend): void {
       expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
     });
 
+    /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
+    it("switches off at a new revision, which a save that read it on is refused by", async () => {
+      const input = creation();
+      const created = await backend.repository().create({ ...input, enabled: true });
+      const key = { id: created.id, projectId: backend.projectId() };
+      const revision = fromDate(created.updatedAt);
+
+      const switchedOff = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: created.checkType,
+        checkType: created.checkType,
+        switchOff: true,
+      });
+
+      expect(switchedOff).toBe(true);
+      await expect(
+        backend.repository().update({
+          ...input,
+          enabled: true,
+          read: { query: created.query ?? null, revision },
+        }),
+      ).rejects.toMatchObject({ code: "monitor_not_found" });
+      expect((await backend.repository().findById(key))?.enabled).toBe(false);
+    });
+
     /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
     it("refuses an update whose read row is no longer the stored one", async () => {
       const input = creation();
@@ -776,6 +854,7 @@ function contractCases(backend: Backend): void {
         evaluators: new FakeMonitorEvaluators([backend.evaluatorId()]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
+        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
         generateId: () => id("monitor"),
       });
     const input = (name: string) => {
@@ -1299,6 +1378,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
         evaluators: new FakeMonitorEvaluators([]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
+        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
         generateId: () => id("monitor"),
       });
 

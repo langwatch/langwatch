@@ -123,7 +123,15 @@ findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvalu
 The project's monitors that run one evaluator, by id and name.
 
 ```typescript
-findByEvaluator(input: { projectId: string; evaluatorId: string; }): Promise<{ id: string; name: string }[]>;
+findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]>;
+```
+
+#### `findGuardrailsByEvaluator`
+
+The guardrails that run one evaluator, on or off, each with the version it runs.
+
+```typescript
+findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
 ```
 
 #### `isNameAvailable`
@@ -502,56 +510,57 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:184
+type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:188
 
 // monitors.isNameAvailable
-// Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:69
+// Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:72
 interface Input {
   projectId: string;
   checkId?: string;
   name: string;
 }
-// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:169
+// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:176
 interface Output {
   available: boolean;
 }
 
 // monitors.create
-type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:102
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:174
+type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:107
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.update
-type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:127
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:174
+type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:134
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.patch
-type Input = z.infer<typeof monitorApiPatchInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:147
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:174
+type Input = z.infer<typeof monitorApiPatchInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:154
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.toggle
-// Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:45
+// Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:48
 interface Input {
   id: string;
   projectId: string;
-  enabled: boolean;
+  enabled?: boolean;
+  confirmsPiiPrice?: true;
 }
-// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:161
+// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:168
 interface Output {
   success: true;
 }
 
 // monitors.delete
 type Input = z.infer<typeof monitorApiMonitorInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:34
-type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:161
+type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:168
 
 // monitors.copy
-// Input: monitorApiCopyInputSchema, ../contract/src/monitor-trpc.schemas.ts:58
+// Input: monitorApiCopyInputSchema, ../contract/src/monitor-trpc.schemas.ts:61
 interface Input {
   monitorId: string;
   projectId: string;
   sourceProjectId: string;
 }
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:174
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
 
 // monitors.describeQuery
 type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:283

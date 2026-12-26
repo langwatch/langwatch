@@ -146,6 +146,8 @@ A code evaluator or a workflow has the variables it declares. A decision model h
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
+PII Detection that is not paid for is the exception. When your plan does not include it, or its price is not accepted, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 
 ## Audit and permissions

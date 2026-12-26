@@ -226,7 +226,9 @@ export class MonitorSaveService {
     const resumed = canResume && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
-    const holds = revision !== undefined || keepsMarkedSettings({ input, columns });
+    // So does a save that says on: the upgrade may have switched PII detection off meanwhile.
+    const holds =
+      revision !== undefined || keepsMarkedSettings({ input, columns }) || input.enabled === true;
     const read = existing && holds && monitorReadOf(existing);
     try {
       return await this.asReaderSees(
@@ -246,7 +248,7 @@ export class MonitorSaveService {
     } catch (error) {
       if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
       return this.save({
-        input: given,
+        input: retriedInput({ given, read: existing }),
         isFullSave,
         canResume,
         namesPreconditions,
@@ -269,6 +271,17 @@ function assertUnchanged({
   if (existing.updatedAt.getTime() !== revision.epochMilliseconds) {
     throw new MonitorChangedError(existing.id);
   }
+}
+
+/** What a stale save sends again: one that was on when read keeps the switch as stored now. */
+function retriedInput({
+  given,
+  read,
+}: {
+  given: MonitorUpdateInput;
+  read: Monitor;
+}): MonitorUpdateInput {
+  return read.enabled && given.enabled ? { ...given, enabled: undefined } : given;
 }
 
 /** The write as it lands: one that keeps the check type is judged by the stored one. */

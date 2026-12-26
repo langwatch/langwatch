@@ -52,6 +52,7 @@ export class FakeMonitorHost extends MonitorHostApi {
       params?: Readonly<Record<string, string | undefined>>;
       timeZone?: string;
       editorEnabled?: boolean;
+      piiPriced?: boolean;
     } = {},
   ) {
     super();
@@ -86,6 +87,10 @@ export class FakeMonitorHost extends MonitorHostApi {
 
   isEditorEnabled(): boolean | undefined {
     return this.options.editorEnabled ?? false;
+  }
+
+  isPiiPriced(): boolean {
+    return this.options.piiPriced ?? true;
   }
 
   openOverlay(request: MonitorOverlayRequest): void {

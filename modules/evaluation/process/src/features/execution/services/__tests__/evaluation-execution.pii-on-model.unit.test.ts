@@ -538,7 +538,7 @@ describe("given the PII evaluator on the PII model", () => {
 
       expect(result).toEqual({
         status: "skipped",
-        details: expect.stringContaining("PII detection runs on the LangWatch PII model"),
+        details: "PII detection needs a paid plan.",
       });
       expect(run.langevalsCalls).toEqual([]);
     });

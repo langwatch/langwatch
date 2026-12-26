@@ -132,7 +132,7 @@ Feature: PII detection in the online evaluation editor points at Data privacy
   Scenario: An organization without a plan for the PII model is told to upgrade
     Given the organization has no plan the PII model runs on
     When the member picks PII detection
-    Then the body says PII detection needs a paid plan, or an Enterprise licence on a self-hosted server
+    Then the body says PII detection needs a paid plan, or on a self-hosted server an Enterprise licence, naming only the one that applies
     And Save says PII detection cannot run here and writes nothing
 
   @integration
