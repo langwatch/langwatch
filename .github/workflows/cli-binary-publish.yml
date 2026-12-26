@@ -205,8 +205,8 @@ jobs:
         run: pnpm install --frozen-lockfile --filter "langwatch..."
 
       - name: Generate the SDK's derived sources
-        # src/internal/generated/* is gitignored and derived from packages/
-        # + services/langevals/ sources and skills/, so the Bun compile cannot
+        # src/internal/generated/* is gitignored and derived from modules/,
+        # packages/ and skills/, so the Bun compile cannot
         # resolve it until the generators have run. Invoked explicitly rather
         # than left to an install hook: the app depends on the SDK with
         # `workspace:*`, so an install hook here also fires on every consumer
