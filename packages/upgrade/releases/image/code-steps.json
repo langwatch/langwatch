@@ -491,7 +491,7 @@
     "kind": "tenant",
     "mode": "background",
     "owner": "monitor",
-    "description": "Gives each saved evaluator of a retired id, language detection first, one new version that asks a decision model the same question, with the language its own settings or its online evaluations name.",
+    "description": "Gives each saved evaluator of a retired id, language detection first, one new version that asks a decision model the same question, with the language its own settings or its online evaluations name. An online evaluation that is off stays off.",
     "needsOldWritersGone": true
   },
   {

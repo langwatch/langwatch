@@ -1,5 +1,6 @@
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
-import type { TopicApi, TopicServerConfig } from "@langwatch/topic-contract";
+import type { TopicApi } from "@langwatch/topic-contract";
+import type { TopicServerConfig } from "@langwatch/topic-contract/config";
 import { defineMigrationStep, type MigrationStepCheckpoint } from "@langwatch/upgrade/step";
 
 import { TopicModule } from "./app/topic.app.ts";

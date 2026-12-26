@@ -104,6 +104,15 @@ function nlpServiceMissing({
   );
 }
 
+/** Langevals reads only the input, output and contexts, so a prompt that names more is refused. */
+function assertRunsWithoutNlpService({
+  evaluatorType,
+  ...reading
+}: { evaluatorType: string } & Parameters<typeof llmJudgeOwnVariablesOf>[0]): void {
+  const variables = llmJudgeOwnVariablesOf(reading);
+  if (variables.length > 0) throw nlpServiceMissing({ evaluatorType, variables });
+}
+
 const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
 
 /** A monitor's stable block, by the digest of its text as sent (ADR-249). */
@@ -259,9 +268,8 @@ export class EvaluationLlmJudgeService {
     const judged = { ...data.placeholders, ...stable.values, ...fields };
     const { prompt } = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
     if (!this.deps.nlpServiceUrl) {
-      const own = llmJudgeOwnVariablesOf({ prompt, data: judged, stable });
-      if (own.length === 0) return ELSEWHERE;
-      throw nlpServiceMissing({ evaluatorType, variables: own });
+      assertRunsWithoutNlpService({ evaluatorType, prompt, data: judged, stable });
+      return ELSEWHERE;
     }
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };

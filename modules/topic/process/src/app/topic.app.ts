@@ -25,12 +25,12 @@ import type {
   TopicHealthInput,
   TopicNamesInput,
   TopicProjectInput,
-  TopicServerConfig,
   TopicWindowClusteringInput,
   TopicWindowClusteringResult,
   TopicWindowSignal,
 } from "@langwatch/topic-contract";
-import { TopicApi as TopicApiToken, topicConfig } from "@langwatch/topic-contract";
+import { TopicApi as TopicApiToken } from "@langwatch/topic-contract";
+import { topicConfig, type TopicServerConfig } from "@langwatch/topic-contract/config";
 import { TraceApi, type traceFilterInputSchema } from "@langwatch/trace-contract";
 import type { z } from "zod";
 
