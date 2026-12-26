@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/blocktimeout"
 )
 
@@ -124,6 +125,11 @@ type HTTPError struct {
 
 func (e *HTTPError) Error() string {
 	return fmt.Sprintf("agentblock: %s returned %d: %s", e.URL, e.StatusCode, e.Body)
+}
+
+// LogRefusal states the answer for a log line.
+func (e *HTTPError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{Status: e.StatusCode, Body: []byte(e.Body)}
 }
 
 // MissingResultError signals that the upstream returned 200 but the body

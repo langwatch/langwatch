@@ -76,6 +76,18 @@ Feature: The Automations page lists every trigger as one statement
       Then that row's status reads "Paused with the evaluation"
 
     @integration
+    Scenario: The list says why the privacy settings paused an automation
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When the member points at its "Paused" badge
+      Then it reads "Paused: this query reads trace output, which your privacy settings hide from automations. Change the query or the privacy rule, then switch it back on."
+
+    @integration
+    Scenario: The drawer says from when a paused automation stopped
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When the member opens it
+      Then it says when it stopped, that traces from then on were not acted on, and how to switch it back on
+
+    @integration
     Scenario: The list filters by subject and by action
       Given the project has a trigger over traces that emails and a follow-up action that sends to Slack
       When the member filters the subject to "Refund check"
@@ -153,6 +165,32 @@ Feature: The Automations page lists every trigger as one statement
       Given the online evaluations editor flag is off
       When a link opens the statement editor
       Then the old automation editor opens instead
+
+    # Emails and the REST API's platformUrl link every automation to the editor by one address.
+    @integration
+    Scenario: A link to an automation written as a query opens its query
+      Given an automation written as a query
+      When a link opens its editor
+      Then the statement editor opens with its query
+      And with the flag off, or for an automation on filters, the old editor opens
+
+    @integration
+    Scenario: A link waits to know which editor it opens
+      Given a link to an automation's editor
+      When the flag or the automation is still being read
+      Then a loading drawer shows, with nothing to type into
+
+    @integration
+    Scenario: A link to a deleted automation says it is gone
+      Given an automation written as a query that was deleted since its link was sent
+      When the link opens its editor
+      Then the drawer says the automation no longer exists, and does not load on
+
+    @integration
+    Scenario: The statement editor says from when a paused automation stopped
+      Given an automation paused because its query reads trace output the privacy settings hide
+      When it opens in the statement editor
+      Then it says when it stopped, why, and how to switch it back on
 
     @integration
     Scenario: A label automation opens read-only, not as an email

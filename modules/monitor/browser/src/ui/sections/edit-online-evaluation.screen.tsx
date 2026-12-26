@@ -1,8 +1,8 @@
 /**
  * `/:project/online-evaluations/:monitorId/edit`: the online evaluation editor on a saved
- * evaluation, behind release_online_evaluations_editor. An evaluation this editor cannot write
- * back whole (no query, batch level, a guardrail) says so and edits nothing.
- * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ * evaluation, behind release_online_evaluations_editor. A guardrail has no query, so it is said to
+ * be edited on its evaluator.
+ * @see modules/monitor/specs/online-evaluation-editor-older-evaluations.feature
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import {
@@ -20,6 +20,7 @@ import type { ReactNode } from "react";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { editReadingOf } from "../../model/online-evaluation-edit.ts";
+import { savedEvaluatorHref } from "../../model/online-evaluation-saved-evaluator.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { OnlineEvaluationEditor } from "./online-evaluation-editor.tsx";
 
@@ -99,6 +100,7 @@ export default function EditOnlineEvaluationScreen() {
 
   const reading = editReadingOf(query.data);
   if (reading.kind === "not_here") {
+    const { evaluator } = query.data;
     return (
       <Frame listHref={listHref} title={query.data.name}>
         <Alert.Root status="info" data-testid="edit-not-here">
@@ -107,13 +109,13 @@ export default function EditOnlineEvaluationScreen() {
             <Alert.Title>This online evaluation cannot be edited here.</Alert.Title>
             <Alert.Description>{reading.reason}</Alert.Description>
           </Alert.Content>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId } })}
-          >
-            Open the drawer
-          </Button>
+          {evaluator && (
+            <Button asChild size="sm" variant="outline">
+              <MonitorLink href={savedEvaluatorHref({ projectSlug, saved: evaluator })}>
+                {evaluator.type === "workflow" ? "Open workflow" : "Edit evaluator"}
+              </MonitorLink>
+            </Button>
+          )}
         </Alert.Root>
       </Frame>
     );

@@ -22,6 +22,7 @@ import {
 } from "./repositories/clickhouse/clickhouse.experiment-id-indexes.database.ts";
 import { experimentRepositories } from "./repositories/experiment-repositories.registry.ts";
 import { ExperimentStoredErrorRedactionService } from "./services/experiment-stored-error-redaction.service.ts";
+import { ExperimentRedactStoredErrorsTask } from "./tasks/experiment-redact-stored-errors.task.ts";
 import { batchRecordTrpcTransport } from "./transport/batch-record.trpc.ts";
 import { experimentBatchLogRest } from "./transport/experiment-batch-log.rest.ts";
 import { experimentDatasetEvaluationRest } from "./transport/experiment-dataset-evaluation.rest.ts";
@@ -113,6 +114,15 @@ export const experimentProcessModule: PublishedProcessModule<
           resumeFrom: checkpoint.resumeFrom,
           save: (report) => checkpoint.save({ report }),
         }),
+    }),
+  ])
+  .withTasks(({ repositories, dependencies }) => [
+    ExperimentRedactStoredErrorsTask.create({
+      redaction: ExperimentStoredErrorRedactionService.create({
+        storedErrors: repositories.storedErrors,
+        traces: dependencies.traces,
+      }),
+      projects: dependencies.projects,
     }),
   ])
   .withIdIndexes(EXPERIMENT_ID_INDEXES, {

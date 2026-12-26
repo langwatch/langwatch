@@ -1,13 +1,17 @@
 import type { EventingCommands } from "@langwatch/eventing";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 
+import { RunOnlineEvaluationBackfillCommand } from "../../../eventing/evaluation-backfill.commands.ts";
+import type { RunOnlineEvaluationBackfillCommandData } from "../../../eventing/evaluation-backfill.process.ts";
 import { RunOnlineEvaluationBatchCommand } from "../../../eventing/evaluation-batch.commands.ts";
 import {
   buildEvaluationBatchPipeline,
   type EvaluationBatchPipeline,
 } from "../../../eventing/evaluation-batch.pipeline.ts";
 import type { RunOnlineEvaluationBatchCommandData } from "../../../eventing/evaluation-batch.process.ts";
+import type { EvaluationBackfillRepository } from "../../../repositories/evaluation-backfill.repository.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
+import { BACKFILL_RUNS_PER_TICK } from "../../../rules/evaluation-backfill.rules.ts";
 import {
   BATCH_SCHEDULE_PAGES_PER_TICK,
   BATCH_SCHEDULES_PER_PAGE,
@@ -16,6 +20,7 @@ import {
   batchFirstWindowOf,
   dueBatchWindows,
 } from "../../../rules/evaluation-batch.rules.ts";
+import type { EvaluationBackfillRunService } from "../../backfill/services/evaluation-backfill-run.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationStuckRunSweepService } from "../../execution/services/evaluation-stuck-run-sweep.service.ts";
 import type { EvaluationBatchRunService } from "./evaluation-batch-run.service.ts";
@@ -28,6 +33,9 @@ type EvaluationBatchClockDeps = Readonly<{
   flag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Records the finished windows whose results settled (ADR-263). */
   settle: Pick<EvaluationBatchSettleService, "reportSettled">;
+  /** The running backfills and what runs one, on this pipeline's own clock (ADR-277). */
+  backfills: Pick<EvaluationBackfillRepository, "findRunning">;
+  backfillRunner: Pick<EvaluationBackfillRunService, "run">;
   /** Ends the runs that stopped making progress, on this pipeline's own clock. */
   stuckRuns: Pick<EvaluationStuckRunSweepService, "sweep">;
 }>;
@@ -57,6 +65,13 @@ export class EvaluationBatchClockService {
         sendRun: (data) => this.sendRun(data),
       },
       deleteDispatchedBefore,
+      backfills: {
+        runCommand: RunOnlineEvaluationBackfillCommand.create(this.deps.backfillRunner),
+        tick: {
+          findRunning: () => this.deps.backfills.findRunning({ limit: BACKFILL_RUNS_PER_TICK }),
+          sendRun: (data) => this.sendBackfillRun(data),
+        },
+      },
       sweepStuckRuns: (input) => this.deps.stuckRuns.sweep(input),
     });
   }
@@ -128,5 +143,12 @@ export class EvaluationBatchClockService {
       throw new Error("evaluation_batch registered no runOnlineEvaluationBatch sender");
     }
     await this.#commands.runOnlineEvaluationBatch.send(data);
+  }
+
+  private async sendBackfillRun(data: RunOnlineEvaluationBackfillCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error("evaluation_batch registered no runOnlineEvaluationBackfill sender");
+    }
+    await this.#commands.runOnlineEvaluationBackfill.send(data);
   }
 }

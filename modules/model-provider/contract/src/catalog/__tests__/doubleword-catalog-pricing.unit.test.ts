@@ -15,9 +15,14 @@ describe("Doubleword catalog pricing", () => {
   describe("when a span names a Doubleword model with its vendor slash", () => {
     /** @scenario A Doubleword call is priced from the catalog */
     it("prices it at Doubleword's realtime rate for that model", () => {
-      const modelId = "doubleword/deepseek-ai/DeepSeek-V4.1-Flash";
-      const catalogPricing = llmModels.models[modelId]?.pricing;
-      expect(catalogPricing?.inputCostPerToken).toBeGreaterThan(0);
+      // Any of them: Doubleword retires models, and the sync follows it.
+      const [modelId = "", entry] =
+        Object.entries(llmModels.models).find(
+          ([id, { pricing }]) =>
+            /^doubleword\/[^/]+\/[^/]+$/.test(id) && pricing.inputCostPerToken > 0,
+        ) ?? [];
+      const catalogPricing = entry?.pricing;
+      expect(catalogPricing).toBeDefined();
 
       const [match] = findMatchingModelCost(modelId, costs);
 

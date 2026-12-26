@@ -137,7 +137,12 @@ async function cloudCustomer({
   });
   app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
   if (via === "project") {
-    await app.setPiiRedactionLevel({ projectId: PROJECT_ID, level });
+    await app.setForScope({
+      organizationId: ORGANIZATION_ID,
+      scope: { scopeType: "PROJECT", scopeId: PROJECT_ID },
+      personalOnly: false,
+      config: { pii: { level: level === "STRICT" ? "strict" : "essential" } },
+    });
   } else {
     await app.setForScope({
       organizationId: ORGANIZATION_ID,

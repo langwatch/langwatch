@@ -205,6 +205,8 @@ export interface Authorize {
     permission: AuthzPermission;
     projectId: string;
     purpose: AuthorizationPurpose;
+    /** The API key the caller presented, when its actor is the key's user. */
+    apiKeyId?: string;
   }): Promise<Authorization>;
   /** Refuses a person the organization holds at its second-factor gate. */
   assertSecondFactor(input: {
@@ -948,7 +950,7 @@ async function decidePermission({
     decisions: authorize,
     scope,
     decision: await authorize.getDecision({
-      userId: actor.id,
+      ...askerOf(actor),
       permission: declaration.permission,
       scope,
     }),
@@ -989,7 +991,7 @@ async function decidePermissionAny({
     decisions: authorize,
     scope,
     decision: await authorize.getProjectAnyDecision({
-      userId: actor.id,
+      ...askerOf(actor),
       projectId: scope.id,
       permissions: [first, ...rest],
     }),
@@ -1029,7 +1031,7 @@ async function decidePermissionAll({
     const decision = await gatedDecision({
       decisions: authorize,
       scope,
-      decision: await authorize.getDecision({ userId: actor.id, permission, scope }),
+      decision: await authorize.getDecision({ ...askerOf(actor), permission, scope }),
     });
     recordDecision({ actor, permission, scope, decision });
 
@@ -1066,7 +1068,7 @@ async function decidePermissionByInput({
   const decision = await gatedDecision({
     decisions: authorize,
     scope,
-    decision: await authorize.getDecision({ userId: actor.id, permission, scope }),
+    decision: await authorize.getDecision({ ...askerOf(actor), permission, scope }),
   });
   recordDecision({ actor, permission, scope, decision });
 
@@ -1106,12 +1108,14 @@ export async function mintAuthorization({
   scope,
   authorize,
   route,
+  apiKeyId,
 }: {
   permission: AuthzPermission | undefined;
   actor: Actor | null;
   scope: AuthzDeclaredScopeId | null;
   authorize: Authorize;
   route: string;
+  apiKeyId?: string | undefined;
 }): Promise<Authorization | null> {
   if (!permission || !PROOF_BEARING_PERMISSIONS.has(permission)) return null;
   if (scope?.tier !== "project" || !actor) {
@@ -1127,6 +1131,7 @@ export async function mintAuthorization({
     permission,
     projectId: scope.id,
     purpose: { kind: "route", route },
+    ...(apiKeyId ? { apiKeyId } : {}),
   });
 }
 
@@ -1354,6 +1359,13 @@ function requireCaller(caller: Caller): { actor: AccessActor } {
   if (!caller.actor) throw new AuthenticationRequiredError();
 
   return { actor: caller.actor };
+}
+
+/** Whose access is asked about, and the operator acting as them, said even when there is none. */
+export function askerOf(
+  actor: Readonly<{ id: string; impersonatorId?: string }>,
+): Pick<AuthzGetDecisionInput, "userId" | "impersonatorId"> {
+  return { userId: actor.id, impersonatorId: actor.impersonatorId ?? null };
 }
 
 function requireDeclaredScope({

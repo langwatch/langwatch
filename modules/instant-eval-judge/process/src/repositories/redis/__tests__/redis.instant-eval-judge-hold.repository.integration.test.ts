@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 
 import IORedis, { type Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   type InstantEvalJudgePosted,
@@ -239,16 +239,21 @@ describe.skipIf(!redisUrl)("RedisInstantEvalJudgeHoldRepository on a real Redis"
 
   describe("given a call's hold whose lifetime has passed", () => {
     /** @scenario "A judge call's hold lapses when its process dies" */
-    it("no longer counts it", async () => {
-      const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
-      const take = (holdId: string, ttlMs: number) =>
+    it("no longer counts it, and counts one still within its lifetime", async () => {
+      const lapsing = await organizationWithRunHold({ runNanoUsd: 0 });
+      const living = await organizationWithRunHold({ runNanoUsd: 0 });
+      const take = (organizationId: string, holdId: string, ttlMs: number) =>
         repository.reserve({ organizationId, holdId, nanoUsd: 600, limitNanoUsd: 1_000, ttlMs });
-      expect((await take("single:dies", 1_000)).isReserved).toBe(true);
-      expect((await take("single:blocked", MINUTE)).isReserved).toBe(false);
+      expect((await take(lapsing.organizationId, "single:dies", 1_000)).isReserved).toBe(true);
+      expect((await take(living.organizationId, "single:lives", MINUTE)).isReserved).toBe(true);
 
-      await new Promise((resolve) => setTimeout(resolve, 1_200));
+      await vi.waitFor(
+        async () => expect(await redis.exists(`${lapsing.prefix}single:dies`)).toBe(0),
+        { timeout: 10_000, interval: 50 },
+      );
 
-      expect((await take("single:later", MINUTE)).isReserved).toBe(true);
-    });
+      expect((await take(lapsing.organizationId, "single:later", MINUTE)).isReserved).toBe(true);
+      expect((await take(living.organizationId, "single:later", MINUTE)).isReserved).toBe(false);
+    }, 15_000);
   });
 });

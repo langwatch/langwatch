@@ -16,6 +16,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/pkg/otelsetup"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/dataset"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
@@ -91,9 +92,25 @@ func (c *httpEvalLogResultsClient) postBatch(ctx context.Context, baseURL, apiKe
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("evaluation: batch/log_results returned %d: %s", resp.StatusCode, string(body))
+		return &batchRefusedError{status: resp.StatusCode, body: body}
 	}
 	return nil
+}
+
+// batchRefusedError is an answer other than 2xx to a results batch. The caller
+// reads what it said, which can quote the results.
+type batchRefusedError struct {
+	status int
+	body   []byte
+}
+
+func (e *batchRefusedError) Error() string {
+	return fmt.Sprintf("evaluation: batch/log_results returned %d: %s", e.status, e.body)
+}
+
+// LogRefusal states the answer for a log line.
+func (e *batchRefusedError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{Status: e.status, Body: e.body}
 }
 
 // evaluationReporter accumulates per-entry results and posts batches
@@ -363,7 +380,7 @@ func (e *Engine) executeEvaluationStream(ctx context.Context, req ExecuteRequest
 	// land. Failure is non-fatal — the iteration will retry on every
 	// flush.
 	if err := reporter.flush(ctx, false, false); err != nil {
-		e.logger.Warn("evaluation: initial empty batch post failed", "err", err)
+		e.logger.Warn("evaluation: initial empty batch post failed", "cause", logsafe.Cause(err))
 	}
 
 	// Run rows through a worker pool — Python's DSPy Evaluate uses
@@ -473,10 +490,10 @@ func (e *Engine) finishEvaluation(ctx, runCtx context.Context, end evaluationEnd
 	canceled := runCtx.Err() != nil
 	err := reporter.flush(context.WithoutCancel(ctx), true, canceled)
 	if err != nil {
-		e.logger.Warn("evaluation: final batch post failed, closing the run without its results", "err", err)
+		e.logger.Warn("evaluation: final batch post failed, closing the run without its results", "cause", logsafe.Cause(err))
 		// A run closes only on a batch carrying finished_at or stopped_at.
 		if closeErr := reporter.flush(context.WithoutCancel(ctx), true, true); closeErr != nil {
-			e.logger.Warn("evaluation: closing batch post failed, the run stays open", "err", closeErr)
+			e.logger.Warn("evaluation: closing batch post failed, the run stays open", "cause", logsafe.Cause(closeErr))
 		}
 	}
 	// The terminal state follows what was posted: a stop landing after every
@@ -557,7 +574,7 @@ func (e *Engine) stopEvaluation(ctx context.Context, req ExecuteRequest, traceID
 	}
 	reporter := newEvaluationReporter(req, 0, e.langwatchBaseURL, newHTTPEvalLogResultsClient(), e.logger)
 	if err := reporter.flush(ctx, true, true); err != nil && !stoppedHere {
-		e.logger.Warn("evaluation: stop batch post failed, the run stays open", "err", err, "run_id", req.RunID)
+		e.logger.Warn("evaluation: stop batch post failed, the run stays open", "cause", logsafe.Cause(err), "run_id", req.RunID)
 		return workflowErrorEvent(req, traceID, resultsNotSavedError(err), true)
 	}
 	return stoppedEvaluationEvent(req, traceID)
