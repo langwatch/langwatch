@@ -1,11 +1,12 @@
 /**
  * Where an evaluator runs, as its page reads the project's online evaluations and guardrails.
  * @see modules/monitor/specs/evaluator-editor.feature
+ * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { sharedQueriesOf } from "../evaluator-uses.ts";
+import { sharedQueriesOf, startsPiiIn } from "../evaluator-uses.ts";
 import type { SavedMonitor } from "../online-evaluation-edit.ts";
 
 function planOf(...selections: { text: string; alias: string | null }[]) {
@@ -67,5 +68,61 @@ describe("given online evaluations and guardrails that run the evaluator", () =>
         monitorOf({ evaluatorId: "evaluator_2" }),
       ),
     ).toEqual([]);
+  });
+});
+
+describe("given a judge that detects PII, about to be saved", () => {
+  const LLM_JUDGE = {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-5", prompt: "Is {{output}} polite?" },
+  };
+  const PII = { evaluatorType: "presidio/pii_detection", settings: {} };
+  const versionOf = (version: number, config: unknown) => ({ version, type: "evaluator", config });
+  const starting = (overrides: Partial<Parameters<typeof startsPiiIn>[0]>) =>
+    startsPiiIn({
+      monitors: [monitorOf({ enabled: true })],
+      evaluatorId: "evaluator_1",
+      isPii: true,
+      wasPii: false,
+      movedLabels: [],
+      versions: [versionOf(1, LLM_JUDGE)],
+      labels: [],
+      ...overrides,
+    });
+  const labelled = {
+    monitors: [monitorOf({ enabled: true, evaluatorLabel: "production" })],
+    labels: [{ label: "production", version: 1 }],
+  };
+
+  /** @scenario "The evaluator page asks the price before a version starts PII detection" */
+  it.each([
+    { what: "one that follows the latest version", change: {} },
+    {
+      what: "one whose label moves to it, also when the latest detected PII already",
+      change: {
+        ...labelled,
+        movedLabels: ["production"],
+        versions: [versionOf(2, PII), versionOf(1, LLM_JUDGE)],
+        wasPii: true,
+      },
+    },
+    { what: "one whose label points at no version", change: { ...labelled, labels: [] } },
+    { what: "one whose versions could not be read", change: { versions: [] } },
+  ])("starts in $what", ({ change }) => {
+    expect(starting(change)).toEqual(["monitor_1"]);
+  });
+
+  /** @scenario "The evaluator page asks no price where no evaluation starts PII detection" */
+  it.each([
+    { what: "one that is off", change: { monitors: [monitorOf({ enabled: false })] } },
+    {
+      what: "one of another evaluator",
+      change: { monitors: [monitorOf({ enabled: true, evaluatorId: "evaluator_2" })] },
+    },
+    { what: "one whose label stays", change: labelled },
+    { what: "one that runs PII detection today", change: { versions: [versionOf(1, PII)] } },
+    { what: "any for another judge", change: { isPii: false } },
+  ])("does not start in $what", ({ change }) => {
+    expect(starting(change)).toEqual([]);
   });
 });

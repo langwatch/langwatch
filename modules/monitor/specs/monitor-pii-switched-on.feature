@@ -257,6 +257,25 @@ Feature: PII detection runs only once someone switches it on with its price know
     And the save carries the yes
 
   @integration
+  Scenario: The evaluator page asks the price before a version starts PII detection
+    Given an evaluator an online evaluation or guardrail that is on uses, and that does not detect PII
+    When the member changes it to PII detection on its own page and saves the version
+    Then the price is asked before anything is written
+    And after the yes the version is written, and the yes is kept on each of them that gets it
+
+  @integration
+  Scenario: The evaluator page writes nothing when the price is declined
+    Given the evaluator page asked the price
+    When the member cancels it
+    Then nothing is written and the save dialog is still open
+
+  @integration
+  Scenario: The evaluator page asks no price where no evaluation starts PII detection
+    Given the evaluations that get the version are off, keep a label's version or run PII detection already
+    When the member saves PII detection on the evaluator page
+    Then the version is written without a question
+
+  @integration
   Scenario: The previous drawer shows the price before it switches PII detection on
     Given a project where the online evaluations editor is off, so evaluations open in the drawer
     When the member saves PII detection there and that switches it on
