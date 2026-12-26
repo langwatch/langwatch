@@ -84,7 +84,7 @@ PII redaction masks personal data in stored content and replaces each value with
 
 Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`. When the Strict check does not run, values keep their full length, and only the Essential and secrets redaction applies.
 
-When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`. The exception is a deep detection service that cannot be reached in production: LangWatch then refuses the span instead of storing it half-scrubbed.
 
 Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
 
