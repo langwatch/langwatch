@@ -897,6 +897,35 @@ describe("given the query changes under a judge question", () => {
       shown: `${OWN}!`,
     },
     {
+      name: "change view, type, add the variable back, undo, change view",
+      prompt: POLITE,
+      steps: [TALK, TYPED, { query: BOTH }, UNDONE, TRACE],
+      shown: POLITE,
+    },
+    {
+      name: "type in a default, change view, undo, change view",
+      prompt: DEFAULT_PROMPTS.pass_fail,
+      steps: [TYPED, TALK, UNDONE, TRACE],
+      shown: DEFAULT_PROMPTS.pass_fail,
+    },
+    {
+      name: "break a variable, type elsewhere, mend it, change view",
+      prompt: OWN,
+      steps: [TALK, { type: [cut, (shown) => `So: ${shown}`, (shown) => `${shown}}`] }, TRACE],
+      shown: `So: ${OWN}`,
+    },
+    {
+      name: "remove, add another column, rename it to the name the prompt reads",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [
+        TALK,
+        { query: over("conversation", ["last_output", "conversation"]) },
+        { rename: { from: "last_output", to: "output" } },
+      ],
+      shown: COMPARE,
+    },
+    {
       name: "type in one view, type and undo in the other",
       prompt: "Was {{input}} kind?",
       steps: [TALK, TYPED, TRACE, TYPED_AND_UNDONE, TALK],
@@ -912,7 +941,7 @@ describe("given the query changes under a judge question", () => {
       name: "type, change view",
       prompt: POLITE,
       steps: [TALK, TYPED, TRACE],
-      shown: "Is {{input}} and {{output}} polite?!",
+      shown: "Is {{output}} polite?!",
     },
     {
       name: "write another prompt, then the shown words again",

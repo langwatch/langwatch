@@ -113,7 +113,15 @@ Feature: Conversation level in the online evaluation editor
     And so does one that lost a variable, once that variable is back in the query
     And so does one edited before the query changed and put back after it
     And an edit deleted and typed again reads as it was first typed
-    And an edit that stays is the question from then on
+    And an edit that stays changes only what was typed, never the words around it
+
+  # Checked with random orders of edits, renames, view changes and columns put in or taken out.
+  @unit
+  Scenario: A member's own words are never lost
+    Given a question the member wrote over any query
+    When they edit it, rename variables and change the query in any order
+    Then the question shows exactly what they typed until the query changes
+    And once a query selects every variable it reads, it reads exactly as they wrote it
 
   @unit
   Scenario: Messages that read alike keep their own words
