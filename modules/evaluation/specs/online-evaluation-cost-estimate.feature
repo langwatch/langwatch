@@ -72,6 +72,7 @@ Feature: Cost strip for a draft online evaluation
       Given a draft whose stored conditions no run can read, sent as a condition no trace meets
       When the viewer asks for the estimate
       Then it matches 0 traces a day, without "at least", and no trace is read
+      And it does too when the traces before the condition are more than the count's cap
 
     @unit
     Scenario: A batch's estimate leaves the kept conditions out, as it runs

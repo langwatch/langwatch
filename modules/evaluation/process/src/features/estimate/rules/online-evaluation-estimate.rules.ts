@@ -324,7 +324,8 @@ export function dailyOf({
 
 /**
  * A daily figure cut to the share of checked matches that met the draft's kept conditions. It is a
- * minimum when the count it scales is one, or when none met and matches were left unchecked.
+ * minimum when the count it scales is one, or when none met and matches were left unchecked. None
+ * met with every match checked is zero, however many there are.
  */
 export function meetingConditions({
   matched,
@@ -338,8 +339,8 @@ export function meetingConditions({
   checked: number;
 }): Readonly<{ perDay: number; isAtLeast: boolean }> {
   if (checked === 0) return matched;
-  const isUnseen = met === 0 && checked < count;
-  return { perDay: matched.perDay * (met / checked), isAtLeast: matched.isAtLeast || isUnseen };
+  if (met === 0) return { perDay: 0, isAtLeast: checked < count };
+  return { ...matched, perDay: matched.perDay * (met / checked) };
 }
 
 /** Read beside the variables, never sent as text. */

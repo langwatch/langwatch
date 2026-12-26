@@ -1378,6 +1378,14 @@ describe("given a draft that kept conditions from its earlier setup", () => {
 
     expect(estimate.matched).toEqual({ perDay: 0, isAtLeast: false });
     expect(analytics.passes.some(({ pass }) => pass.kind === "keys")).toBe(false);
+
+    const capped = serviceOf({
+      analytics: analyticsOf({ matched: 1_000_001, sampleRows }),
+      inputs,
+    });
+    const none = validOf(await capped.service.estimate(inputOf({ preconditions: unmet }), BY));
+    expect(none.matched).toEqual({ perDay: 0, isAtLeast: false });
+    expect(none.calls).toMatchObject({ perDay: 0, isAtLeast: false });
   });
 
   /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */

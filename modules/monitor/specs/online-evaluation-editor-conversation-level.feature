@@ -90,8 +90,29 @@ Feature: Conversation level in the online evaluation editor
   Scenario: Going back to a query the level had refused brings its question back
     Given a trace-level evaluation whose query Simple cannot show in full and whose question reads {{output}}
     When the member picks Conversation, which refuses that query, and writes one over conversations
-    And they pick Trace again and write the first query back
+    And they write the first query back, which Conversation refuses, and pick Trace
     Then the question reads {{output}} again
+
+  # The question last typed or saved is the source: the one shown is worked out from it each time.
+  @integration @unit
+  Scenario: Putting a variable back in the query brings the question's own words back
+    Given a conversation-level question "Compare {{output}} with {{conversation}}." over a query that selects both
+    When the member removes output from the query, and later puts it back
+    Then the question reads exactly as it was written
+    And one that reads a variable the query renamed reads it by its new name while the query selects that
+    And a trace-level question is back with its first query, however many queries over conversations came between
+
+  @unit
+  Scenario: A default question the new query cannot answer stays as written
+    Given an untouched trace-level default question
+    When the accepted query reads conversations and selects only input
+    Then the question stays as written, not the conversation default
+
+  @unit
+  Scenario: A saved default stays as saved while its query reads the same view
+    Given a saved question that is a default of an earlier version
+    When the member removes one of its variables from the query, which goes on reading traces
+    Then the question stays as saved, not today's default
 
   @unit
   Scenario: A question is never reworded to a variable the query does not select

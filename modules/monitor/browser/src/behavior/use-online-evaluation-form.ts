@@ -43,7 +43,12 @@ import {
 } from "../model/online-evaluation-preconditions.ts";
 import {
   judgeOverSelection,
+  judgeSourceOf,
+  sourceAfterEdit,
+  sourceOnceRead,
+  sourceWithRename,
   withDefaultPromptOver,
+  type JudgeSource,
   type QuerySelection,
 } from "../model/online-evaluation-prompt-over-query.ts";
 import {
@@ -53,7 +58,6 @@ import {
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import {
-  promptWithRename,
   variableRenameOf,
   type NamedExpression,
   type VariableRename,
@@ -244,21 +248,24 @@ function givenVariablesOf({
   return [...given.values()];
 }
 
-/** The judge over the query, keeping the column it moved to so the old one back does not revert. */
+/**
+ * The judge shown, worked out each time from the one last typed or saved and the accepted query.
+ * Only a deterministic column it moved to is kept, so the old one back does not revert it.
+ */
 function useJudgeOverQuery({
-  heldJudge,
-  setJudge,
+  heldSource,
+  setSource,
   given,
   what,
   followsDefaults,
 }: {
-  heldJudge: JudgeDraft;
-  setJudge: (judge: JudgeDraft) => void;
+  heldSource: JudgeSource;
+  setSource: (source: JudgeSource) => void;
   given: readonly NamedExpression[];
   what: Pick<WhatToEvaluate, "variablesLevel" | "isRead">;
   /** A new evaluator's untouched prompt is today's default; a saved one's stays as saved. */
   followsDefaults: boolean;
-}): JudgeDraft {
+}): { judge: JudgeDraft; setJudge: (judge: JudgeDraft) => void } {
   const [seen, setSeen] = useState(given);
   const rename = variableRenameOf({ before: seen, after: given });
   if (JSON.stringify(seen) !== JSON.stringify(given)) setSeen(given);
@@ -267,29 +274,22 @@ function useJudgeOverQuery({
     level: what.variablesLevel,
     variables: what.isRead ? variables : undefined,
   };
-  const [judged, setJudged] = useState(selection);
-  if (JSON.stringify(judged) !== JSON.stringify(selection)) setJudged(selection);
-  const renamed = rename === undefined ? heldJudge : judgeWithRename({ judge: heldJudge, rename });
-  const moved = judgeOverSelection({ judge: renamed, before: judged, after: selection });
-  const judge = judgeOverQuery({
-    judge: followsDefaults ? withDefaultPromptOver({ judge: moved, selection }) : moved,
-    variables,
-  });
-  if (judge !== heldJudge) setJudge(judge);
-  return judge;
+  const read = sourceOnceRead({ source: heldSource, selection });
+  const source = rename === undefined ? read : sourceWithNewName({ source: read, rename });
+  if (source !== heldSource) setSource(source);
+  const worded = judgeOverSelection({ source, selection });
+  const shown = followsDefaults ? withDefaultPromptOver({ judge: worded, selection }) : worded;
+  const setJudge = (next: JudgeDraft) =>
+    setSource(sourceAfterEdit({ source, shown, next, selection }));
+  const judge = judgeOverQuery({ judge: shown, variables });
+  if (judge !== shown) setJudge(judge);
+  return { judge, setJudge };
 }
 
-/** A renamed variable read under its new name by the prompt and the code. */
-function judgeWithRename({ judge, rename }: { judge: JudgeDraft; rename: VariableRename }) {
-  const prompt = promptWithRename({ prompt: judge.prompt, rename });
-  const code = codeWithRename({ code: judge.code, rename });
-  const messages = judge.messages.map((message) => {
-    const content = promptWithRename({ prompt: message.content, rename });
-    return content === message.content ? message : { ...message, content };
-  });
-  const isSame = messages.every((message, index) => message === judge.messages[index]);
-  if (prompt === judge.prompt && code === judge.code && isSame) return judge;
-  return { ...judge, prompt, code, messages };
+/** A renamed variable read under its new name by the words and the code. */
+function sourceWithNewName({ source, rename }: { source: JudgeSource; rename: VariableRename }) {
+  const code = codeWithRename({ code: source.judge.code, rename });
+  return { ...sourceWithRename({ source, rename }), judge: { ...source.judge, code } };
 }
 
 /**
@@ -453,8 +453,11 @@ export function useOnlineEvaluationForm({
   // The start as it opened: a refetch of its evaluator must not part it from the judge held here.
   const [start] = useState(openedStart);
   const [name, setName] = useState(monitor?.name ?? start?.name ?? "");
-  const [heldJudge, setJudge] = useState<JudgeDraft>(
-    origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
+  const [heldSource, setSource] = useState<JudgeSource>(() =>
+    judgeSourceOf({
+      judge: origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
+      level: what.variablesLevel,
+    }),
   );
   const [sample, setSample] = useState(monitor?.sample ?? 1);
   const [dailyCap, setDailyCap] = useState(initialDailyCapOf(monitor));
@@ -474,7 +477,7 @@ export function useOnlineEvaluationForm({
 
   const ownInputs = ownInputsOf({
     origin,
-    judge: heldJudge,
+    judge: heldSource.judge,
     hasQueryVariables: what.parts.variables.length > 0,
     level: what.level,
     isBatch: what.isBatch,
@@ -482,9 +485,9 @@ export function useOnlineEvaluationForm({
   });
   const given = givenVariablesOf({ what, ownInputs });
   const variables = given.map((variable) => variable.name);
-  const judgeOnQuery = useJudgeOverQuery({
-    heldJudge,
-    setJudge,
+  const { judge: judgeOnQuery, setJudge } = useJudgeOverQuery({
+    heldSource,
+    setSource,
     given,
     what,
     followsDefaults: writesNewEvaluator({ origin, start }),

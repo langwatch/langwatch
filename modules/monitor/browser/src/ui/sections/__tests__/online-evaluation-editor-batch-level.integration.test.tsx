@@ -57,6 +57,18 @@ function selectionsOf(select: string): PlanInput["selections"] {
   }));
 }
 
+/** The ids the server needs as columns of their own; it refuses a statement without one. */
+function missingIdIssues({ select, columns }: { select: string; columns: readonly string[] }) {
+  const selected = selectionsOf(select).map(({ text, alias }) => alias ?? text);
+  return columns
+    .filter((column) => !selected.includes(column))
+    .map((column) => ({
+      field: "query" as const,
+      code: column === "TraceId" ? "query_trace_id_missing" : "query_conversation_id_missing",
+      message: `Select ${column} as its own column: each batch finds its items by it.`,
+    }));
+}
+
 /** Describe as the server answers: a batch statement must read both period parameters. */
 function describeStatement({ level, query }: DescribeInput) {
   const isPeriodRead =
@@ -75,6 +87,15 @@ function describeStatement({ level, query }: DescribeInput) {
     };
   }
   const [select = "", rest = ""] = query.split(/\sFROM\s+/i);
+  const isOverConversations = /^conversations\b/.test(rest);
+  const needsIds = level !== "trace";
+  const issues = needsIds
+    ? missingIdIssues({
+        select,
+        columns: ["TraceId", ...(isOverConversations ? ["ConversationId"] : [])],
+      })
+    : [];
+  if (issues.length > 0) return { valid: false as const, issues };
   const where = /\sWHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
   const conditions = (where ? where.split(/\s+AND\s+/i) : []).map((text) => ({
     text,
@@ -735,25 +756,23 @@ describe("given a saved query the words cannot say", () => {
     renderEdit();
     await pause();
     const question = () => screen.getByTestId("judge-prompt");
+    const write = async (value: string) => {
+      await openTab("Query");
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value } });
+      await pause();
+    };
+    await write(
+      "SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations -- all",
+    );
+    expect(question()).toHaveValue("Is {{conversation}} polite?");
+
     await openTab("Variables");
     await pick("batch-item", "Conversation");
     await pause();
+    expect(question()).toHaveValue("Is {{conversation}} polite?");
+
+    await write("SELECT TraceId, CapturedOutput AS output FROM traces -- live traffic");
     expect(question()).toHaveValue("Is {{output}} polite?");
-
-    await openTab("Query");
-    fireEvent.change(screen.getByTestId("query-statement"), {
-      target: {
-        value:
-          "SELECT TraceId, conversation(ConversationId) AS conversation FROM conversations -- all",
-      },
-    });
-    await pause();
-    expect(question()).toHaveValue("Is {{conversation}} polite?");
-
-    await openTab("Variables");
-    await pick("batch-item", "Trace");
-    await pause();
-    expect(question()).toHaveValue("Is {{conversation}} polite?");
   });
 
   /** @scenario "Kept conditions on a batch-level evaluation say they do not apply" */

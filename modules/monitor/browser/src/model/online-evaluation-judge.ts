@@ -154,9 +154,6 @@ export type JudgeMessage = Readonly<{ role: "system" | "user" | "assistant"; con
 
 export type JudgePromptMode = "prompt" | "messages";
 
-/** Everything the judge reads as text: its prompt and its messages. */
-export type JudgeWords = Readonly<{ prompt: string; messages: readonly JudgeMessage[] }>;
-
 export type JudgeDraft = Readonly<{
   engine: JudgeEngineKind | null;
   llmModel: string;
@@ -180,12 +177,6 @@ export type JudgeDraft = Readonly<{
   pii: PiiJudge;
   /** The project's own evaluator Specialised model runs; null until one is picked. */
   saved: SavedEvaluator | null;
-  /** The words as they stood at the level left, given back when that level is picked again. */
-  wordsBefore?: Readonly<{
-    level: "trace" | "conversation";
-    words: JudgeWords;
-    became: JudgeWords;
-  }>;
   /** The marks and reasons of the result types left, given back when one is picked again. */
   setAside?: Readonly<{
     failOn: Partial<Record<EvaluatorJudgeResultType, readonly string[]>>;
