@@ -1,0 +1,486 @@
+{
+  "release": "3.38.0",
+  "previous": "3.37.0",
+  "cutAt": "2026-12-26T17:23:25+01:00",
+  "steps": [
+    {
+      "id": "prisma:20261217230000_trigger_query_monitor_plan",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger query monitor plan"
+    },
+    {
+      "id": "prisma:20261218010000_trigger_sent_group_key",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger sent group key"
+    },
+    {
+      "id": "prisma:20261218020000_trigger_query_migration",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger query migration"
+    },
+    {
+      "id": "prisma:20261218020001_experiment_result_feedback_category",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "experiment",
+      "description": "Postgres schema: experiment result feedback category"
+    },
+    {
+      "id": "prisma:20261218110000_trigger_action_add_label",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger action add label"
+    },
+    {
+      "id": "prisma:20261218120001_billing_credit_purchase",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing credit purchase"
+    },
+    {
+      "id": "prisma:20261218120002_billing_credit_payment_failure_notice",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing credit payment failure notice"
+    },
+    {
+      "id": "prisma:20261218120003_billing_credit_auto_top_up",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing credit auto top up"
+    },
+    {
+      "id": "prisma:20261219090000_online_evaluation_batch_window",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "Postgres schema: online evaluation batch window"
+    },
+    {
+      "id": "prisma:20261219150000_online_evaluation_batch_window_reported",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "Postgres schema: online evaluation batch window reported"
+    },
+    {
+      "id": "prisma:20261219160000_trigger_sent_send_pending",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger sent send pending"
+    },
+    {
+      "id": "prisma:20261219160001_evaluation_topic",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: evaluation topic"
+    },
+    {
+      "id": "prisma:20261219170000_evaluator_template",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluator",
+      "description": "Postgres schema: evaluator template"
+    },
+    {
+      "id": "prisma:20261219200000_topic_default_evaluation",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: topic default evaluation"
+    },
+    {
+      "id": "prisma:20261219200001_topic_default_evaluation_version",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: topic default evaluation version"
+    },
+    {
+      "id": "prisma:20261219200002_topic_default_evaluation_monitor_created",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: topic default evaluation monitor created"
+    },
+    {
+      "id": "prisma:20261219200003_monitor_system_created",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "monitor",
+      "description": "Postgres schema: monitor system created"
+    },
+    {
+      "id": "prisma:20261219200004_monitor_batch_starts_at",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "monitor",
+      "description": "Postgres schema: monitor batch starts at"
+    },
+    {
+      "id": "prisma:20261219200005_evaluator_workflow_version",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluator",
+      "description": "Postgres schema: evaluator workflow version"
+    },
+    {
+      "id": "prisma:20261220010000_batch_evaluation_score_nullable",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "dataset",
+      "description": "Postgres schema: batch evaluation score nullable"
+    },
+    {
+      "id": "prisma:20261220010001_batch_evaluation_passed_nullable",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "dataset",
+      "description": "Postgres schema: batch evaluation passed nullable"
+    },
+    {
+      "id": "prisma:20261221120000_billing_credit_purchase_dispute",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: billing credit purchase dispute"
+    },
+    {
+      "id": "prisma:20261222180000_monitor_preconditions_after_query",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "monitor",
+      "description": "Postgres schema: monitor preconditions after query"
+    },
+    {
+      "id": "prisma:20261223070001_insight_feed_card_actions",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "insight",
+      "description": "Postgres schema: insight feed card actions"
+    },
+    {
+      "id": "prisma:20261223070002_insight_daily_schedule_instructions",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "insight",
+      "description": "Postgres schema: insight daily schedule instructions"
+    },
+    {
+      "id": "prisma:20261223080001_insight_team_audience",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "insight",
+      "description": "Postgres schema: insight team audience"
+    },
+    {
+      "id": "prisma:20261223080002_insight_reader_acted",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "insight",
+      "description": "Postgres schema: insight reader acted"
+    },
+    {
+      "id": "prisma:20261223120000_langy_message_author",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: langy message author"
+    },
+    {
+      "id": "prisma:20261223150000_overseer_access_request",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "organization",
+      "description": "Postgres schema: overseer access request"
+    },
+    {
+      "id": "prisma:20261223160000_trigger_saved_by",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger saved by"
+    },
+    {
+      "id": "prisma:20261223170000_monitor_auto_paused_cause",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "monitor",
+      "description": "Postgres schema: monitor auto paused cause"
+    },
+    {
+      "id": "prisma:20261223180000_monitor_evaluator_since",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "monitor",
+      "description": "Postgres schema: monitor evaluator since"
+    },
+    {
+      "id": "prisma:20261223190000_online_evaluation_backfill",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "Postgres schema: online evaluation backfill"
+    },
+    {
+      "id": "prisma:20261224180000_trigger_query_refused_at",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: trigger query refused at"
+    },
+    {
+      "id": "prisma:20261225150000_pii_model_financing",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: pii model financing"
+    },
+    {
+      "id": "prisma:20261225160000_online_evaluation_batch_window_late_read",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "Postgres schema: online evaluation batch window late read"
+    },
+    {
+      "id": "prisma:20261225180000_clickhouse_server_move",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: clickhouse server move"
+    },
+    {
+      "id": "prisma:20261225190000_gateway_guardrail_evaluator_label",
+      "kind": "postgres-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "Postgres schema: gateway guardrail evaluator label"
+    },
+    {
+      "id": "clickhouse:00145",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "trace",
+      "description": "ClickHouse schema: trace labels"
+    },
+    {
+      "id": "clickhouse:00146",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "trace",
+      "description": "ClickHouse schema: trace analytics conversation id index"
+    },
+    {
+      "id": "clickhouse:00147",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "evaluation",
+      "description": "ClickHouse schema: evaluation runs batch period end"
+    },
+    {
+      "id": "clickhouse:00148",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "instant-eval",
+      "description": "ClickHouse schema: eval results by question"
+    },
+    {
+      "id": "clickhouse:00149",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "coding-agent",
+      "description": "ClickHouse schema: coding agent sessions git branch repositories"
+    },
+    {
+      "id": "clickhouse:00150",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "ClickHouse schema: gateway budget views sql security definer"
+    },
+    {
+      "id": "clickhouse:00151",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": null,
+      "description": "ClickHouse schema: dspy steps view sql security definer"
+    },
+    {
+      "id": "clickhouse:00153",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "trace",
+      "description": "ClickHouse schema: span analytics span id index"
+    },
+    {
+      "id": "clickhouse:00154",
+      "kind": "clickhouse-schema",
+      "mode": "blocking",
+      "owner": "trace",
+      "description": "ClickHouse schema: trace summaries first span arrived at"
+    },
+    {
+      "id": "analytics:reprovision-lwql-evaluations-ids-twin",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler creates the evaluations__ids twin and grants it."
+    },
+    {
+      "id": "analytics:reprovision-lwql-conversations-view",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler creates the conversations view and its floored twin and grants them."
+    },
+    {
+      "id": "analytics:reprovision-lwql-evaluator-template-columns",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler adds TemplateId and TemplateVersion to the evaluators view."
+    },
+    {
+      "id": "analytics:reprovision-lwql-batch-evaluation-nullable-results",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
+    },
+    {
+      "id": "analytics:reprovision-lwql-conversations-origin",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler adds Origin to the conversations view and its floored twin."
+    },
+    {
+      "id": "analytics:reprovision-lwql-session-events-unjoined-twin",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler creates the coding_session_events__unjoined twin and grants it."
+    },
+    {
+      "id": "analytics:reprovision-lwql-traces-window-twin",
+      "kind": "data",
+      "mode": "blocking",
+      "owner": "analytics",
+      "description": "Runs the upgrade so the LangWatchQL reconciler creates the traces__window twin and grants it."
+    },
+    {
+      "id": "automation:triggers-to-queries",
+      "kind": "data",
+      "mode": "background",
+      "owner": "automation",
+      "description": "Gives each trace automation a statement equal to its filter, only where the two are proven to match the same traces; the rest stay on their filter and are listed in the report with the reason.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "evaluation:redact-stored-evaluator-errors",
+      "kind": "data",
+      "mode": "background",
+      "owner": "evaluation",
+      "description": "Replaces API keys and tokens quoted in stored evaluation run errors with [redacted].",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "evaluation:store-run-sizes",
+      "kind": "data",
+      "mode": "background",
+      "owner": "evaluation",
+      "description": "Stores the size of evaluation runs written before sizes were recorded, so storage is metered exactly.",
+      "needsOldWritersGone": false
+    },
+    {
+      "id": "evaluator:pin-workflow-versions",
+      "kind": "data",
+      "mode": "background",
+      "owner": "evaluator",
+      "description": "Retired: workflow evaluators follow the latest published workflow version, so nothing is pinned."
+    },
+    {
+      "id": "evaluator:unpin-automatic-workflow-versions",
+      "kind": "data",
+      "mode": "background",
+      "owner": "evaluator",
+      "description": "Lets workflow evaluators follow the latest published workflow version again, keeping the ones someone pinned in the editor.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "evaluator:move-to-engines",
+      "kind": "tenant",
+      "mode": "background",
+      "owner": "evaluator",
+      "description": "Moves LLM judges, PII detection and language detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it."
+    },
+    {
+      "id": "experiment:redact-stored-evaluator-errors",
+      "kind": "data",
+      "mode": "background",
+      "owner": "experiment",
+      "description": "Replaces API keys and tokens quoted in stored experiment result errors with [redacted].",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "instant-eval:fill-eval-results-by-question",
+      "kind": "data",
+      "mode": "background",
+      "owner": "instant-eval",
+      "description": "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "monitor:move-to-queries",
+      "kind": "tenant",
+      "mode": "background",
+      "owner": "monitor",
+      "description": "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match and kept on or off as it was.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "monitor:move-retired-evaluators",
+      "kind": "tenant",
+      "mode": "background",
+      "owner": "monitor",
+      "description": "Gives each saved evaluator of a retired id, language detection first, one new version that asks a decision model the same question, with the language its own settings or its online evaluations name.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "nurturing:replay-evaluation-reported-days",
+      "kind": "data",
+      "mode": "background",
+      "owner": "nurturing",
+      "description": "Fills nurturing's evaluation days from evaluation's reported results since 2026-10-19.",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "scenario:redact-stored-evaluator-errors",
+      "kind": "data",
+      "mode": "background",
+      "owner": "scenario",
+      "description": "Replaces API keys and tokens quoted in stored scenario run and judge errors with [redacted].",
+      "needsOldWritersGone": true
+    },
+    {
+      "id": "topic:move-daily-to-evaluation",
+      "kind": "tenant",
+      "mode": "background",
+      "owner": "topic",
+      "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history."
+    }
+  ]
+}
