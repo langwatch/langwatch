@@ -188,6 +188,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     const estimate = await (await harness.driver({ direction: "out" })).estimate();
 
     expect(describeEstimate(estimate)).toMatch(/^Writes are expected to wait .* of the 10\.5 s/);
+    expect(estimate.parts["finding what changed"]).toBeGreaterThan(0);
     expect(await harness.ledger.read()).toMatchObject({ number: 0, copiedSince: null });
     expect(await harness.moveDatabases()).toEqual([]);
     expect(await harness.tracesOn(harness.own)).toEqual([]);

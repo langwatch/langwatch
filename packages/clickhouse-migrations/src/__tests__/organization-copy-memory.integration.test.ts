@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stagedBaseOf } from "../organization-copy.base.ts";
 import { rowsOf } from "../organization-copy.replicas.ts";
 import { OrganizationMoveContents } from "../organization-move.contents.ts";
+import { partitionsToCompare, partsSeenBy } from "../organization-move.touched.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
 type Client = MoveHarness["own"];
@@ -140,6 +141,29 @@ describe.skipIf(!HAS_CLICKHOUSE)("given statements that may take little memory",
     expect(await compare()).toEqual([
       expect.objectContaining({ table: "event_log", sourceRows: 25_000, targetRows: 24_999 }),
     ]);
+  }, 120_000);
+
+  /** @scenario "Finding what changed takes little memory for any number of rows" */
+  it("finds the 40 weeks that were written after the comparison", async () => {
+    const server = await harness.server("shared");
+    const seen = await partsSeenBy({ server });
+    await addEvents({ into: harness.shared, ids: { from: 0, count: WEEKS }, weeks: WEEKS });
+    await addEvents({ into: harness.shared, ids: { from: WEEKS, count: 600_000 }, weeks: 1 });
+    const { tables } = await OrganizationMoveContents.open({
+      source: server,
+      target: await harness.server("own"),
+      settings: {},
+      tablesAtOnce: 8,
+    });
+    const partitions = await partitionsToCompare({
+      server,
+      tables,
+      changed: new Map(),
+      compared: { seen, tenantIds: harness.tenants, differing: new Map() },
+      tenantIds: harness.tenants,
+    });
+
+    expect(partitions.get("event_log")).toHaveLength(WEEKS);
   }, 120_000);
 
   /** @scenario "Bringing late rows over takes the same memory for a week of any size" */

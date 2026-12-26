@@ -313,6 +313,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
       | a merge joins the rows of a week                              |
       | another organization writes to a week the organization has    |
 
+  # A condition on the part that is asked of each row takes a copy of the row for each later insert.
+  @integration
+  Scenario: Finding what changed takes little memory for any number of rows
+    Given many weeks with inserts from after the comparison
+    When the hold looks for the partitions to compare
+    Then no statement needs more memory for more weeks or more rows
+
   @integration
   Scenario: Where the parts do not tell what changed, the hold compares every recent partition
     Given a table without a version, one with a delete that still runs, or a project made since
@@ -566,6 +573,7 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
   Scenario: A dry run says how long writes would wait
     When the driver only plans the move
     Then it says how long writes are expected to wait and how long they may
+    And the time to find what changed is a part of it
     And it writes nothing
 
   @integration

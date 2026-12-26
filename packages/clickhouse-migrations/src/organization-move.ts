@@ -720,12 +720,15 @@ export class OrganizationMove {
     );
     // What the organization wrote to in these minutes it is likely to write to in the hold.
     const seen = await partsSeenBy({ server: source, until: earlier(since) });
-    const partitions = await partitionsToCompare({
-      server: source,
-      tables: contents.tables,
-      changed,
-      compared: { seen, tenantIds, differing },
-      tenantIds,
+    let partitions: PartitionsByTable = new Map();
+    const findMs = await timed(async () => {
+      partitions = await partitionsToCompare({
+        server: source,
+        tables: contents.tables,
+        changed,
+        compared: { seen, tenantIds, differing },
+        tenantIds,
+      });
     });
     const compareMs = readsTarget
       ? await timed(() => contents.differences({ tenantIds, partitions, withLimits: false }))
@@ -735,6 +738,7 @@ export class OrganizationMove {
     const copyMs = Math.min(deltaMs, planMs * 3);
     const parts = {
       "closing the old server": CLOSE_EXPECTED_MS,
+      "finding what changed": Math.round(findMs),
       [`copying ${only.length} tables`]: Math.round(copyMs),
       [`comparing every replica in ${compared} partitions`]: Math.round(compareMs),
     };
