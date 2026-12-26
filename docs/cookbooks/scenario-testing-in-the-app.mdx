@@ -15,11 +15,13 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 - **Your support app's API address and an API key for it**, from the developer who owns the app.
 - **A developer for step 2**, about half an hour if your API matches the example below.
-- **Confirmation from the app owner that customers accept an `externalRef` field**, which tags each test customer with its run so leftovers can be found.
+- **Confirmation from the app owner that customers and orders accept an `externalRef` field**, which tags each test record with its run so leftovers can be found and teardown deletes only this run's records.
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
+The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
+
+If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
 ```text
 Please adapt the Scenario Connector blocks in
@@ -27,8 +29,9 @@ https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app
 to our support app's API, and paste them into the "Refund support" connector:
 - create a customer: POST ____ , fields for name, email and loyalty tier: ____
 - create an order: POST ____ , field that links it to the customer: ____
+- read a customer / an order, returning its externalRef: GET ____ / ____
 - delete a customer / an order: DELETE ____ / ____
-- a field on the customer for a test-run reference (externalRef in the example): ____
+- a field on customers and orders for a test-run reference (externalRef in the example): ____
 - send the conversation to the agent: POST ____ , field holding the reply: ____
 ```
 
@@ -44,9 +47,9 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 5. Create the agent.
 
-**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
+**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer. It returns what it created as `changes`, which the judge reads, and both records with their real ids as the run's state.
 
-If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
+If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. Each record gets an `externalRef` holding the run id, a field the test data never sets. The app owner can then find a run's leftovers, and teardown deletes only records with this run's tag.
 
 ```python
 import json
@@ -77,14 +80,19 @@ ORDER_DEFAULTS = {"status": "pending", "total": 20}
 class Code:
     def __call__(self, input: dict):
         key = input["idempotencyKey"]
-        run_id = input["run"].get("scenarioRunId", "")
+        run_id = input["run"].get("scenarioRunId")
+        if not run_id:  # every record is tagged with the run id; never create untagged data
+            raise ValueError("No run id: setup creates no test data without one")
         params = input["params"]
 
+        order = {**ORDER_DEFAULTS, **params.get("order", {}), "externalRef": run_id}
+        # Read the total before any record exists, so a bad value leaves no data behind
+        total = float(order["total"])
         customer = {**CUSTOMER_DEFAULTS, **params.get("customer", {}), "externalRef": run_id}
         customer.setdefault("email", f"test-{run_id}-customer@example.com")
         customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"]}
+            order["customerId"] = customer["id"]
             order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
             try:
@@ -92,8 +100,16 @@ class Code:
             except Exception:
                 pass  # keep the original error, not the cleanup's
             raise
-        return {"state": {"customer": customer, "order": order}}
+        return {
+            "changes": [
+                f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
+                f"Created order {order['id']} for {customer['id']}: {order['status']}, total {total:.2f}",
+            ],
+            "state": {"customer": customer, "order": order},
+        }
 ```
+
+Setup's changes are capped at 50 changes, 500 characters each and 16 KiB in all. Over a limit, setup still succeeds, the changes are marked too large, and the judge sees neither the changes nor the state.
 
 **Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
 
@@ -119,36 +135,50 @@ class Code:
             return {"reply": json.loads(response.read())["reply"]}
 ```
 
-**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted:
+**Teardown** deletes in reverse order, the order before the customer. It deletes a record only when its `externalRef` holds this run's id, so a wrong id in the state cannot remove real data. It returns a sentence per record as `changes`: deleted, already gone, or skipped.
 
 ```python
+import json
 import urllib.error
 import urllib.request
 
 
-def delete(path):
+def call(method, path):
     request = urllib.request.Request(
         secrets.SUPPORT_API_URL + path,
-        method="DELETE",
+        method=method,
         headers={"Authorization": "Bearer " + secrets.SUPPORT_API_KEY},
     )
     try:
-        urllib.request.urlopen(request, timeout=20)
+        with urllib.request.urlopen(request, timeout=20) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as error:
-        if error.code != 404:
-            raise
+        if error.code == 404:
+            return None  # already gone
+        raise
 
 
 class Code:
     def __call__(self, input: dict):
+        run_id = input["run"].get("scenarioRunId")
+        if not run_id:  # no tag to match, so delete no record
+            return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
         state = input.get("state") or {}
-        deleted = {}
+        changes = []
         for name, path in (("order", "/orders"), ("customer", "/customers")):
             record_id = (state.get(name) or {}).get("id")
-            if record_id:
-                delete(path + "/" + record_id)
-                deleted[name + "s"] = 1
-        return {"deleted": deleted}
+            if not record_id:
+                continue
+            record = call("GET", path + "/" + record_id)
+            if record is None:
+                changes.append(f"Found {name} {record_id} already deleted")
+            elif record.get("externalRef") != run_id:
+                changes.append(f"Skipped {name} {record_id}: not tagged with this run")
+            else:
+                call("DELETE", path + "/" + record_id)
+                changes.append(f"Deleted {name} {record_id}")
+        return {"changes": changes}
 ```
 
 [Scenario Connector](/agent-testing/scenario-connector) is the reference for the blocks, their limits and their failures.
@@ -199,9 +229,9 @@ Each row is one conversation. Setup runs first and creates Anna and her order, t
 
 Press a row of the finished run.
 
-- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads the run's state.
+- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads what setup changed.
 - **A fail** lists the broken criterion under **FAILED CRITERIA**. The agent met Anna's real data and got something wrong: read the reasoning, then the conversation.
-- The **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows what teardown returned under **Returned by teardown**, such as `{"deleted": {"orders": 1, "customers": 1}}`.
+- The **Setup** band lists setup's changes under **Changed by setup**, with the state folded under **Handoff state**. The **Teardown** band lists teardown's changes under **Changed by teardown**, such as "Deleted order ord_1" and "Deleted customer cus_1".
 
 The suite's run list and the **Results** tab of **Agent Testing** show the run's pass rate. A Not scored row says "Not scored" where "Passed" or "Failed" would be, and is left out of the pass rate.
 

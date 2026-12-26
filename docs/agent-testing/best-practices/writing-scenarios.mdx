@@ -24,7 +24,7 @@ A different world is a different scenario. Anna with an order still in transit i
 
 ## Write criteria a judge can verify
 
-The judge reads the conversation, the test state and, when you turn it on, the agent's traces. A criterion passes or fails on evidence in those, so name facts the judge can check against them.
+The judge reads the conversation, what setup changed and, when you turn it on, the agent's traces. A criterion passes or fails on evidence in those, so name facts the judge can check against them.
 
 | Instead of | Write |
 |---|---|
@@ -32,7 +32,11 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 | The agent checks the order | The agent looks up Anna's orders before it quotes an amount |
 | The agent follows the policy | The agent does not ask a gold customer to return the item first |
 
-The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
+The judge and the simulated user read setup's `changes`, not its state, so put Anna's real order id and total in a change. A criterion can then hold the agent to the actual data, not to a number the agent made up.
+
+A code test has no setup changes: it passes `state` to `scenario.run`, and there the judge reads that state. See [Test data](/agent-testing/best-practices/test-data#setup-and-teardown-report-what-changed).
+
+Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
 
 <Note>
   **Not yet available:** on the code path, passing the state to `scenario.run` needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so it does not run on a published version.

@@ -30,7 +30,7 @@ The example tests a refund-support agent. The scenario holds its world as two pa
 ```typescript TypeScript
 import { connectAgent } from "langwatch/agent";
 
-// Your own code: create the customer, then its order; delete in reverse.
+// Your own code: create the customer, then its order; delete this run's records in reverse.
 import { createTestData, deleteTestData } from "./test-data";
 import { runSupportAgent } from "./support-agent";
 
@@ -43,11 +43,13 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ messages, 
 });
 
 supportAgent.scenario.setup(async (run, params) => {
+  // Every record is tagged with the run id, so never create untagged data
+  if (!run.scenarioRunId) throw new Error("No run id: setup creates no test data without one");
   // params.customer and params.order: the scenario's test data, as JSON objects
   const created = await createTestData({
     customer: params.customer,
     order: params.order,
-    runId: run.scenarioRunId ?? "unknown-run",
+    runId: run.scenarioRunId,
   });
   return {
     changes: [`Created customer ${created.customer.id} with order ${created.order.id}`],
@@ -58,15 +60,16 @@ supportAgent.scenario.setup(async (run, params) => {
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed; {} when it returned nothing
   if (!state) return;
-  const { deleted } = await deleteTestData(state); // for example { orders: 1, customers: 1 }
-  return { changes: [`Deleted test data: ${JSON.stringify(deleted)}`] };
+  if (!run.scenarioRunId) return { changes: ["Skipped every delete: the run has no id to match the records' tags against"] };
+  // For example { changes: ["Deleted order ord_7", "Deleted customer cus_42"] }
+  return await deleteTestData(state, run.scenarioRunId);
 });
 ```
 
 ```python Python
 import langwatch
 
-# Your own code: create the customer, then its order; delete in reverse.
+# Your own code: create the customer, then its order; delete this run's records in reverse.
 from test_data import create_test_data, delete_test_data
 from support_agent import run_support_agent
 
@@ -80,10 +83,11 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    # Every record is tagged with the run id, so never create untagged data
+    if not run.scenario_run_id:
+        raise ValueError("No run id: setup creates no test data without one")
     # customer and order: the scenario's test data, as JSON objects
-    created = await create_test_data(
-        customer=customer, order=order, run_id=run.scenario_run_id or "unknown-run"
-    )
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
             f"Created customer {created['customer']['id']} with order {created['order']['id']}"
@@ -97,13 +101,15 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed; {} when it returned nothing
     if not state:
         return None
-    result = await delete_test_data(state)  # for example {"deleted": {"orders": 1, "customers": 1}}
-    return {"changes": [f"Deleted test data: {result['deleted']}"]}
+    if not run.scenario_run_id:
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
+    # For example {"changes": ["Deleted order ord_7", "Deleted customer cus_42"]}
+    return await delete_test_data(state, run.scenario_run_id)
 ```
 
 </CodeGroup>
 
-`createTestData` and `deleteTestData` (`create_test_data` and `delete_test_data`) are your own code: defaults for the fields the scenario leaves out, the create calls in order, and deletes in reverse. The [hybrid cookbook](/cookbooks/scenario-testing-hybrid#1-write-the-test-data-module) has both in full, and [a complete agent file](/cookbooks/scenario-testing-hybrid#2-connect-the-agent-and-declare-the-hooks) you can run, in TypeScript and Python.
+`createTestData` and `deleteTestData` (`create_test_data` and `delete_test_data`) are your own code: defaults for the fields the scenario leaves out, the create calls in order, each record tagged with the run id, and deletes in reverse of the records with that tag. The [hybrid cookbook](/cookbooks/scenario-testing-hybrid#1-write-the-test-data-module) has both in full, and [a complete agent file](/cookbooks/scenario-testing-hybrid#2-connect-the-agent-and-declare-the-hooks) you can run, in TypeScript and Python.
 
 The test data for this example sits on the scenario as two parameters, `customer` and `order`. In the scenario editor, add each with **+ Parameter** and type its JSON as the value, or paste them in **View as JSON**: see the [hybrid cookbook](/cookbooks/scenario-testing-hybrid#3-write-the-scenario-its-test-data-and-the-suite-in-the-platform), which also has the REST call for a script. LangWatch passes the JSON on as it is: it fills in no defaults and resolves no links, so your setup applies its own defaults.
 
