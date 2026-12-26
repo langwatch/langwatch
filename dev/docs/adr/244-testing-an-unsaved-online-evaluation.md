@@ -52,7 +52,8 @@
    draft's engine and no trace, so the TypeScript judge, decision questions and code checks apply
    while the flag is on, failing answers are applied, and no Instant Evals verdict is kept. The
    data is shaped with `getEvaluatorDataForParams`, as the evaluate API shapes it. An inline code
-   draft runs the code of its saved evaluator version; unsaved code is not tested.
+   draft that carries its code (`draft.code`) runs that code, saved or not, in the sandbox saved
+   code runs in; one without it runs the code of its saved evaluator version.
 6. **Bounded.** At most 50 traces, 10 calls at once, 60 seconds in all, counted from the request
    so the reads use the same budget: a read still running at the deadline refuses the test as
    `query_timeout`. A trace not started by then is skipped as out of time; a
@@ -82,10 +83,11 @@
    spend. A test may then pass `traceIds` (1 to 50): it skips the keys pass and reads those ids
    through the statement with the page pass, so only the ones the query still matches in the
    window are judged.
-10. **Backtest, and topics.** Two more mutations judge a draft with nothing reported, both under
-    `evaluations:manage`, the 60 second deadline and 10 calls at once. Each request runs on 20
-    items by default and at most 50. The editor offers up to 100: a preview lists up to 100 traces,
-    a dataset is read by `page`, and either is judged 10 at a time over several requests.
+10. **Backtest, rows, and topics.** Three more mutations judge a draft with nothing reported, all
+    under `evaluations:manage`, the 60 second deadline and 10 calls at once. Each request runs on
+    at most 50 items; a backtest takes 20 by default. The editor offers up to 100: a preview lists
+    up to 100 traces, a dataset is read by `page`, and either is judged 10 at a time over several
+    requests.
     - `evaluations.backtestOnlineEvaluationOnTraces` also asks `traces:view`. It reads the newest
       matches of a window of up to 90 days. For a saved evaluation it sets each verdict beside the
       one its current evaluator version stored since the evaluation runs that evaluator
@@ -93,7 +95,11 @@
     - `evaluations.backtestOnlineEvaluation` also asks `datasets:view`. It reads each variable from
       a dataset column and compares the verdict with an optional expected column. Its `Cost` rows
       name the dataset and the row in place of a trace.
-    - Before the first call of a request, a test and both backtests ask the gateway for the
+    - `evaluations.testEvaluator` also asks `traces:view`. It judges the 1 to 50 rows the caller
+      sends, each with its variables, an optional expected answer and the id of the trace it was
+      read from. An LLM judge also gets that trace's files, read as the member (ADR-238); a trace
+      that cannot be read is that row's error. Its `Cost` rows name the row.
+    - Before the first call of a request, a test, both backtests and a test of rows ask the gateway for the
       project's blocking budgets (ADR-275), as an online run does, and answer 402
       `online_evaluation_test_budget_spent` naming the spent one. A draft has no daily cap, a draft
       that calls no model asks nothing, and a gateway that cannot answer lets the calls through.
@@ -127,7 +133,8 @@ deadline.
 
 ## References
 
-- Specs: `modules/evaluation/specs/online-evaluation-test-it.feature` and
-  `modules/evaluation/specs/online-evaluation-backtest.feature`
+- Specs: `modules/evaluation/specs/online-evaluation-test-it.feature`,
+  `modules/evaluation/specs/online-evaluation-backtest.feature` and
+  `modules/evaluation/specs/evaluator-test-on-rows.feature`
 - ADR-235 (the query), ADR-238 (LLM judge), ADR-240 (decision questions), ADR-241 (daily cap),
   ADR-242 (code engine)

@@ -57,6 +57,7 @@ export async function judgeDraftTrace({
         ...(draft.evaluatorVersion === undefined
           ? {}
           : { evaluatorVersion: draft.evaluatorVersion }),
+        ...(draft.code === undefined ? {} : { unsavedCode: draft.code }),
         signal,
       }),
     )

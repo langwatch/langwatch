@@ -145,7 +145,7 @@ function keepsEvaluatorOf(input: { judge: JudgeDraft; origin: EditOrigin | undef
 }
 
 /** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
-function isQueryWrong(what: WhatToEvaluate): boolean {
+export function isQueryWrong(what: WhatToEvaluate): boolean {
   return !what.isConfirmed && ["invalid", "failed", "empty"].includes(what.check.status);
 }
 
@@ -342,7 +342,7 @@ function useSaveAfterQueryCheck({
 }
 
 /** The judge as the member left it: a model the form filled in by itself is no change of theirs. */
-function withoutFilledModel({
+export function withoutFilledModel({
   judge,
   filledModel,
 }: {
@@ -683,7 +683,7 @@ function useQueryRefusal({
  * The level, statement, schedule and sample a save sends. A batch judges every item it matched
  * (ADR-261), and null clears a schedule a batch-level version stored.
  */
-function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
+export function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
   return {
     sample: what.isBatch ? 1 : sample,
     level: what.savedLevel,
@@ -693,7 +693,7 @@ function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number 
 }
 
 /** The end rule a save sends: a conversation's, or null to clear one at another level. */
-function sentEndRuleOf(what: WhatToEvaluate) {
+export function sentEndRuleOf(what: WhatToEvaluate) {
   return what.savedLevel === "conversation" ? endRuleOf(what.endRule) : null;
 }
 
@@ -776,7 +776,7 @@ type StoredSettings = Extract<NonNullable<SavedMonitor["parameters"]>, Record<st
  * The failing answers and decision asks an update writes. An update keeps what it leaves out, so
  * a judge without them sends null to clear the ones an earlier write stored; code has neither.
  */
-function judgeAnswersOf(write: JudgeWrite): {
+export function judgeAnswersOf(write: JudgeWrite): {
   failOn?: string[] | null;
   decisionAsks?: JudgeWrite["decisionAsks"];
 } {
@@ -826,7 +826,7 @@ type SaveEditInput = Readonly<{
  * The online evaluation's stored settings, written back while How to judge is unchanged; a new
  * judge carries its own, so settings matching the old one would be refused as never used.
  */
-function settingsOf({
+export function settingsOf({
   monitor,
   isJudgeKept,
 }: {
@@ -1144,7 +1144,7 @@ async function saveEdit(input: SaveEditInput): Promise<boolean> {
 }
 
 /** A pass/fail judge failing on `false` is what every judge reads with none stored. */
-function isDefaultFailOn(write: JudgeWrite): boolean {
+export function isDefaultFailOn(write: JudgeWrite): boolean {
   return write.evaluatorType === "langevals/llm_boolean" && sameJson(write.failOn, ["false"]);
 }
 

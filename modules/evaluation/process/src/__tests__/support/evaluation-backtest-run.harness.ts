@@ -158,6 +158,11 @@ export function backtestRunHarness(answers: Partial<BacktestWorld> = {}) {
         return world.judge(input);
       },
     },
+    execution: {
+      readTraceMedia: async () => {
+        throw new Error("a dataset row reads no trace");
+      },
+    },
   });
   const commands = EvaluationBacktestCommandsService.create();
   const pages = EvaluationBacktestPageService.create({

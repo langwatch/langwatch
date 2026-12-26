@@ -84,6 +84,9 @@ export abstract class MonitorHostApi {
     inputs: readonly string[];
   }): void;
 
+  /** Opens "Add to Dataset" over the page on these rows, each its values by name. */
+  abstract addToDataset(rows: readonly Readonly<Record<string, string>>[]): void;
+
   abstract succeeded(notice: MonitorSuccessNotice): void;
   abstract failed(failure: MonitorFailureNotice): void;
 }

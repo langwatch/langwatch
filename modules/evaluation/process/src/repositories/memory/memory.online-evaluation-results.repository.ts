@@ -1,7 +1,10 @@
 import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 
 import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
-import { batchItemKeyOf } from "../../rules/evaluation-batch-item.rules.ts";
+import {
+  batchItemKeyOf,
+  isInBatchConversationSpan,
+} from "../../rules/evaluation-batch-item.rules.ts";
 import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
@@ -21,6 +24,7 @@ import {
   type OnlineEvaluationBatchCappedQuery,
   type OnlineEvaluationBatchConversationsQuery,
   type OnlineEvaluationBatchCountsQuery,
+  type OnlineEvaluationBatchItems,
   type OnlineEvaluationBatchTracesQuery,
   type OnlineEvaluationJudgedTracesQuery,
   type OnlineEvaluationLatestResultQuery,
@@ -51,7 +55,7 @@ const itemOf = ({
   byConversation: boolean;
 }): string =>
   batchItemKeyOf({
-    traceId: run.traceId ?? run.evaluationId,
+    traceId: run.traceId || run.evaluationId,
     conversationId: run.conversationId,
     byConversation,
   });
@@ -75,7 +79,8 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
   ): Promise<OnlineEvaluationResultBucket[]> {
     const buckets = new Map<string, OnlineEvaluationResultBucket>();
     const runs = this.windowRuns(input);
-    const counted = countedRuns({ runs, conversationMonitorIds: input.conversationMonitorIds });
+    const { conversationMonitorIds, batchItems } = input;
+    const counted = countedRuns({ runs, conversationMonitorIds, batchItems });
     for (const run of runs) {
       const scheduledAt = run.scheduledAt ?? run.createdAt;
       const start = bucketStartOf({
@@ -107,6 +112,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     const counted = countedRuns({
       runs,
       conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+      batchItems: input.batchItems,
     });
     const scores = runs.flatMap((run) =>
       counted.has(run) && run.status === "processed" && run.score !== null ? [run.score] : [],
@@ -235,6 +241,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     const counted = countedRuns({
       runs,
       conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+      batchItems: input.batchItems,
     });
     const counts = new Map<string, FailureReason>();
     for (const run of counted) {
@@ -276,6 +283,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     const counted = countedRuns({
       runs,
       conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+      batchItems: input.batchItems,
     });
     return [...counted]
       .flatMap((run): StoredLatestResult[] => {
@@ -356,13 +364,41 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
   }
 }
 
-/** The runs whose result counts: a conversation-level evaluation's latest per conversation. */
+/** The batch runs a later one of the same item in the same window replaced. */
+function supersededBatchRuns({
+  runs,
+  batchItems: { conversationSpans: spans },
+}: {
+  runs: readonly EvaluationRunData[];
+  batchItems: OnlineEvaluationBatchItems;
+}): ReadonlySet<EvaluationRunData> {
+  const latest = new Map<string, EvaluationRunData>();
+  const superseded = new Set<EvaluationRunData>();
+  for (const run of runs) {
+    const { evaluatorId: monitorId, batchPeriodEnd: periodEndMs } = run;
+    if (periodEndMs == null) continue;
+    const byConversation = isInBatchConversationSpan({ spans, monitorId, periodEndMs });
+    const key = `${monitorId}\u0000${periodEndMs}\u0000${itemOf({ run, byConversation })}`;
+    const known = latest.get(key);
+    const isLater = !known || compareWritten(run, known) > 0;
+    if (isLater) latest.set(key, run);
+    if (known) superseded.add(isLater ? known : run);
+  }
+  return superseded;
+}
+
+/**
+ * The runs whose result counts: a conversation-level evaluation's latest per conversation, and a
+ * batch item's latest in its window.
+ */
 function countedRuns({
   runs,
   conversationMonitorIds = [],
+  batchItems,
 }: {
   runs: readonly EvaluationRunData[];
   conversationMonitorIds?: readonly string[];
+  batchItems?: OnlineEvaluationBatchItems;
 }): ReadonlySet<EvaluationRunData> {
   const byConversation = new Set(conversationMonitorIds);
   const latest = new Map<string, EvaluationRunData>();
@@ -374,9 +410,12 @@ function countedRuns({
     }
     const key = `${run.evaluatorId}\u0000${run.conversationId}`;
     const known = latest.get(key);
-    if (!known || compareLatest(run, known) > 0) latest.set(key, run);
+    if (!known || compareDatedThenWritten(run, known) > 0) latest.set(key, run);
   }
   for (const run of latest.values()) counted.add(run);
+  if (batchItems) {
+    for (const run of supersededBatchRuns({ runs, batchItems })) counted.delete(run);
+  }
   return counted;
 }
 
@@ -405,6 +444,18 @@ function compareLatest(left: EvaluationRunData, right: EvaluationRunData): numbe
   if (leftAt !== rightAt) return leftAt - rightAt;
   if (left.evaluationId === right.evaluationId) return 0;
   return left.evaluationId < right.evaluationId ? -1 : 1;
+}
+
+/** Positive when `left` was written later, then by id in byte order, as ClickHouse. */
+function compareWritten(left: EvaluationRunData, right: EvaluationRunData): number {
+  return left.updatedAt - right.updatedAt || byteOrder(left.evaluationId, right.evaluationId);
+}
+
+/** As `compareLatest`, but among runs of one time the later written wins, as in a batch window. */
+function compareDatedThenWritten(left: EvaluationRunData, right: EvaluationRunData): number {
+  const leftAt = left.scheduledAt ?? left.createdAt;
+  const rightAt = right.scheduledAt ?? right.createdAt;
+  return leftAt - rightAt || compareWritten(left, right);
 }
 
 type RunCounts = Omit<OnlineEvaluationResultBucket, "monitorId" | "start" | "version">;

@@ -32,6 +32,7 @@ describe("given the evaluations tRPC declaration", () => {
       "startOnlineEvaluationBacktestRun",
       "stopOnlineEvaluationBackfill",
       "stopOnlineEvaluationBacktestRun",
+      "testEvaluator",
       "testOnlineEvaluation",
       "warmupLambda",
     ]);

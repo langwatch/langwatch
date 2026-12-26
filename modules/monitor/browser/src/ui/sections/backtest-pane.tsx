@@ -89,6 +89,7 @@ import {
   TraceVerdict,
 } from "../blocks/backtest-verdicts.tsx";
 import { TestCountSelect, TestRangeControls } from "../blocks/test-range-controls.tsx";
+import { VariableLabel } from "../elements/variable-label.tsx";
 import { BackgroundBacktestRun } from "./background-backtest.tsx";
 
 const SOURCES = [
@@ -155,24 +156,6 @@ function ColumnSelect({
       </NativeSelect.Field>
       <NativeSelect.Indicator />
     </NativeSelect.Root>
-  );
-}
-
-function VariableLabel({ name }: { name: string }) {
-  return (
-    <Text
-      textStyle="xs"
-      fontFamily="mono"
-      fontWeight="semibold"
-      color="orange.fg"
-      bg="orange.solid/8"
-      borderRadius="sm"
-      paddingX={1.5}
-      paddingY={0.5}
-      truncate
-    >
-      {`{{${name}}}`}
-    </Text>
   );
 }
 

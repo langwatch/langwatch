@@ -5,7 +5,6 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Lent, useLentOperations } from "@langwatch/browser-host/lent";
-import { JsonValuePreview } from "@langwatch/design-system/json-value-preview";
 import {
   Alert,
   Badge,
@@ -32,19 +31,19 @@ import { ChevronDown, ChevronRight, ExternalLink, Play, Sparkles } from "lucide-
 import { useState } from "react";
 
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
+import { VERDICT_PALETTE, verdictOf, type VerdictReading } from "../../model/judge-verdict.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { JudgedOn } from "../../model/online-evaluation-judged-on.ts";
 import { budgetSpentWordsOf } from "../../model/online-evaluation-test-budget.ts";
 import {
   filterTextsOf,
   langyFeedbackQuestionOf,
-  readableVariableOf,
   skipWordsOf,
   testRowLinesOf,
   testRowReadingOf,
-  TURN_ROLE_WORDS,
 } from "../../model/online-evaluation-test-row.ts";
 import { TestRangeControls, type TestRangeControlsProps } from "../blocks/test-range-controls.tsx";
+import { ReadableValue } from "../elements/readable-value.tsx";
 import { BacktestPane, type BacktestPaneProps } from "./backtest-pane.tsx";
 
 const USD = new Intl.NumberFormat("en-US", {
@@ -66,16 +65,6 @@ function failureWords(error: unknown): string {
   return "Couldn't run the test.";
 }
 
-type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
-
-/** How the panel reads a verdict: the answers that fail, and whether the judge picks categories. */
-export type VerdictReading = Readonly<{
-  failOn: readonly string[];
-  isCategory: boolean;
-  /** Whether the result is a column of the query, read with no model call (ADR-247). */
-  isDeterministic?: boolean;
-}>;
-
 /** The fails and, apart from them, the judge calls that errored: an error is no verdict. */
 function summaryOf({
   traces,
@@ -86,32 +75,10 @@ function summaryOf({
 }): string {
   const errors = traces.filter((trace) => trace.status === "error").length;
   const fails = traces.filter(
-    (trace) => trace.status !== "error" && verdictOf({ trace, reading }).tone === "bad",
+    (trace) => trace.status !== "error" && verdictOf({ answer: trace, reading }).tone === "bad",
   ).length;
   if (errors === 0) return `${fails} failed`;
   return `${fails} failed · ${errors} ${errors === 1 ? "error" : "errors"}`;
-}
-
-function verdictOf({
-  trace,
-  reading,
-}: {
-  trace: OnlineEvaluationTestTrace;
-  reading: VerdictReading;
-}): Verdict {
-  if (trace.status === "error") return { text: "error", tone: "bad" };
-  if (trace.status === "skipped") return { text: "skipped", tone: "neutral" };
-  // A pass or fail judge names its verdict true or false; a category judge may name an answer so.
-  const label = reading.isCategory || !isBooleanLabel(trace.label) ? trace.label : null;
-  if (label !== null) {
-    const fails =
-      trace.passed === false || (trace.passed === null && reading.failOn.includes(label));
-    return { text: label, tone: fails ? "bad" : "neutral" };
-  }
-  if (trace.passed !== null)
-    return trace.passed ? { text: "pass", tone: "good" } : { text: "fail", tone: "bad" };
-  if (trace.score !== null) return { text: String(trace.score), tone: "neutral" };
-  return { text: "no result", tone: "neutral" };
 }
 
 function costText({
@@ -128,45 +95,6 @@ function costText({
 function rowsCostOf(traces: readonly OnlineEvaluationTestTrace[]): number | null {
   const costs = traces.flatMap((trace) => (trace.costUsd === null ? [] : [trace.costUsd]));
   return costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
-}
-
-function isBooleanLabel(label: string | null): boolean {
-  return label === "true" || label === "false";
-}
-
-const TONE_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
-
-/** One variable as a person reads it: a transcript's messages, a JSON tree, or its text. */
-function ReadableValue({ value }: { value: unknown }) {
-  const readable = readableVariableOf(value);
-  if (readable.kind === "json") {
-    return <JsonValuePreview data={readable.data} maxHeight="200px" foldable />;
-  }
-  if (readable.kind === "text") {
-    return (
-      <Text textStyle="sm" whiteSpace="pre-wrap" wordBreak="break-word">
-        {readable.text}
-      </Text>
-    );
-  }
-  return (
-    <VStack align="stretch" gap={2} maxHeight="280px" overflowY="auto">
-      {readable.turns.map((turn, index) => (
-        <VStack key={index} align="stretch" gap={0.5}>
-          <Text
-            textStyle="2xs"
-            fontWeight="semibold"
-            color={turn.role === "error" ? "fg.error" : "fg.muted"}
-          >
-            {TURN_ROLE_WORDS[turn.role]}
-          </Text>
-          <Text textStyle="sm" whiteSpace="pre-wrap" wordBreak="break-word">
-            {turn.text}
-          </Text>
-        </VStack>
-      ))}
-    </VStack>
-  );
 }
 
 /** Opens the trace, or at conversation level the conversation, over the editor. */
@@ -282,9 +210,9 @@ function VerdictBadge({
   trace: OnlineEvaluationTestTrace;
   reading: VerdictReading;
 }) {
-  const verdict = verdictOf({ trace, reading });
+  const verdict = verdictOf({ answer: trace, reading });
   const badge = (
-    <Badge colorPalette={TONE_PALETTE[verdict.tone]} data-testid="test-verdict">
+    <Badge colorPalette={VERDICT_PALETTE[verdict.tone]} data-testid="test-verdict">
       {verdict.text}
     </Badge>
   );
@@ -428,7 +356,7 @@ function TraceRows({
     >
       {traces.map((trace) => {
         const isOpen = openId === trace.traceId && !!trace.judged;
-        const fails = !!trace.judged && verdictOf({ trace: trace.judged, reading }).tone === "bad";
+        const fails = !!trace.judged && verdictOf({ answer: trace.judged, reading }).tone === "bad";
         const end = (
           <RowEnd
             trace={trace}
@@ -540,7 +468,7 @@ function LangyFeedback({
   const [note, setNote] = useState("");
   const disagreements = verdicts.map((trace) => ({
     traceId: trace.traceId,
-    verdict: verdictOf({ trace, reading }).text,
+    verdict: verdictOf({ answer: trace, reading }).text,
   }));
   if (loadLangy === undefined) return null;
   const ask = async () => {

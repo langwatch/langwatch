@@ -2,9 +2,9 @@
  * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
  * says on hover or focus what its engine is good for, or why it cannot be picked here.
  */
+import { JudgeEngineMark } from "@langwatch/design-system/judge-engine-mark";
 import { Box, Button, Grid } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { Brain, Code, ScanFace, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 import type { FocusEvent } from "react";
 
 import {
@@ -14,53 +14,14 @@ import {
   type JudgeEngineKind,
 } from "../../model/online-evaluation-judge.ts";
 
-type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
-
-/** Each engine's icon, its chip fill and its icon colour. */
-const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: string }>> = {
-  llm_judge: { icon: Brain, fill: "blue.muted", ink: "blue.fg" },
-  decision: { icon: Zap, fill: "teal.muted", ink: "teal.fg" },
-  code: { icon: Code, fill: "gray.muted", ink: "gray.fg" },
-  query: { icon: Sigma, fill: "orange.muted", ink: "orange.fg" },
-  pii: { icon: ScanFace, fill: "pink.muted", ink: "pink.fg" },
-  topics: { icon: Shapes, fill: "purple.muted", ink: "purple.fg" },
-  specialised: { icon: Shield, fill: "yellow.muted", ink: "yellow.fg" },
-};
+export type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 
 /** Equal tiles, except where a label's longest word needs more ("Deterministic"). */
-const TILE_COLUMNS = {
-  base: "repeat(4, minmax(min-content, 1fr))",
-  md: "repeat(7, minmax(min-content, 1fr))",
-} as const;
-
-/** The rounded square an engine's icon sits in, in that engine's colour. */
-function EngineIcon({
-  kind,
-  size = 24,
-  dimmed = false,
-}: {
-  kind: EngineKind;
-  size?: number;
-  dimmed?: boolean;
-}) {
-  const { icon: Icon, fill, ink } = LOOKS[kind];
-  return (
-    <Box
-      opacity={dimmed ? 0.45 : 1}
-      as="span"
-      display="grid"
-      placeItems="center"
-      width={`${size}px`}
-      height={`${size}px`}
-      borderRadius="md"
-      flexShrink={0}
-      bg={fill}
-      color={ink}
-      aria-hidden
-    >
-      <Icon size={Math.round(size * 0.55)} />
-    </Box>
-  );
+function tileColumnsOf(count: number) {
+  return {
+    base: `repeat(${Math.min(count, 4)}, minmax(min-content, 1fr))`,
+    md: `repeat(${count}, minmax(min-content, 1fr))`,
+  };
 }
 
 /**
@@ -79,18 +40,25 @@ export function EnginePicker({
   disabled,
   isMicrobatchEnabled = false,
   isBatch = false,
+  onOpenSpecialised,
+  engines,
 }: {
+  /** The engines shown; absent, all of them. */
+  engines?: readonly EngineKind[] | undefined;
   /** Whether the evaluation runs at batch level, which Topic clustering needs. */
   isBatch?: boolean;
   value: JudgeEngineKind | null;
   onChange: (engine: JudgeEngineKind) => void;
+  /** Opens the ready-made evaluators where Specialised model is no engine of this form. */
+  onOpenSpecialised?: (() => void) | undefined;
   disabled?: boolean;
   /** Whether the project runs the micro-batch, which the deterministic engine runs on. */
   isMicrobatchEnabled?: boolean;
 }) {
+  const choices = ENGINE_CHOICES.filter(({ kind }) => !engines || engines.includes(kind));
   return (
     <Grid
-      templateColumns={TILE_COLUMNS}
+      templateColumns={tileColumnsOf(choices.length)}
       gap={1.5}
       as="fieldset"
       border="none"
@@ -100,7 +68,7 @@ export function EnginePicker({
       aria-label="How to judge"
       data-testid="engine-picker"
     >
-      {ENGINE_CHOICES.map((choice) => {
+      {choices.map((choice) => {
         const isPicked = value === choice.kind;
         const isOffered = isEngineOffered({
           needs: choice.needs,
@@ -141,11 +109,13 @@ export function EnginePicker({
             aria-pressed={isPicked}
             disabled={disabled || !isOffered}
             onClick={() => {
-              if (isOffered) onChange(choice.kind);
+              if (!isOffered) return;
+              if (choice.kind === "specialised" && onOpenSpecialised) onOpenSpecialised();
+              else onChange(choice.kind);
             }}
             data-testid={`engine-${choice.kind}`}
           >
-            <EngineIcon kind={choice.kind} dimmed={!isOffered} />
+            <JudgeEngineMark kind={choice.kind} dimmed={!isOffered} />
             {choice.label}
           </Button>
         );

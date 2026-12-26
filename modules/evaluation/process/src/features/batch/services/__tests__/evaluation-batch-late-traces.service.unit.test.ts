@@ -20,7 +20,10 @@ import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memor
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { batchItemKeyOf } from "../../../../rules/evaluation-batch-item.rules.ts";
 import type { BatchWindowStatus } from "../../../../rules/evaluation-batch.rules.ts";
-import { EvaluationBatchLateTracesService } from "../evaluation-batch-late-traces.service.ts";
+import {
+  EvaluationBatchLateTracesService,
+  type LateTracesInput,
+} from "../evaluation-batch-late-traces.service.ts";
 import { BatchWindowHaltedError } from "../evaluation-batch-page.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
@@ -80,6 +83,34 @@ function assertSendable({
   if (row.TraceId === unsendable) throw new Error("queue unavailable");
 }
 
+function throwWhenSet(failure: Error | undefined): void {
+  if (failure) throw failure;
+}
+
+/** A page's rows: each asked conversation at its latest trace, or the traces the query matches. */
+function pageRowsOf({
+  input: { conversationIds, traceIds },
+  latestOf,
+  turnsOf,
+  leftOut,
+}: {
+  input: LangWatchQLTextHydrationInput;
+  latestOf: Readonly<Record<string, string>>;
+  turnsOf: Readonly<Record<string, string[]>>;
+  leftOut: readonly string[];
+}): { TraceId?: string; ConversationId?: string; turns?: string[]; question?: string }[] {
+  if (conversationIds) {
+    return conversationIds.map((id) => ({
+      TraceId: latestOf[id],
+      ConversationId: id,
+      turns: turnsOf[id],
+    }));
+  }
+  return traceIds
+    .filter((id) => !leftOut.includes(id))
+    .map((TraceId) => ({ TraceId, question: "a refund please" }));
+}
+
 describe("a batch evaluation's late traces", () => {
   let windows: MemoryEvaluationBatchWindowRepository;
   let late: string[];
@@ -105,6 +136,8 @@ describe("a batch evaluation's late traces", () => {
   let capAfter: number;
   let queriesEndAfter: number;
   let failure: Error | undefined;
+  /** What fails the lookup of refused traces. */
+  let lookupFailure: Error | undefined;
   let sentRows: Record<string, unknown>[];
   /** The retry day each trace was sent with; undefined for a first send. */
   let retryDays: (string | undefined)[];
@@ -122,15 +155,7 @@ describe("a batch evaluation's late traces", () => {
     },
     hydrateLangWatchQLTextPage: async (input) => {
       pages.push(input);
-      const rows = input.conversationIds
-        ? input.conversationIds.map((id) => ({
-            TraceId: latestOf[id],
-            ConversationId: id,
-            turns: turnsOf[id],
-          }))
-        : input.traceIds
-            .filter((id) => !leftOut.includes(id))
-            .map((TraceId) => ({ TraceId, question: "a refund please" }));
+      const rows = pageRowsOf({ input, latestOf, turnsOf, leftOut });
       const found = rows.filter(({ TraceId }) => TraceId && input.traceIds.includes(TraceId));
       const cutAt = found.findIndex(({ TraceId }) => TraceId === oversized);
       return { rows: cutAt < 0 ? found : found.slice(0, cutAt), isComplete: cutAt < 0 };
@@ -144,7 +169,7 @@ describe("a batch evaluation's late traces", () => {
       traces: createApiFixture<TraceApi>({
         findLateArrivals: async (input) => {
           asked.push(input);
-          if (failure) throw failure;
+          throwWhenSet(failure);
           const all = arrivals ?? late.map((traceId) => ({ traceId, windowEndMs: WINDOW_END }));
           const afterOf = new Map(input.windows.map((read) => [read.endMs, read.afterTraceId]));
           return all
@@ -156,15 +181,19 @@ describe("a batch evaluation's late traces", () => {
         findBatchTraceIds: async ({ traceIds }) => traceIds.filter((id) => alreadyJudged.has(id)),
         findBatchConversationIds: async ({ conversationIds }) =>
           conversationIds.filter((id) => judgedConversations.includes(id)),
-        findBatchCounts: async ({ periodEndsMs }) =>
-          periodEndsMs.map(() => ({ ...NO_COUNTS, capped: refused.length })),
+        findBatchCounts: async ({ periodEndsMs }) => {
+          throwWhenSet(lookupFailure);
+          return periodEndsMs.map(() => ({ ...NO_COUNTS, capped: refused.length }));
+        },
         findBatchCappedTraceIds: async (query) =>
           refusedAmong({ ...query, refused, conversationsOf }),
       },
     });
 
-  const judge = ({ byConversation = false, nowMs = NOW } = {}) =>
-    lateTraces().judge({
+  /** Both late reads of one run, with no window due between them. */
+  const judge = async ({ byConversation = false, nowMs = NOW } = {}) => {
+    const service = lateTraces();
+    const input: LateTracesInput = {
       monitor: buildMonitor({ id: MONITOR, projectId: PROJECT }),
       sql: SQL,
       byConversation,
@@ -183,7 +212,10 @@ describe("a batch evaluation's late traces", () => {
         sent.push({ traceId: String(row.TraceId), periodEndMs: window.endMs });
         sentRows.push(row);
       },
-    });
+    };
+    await service.judge(input);
+    await service.judgeRefused(input);
+  };
 
   async function record({
     status = "judged",
@@ -236,6 +268,7 @@ describe("a batch evaluation's late traces", () => {
     capAfter = Infinity;
     queriesEndAfter = Infinity;
     failure = undefined;
+    lookupFailure = undefined;
     sent = [];
   });
 
@@ -738,6 +771,10 @@ describe("a batch evaluation's late traces", () => {
 
   describe("when the next window is due", () => {
     let isRefused: boolean;
+    /** Whether the due window's own trace uses up the project's query limit. */
+    let limitEndsWithWindow: boolean;
+    /** The retry day each trace of the run was sent with. */
+    let runRetryDays: Record<string, string | undefined>;
 
     async function runNext({ topics = false } = {}) {
       const dispatched: string[] = [];
@@ -794,14 +831,63 @@ describe("a batch evaluation's late traces", () => {
         models: { findModelToCall: async () => null },
         topics: MemoryEvaluationTopicsChannel.create(),
         lateTraces: lateTraces(),
-        dispatch: async ({ traceId }) => void dispatched.push(traceId),
+        dispatch: async ({ traceId }, retry) => {
+          dispatched.push(traceId);
+          runRetryDays[traceId] = retry?.retryDay;
+          isRefused ||= limitEndsWithWindow && traceId === "trace-on-time";
+        },
         now: () => NOW,
+        wait: async () => undefined,
       }).runMonitor({ projectId: PROJECT, monitorId: MONITOR });
       return dispatched;
     }
 
+    /** A late trace of the recorded window that was sent, and that a spent cap then refused. */
+    async function recordRefused() {
+      await record();
+      const key = { projectId: PROJECT, monitorId: MONITOR, periodEndMs: WINDOW_END };
+      const items = ["trace:trace-refused"];
+      await windows.addLateItems({ ...key, items, byConversation: false });
+      refused = ["trace-refused"];
+    }
+
     beforeEach(() => {
       isRefused = false;
+      limitEndsWithWindow = false;
+      runRetryDays = {};
+    });
+
+    /** @scenario "Late traces a spent cap refused are sent after the window that is due" */
+    it("sends a refused late trace after the due window, under the day's job", async () => {
+      await recordRefused();
+
+      expect(await runNext()).toEqual(["trace-late", "trace-on-time", "trace-refused"]);
+      expect(runRetryDays).toEqual({
+        "trace-late": undefined,
+        "trace-on-time": undefined,
+        "trace-refused": "2026-12-19",
+      });
+    });
+
+    /** @scenario "Late traces a spent cap refused are sent after the window that is due" */
+    it("keeps the due window judged when the query limit refuses the refused traces", async () => {
+      await recordRefused();
+      limitEndsWithWindow = true;
+
+      expect(await runNext()).toEqual(["trace-late", "trace-on-time"]);
+      expect(await recorded()).toMatchObject({
+        periodEndMs: WINDOW_END + DAY_MS,
+        status: "judged",
+      });
+    });
+
+    /** @scenario "New late traces are judged when the refused ones cannot be looked up" */
+    it("judges the new late traces and the due window when the refused lookup fails", async () => {
+      await recordRefused();
+      lookupFailure = new Error("evaluation_runs timed out");
+
+      expect(await runNext()).toEqual(["trace-late", "trace-on-time"]);
+      expect(await recorded()).toMatchObject({ status: "judged", sent: 1 });
     });
 
     it("looks for late traces once, and never on an evaluation's first window", async () => {
