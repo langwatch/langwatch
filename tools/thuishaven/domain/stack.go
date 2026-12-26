@@ -5,6 +5,11 @@ import (
 	"time"
 )
 
+// DetachedUpMarker names the variable, set to "1", on an up haven backgrounds
+// (`haven up -d`, a dashboard start). Under `go run` the Setsid lands on the go
+// tool, so that up cannot tell it is detached from its session alone.
+const DetachedUpMarker = "HAVEN_DETACHED"
+
 // Service is one routed process within a stack.
 type Service struct {
 	Name     string `json:"name"`

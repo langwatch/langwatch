@@ -389,6 +389,7 @@ drained to EOF before the child is reaped so nothing buffered is lost, and a
 log file that cannot be written or rotated is retried a few seconds later
 rather than dropped for the life of the process. A rotation that cannot happen
 degrades to appending past the cap, never to silence.
+`HAVEN_STACK_LOG_MAX_BYTES` lowers the combined-log cap (default 2 GB) so a test can reach rotation; the daemon reads it at start.
 
 **The hub.** Bare `haven` opens the interactive machine view. The header is
 the machine's real memory picture from one process listing, every process
