@@ -1,4 +1,4 @@
-/** The flags `evaluator create` and `evaluator update` share, refused before any request is sent. */
+/** The flags `evaluator create` and `evaluator update` share, refused before any request. */
 import { readFileSync } from "node:fs";
 
 import type { CreateEvaluatorBody } from "@/client-sdk/services/evaluators";

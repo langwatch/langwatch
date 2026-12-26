@@ -58744,7 +58744,7 @@
             }
           }
         },
-        "description": "Count what a draft online evaluation matches a day and what judging it costs, before saving it. Counts the last 7 days, or the last day when the project sends over 100,000 traces a day; `isAtLeast` marks a count that stopped at its limit. An invalid query answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count against the project's LangWatchQL rate limit.",
+        "description": "Count what a draft online evaluation matches a day and what judging it costs, before saving it. Counts the last 7 days, or the last day when the project sends over 100,000 traces a day; `isAtLeast` marks a count that stopped at its limit. `preconditions` counts only the matches that also meet the monitor's own conditions, as a run checks them; a batch ignores them. An invalid query answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count against the project's LangWatchQL rate limit.",
         "summary": "Count what a query matches",
         "tags": [
           "Monitors"
@@ -58783,6 +58783,84 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20000
+                  },
+                  "preconditions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "topics.topics",
+                                "topics.subtopics",
+                                "metadata.user_id",
+                                "metadata.thread_id",
+                                "metadata.customer_id",
+                                "metadata.labels",
+                                "metadata.key",
+                                "metadata.value",
+                                "metadata.prompt_ids",
+                                "traces.origin",
+                                "traces.error",
+                                "traces.name",
+                                "spans.type",
+                                "spans.model",
+                                "evaluations.evaluator_id",
+                                "evaluations.evaluator_id.guardrails_only",
+                                "evaluations.evaluator_id.has_passed",
+                                "evaluations.evaluator_id.has_score",
+                                "evaluations.evaluator_id.has_label",
+                                "evaluations.passed",
+                                "evaluations.score",
+                                "evaluations.state",
+                                "evaluations.label",
+                                "events.event_type",
+                                "events.metrics.key",
+                                "events.metrics.value",
+                                "events.event_details.key",
+                                "annotations.hasAnnotation"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "const": "input"
+                            },
+                            {
+                              "type": "string",
+                              "const": "output"
+                            }
+                          ]
+                        },
+                        "rule": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches_regex",
+                            "is"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "subkey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "rule",
+                        "value"
+                      ]
+                    }
                   },
                   "sample": {
                     "type": "number",
@@ -121260,7 +121338,7 @@
             }
           }
         },
-        "description": "Create a new online evaluation monitor",
+        "description": "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
         "tags": [
           "Monitors"
         ],
@@ -121288,6 +121366,10 @@
                   "name": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "enabled": {
+                    "description": "Send false to save it switched off, so nothing is judged until it is enabled.",
+                    "type": "boolean"
                   },
                   "checkType": {
                     "type": "string",

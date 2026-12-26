@@ -26,6 +26,7 @@ class PostApiMonitorsBody:
     Attributes:
         name (str):
         check_type (str):
+        enabled (bool | Unset): Send false to save it switched off, so nothing is judged until it is enabled.
         execution_mode (PostApiMonitorsBodyExecutionMode | Unset):  Default:
             PostApiMonitorsBodyExecutionMode.ON_MESSAGE.
         preconditions (list[Any] | Unset):
@@ -50,6 +51,7 @@ class PostApiMonitorsBody:
 
     name: str
     check_type: str
+    enabled: bool | Unset = UNSET
     execution_mode: PostApiMonitorsBodyExecutionMode | Unset = PostApiMonitorsBodyExecutionMode.ON_MESSAGE
     preconditions: list[Any] | Unset = UNSET
     parameters: PostApiMonitorsBodyParameters | Unset = UNSET
@@ -73,6 +75,8 @@ class PostApiMonitorsBody:
         name = self.name
 
         check_type = self.check_type
+
+        enabled = self.enabled
 
         execution_mode: str | Unset = UNSET
         if not isinstance(self.execution_mode, Unset):
@@ -150,6 +154,8 @@ class PostApiMonitorsBody:
                 "checkType": check_type,
             }
         )
+        if enabled is not UNSET:
+            field_dict["enabled"] = enabled
         if execution_mode is not UNSET:
             field_dict["executionMode"] = execution_mode
         if preconditions is not UNSET:
@@ -190,6 +196,8 @@ class PostApiMonitorsBody:
         name = d.pop("name")
 
         check_type = d.pop("checkType")
+
+        enabled = d.pop("enabled", UNSET)
 
         _execution_mode = d.pop("executionMode", UNSET)
         execution_mode: PostApiMonitorsBodyExecutionMode | Unset
@@ -308,6 +316,7 @@ class PostApiMonitorsBody:
         post_api_monitors_body = cls(
             name=name,
             check_type=check_type,
+            enabled=enabled,
             execution_mode=execution_mode,
             preconditions=preconditions,
             parameters=parameters,

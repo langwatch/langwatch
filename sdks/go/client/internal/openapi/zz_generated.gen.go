@@ -29985,6 +29985,156 @@ func (e PostApiMonitorsEstimateJSONBodyLevel) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsField0.
+const (
+	AnnotationsHasAnnotation             PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "annotations.hasAnnotation"
+	EvaluationsEvaluatorId               PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id"
+	EvaluationsEvaluatorIdGuardrailsOnly PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.guardrails_only"
+	EvaluationsEvaluatorIdHasLabel       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_label"
+	EvaluationsEvaluatorIdHasPassed      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_passed"
+	EvaluationsEvaluatorIdHasScore       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_score"
+	EvaluationsLabel                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.label"
+	EvaluationsPassed                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.passed"
+	EvaluationsScore                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.score"
+	EvaluationsState                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.state"
+	EventsEventDetailsKey                PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_details.key"
+	EventsEventType                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_type"
+	EventsMetricsKey                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.key"
+	EventsMetricsValue                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.value"
+	MetadataCustomerId                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.customer_id"
+	MetadataKey                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.key"
+	MetadataLabels                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.labels"
+	MetadataPromptIds                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.prompt_ids"
+	MetadataThreadId                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.thread_id"
+	MetadataUserId                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.user_id"
+	MetadataValue                        PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.value"
+	SpansModel                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.model"
+	SpansType                            PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.type"
+	TopicsSubtopics                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.subtopics"
+	TopicsTopics                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.topics"
+	TracesError                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.error"
+	TracesName                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.name"
+	TracesOrigin                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.origin"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsField0 enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsField0) Valid() bool {
+	switch e {
+	case AnnotationsHasAnnotation:
+		return true
+	case EvaluationsEvaluatorId:
+		return true
+	case EvaluationsEvaluatorIdGuardrailsOnly:
+		return true
+	case EvaluationsEvaluatorIdHasLabel:
+		return true
+	case EvaluationsEvaluatorIdHasPassed:
+		return true
+	case EvaluationsEvaluatorIdHasScore:
+		return true
+	case EvaluationsLabel:
+		return true
+	case EvaluationsPassed:
+		return true
+	case EvaluationsScore:
+		return true
+	case EvaluationsState:
+		return true
+	case EventsEventDetailsKey:
+		return true
+	case EventsEventType:
+		return true
+	case EventsMetricsKey:
+		return true
+	case EventsMetricsValue:
+		return true
+	case MetadataCustomerId:
+		return true
+	case MetadataKey:
+		return true
+	case MetadataLabels:
+		return true
+	case MetadataPromptIds:
+		return true
+	case MetadataThreadId:
+		return true
+	case MetadataUserId:
+		return true
+	case MetadataValue:
+		return true
+	case SpansModel:
+		return true
+	case SpansType:
+		return true
+	case TopicsSubtopics:
+		return true
+	case TopicsTopics:
+		return true
+	case TracesError:
+		return true
+	case TracesName:
+		return true
+	case TracesOrigin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsField1.
+const (
+	PostApiMonitorsEstimateJSONBodyPreconditionsField1Input PostApiMonitorsEstimateJSONBodyPreconditionsField1 = "input"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsField1 enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsField1) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField1Input:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsField2.
+const (
+	PostApiMonitorsEstimateJSONBodyPreconditionsField2Output PostApiMonitorsEstimateJSONBodyPreconditionsField2 = "output"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsField2 enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsField2) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField2Output:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsRule.
+const (
+	Contains     PostApiMonitorsEstimateJSONBodyPreconditionsRule = "contains"
+	Is           PostApiMonitorsEstimateJSONBodyPreconditionsRule = "is"
+	MatchesRegex PostApiMonitorsEstimateJSONBodyPreconditionsRule = "matches_regex"
+	NotContains  PostApiMonitorsEstimateJSONBodyPreconditionsRule = "not_contains"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsRule enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsRule) Valid() bool {
+	switch e {
+	case Contains:
+		return true
+	case Is:
+		return true
+	case MatchesRegex:
+		return true
+	case NotContains:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit.
 const (
 	PostApiMonitorsEstimate200JSONResponseBody0MatchedUnitConversation PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit = "conversation"
@@ -66474,6 +66624,9 @@ type PostApiMonitorsJSONBody struct {
 	// DailyCapUsd The most the online evaluation spends in a UTC day; null for no cap.
 	DailyCapUsd *PostApiMonitorsJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
 
+	// Enabled Send false to save it switched off, so nothing is judged until it is enabled.
+	Enabled *bool `json:"enabled,omitempty"`
+
 	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults?level=conversation answers.
 	EndRule     *PostApiMonitorsJSONBody_EndRule `json:"endRule,omitempty"`
 	EvaluatorId *string                          `json:"evaluatorId,omitempty"`
@@ -66927,9 +67080,16 @@ type PostApiMonitorsEstimateJSONBody struct {
 		// ResultType What a Decision model's verdict question answers; absent, pass or fail.
 		ResultType *PostApiMonitorsEstimateJSONBodyEngineResultType `json:"resultType,omitempty"`
 	} `json:"engine"`
-	Level  PostApiMonitorsEstimateJSONBodyLevel `json:"level"`
-	Query  string                               `json:"query"`
-	Sample *float32                             `json:"sample,omitempty"`
+	Level         PostApiMonitorsEstimateJSONBodyLevel `json:"level"`
+	Preconditions *[]struct {
+		Field  PostApiMonitorsEstimateJSONBody_Preconditions_Field `json:"field"`
+		Key    *string                                             `json:"key,omitempty"`
+		Rule   PostApiMonitorsEstimateJSONBodyPreconditionsRule    `json:"rule"`
+		Subkey *string                                             `json:"subkey,omitempty"`
+		Value  string                                              `json:"value"`
+	} `json:"preconditions,omitempty"`
+	Query  string   `json:"query"`
+	Sample *float32 `json:"sample,omitempty"`
 }
 
 // PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 defines parameters for PostApiMonitorsEstimate.
@@ -66985,6 +67145,23 @@ type PostApiMonitorsEstimateJSONBodyEngineResultType string
 
 // PostApiMonitorsEstimateJSONBodyLevel defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBodyLevel string
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsField0 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsField0 string
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsField1 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsField1 string
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsField2 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsField2 string
+
+// PostApiMonitorsEstimateJSONBody_Preconditions_Field defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBody_Preconditions_Field struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsRule defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsRule string
 
 // PostApiMonitorsEstimate200JSONResponseBody0 defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0 struct {
@@ -132487,6 +132664,94 @@ func (t PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) MarshalJSON(
 }
 
 func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyPreconditionsField0 returns the union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as a PostApiMonitorsEstimateJSONBodyPreconditionsField0
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) AsPostApiMonitorsEstimateJSONBodyPreconditionsField0() (PostApiMonitorsEstimateJSONBodyPreconditionsField0, error) {
+	var body PostApiMonitorsEstimateJSONBodyPreconditionsField0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyPreconditionsField0 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as the provided PostApiMonitorsEstimateJSONBodyPreconditionsField0
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) FromPostApiMonitorsEstimateJSONBodyPreconditionsField0(v PostApiMonitorsEstimateJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyPreconditionsField0 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field, using the provided PostApiMonitorsEstimateJSONBodyPreconditionsField0
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) MergePostApiMonitorsEstimateJSONBodyPreconditionsField0(v PostApiMonitorsEstimateJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyPreconditionsField1 returns the union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as a PostApiMonitorsEstimateJSONBodyPreconditionsField1
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) AsPostApiMonitorsEstimateJSONBodyPreconditionsField1() (PostApiMonitorsEstimateJSONBodyPreconditionsField1, error) {
+	var body PostApiMonitorsEstimateJSONBodyPreconditionsField1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyPreconditionsField1 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as the provided PostApiMonitorsEstimateJSONBodyPreconditionsField1
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) FromPostApiMonitorsEstimateJSONBodyPreconditionsField1(v PostApiMonitorsEstimateJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyPreconditionsField1 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field, using the provided PostApiMonitorsEstimateJSONBodyPreconditionsField1
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) MergePostApiMonitorsEstimateJSONBodyPreconditionsField1(v PostApiMonitorsEstimateJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyPreconditionsField2 returns the union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as a PostApiMonitorsEstimateJSONBodyPreconditionsField2
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) AsPostApiMonitorsEstimateJSONBodyPreconditionsField2() (PostApiMonitorsEstimateJSONBodyPreconditionsField2, error) {
+	var body PostApiMonitorsEstimateJSONBodyPreconditionsField2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyPreconditionsField2 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as the provided PostApiMonitorsEstimateJSONBodyPreconditionsField2
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) FromPostApiMonitorsEstimateJSONBodyPreconditionsField2(v PostApiMonitorsEstimateJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyPreconditionsField2 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field, using the provided PostApiMonitorsEstimateJSONBodyPreconditionsField2
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) MergePostApiMonitorsEstimateJSONBodyPreconditionsField2(v PostApiMonitorsEstimateJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

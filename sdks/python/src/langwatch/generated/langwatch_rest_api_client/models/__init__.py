@@ -9359,6 +9359,11 @@ from .post_api_monitors_estimate_body_engine_range import PostApiMonitorsEstimat
 from .post_api_monitors_estimate_body_engine_reasons_item import PostApiMonitorsEstimateBodyEngineReasonsItem
 from .post_api_monitors_estimate_body_engine_result_type import PostApiMonitorsEstimateBodyEngineResultType
 from .post_api_monitors_estimate_body_level import PostApiMonitorsEstimateBodyLevel
+from .post_api_monitors_estimate_body_preconditions_item import PostApiMonitorsEstimateBodyPreconditionsItem
+from .post_api_monitors_estimate_body_preconditions_item_field_type_0 import (
+    PostApiMonitorsEstimateBodyPreconditionsItemFieldType0,
+)
+from .post_api_monitors_estimate_body_preconditions_item_rule import PostApiMonitorsEstimateBodyPreconditionsItemRule
 from .post_api_monitors_estimate_response_200_type_0 import PostApiMonitorsEstimateResponse200Type0
 from .post_api_monitors_estimate_response_200_type_0_calls import PostApiMonitorsEstimateResponse200Type0Calls
 from .post_api_monitors_estimate_response_200_type_0_matched import PostApiMonitorsEstimateResponse200Type0Matched
@@ -17749,6 +17754,9 @@ __all__ = (
     "PostApiMonitorsEstimateBodyEngineReasonsItem",
     "PostApiMonitorsEstimateBodyEngineResultType",
     "PostApiMonitorsEstimateBodyLevel",
+    "PostApiMonitorsEstimateBodyPreconditionsItem",
+    "PostApiMonitorsEstimateBodyPreconditionsItemFieldType0",
+    "PostApiMonitorsEstimateBodyPreconditionsItemRule",
     "PostApiMonitorsEstimateResponse200Type0",
     "PostApiMonitorsEstimateResponse200Type0Calls",
     "PostApiMonitorsEstimateResponse200Type0Matched",
