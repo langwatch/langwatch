@@ -77,7 +77,7 @@ function emptyWordsOf({
 }: {
   hasNoConversationIds: boolean;
   level: string;
-  /** Whether a match must also meet the online evaluation's conditions, which do not show here. */
+  /** Whether a match must also meet the online evaluation's conditions. */
   hasConditions: boolean;
   checkedMatches: number | undefined;
 }): string {

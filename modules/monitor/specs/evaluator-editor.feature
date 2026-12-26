@@ -222,6 +222,15 @@ Feature: The evaluator editor
     But conditions that do not apply yet leave no row out
 
   @integration
+  Scenario: An online evaluation's conditions show under its query
+    Given an online evaluation with conditions under Only when
+    When the page opens
+    Then each condition reads in words under the query, such as Metadata channel is "web"
+    And they cannot be changed here, but Edit opens the online evaluation's own editor
+    And conditions that do not apply yet say so, and that saving in that editor applies them
+    But no conditions show for an online evaluation without any, or for a query of the member's own
+
+  @integration
   Scenario: Saving a changed query changes the online evaluation
     Given Test it reads an online evaluation's query
     When the member changes the query

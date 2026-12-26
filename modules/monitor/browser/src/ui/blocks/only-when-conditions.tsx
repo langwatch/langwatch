@@ -1,7 +1,7 @@
 /**
  * Only when: the conditions an online evaluation kept from its earlier setup, judged on top of
- * the query. Each can be edited or removed, and the block removed whole; nothing here adds one.
- * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
+ * the query. Its own editor edits or removes them, an evaluator's page reads them; none adds one.
+ * @see modules/monitor/specs/online-evaluation-editor-older-evaluations.feature
  */
 import {
   Box,
@@ -20,11 +20,13 @@ import {
   conditionFieldOptions,
   conditionKeyLabel,
   conditionRuleOptions,
+  conditionWordsOf,
   isRetiredConditionField,
   withConditionField,
   type ConditionsApply,
   type KeptCondition,
 } from "../../model/online-evaluation-preconditions.ts";
+import { MonitorLink } from "../elements/monitor-link.tsx";
 
 function ConditionSelect({
   label,
@@ -187,6 +189,53 @@ export function OnlyWhenConditions({
       {issue && (
         <Text id={errorId} role="alert" textStyle="xs" color="fg.error" marginTop={2}>
           {issue}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
+/** Said on an evaluator's page, whose save leaves the conditions as they are. */
+const READ_ONLY_NOTES: typeof APPLY_NOTES = {
+  ...APPLY_NOTES,
+  not_yet:
+    "They are not applied yet: everything the query matches is judged. Saving the online evaluation in its own editor applies them.",
+};
+
+/** The same conditions where only the query can change, with the way to the editor they are in. */
+export function OnlyWhenSummary({
+  conditions,
+  apply,
+  evaluationName,
+  editHref,
+}: {
+  conditions: readonly KeptCondition[];
+  apply: ConditionsApply;
+  evaluationName: string;
+  editHref: string;
+}) {
+  return (
+    <Box as="section" aria-label="Only when" marginTop={2} data-testid="only-when-summary">
+      <HStack gap={2} minHeight="28px">
+        <Text as="h3" textStyle="sm" fontWeight="semibold" flex={1}>
+          Only when
+        </Text>
+        <Button asChild size="xs" variant="ghost">
+          <MonitorLink href={editHref} aria-label={`Edit the conditions of ${evaluationName}`}>
+            Edit
+          </MonitorLink>
+        </Button>
+      </HStack>
+      <VStack as="ul" align="stretch" gap={1} listStyleType="none">
+        {conditions.map((condition, index) => (
+          <Text key={index} as="li" textStyle="sm" overflowWrap="anywhere">
+            {conditionWordsOf(condition)}
+          </Text>
+        ))}
+      </VStack>
+      {READ_ONLY_NOTES[apply] && (
+        <Text textStyle="xs" color="fg.muted" marginTop={1} data-testid="only-when-note">
+          {READ_ONLY_NOTES[apply]}
         </Text>
       )}
     </Box>

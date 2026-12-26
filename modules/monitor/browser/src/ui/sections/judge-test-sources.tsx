@@ -17,17 +17,24 @@ import {
 } from "../../behavior/use-upstream-evaluations.ts";
 import type { JudgeTestRow } from "../../model/judge-test-rows.ts";
 import type { JudgeTestWork } from "../../model/judge-test-work.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
 import {
   type JudgeDraft,
   sentenceReadingOf,
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
+import {
+  conditionsApplyOf,
+  hasKeptConditions,
+  keptConditionsOf,
+} from "../../model/online-evaluation-preconditions.ts";
 import { printSpanOutput, variableSourcesFor } from "../../model/online-evaluation-query-words.ts";
 import { formatCount } from "../../model/online-evaluation-results-words.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import type { TestCount } from "../../model/online-evaluation-test-range.ts";
 import { ColumnMenu } from "../blocks/column-menu.tsx";
+import { OnlyWhenSummary } from "../blocks/only-when-conditions.tsx";
 import { TestCountSelect, TestRangeControls } from "../blocks/test-range-controls.tsx";
 import { VariableMenu } from "../blocks/variable-menu.tsx";
 import { SourceTrigger } from "../elements/source-trigger.tsx";
@@ -97,14 +104,33 @@ function QueryField({ name, query }: { name: string; query: QueryRows }) {
   );
 }
 
+/** The conditions an online evaluation puts on top of its query; its own editor changes them. */
+function SharedConditions({ origin, isBatch }: { origin: EditOrigin; isBatch: boolean }) {
+  const { projectSlug } = useMonitorHost().scope();
+  const kept = keptConditionsOf(origin);
+  if (!hasKeptConditions(kept)) return null;
+  const { id, name } = origin.monitor;
+  return (
+    <OnlyWhenSummary
+      conditions={kept.conditions}
+      apply={conditionsApplyOf({ origin, isBatch })}
+      evaluationName={name}
+      editHref={`/${projectSlug}/online-evaluations/${encodeURIComponent(id)}/edit`}
+    />
+  );
+}
+
 function QueryCard({
   projectId,
+  origin,
   query,
   judge,
   start,
   isSharedChanged,
 }: {
   projectId: string;
+  /** The online evaluation whose query it is; absent for the member's own. */
+  origin: EditOrigin | undefined;
   query: QueryRows;
   judge: JudgeDraft;
   start: TemplateStart | undefined;
@@ -131,6 +157,7 @@ function QueryCard({
         })}
         renderFrame={queryFrame}
       />
+      {origin && <SharedConditions origin={origin} isBatch={what.isBatch} />}
       {isSharedChanged && (
         <Text textStyle="xs" color="orange.fg" marginTop={2} data-testid="shared-query-changed">
           Saving also changes the online evaluation.
@@ -203,6 +230,7 @@ export function QuerySource({
         query: (
           <QueryCard
             projectId={projectId}
+            origin={origin}
             query={query}
             judge={judge}
             start={start}

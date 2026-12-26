@@ -939,6 +939,47 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       expect(store.previewed.at(-1)).not.toHaveProperty("preconditions");
       expect(await row("trace_1")).toBeInTheDocument();
     });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("reads them in words, with the way to the editor that changes them", async () => {
+      const channel = { field: "metadata.value", key: "channel", rule: "is", value: "web" };
+      await open({ preconditionsAfterQuery: true, preconditions: [...CONDITIONS, channel] });
+      const shown = within(await screen.findByTestId("only-when-summary"));
+      expect(shown.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+        'Input contains "order"',
+        'Metadata channel is "web"',
+      ]);
+      expect(shown.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(shown.queryByTestId("only-when-note")).not.toBeInTheDocument();
+      expect(
+        shown.getByRole("link", { name: "Edit the conditions of Support answers" }),
+      ).toHaveAttribute("href", expect.stringMatching(/\/online-evaluations\/monitor_1\/edit$/));
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("says when they do not apply yet, and what applies them", async () => {
+      await open({ preconditionsAfterQuery: false });
+      expect(await screen.findByTestId("only-when-note")).toHaveTextContent(
+        "They are not applied yet: everything the query matches is judged. Saving the online evaluation in its own editor applies them.",
+      );
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("shows none for an online evaluation without any", async () => {
+      await open({ preconditions: [] });
+      await row("trace_1");
+      expect(screen.queryByTestId("only-when-summary")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("takes them away with the online evaluation once Traces is picked", async () => {
+      await open({ preconditionsAfterQuery: true });
+      await screen.findByTestId("only-when-summary");
+      await pickSource("Traces");
+      await waitFor(() =>
+        expect(screen.queryByTestId("only-when-summary")).not.toBeInTheDocument(),
+      );
+    });
   });
 
   /** @scenario "Saving a changed query changes the online evaluation" */

@@ -159,6 +159,13 @@ export function conditionKeyLabel(field: string): string | undefined {
   return keyFilter ? (filterOf(keyFilter)?.name ?? keyFilter) : undefined;
 }
 
+/** The condition as one line where it is only read, such as: Metadata channel is "web". */
+export function conditionWordsOf({ field, rule, value, key, subkey }: KeptCondition): string {
+  return [conditionFieldLabel(field), key, subkey, conditionRuleLabel(rule), `"${value}"`]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" ");
+}
+
 /** The condition moved to another field: a rule that field offers, and no key it does not read. */
 export function withConditionField({
   condition,
