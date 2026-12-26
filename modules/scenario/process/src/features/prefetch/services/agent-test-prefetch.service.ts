@@ -5,6 +5,7 @@
  */
 
 import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
+import { createLogger } from "@langwatch/observability";
 import {
   AGENT_TEST_USER_MESSAGE,
   agentTestScenarioConfig,
@@ -20,6 +21,8 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { resolveExecuteSyncRoute } from "../../../rules/execute-sync-route.rules.ts";
 import type { ScenarioExecutionPrefetchConfig } from "./scenario-execution-prefetcher.service.ts";
+
+const logger = createLogger("langwatch:scenarios:data-prefetcher");
 
 /** The project fields the run reads, or why they could not be read. */
 export type ProjectRead =
@@ -95,7 +98,9 @@ export class AgentTestPrefetchService {
     config: ScenarioExecutionPrefetchConfig;
     onChildEnvReady?: (environment: ScenarioChildEnvironment) => void;
   }): Promise<AgentTestPrefetchResult> {
+    const refused = { projectId: context.projectId, targetType: target.type };
     if (target.type === "prompt") {
+      logger.warn(refused, "An agent test cannot run against this target");
       return {
         success: false,
         error: "A prompt cannot be tested this way; run a scenario against it",
@@ -103,6 +108,7 @@ export class AgentTestPrefetchService {
     }
 
     if (target.type === "voice") {
+      logger.warn(refused, "An agent test cannot run against this target");
       return {
         success: false,
         error: "Voice agents are tested by talking to them or by running a scenario",
@@ -118,6 +124,7 @@ export class AgentTestPrefetchService {
     ]);
 
     if (!project.success) {
+      logger.warn(refused, "Project fetch failed");
       return { success: false, error: project.error };
     }
 
@@ -130,6 +137,10 @@ export class AgentTestPrefetchService {
     }
 
     if (!adapterResult) {
+      logger.warn(
+        { ...refused, targetReferenceId: target.referenceId },
+        "Target adapter not found",
+      );
       return {
         success: false,
         error: `${targetLabel(target)} ${target.referenceId} not found`,

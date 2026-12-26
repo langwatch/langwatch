@@ -5,12 +5,15 @@ import { withholdWhere } from "../withheld-error.ts";
 
 const KEY = "sk-zq7marka";
 
-function logged(error: unknown): string {
+function logged(
+  error: unknown,
+  holds: (text: string) => boolean = (text) => text.includes(KEY),
+): string {
   const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
   const logger = createLoggerFactory({ environment: "test", level: "debug" }).createLogger(
     "withheld",
   );
-  logger.warn({ error: withholdWhere({ error, holds: (text) => text.includes(KEY) }) }, "failed");
+  logger.warn({ error: withholdWhere({ error, holds }) }, "failed");
   const written = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
   stdout.mockRestore();
 
@@ -49,6 +52,16 @@ describe("given a thrown value that goes into a log line", () => {
     /** @scenario "An evaluator's error that holds a key is logged without its sentence" */
     it("keeps the sentence", () => {
       expect(logged(new Error("division by zero"))).toContain("division by zero");
+    });
+
+    /** @scenario "An evaluator's error that holds a key is logged without its sentence" */
+    it("keeps the sentence of an error thrown from a file named after a key", () => {
+      const error = new Error("division by zero");
+      error.stack = `Error: division by zero\n    at open (/app/api-key.service.ts:120:15)`;
+
+      const line = logged(error, (text) => /api-key\S*:\d/.test(text));
+
+      expect(line).toContain('"message":"division by zero"');
     });
   });
 

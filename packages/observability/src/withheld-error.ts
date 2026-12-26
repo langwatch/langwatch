@@ -7,15 +7,19 @@ function errorsUnder(error: Error): unknown[] {
   return [error.cause, ...reasons, ...errors];
 }
 
-/** The message and stack of an error and of every error under it. */
+/** The stack above its first frame: the message the error was made with, whatever it says now. */
+function stackHeading({ stack = "" }: Error): string {
+  return stack.split(/\n\s+at /)[0] ?? "";
+}
+
+/** The message and stack heading of an error and of every error under it. */
 function textsOf(error: Error): string[] {
   const seen = new Set<unknown>([error]);
   const texts: string[] = [];
   for (const next of seen) {
     if (typeof next === "string") texts.push(next);
     if (!(next instanceof Error)) continue;
-    // The stack keeps the message the error was made with, whatever it says now.
-    texts.push(next.message, next.stack ?? "");
+    texts.push(next.message, stackHeading(next));
     for (const under of errorsUnder(next)) seen.add(under);
   }
   return texts;

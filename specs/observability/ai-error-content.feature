@@ -316,7 +316,7 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Given an evaluator's error, or the error under it, whose sentence holds an API key
     When it is made ready for a log line
     Then the line holds its type and not its sentence
-    And an error that holds no key keeps its sentence
+    And an error that holds no key keeps its sentence, whatever file it was thrown from
 
   @unit
   Scenario: An error that keeps a request or a storage address is logged without it
@@ -395,3 +395,10 @@ Feature: A failed AI call leaves its facts in the log, never its content
     When the failure line is written
     Then the line holds the error's code, the HTTP status it names and its length
     And the sentence is on the run and nowhere in the line
+
+  @unit
+  Scenario: A run refused before it starts is logged with its cause
+    Given a run whose secret parameter does not open, or whose starter lacks a permission
+    And an agent test whose target, project or agent does not allow it
+    When the run is prepared
+    Then a line of its own holds the error, or says what was missing
