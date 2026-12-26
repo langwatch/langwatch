@@ -7,9 +7,11 @@ import { describe, expect, it } from "vitest";
 import { mergeTreeEngineOf } from "../merge-tree-engine.ts";
 import {
   catchUpStatements,
+  directCatchUpStatements,
   type CopyTransport,
   quorumSettingsOf,
   replaceStatements,
+  runsOnOf,
 } from "../organization-copy.base.ts";
 
 const base = "db._org_copy_base_x_trace_analytics_rollup";
@@ -62,6 +64,7 @@ describe("given a target database that is Replicated", () => {
     const creates = [...replace, ...catchUp].filter(({ query }) => query.startsWith("CREATE"));
     expect(creates).toHaveLength(2);
     for (const { query } of creates) expect(query).toContain("ENGINE = ReplicatedMergeTree()");
+    expect(creates.map((statement) => statement.creates)).toEqual(["base", "pending"]);
   });
 
   /** @scenario "On a Replicated shared database the copy's helper tables replicate" */
@@ -88,12 +91,57 @@ describe("given a target database that is Replicated", () => {
       expect(statement.consistent === true).toBe(
         helper.test(source) || /NOT IN/.test(statement.query),
       );
-      expect(statement.fills).toBe(helper.test(target) ? target : undefined);
+      expect(statement.fills).toBe(/_org_copy_(base|pending)/.exec(target)?.[1]);
     }
     // The live table takes the base's rows, never a second read of the source.
     expect(replace.at(-1)?.query).toBe(
       `INSERT INTO ${tables.into} (\`TenantId\`) SELECT \`TenantId\` FROM ${tables.base} WHERE ${tables.where}`,
     );
+  });
+});
+
+describe("given a copy whose caller compares both servers after it", () => {
+  const columns = ["`TenantId`", "`SpanCount`"];
+
+  /** @scenario "The last copy of a move makes, renames and drops no table" */
+  it.each([
+    ["pull", pull, tables.into, base],
+    ["push", push, push.into("live"), push.baseRead],
+  ])("adds only new rows to the live table by a %s", (_how, transport, into, baseRead) => {
+    const [insert, ...others] = directCatchUpStatements({
+      ...tables,
+      transport,
+      columns,
+      catchUp: { kind: "new-rows" },
+    });
+
+    expect(others).toEqual([]);
+    expect(insert?.query.startsWith(`INSERT INTO ${into} (`)).toBe(true);
+    expect(insert?.query).toContain(
+      `NOT IN (SELECT cityHash64(${columns.join(", ")}) FROM ${baseRead}`,
+    );
+    expect(insert).toMatchObject({ consistent: true, ...runsOnOf(transport) });
+  });
+
+  /** @scenario "The last copy of a move makes, renames and drops no table" */
+  it("takes the base's sums out of the live table and adds the source's", () => {
+    const statements = directCatchUpStatements({
+      ...tables,
+      transport: push,
+      columns,
+      catchUp: { kind: "negate-sums", sums: ["SpanCount"] },
+    });
+
+    expect(statements).toEqual([
+      {
+        query: `INSERT INTO ${tables.into} (\`TenantId\`, \`SpanCount\`) SELECT \`TenantId\`, -\`SpanCount\` FROM ${base} WHERE ${tables.where}`,
+        consistent: true,
+      },
+      {
+        query: `INSERT INTO ${push.into("live")} (\`TenantId\`, \`SpanCount\`) SELECT \`TenantId\`, \`SpanCount\` FROM ${push.source} WHERE ${tables.where}`,
+        runsOn: "source",
+      },
+    ]);
   });
 });
 
