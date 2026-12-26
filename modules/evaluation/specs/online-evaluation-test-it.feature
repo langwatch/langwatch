@@ -409,6 +409,18 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then the draft evaluator runs with the query's variables
 
   @unit
+  Scenario: A test reads the corrected examples the online runs read
+    Given a saved judge that holds examples from corrected results
+    When the member tests a draft that names it as the evaluator to read them from
+    Then the judge reads the examples of the version its label names, or of the latest
+
+  @unit
+  Scenario: A test reads the examples changed in the editor and not saved yet
+    Given a draft that holds an example no saved version has, and names no saved evaluator
+    When the member tests it
+    Then the judge reads that example
+
+  @unit
   Scenario: The flag off refuses the test
     Given a project with release_online_evaluations_editor off
     When the member tests a draft

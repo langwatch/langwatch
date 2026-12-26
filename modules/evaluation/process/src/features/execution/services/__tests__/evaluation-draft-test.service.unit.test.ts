@@ -20,7 +20,7 @@ import {
   type OnlineEvaluationTestPreviewInput,
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { judgeExamplesOf, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
 import {
   MonitorQueryInvalidError,
@@ -33,6 +33,11 @@ import { Temporal } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import {
+  exampleOf,
+  TAUGHT_EVALUATOR_ID,
+  taughtJudge,
+} from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
@@ -95,6 +100,31 @@ describe("given a stored judge that scores a question from 0 to 100", () => {
     };
 
     expect(inputOf({ engine }).draft.engine).toEqual(engine);
+  });
+});
+
+describe("given a draft of a saved judge that holds corrected examples", () => {
+  const evaluatorId = TAUGHT_EVALUATOR_ID;
+  const taughtIdsOf = async (draft: Partial<OnlineEvaluationTestInput["draft"]>) => {
+    const { service, runs } = harness();
+    await service.test({ input: inputOf(draft), by: USER });
+    const [engine] = runs.map((run) => run.engine);
+    return judgeExamplesOf(engine).map(({ annotationId }) => annotationId);
+  };
+
+  /** @scenario "A test reads the corrected examples the online runs read" */
+  it("judges with those of the label it runs on, or of the latest version", async () => {
+    expect(await taughtIdsOf({ examplesOf: { evaluatorId, label: "production" } })).toEqual([
+      "first",
+    ]);
+    expect(await taughtIdsOf({ examplesOf: { evaluatorId } })).toEqual(["first", "second"]);
+  });
+
+  /** @scenario "A test reads the examples changed in the editor and not saved yet" */
+  it("judges with the draft's own when it names no saved evaluator", async () => {
+    const examples = [exampleOf("unsaved")];
+    const engine = { kind: "llm_judge" as const, resultType: "pass_fail" as const, examples };
+    expect(await taughtIdsOf({ engine })).toEqual(["unsaved"]);
   });
 });
 
@@ -258,6 +288,7 @@ function harness({
   const costs: EvaluationCostRecord[] = [];
   const topics = MemoryEvaluationTopicsChannel.create();
   const service = EvaluationDraftTestService.create({
+    examples: taughtJudge().examples,
     flag: { isOn: async () => flag },
     monitors,
     analytics,

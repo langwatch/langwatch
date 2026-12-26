@@ -1907,7 +1907,10 @@ describe("given Test it", () => {
     await user().click(screen.getByTestId("run-test"));
     await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
-      draft: { engine: { kind: "llm_judge", examples: [CORRECTED] } },
+      draft: {
+        engine: { kind: "llm_judge", examples: [CORRECTED] },
+        examplesOf: { evaluatorId: "evaluator_saved" },
+      },
     });
   });
 
@@ -1923,6 +1926,7 @@ describe("given Test it", () => {
     await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
     const [sent] = wrote("evaluations.testOnlineEvaluation");
     expect(sent).toHaveProperty("draft.engine.examples", [kept]);
+    expect(sent).not.toHaveProperty("draft.examplesOf");
     expect(wrote("evaluators.update")).toEqual([]);
   });
 

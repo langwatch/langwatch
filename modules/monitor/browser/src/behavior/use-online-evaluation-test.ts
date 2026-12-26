@@ -58,6 +58,8 @@ export type StartInput = Draft &
   Readonly<{
     /** The workflow a picked workflow evaluator runs. */
     workflowId?: string | undefined;
+    /** The saved evaluator whose corrected examples the judge reads; absent, the draft's own. */
+    examplesOf?: OnlineEvaluationTestInput["draft"]["examplesOf"];
   }>;
 
 /** The range a test reads and how many examples of it. */
@@ -97,6 +99,7 @@ export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft
     ...(schedule ? { schedule } : {}),
     ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
     ...(input.preconditions ? { preconditions: [...input.preconditions] } : {}),
+    ...(input.examplesOf ? { examplesOf: input.examplesOf } : {}),
   };
 }
 

@@ -47,11 +47,15 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
-import { examplesChangeWordsOf } from "../../model/judge-examples.ts";
+import { examplesChangeWordsOf, sentExamplesOf } from "../../model/judge-examples.ts";
 import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
-import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
+import {
+  sharedEvaluatorNoteOf,
+  type EditContext,
+  type EditOrigin,
+} from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
@@ -220,6 +224,7 @@ function useEditorTest({
   form,
   estimate,
   uses,
+  origin,
 }: {
   projectId: string;
   what: WhatToEvaluate;
@@ -227,6 +232,8 @@ function useEditorTest({
   estimate: TestEstimate;
   /** The version of the evaluator picked that a save runs. */
   uses: UsesVersion;
+  /** The saved evaluation an edit opened, whose evaluator it may go on running. */
+  origin: EditOrigin | undefined;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
   const picks = useTestReads({ isBatch: what.isBatch });
@@ -265,6 +272,7 @@ function useEditorTest({
       isQueryConfirmed: what.isConfirmed,
       hasJudgeIssues: form.issues.judge.length > 0,
     }) ?? (picked ? versionBlockedReason({ version: picked.version, uses }) : undefined);
+  const evaluatorId = form.keepsEvaluator ? origin?.evaluatorId : picked?.id;
   const draft = {
     statement: what.sentStatement,
     write: form.write,
@@ -273,14 +281,19 @@ function useEditorTest({
     mappings: form.ownInputs?.mappings,
     preconditions,
     workflowId: picked?.workflowId ?? undefined,
+    examplesOf: evaluatorId === undefined ? undefined : { evaluatorId, label: form.label },
   };
+  // Examples changed and not saved yet are the draft's own, so the test reads those.
+  const isExamplesChanged = sentExamplesOf(form.examplesChange).examples !== undefined;
+  const tested =
+    form.keepsEvaluator && isExamplesChanged ? { ...draft, examplesOf: undefined } : draft;
   const listed = previewOf({
     parses: parses && isRead,
     traces: preview.data?.traces,
     isError: preview.isError,
     retry: () => void preview.refetch(),
   });
-  const input = { draft, reads };
+  const input = { draft: tested, reads };
   const run = test.runFor(input);
   const batchWindow = run.status === "done" ? run.result.window : preview.data?.window;
   const isLatestBatch = schedule !== undefined && reads.window === undefined;
@@ -615,6 +628,7 @@ export function OnlineEvaluationEditor({
     form,
     estimate: testEstimate,
     uses: pickedUses,
+    origin,
   });
   const sharedNote = sharedEvaluatorNoteOf(
     useEvaluatorSharers({
