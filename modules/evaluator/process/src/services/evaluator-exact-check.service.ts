@@ -65,10 +65,10 @@ export class EvaluatorExactCheckService {
     input: ExactCheckExecution;
     config: CodeEvaluatorConfig;
   }): Promise<WorkflowRunAnswer> {
-    const texts = config.inputs.map(({ identifier }) => {
-      const value = input.data[identifier];
-      return [identifier, typeof value === "string" ? value : ""];
-    });
+    const fields = config.inputs.map(({ identifier }) => [
+      identifier,
+      input.data[identifier] ?? "",
+    ]);
     const event: StudioClientEvent = {
       type: "execute_flow",
       payload: {
@@ -79,7 +79,7 @@ export class EvaluatorExactCheckService {
           workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
           timeoutMs: input.timeoutMs,
         }),
-        inputs: [Object.fromEntries(texts)],
+        inputs: [Object.fromEntries(fields)],
         manual_execution_mode: false,
         do_not_trace: true,
         run_evaluations: false,

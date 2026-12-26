@@ -26,10 +26,12 @@ async function check({
   answer = () => PASSED,
   evaluatorType = "langevals/basic",
   settings = RULES,
+  data = { input: "where is it", output: "your refund" },
 }: {
   answer?: () => WorkflowRunAnswer;
   evaluatorType?: ExactCheckType;
   settings?: Record<string, unknown>;
+  data?: Record<string, unknown>;
 }) {
   const events: StudioClientEvent[] = [];
   const service = EvaluatorExactCheckService.create({
@@ -46,7 +48,7 @@ async function check({
     evaluatorType,
     settings,
     timeoutMs: 30_000,
-    data: { input: "where is it", output: "your refund" },
+    data,
   });
   return { result, events };
 }
@@ -68,6 +70,16 @@ describe("given an exact check with its stored settings", () => {
         value: program.kind === "code" ? program.config.code : undefined,
       });
       expect(event.payload.inputs).toEqual([{ input: "where is it", output: "your refund" }]);
+    });
+
+    /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+    it("hands a context check its lists as they are", async () => {
+      const data = { contexts: ["a", "b"], expected_contexts: ["a"] };
+      const { events } = await check({ evaluatorType: "ragas/context_f1", settings: {}, data });
+
+      const [event] = events;
+      if (event?.type !== "execute_flow") throw new Error("expected an execute_flow event");
+      expect(event.payload.inputs).toEqual([data]);
     });
 
     /** @scenario "An exact check carries no key and no project secret into the sandbox" */

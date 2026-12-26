@@ -75,7 +75,7 @@ jobs:
           filters: |
             relevant:
               - 'services/langevals/**'
-              - 'modules/evaluator/contract/src/__tests__/fixtures/exact-check-verdicts.json'
+              - 'modules/evaluator/contract/src/__tests__/fixtures/*-check-verdicts.json'
               - 'modules/model-provider/contract/src/catalog/model-catalog*.json'
               - 'infra/docker/Dockerfile.langevals'
               - 'infra/docker/Dockerfile.langevals.lambda'

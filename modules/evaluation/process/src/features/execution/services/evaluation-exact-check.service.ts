@@ -19,6 +19,7 @@ import {
   WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
 
+import { toLangevalsContexts } from "../../../rules/langevals-contexts.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 
@@ -43,6 +44,9 @@ type ExactCheckRunParams = {
   /** A live agent waits on a guardrail, and the sandbox's start time is not measured yet. */
   isGuardrail: boolean;
 };
+
+/** The texts and the lists of texts a check may read, each by its field's name. */
+type ExactCheckFields = Record<string, string | string[]>;
 
 type EvaluationExactCheckDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "executeNative" | "augmentResult">;
@@ -70,11 +74,11 @@ export class EvaluationExactCheckService {
     if (run.isGuardrail) return this.#runOnLangevals({ run, reason: "guardrail" });
 
     const { evaluatorType, data, settings, droppedCategories } = run;
-    const texts = textsOf(run);
-    if (evaluatorType === "langevals/valid_format" && !texts.output) {
+    const fields = fieldsOf(run);
+    if (evaluatorType === "langevals/valid_format" && !fields.output) {
       return { status: "skipped", details: "Output is empty" };
     }
-    const result = await this.#runOnCodeEngine({ run, texts });
+    const result = await this.#runOnCodeEngine({ run, fields });
     if (result.status === "error" && result.error_type === EXACT_CHECK_ENGINE_UNAVAILABLE) {
       return this.#runOnLangevals({ run, reason: result.details });
     }
@@ -90,10 +94,10 @@ export class EvaluationExactCheckService {
 
   async #runOnCodeEngine({
     run,
-    texts,
+    fields,
   }: {
     run: ExactCheckRunParams;
-    texts: Record<string, string>;
+    fields: ExactCheckFields;
   }): Promise<SingleEvaluationResult> {
     const { evaluatorType, projectId, settings, signal } = run;
     const startedAt = performance.now();
@@ -106,7 +110,7 @@ export class EvaluationExactCheckService {
     try {
       const result = await this.deps.evaluators.executeNative({
         evaluatorType,
-        data: texts,
+        data: fields,
         exactCheck: { projectId, settings, timeoutMs: TIMEOUT_MS, signal },
       });
       const isAnswer =
@@ -145,24 +149,26 @@ export class EvaluationExactCheckService {
 }
 
 const TEXT_FIELDS = ["input", "output", "expected_output"] as const;
+const LIST_FIELDS = ["contexts", "expected_contexts"] as const;
 
 /**
- * The fields as the text langevals is sent. A required one with no value is refused, as langevals
- * refused it: two missing texts would be equal. An empty text is a value.
+ * The fields as langevals is sent them. A required one with no value is refused, as langevals
+ * refused it: two missing texts would be equal. An empty text or list is a value.
  */
-function textsOf({
+function fieldsOf({
   data,
   evaluator,
-}: Pick<ExactCheckRunParams, "data" | "evaluator">): Record<string, string> {
-  return Object.fromEntries(
-    TEXT_FIELDS.map((field) => {
-      const text = convertTo(data[field], "string");
-      if (text === undefined && evaluator.requiredFields.includes(field)) {
-        throw new EvaluatorMissingFieldError(field, evaluator.name);
-      }
-      return [field, text ?? ""];
-    }),
+}: Pick<ExactCheckRunParams, "data" | "evaluator">): ExactCheckFields {
+  const texts = TEXT_FIELDS.map((field) => [field, convertTo(data[field], "string")] as const);
+  const lists = LIST_FIELDS.map((field) => [field, toLangevalsContexts(data[field])] as const);
+  const missing = [...texts, ...lists].find(
+    ([field, value]) => value === undefined && evaluator.requiredFields.includes(field),
   );
+  if (missing) throw new EvaluatorMissingFieldError(missing[0], evaluator.name);
+  return Object.fromEntries([
+    ...texts.map(([field, value]) => [field, value ?? ""]),
+    ...lists.map(([field, value]) => [field, value ?? []]),
+  ]);
 }
 
 /** An engine failure as the error a langevals failure gives, retried by the same rules. */

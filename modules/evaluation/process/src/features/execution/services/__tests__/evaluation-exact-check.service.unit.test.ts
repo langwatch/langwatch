@@ -160,6 +160,45 @@ describe("given a code engine that runs the program", () => {
   });
 });
 
+describe("given a check of retrieved contexts", () => {
+  const contexts = [{ document_id: "doc-1", content: "Returns within 30 days." }, ""];
+
+  /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+  it.each(["ragas/context_precision", "ragas/context_recall", "ragas/context_f1"] as const)(
+    "sends %s the texts of both lists",
+    async (evaluatorType) => {
+      const { run, codeRuns, langevalsRuns } = exactCheck({
+        evaluatorType,
+        data: { contexts, expected_contexts: '["Returns within 30 days."]' },
+      });
+
+      await run();
+
+      expect(codeRuns).toMatchObject([
+        {
+          data: {
+            contexts: ["Returns within 30 days."],
+            expected_contexts: ["Returns within 30 days."],
+          },
+        },
+      ]);
+      expect(langevalsRuns).toEqual([]);
+    },
+  );
+
+  /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+  it("refuses a list that is missing, and compares one that is empty", async () => {
+    const evaluatorType = "ragas/context_recall";
+    const missing = exactCheck({ evaluatorType, data: { contexts } });
+    const empty = exactCheck({ evaluatorType, data: { contexts, expected_contexts: [] } });
+
+    await expect(missing.run()).rejects.toMatchObject({ code: "evaluator_missing_field" });
+    expect(missing.codeRuns).toEqual([]);
+    await empty.run();
+    expect(empty.codeRuns).toMatchObject([{ data: { expected_contexts: [] } }]);
+  });
+});
+
 describe("given a call langevals answers", () => {
   /** @scenario "A guardrail call stays on langevals" */
   it("does not ask the code engine for a guardrail", async () => {

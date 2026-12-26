@@ -4,8 +4,9 @@ Feature: Exact checks run on the code engine
   I want those checks to keep giving the same verdicts
   So that my evaluations and guardrails need no change when langevals goes away
 
-  ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist` and
-  `langevals/valid_format` keep their type, settings and results. Each runs as a short Python
+  ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist`,
+  `langevals/valid_format`, `ragas/context_precision`, `ragas/context_recall` and
+  `ragas/context_f1` keep their type, settings and results. Each runs as a short Python
   program written from its settings, in the NLP service's code sandbox. langevals answers only a
   guardrail call, and a server whose sandbox cannot run the program.
 
@@ -13,7 +14,7 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: An exact check runs on the code engine under its stored type
-      Given an evaluation that runs one of the four exact checks with its stored settings
+      Given an evaluation that runs one of the seven exact checks with its stored settings
       When it judges an answer
       Then the code engine runs the program for those settings, and langevals is not called
       And the verdict and the score are the evaluation's result
@@ -35,6 +36,13 @@ Feature: Exact checks run on the code engine
       Given the answer is the number 42 and the expected answer is true
       When "langevals/exact_match" runs
       Then the program reads "42" and "true"
+
+    @unit
+    Scenario: Contexts reach the program as the list of texts langevals reads
+      Given retrieved contexts that are RAG chunks and expected contexts that are texts
+      When "ragas/context_precision", "ragas/context_recall" or "ragas/context_f1" runs
+      Then the program reads two lists of texts, with empty contexts left out
+      And a missing list is refused with its field named, and no code runs
 
     @unit
     Scenario: An exact match with no text to compare is refused
