@@ -47,13 +47,15 @@ class EvaluationResultSet(BaseModel):
 
         for i, evaluator in enumerate(self.evaluators):
             evaluator_definitions = get_evaluator_definitions(evaluator)
-            present_keys = set()
+            present_keys = {
+                key
+                for result in self.results[i]
+                for key in ["passed", "score", "label"]
+                if getattr(result, key, None) is not None
+            }
             for j, result in enumerate(self.results[i]):
                 result_dict = result.model_dump()
                 status = result_dict.get("status", None)
-                for key in ["passed", "score", "label"]:
-                    if result_dict.get(key, None) is not None:
-                        present_keys.add(key)
 
                 for key in present_keys:
                     value = result_dict.get(key, None)
