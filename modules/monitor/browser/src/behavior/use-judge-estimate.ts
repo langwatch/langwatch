@@ -29,8 +29,11 @@ export function useJudgeEstimate({
     enabled: running.engine === "llm_judge",
   });
   const estimate = useOnlineEvaluationEstimate({ ...counted, engine: estimateEngineOf(judge) });
+  if (estimate.status !== "estimated") return estimate;
+  // The server read the picked own model, which is missing from the list once its provider is off.
+  if (estimate.estimate.pricing.detail === "own_unavailable") return estimate;
   const withheld = withheldOf({ judge: running, decisionModels, isModelCallable });
-  return estimate.status === "estimated" && withheld ? { ...estimate, withheld } : estimate;
+  return withheld ? { ...estimate, withheld } : estimate;
 }
 
 /** What the picked model costs per 1,000 calls, once this engine is priced. */
