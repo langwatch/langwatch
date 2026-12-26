@@ -29,6 +29,7 @@ import {
   ScriptedInstantEvalLlmJudgeChannel,
 } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
+import type { InstantEvalHostedDecisionsRequest } from "../../channels/instant-eval-hosted-decisions.channel.ts";
 import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeRequest,
@@ -47,6 +48,7 @@ const PRICING: InstantEvalJudgeRoutePricing = {
     "decision-b": { usdPerMillionInputTokens: 0.05, usdPerMillionOutputTokens: 0 },
     "llm-a": { usdPerMillionInputTokens: 2, usdPerMillionOutputTokens: 8 },
     "llm-b": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 },
+    "llm-c": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 },
   },
 };
 
@@ -94,6 +96,8 @@ const DECISIONS_DOWN: InstantEvalJudgement = {
   inputTokens: 0,
 };
 
+type DecisionsAsk = Readonly<{ model: string; ids: readonly string[] }>;
+
 function harness({
   table = tableOf(LLM_FIRST),
   llm,
@@ -104,10 +108,18 @@ function harness({
   llm: (request: InstantEvalLlmJudgeRequest) => InstantEvalLlmJudgeAnswer;
   /** What the gate rates every question. */
   classifierScore?: number;
-  /** What the decision primary answers; it is down by default. */
-  decisions?: InstantEvalJudgement;
+  /** What a decision model answers; it is down by default. */
+  decisions?: InstantEvalJudgement | ((ask: DecisionsAsk) => InstantEvalJudgement);
 }) {
   const llmJudge = ScriptedInstantEvalLlmJudgeChannel.create({ answer: llm });
+  const decisionsAskOf = ({ model, questions }: InstantEvalHostedDecisionsRequest) => ({
+    model,
+    ids: questions.map(({ id }) => id),
+  });
+  const hostedDecisions = ScriptedInstantEvalHostedDecisionsChannel.create({
+    answer: (request) =>
+      typeof decisions === "function" ? decisions(decisionsAskOf(request)) : decisions,
+  });
   const router = InstantEvalJudgeRouterService.create({
     table,
     pricing: PRICING,
@@ -118,9 +130,7 @@ function harness({
         isTextTruncated: false,
       }),
     }),
-    hostedDecisions: ScriptedInstantEvalHostedDecisionsChannel.create({
-      answer: () => decisions,
-    }),
+    hostedDecisions,
     llmJudge,
     limiter: MemoryInstantEvalRateLimiter.create(),
   });
@@ -142,7 +152,8 @@ function harness({
       id: question.id,
       asksSureness,
     }));
-  return { classify, asked, llmJudge };
+  const decisionsAsked = () => hostedDecisions.requests.map(decisionsAskOf);
+  return { classify, asked, decisionsAsked, llmJudge };
 }
 
 /** The first model says `first`, the second `second`. */
@@ -268,7 +279,7 @@ describe("InstantEvalJudgeRouterService with an LLM standing in for a decision p
     expect(judgement.verdicts).toEqual([{ questionId: "upset", probability: 1 }]);
     expect(judgement.routing).toMatchObject({ answeredBy: { "llm-b": 1 }, escalated: 0 });
     expect(judgement.routing?.flags).not.toContain("escalation_failed");
-    expect(asked()).toHaveLength(1);
+    expect(asked()).toEqual([{ model: "llm-model-b", id: "upset", asksSureness: undefined }]);
     // llm-b 2000 x 1 + 100 x 5, once
     expect(judgement.costNanoUsd).toBe(2_500_000);
   });
@@ -288,6 +299,104 @@ describe("InstantEvalJudgeRouterService with an LLM standing in for a decision p
     expect(judgement.verdicts).toEqual([{ questionId: "upset", probability: 1 }]);
     expect(judgement.routing?.flags).toContain("escalation_failed");
     expect(asked().map(({ model }) => model)).toEqual(["llm-model-a", "llm-model-b"]);
+  });
+
+  /** @scenario "Only an LLM answer the router compares is asked how sure it is" */
+  it("asks a stand-in two kinds share only for the kind it is not the escalation of", async () => {
+    const base = tableOf(ENTRY, standIn("llm-b"));
+    const score = { instant: { ...ENTRY, escalateTo: "llm-a" } };
+    const table = instantEvalJudgeRouteTableSchema.parse({
+      ...base,
+      kinds: { ...base.kinds, score: { sureness: "spread", default: score, routes: {} } },
+    });
+    const { classify, asked } = harness({
+      table,
+      llm: ({ question }) =>
+        question.kind === "score" ? says({ score: 3 }, 100) : says({ verdict: true }),
+    });
+
+    await classify([UPSET, POLITE]);
+
+    expect(asked()).toEqual([
+      { model: "llm-model-b", id: "upset", asksSureness: undefined },
+      { model: "llm-model-b", id: "polite", asksSureness: true },
+    ]);
+  });
+
+  /** @scenario "A model that already answered a question is not asked it again" */
+  it("asks a fallback of the escalation only the questions it did not answer", async () => {
+    const LATE = yesNo("late", "is the order late");
+    const { classify, asked } = harness({
+      table: tableOf(LLM_FIRST, {
+        "llm-a": { kind: "openai_responses", model: "llm-model-a", fallbacks: ["llm-c"] },
+        "llm-b": { kind: "openai_responses", model: "llm-model-b", fallbacks: ["llm-c"] },
+        "llm-c": { kind: "openai_responses", model: "llm-model-c" },
+      }),
+      llm: ({ model, question }) => {
+        if (model === "llm-model-b") return DOWN;
+        if (model === "llm-model-c") return says({ verdict: false }, 60);
+        return question.id === "late" ? DOWN : says({ verdict: true }, 60);
+      },
+    });
+
+    const judgement = await classify([UPSET, LATE]);
+
+    expect(judgement.verdicts).toEqual([
+      { questionId: "upset", probability: 0 },
+      { questionId: "late", probability: 0 },
+    ]);
+    expect(judgement.routing).toMatchObject({ answeredBy: { "llm-c": 2 }, escalated: 1 });
+    expect(asked().filter(({ model }) => model === "llm-model-c")).toEqual([
+      { model: "llm-model-c", id: "late", asksSureness: true },
+      { model: "llm-model-c", id: "upset", asksSureness: undefined },
+    ]);
+  });
+
+  /** @scenario "A model that already answered a question is not asked it again" */
+  it("passes on what a decision fallback of the escalation leaves out, paying no answer twice", async () => {
+    const LATE = yesNo("late", "is the order late");
+    const LOST = yesNo("lost", "is the order lost");
+    const { classify, asked, decisionsAsked } = harness({
+      table: tableOf(ENTRY, {
+        ...standIn("decision-a"),
+        "decision-a": { kind: "decisions", model: "decision-model-a" },
+        "llm-b": {
+          kind: "openai_responses",
+          model: "llm-model-b",
+          fallbacks: ["decision-a", "llm-c"],
+        },
+        "llm-c": { kind: "openai_responses", model: "llm-model-c" },
+      }),
+      // The stand-in answers one question of each send: the first unsure, the second surely.
+      decisions: ({ model, ids }) =>
+        model === "decision-model-c"
+          ? DECISIONS_DOWN
+          : {
+              verdicts: [{ questionId: ids[0]!, probability: ids[0] === "upset" ? 0.55 : 0.95 }],
+              inputTokens: 10,
+              isTextTruncated: false,
+            },
+      llm: ({ model }) => (model === "llm-model-b" ? DOWN : says({ verdict: false })),
+    });
+
+    const judgement = await classify([UPSET, LATE, LOST]);
+
+    expect(judgement.verdicts).toEqual([
+      { questionId: "upset", probability: 0 },
+      { questionId: "late", probability: 0.95 },
+      { questionId: "lost", probability: 0 },
+    ]);
+    expect(judgement.routing).toMatchObject({ answeredBy: { "decision-a": 1, "llm-c": 2 } });
+    expect(judgement.routing?.flags).not.toContain("escalation_failed");
+    expect(decisionsAsked()).toEqual([
+      { model: "decision-model-c", ids: ["upset", "late", "lost"] },
+      { model: "decision-model-a", ids: ["upset", "late", "lost"] },
+      { model: "decision-model-a", ids: ["late", "lost"] },
+    ]);
+    expect(asked().flatMap(({ model, id }) => (model === "llm-model-c" ? [id] : []))).toEqual([
+      "upset",
+      "lost",
+    ]);
   });
 
   /** @scenario "Only an LLM answer the router compares is asked how sure it is" */

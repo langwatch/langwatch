@@ -17,6 +17,21 @@ export class MonitorNotFoundError extends HandledError {
   }
 }
 
+/** The monitor was written since the caller read it, so a change made on that is refused. */
+export class MonitorChangedError extends HandledError {
+  declare readonly code: "monitor_changed";
+
+  constructor(monitorId: string) {
+    super("monitor_changed", "This online evaluation was changed since it was read.", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { monitorId },
+      ...remediation("monitor_changed"),
+    });
+    this.name = "MonitorChangedError";
+  }
+}
+
 export class MonitorEvaluatorRequiredError extends HandledError {
   declare readonly code: "monitor_evaluator_required";
 

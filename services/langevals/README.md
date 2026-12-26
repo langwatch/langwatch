@@ -15,7 +15,7 @@ To use LangEvals locally, install it as a dependency, together with the evaluato
 ```bash
 pip install "langevals[all]"
 # or select only the ones you are interested on, e.g.:
-pip install "langevals[azure,ragas,lingua]"
+pip install "langevals[azure,ragas]"
 ```
 
 Then right away you can start LangEvals as a server with:
@@ -203,7 +203,7 @@ Notice we use the `expect` assertion util, this helps making it easier to run th
 
 #### Using LangEvals Evaluators - Out of the box evaluators
 
-Just like `CustomLLMBooleanEvaluator`, you can use any other evaluator available from LangEvals to prevent regression on a variety of cases, for example, here we check that the LLM answers are always in english, regardless of the language used in the question, we also measure how relevant the answers are to the question:
+Just like `CustomLLMBooleanEvaluator`, you can use any other evaluator available from LangEvals to prevent regression on a variety of cases, for example, here we measure how relevant the answers are to the question, regardless of the language used in the question:
 
 ```python
 entries = pd.DataFrame(
@@ -220,7 +220,7 @@ entries = pd.DataFrame(
 @pytest.mark.parametrize("entry", entries.itertuples())
 @pytest.mark.flaky(max_runs=3)
 @pytest.mark.pass_rate(0.8)
-def test_language_and_relevancy(entry):
+def test_relevancy(entry):
     response: ModelResponse = litellm.completion(
         model="gpt-3.5-turbo",
         messages=[
@@ -234,21 +234,14 @@ def test_language_and_relevancy(entry):
     )  # type: ignore
     recipe = response.choices[0].message.content  # type: ignore
 
-    language_checker = LinguaLanguageDetectionEvaluator(
-        settings=LinguaLanguageDetectionSettings(
-            check_for="output_matches_language",
-            expected_language="EN",
-        )
-    )
     answer_relevancy_checker = RagasAnswerRelevancyEvaluator()
 
-    expect(input=entry.input, output=recipe).to_pass(language_checker)
     expect(input=entry.input, output=recipe).score(
         answer_relevancy_checker
     ).to_be_greater_than(0.8)
 ```
 
-In this example we are now not only validating a boolean assertion, but also making sure that 80% of our samples keep an answer relevancy score above 0.8 from the Ragas Answer Relevancy Evaluator.
+In this example we are making sure that 80% of our samples keep an answer relevancy score above 0.8 from the Ragas Answer Relevancy Evaluator.
 
 # Contributing
 

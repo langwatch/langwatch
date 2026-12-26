@@ -6,6 +6,7 @@ import {
   codeEvaluatorConfigSchema,
   evaluatorEngineSchema,
   evaluatorsSchema,
+  isRetiredEvaluatorType,
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { Temporal } from "@langwatch/time";
@@ -65,10 +66,10 @@ export const evaluationRunMappingsSchema: EvaluationRunMappingsSchema =
   evaluationRunMappingsSchemaDefinition;
 export type EvaluationRunMappings = z.infer<typeof evaluationRunMappingsSchema>;
 
-/** Which evaluator a re-score names: a built-in id, or a project's own. */
+/** Which evaluator a re-score names: a built-in id, a retired one or a project's own. */
 const evaluationRunEvaluatorTypeSchemaDefinition = z.union([
   evaluatorsSchema.keyof(),
-  z.string().refine((value) => value.startsWith("custom/")),
+  z.string().refine((value) => value.startsWith("custom/") || isRetiredEvaluatorType(value)),
 ]);
 export interface EvaluationRunEvaluatorTypeSchema extends Named<
   typeof evaluationRunEvaluatorTypeSchemaDefinition

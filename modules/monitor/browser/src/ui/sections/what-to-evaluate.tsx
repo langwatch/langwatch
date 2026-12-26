@@ -3,22 +3,26 @@
  * The tabs and their notices are the design system's; the statement and its parse come from
  * useWhatToEvaluate.
  */
+import { VStack } from "@langwatch/design-system/primitives";
 import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 import type { ComponentProps } from "react";
 
 import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
+import type { LangyEdit } from "../../behavior/use-langy-edit.ts";
 import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
+import type { LitParts, MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
 import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
 import { UPSTREAM_VARIABLE_NAMES } from "../../model/online-evaluation-variable-mapping.ts";
 import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+import { EditWithLangy } from "./edit-with-langy.tsx";
 
 type StatementTabs = ComponentProps<typeof StatementEditorTabs>;
 
@@ -78,12 +82,14 @@ function PlainWordsPane({
   reading,
   levelSettings,
   isUpstream,
+  lit,
 }: {
   what: WhatToEvaluate;
   projectId: string | undefined;
   reading: SentenceReading | undefined;
   levelSettings: LevelSettingsValue;
   isUpstream: boolean;
+  lit: LitParts;
 }) {
   const projectFields = useProjectFields({ projectId });
   return (
@@ -95,6 +101,7 @@ function PlainWordsPane({
       levelSettings={levelSettings}
       projectFields={projectFields}
       reservedNames={isUpstream ? UPSTREAM_VARIABLE_NAMES : []}
+      lit={lit}
     />
   );
 }
@@ -104,6 +111,8 @@ export function WhatToEvaluateSection({
   reading,
   endRuleIssues,
   unreadNames,
+  matched,
+  langy,
   renderFrame = numberedFrame,
 }: {
   /** What the tabs and the open one are drawn in; absent, the editor's first section. */
@@ -115,16 +124,23 @@ export function WhatToEvaluateSection({
   reading?: SentenceReading;
   /** What stops the end rule from being saved, shown on its controls. */
   endRuleIssues?: EndRuleIssues | undefined;
+  /** How many items the statement matches a day, shown beside what Langy changed. */
+  matched?: MatchedItems | undefined;
+  /** Edit with Langy and the tab open, held where the statement is: this section may unmount. */
+  langy: LangyEdit;
 }) {
-  const isMicrobatchOn = useMonitorHost().isEditorEnabled() === true;
+  const host = useMonitorHost();
+  const isMicrobatchOn = host.isEditorEnabled() === true;
   const upstreamIds = what.runsAfter;
   const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
-  const projectId = useMonitorHost().scope().projectId;
+  const projectId = host.scope().projectId;
+  const canEditWithLangy = isMicrobatchOn && host.hasPermission("evaluations:manage");
   const renderInput = lentQueryInput({
     projectId,
     isBatch: what.isBatch,
+    litLines: langy.litLines,
   });
   const levelSettings: LevelSettingsValue = {
     level: what.level,
@@ -143,9 +159,11 @@ export function WhatToEvaluateSection({
   return (
     <StatementEditorTabs
       tabs={TABS}
+      tab={langy.tab}
+      onTabChange={langy.setTab}
       check={what.check}
       isEditableInWords={what.isEditableInWords}
-      isBeyondWords={what.isBeyondWords}
+      isBeyondWords={langy.isBeyondWords}
       onRetry={what.retry}
       query={{
         statement: what.statement,
@@ -161,6 +179,7 @@ export function WhatToEvaluateSection({
             reading={reading}
             levelSettings={levelSettings}
             isUpstream={isUpstream}
+            lit={langy.litParts}
           />
         ),
         variables: (
@@ -173,7 +192,19 @@ export function WhatToEvaluateSection({
           />
         ),
       }}
-      renderFrame={renderFrame}
+      renderFrame={({ tabs, body }) =>
+        renderFrame({
+          tabs,
+          body: (
+            <VStack align="stretch" gap={2}>
+              {body}
+              {canEditWithLangy && projectId && (
+                <EditWithLangy edit={langy} what={what} projectId={projectId} matched={matched} />
+              )}
+            </VStack>
+          ),
+        })
+      }
     />
   );
 }

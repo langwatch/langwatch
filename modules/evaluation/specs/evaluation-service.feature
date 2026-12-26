@@ -78,10 +78,10 @@ Feature: Evaluation service boundary
 
   @unit
   Scenario: The evaluator inventory names what this install and this project lack
-    Given an evaluator this install left out and a project with no Azure Safety provider
+    Given an organization that may not run PII detection and a project with no Azure Safety provider
     When a caller lists the evaluators
     Then each Azure evaluator names both Azure credentials as missing
-    And the evaluator left out says so, apart from being unconfigured
+    And PII detection says what it needs, apart from being unconfigured
     And every other evaluator's missing variables come from this install's environment
 
   @unit

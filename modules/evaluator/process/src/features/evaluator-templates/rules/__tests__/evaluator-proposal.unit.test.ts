@@ -94,6 +94,18 @@ describe("proposalSystemPrompt()", () => {
     for (const reads of shape.reads.options) expect(prompt).toContain(`${reads} reads`);
   });
 
+  /** @scenario "Describing what a shipped template checks proposes that template's words" */
+  it("asks for an example as it is when it already checks what is described", () => {
+    const prompt = proposalSystemPrompt();
+
+    expect(prompt).toContain(
+      "When an example already checks what the user describes, answer with that example as it is.",
+    );
+    expect(proposalExamplesOf(EVALUATOR_TEMPLATES).map(({ name }) => name)).toContain(
+      "Replies in the right language",
+    );
+  });
+
   /** @scenario "The proposal instructions copy the shipped templates" */
   it("carries every shipped yes or no decision template as an example", () => {
     const prompt = proposalSystemPrompt();

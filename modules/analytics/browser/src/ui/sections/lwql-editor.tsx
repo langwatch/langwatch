@@ -22,6 +22,7 @@ const MonacoEditor = lazy(() => import("@monaco-editor/react"));
 
 const NO_PARAMETERS: readonly LwqlParameter[] = [];
 const NO_MARKERS: readonly LwqlEditorMarker[] = [];
+const NO_LINES: readonly number[] = [];
 
 const EDITOR_OPTIONS: editor.IStandaloneEditorConstructionOptions = {
   minimap: { enabled: false },
@@ -43,6 +44,8 @@ export type LwqlEditorProps = Readonly<{
   height?: string | number;
   readOnly?: boolean;
   markers?: readonly LwqlEditorMarker[];
+  /** The lines, from 1, drawn as just changed. */
+  litLines?: readonly number[];
   /** Bound parameters the host offers and colours: reserved, declared, and the rest undeclared. */
   parameters?: readonly LwqlParameter[];
   /** What a screen reader calls the editor. */
@@ -58,6 +61,7 @@ export function LwqlEditor({
   height = "100%",
   readOnly = false,
   markers = NO_MARKERS,
+  litLines = NO_LINES,
   parameters = NO_PARAMETERS,
   ariaLabel,
   ariaDescribedBy,
@@ -66,8 +70,9 @@ export function LwqlEditor({
   const [mounted, setMounted] = useState<LwqlMountedEditor | null>(null);
   const modelPath = `inmemory://lwql/${useId().replaceAll(":", "")}.lwql`;
 
-  useLwqlModelSync({ mounted, schema, parameters, markers, value });
+  // The text goes in first: marks and lit lines are placed on the statement they belong to.
   useEditorValueSync({ editor: mounted?.editor, value });
+  useLwqlModelSync({ mounted, schema, parameters, markers, litLines, value });
   useEffect(() => {
     const input = mounted?.editor.getDomNode()?.querySelector("textarea");
     if (!input) return;

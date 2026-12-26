@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * @see modules/evaluation/specs/language-detection-in-nlpgo.feature
+ * @see specs/nlp-go/worker-start.feature
  * Live channels are built only over live stores (§7), so a secret one reads without its module
  * declaring it refuses the boot here and in no memory boot.
  */
