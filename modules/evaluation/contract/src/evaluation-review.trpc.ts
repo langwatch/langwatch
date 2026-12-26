@@ -40,8 +40,14 @@ export const evaluationReviewTrpc = defineTrpcContract("evaluationReviews")
   .withInput(removeReviewExampleInputSchema)
   .withOutput(reviewExamplesHeldSchema)
 
-  /** The Review tab: the judge's examples, the open batch and the finished ones. */
-  .query("getReviews")
+  // An example follows its correction in the worker, so these events make the listed ones stale.
+  // Named as text: annotation's contract depends on user's, and so on this one.
+  .query("getReviews", {
+    invalidatedBy: [
+      { event: "lw.annotation.updated", scope: "projectId" },
+      { event: "lw.annotation.deleted", scope: "projectId" },
+    ],
+  })
   .withInput(evaluationReviewsInputSchema)
   .withOutput(evaluationReviewsSchema)
 
@@ -50,7 +56,7 @@ export const evaluationReviewTrpc = defineTrpcContract("evaluationReviews")
   .withInput(evaluationReviewsInputSchema)
   .withOutput(startedReviewBatchSchema)
 
-  /** Reviews one result of the open batch as right; a corrected one stays corrected. */
+  /** Reviews one result of the open batch as right, or keeps another person's correction shown. */
   .mutation("agree")
   .withInput(agreeWithResultInputSchema)
   .withOutput(reviewCountsSchema)

@@ -32,11 +32,27 @@ Feature: Reviewing an online evaluation's results on its page
     Then they can agree with their own, and not with the other person's
 
   @integration
+  Scenario: Another person's correction made before the batch shows on its result
+    Given a result another person corrected before the batch, which the batch shows as not reviewed
+    When a person opens it
+    Then it says who corrected it, and to what, and there is no Agree
+    And they can keep that correction as the review, or disagree themselves
+
+  @integration
+  Scenario: A result that no longer exists asks for no review
+    Given an open batch with a result that no longer exists
+    When a person opens Review
+    Then its row says so, and the batch says how many are gone
+    And the next result to review opens in its place
+    And opening it offers neither Agree nor Disagree
+
+  @integration
   Scenario: A correction made before the batch shows on its result
     Given a result a person corrected before the batch, which the batch shows as not reviewed
     When they open it
     Then it says how they corrected it, and that Agree deletes that and the example made from it
     And they can agree only once the result is read as it is now
+    And agreeing names the correction shown, so another one is never deleted
 
   @integration
   Scenario: A batch with enough reviews can be finished

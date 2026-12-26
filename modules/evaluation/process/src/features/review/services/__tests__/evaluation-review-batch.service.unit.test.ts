@@ -19,19 +19,31 @@ import {
 } from "./evaluation-review.fixture.ts";
 
 const EVALUATION = { projectId: PROJECT_ID, monitorId: MONITOR_ID };
+/** A result shown without a correction. */
+const NONE_SHOWN = { projectId: PROJECT_ID, ownCorrectionId: null, otherCorrectionId: null };
 const DAY_MS = 86_400_000;
 
 function setUpBatch({ size = 60 }: { size?: number } = {}) {
   const sample = itemsOf(size);
   const runs = sample.map(({ evaluationId, traceId }) => runOf({ evaluationId, traceId }));
   const set = setUpReviews({ sample, runs });
+  /** Opens a result and agrees with it as it was shown. */
+  const agree = async (batchId: string, index: number, by = ANN) => {
+    const result = { projectId: PROJECT_ID, evaluationId: `evaluation-${index}` };
+    const { correction, otherCorrection } = await set.corrections.getResult(result, by);
+    const shown = {
+      ownCorrectionId: correction?.annotationId ?? null,
+      otherCorrectionId: otherCorrection?.annotationId ?? null,
+    };
+    return set.batches.agree({ ...result, ...shown, batchId }, by);
+  };
   const agreeWith = async (batchId: string, from: number, to: number) => {
-    for (let index = from; index <= to; index += 1) {
-      await set.batches.agree(
-        { projectId: PROJECT_ID, batchId, evaluationId: `evaluation-${index}` },
-        ANN,
-      );
-    }
+    for (let index = from; index <= to; index += 1) await agree(batchId, index);
+  };
+  /** The result's trace is deleted, or passes its retention. */
+  const lose = (index: number) => {
+    const at = runs.findIndex(({ evaluationId }) => evaluationId === `evaluation-${index}`);
+    runs.splice(at, 1);
   };
   const correct = (index: number, by = BEN) =>
     set.corrections.correct(
@@ -43,7 +55,7 @@ function setUpBatch({ size = 60 }: { size?: number } = {}) {
       },
       by,
     );
-  return { ...set, agreeWith, correct };
+  return { ...set, agree, agreeWith, correct, lose };
 }
 
 /** One batch window that judged trace-1 twice and trace-2 once, as stored. */
@@ -108,6 +120,7 @@ describe("Feature: People review what an online evaluation answered in batches",
         score: null,
         label: null,
         review: null,
+        isGone: false,
       });
     });
 
@@ -189,12 +202,12 @@ describe("Feature: People review what an online evaluation answered in batches",
 
     /** @scenario "A person takes their own correction back" */
     it("counts the person's agreement in place of their correction, and deletes that", async () => {
-      const { batches, correct, annotations } = setUpBatch();
+      const { batches, agree, correct, annotations } = setUpBatch();
       const { batchId } = await batches.startBatch(EVALUATION, ANN);
       await correct(1);
       await correct(2);
 
-      await batches.agree({ projectId: PROJECT_ID, batchId, evaluationId: "evaluation-1" }, BEN);
+      await agree(batchId, 1, BEN);
 
       const { openBatch } = await batches.getReviews(EVALUATION, BEN);
       expect(openBatch).toMatchObject({ reviewed: 2, agreed: 1, corrected: 1 });
@@ -204,15 +217,11 @@ describe("Feature: People review what an online evaluation answered in batches",
 
     /** @scenario "A person takes their own correction back" */
     it("deletes a correction the person made before the batch, its example with it", async () => {
-      const { batches, correct, corrections, annotations, followed } = setUpBatch();
+      const { batches, agree, correct, annotations, followed } = setUpBatch();
       const { annotationId } = await correct(1);
       const { batchId } = await batches.startBatch(EVALUATION, ANN);
-      const result = { projectId: PROJECT_ID, evaluationId: "evaluation-1" };
-      expect(await corrections.getResult(result, BEN)).toMatchObject({
-        correction: { annotationId },
-      });
 
-      await batches.agree({ ...result, batchId }, BEN);
+      await agree(batchId, 1, BEN);
 
       const { openBatch } = await batches.getReviews(EVALUATION, BEN);
       expect(openBatch).toMatchObject({ reviewed: 1, agreed: 1, corrected: 0 });
@@ -221,18 +230,143 @@ describe("Feature: People review what an online evaluation answered in batches",
     });
 
     /** @scenario "An agreement never replaces another person's correction" */
-    it("counts the other person's correction when one of two people who corrected agrees", async () => {
-      const { batches, correct, annotations } = setUpBatch();
+    it("counts the other person's correction when one of two takes theirs back", async () => {
+      const { batches, agree, correct, annotations } = setUpBatch();
       const { batchId } = await batches.startBatch(EVALUATION, ANN);
       await correct(1, ANN);
       await correct(1, BEN);
 
-      await batches.agree({ projectId: PROJECT_ID, batchId, evaluationId: "evaluation-1" }, BEN);
+      await agree(batchId, 1, BEN);
 
       const { openBatch } = await batches.getReviews(EVALUATION, BEN);
       expect(openBatch).toMatchObject({ reviewed: 1, agreed: 0, corrected: 1, people: ["Ann"] });
       expect(openBatch?.items[0]?.review).toMatchObject({ outcome: "corrected", by: "Ann" });
       expect(annotations.map(({ userId }) => userId)).toEqual([ANN.id]);
+    });
+
+    /** @scenario "An agreement never replaces another person's correction" */
+    it("shows a correction another person made before the batch, and keeps it as theirs", async () => {
+      const { batches, corrections, agree, correct } = setUpBatch();
+      const { annotationId } = await correct(1, ANN);
+      const { batchId } = await batches.startBatch(EVALUATION, BEN);
+
+      const result = { projectId: PROJECT_ID, evaluationId: "evaluation-1" };
+      expect(await corrections.getResult(result, BEN)).toMatchObject({
+        correction: null,
+        otherCorrection: { annotationId, by: "Ann", correction: { passed: false }, note: "" },
+      });
+      await agree(batchId, 1, BEN);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, BEN);
+      expect(openBatch?.items[0]?.review).toEqual({
+        outcome: "corrected",
+        by: "Ann",
+        isOwn: false,
+      });
+    });
+
+    /** @scenario "Agreeing is refused when the corrections are not the ones shown" */
+    it.each([
+      ["the person corrected it since", BEN],
+      ["another person corrected it since", ANN],
+    ])("refuses, and keeps the correction, when %s", async (_when, corrector) => {
+      const { batches, correct, annotations } = setUpBatch();
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      await correct(1, corrector);
+
+      await expect(
+        batches.agree({ ...NONE_SHOWN, batchId, evaluationId: "evaluation-1" }, BEN),
+      ).rejects.toMatchObject({ code: "online_evaluation_review_correction_changed" });
+
+      expect(annotations).toHaveLength(1);
+      const { openBatch } = await batches.getReviews(EVALUATION, BEN);
+      expect(openBatch).toMatchObject({ reviewed: 1, agreed: 0, corrected: 1 });
+    });
+
+    /** @scenario "Agreeing is refused when the corrections are not the ones shown" */
+    it("refuses when the person has two corrections of it, and deletes neither", async () => {
+      const { batches, agree, correct, annotations } = setUpBatch();
+      await correct(1, BEN);
+      annotations.push({ ...annotations[0]!, id: "annotation-saved-at-once" });
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+
+      await expect(agree(batchId, 1, BEN)).rejects.toMatchObject({
+        code: "online_evaluation_review_correction_changed",
+      });
+
+      expect(annotations).toHaveLength(2);
+      const { openBatch } = await batches.getReviews(EVALUATION, BEN);
+      expect(openBatch?.items[0]?.review).toBeNull();
+    });
+
+    /** @scenario "A result that no longer exists does not hold a batch open" */
+    it("finishes a batch of 3 with 2 reviews when the third is gone", async () => {
+      const { batches, agreeWith, lose } = setUpBatch({ size: 3 });
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      const batch = { projectId: PROJECT_ID, batchId };
+      await agreeWith(batchId, 1, 2);
+      await expect(batches.finishBatch(batch)).rejects.toMatchObject({
+        code: "online_evaluation_review_unfinished",
+        meta: { required: 3, remaining: 1 },
+      });
+
+      lose(3);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, ANN);
+      expect(openBatch).toMatchObject({ size: 3, reviewed: 2, required: 2 });
+      expect(openBatch?.items.map(({ isGone }) => isGone)).toEqual([false, false, true]);
+      expect(await batches.finishBatch(batch)).toMatchObject({
+        reviewed: 2,
+        agreed: 2,
+        corrected: 0,
+        required: 2,
+      });
+    });
+
+    /** @scenario "A result that no longer exists does not hold a batch open" */
+    it("keeps the review of a result that is gone since", async () => {
+      const { batches, agreeWith, lose } = setUpBatch({ size: 2 });
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      await agreeWith(batchId, 1, 1);
+
+      lose(1);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, ANN);
+      expect(openBatch).toMatchObject({ reviewed: 1, agreed: 1, required: 2 });
+      expect(openBatch?.items[0]?.isGone).toBe(false);
+    });
+
+    /** @scenario "A result that no longer exists does not hold a batch open" */
+    it("finishes a batch whose results are all gone, and shows no number for it", async () => {
+      const { batches, lose } = setUpBatch({ size: 3 });
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      for (const index of [1, 2, 3]) lose(index);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, ANN);
+      expect(openBatch).toMatchObject({ reviewed: 0, required: 0 });
+      await batches.finishBatch({ projectId: PROJECT_ID, batchId });
+
+      expect(await batches.getReviews(EVALUATION, ANN)).toMatchObject({
+        openBatch: null,
+        finishedBatches: [],
+      });
+    });
+
+    /** @scenario "Results that cannot be read now are not taken as gone" */
+    it("waits for every result while they cannot be read", async () => {
+      const { batches, agreeWith, lose, outage } = setUpBatch({ size: 3 });
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      await agreeWith(batchId, 1, 2);
+      lose(3);
+      outage.isOn = true;
+
+      const { openBatch } = await batches.getReviews(EVALUATION, ANN);
+      expect(openBatch).toMatchObject({ reviewed: 2, required: 3 });
+      expect(openBatch?.items.map(({ isGone }) => isGone)).toEqual([false, false, false]);
+      await expect(batches.finishBatch({ projectId: PROJECT_ID, batchId })).rejects.toThrow(
+        "The results could not be read",
+      );
+      expect((await batches.getReviews(EVALUATION, ANN)).openBatch).not.toBeNull();
     });
 
     /** @scenario "A batch finishes once enough of it is reviewed" */
@@ -262,7 +396,7 @@ describe("Feature: People review what an online evaluation answered in batches",
 
       const [finished, agreed] = await Promise.allSettled([
         batches.finishBatch({ projectId: PROJECT_ID, batchId }),
-        batches.agree({ projectId: PROJECT_ID, batchId, evaluationId: "evaluation-21" }, BEN),
+        batches.agree({ ...NONE_SHOWN, batchId, evaluationId: "evaluation-21" }, BEN),
       ]);
 
       expect(finished).toMatchObject({ status: "fulfilled", value: { reviewed: 20 } });
@@ -289,10 +423,13 @@ describe("Feature: People review what an online evaluation answered in batches",
       const refused = { code: "online_evaluation_review_batch_not_found" };
 
       await expect(
-        batches.agree({ projectId: PROJECT_ID, batchId, evaluationId: "elsewhere" }, ANN),
+        batches.agree({ ...NONE_SHOWN, batchId, evaluationId: "elsewhere" }, ANN),
       ).rejects.toMatchObject(refused);
       await expect(
-        batches.agree({ projectId: "other", batchId, evaluationId: "evaluation-1" }, ANN),
+        batches.agree(
+          { ...NONE_SHOWN, projectId: "other", batchId, evaluationId: "evaluation-1" },
+          ANN,
+        ),
       ).rejects.toMatchObject(refused);
     });
   });

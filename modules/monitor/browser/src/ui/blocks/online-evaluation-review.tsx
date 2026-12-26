@@ -18,6 +18,7 @@ import {
   answerBadgeOf,
   batchFactsOf,
   disagreementWordsOf,
+  goneWordsOf,
   progressWordsOf,
   type ReviewExampleRow,
   type ReviewItem,
@@ -76,7 +77,9 @@ export function ReviewBatchCard({
             Review batch
           </Text>
           <Text textStyle="sm" color="fg.muted" data-testid="review-progress">
-            {[progressWordsOf(batch), smallBatchWordsOf(batch)].filter(Boolean).join(" ")}
+            {[progressWordsOf(batch), goneWordsOf(batch), smallBatchWordsOf(batch)]
+              .filter(Boolean)
+              .join(" ")}
           </Text>
         </VStack>
         <Spacer />

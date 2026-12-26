@@ -3,7 +3,11 @@ import {
   type AnnotationApi,
   AnnotationNotFoundError,
 } from "@langwatch/annotation-contract";
-import type { EvaluationRunData, ReviewBatchItem } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationRunData,
+  ReviewBatchItem,
+  TraceEvaluationData,
+} from "@langwatch/evaluation-contract";
 import {
   type Evaluator,
   type EvaluatorApi,
@@ -210,6 +214,12 @@ export function setUpReviews({
     evaluators,
   });
   const editorFlag = { isOnStrictly: async () => editorOn };
+  const users = createApiFixture<UserApi>({
+    getProfiles: (async ({ userIds }: { userIds: string[] }) =>
+      userIds.map((id) => ({ id, name: names.get(id) ?? null }))) as UserApi["getProfiles"],
+  });
+  /** The stored results' reads fail while this is set. */
+  const outage = { isOn: false };
   const batches = EvaluationReviewBatchService.create({
     batches: MemoryEvaluationReviewBatchRepository.create(),
     examples,
@@ -219,13 +229,21 @@ export function setUpReviews({
         return sample.slice(0, query.limit);
       },
     },
+    runs: {
+      findRunsOfTraces: async ({ traceIds }) => {
+        if (outage.isOn) throw new Error("The results could not be read");
+        return runs
+          .filter(({ traceId }) => traceId !== null && traceIds.includes(traceId))
+          .map(({ inputs: _inputs, ...run }): TraceEvaluationData => ({
+            ...run,
+            timestamps: { scheduledAt: null, startedAt: null, completedAt: null },
+          }));
+      },
+    },
     windows: stored?.windows ?? MemoryEvaluationBatchWindowRepository.create(),
     monitors,
     evaluators,
-    users: createApiFixture<UserApi>({
-      getProfiles: (async ({ userIds }: { userIds: string[] }) =>
-        userIds.map((id) => ({ id, name: names.get(id) ?? null }))) as UserApi["getProfiles"],
-    }),
+    users,
     traces,
     annotations: annotations.api,
     editorFlag,
@@ -241,6 +259,7 @@ export function setUpReviews({
     monitors,
     evaluators,
     traces,
+    users,
     batches,
     examples,
     editorFlag,
@@ -254,5 +273,6 @@ export function setUpReviews({
     held,
     followed,
     sampled,
+    outage,
   };
 }

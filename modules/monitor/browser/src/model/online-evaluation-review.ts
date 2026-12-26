@@ -59,21 +59,39 @@ export function batchFactsOf({
   return [...version, ...(names ? [`by ${names}`] : [])].join(", ");
 }
 
+/** How many unreviewed results are gone, so the batch does not wait for them. */
+export function goneWordsOf({ items }: Pick<ReviewBatch, "items">): string {
+  const gone = items.filter(({ isGone }) => isGone).length;
+  if (gone === 0) return "";
+  return gone === 1 ? "1 result no longer exists." : `${gone} results no longer exist.`;
+}
+
 /** Whether a person may agree: it has no review yet, or they take back their own correction. */
 export function canAgreeWith({ review }: ReviewItem): boolean {
   return review === null || (review.outcome === "corrected" && review.isOwn);
 }
 
+type Corrections = Pick<ReviewResult, "correction" | "otherCorrection">;
+
+/** Another person's correction of the opened result, which no agreement replaces. */
+export function otherCorrectionWordsOf({ otherCorrection }: Corrections): string {
+  if (!otherCorrection) return "";
+  const { by, note, correction } = otherCorrection;
+  return `${by ?? "Someone"} corrected this result: ${describeAnnotationRemark({ comment: note, correction })}`;
+}
+
 /** The person's own correction of the opened result, and what agreeing does to it. */
-export function ownCorrectionWordsOf({ correction }: Pick<ReviewResult, "correction">): string {
+export function ownCorrectionWordsOf({ correction, otherCorrection }: Corrections): string {
   if (!correction) return "";
   const { note, isExample } = correction;
   const remark = describeAnnotationRemark({ comment: note, correction: correction.correction });
-  const deleted = isExample ? "it and the example made from it" : "it";
-  return `You corrected this result: ${remark.replace(/\.$/, "")}. Agree deletes ${deleted}.`;
+  const words = `You corrected this result: ${remark.replace(/\.$/, "")}.`;
+  if (otherCorrection) return words;
+  return `${words} Agree deletes ${isExample ? "it and the example made from it" : "it"}.`;
 }
 
-export function reviewWordsOf({ review }: ReviewItem): string {
+export function reviewWordsOf({ review, isGone }: ReviewItem): string {
+  if (isGone) return "No longer exists";
   if (!review) return "Not reviewed";
   const outcome = review.outcome === "agreed" ? "Agreed" : "Corrected";
   return review.by ? `${outcome} by ${review.by}` : outcome;
@@ -92,7 +110,7 @@ export function answerBadgeOf({ passed, label, score }: ReviewedAnswer): {
   return { text: score === null ? "Judged" : formatScore(score), palette: "blue" };
 }
 
-/** The result to review after one: the next that has no review, from the top again at the end. */
+/** The result to review after one: the next left to review, from the top again at the end. */
 export function nextToReviewOf({
   items,
   after,
@@ -102,7 +120,7 @@ export function nextToReviewOf({
 }): string | null {
   const at = items.findIndex(({ evaluationId }) => evaluationId === after);
   const inTurn = [...items.slice(at + 1), ...items.slice(0, Math.max(at, 0))];
-  return inTurn.find(({ review }) => review === null)?.evaluationId ?? null;
+  return inTurn.find(({ review, isGone }) => review === null && !isGone)?.evaluationId ?? null;
 }
 
 export type JudgedText = Readonly<{ name: string; text: string }>;

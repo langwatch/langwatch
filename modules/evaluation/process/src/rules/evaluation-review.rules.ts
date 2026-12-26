@@ -135,6 +135,26 @@ export function correctionsIn({
   );
 }
 
+/** The corrections of one result: the person's own, and those of other people. */
+export function correctionsBy({
+  userId,
+  ...found
+}: {
+  annotations: readonly Annotation[];
+  evaluationId: string;
+  userId: string;
+}): { own: Annotation[]; others: (Annotation & { userId: string })[] } {
+  const corrections = correctionsIn(found);
+  return {
+    own: corrections.filter((correction) => correction.userId === userId),
+    others: corrections.flatMap((correction) =>
+      correction.userId && correction.userId !== userId
+        ? [{ ...correction, userId: correction.userId }]
+        : [],
+    ),
+  };
+}
+
 /** Whether the judge has room for the correction's example; one it already holds is replaced. */
 export function exampleRoomOf({
   judge,
@@ -161,13 +181,19 @@ export function exampleVariablesOf(
   return Object.fromEntries(texts);
 }
 
+/** How a batch counts; an unreviewed result that no longer exists is not waited for. */
 export function reviewCountsOf({
   items,
   reviews,
+  goneIds = new Set(),
 }: {
   items: readonly { evaluationId: string }[];
   reviews: Readonly<Record<string, { outcome: "agreed" | "corrected" }>>;
+  goneIds?: ReadonlySet<string>;
 }): ReviewCounts {
+  const reviewable = items.filter(
+    ({ evaluationId }) => reviews[evaluationId] || !goneIds.has(evaluationId),
+  );
   const outcomes = items.flatMap(({ evaluationId }) => reviews[evaluationId]?.outcome ?? []);
   const agreed = outcomes.filter((outcome) => outcome === "agreed").length;
   return {
@@ -175,6 +201,6 @@ export function reviewCountsOf({
     reviewed: outcomes.length,
     agreed,
     corrected: outcomes.length - agreed,
-    required: Math.min(REVIEW_BATCH_REQUIRED, items.length),
+    required: Math.min(REVIEW_BATCH_REQUIRED, reviewable.length),
   };
 }

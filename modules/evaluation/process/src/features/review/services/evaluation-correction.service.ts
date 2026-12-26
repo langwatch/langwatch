@@ -3,11 +3,7 @@
  * the example a judge learns from it (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
-import {
-  type Annotation,
-  type AnnotationApi,
-  readAnnotationScoreOptions,
-} from "@langwatch/annotation-contract";
+import { type AnnotationApi, readAnnotationScoreOptions } from "@langwatch/annotation-contract";
 import {
   EvaluationExampleTextUnreadableError,
   EvaluationNotCorrectableError,
@@ -35,6 +31,7 @@ import {
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
 import {
   answerKindsOf,
@@ -42,7 +39,7 @@ import {
   exampleRoomOf,
   exampleVariablesOf,
   isExampleOf,
-  correctionsIn,
+  correctionsBy,
   type ReviewedJudge,
 } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
@@ -62,10 +59,13 @@ type EvaluationCorrectionDeps = Readonly<{
     "addJudgeExample" | "removeJudgeExample" | "getById" | "atLabelOrLatest"
   >;
   traces: Pick<TraceApi, "resolveViewerProtections">;
+  users: Pick<UserApi, "getProfiles">;
   batches: Pick<EvaluationReviewBatchService, "recordCorrection">;
   examples: Pick<EvaluationExampleFollowService, "followAtOnce">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
 }>;
+
+type Corrections = ReturnType<typeof correctionsBy>;
 
 /** A result with the online evaluation it belongs to, where it belongs to one. */
 type ReviewedRun = {
@@ -89,11 +89,12 @@ export class EvaluationCorrectionService {
   async getResult(input: ReviewResultInput, by: By): Promise<ReviewResult> {
     await this.assertEditorOn(input.projectId);
     const { run, monitor, judge } = await this.reviewedRun(input);
-    const [{ latestJudge }, own, protections] = await Promise.all([
+    const [{ latestJudge }, corrections, protections] = await Promise.all([
       this.reviewed.standingOf(monitor),
-      this.ownCorrection({ projectId: input.projectId, run, by }),
+      this.correctionsOf({ projectId: input.projectId, run, by }),
       this.deps.traces.resolveViewerProtections({ projectId: input.projectId, userId: by.id }),
     ]);
+    const [own] = corrections.own;
     return {
       evaluationId: run.evaluationId,
       traceId: run.traceId,
@@ -112,6 +113,7 @@ export class EvaluationCorrectionService {
             isExample: isExampleOf({ judge: latestJudge, annotationId: own.id }),
           }
         : null,
+      otherCorrection: await this.otherCorrectionIn(corrections),
     };
   }
 
@@ -134,7 +136,9 @@ export class EvaluationCorrectionService {
       });
     }
     const { correction } = read;
-    const own = await this.ownCorrection({ projectId, run, by });
+    const {
+      own: [own],
+    } = await this.correctionsOf({ projectId, run, by });
     const saved = { projectId, traceId: run.traceId, actorId: by.id, comment: note, correction };
     const { id: annotationId } = own
       ? await this.deps.annotations.updateReview({
@@ -255,7 +259,17 @@ export class EvaluationCorrectionService {
     }
   }
 
-  private async ownCorrection({
+  /** The other person's correction shown, with their name; the first, which a review keeps. */
+  private async otherCorrectionIn({
+    others: [other],
+  }: Corrections): Promise<ReviewResult["otherCorrection"]> {
+    if (!other?.correction) return null;
+    const { id: annotationId, userId, correction, comment } = other;
+    const [profile] = await this.deps.users.getProfiles({ userIds: [userId] });
+    return { annotationId, by: profile?.name ?? null, correction, note: comment ?? "" };
+  }
+
+  private async correctionsOf({
     projectId,
     run,
     by,
@@ -263,16 +277,15 @@ export class EvaluationCorrectionService {
     projectId: string;
     run: EvaluationRunData;
     by: By;
-  }): Promise<Annotation | undefined> {
-    if (run.traceId === null) return undefined;
+  }): Promise<Corrections> {
+    if (run.traceId === null) return { own: [], others: [] };
     const found = await this.deps.annotations.list({
       projectId,
       traceIds: [run.traceId],
       anchor: "all",
     });
     const { evaluationId } = run;
-    const corrections = correctionsIn({ annotations: found, evaluationId });
-    return corrections.find(({ userId }) => userId === by.id);
+    return correctionsBy({ annotations: found, evaluationId, userId: by.id });
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {

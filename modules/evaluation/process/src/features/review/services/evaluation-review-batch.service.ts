@@ -3,7 +3,7 @@
  * and the number that says how often the judge agrees with them (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
-import type { Annotation, AnnotationApi } from "@langwatch/annotation-contract";
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import {
   OnlineEvaluationsEditorNotEnabledError,
   REVIEW_BATCH_DAYS,
@@ -11,6 +11,7 @@ import {
   ReviewBatchClosedError,
   ReviewBatchNotFoundError,
   ReviewBatchUnfinishedError,
+  ReviewCorrectionChangedError,
   ReviewNoResultsError,
   type AgreeWithResultInput,
   type EvaluationReviews,
@@ -28,6 +29,7 @@ import {
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
@@ -40,10 +42,13 @@ import type {
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
 import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
-import { correctionsIn, reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
+import { correctionsBy, reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
+import type { EvaluationService } from "../../../services/evaluation.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationExampleFollowService } from "./evaluation-example-follow.service.ts";
 import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
+
+const logger = createLogger("langwatch:evaluation:review");
 
 const DAY_MS = 86_400_000;
 /** The finished batches the tab lists. */
@@ -51,10 +56,13 @@ const FINISHED_BATCHES_SHOWN = 10;
 
 type By = Readonly<{ id: string }>;
 type Names = ReadonlyMap<string, string>;
+type GoneIds = ReadonlySet<string>;
 
 type EvaluationReviewBatchDeps = Readonly<{
   batches: EvaluationReviewBatchRepository;
   results: Pick<OnlineEvaluationResultsRepository, "findReviewSample">;
+  /** Which results of a batch still exist: a trace can be deleted or pass its retention. */
+  runs: Pick<EvaluationService, "findRunsOfTraces">;
   /** Which batch windows count conversations, so an item judged again there is sampled once. */
   windows: Pick<EvaluationBatchWindowRepository, "findUnits">;
   monitors: Pick<MonitorApi, "getById">;
@@ -91,7 +99,10 @@ export class EvaluationReviewBatchService {
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
     ]);
     const { latestJudge: judge, latestVersion: examplesVersion, runningVersion } = standing;
-    const names = await this.namesIn([...(open ? [open] : []), ...finished]);
+    const [names, goneIds] = await Promise.all([
+      this.namesIn([...(open ? [open] : []), ...finished]),
+      open ? this.goneWhereReadable({ projectId, batch: open }) : NONE_GONE,
+    ]);
     const examples = judge.kind === "judge" ? judgeExamplesOf(judge.engine) : [];
     const readsContent = canReadEvaluationContent(protections);
     return {
@@ -101,8 +112,11 @@ export class EvaluationReviewBatchService {
       runningVersion,
       heldOnLabel: runningVersion === examplesVersion ? null : (monitor.evaluatorLabel ?? null),
       maxExamples: JUDGE_EXAMPLES_MAX,
-      openBatch: open ? batchOf({ record: open, names, by }) : null,
-      finishedBatches: finished.map((record) => summaryOf({ record, names })),
+      openBatch: open ? batchOf({ record: open, names, by, goneIds }) : null,
+      // One finished without a review, as all its results were gone, has no number to show.
+      finishedBatches: finished
+        .filter(({ reviews }) => Object.keys(reviews).length > 0)
+        .map((record) => summaryOf({ record, names })),
     };
   }
 
@@ -149,45 +163,52 @@ export class EvaluationReviewBatchService {
   }
 
   /**
-   * The person who corrected a result takes that back by agreeing. While another person's
-   * correction of it stands, the result still counts as corrected, by them.
+   * Agreeing deletes the person's own correction. While another person's stands, the result counts
+   * as corrected, by them. Corrections other than those the page showed refuse it.
    */
-  async agree(
-    { projectId, batchId, evaluationId }: AgreeWithResultInput,
-    by: By,
-  ): Promise<ReviewCounts> {
+  async agree(input: AgreeWithResultInput, by: By): Promise<ReviewCounts> {
+    const { projectId, batchId, evaluationId, ownCorrectionId, otherCorrectionId } = input;
     await this.assertEditorOn(projectId);
     const batch = await this.openBatch({ projectId, batchId });
     const item = batch.items.find((held) => held.evaluationId === evaluationId);
     if (!item) throw new ReviewBatchNotFoundError(batchId);
-    const corrections = await this.correctionsOf({ projectId, item });
-    const own = corrections.filter(({ userId }) => userId === by.id);
-    const [standing] = corrections.flatMap(({ id: annotationId, userId }) =>
-      userId && userId !== by.id ? [{ annotationId, userId }] : [],
-    );
+    const {
+      own: [own, ...moreOwn],
+      others: [other],
+    } = await this.correctionsOf({ projectId, item, by });
+    const isAsShown =
+      moreOwn.length === 0 &&
+      (own?.id ?? null) === ownCorrectionId &&
+      (other?.id ?? null) === otherCorrectionId;
+    if (!isAsShown) throw new ReviewCorrectionChangedError(evaluationId);
     const at = this.nowMs();
     const recording = await this.deps.batches.recordReview({
       projectId,
       id: batchId,
       evaluationId,
-      review: standing
-        ? { outcome: "corrected", ...standing, at }
+      review: other
+        ? { outcome: "corrected", userId: other.userId, annotationId: other.id, at }
         : { outcome: "agreed", userId: by.id, annotationId: null, at },
     });
     if (recording === "closed") throw new ReviewBatchClosedError(batchId);
-    if (recording === "recorded") await this.dropCorrections({ projectId, own });
+    if (own && recording === "recorded") {
+      await this.dropCorrection({ projectId, annotationId: own.id });
+    }
     return this.countsOf({ projectId, batchId });
   }
 
   async finishBatch({ projectId, batchId }: ReviewBatchInput): Promise<ReviewCounts> {
     await this.assertEditorOn(projectId);
-    const counts = reviewCountsOf(await this.openBatch({ projectId, batchId }));
-    const { reviewed, required } = counts;
+    const batch = await this.openBatch({ projectId, batchId });
+    const waited = reviewCountsOf(batch);
+    const goneIds =
+      waited.reviewed < waited.required ? await this.goneIn({ projectId, batch }) : NONE_GONE;
+    const { reviewed, required } = reviewCountsOf({ ...batch, goneIds });
     if (reviewed < required) {
       throw new ReviewBatchUnfinishedError({ required, remaining: required - reviewed });
     }
     await this.deps.batches.close({ projectId, id: batchId, nowMs: this.nowMs() });
-    return this.countsOf({ projectId, batchId });
+    return this.countsOf({ projectId, batchId, goneIds });
   }
 
   /** Marks a corrected result as reviewed where the evaluation's open batch holds it. */
@@ -214,33 +235,59 @@ export class EvaluationReviewBatchService {
     });
   }
 
+  /** The unreviewed results that no longer exist; a read that fails throws, and says neither. */
+  private async goneIn({
+    projectId,
+    batch: { items, reviews },
+  }: {
+    projectId: string;
+    batch: ReviewBatchRecord;
+  }): Promise<GoneIds> {
+    const waiting = items.filter(({ evaluationId }) => !reviews[evaluationId]);
+    const runs = await this.deps.runs.findRunsOfTraces({
+      tenantId: projectId,
+      traceIds: [...new Set(waiting.map(({ traceId }) => traceId))],
+      withInputs: false,
+    });
+    const kept = new Set(runs.map(({ evaluationId }) => evaluationId));
+    return new Set(waiting.map((item) => item.evaluationId).filter((id) => !kept.has(id)));
+  }
+
+  /** For showing a batch: where the results cannot be read now, none is called gone. */
+  private async goneWhereReadable(input: {
+    projectId: string;
+    batch: ReviewBatchRecord;
+  }): Promise<GoneIds> {
+    try {
+      return await this.goneIn(input);
+    } catch (error) {
+      const { projectId, batch } = input;
+      logger.warn({ projectId, batchId: batch.id, error }, "A batch's results could not be read");
+      return NONE_GONE;
+    }
+  }
+
   private async correctionsOf({
     projectId,
     item: { traceId, evaluationId },
+    by,
   }: {
     projectId: string;
     item: ReviewBatchItem;
-  }): Promise<Annotation[]> {
+    by: By;
+  }): Promise<ReturnType<typeof correctionsBy>> {
     const annotations = await this.deps.annotations.list({
       projectId,
       traceIds: [traceId],
       anchor: "all",
     });
-    return correctionsIn({ annotations, evaluationId });
+    return correctionsBy({ annotations, evaluationId, userId: by.id });
   }
 
   /** The person agrees now, so their correction of the result goes, and its example with it. */
-  private async dropCorrections({
-    projectId,
-    own,
-  }: {
-    projectId: string;
-    own: readonly Annotation[];
-  }): Promise<void> {
-    for (const { id } of own) {
-      await this.deps.annotations.delete({ id, projectId });
-      await this.deps.examples.followAtOnce({ projectId, annotationId: id });
-    }
+  private async dropCorrection(input: { projectId: string; annotationId: string }): Promise<void> {
+    await this.deps.annotations.delete({ id: input.annotationId, projectId: input.projectId });
+    await this.deps.examples.followAtOnce(input);
   }
 
   private async openBatch({ projectId, batchId }: ReviewBatchInput): Promise<ReviewBatchRecord> {
@@ -250,10 +297,17 @@ export class EvaluationReviewBatchService {
     return batch;
   }
 
-  private async countsOf({ projectId, batchId }: ReviewBatchInput): Promise<ReviewCounts> {
+  private async countsOf({
+    projectId,
+    batchId,
+    goneIds,
+  }: ReviewBatchInput & { goneIds?: GoneIds }): Promise<ReviewCounts> {
     const [batch] = await this.deps.batches.findById({ projectId, id: batchId });
     if (!batch) throw new ReviewBatchNotFoundError(batchId);
-    return reviewCountsOf(batch);
+    return reviewCountsOf({
+      ...batch,
+      goneIds: goneIds ?? (await this.goneWhereReadable({ projectId, batch })),
+    });
   }
 
   private async namesIn(batches: readonly ReviewBatchRecord[]): Promise<Names> {
@@ -273,6 +327,8 @@ export class EvaluationReviewBatchService {
     return (this.deps.now?.() ?? nowInstant()).epochMilliseconds;
   }
 }
+
+const NONE_GONE: GoneIds = new Set();
 
 function holds({
   batch,
@@ -296,9 +352,11 @@ function peopleIn({ createdById, reviews }: ReviewBatchRecord): string[] {
 function summaryOf({
   record,
   names,
+  goneIds = NONE_GONE,
 }: {
   record: ReviewBatchRecord;
   names: Names;
+  goneIds?: GoneIds;
 }): ReviewBatchSummary {
   return {
     id: record.id,
@@ -306,7 +364,7 @@ function summaryOf({
     createdAt: record.createdAtMs,
     closedAt: record.closedAtMs,
     people: peopleIn(record).flatMap((id) => names.get(id) ?? []),
-    ...reviewCountsOf(record),
+    ...reviewCountsOf({ ...record, goneIds }),
   };
 }
 
@@ -314,19 +372,22 @@ function batchOf({
   record,
   names,
   by: { id: callerId },
+  goneIds,
 }: {
   record: ReviewBatchRecord;
   names: Names;
   by: By;
+  goneIds: GoneIds;
 }): ReviewBatch {
   return {
-    ...summaryOf({ record, names }),
+    ...summaryOf({ record, names, goneIds }),
     items: record.items.map((item) => {
       const review = record.reviews[item.evaluationId];
-      if (!review) return { ...item, review: null };
+      const isGone = goneIds.has(item.evaluationId);
+      if (!review) return { ...item, review: null, isGone };
       const { outcome, userId } = review;
       const by = names.get(userId) ?? null;
-      return { ...item, review: { outcome, by, isOwn: userId === callerId } };
+      return { ...item, review: { outcome, by, isOwn: userId === callerId }, isGone };
     }),
   };
 }

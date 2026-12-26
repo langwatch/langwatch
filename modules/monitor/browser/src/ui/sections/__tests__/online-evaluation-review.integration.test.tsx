@@ -240,6 +240,7 @@ function openBatch({
         score: null,
         label: null,
         review: outcome ? { outcome, by: "Ann", isOwn } : null,
+        isGone: false,
       };
     }),
   };
@@ -256,6 +257,7 @@ const RESULT: ReviewResult = {
   reasoning: "The refund is within 30 days.",
   example: { kind: "available", held: 0, max: 8 },
   correction: null,
+  otherCorrection: null,
 };
 
 beforeAll(() => {
@@ -336,6 +338,8 @@ describe("given an open batch", () => {
       projectId: "proj-1",
       batchId: "batch_1",
       evaluationId: "eval_1",
+      ownCorrectionId: null,
+      otherCorrectionId: null,
     });
     expect(screen.getByTestId("review-opened")).toHaveTextContent("Question of eval_2");
 
@@ -419,7 +423,56 @@ describe("given an open batch", () => {
       `You corrected this result: Should be Fail. Past 30 days. ${words}`,
     );
     await userEvent.click(screen.getByRole("button", { name: "Agree" }));
-    expect(calls.agree).toHaveBeenCalledOnce();
+    expect(calls.agree).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ownCorrectionId: "annotation_1", otherCorrectionId: null }),
+    );
+  });
+
+  /** @scenario Another person's correction made before the batch shows on its result */
+  it("shows who corrected it in place of Agree, and keeps that correction", async () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 1 }) });
+    const otherCorrection = {
+      annotationId: "annotation_2",
+      by: "Ben",
+      correction: { passed: false },
+      note: "Past 30 days",
+    };
+    held.result = { ...RESULT, otherCorrection };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("review-other-correction")).toHaveTextContent(
+      "Ben corrected this result: Should be Fail. Past 30 days",
+    );
+    expect(screen.queryByRole("button", { name: "Agree" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disagree" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Keep this correction" }));
+
+    expect(calls.agree).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ ownCorrectionId: null, otherCorrectionId: "annotation_2" }),
+    );
+  });
+
+  /** @scenario A result that no longer exists asks for no review */
+  it("passes over a result that is gone, and says so", async () => {
+    const batch = openBatch({ size: 3 });
+    const items = batch.items.map((item, at) => ({ ...item, isGone: at === 0 }));
+    held.reviews = reviews({ openBatch: { ...batch, items, required: 2 } });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("review-opened")).toHaveTextContent("Question of eval_2");
+    expect(screen.getByTestId("review-progress")).toHaveTextContent(
+      "0 of 3 reviewed. 2 more before you can finish. 1 result no longer exists.",
+    );
+    const [gone] = screen.getAllByTestId("review-item");
+    expect(gone).toHaveTextContent("No longer exists");
+    await userEvent.click(gone!);
+
+    expect(screen.getByTestId("review-opened")).toHaveTextContent(
+      "This result no longer exists. The batch can finish without it.",
+    );
+    for (const name of ["Agree", "Disagree"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
   });
 
   /** @scenario A correction made before the batch shows on its result */

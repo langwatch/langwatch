@@ -95,6 +95,7 @@ const result = (overrides: Partial<ReviewResult> = {}): ReviewResult => ({
   reasoning: null,
   example: { kind: "available", held: 0, max: 8 },
   correction: null,
+  otherCorrection: null,
   ...overrides,
 });
 

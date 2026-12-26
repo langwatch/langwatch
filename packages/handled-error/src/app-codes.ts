@@ -771,6 +771,7 @@ export const APP_ERROR_CODES = [
   "online_evaluation_backtest_topics_unsupported",
   "online_evaluation_review_batch_closed",
   "online_evaluation_review_batch_not_found",
+  "online_evaluation_review_correction_changed",
   "online_evaluation_review_no_results",
   "online_evaluation_review_unfinished",
   "online_evaluation_test_unavailable",

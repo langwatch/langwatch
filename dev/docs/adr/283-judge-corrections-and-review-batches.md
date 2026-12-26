@@ -34,7 +34,9 @@ page already reads each result. None of them connects a person's disagreement to
    since it was read, and runs again. An example follows its correction: annotation records that
    the correction changed or is gone, and evaluation updates or removes the example, on every judge
    holding it, as one new version by the system, whoever changed it. A change made on the result
-   or in a batch is followed before it is answered too, so the page lists what the judge holds.
+   or in a batch is followed before it is answered too, so the page lists what the judge holds. A
+   change among the trace's annotations is followed by the worker, and its event has the Review tab
+   read again.
 3. **The judge reads examples before the result.** The LLM judge gets each as a user turn and the
    answer it should have given; the decision model gets them as text after its instructions.
    Together they take at most a quarter of what the judge can read; the oldest are left out first.
@@ -47,9 +49,12 @@ page already reads each result. None of them connects a person's disagreement to
    `openMonitorId` is unique, so one batch is open per online evaluation. A review is one atomic
    JSON merge; an agreement never replaces another person's correction. The person who corrected,
    in the batch or before it, may agree instead: the opened result shows their correction, which
-   is then deleted, its example with it. The result counts as agreed, or as corrected by another
-   person whose correction of it stands. A batch finishes at 20 reviews, or all of them in a smaller batch. The number shown is the last
-   finished batch's.
+   is then deleted, its example with it. Where another person's correction stands, the opened
+   result shows it in place of Agree, and keeping it is a review, counted as theirs. An agreement
+   names the corrections the page showed, and is refused when the server finds others. A batch
+   finishes at 20 reviews, or all of them in a smaller batch. An unreviewed result that no longer
+   exists is not waited for and counts as neither; one that cannot be read now still is. The number
+   shown is the last finished batch's that has reviews.
 6. **Permissions.** Correcting and agreeing need `annotations:create` and `evaluations:view`.
    Adding or removing an example and starting or finishing a batch need `evaluations:update`.
    Changing or deleting a correction needs only the annotation permissions, and its example follows.

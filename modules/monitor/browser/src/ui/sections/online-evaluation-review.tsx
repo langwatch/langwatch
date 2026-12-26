@@ -22,6 +22,7 @@ import {
   judgedTextsOf,
   canAgreeWith,
   nextToReviewOf,
+  otherCorrectionWordsOf,
   ownCorrectionWordsOf,
   type ReviewItem,
   reviewWordsOf,
@@ -126,7 +127,10 @@ function OpenBatch({
       onOpen={setPicked}
       onFinish={() => review.finishBatch(batch.id)}
       opened={
-        opened && (
+        opened &&
+        (opened.isGone ? (
+          <GoneResult />
+        ) : (
           <OpenedResult
             key={opened.evaluationId}
             projectId={projectId}
@@ -141,7 +145,7 @@ function OpenBatch({
               setPicked((now) => (now === null || now === opened.evaluationId ? next : now));
             }}
           />
-        )
+        ))
       }
     />
   );
@@ -169,8 +173,18 @@ function OpenedResult({
   const [isCorrecting, setIsCorrecting] = useState(false);
   const { evaluationId, traceId } = item;
   const reviewed = useReviewedResult({ projectId, evaluationId });
-  const canAgree = host.hasPermission("annotations:create") && canAgreeWith(item);
-  const ownCorrection = reviewed.result ? ownCorrectionWordsOf(reviewed.result) : "";
+  const { result } = reviewed;
+  const canReview = host.hasPermission("annotations:create");
+  const isCorrectedByOther = Boolean(result?.otherCorrection);
+  const canAgree = canReview && canAgreeWith(item) && !isCorrectedByOther;
+  // With their own correction beside it, saving that again is their review.
+  const canKeep = canReview && !item.review && isCorrectedByOther && !result?.correction;
+  const ownCorrection =
+    result && canReview && canAgreeWith(item) ? ownCorrectionWordsOf(result) : "";
+  const otherCorrection = result ? otherCorrectionWordsOf(result) : "";
+  const agree = () => {
+    if (result) review.agree({ batchId, shown: result, onDone: onReviewed });
+  };
   return (
     <VStack
       align="stretch"
@@ -193,8 +207,20 @@ function OpenedResult({
           </Text>
         )}
       </HStack>
-      <WhatWasJudged reviewed={reviewed} />
-      {canAgree && !isCorrecting && ownCorrection && (
+      <WhatWasJudged
+        reviewed={reviewed}
+        readAgain={() => {
+          reviewed.readAgain();
+          // A result that is gone by now is left out of the batch once that is read again.
+          void review.reviews.refetch();
+        }}
+      />
+      {!isCorrecting && otherCorrection && (
+        <Text textStyle="sm" data-testid="review-other-correction">
+          {otherCorrection}
+        </Text>
+      )}
+      {!isCorrecting && ownCorrection && (
         <Text textStyle="sm" data-testid="review-own-correction">
           {ownCorrection}
         </Text>
@@ -213,17 +239,22 @@ function OpenedResult({
         />
       ) : (
         <HStack gap={2} flexWrap="wrap">
-          {host.hasPermission("annotations:create") && (
+          {canReview && (
             <>
               {canAgree && (
                 <Button
                   size="sm"
                   loading={review.isAgreeing}
                   // Agreeing deletes their own correction, so it is read before they can.
-                  disabled={!reviewed.result}
-                  onClick={() => review.agree({ batchId, evaluationId, onDone: onReviewed })}
+                  disabled={!result}
+                  onClick={agree}
                 >
                   Agree
+                </Button>
+              )}
+              {canKeep && (
+                <Button size="sm" loading={review.isAgreeing} onClick={agree}>
+                  Keep this correction
                 </Button>
               )}
               <Button
@@ -251,11 +282,31 @@ function OpenedResult({
   );
 }
 
+/** A result that was deleted or passed its retention: nothing is left to read or to review. */
+function GoneResult() {
+  return (
+    <Box
+      paddingX={5}
+      paddingY={4}
+      borderYWidth="1px"
+      borderColor="border.muted"
+      bg="bg.subtle"
+      data-testid="review-opened"
+    >
+      <Text textStyle="sm" color="fg.muted">
+        This result no longer exists. The batch can finish without it.
+      </Text>
+    </Box>
+  );
+}
+
 /** What the judge read and why it answered so. */
 function WhatWasJudged({
-  reviewed: { result, inputs, isReading, error, readAgain },
+  reviewed: { result, inputs, isReading, error },
+  readAgain,
 }: {
   reviewed: ReturnType<typeof useReviewedResult>;
+  readAgain: () => void;
 }) {
   if (isReading) return <Skeleton height="96px" data-testid="review-judged-loading" />;
   if (error) {

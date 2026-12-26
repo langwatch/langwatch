@@ -310,6 +310,24 @@ export class ReviewBatchClosedError extends HandledError {
   }
 }
 
+/** Agreeing acts on the corrections the page showed, so other ones refuse it. */
+export class ReviewCorrectionChangedError extends HandledError {
+  declare readonly code: "online_evaluation_review_correction_changed";
+
+  constructor(evaluationId: string) {
+    super(
+      "online_evaluation_review_correction_changed",
+      "The corrections of this result are not the ones that were shown.",
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { evaluationId },
+      },
+    );
+    this.name = "ReviewCorrectionChangedError";
+  }
+}
+
 export class ReviewNoResultsError extends HandledError {
   declare readonly code: "online_evaluation_review_no_results";
 

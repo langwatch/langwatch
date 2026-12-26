@@ -1,4 +1,6 @@
 /** The Review tab's data: its batches and examples, and what a person does with them (ADR-283). */
+import type { ReviewResult } from "@langwatch/evaluation-contract";
+
 import { removedWordsOf } from "../model/evaluation-correction.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -44,15 +46,26 @@ export function useOnlineEvaluationReview({
     reviews,
     startBatch: () => start.mutate(evaluation),
     isStarting: start.isPending,
+    /** Names the corrections shown, so one the person never saw is neither deleted nor kept. */
     agree: ({
       batchId,
-      evaluationId,
+      shown: { evaluationId, correction, otherCorrection },
       onDone,
     }: {
       batchId: string;
-      evaluationId: string;
+      shown: ReviewResult;
       onDone: () => void;
-    }) => agree.mutate({ projectId, batchId, evaluationId }, { onSuccess: onDone }),
+    }) =>
+      agree.mutate(
+        {
+          projectId,
+          batchId,
+          evaluationId,
+          ownCorrectionId: correction?.annotationId ?? null,
+          otherCorrectionId: otherCorrection?.annotationId ?? null,
+        },
+        { onSuccess: onDone },
+      ),
     isAgreeing: agree.isPending,
     finishBatch: (batchId: string) => finish.mutate({ projectId, batchId }),
     isFinishing: finish.isPending,

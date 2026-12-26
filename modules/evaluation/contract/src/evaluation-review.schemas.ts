@@ -93,6 +93,15 @@ const reviewResultSchemaDefinition = z.object({
       isExample: z.boolean(),
     })
     .nullable(),
+  /** Another person's correction of it: while it stands, the caller cannot agree. */
+  otherCorrection: z
+    .object({
+      annotationId: z.string(),
+      by: z.string().nullable(),
+      correction: reviewCorrectionSchema,
+      note: z.string(),
+    })
+    .nullable(),
 });
 export interface ReviewResultSchema extends Named<typeof reviewResultSchemaDefinition> {}
 export const reviewResultSchema: ReviewResultSchema = reviewResultSchemaDefinition;
@@ -187,7 +196,7 @@ const reviewCountsShape = {
   reviewed: z.number(),
   agreed: z.number(),
   corrected: z.number(),
-  /** The reviews that finish it. */
+  /** The reviews that finish it; an unreviewed result that no longer exists is not waited for. */
   required: z.number(),
 };
 const reviewCountsSchemaDefinition = z.object(reviewCountsShape);
@@ -225,6 +234,8 @@ const reviewBatchSchemaDefinition = z.object({
           isOwn: z.boolean(),
         })
         .nullable(),
+      /** Whether it has no review and no longer exists, so it can get none. */
+      isGone: z.boolean(),
     }),
   ),
 });
@@ -265,6 +276,10 @@ const agreeWithResultInputSchemaDefinition = z.object({
   projectId: z.string(),
   batchId: z.string().min(1),
   evaluationId: z.string().min(1),
+  /** The caller's own correction the page showed, which agreeing deletes; null when it had none. */
+  ownCorrectionId: z.string().nullable(),
+  /** Another person's correction the page showed: the review keeps it, as theirs. */
+  otherCorrectionId: z.string().nullable(),
 });
 export interface AgreeWithResultInputSchema extends Named<
   typeof agreeWithResultInputSchemaDefinition

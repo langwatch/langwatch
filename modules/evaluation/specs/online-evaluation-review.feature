@@ -140,11 +140,18 @@ Feature: People review what an online evaluation answered
   @unit
   Scenario: An example follows the correction it was made from
     Given a judge holding the example of a correction
-    When the correction is changed, on the result or among the trace's annotations
+    When the correction is changed on the result
     Then the judge's example has the new answer and note, before the change is answered
+    And a change among the trace's annotations reaches the example soon after
     And deleting the correction, or clearing what it corrects, takes the example off
     And so it is once the result or its online evaluation is gone
     And a comment on anything else changes no judge
+
+  @unit
+  Scenario: The Review tab is read again when a correction changes elsewhere
+    Given a person reading the Review tab
+    When an annotation is changed or deleted among a trace's annotations
+    Then the tab's reviews and examples are read again
 
   @unit
   Scenario: A result says whether its judge can learn from it
@@ -200,10 +207,19 @@ Feature: People review what an online evaluation answered
 
   @unit
   Scenario: An agreement never replaces another person's correction
-    Given a batch result one person corrected
-    When another person agrees with it
-    Then the result still counts as corrected
-    And a result both corrected counts as corrected by the first once the second agrees
+    Given a result one person corrected, before the batch or during it
+    When another person opens it
+    Then it says who corrected it, and to what
+    And keeping that correction counts the result as corrected, by the one who corrected it
+    And a result both corrected counts as corrected by the first once the second takes theirs back
+
+  @unit
+  Scenario: Agreeing is refused when the corrections are not the ones shown
+    Given a batch result a person opened
+    When they agree, but it was corrected since, by them or by another person
+    Then it is refused with online_evaluation_review_correction_changed
+    And no correction is deleted and the result has no review from it
+    And so it is when the person has two corrections of it, of which one was shown
 
   @unit
   Scenario: A person takes their own correction back
@@ -219,6 +235,21 @@ Feature: People review what an online evaluation answered
     When a person finishes it
     Then it is refused, saying how many are left
     And with 20 reviewed it finishes
+
+  @unit
+  Scenario: A result that no longer exists does not hold a batch open
+    Given a batch of 3 results, one of them deleted or past its retention before its review
+    When the other two are reviewed
+    Then the batch says the third no longer exists, and counts it as neither agreed nor corrected
+    And it finishes with 2 reviews
+    And a batch whose results are all gone finishes without a review, and gives no agreement number
+
+  @unit
+  Scenario: Results that cannot be read now are not taken as gone
+    Given a batch of 3 results with two reviewed
+    When its results cannot be read
+    Then the batch still opens, needing 3 reviews
+    And finishing it fails, so the batch stays open
 
   @unit
   Scenario: A review sent as the batch finishes is refused

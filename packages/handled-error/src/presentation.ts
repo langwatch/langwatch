@@ -3726,6 +3726,11 @@ const presentations = {
     title: "Review batch not found",
     describe: () => "Reload the page to see the current batch.",
   },
+  online_evaluation_review_correction_changed: {
+    title: "The corrections of this result changed",
+    describe: () =>
+      "Your review was not kept. Read the corrections shown now, then review the result again. If you corrected it more than once, delete one correction in its trace.",
+  },
   online_evaluation_review_no_results: {
     title: "No results to review yet",
     describe: () =>
