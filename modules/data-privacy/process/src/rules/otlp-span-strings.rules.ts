@@ -3,7 +3,7 @@ import {
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
 import type { OtlpKeyValue, OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
-import { redactAttributeNative } from "@langwatch/redaction/pii";
+import { redactAttributeInTurns } from "@langwatch/redaction/pii";
 
 import type { ScopedText } from "./pii-model-scope.rules.ts";
 import { maskNationalIdsInText } from "./pii-national-id-findings.rules.ts";
@@ -33,7 +33,7 @@ export function maskSpanNationalIds(span: OtlpSpan, resource: OtlpResource | nul
 }
 
 /** The in-process secrets and essential-PII pass over one attribute set, in place. */
-export function redactKeyValuesNative({
+export async function redactKeyValuesNative({
   attributes,
   policy,
   compiled,
@@ -44,11 +44,11 @@ export function redactKeyValuesNative({
     secrets: readonly RegExp[] | undefined;
     piiExceptions: readonly RegExp[] | undefined;
   };
-}): void {
+}): Promise<void> {
   for (const attr of attributes) {
     const value = attr.value.stringValue;
     if (typeof value !== "string" || value.length === 0) continue;
-    const { text } = redactAttributeNative({
+    const { text } = await redactAttributeInTurns({
       key: attr.key,
       value,
       policy,
