@@ -16,6 +16,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
+	"github.com/tidwall/gjson"
 )
 
 // An Anthropic credential with a base-URL override must not dispatch to
@@ -276,6 +277,58 @@ func TestDispatch_MessagesReachesAnthropicCompatEndpoint(t *testing.T) {
 	}
 	if string(resp.Body) != upstreamResponse {
 		t.Fatalf("response body was not the server's native bytes:\n got: %s\nwant: %s", resp.Body, upstreamResponse)
+	}
+}
+
+// A non-streaming /v1/messages body with a computer_20250124 tool used to
+// skip the beta-header probe that ChatCompletion runs, so the upstream
+// request left without anthropic-beta. The raw lane must still keep
+// output_config.effort, which the ChatCompletion raw-body path strips on
+// Claude 5.5 models it does not recognize.
+func TestDispatch_MessagesRawInfersComputerUseBetaAndKeepsEffort(t *testing.T) {
+	const model = "claude-sonnet-5-5"
+	const inboundBody = `{"model":"` + model + `","max_tokens":32,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"computer_20250124","name":"computer","display_width_px":1024,"display_height_px":768}]}`
+	const upstreamResponse = `{"id":"msg_test","type":"message","role":"assistant","model":"` + model + `","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":1}}`
+
+	var captured struct {
+		beta string
+		body []byte
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured.beta = r.Header.Get("anthropic-beta")
+		captured.body, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(upstreamResponse))
+	}))
+	defer srv.Close()
+
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{Logger: zap.NewNop(), InitialPoolSize: 10})
+	if err != nil {
+		t.Fatalf("NewBifrostRouter: %v", err)
+	}
+	defer router.Close()
+
+	_, err = router.Dispatch(context.Background(), &domain.Request{
+		Type:  domain.RequestTypeMessages,
+		Model: model,
+		Body:  []byte(inboundBody),
+	}, domain.Credential{
+		ID:         "mp-ant-beta",
+		ProviderID: domain.ProviderAnthropic,
+		APIKey:     "sk-local",
+		Extra:      map[string]string{"base_url": srv.URL},
+	})
+	if err != nil {
+		t.Fatalf("Dispatch returned error: %v", err)
+	}
+	if captured.beta != "computer-use-2025-01-24" {
+		t.Fatalf("anthropic-beta = %q, want computer-use-2025-01-24", captured.beta)
+	}
+	if got := gjson.GetBytes(captured.body, "output_config.effort").String(); got != "high" {
+		t.Fatalf("output_config.effort = %q, want high (body %s)", got, captured.body)
+	}
+	if got := gjson.GetBytes(captured.body, "tools.0.type").String(); got != "computer_20250124" {
+		t.Fatalf("tools.0.type = %q, want computer_20250124", got)
 	}
 }
 
