@@ -98,7 +98,7 @@ const enableSpends: RestSpendingConfirmation<MonitorApi> = {
     const { enabled, dailyCapUsd } = enabledMonitorSchema.parse(input);
     if (enabled !== true) return null;
     const { id } = monitorRestIdParamsSchema.parse(input);
-    const monitor = await app.getForReaders({ id, projectId });
+    const monitor = await app.getById({ id, projectId });
     if (monitor.enabled) return null;
     const cap = dailyCapUsd === undefined ? monitor.dailyCapUsd : dailyCapUsd;
     return { name: monitor.name, recordId: id, cost: dailyLimitSentence(cap) };

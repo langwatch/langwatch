@@ -93,6 +93,7 @@ export class MonitorTemplateService {
 
   async previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
     const checked = await this.#checkAll(input);
+    await this.#judgeModels({ input, checked });
     return {
       names: checked.map(({ template }) => template.name),
       dailyCapUsd: checked.reduce(
@@ -104,13 +105,7 @@ export class MonitorTemplateService {
 
   async applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
     const checked = await this.#checkAll(input);
-    const callsLlm = checked.some(({ template }) => template.judge.engine === "llm_judge");
-    const models: TemplateJudgeModels = {
-      // Asked for only when a pick calls it, so a project with no provider turns on the others.
-      llmJudge:
-        input.models?.llmJudge ?? (callsLlm ? await this.#llmJudgeModel(input.projectId) : ""),
-      decision: input.models?.decision ?? LANGWATCH_WRITTEN_MODEL_ID,
-    };
+    const models = await this.#judgeModels({ input, checked });
     const created: MonitorAppliedTemplates["created"] = [];
     try {
       for (const pick of checked) {
@@ -121,6 +116,23 @@ export class MonitorTemplateService {
       throw error;
     }
     return { created };
+  }
+
+  /** The models the picks are judged by. */
+  async #judgeModels({
+    input,
+    checked,
+  }: {
+    input: MonitorApplyTemplatesInput;
+    checked: readonly CheckedPick[];
+  }): Promise<TemplateJudgeModels> {
+    const callsLlm = checked.some(({ template }) => template.judge.engine === "llm_judge");
+    return {
+      // Asked for only when a pick calls it, so a project with no provider turns on the others.
+      llmJudge:
+        input.models?.llmJudge ?? (callsLlm ? await this.#llmJudgeModel(input.projectId) : ""),
+      decision: input.models?.decision ?? LANGWATCH_WRITTEN_MODEL_ID,
+    };
   }
 
   /** A model the project's own providers answer; refused when it has none, before any write. */

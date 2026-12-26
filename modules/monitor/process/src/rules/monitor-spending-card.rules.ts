@@ -18,7 +18,7 @@ export function templatesTitle(names: readonly string[]): string {
   return `${listed.join(", ")} and ${names.length - listed.length} more`;
 }
 
-/** What the templates can cost together: left out when none of them calls a paid judge. */
+/** What the templates can cost together: left out when none of them has a daily cap. */
 export function templatesCost(dailyCapUsd: number): Readonly<{ cost?: string }> {
   return dailyCapUsd > 0 ? { cost: `Together they stop at USD ${dailyCapUsd} a day.` } : {};
 }

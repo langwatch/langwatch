@@ -74,6 +74,19 @@ describe("given Langy asks to create something that spends", () => {
     expect(langy.created).toEqual([]);
   });
 
+  /** @scenario "A create that fails half way needs a new click" */
+  it("does not give the click back when the create fails after it wrote something", async () => {
+    await langy.createEvaluator(ANGRY);
+    await langy.answerNewest("Yes, create");
+    langy.failNextCreate();
+
+    const failed = await langy.createEvaluator(ANGRY);
+    const retried = await langy.createEvaluator(ANGRY);
+
+    expect([failed.status, retried.status]).toEqual([500, 409]);
+    expect(langy.created).toEqual(["Angry customers"]);
+  });
+
   it("creates nothing after a No", async () => {
     await langy.createEvaluator(ANGRY);
     await langy.answerNewest("No, don't");

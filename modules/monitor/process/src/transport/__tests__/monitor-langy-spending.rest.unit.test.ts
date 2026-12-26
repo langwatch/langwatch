@@ -85,10 +85,10 @@ const analytics = createApiFixture<AnalyticsApi>({
   }),
 });
 
-function mount(isLangy = true) {
+function mount(isLangy = true, onlineEvaluationsEditor = true) {
   return mountMonitorRest({
     seed: [off, on],
-    onlineEvaluationsEditor: true,
+    onlineEvaluationsEditor,
     analytics,
     key: { isLangy, confirmations },
   });
@@ -196,7 +196,7 @@ describe("given a Langy key that turns templates on", () => {
         resource: "templates",
         action: "enable",
         name: "Prompt injection, Harmful content, Confirmation code matches",
-        starts: { cost: "Together they stop at USD 2 a day." },
+        starts: { cost: "Together they stop at USD 3 a day." },
       },
     ]);
     expect(await monitorsOf(api)).toEqual([]);
@@ -216,6 +216,16 @@ describe("given a Langy key that turns templates on", () => {
     });
 
     expect(await errorCodeOf(response)).toBe("monitor_template_needs_span");
+    expect(cards).toEqual([]);
+  });
+
+  /** @scenario "Templates that cannot be turned on show no card" */
+  it("refuses an LLM judge with no card when the project has no model provider", async () => {
+    const { api } = mountTemplates();
+
+    const response = await api.post(APPLY, { templates: [{ templateId: "false-success-claim" }] });
+
+    expect(await errorCodeOf(response)).toBe("model_not_configured");
     expect(cards).toEqual([]);
   });
 });
@@ -270,6 +280,32 @@ describe("given a Langy key that changes a saved online evaluation", () => {
     expect(shown().at(-1)?.starts).toEqual({
       recordId: "monitor-off",
       cost: "It has no daily limit.",
+    });
+  });
+
+  /** @scenario "A click to enable does not cover a daily limit changed since" */
+  it("asks again when the saved daily limit was raised after the Yes", async () => {
+    const api = mount();
+    await api.patch("/api/monitors/monitor-off", { enabled: true });
+    clickYes();
+    await api.patch("/api/monitors/monitor-off", { dailyCapUsd: 500 });
+
+    const enabled = await api.patch("/api/monitors/monitor-off", { enabled: true });
+
+    expect(enabled.status).toBe(409);
+    expect(shown().at(-1)?.starts).toEqual({
+      recordId: "monitor-off",
+      cost: "It stops at USD 500 a day.",
+    });
+  });
+
+  /** @scenario "The card says the saved daily limit where the editor is off" */
+  it("says the saved daily limit on a project without the new editor", async () => {
+    await mount(true, false).post("/api/monitors/monitor-off/toggle", { enabled: true });
+
+    expect(shown().at(-1)?.starts).toEqual({
+      recordId: "monitor-off",
+      cost: "It stops at USD 5 a day.",
     });
   });
 

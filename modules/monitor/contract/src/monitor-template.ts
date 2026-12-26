@@ -63,7 +63,7 @@ export type MonitorApplyTemplatesInput = z.infer<typeof monitorApplyTemplatesInp
 /** What turning templates on would start: each one's name, and what they can cost together. */
 export type MonitorTemplatesPreview = Readonly<{
   names: readonly string[];
-  /** The daily caps added up, in USD; 0 when none of them calls a paid judge. */
+  /** The daily caps added up, in USD; 0 when none of them has one. */
   dailyCapUsd: number;
 }>;
 

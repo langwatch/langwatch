@@ -229,9 +229,8 @@ export async function confirmMarkedRequest<Api>({
   const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
   const projectId = scope?.tier === "project" ? scope.id : keyProjectOf(recorded);
   const { ownerUserId } = key;
-  const question =
-    removalQuestion({ mark, fields, projectId, ownerUserId, app }) ??
-    (await spendingQuestion({ spending, fields, projectId, app }));
+  const removal = removalQuestion({ mark, fields, projectId, ownerUserId, app });
+  const question = removal ?? (await spendingQuestion({ spending, fields, projectId, app }));
   if (!question) return;
 
   const { resource, action, targets } = question;
@@ -245,7 +244,7 @@ export async function confirmMarkedRequest<Api>({
     });
   }
 
-  return gate.confirm({
+  const receipt = await gate.confirm({
     apiKeyId: key.apiKeyId,
     ownerUserId,
     projectId,
@@ -253,6 +252,8 @@ export async function confirmMarkedRequest<Api>({
     action,
     targets,
   });
+  // A request that spends and then fails may leave something on, so its click is never given back.
+  return removal ? receipt : undefined;
 }
 
 /** The records this request removes or disables, or null when it removes none. */
@@ -298,7 +299,7 @@ function removalQuestion<Api>({
 
 /**
  * What this request would start, or null when it starts nothing. The click is kept under the
- * whole request, so a Yes to one request never covers another that costs more.
+ * whole request and what its card says, so a Yes never covers one that would cost more.
  */
 async function spendingQuestion<Api>({
   spending,
@@ -322,7 +323,7 @@ async function spendingQuestion<Api>({
   return {
     resource,
     action,
-    targets: [{ id: sha256(fingerprintJson(fields)), name: async () => name, starts }],
+    targets: [{ id: sha256(fingerprintJson({ fields, start })), name: async () => name, starts }],
   };
 }
 

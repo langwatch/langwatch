@@ -36,15 +36,16 @@ Feature: Langy asks before it switches on something that spends
 
   @unit
   Scenario: Turning templates on waits for one click for all of them
-    When Langy turns on two templates that cost and one that costs nothing
+    When Langy turns on three templates that each save a daily limit of 1 USD
     Then the request is refused with langy_confirmation_required
-    And one card names the three templates and says they stop at USD 2 a day together
+    And one card names the three templates and says they stop at USD 3 a day together
     And no evaluator and no online evaluation is created
 
   @unit
   Scenario: Templates that cannot be turned on show no card
     When Langy turns on a template that needs a span without naming one
     Then the request is refused for the missing span
+    And a template with an LLM judge is refused when the project has no model provider
     And no card is shown
 
   @unit
@@ -61,6 +62,28 @@ Feature: Langy asks before it switches on something that spends
     When Langy enables it and removes its daily limit in the same update
     Then the request is refused with langy_confirmation_required
     And a second card says it has no daily limit
+
+  @unit
+  Scenario: A click to enable does not cover a daily limit changed since
+    Given the person clicked Yes on the card to enable an online evaluation that stops at 5 USD a day
+    And its saved daily limit is raised to 500 USD
+    When Langy enables it
+    Then the request is refused with langy_confirmation_required
+    And a second card says it stops at 500 USD a day
+
+  @unit
+  Scenario: The card says the saved daily limit where the editor is off
+    Given a project without the new online evaluation editor
+    And an online evaluation that is off with a saved daily limit of 5 USD
+    When Langy enables it
+    Then the card says it stops at 5 USD a day
+
+  @unit
+  Scenario: A create that fails half way needs a new click
+    Given the person clicked Yes on the card for the online evaluation
+    When the create fails after it wrote something
+    And Langy sends the same create again
+    Then the request is refused with langy_confirmation_required
 
   @unit
   Scenario: A change that starts nothing asks for no click

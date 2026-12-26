@@ -103,11 +103,19 @@ export function deleteConfirmationFixture({
   const archived: string[] = [];
   const disabled: string[] = [];
   const created: string[] = [];
+  /** Creates that are written and then fail, as an outage half way leaves them. */
+  let createFaults = 0;
   const app: EvaluatorsApi = {
     archive: async (id) => void archived.push(id),
     archiveRows: async (ids) => void archived.push(...ids),
     disable: async (id) => void disabled.push(id),
-    create: async (name) => void created.push(name),
+    create: async (name) => {
+      created.push(name);
+      if (createFaults > 0) {
+        createFaults -= 1;
+        throw new Error("the store went away");
+      }
+    },
     nameOf: async (id) => names.get(id),
   };
 
@@ -281,6 +289,9 @@ export function deleteConfirmationFixture({
       body: { name: string; dailyCapUsd: number },
       key: keyof typeof keys = "turn1",
     ) => call({ key, method: "POST", path: "", body }),
+    failNextCreate: () => {
+      createFaults += 1;
+    },
     /** An answer to the newest card shown, by the label it offers. */
     answerNewest: async (label: string) => {
       const card = started.at(-1);
