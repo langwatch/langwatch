@@ -48,6 +48,15 @@ Feature: A run carries a snapshot of the board
     When I run one row
     Then the run carries the other row's cells
 
+  # A comparison keeps its verdict on its first column, which a run of the other
+  # column does not cover. Carried, the old verdict would hide the new one.
+  @regression @unit
+  Scenario: A verdict the run judges again is not carried from the board
+    Given a comparison judged two columns and its verdict is on the board
+    When I run only one of those columns
+    Then the run carries the other column's output
+    But it does not carry the comparison's earlier verdict
+
   # The board's cells answer the saved dataset's rows. A run over rows sent in
   # the request, another dataset or other parameters is answering different
   # questions, so a board cell copied into it would sit on the wrong row.

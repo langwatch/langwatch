@@ -7,6 +7,7 @@ import type {
 import { defineRepositories } from "@langwatch/process";
 
 import type { LangyAnalyticsEventRepository } from "./langy-analytics-event.repository.ts";
+import type { LangyConversationEventRepository } from "./langy-conversation-event.repository.ts";
 import type { LangyConversationRepository } from "./langy-conversation-projection.repository.ts";
 import type { LangyCredentialRepository } from "./langy-credential.repository.ts";
 import type { LangyDeleteConfirmationRepository } from "./langy-delete-confirmation.repository.ts";
@@ -59,6 +60,8 @@ export interface LangyRepositories extends LangyDatabaseRepositories {
   };
   /** The agent-to-page action channel: pending record, claim, result list. */
   readonly uiActions: LangyUiActionRepository;
+  /** The conversation's own event log, readable in every role. */
+  readonly conversationEvents: LangyConversationEventRepository;
   /** Where the content-free analytics grain the worker folds lands. */
   readonly analyticsEvents: LangyAnalyticsEventRepository;
   /** The turn window's, the panel sends' and the worker warms' fixed windows. */

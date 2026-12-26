@@ -128,6 +128,8 @@ function renderPalette({
 }
 
 beforeEach(() => {
+  // The palette's debounce can outlive its unmount, so each test drops the timers it leaves.
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
   localStorage.clear();
   server.state.boards = { data: [board({ id: "board_1" })], isLoading: false };
   server.state.evaluators = undefined;
@@ -137,7 +139,10 @@ beforeEach(() => {
   server.state.isLibraryPending = false;
   server.state.privacy = { data: undefined, isError: false };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("dashboards in Quick Search", () => {
   describe("when part of a dashboard's name is typed", () => {

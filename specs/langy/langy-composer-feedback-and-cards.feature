@@ -102,6 +102,19 @@ Feature: Langy composer, feedback, and card polish
       Then it says to answer the card above
       And it does not say Langy is working
 
+    @regression @integration
+    Scenario: An answered card is not asked for again while the turn runs on
+      Given a turn still running after it raised a confirmation card
+      When the customer answers that card
+      Then neither the message field nor the working line asks for an answer
+      And both read as they do while Langy works
+
+    @regression @integration
+    Scenario: The message field points at the card that is still unanswered
+      Given a running turn with two confirmation cards
+      When the customer answers one of them
+      Then the message field and the working line still ask for the other answer
+
     # A film ended a turn with a card entry still reading pending on the live
     # side, and the message field kept saying to answer a card that was not
     # there. A card holds a turn; with no turn, there is nothing to answer.

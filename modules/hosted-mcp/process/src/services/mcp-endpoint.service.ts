@@ -154,7 +154,7 @@ export class McpEndpointService implements McpHandler {
     }
 
     this.#dispatch({ req, res, pathname, method }).catch(async (err: unknown) => {
-      logger.error({ error: err, url: req.url }, "MCP handler error");
+      logger.error({ error: err, path: pathname }, "MCP handler error");
       if (!res.headersSent) await this.#http.sendHandled(res, err);
     });
   };

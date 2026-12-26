@@ -237,6 +237,31 @@ Feature: Langy is tested with LangWatch's own scenario and evaluation tooling
     Then only the most recent few folders are kept
     And the rest are deleted, because each one is hundreds of megabytes
 
+  # The harness stands in for the person at the panel. When it clicked a card
+  # the panel's way but never sent the click on, a confirmed delete never ran
+  # and the suite read that as Langy's fault.
+  @unit
+  Scenario: The harness clicks a platform card once the turn is idle
+    Given a turn is running and the platform has raised a confirmation card
+    When the harness looks for cards to answer
+    Then it leaves the platform's card until the turn ends
+    And it still answers the cards the turn itself is waiting on
+
+  @unit
+  Scenario: The harness sends the click as the next message
+    Given the harness picked Yes on a confirmation card
+    When it starts the follow-up turn
+    Then the message carries the card and the option that was picked
+    And its words are the ones the panel writes for the same click
+
+  # A criterion about taking the user to a page had only Langy's own words to
+  # go on, because navigation reached the test and never the judge.
+  @unit
+  Scenario: The judge sees where the browser went
+    Given Langy opened a page in the user's browser during a turn
+    When the turn is handed to the judge
+    Then the judge reads which page opened, in its place in the turn
+
   # Registration asks for a proof from an emailed link, and a scenario has no
   # mailbox to read. A scenario that needs a person of their own writes the
   # account into the database of the local stack it runs against.

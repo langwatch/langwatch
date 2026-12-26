@@ -120,6 +120,25 @@ describe("LangyNavigateFallbackService", () => {
       expect(resources.lookups).toEqual([{ kind: "scenario", resourceId: "scenario_1" }]);
     });
 
+    /** @scenario "A workbench experiment opens whatever id it was stored under" */
+    it.each(["experiment_1", "expdisambig_1"])(
+      "looks %s up as an experiment",
+      async (resourceId) => {
+        const resources = new FakeResources(() => "/experiments/summer-eval");
+
+        expect(
+          await service({ "project-1": "acme" }, resources).resolveUrl({
+            projectId: "project-1",
+            resourceId,
+          }),
+        ).toEqual({
+          outcome: "resolved",
+          url: "https://app.langwatch.test/acme/experiments/summer-eval",
+        });
+        expect(resources.lookups).toEqual([{ kind: "experiment", resourceId }]);
+      },
+    );
+
     it("drops the navigate and never reads the project when the id resolves to nothing", async () => {
       const resources = new FakeResources(() => null);
 

@@ -89,6 +89,30 @@ describe("given a message is queued while Langy works", () => {
     });
   });
 
+  describe("when the queued message is a click on a card", () => {
+    /** @scenario "A queued click offers no Edit and no Remove" */
+    it("holds no words to edit, and removing it would not take the click back", () => {
+      useLangyMessageQueue.setState({
+        messages: [
+          {
+            id: "q3",
+            conversationId: "conv-1",
+            text: "Chose: Yes, delete",
+            images: [],
+            selection: { blockId: "question:wait_1:0", optionIds: ["opt-1"] },
+          },
+        ],
+      });
+      renderQueue({ paused: true });
+
+      expect(screen.getByText(/Your answer is saved, so tell Langy/)).toBeTruthy();
+      expect(screen.queryByText(/wasn't sent/)).toBeNull();
+      expect(screen.getByText("Chose: Yes, delete")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remove queued message" })).toBeNull();
+    });
+  });
+
   describe("when the last turn failed or was stopped", () => {
     /** @scenario A turn that fails keeps the queued messages */
     it("offers Send now", () => {

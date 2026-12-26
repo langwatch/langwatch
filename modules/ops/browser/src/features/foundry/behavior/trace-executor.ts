@@ -383,13 +383,14 @@ function setSpanStatus({
     return;
   }
   if (config.status !== "error") return;
-  span.setStatus({ code: statusCodes.ERROR, message: config.exception?.message });
-  if (config.exception) {
-    span.recordException({
-      message: config.exception.message,
-      stack: config.exception.stackTrace,
-    });
+  if (!config.exception) {
+    span.setStatus({ code: statusCodes.ERROR });
+    return;
   }
+  const sample = new Error(config.exception.message);
+  sample.stack = config.exception.stackTrace;
+  span.recordException(sample);
+  span.setStatus({ code: statusCodes.ERROR, message: sample.message });
 }
 
 /** The vendor families a model id alone can name, in the order they are tested. */

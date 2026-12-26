@@ -117,6 +117,12 @@ Feature: Sockets are declared like routes and mounted by the process
       Then the claimed ones are answered by the door and every other one reaches the routes
 
     @integration
+    Scenario: A failed raw request is logged with its path and no query
+      Given a raw HTTP door that fails a request whose address has a query
+      When the failure is logged
+      Then the line holds the path that was asked and nothing after it
+
+    @integration
     Scenario: Shutdown closes what every raw HTTP door holds open
       Given a mounted raw HTTP door
       When the process shuts down

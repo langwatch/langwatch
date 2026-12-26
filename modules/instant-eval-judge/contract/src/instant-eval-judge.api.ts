@@ -76,6 +76,14 @@ export interface InstantEvalJudgeApi {
    */
   routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
   /**
+   * What a call is expected to be charged before it runs: its planned legs at the route table's
+   * prices, by the charge's own rules (ADR-190 decision 3). A call with no route takes the one
+   * `judge` would give it. Unrouted off Cloud, with no question or for a kind the table skips.
+   */
+  routedJudgeEstimate(
+    input: InstantEvalRoutedJudgeEstimateInput,
+  ): Promise<InstantEvalRoutedJudgeEstimate>;
+  /**
    * Copies one confirmed Instant Evals row of the gateway ledger into the judge's own spend, for
    * the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.
    */
@@ -262,6 +270,23 @@ export type InstantEvalRoutedSearchCall =
       isOnlyAnswer?: true;
       runCeiling?: InstantEvalSearchCeilingRates;
     }>;
+
+/** The text and questions of a call to be estimated, and the route it would send, if any. */
+export interface InstantEvalRoutedJudgeEstimateInput {
+  readonly route?: InstantEvalJudgeRouteRequest | undefined;
+  readonly text: string;
+  readonly questions: readonly InstantEvalQuestion[];
+}
+
+/**
+ * `priceUsd`: the customer price of the legs the plan sends first; `judgedTokens` their input.
+ * Unpriced where nothing hosted here can answer the call, or what answers it has no price;
+ * unrouted only where the single hosted classifier answers.
+ */
+export type InstantEvalRoutedJudgeEstimate =
+  | Readonly<{ outcome: "unrouted" }>
+  | Readonly<{ outcome: "unpriced"; judgedTokens: number }>
+  | Readonly<{ outcome: "estimated"; priceUsd: number; judgedTokens: number }>;
 
 /** The most questions a `yes_no` routed call takes: Evals' own cap; LLM legs send one each. */
 export const INSTANT_EVAL_ROUTED_MAX_QUESTIONS = 20;

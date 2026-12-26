@@ -65,7 +65,7 @@ Feature: HTTP agent error surfacing and per-call diagnostics
     Given an HTTP agent target pointed at a stub returning 200
     When the adapter calls the stub
     Then exactly one structured diagnostic log line is emitted
-    And the log line includes the request URL
+    And the log line includes the origin of the request URL and nothing after it
     And the log line includes the HTTP method
     And the log line includes the response status
     And the log line includes a duration in milliseconds
