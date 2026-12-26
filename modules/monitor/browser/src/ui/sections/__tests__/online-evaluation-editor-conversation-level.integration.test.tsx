@@ -617,6 +617,7 @@ describe("given a saved conversation-level evaluation", () => {
     );
 
     await pickLevel("Conversation");
+    await pause();
     expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
   });
 
@@ -632,6 +633,29 @@ describe("given a saved conversation-level evaluation", () => {
       "Question: {{conversation}} / Answer: {{conversation}}",
     );
     await pickLevel("Trace");
+    await pause();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
+  });
+
+  /** Types one character at the end of the prompt, then deletes it. */
+  function typeAndUndo() {
+    const shown = (screen.getByTestId("judge-prompt") as HTMLTextAreaElement).value;
+    for (const value of [`${shown}x`, shown]) {
+      fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value } });
+    }
+  }
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it("gives the member's own question back after an edit undone at Conversation", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    const own = "Question: {{input}} / Answer: {{output}}";
+    fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: own } });
+
+    await pickLevel("Conversation");
+    typeAndUndo();
+    await pickLevel("Trace");
+    await pause();
     expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
   });
 
@@ -753,6 +777,7 @@ FROM conversations`;
     expect(screen.getByTestId("judge-prompt")).toHaveValue(
       "Compare {{conversation}} with {{conversation}}.",
     );
+    typeAndUndo();
     await write(both);
     expect(screen.getByTestId("judge-prompt")).toHaveValue(prompt);
   });

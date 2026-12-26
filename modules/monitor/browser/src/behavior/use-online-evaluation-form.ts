@@ -24,6 +24,14 @@ import {
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
 import {
+  judgeOverSelection,
+  judgeSourceOf,
+  sourceAfterEdit,
+  sourceOverQuery,
+  sourceWithRename,
+  type JudgeSource,
+} from "../model/online-evaluation-judge-source.ts";
+import {
   DEFAULT_JUDGE,
   isSameJudge,
   judgeIssuesOf,
@@ -41,16 +49,7 @@ import {
   type KeptCondition,
   type KeptConditions,
 } from "../model/online-evaluation-preconditions.ts";
-import {
-  judgeOverSelection,
-  judgeSourceOf,
-  sourceAfterEdit,
-  sourceOnceRead,
-  sourceWithRename,
-  withDefaultPromptOver,
-  type JudgeSource,
-  type QuerySelection,
-} from "../model/online-evaluation-prompt-over-query.ts";
+import type { QuerySelection } from "../model/online-evaluation-prompt-over-query.ts";
 import {
   savedCheckTypeOf,
   type SavedEvaluator,
@@ -257,14 +256,11 @@ function useJudgeOverQuery({
   setSource,
   given,
   what,
-  followsDefaults,
 }: {
   heldSource: JudgeSource;
   setSource: (source: JudgeSource) => void;
   given: readonly NamedExpression[];
   what: Pick<WhatToEvaluate, "variablesLevel" | "isRead">;
-  /** A new evaluator's untouched prompt is today's default; a saved one's stays as saved. */
-  followsDefaults: boolean;
 }): { judge: JudgeDraft; setJudge: (judge: JudgeDraft) => void } {
   const [seen, setSeen] = useState(given);
   const rename = variableRenameOf({ before: seen, after: given });
@@ -274,22 +270,30 @@ function useJudgeOverQuery({
     level: what.variablesLevel,
     variables: what.isRead ? variables : undefined,
   };
-  const read = sourceOnceRead({ source: heldSource, selection });
-  const source = rename === undefined ? read : sourceWithNewName({ source: read, rename });
+  const { level } = selection;
+  const named =
+    rename === undefined ? heldSource : sourceWithNewName({ source: heldSource, rename, level });
+  const source = sourceOverQuery({ source: named, selection });
   if (source !== heldSource) setSource(source);
-  const worded = judgeOverSelection({ source, selection });
-  const shown = followsDefaults ? withDefaultPromptOver({ judge: worded, selection }) : worded;
-  const setJudge = (next: JudgeDraft) =>
-    setSource(sourceAfterEdit({ source, shown, next, selection }));
+  const shown = judgeOverSelection({ source, selection });
+  const setJudge = (next: JudgeDraft) => setSource(sourceAfterEdit({ source, next, selection }));
   const judge = judgeOverQuery({ judge: shown, variables });
   if (judge !== shown) setJudge(judge);
   return { judge, setJudge };
 }
 
 /** A renamed variable read under its new name by the words and the code. */
-function sourceWithNewName({ source, rename }: { source: JudgeSource; rename: VariableRename }) {
+function sourceWithNewName({
+  source,
+  rename,
+  level,
+}: {
+  source: JudgeSource;
+  rename: VariableRename;
+  level: QuerySelection["level"];
+}) {
   const code = codeWithRename({ code: source.judge.code, rename });
-  return { ...sourceWithRename({ source, rename }), judge: { ...source.judge, code } };
+  return { ...sourceWithRename({ source, rename, level }), judge: { ...source.judge, code } };
 }
 
 /**
@@ -457,6 +461,7 @@ export function useOnlineEvaluationForm({
     judgeSourceOf({
       judge: origin?.judge ?? start?.judge ?? DEFAULT_JUDGE,
       level: what.variablesLevel,
+      followsDefaults: writesNewEvaluator({ origin, start }),
     }),
   );
   const [sample, setSample] = useState(monitor?.sample ?? 1);
@@ -490,7 +495,6 @@ export function useOnlineEvaluationForm({
     setSource,
     given,
     what,
-    followsDefaults: writesNewEvaluator({ origin, start }),
   });
   const { judge, defaultModel, filledModel } = useJudgeWithModel({
     projectId,

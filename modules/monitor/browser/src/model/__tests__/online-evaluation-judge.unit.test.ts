@@ -8,6 +8,13 @@ import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
 import {
+  judgeOverSelection,
+  judgeSourceOf,
+  sourceAfterEdit,
+  sourceOverQuery,
+  sourceWithRename,
+} from "../online-evaluation-judge-source.ts";
+import {
   CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
   DEFAULT_PROMPTS,
@@ -25,14 +32,6 @@ import {
   withPrompt,
   withPromptMode,
 } from "../online-evaluation-judge.ts";
-import {
-  judgeOverSelection,
-  judgeSourceOf,
-  sourceAfterEdit,
-  sourceOnceRead,
-  sourceWithRename,
-  withDefaultPromptOver,
-} from "../online-evaluation-prompt-over-query.ts";
 
 const LLM: JudgeDraft = {
   ...DEFAULT_JUDGE,
@@ -180,8 +179,8 @@ describe("given a draft judge", () => {
         "Read {{input}} and {{output}}.\nPass if the output answers what the input asks. Fail if it does not.",
     };
     expect(
-      withDefaultPromptOver({
-        judge: earlier,
+      judgeOverSelection({
+        source: judgeSourceOf({ judge: earlier, level: "trace", followsDefaults: true }),
         selection: { level: "conversation", variables: ["conversation"] },
       }).prompt,
     ).toBe(CONVERSATION_DEFAULT_PROMPTS.pass_fail);
@@ -606,7 +605,7 @@ describe("given the query changes under a judge question", () => {
   });
   /** The judge as saved or typed over what a query gave it. */
   const writtenOver = ({ judge, selection }: { judge: JudgeDraft; selection: Selection }) =>
-    sourceOnceRead({ source: judgeSourceOf({ judge, level: selection.level }), selection });
+    sourceOverQuery({ source: judgeSourceOf({ judge, level: selection.level }), selection });
   /** The words a question is shown with over each query in turn. */
   const shownOver = ({
     prompt,
@@ -672,7 +671,6 @@ describe("given the query changes under a judge question", () => {
     const shown = judgeOverSelection({ source, selection: over("conversation") });
     const edited = sourceAfterEdit({
       source,
-      shown,
       next: { ...shown, prompt: "Was {{conversation}} polite?" },
       selection: over("conversation"),
     });
@@ -689,7 +687,6 @@ describe("given the query changes under a judge question", () => {
     const shown = judgeOverSelection({ source, selection: over("conversation") });
     const changed = sourceAfterEdit({
       source,
-      shown,
       next: { ...shown, llmModel: "openai/gpt-5" },
       selection: over("conversation"),
     });
@@ -749,7 +746,6 @@ describe("given the query changes under a judge question", () => {
     // Without its first message, the one left still has its own words behind it.
     const cut = sourceAfterEdit({
       source,
-      shown: there,
       next: withMessages({ judge: there, messages: there.messages.slice(1) }),
       selection: over("conversation"),
     });
@@ -781,16 +777,210 @@ describe("given the query changes under a judge question", () => {
 
   /** @scenario "Putting a variable back in the query brings the question's own words back" */
   it("reads a renamed variable by its new name, and by the old one once it is back", () => {
-    const prompt = "Is {{output}} polite?";
-    const source = writtenOver({ judge: asked(prompt), selection: over("trace") });
-    const renamed = sourceWithRename({ source, rename: { from: "output", to: "answer" } });
-    const at = (selection: Selection) => judgeOverSelection({ source: renamed, selection }).prompt;
-    expect(at(over("trace", ["input", "answer"]))).toBe("Is {{answer}} polite?");
-    expect(at(over("conversation"))).toBe("Is {{conversation}} polite?");
-    expect(at(over("trace"))).toBe(prompt);
+    expect(promptsAfter({ prompt: POLITE, steps: [RENAMED, TALK, ANSWER, TRACE] })).toEqual([
+      "Is {{answer}} polite?",
+      "Is {{conversation}} polite?",
+      "Is {{answer}} polite?",
+      POLITE,
+    ]);
+  });
 
-    const undone = sourceWithRename({ source: renamed, rename: { from: "answer", to: "output" } });
-    expect(judgeOverSelection({ source: undone, selection: over("trace") }).prompt).toBe(prompt);
+  type Step =
+    | Readonly<{ query: Selection }>
+    | Readonly<{ rename: Readonly<{ from: string; to: string }> }>
+    /** Each text the prompt holds in turn, as key presses leave it. */
+    | Readonly<{ type: readonly ((shown: string) => string)[] }>;
+  const add = (shown: string) => `${shown}!`;
+  const cut = (shown: string) => shown.slice(0, -1);
+  const TYPED: Step = { type: [add] };
+  const UNDONE: Step = { type: [cut] };
+  const TYPED_AND_UNDONE: Step = { type: [add, add, cut, cut] };
+  const TRACE: Step = { query: over("trace") };
+  const TALK: Step = { query: over("conversation") };
+  const RENAMED: Step = { rename: { from: "output", to: "answer" } };
+  const ANSWER: Step = { query: over("trace", ["input", "answer"]) };
+  const BOTH = over("conversation", ["output", "conversation"]);
+
+  /** The prompt shown after each step, by the calls the form makes. */
+  const promptsAfter = ({
+    prompt,
+    written = over("trace"),
+    steps,
+  }: {
+    prompt: string;
+    written?: Selection;
+    steps: readonly Step[];
+  }) => {
+    let selection = written;
+    let source = writtenOver({ judge: asked(prompt), selection });
+    return steps.map((step) => {
+      if ("query" in step) selection = step.query;
+      if ("rename" in step) {
+        const { from, to } = step.rename;
+        const variables = selection.variables?.map((name) => (name === from ? to : name));
+        selection = { ...selection, variables };
+        source = sourceWithRename({ source, rename: step.rename, level: selection.level });
+      }
+      source = sourceOverQuery({ source, selection });
+      for (const edit of "type" in step ? step.type : []) {
+        const shown = judgeOverSelection({ source, selection });
+        const next = withPrompt({ judge: shown, prompt: edit(shown.prompt) });
+        source = sourceAfterEdit({ source, next, selection });
+      }
+      return judgeOverSelection({ source, selection }).prompt;
+    });
+  };
+
+  const OWN = "Question: {{input}} / Answer: {{output}}";
+  const POLITE = "Is {{output}} polite?";
+  const COMPARE = "Compare {{output}} with {{conversation}}.";
+  const EARLIER = "Score from 1 to 5 how well {{output}} answers {{input}}.";
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it.each<{
+    name: string;
+    prompt: string;
+    written?: Selection;
+    steps: readonly Step[];
+    shown: string;
+  }>([
+    {
+      name: "type, undo, change view",
+      prompt: OWN,
+      steps: [TALK, TYPED_AND_UNDONE, TRACE],
+      shown: OWN,
+    },
+    {
+      name: "remove, type, undo, add back",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [TALK, TYPED_AND_UNDONE, { query: BOTH }],
+      shown: COMPARE,
+    },
+    {
+      name: "type, change view and back, undo, change view",
+      prompt: OWN,
+      steps: [TALK, TYPED, TRACE, TALK, UNDONE, TRACE],
+      shown: OWN,
+    },
+    {
+      name: "type in one view, type and undo in the other",
+      prompt: "Was {{input}} kind?",
+      steps: [TALK, TYPED, TRACE, TYPED_AND_UNDONE, TALK],
+      shown: "Was {{conversation}} kind?!",
+    },
+    {
+      name: "type in both views, undo both",
+      prompt: OWN,
+      steps: [TALK, TYPED, TRACE, TYPED, UNDONE, TALK, UNDONE, TRACE],
+      shown: OWN,
+    },
+    {
+      name: "type, change view",
+      prompt: POLITE,
+      steps: [TALK, TYPED, TRACE],
+      shown: "Is {{input}} and {{output}} polite?!",
+    },
+    {
+      name: "write another prompt, then the shown words again",
+      prompt: POLITE,
+      steps: [
+        TALK,
+        { type: [() => "", () => "Rate the tone.", () => "Is {{conversation}} polite?"] },
+        TRACE,
+      ],
+      shown: POLITE,
+    },
+    {
+      name: "type and undo in a default",
+      prompt: EARLIER,
+      steps: [TALK, TYPED_AND_UNDONE, TRACE],
+      shown: EARLIER,
+    },
+    {
+      name: "name ahead of the query, add it, type, undo, remove it",
+      prompt: POLITE,
+      written: over("conversation"),
+      steps: [{ query: BOTH }, TYPED_AND_UNDONE, TALK],
+      shown: POLITE,
+    },
+    {
+      name: "rename, type, undo, rename back",
+      prompt: POLITE,
+      steps: [RENAMED, TYPED_AND_UNDONE, { rename: { from: "answer", to: "output" } }],
+      shown: POLITE,
+    },
+    {
+      name: "rename, change view, type, undo, change view",
+      prompt: POLITE,
+      steps: [RENAMED, TALK, TYPED_AND_UNDONE, ANSWER],
+      shown: "Is {{answer}} polite?",
+    },
+    {
+      name: "rename, change to a view that selects the old name, change back",
+      prompt: POLITE,
+      steps: [RENAMED, { query: BOTH }, ANSWER],
+      shown: "Is {{answer}} polite?",
+    },
+    {
+      name: "rename, remove, add the old name back, add another under the new one",
+      prompt: POLITE,
+      steps: [
+        RENAMED,
+        { query: over("trace", ["input"]) },
+        TRACE,
+        { query: over("trace", ["input", "output", "answer"]) },
+      ],
+      shown: POLITE,
+    },
+  ])("shows the right words after: $name", ({ shown, ...sequence }) => {
+    expect(promptsAfter(sequence).at(-1)).toBe(shown);
+  });
+
+  /** @scenario "Messages that read alike keep their own words" */
+  it.each([
+    { name: "the first is removed", kept: [1] },
+    { name: "the second is removed", kept: [0] },
+    { name: "they change places", kept: [1, 0] },
+  ])("gives each of two messages shown alike its own words when $name", ({ kept }) => {
+    const messages = [
+      { role: "user" as const, content: "{{input}}" },
+      { role: "assistant" as const, content: "{{output}}" },
+    ];
+    const pick = <Item>(items: readonly Item[]) => kept.flatMap((at) => items.slice(at, at + 1));
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    const source = writtenOver({ judge, selection: over("trace") });
+    const there = judgeOverSelection({ source, selection: over("conversation") });
+    expect(there.messages.map(({ content }) => content)).toEqual([
+      "{{conversation}}",
+      "{{conversation}}",
+    ]);
+    const edited = sourceAfterEdit({
+      source,
+      next: withMessages({ judge: there, messages: pick(there.messages) }),
+      selection: over("conversation"),
+    });
+    expect(judgeOverSelection({ source: edited, selection: over("trace") }).messages).toEqual(
+      pick(messages),
+    );
+  });
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it("never gives back the default of another result type", () => {
+    const source = writtenOver({
+      judge: asked(DEFAULT_PROMPTS.pass_fail),
+      selection: over("trace"),
+    });
+    const selection = over("conversation");
+    const edited = (from: typeof source, next: JudgeDraft) =>
+      sourceAfterEdit({ source: from, next, selection });
+    const shownBy = (from: typeof source) => judgeOverSelection({ source: from, selection });
+    const scored = edited(source, withResultType(shownBy(source), "score"));
+    const typed = edited(scored, { ...shownBy(scored), prompt: `${shownBy(scored).prompt}!` });
+    const undone = edited(typed, { ...shownBy(typed), prompt: shownBy(scored).prompt });
+    expect(judgeOverSelection({ source: undone, selection: over("trace") }).prompt).toBe(
+      DEFAULT_PROMPTS.score,
+    );
   });
 
   /** @scenario "A question is never reworded to a variable the query does not select" */
@@ -830,9 +1020,9 @@ describe("given the query changes under a judge question", () => {
     const judge = asked("Is {{output}} polite?");
     const source = judgeSourceOf({ judge, level: "conversation" });
     const unread = { level: "conversation", variables: undefined } as const;
-    expect(sourceOnceRead({ source, selection: unread })).toBe(source);
+    expect(sourceOverQuery({ source, selection: unread })).toBe(source);
     expect(judgeOverSelection({ source, selection: unread })).toBe(judge);
-    const read = sourceOnceRead({ source, selection: over("conversation") });
+    const read = sourceOverQuery({ source, selection: over("conversation") });
     expect(judgeOverSelection({ source: read, selection: over("conversation") })).toBe(judge);
   });
 });

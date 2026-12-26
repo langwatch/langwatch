@@ -100,7 +100,23 @@ Feature: Conversation level in the online evaluation editor
     When the member removes output from the query, and later puts it back
     Then the question reads exactly as it was written
     And one that reads a variable the query renamed reads it by its new name while the query selects that
+    And a rename ends once its own view selects the old name without the new one
     And a trace-level question is back with its first query, however many queries over conversations came between
+
+  # Undone in any order: type, change view, rename, remove and add back, as one table of sequences.
+  @unit @integration
+  Scenario: An edit typed and taken back leaves the question's own words
+    Given a trace-level question "Question: {{input}} / Answer: {{output}}" shown over a query on conversations
+    When the member types a character in it, deletes it and picks Trace
+    Then the question reads exactly as it was written
+    And so does one that lost a variable, once that variable is back in the query
+    And an edit that stays is the question from then on
+
+  @unit
+  Scenario: Messages that read alike keep their own words
+    Given a judge written as a user message {{input}} and an assistant message {{output}}, which both read {{conversation}} over conversations
+    When the member removes the user message there and picks Trace
+    Then the message left reads {{output}}
 
   @unit
   Scenario: A default question the new query cannot answer stays as written
