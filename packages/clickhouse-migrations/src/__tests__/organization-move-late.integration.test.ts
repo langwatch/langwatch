@@ -4,6 +4,7 @@
  * Rows that reach the old server after an organization left it.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
+import { nowInstant } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { rowsOf } from "../organization-copy.replicas.ts";
@@ -108,5 +109,109 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
     expect(await harness.tracesOn(own)).toEqual(["t1", "t2"]);
     const query = "SELECT toUInt32(count()) AS rows FROM trace_analytics_rollup";
     expect(await rowsOf({ client: own, query, params: {} })).toEqual([{ rows: 0 }]);
+  }, 180_000);
+
+  /** @scenario "A row deleted on the new server while late rows are added stays deleted" */
+  it.each([
+    ["reads the old server", false],
+    ["is sent the rows", true],
+  ])(
+    "takes back only the deleted row where the new server %s",
+    async (_how, push) => {
+      const { shared, own } = harness;
+      const driver = await harness.driver({
+        direction: "out",
+        push,
+        timing: LATE_WATCHED,
+        afterStep: async (step) => {
+          if (step !== "switched") return;
+          for (const trace of ["late 1", "late 2"]) await harness.add({ into: shared, trace });
+        },
+        copyOf: ({ request, copy }) => ({
+          plan: () => copy.plan(),
+          copy: () => copy.copy(),
+          addLacking: async (input) => {
+            if (request.kind === "late") await harness.remove({ from: own, trace: "late 1" });
+            return copy.addLacking(input);
+          },
+          dropReturned: (input) => copy.dropReturned(input),
+          dropHelperTables: () => copy.dropHelperTables(),
+        }),
+      });
+      const { late } = await driver.run();
+
+      expect(late).toEqual([]);
+      expect(await harness.tracesOn(own)).toEqual(["late 2", "t1", "t2"]);
+    },
+    180_000,
+  );
+
+  /** @scenario "A late row does not hide a late delete" */
+  it("names a table with a late delete, though it brought its late row over", async () => {
+    const { shared, own } = harness;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: LATE_WATCHED,
+      afterStep: async (step) => {
+        if (step !== "switched") return;
+        await harness.remove({ from: shared, trace: "t1" });
+        await harness.add({ into: shared, trace: "t3" });
+      },
+    });
+    const { late } = await driver.run();
+
+    expect(late).toMatchObject([{ table: "trace_summaries" }]);
+    expect(await harness.tracesOn(own)).toEqual(["t1", "t2", "t3"]);
+  }, 180_000);
+
+  /** @scenario "A row that arrives while the driver works after the switch is late as well" */
+  it("brings over a row of the start of a long step after the switch", async () => {
+    const { shared, own, ledger } = harness;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: LATE_WATCHED,
+      afterStep: async (step) => {
+        if (step !== "switched") return;
+        await harness.add({ into: shared, trace: "late 1" });
+        ledger.now = async () => nowInstant().add({ minutes: 20 });
+      },
+    });
+    const { late } = await driver.run();
+
+    expect(late).toEqual([]);
+    expect(await harness.tracesOn(own)).toEqual(["late 1", "t1", "t2"]);
+  }, 180_000);
+
+  /** @scenario "A run after a driver that died at the switch names a late delete" */
+  it("names a late delete in a second run", async () => {
+    const { shared, own } = harness;
+    await harness.dieAfter({ direction: "out", step: "switched" });
+    await harness.remove({ from: shared, trace: "t1" });
+    const outcome = await (await harness.driver({ direction: "out" })).run();
+
+    expect(outcome).toMatchObject({ unchecked: ["trace_summaries"], isLateWatched: true });
+    expect(await harness.tracesOn(own)).toEqual(["t1", "t2"]);
+  }, 180_000);
+
+  /** @scenario "A delete of one partition on the new server keeps late rows of its table out" */
+  it("adds no row to a table with a delete of one partition", async () => {
+    const { shared, own } = harness;
+    const driver = await harness.driver({
+      direction: "out",
+      timing: LATE_WATCHED,
+      afterStep: async (step) => {
+        if (step !== "switched") return;
+        const query = "SELECT any(_partition_id) AS id FROM trace_summaries";
+        const [partition] = await rowsOf<{ id: string }>({ client: own, query, params: {} });
+        await own.command({
+          query: `ALTER TABLE trace_summaries DELETE IN PARTITION ID '${partition?.id}' WHERE TenantId = 'project_a' AND TraceId = 'late 1'`,
+        });
+        await harness.add({ into: shared, trace: "late 2" });
+      },
+    });
+    const { late } = await driver.run();
+
+    expect(late).toMatchObject([{ table: "trace_summaries" }]);
+    expect(await harness.tracesOn(own)).toEqual(["t1", "t2"]);
   }, 180_000);
 });

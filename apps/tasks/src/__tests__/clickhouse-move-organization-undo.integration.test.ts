@@ -129,7 +129,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given a prepared move whose staged server i
     await expect(
       clickhouseMoveOrganization({
         input: inputWith({ staged: staged.toString() }),
-        args: ["--org", ORG, "--label", LABEL, "--dry-run=false"],
+        args: ["--org", ORG, "--label", LABEL, "--dry-run=false", "--max-server-memory-percent=0"],
       }),
     ).rejects.toThrow(/LangWatchQL is not ready on the staged server: .* no LangWatchQL settings/);
 
@@ -147,7 +147,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given a prepared move whose staged server i
     const input = inputWith({ staged: staged.toString() });
     const moving = clickhouseMoveOrganization({
       input: { ...input, environment: { ...input.environment, ...lwql } },
-      args: ["--org", ORG, "--label", LABEL, "--dry-run=false"],
+      args: ["--org", ORG, "--label", LABEL, "--dry-run=false", "--max-server-memory-percent=0"],
     });
 
     await expect(moving).rejects.toThrow(/LangWatchQL is not ready .* provisioning failed/);

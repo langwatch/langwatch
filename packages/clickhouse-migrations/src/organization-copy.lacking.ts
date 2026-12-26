@@ -18,6 +18,15 @@ export interface LackingRows {
   readonly expiresAt: string | null;
 }
 
+/** Rows added while the live server deleted them: they came back, and have to go again. */
+export interface ReturnedRows extends Pick<
+  LackingRows,
+  "table" | "partitions" | "key" | "version"
+> {
+  /** Conditions of the deletes the live server ran since the lacking rows were looked for. */
+  readonly deletedSince: readonly string[];
+}
+
 /** How many keys of a table lacked their newest row, before and after it was added. */
 export interface AddedRows {
   readonly table: string;
@@ -41,9 +50,8 @@ export function lackingFrom({
   tenantColumn: string;
   transport: CopyTransport;
 }): string {
-  // A hash of a NULL is NULL, which equals none.
-  const hash = `cityHash64(${key.map((each) => `ifNull(toString(${each}), '')`).join(", ")})`;
-  const within = `${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)} AND _partition_id IN {partitions:Array(String)}`;
+  const hash = hashOf(key);
+  const within = withinOf(tenantColumn);
   const clauses = [
     within,
     ...(expiresAt === null ? [] : [`${expiresAt} > now() + INTERVAL 1 DAY`]),
@@ -56,4 +64,40 @@ export function lackingFrom({
     ON late.late_key = live.live_key
     WHERE live.live_key = 0 OR late.late_version > live.live_version
     SETTINGS join_use_nulls = 0`;
+}
+
+/** Names one row by its key and its version, in the same way on both servers. */
+export function rowNameOf({ key, version }: Pick<LackingRows, "key" | "version">): string {
+  return `concat(toString(${hashOf(key)}), ' ', toString(${version}))`;
+}
+
+/** The names of the live server's rows that these deletes match and the source holds as well. */
+export function returnedQueryOf({
+  returned: { key, version, deletedSince },
+  tenantColumn,
+  transport,
+}: {
+  returned: ReturnedRows;
+  tenantColumn: string;
+  transport: CopyTransport;
+}): string {
+  const name = rowNameOf({ key, version });
+  const where = `${withinOf(tenantColumn)} AND ${anyOf(deletedSince)}`;
+  return `SELECT DISTINCT late.late_name AS name
+    FROM (SELECT ${name} AS late_name FROM ${transport.source} WHERE ${where}) AS late
+    INNER JOIN (SELECT ${name} AS live_name FROM ${transport.liveRead} WHERE ${where}) AS live
+    ON late.late_name = live.live_name`;
+}
+
+export function anyOf(conditions: readonly string[]): string {
+  return `(${conditions.map((condition) => `ifNull((${condition}), 0)`).join(" OR ")})`;
+}
+
+function hashOf(key: readonly string[]): string {
+  // A hash of a NULL is NULL, which equals none.
+  return `cityHash64(${key.map((each) => `ifNull(toString(${each}), '')`).join(", ")})`;
+}
+
+function withinOf(tenantColumn: string): string {
+  return `${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)} AND _partition_id IN {partitions:Array(String)}`;
 }

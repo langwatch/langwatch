@@ -160,7 +160,11 @@ describe("given a managed server whose route names the app's own user", () => {
       ]);
 
       expect(alone).toMatchObject({
-        value: { message: expect.stringContaining("CLICKHOUSE_ADMIN_URL__acme__org_1") },
+        value: {
+          code: "schema_failed",
+          exitCode: 1,
+          message: expect.stringContaining("CLICKHOUSE_ADMIN_URL__acme__org_1"),
+        },
       });
       expect(worker).toMatchObject({ reason: new Error("the history was read") });
     }, 40_000);

@@ -47,6 +47,12 @@ export function deletedBy({ command }: { command: string }): string | undefined 
   return at === undefined ? "1" : inner.slice(at).trim();
 }
 
+/** Whether a delete keeps to one partition, which its condition alone does not say. */
+export function isOfOnePartition({ command }: { command: string }): boolean {
+  const inner = unwrapped(command);
+  return /\bIN\s+PARTITION\b/i.test(inner.slice(0, conditionStartOf({ command: inner })));
+}
+
 /**
  * `command` for the rows of the tenants alone, whatever its own condition matches. The tenants are
  * the parameter `tenants`.

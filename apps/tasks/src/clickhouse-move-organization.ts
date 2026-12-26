@@ -229,6 +229,7 @@ async function move({
     maxPercent: parsed.maxServerMemoryPercent,
     say,
   });
+  let areKeysLate = false;
   const driver = OrganizationMove.create({
     ledger,
     direction,
@@ -250,13 +251,17 @@ async function move({
     signal,
     afterStep: async (step) => {
       if (KEYS_ARE_FILLED_AFTER.has(step)) {
-        await lwql?.fillProjectKeys().catch(sayKeysAreLate);
+        areKeysLate = false;
+        await lwql?.fillProjectKeys().catch((error: unknown) => {
+          areKeysLate = true;
+          sayKeysAreLate(error);
+        });
       }
       await afterStep?.(step);
     },
   });
   if (action === "plan") await planMove({ driver, ledger });
-  else await runMove({ driver });
+  else await runMove({ driver, areKeysLate: () => areKeysLate });
 }
 
 /**
@@ -314,8 +319,16 @@ async function planMove({
   say("dry run: nothing was written");
 }
 
-async function runMove({ driver }: { driver: OrganizationMove }): Promise<void> {
+async function runMove({
+  driver,
+  areKeysLate,
+}: {
+  driver: OrganizationMove;
+  /** Whether the keys LangWatchQL reads were not written after the last step that writes them. */
+  areKeysLate: () => boolean;
+}): Promise<void> {
   const { late, unchecked, isLateWatched } = await driver.run();
+  if (areKeysLate()) say("LangWatchQL still waits for the app to write the keys of new projects");
   if (late.length > 0) throw new LateRowsError(late);
   if (!isLateWatched) say("The move has ended; late rows were not looked for");
   else if (unchecked.length === 0) say("The move has ended");

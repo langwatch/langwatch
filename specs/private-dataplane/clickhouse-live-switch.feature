@@ -669,7 +669,7 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And the record of the move says why
 
   # A row is late where its writer did not follow the move. The new server is live by then, so rows
-  # are only added to it: never one it holds, and never one it deleted since the switch.
+  # are only added to it: never over one as new or newer, and never one it deleted since the switch.
   @integration
   Scenario: A row written to the old server after the switch is brought over
     Given "org_1" was switched to "acme"
@@ -691,6 +691,44 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given "org_1" was switched to "acme"
     When a count of "org_1" grows on the shared server after that, and a row is deleted there
     Then the driver names both tables, and changes neither on the staged server
+
+  @integration
+  Scenario: A row deleted on the new server while late rows are added stays deleted
+    Given "org_1" was switched to "acme" and two of its rows reached the shared server after that
+    When the staged server deletes one of them just before the driver adds both
+    Then the staged server has the other one only
+
+  @integration
+  Scenario: A late row does not hide a late delete
+    Given "org_1" was switched to "acme"
+    When a row of "org_1" is deleted on the shared server after that, and another one arrives there
+    Then the driver brings the new row over, and still names the table
+
+  @integration
+  Scenario: A row that arrives while the driver works after the switch is late as well
+    Given the work after the switch of "org_1" takes many minutes
+    When a row of "org_1" reaches the shared server at its start
+    Then the driver adds the row to the staged server
+
+  @integration
+  Scenario: A run after a driver that died at the switch names a late delete
+    Given a driver that died right after it switched "org_1"
+    And a row of "org_1" that was deleted on the shared server after that
+    When the operator runs the same move again
+    Then the driver names the table as one it could not check
+
+  # The condition of such a delete matches rows of other partitions as well.
+  @integration
+  Scenario: A delete of one partition on the new server keeps late rows of its table out
+    Given "org_1" was switched to "acme" and the staged server ran a delete in one partition
+    When a row of that table reaches the shared server
+    Then the driver adds no row to the table, and names it
+
+  @integration
+  Scenario: A move whose LangWatchQL keys could not be written says so at its end
+    Given the keys of LangWatchQL cannot be written after the switch
+    When the move ends
+    Then its last lines say that LangWatchQL waits for the keys of new projects
 
   @unit
   Scenario: A failed migration on a staged server in use stops the deploy

@@ -35,7 +35,15 @@ import {
   redactedCopyFailure,
 } from "./organization-copy.errors.ts";
 import { assertDeletable, assertFits, bytesOf } from "./organization-copy.fit.ts";
-import { type AddedRows, type LackingRows, lackingFrom } from "./organization-copy.lacking.ts";
+import {
+  type AddedRows,
+  anyOf,
+  lackingFrom,
+  type LackingRows,
+  returnedQueryOf,
+  type ReturnedRows,
+  rowNameOf,
+} from "./organization-copy.lacking.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import {
   type ReplacedRows,
@@ -79,6 +87,9 @@ const COPY_SETTINGS = {
   min_insert_block_size_bytes_for_materialized_views: COPY_BLOCK_BYTES,
   connect_timeout_with_failover_secure_ms: 10_000,
 } as const;
+
+/** How many rows one delete names. */
+const NAMES_AT_ONCE = 1_000;
 
 /** The rows of the partitions named, by the id a partition has on every server. */
 const IN_PARTITIONS = "_partition_id IN {partitions:Array(String)}";
@@ -821,6 +832,47 @@ export class ClickHouseOrganizationCopy {
     return added.flat();
   }
 
+  /** Deletes again what the live target deleted while its lacking rows were added. */
+  async dropReturned({ returned }: { returned: readonly ReturnedRows[] }): Promise<void> {
+    const planned = await this.planWith({ migrated: true, isCounted: false });
+    for (const each of returned) {
+      const plan = planned.tables.find((table) => table.plan.table === each.table)?.plan;
+      if (plan?.action !== "copy") continue;
+      try {
+        await this.dropReturnedOf({ tenantColumn: plan.tenantColumn, returned: each });
+      } catch (error) {
+        throw this.redacted({ error, table: plan.table });
+      }
+    }
+  }
+
+  private async dropReturnedOf({
+    tenantColumn,
+    returned,
+  }: {
+    tenantColumn: string;
+    returned: ReturnedRows;
+  }): Promise<void> {
+    const { table, deletedSince } = returned;
+    const transport = this.transportOf({ table });
+    const rows = await rowsOf<{ name: string }>({
+      client: transport.runsOn === "source" ? this.options.source : this.options.target,
+      query: returnedQueryOf({ returned, tenantColumn, transport }),
+      params: { tenants: [...this.options.tenantIds], partitions: [...returned.partitions] },
+      settings: this.targetReplicated ? CONSISTENT_SETTINGS : {},
+    });
+    const isNamed = `${rowNameOf(returned)} IN {names:Array(String)}`;
+    for (let from = 0; from < rows.length; from += NAMES_AT_ONCE) {
+      const names = rows.slice(from, from + NAMES_AT_ONCE).map(({ name }) => name);
+      await this.deleteOrganizationRows({
+        table,
+        tenantColumn,
+        partitions: returned.partitions,
+        only: { condition: `${anyOf(deletedSince)} AND ${isNamed}`, params: { names } },
+      });
+    }
+  }
+
   private async addLackingOf({
     plan,
     lacking,
@@ -984,19 +1036,29 @@ export class ClickHouseOrganizationCopy {
     table,
     tenantColumn,
     partitions = [],
+    only: rows,
   }: {
     table: string;
     tenantColumn: string;
     /** The only partitions deleted from; every one where none is named. */
     partitions?: readonly string[];
+    /** The only rows deleted; every one of the organization where none is named. */
+    only?: { readonly condition: string; readonly params: Record<string, unknown> };
   }): Promise<void> {
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
     await this.untilRoom();
-    const only = partitions.length === 0 ? "" : ` AND ${IN_PARTITIONS}`;
+    const only = [
+      partitions.length === 0 ? "" : ` AND ${IN_PARTITIONS}`,
+      rows === undefined ? "" : ` AND ${rows.condition}`,
+    ].join("");
     const command = `DELETE FROM ${into} WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}${only}`;
     await this.options.target.command({
       query: markedAsOwn({ command }),
-      query_params: { tenants: [...this.options.tenantIds], partitions: [...partitions] },
+      query_params: {
+        tenants: [...this.options.tenantIds],
+        partitions: [...partitions],
+        ...rows?.params,
+      },
       clickhouse_settings: { ...COPY_SETTINGS, lightweight_deletes_sync: "2" },
     });
   }

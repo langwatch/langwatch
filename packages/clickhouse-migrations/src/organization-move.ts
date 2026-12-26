@@ -6,7 +6,7 @@
 import { type Instant, Temporal } from "@langwatch/time";
 
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
-import type { AddedRows, LackingRows } from "./organization-copy.lacking.ts";
+import type { AddedRows, LackingRows, ReturnedRows } from "./organization-copy.lacking.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import type { ReplacedRows } from "./organization-copy.plan.ts";
 import { endsWithin, messageOf, pause } from "./organization-copy.replicas.ts";
@@ -89,6 +89,7 @@ export interface MoveCopy {
   plan(): Promise<OrganizationCopyReport>;
   copy(): Promise<OrganizationCopyReport>;
   addLacking(input: { wanted: readonly LackingRows[] }): Promise<readonly AddedRows[]>;
+  dropReturned(input: { returned: readonly ReturnedRows[] }): Promise<void>;
   dropHelperTables(): Promise<void>;
 }
 
@@ -268,7 +269,8 @@ export class OrganizationMove {
       this.say(
         "Already switched by an earlier run: this one brings late rows over and drops leftovers",
       );
-      return { heldForMs: 0, ...(await this.finish({ switchedBefore: record.switchedAt })) };
+      const { switchedAt } = record;
+      return { heldForMs: 0, ...(await this.finish({ switchedAt, isWatched: false })) };
     }
     await this.assertReadable();
     await this.options.fences.source.assertReady();
@@ -278,8 +280,10 @@ export class OrganizationMove {
     const preparedAt = await this.prepare();
     try {
       const outcome = await this.switchWithin({ preparedAt });
+      // The step may take minutes, and a row written meanwhile is late as well.
+      const switchedAt = await ledger.now();
       await this.options.afterStep?.("switched");
-      return { ...outcome, ...(await this.finish({ switchedBefore: undefined })) };
+      return { ...outcome, ...(await this.finish({ switchedAt, isWatched: true })) };
     } catch (error) {
       if (!this.isSwitched(await ledger.read())) {
         await this.openAgain({ note: messageOf(error) });
@@ -872,43 +876,50 @@ export class OrganizationMove {
   }
 
   /** Brings late rows over, then drops the helper tables and what closed the old server. */
-  private async finish({
-    switchedBefore,
-  }: {
-    /** When an earlier run switched, null where that is not known; undefined where this one did. */
-    switchedBefore: Instant | null | undefined;
+  private async finish(switched: {
+    /** Null where an earlier run switched and its record does not say when. */
+    switchedAt: Instant | null;
+    /** Whether this run switched, and knows what the old server held then. */
+    isWatched: boolean;
   }): Promise<LateChanges> {
     const { fences, copyOf } = this.options;
     await this.readTenants();
-    const changes = await this.lateChanges({ switchedBefore });
+    const changes = await this.lateChanges(switched);
     await copyOf({ kind: "delta", tenantIds: [...this.tenants], window: {} }).dropHelperTables();
     await fences.source.dropAll();
     return changes;
   }
 
   private async lateChanges({
-    switchedBefore,
+    switchedAt,
+    isWatched,
   }: {
-    switchedBefore: Instant | null | undefined;
+    switchedAt: Instant | null;
+    isWatched: boolean;
   }): Promise<LateChanges> {
-    if (switchedBefore === null) return { late: [], unchecked: [], isLateWatched: false };
-    if (switchedBefore === undefined) {
-      return { late: await this.watchLateRows(), unchecked: [], isLateWatched: true };
+    if (switchedAt === null) return { late: [], unchecked: [], isLateWatched: false };
+    if (isWatched) {
+      return { late: await this.watchLateRows({ switchedAt }), unchecked: [], isLateWatched: true };
     }
     // What the old server held at the switch is not known here, and a merge looks like a change.
-    const since = earlier(switchedBefore);
+    const since = earlier(switchedAt);
     const partitions = await this.options.source.changedSince({ since });
     const { refused } = await this.bringOver({ partitions, since });
-    return { late: [], unchecked: [...refused.keys()], isLateWatched: true };
+    const unchecked = new Set([...refused.keys(), ...(await this.changedLate({ switchedAt }))]);
+    return { late: [], unchecked: [...unchecked], isLateWatched: true };
   }
 
   /**
    * Watches the old server for rows a process still wrote there, longer than any statement may
    * run, and brings them over. Whatever else changed there is named, never dropped.
    */
-  private async watchLateRows(): Promise<ContentDifference[]> {
-    const { contents, source, ledger } = this.options;
-    const since = earlier(await ledger.now());
+  private async watchLateRows({
+    switchedAt,
+  }: {
+    switchedAt: Instant;
+  }): Promise<ContentDifference[]> {
+    const { contents, source } = this.options;
+    const since = earlier(switchedAt);
     this.say(`Watching the old server for ${seconds(this.timing.watchLateMs)} for late rows`);
     await pause(this.timing.watchLateMs);
     const changed = await source.changedSince({ since });
@@ -921,10 +932,21 @@ export class OrganizationMove {
     this.say(`Changed on the old server after the switch: ${describeDifferences(late)}`);
     const { added, refused } = await this.bringOver({ partitions: namedIn(late), since });
     const brought = new Set(added.filter((each) => each.added > 0).map(({ table }) => table));
+    const changedLate = await this.changedLate({ switchedAt });
+    const isBrought = (table: string) =>
+      brought.has(table) && !refused.has(table) && !changedLate.has(table);
     // Fewer rows than it held are a late delete, which no added row makes up for.
-    return late.filter(
-      ({ table, sourceRows, targetRows }) =>
-        refused.has(table) || !brought.has(table) || sourceRows < targetRows,
+    return late.filter((each) => !isBrought(each.table) || each.sourceRows < each.targetRows);
+  }
+
+  /** Tables of the old server that a delete or an update of the app changed after the switch. */
+  private async changedLate({ switchedAt }: { switchedAt: Instant }): Promise<Set<string>> {
+    const { mutations } = await this.options.source.mutationsSince({
+      since: switchedAt,
+      tenantIds: [...this.tenants],
+    });
+    return new Set(
+      mutations.filter((mutation) => !isOwnMutation(mutation)).map(({ table }) => table),
     );
   }
 
@@ -950,6 +972,12 @@ export class OrganizationMove {
           await target.settle({ tables: only });
           return copyOf({ kind: "late", tenantIds, window: {}, only, signal }).addLacking({
             wanted,
+          });
+        },
+        dropReturned: async (returned) => {
+          const only = returned.map(({ table }) => table);
+          await copyOf({ kind: "late", tenantIds, window: {}, only, signal }).dropReturned({
+            returned,
           });
         },
       }),

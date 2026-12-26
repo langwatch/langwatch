@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { deletedBy, limitedToTenants } from "../organization-copy.sql.ts";
+import { deletedBy, isOfOnePartition, limitedToTenants } from "../organization-copy.sql.ts";
 
 const TENANTS = "AND `TenantId` IN {tenants:Array(String)}";
 
@@ -38,5 +38,14 @@ describe("given a statement the old server ran", () => {
     ["(MATERIALIZE COLUMN x)", undefined],
   ])("reads which rows %s took", (command, condition) => {
     expect(deletedBy({ command })).toBe(condition);
+  });
+
+  /** @scenario "A delete of one partition on the new server keeps late rows of its table out" */
+  it.each([
+    ["(DELETE IN PARTITION ID '202652' WHERE TraceId = 'a')", true],
+    ["UPDATE _row_exists = 0 IN PARTITION 202652 WHERE TraceId = 'a'", true],
+    ["(DELETE WHERE TraceId = 'IN PARTITION 1')", false],
+  ])("tells whether %s keeps to one partition", (command, isOfOne) => {
+    expect(isOfOnePartition({ command })).toBe(isOfOne);
   });
 });

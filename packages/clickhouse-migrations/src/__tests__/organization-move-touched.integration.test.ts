@@ -262,6 +262,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that is about to hold the writes"
           },
           copy: () => copy.copy(),
           addLacking: (input) => copy.addLacking(input),
+          dropReturned: (input) => copy.dropReturned(input),
           dropHelperTables: () => copy.dropHelperTables(),
         };
       },

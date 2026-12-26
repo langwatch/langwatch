@@ -10,7 +10,6 @@ import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/t
 import {
   PrismaConfigService,
   PrismaConnectionService,
-  PrismaDriverAdapterService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import { OrganizationMoveLedger } from "@langwatch/process-stores/organization-move-ledger";
@@ -36,15 +35,16 @@ const tracesOn = async (client: ClickHouseClient): Promise<unknown[]> => {
 };
 
 describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server", () => {
-  const { client } = PrismaConnectionService.create({
+  const { client, pool } = PrismaConnectionService.create({
     guard: PrismaTenancyGuardService.create(),
     logger: createTestLogger().logger,
   }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
-  const { pool } = PrismaDriverAdapterService.create().create(DB_URL ?? "");
   let shared: ClickHouseClient;
   let staged: ClickHouseClient;
   let environment: Record<string, string>;
   let drop: () => Promise<void>;
+  /** What the task printed. */
+  const said: string[] = [];
 
   const ledger = OrganizationMoveLedger.create({
     prisma: client,
@@ -70,12 +70,21 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
         },
       },
       // The free disk of the machine that runs the test is not under test.
-      args: ["--org", ORG, "--label", LABEL, "--dry-run=false", "--min-free-disk-percent=1"],
+      args: [
+        "--org",
+        ORG,
+        "--label",
+        LABEL,
+        "--dry-run=false",
+        "--min-free-disk-percent=1",
+        "--max-server-memory-percent=0",
+      ],
       timing: { watchLateMs: 0 },
     });
 
   beforeEach(async () => {
-    vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    said.length = 0;
+    vi.spyOn(process.stdout, "write").mockImplementation((line) => said.push(String(line)) > 0);
     const [from, to] = await startMigratedTestClickHouses({
       suite: "move-organization-lease",
       names: [`shared_${RUN}`, `staged_${RUN}`],
@@ -116,7 +125,6 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
 
   afterAll(async () => {
     await client.$disconnect();
-    await pool.end();
   });
 
   /** @scenario "A full copy ends when its move loses the upgrade lease" */
@@ -130,7 +138,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
 
     const moving = move({ signal: lease.signal });
 
-    await expect(moving).rejects.toThrow("the upgrade lease was lost");
+    await expect(moving).rejects.toMatchObject({ code: "organization_move_stopped" });
     expect(copies).toHaveBeenCalledOnce();
     expect(await tracesOn(shared)).toHaveLength(1);
     expect(await tracesOn(staged)).toEqual([]);
@@ -153,5 +161,22 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
     expect(await tracesOn(staged)).toHaveLength(1);
     // Once with the access model, once before the hold and once after the switch.
     expect(servedAtFill).toEqual([null, null, LABEL]);
+    expect(said.join("")).not.toContain("waits for the app to write the keys");
+  }, 240_000);
+
+  /** @scenario "A move whose LangWatchQL keys could not be written says so at its end" */
+  it("ends with the keys that are still missing, and switches all the same", async () => {
+    const lwql: StagedLwql = {
+      provision: async () => undefined,
+      fillProjectKeys: async () => {
+        if ((await ledger.read()).recordedLabel !== null) throw new Error("no answer");
+        return 0;
+      },
+    };
+
+    await move({ signal: new AbortController().signal, openLwql: async () => lwql });
+
+    expect(await ledger.read()).toMatchObject({ recordedLabel: LABEL });
+    expect(said.join("")).toContain("LangWatchQL still waits for the app to write the keys");
   }, 240_000);
 });
