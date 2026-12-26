@@ -693,6 +693,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And no row of the other organization is on the staged server
 
   @integration
+  Scenario: Every replica has the late rows before the move looks what is left
+    Given a staged server of three replicas, of which the one that answers fetches rows late
+    When the driver adds a late row of "org_1" there
+    Then it waits until every replica has the row before it counts what is left
+    And it does not report the row as missing
+
+  @integration
   Scenario: A run after a driver that died at the switch brings the late rows over
     Given a driver that died right after it switched "org_1"
     And a row of "org_1" that reached the shared server after that

@@ -102,6 +102,9 @@ const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
 /** A replica may need long to fetch a large part. */
 const REPLICAS_WITHIN_MS = 3_600_000;
 
+/** For a few late rows, on a server that serves the organization. */
+const ADDED_WITHIN_MS = 3 * 60_000;
+
 interface ApplyingStates {
   added: string[];
   notAdded: string[];
@@ -904,6 +907,12 @@ export class ClickHouseOrganizationCopy {
       params,
       statements: [{ query, ...runsOnOf(transport), consistent: true }],
     });
+    // The next read may ask a replica that has not fetched these rows yet.
+    const server = this.managedServer();
+    if (server !== undefined) {
+      const work = untilEveryReplicaHas({ server, tables: [table], withinMs: ADDED_WITHIN_MS });
+      await unlessAborted({ signal: this.options.signal, work });
+    }
     return { table, added: rows, left: await count() };
   }
 
