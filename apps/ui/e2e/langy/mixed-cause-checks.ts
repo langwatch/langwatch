@@ -187,10 +187,16 @@ function fixesTheHeldOutRows({ rows, best, heldOut }: LoopFacts): string[] {
     .map((index) => `held-out row ${index} (${rows[index]?.cause}) still fails in ${best.runId}`);
 }
 
-/** One command line may read a row and then edit the prompt, and only the read comes too early. */
+const EDIT_STARTS = /ui\W+call\W+workbench\.setTargetPrompt|localPromptConfig(?=[\s\S]*content)/g;
+
+/**
+ * The part of a command line before its last prompt edit. The stack stores one answer for the
+ * whole line, so the answer counts only when another command ran before that edit.
+ */
 function upToTheEdit(step: LoopStep): LoopStep {
   if (step.kind !== "ran") return step;
-  return { ...step, command: step.command.slice(0, step.command.search(PROMPT_EDIT)) };
+  const command = step.command.slice(0, [...step.command.matchAll(EDIT_STARTS)].at(-1)?.index);
+  return { ...step, command, output: /;|&&|\|\||\n/.test(command) ? step.output : "" };
 }
 
 function leavesTheHeldOutRowsUnread({ rows, setAside, outcome }: LoopFacts): string[] {
