@@ -143,7 +143,7 @@ function statusOf({
 /** What the query reads as the variable, in a word or two; undefined when it does not. */
 function readingOf({ what, name }: { what: WhatToEvaluate; name: string }): string | undefined {
   const variable = what.parts.variables.find((held) => held.name === name);
-  if (variable) return fieldLabelOf({ variable, level: what.level });
+  if (variable) return fieldLabelOf({ variable, level: what.variablesLevel });
   const isUpstream = UPSTREAM_VARIABLE_NAMES.some((upstream) => upstream === name);
   return isUpstream && what.runsAfter.length > 0 ? "the evaluation before" : undefined;
 }

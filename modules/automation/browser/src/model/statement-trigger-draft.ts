@@ -49,6 +49,13 @@ export function shouldProposeValueShape({
   );
 }
 
+/** A query an alert on a rate can start from: one number, over the alert's own window. */
+export const VALUE_QUERY_EXAMPLE = [
+  "SELECT countIf(ContainsErrorStatus) / count() AS value",
+  "FROM traces",
+  "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+].join("\n");
+
 /** "about 1,200", the way the estimate line says a daily count. */
 export function aboutWords(perDay: number): string {
   return Math.round(perDay).toLocaleString("en-GB");

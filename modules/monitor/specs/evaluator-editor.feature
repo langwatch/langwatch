@@ -63,6 +63,13 @@ Feature: The evaluator editor
     When the member picks a field for the policy column
     Then the query selects that field as policy
 
+  @integration
+  Scenario: A field is named by the view the query reads
+    Given an online evaluation's query over traces that Simple cannot show in full
+    When the member picks Conversation under Test it, and the query stays
+    Then the input column still says it reads the trace's input
+    And the prompt stays as written
+
   @unit
   Scenario: A dataset column is matched to each variable by name
     Given a dataset with the columns question, input and expected_output

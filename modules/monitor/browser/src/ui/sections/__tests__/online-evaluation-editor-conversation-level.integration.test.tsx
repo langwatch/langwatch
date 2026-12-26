@@ -52,6 +52,18 @@ function selectionsOf(select: string): PlanInput["selections"] {
   }));
 }
 
+/** The ids the server needs as columns of their own; it refuses a statement without one. */
+function missingIdIssues({ select, columns }: { select: string; columns: readonly string[] }) {
+  const selected = selectionsOf(select).map(({ text, alias }) => alias ?? text);
+  return columns
+    .filter((column) => !selected.includes(column))
+    .map((column) => ({
+      field: "query" as const,
+      code: column === "TraceId" ? "query_trace_id_missing" : "query_conversation_id_missing",
+      message: `Select ${column} as its own column: each run finds its conversation by it.`,
+    }));
+}
+
 /** Describe as the server answers: the view each level reads, the end condition, the plan. */
 function describeStatement({ level, query, endRule }: DescribeInput) {
   const isConversation = level === "conversation" || level === "thread";
@@ -81,6 +93,10 @@ function describeStatement({ level, query, endRule }: DescribeInput) {
       ],
     };
   }
+  const issues = isConversation
+    ? missingIdIssues({ select, columns: ["TraceId", "ConversationId"] })
+    : [];
+  if (issues.length > 0) return { valid: false as const, issues };
   if (endRule?.alsoEndsWhen?.includes("Bogus")) {
     return {
       valid: false as const,
@@ -203,6 +219,10 @@ const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:vie
 
 const CONVERSATION_STATEMENT =
   "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations";
+
+/** A query over conversations whose judge reads their last output under a trace's own name. */
+const OUTPUT_OVER_CONVERSATIONS =
+  "SELECT TraceId, ConversationId, LastOutput AS output FROM conversations -- all";
 
 /** The statement a new evaluation gets: its live application's conversations. */
 const NEW_CONVERSATION_STATEMENT = `${CONVERSATION_STATEMENT}\nWHERE ${applicationTrafficConditionOf("conversation")}`;
@@ -598,6 +618,7 @@ describe("given a saved conversation-level evaluation", () => {
     );
 
     await pickLevel("Conversation");
+    await pause();
     expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
   });
 
@@ -613,6 +634,29 @@ describe("given a saved conversation-level evaluation", () => {
       "Question: {{conversation}} / Answer: {{conversation}}",
     );
     await pickLevel("Trace");
+    await pause();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
+  });
+
+  /** Types one character at the end of the prompt, then deletes it. */
+  function typeAndUndo() {
+    const shown = (screen.getByTestId("judge-prompt") as HTMLTextAreaElement).value;
+    for (const value of [`${shown}x`, shown]) {
+      fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value } });
+    }
+  }
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it("gives the member's own question back after an edit undone at Conversation", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    const own = "Question: {{input}} / Answer: {{output}}";
+    fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: own } });
+
+    await pickLevel("Conversation");
+    typeAndUndo();
+    await pickLevel("Trace");
+    await pause();
     expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
   });
 
@@ -627,11 +671,9 @@ describe("given a saved conversation-level evaluation", () => {
       });
     });
 
-    async function writeByHand() {
+    async function writeByHand(statement = `${CONVERSATION_STATEMENT} -- all of them`) {
       await openTab("Query");
-      fireEvent.change(screen.getByTestId("query-statement"), {
-        target: { value: `${CONVERSATION_STATEMENT} -- all of them` },
-      });
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
       await pause();
     }
 
@@ -658,6 +700,87 @@ describe("given a saved conversation-level evaluation", () => {
       await pause();
       expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
     });
+
+    /** @scenario "A question whose variables the new query selects stays as written" */
+    it("keeps the question while the query over conversations still selects output", async () => {
+      renderEdit();
+      await pause();
+      await pickLevel("Conversation");
+      await writeByHand(OUTPUT_OVER_CONVERSATIONS);
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
+
+    /** @scenario "Going back to a query the level had refused brings its question back" */
+    it("gives the question back with the query Conversation had refused", async () => {
+      renderEdit();
+      await pause();
+      await openTab("Query");
+      const first = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
+      await pickLevel("Conversation");
+      await pause();
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+
+      await writeByHand(first);
+      expect(
+        screen.getByText("A conversation-level online evaluation reads FROM conversations."),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+
+      await pickLevel("Trace");
+      await pause();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+    });
+
+    /** @scenario "Putting a variable back in the query brings the question's own words back" */
+    it("gives the first question back after two queries over conversations", async () => {
+      renderEdit();
+      await pause();
+      await openTab("Query");
+      const first = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
+      await pickLevel("Conversation");
+      await writeByHand(OUTPUT_OVER_CONVERSATIONS);
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+
+      await pickLevel("Trace");
+      await writeByHand(first);
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await user().click(screen.getByTestId("save-evaluation"));
+      await pause();
+      await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")).toEqual([]);
+    });
+  });
+
+  /** @scenario "Putting a variable back in the query brings the question's own words back" */
+  it("gives the question back when the variable it lost is selected again", async () => {
+    const both = `SELECT TraceId, ConversationId, LastOutput AS output, conversation(ConversationId) AS conversation
+FROM conversations`;
+    const prompt = "Compare {{output}} with {{conversation}}.";
+    const settings = { model: "openai/gpt-5", prompt };
+    store.saved = savedMonitor({
+      query: both,
+      evaluator: { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } },
+    });
+    renderEdit();
+    await pause();
+    await openTab("Query");
+    const write = async (statement: string) => {
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
+      await pause();
+    };
+    await write(CONVERSATION_STATEMENT);
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Compare {{conversation}} with {{conversation}}.",
+    );
+    typeAndUndo();
+    await write(both);
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(prompt);
   });
 
   /** @scenario "A statement over traces at conversation level shows the server's refusal" */
