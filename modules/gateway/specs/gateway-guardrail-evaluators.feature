@@ -197,6 +197,14 @@ Feature: A gateway guardrail runs an evaluator at a label
       And a guardrail made on a monitor allows, as before
 
     @unit
+    Scenario: An evaluator that answers only a label has not judged the call
+      Given a guardrail on an evaluator or on a monitor
+      And its evaluator answers a label with no pass, fail or score
+      When the gateway checks a request
+      Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
+      And an evaluator that answers a score with no pass or fail allows, as before
+
+    @unit
     Scenario: A reply check that reads the request does not run without it
       Given a guardrail after the model call whose variables read the input
       When the check arrives without the request

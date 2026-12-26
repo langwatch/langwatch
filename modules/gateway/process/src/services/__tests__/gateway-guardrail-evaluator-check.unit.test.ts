@@ -243,6 +243,37 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     },
   );
 
+  /** @scenario "An evaluator that answers only a label has not judged the call" */
+  it.each([
+    ["FAIL_CLOSED", false, { decision: "block", policies_triggered: ["gr-1"] }],
+    ["FAIL_CLOSED", true, { decision: "block", policies_triggered: ["gr-1"] }],
+    ["FAIL_OPEN", false, { decision: "allow", failed_open: [{ id: "gr-1" }] }],
+    ["FAIL_OPEN", true, { decision: "allow", failed_open: [{ id: "gr-1" }] }],
+  ] as const)(
+    "follows the failure mode when the evaluator answers only a label, %s, on a monitor: %s",
+    async (failureMode, usesMonitor, verdict) => {
+      const { check } = checkerOf({
+        evaluator: { versions: [codeEvaluator] },
+        guardrail: { failureMode, usesMonitor },
+        outcome: { status: "evaluated", result: { status: "processed", label: "complaint" } },
+      });
+
+      await expect(check()).resolves.toMatchObject({ verdict });
+    },
+  );
+
+  /** @scenario "An evaluator that answers only a label has not judged the call" */
+  it("allows a call the evaluator only scored", async () => {
+    const { check } = checkerOf({
+      evaluator: { versions: [codeEvaluator] },
+      outcome: { status: "evaluated", result: { status: "processed", score: 0.4 } },
+    });
+
+    await expect(check()).resolves.toMatchObject({
+      verdict: { decision: "allow", failed_open: [] },
+    });
+  });
+
   /** @scenario "A reply check that reads the request does not run without it" */
   it.each(FAILURE_MODES)(
     "does not judge an empty request when the gateway sent none, %s",

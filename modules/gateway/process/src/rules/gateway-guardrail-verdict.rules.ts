@@ -3,7 +3,7 @@
  * Pure, so the evaluation service only decides when a guardrail ran and reads the verdict here.
  */
 
-import { evaluatorResultFailureOf } from "@langwatch/evaluation-contract";
+import { evaluatorResultFailureOf, hasNoVerdict } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 
 type GuardrailDecision = "allow" | "block" | "modify";
@@ -85,6 +85,13 @@ export function guardrailVerdictOf({
     return guardrailFailureVerdict({
       guardrail,
       reason: `Guardrail "${guardrail.name}" did not judge the call${why}`,
+    });
+  }
+
+  if (hasNoVerdict(result)) {
+    return guardrailFailureVerdict({
+      guardrail,
+      reason: `Guardrail "${guardrail.name}" got no pass, fail or score from its evaluator`,
     });
   }
 

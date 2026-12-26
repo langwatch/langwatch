@@ -1,4 +1,5 @@
 import { type PrincipalRef, principalRefSchema } from "@langwatch/authorization";
+import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { HandledError, remediation } from "@langwatch/handled-error";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
@@ -73,3 +74,12 @@ export type GuardrailConversation = Readonly<{
 export type GuardrailConversationReading =
   | (GuardrailConversation & Readonly<{ kind: "read" }>)
   | Readonly<{ kind: "hidden" }>;
+
+/** Whether a finished evaluator said nothing a guardrail can act on, such as only a label. */
+export function hasNoVerdict(result: SingleEvaluationResult): boolean {
+  return (
+    result.status === "processed" &&
+    typeof result.passed !== "boolean" &&
+    !Number.isFinite(result.score)
+  );
+}

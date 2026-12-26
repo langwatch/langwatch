@@ -1,4 +1,5 @@
 /** @see modules/evaluation/specs/guardrail-api.feature */
+import { hasNoVerdict } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -6,7 +7,6 @@ import {
   findMissingGuardrailVariables,
   guardrailBodyOf,
   guardrailDataOf,
-  hasNoVerdict,
   readsStoredConversation,
 } from "../guardrail-call.rules.ts";
 
