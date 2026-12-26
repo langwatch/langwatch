@@ -52,7 +52,7 @@ export interface InstantEvalLlmJudgeRequest {
 /**
  * The question's answer with the tokens it billed, or a skip, which after a send still bills its
  * own. `isUsageUnread`: the call went out and no usage came back, so its charge is unknown.
- * `statedPercent`: how sure the model said it is, 0 to 100, for the router alone.
+ * `isTimedOut`: `timeoutMs` ran out. `statedPercent`: how sure it said it is, for the router alone.
  */
 export type InstantEvalLlmJudgeAnswer =
   | (Readonly<{
@@ -68,6 +68,7 @@ export type InstantEvalLlmJudgeAnswer =
       inputTokens: number;
       outputTokens: number;
       isUsageUnread?: boolean;
+      isTimedOut?: true;
     }>;
 
 /** A caller's own tool call, sent whole: the scenario judge's verdict or its turn decision. */

@@ -62,19 +62,21 @@ export class InstantEvalJudgeBackendSendService {
   }
 
   /**
-   * `text` in place of the plan's view is the gate's framing of the case. `comparedIds`: the
-   * questions whose sureness the run compares, so an LLM is asked for it.
+   * `text` in place of the plan's view is the gate's framing of the case. `limitMs` shortens the
+   * backend's own timeout, for a guardrail. An LLM is asked how sure it is for `comparedIds`.
    */
   async send({
     backend,
     questions,
     text,
+    limitMs = Infinity,
     comparedIds,
     paid,
   }: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
     text?: string | undefined;
+    limitMs?: number | undefined;
     comparedIds?: ReadonlySet<string> | undefined;
     paid: (spend: InstantEvalJudgeSendSpend) => void;
   }): Promise<Leg> {
@@ -82,13 +84,14 @@ export class InstantEvalJudgeBackendSendService {
     if (!config) return { outcome: "failed", reason: "classifier_provider_unavailable" };
     // Switched off, by the table or at start for want of a price or a key: never called.
     if (!config.enabled) return { outcome: "failed", reason: "classifier_not_configured" };
+    const timeoutMs = Math.min(config.timeoutMs, limitMs);
     if (config.kind !== "jev" && config.kind !== "decisions") {
       return this.askLlm({
         backend,
         wire: config.kind,
         model: config.model,
         questions,
-        timeoutMs: config.timeoutMs,
+        timeoutMs,
         reasoningEffort: config.reasoningEffort,
         maxOutputTokens: config.maxOutputTokens,
         comparedIds,
@@ -108,7 +111,7 @@ export class InstantEvalJudgeBackendSendService {
       flag,
       paid,
     });
-    const { kind, model, timeoutMs } = config;
+    const { kind, model } = config;
     return leg.ask({ backend, kind, model, timeoutMs, questions, text });
   }
 
@@ -157,8 +160,10 @@ export class InstantEvalJudgeBackendSendService {
       logger,
       paid: (spend) => paid({ backend, ...spend }),
     });
-    const { answers, reason } = await leg.ask({ call, questions, comparedIds });
-    if (answers.size === 0) return { outcome: "failed", reason };
+    const { answers, reason, isTimedOut } = await leg.ask({ call, questions, comparedIds });
+    if (answers.size === 0) {
+      return { outcome: "failed", reason, ...(isTimedOut ? { isTimedOut } : {}) };
+    }
     if (answers.size < questions.length) this.input.flag(`${backend}_partial:${reason}`);
     return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
   }

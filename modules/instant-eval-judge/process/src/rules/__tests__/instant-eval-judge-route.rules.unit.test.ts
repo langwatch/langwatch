@@ -4,9 +4,7 @@ import {
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   INSTANT_EVAL_JUDGE_JOBS,
   INSTANT_EVAL_JUDGE_MODES,
-  GUARDRAIL_ROUTE,
   type InstantEvalJudgeRouteRequest,
-  type InstantEvalQuestion,
   instantEvalJudgeRoutePricingSchema,
   instantEvalTextBudget,
 } from "@langwatch/instant-eval-judge-contract";
@@ -718,54 +716,28 @@ describe("a gated entry's plan", () => {
 
 describe("a guardrail check's plan", () => {
   const withKinds = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
-  const planOf = (on: typeof withKinds, question: InstantEvalQuestion) =>
-    instantEvalJudgeRoutePlanOf({
-      route: GUARDRAIL_ROUTE,
-      text: "x",
-      questions: [question],
-      table: on,
-      kind: question.kind,
-    });
 
-  /** @scenario "A routed guardrail asks one backend and never escalates" */
+  /** @scenario "A guardrail check is planned as the same check run directly" */
   it.each([
-    ["yes or no", UPSET],
-    ["score", rating("s", "how polite")],
-    ["category", choiceOf("c", "which topic", ["a", "b"])],
-  ])("asks a %s slot's primary alone, with its fallbacks", (_, question) => {
-    const guarded = planOf(withKinds, question);
-    expect(guarded.primary).toBe("decision-a");
-    expect(guarded.escalateTo).toBeUndefined();
-    expect(guarded.pairWith).toBeUndefined();
-    expect(guarded.fallbacks["decision-a"]).toEqual(["decision-b"]);
-  });
-
-  /** @scenario "A routed guardrail asks one backend and never escalates" */
-  it("asks the table's guardrail backend, and no gate, where it names one", () => {
-    const guarded = planOf({ ...gatedRouteTable(), guardrail: { backend: "llm-a" } }, UPSET);
-    expect(guarded.primary).toBe("llm-a");
-    expect(guarded.gate).toBeUndefined();
-    expect(guarded.escalateTo).toBeUndefined();
-  });
-
-  /** @scenario "A table's guardrail backend is checked at start" */
-  it("asks a price for a guardrail backend no slot reaches", () => {
-    const base = gatedRouteTable({
-      backends: { quick: { kind: "openai_responses", model: "quick-model" } },
-    });
-    const pricing = {
-      version: "t",
-      backends: Object.fromEntries(
-        ["gate-a", "decision-a", "llm-a", "llm-b"].map((name) => [
-          name,
-          { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 },
-        ]),
-      ),
-    };
-    expect(routeMessagesOf({ table: base, pricing })).toEqual([]);
-    expect(
-      routeMessagesOf({ table: { ...base, guardrail: { backend: "quick" } }, pricing }),
-    ).toEqual(["backend quick: no price in the route pricing"]);
+    ["yes or no", withKinds, UPSET],
+    ["score", withKinds, rating("s", "how polite")],
+    ["category", withKinds, choiceOf("c", "which topic", ["a", "b"])],
+    ["gated yes or no", gatedRouteTable(), UPSET],
+  ])("plans a %s check as the direct one, with a limit on its first try", (_, table, question) => {
+    const planOf = (route: InstantEvalJudgeRouteRequest) =>
+      instantEvalJudgeRoutePlanOf({
+        route,
+        text: "x",
+        questions: [question],
+        table,
+        kind: question.kind,
+      });
+    for (const job of ["search", "llm_judge"] as const) {
+      expect(planOf({ job, isGuardrail: true })).toEqual({
+        ...planOf({ job }),
+        firstSendLimitMs: 5_000,
+      });
+    }
   });
 });
 

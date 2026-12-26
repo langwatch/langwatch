@@ -63,7 +63,6 @@ function callOf({
   text?: string;
   questions?: readonly InstantEvalQuestion[];
   coverage?: "yes_no" | "every_call";
-  isGuardrail?: boolean;
   hasHostedClassifier?: boolean;
   route?: InstantEvalJudgeRouteRequest;
 } = {}) {
@@ -141,14 +140,6 @@ describe("the routed search call", () => {
         "isOnlyAnswer",
       );
     });
-
-    /** @scenario "A routed guardrail asks one backend and never escalates" */
-    it("holds a guardrail at its one backend, below the escalating call", () => {
-      const guardrail = callOf({ table, isGuardrail: true, coverage: "every_call" });
-      if (guardrail.outcome !== "routed") throw new Error("expected the guardrail to route");
-      expect(guardrail.ceilingNanoUsd).toBeLessThan(ceilingOf([Q]));
-      expect(callOf({ table, isGuardrail: true })).toEqual({ outcome: "unrouted" });
-    });
   });
 
   describe("when only some of a call's kinds, or none, reach an LLM", () => {
@@ -175,18 +166,6 @@ describe("the routed search call", () => {
         "routed",
       );
       expect(callOf({ ...every, questions: [Q] })).toEqual({ outcome: "unrouted" });
-    });
-
-    /** @scenario "A routed guardrail asks one backend and never escalates" */
-    it("keeps a guardrail routed with its backend off where no classifier can answer", () => {
-      const off = { ...table, backends: { ...table.backends } };
-      off.backends["decision-b"] = { ...off.backends["decision-b"]!, enabled: false };
-      const guardrail = { table: off, isGuardrail: true, coverage: "every_call" } as const;
-      expect(callOf({ ...guardrail, hasHostedClassifier: false })).toMatchObject({
-        outcome: "routed",
-        isOnlyAnswer: true,
-      });
-      expect(callOf(guardrail)).toEqual({ outcome: "unrouted" });
     });
   });
 

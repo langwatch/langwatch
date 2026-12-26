@@ -75,7 +75,7 @@ export type RunEvaluatorInput = Readonly<{
   signal?: AbortSignal | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
   guardrailDirection?: GuardrailCheckDirection | undefined;
-  /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
+  /** A guardrail run over REST or SDK: it blocks a request, so its judge has less time. */
   isGuardrail?: boolean | undefined;
   /** The guardrail's online evaluation, which its judge calls' spend rows name (ADR-275). */
   onlineEvaluation?: Readonly<{ id: string; name: string }> | undefined;

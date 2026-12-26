@@ -108,7 +108,7 @@ min_threshold } }`, and a result with the findings and the anonymized text.
     open breaker still ends a check at once. Over HTTP a throttle cannot be told from other refusals,
     so there it gets the one retry and no wait.
 11. **A gateway guardrail gives PII detection 15 s, on requests and responses (v2).** The control plane
-    holds the limits, per guardrail: 800 ms on a request and 5 s on a response, also for the lookups
+    holds the limits, per guardrail: 12 s on a request or a response (ADR-190), also for the lookups
     before any evaluator is known, and 15 s for PII detection in both directions. It sets none for a
     stream chunk, which the data plane cancels after 50 ms. The data plane waits 16 s for a request or a
     response, so the control plane's limit and the guardrail's failure mode decide. Its calls use the

@@ -786,10 +786,14 @@ async function pickEngine(kind: string) {
   await user().click(screen.getByTestId(`engine-${kind}`));
 }
 
-/** Types the name, opening the field with Edit when the name shows as the title. */
+/**
+ * Types the name, opening the field with Edit when the name shows as the title. Nothing is awaited
+ * between the two: a field that loses focus closes again.
+ */
 async function name(text: string) {
+  await screen.findByTestId(/^(edit-)?evaluation-name$/);
   const edit = screen.queryByTestId("edit-evaluation-name");
-  if (edit) await user().click(edit);
+  if (edit) fireEvent.click(edit);
   fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: text } });
 }
 

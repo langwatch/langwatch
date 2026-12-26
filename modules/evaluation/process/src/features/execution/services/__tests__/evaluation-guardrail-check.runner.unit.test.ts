@@ -160,7 +160,7 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
   });
 
   describe("when a workflow evaluator guardrail runs past its deadline", () => {
-    /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
+    /** @scenario "the control plane stops a request-direction check at 12 seconds" */
     it("aborts the signal the saved workflow runs under", async () => {
       const runWorkflow =
         vi.fn<EvaluationExecutionDeps["workflowExecutor"]["run"]>(hangsUntilAborted);

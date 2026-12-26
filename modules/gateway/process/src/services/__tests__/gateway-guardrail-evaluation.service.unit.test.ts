@@ -146,8 +146,8 @@ const checkOf = ({ names, direction }: { names: string[]; direction: GuardrailWi
 });
 
 /** The directions that have limits, and the one every guardrail but PII detection has. */
-const REQUEST = { direction: "request", stored: "PRE", usualMs: 800 } as const;
-const RESPONSE = { direction: "response", stored: "POST", usualMs: 5_000 } as const;
+const REQUEST = { direction: "request", stored: "PRE", usualMs: 12_000 } as const;
+const RESPONSE = { direction: "response", stored: "POST", usualMs: 12_000 } as const;
 const PII_LIMIT_MS = 15_000;
 
 /** A native Temporal clock is not faked, so a few real milliseconds may be gone from the limit. */
@@ -237,7 +237,7 @@ describe("GatewayGuardrailEvaluationService", () => {
   });
 
   describe("when a request-direction guardrail runs past the deadline", () => {
-    /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
+    /** @scenario "the control plane stops a request-direction check at 12 seconds" */
     it("answers by the deadline with a retryable unanswered check and aborts the evaluator", async () => {
       const { service, signals } = serviceWith({ runs: { slow: hangsUntilAborted } });
 
@@ -246,13 +246,14 @@ describe("GatewayGuardrailEvaluationService", () => {
         guardrailIds: ["gr-slow"],
         direction: "request",
       });
-      await vi.advanceTimersByTimeAsync(800);
+      await vi.advanceTimersByTimeAsync(12_000);
 
       await expect(verdict).resolves.toEqual({ status: "deadline_exceeded" });
       expect(signals.slow?.aborted).toBe(true);
     });
 
     /** @scenario "a fail-open guardrail allows when the deadline passes" */
+    /** @scenario "an allow that no guardrail granted says why" */
     it("allows a fail-open guardrail even when its evaluator ignores the signal", async () => {
       const { service } = serviceWith({
         runs: { slow: () => new Promise<never>(() => undefined) },
@@ -264,14 +265,16 @@ describe("GatewayGuardrailEvaluationService", () => {
         guardrailIds: ["gr-slow"],
         direction: "request",
       });
-      await vi.advanceTimersByTimeAsync(800);
+      await vi.advanceTimersByTimeAsync(12_000);
 
-      await expect(verdict).resolves.toMatchObject({ verdict: { decision: "allow" } });
+      await expect(verdict).resolves.toMatchObject({
+        verdict: { decision: "allow", reason: "guardrail did not answer in time" },
+      });
     });
   });
 
-  describe("when a response-direction guardrail runs past 5 seconds", () => {
-    /** @scenario "the control plane stops a response-direction check at 5 seconds" */
+  describe("when a response-direction guardrail runs past 12 seconds", () => {
+    /** @scenario "the control plane stops a response-direction check at 12 seconds" */
     it.each([
       ["FAIL_CLOSED", { status: "deadline_exceeded" }],
       ["FAIL_OPEN", { status: "evaluated", verdict: { decision: "allow" } }],
@@ -283,13 +286,13 @@ describe("GatewayGuardrailEvaluationService", () => {
       });
 
       const answer = answerOf(service.check(checkOf({ names: ["judge"], direction: "response" })));
-      await vi.advanceTimersByTimeAsync(4_999);
+      await vi.advanceTimersByTimeAsync(11_999);
       expect(answer.settled()).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
 
       await expect(answer.pending).resolves.toMatchObject(expected);
       expect(signals.judge?.aborted).toBe(true);
-      expectTimeLeft({ leftMs: deadlinesMs.judge, limitMs: 5_000 });
+      expectTimeLeft({ leftMs: deadlinesMs.judge, limitMs: 12_000 });
     });
   });
 
@@ -338,15 +341,15 @@ describe("GatewayGuardrailEvaluationService", () => {
         [passing, "allow"],
         [failing, "block"],
       ] as const)(
-        "waits for an answer after 10 seconds and follows it (%#)",
+        "waits for an answer after 13 seconds and follows it (%#)",
         async (result, decision) => {
           const { service, deadlinesMs } = serviceWith({
             direction: stored,
-            runs: { [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 10_000, result }) },
+            runs: { [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 13_000, result }) },
           });
 
           const answer = answerOf(service.check(check));
-          await vi.advanceTimersByTimeAsync(9_999);
+          await vi.advanceTimersByTimeAsync(12_999);
           expect(answer.settled()).toBe(false);
           await vi.advanceTimersByTimeAsync(1);
 
@@ -401,7 +404,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           const { service, signals, deadlinesMs } = serviceWith({
             direction: stored,
             runs: {
-              [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 10_000, result }),
+              [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 13_000, result }),
               judge: hangsUntilAborted,
             },
             failureModes: { judge: failureMode },
@@ -413,7 +416,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           await vi.advanceTimersByTimeAsync(1);
           expect(signals.judge?.aborted).toBe(true);
           expect(signals[PII_DETECTION_EVALUATOR]?.aborted).toBe(false);
-          await vi.advanceTimersByTimeAsync(10_000 - usualMs - 1);
+          await vi.advanceTimersByTimeAsync(13_000 - usualMs - 1);
           expect(answer.settled()).toBe(false);
           await vi.advanceTimersByTimeAsync(1);
 
@@ -647,12 +650,16 @@ describe("GatewayGuardrailEvaluationService", () => {
 
       await expect(
         service.check(checkOf({ names: ["judge"], direction: "request" })),
-      ).resolves.toMatchObject({ status: "evaluated", verdict: { decision: "allow" } });
+      ).resolves.toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "allow", reason: expect.stringContaining("could not run") },
+      });
     });
   });
 
   describe("when every guardrail passes", () => {
-    it("allows", async () => {
+    /** @scenario "an allow that no guardrail granted says why" */
+    it("allows with no reason", async () => {
       const { service } = serviceWith({
         runs: { a: async () => passing, b: async () => passing },
       });
@@ -663,7 +670,10 @@ describe("GatewayGuardrailEvaluationService", () => {
           guardrailIds: ["gr-a", "gr-b"],
           direction: "request",
         }),
-      ).resolves.toMatchObject({ status: "evaluated", verdict: { decision: "allow" } });
+      ).resolves.toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "allow", reason: null },
+      });
     });
   });
 

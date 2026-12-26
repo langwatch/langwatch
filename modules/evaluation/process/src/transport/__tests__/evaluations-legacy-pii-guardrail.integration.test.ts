@@ -18,7 +18,7 @@ import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   piiEvaluationErrorOf,
@@ -34,9 +34,11 @@ type RunEvaluator = (input: RunEvaluatorInput) => Promise<SingleEvaluationResult
 
 function guardrailDoor({
   runEvaluator,
+  recordEvaluationCost,
   failsClosed = false,
 }: {
   runEvaluator: RunEvaluator;
+  recordEvaluationCost?: EvaluationApi["recordEvaluationCost"];
   failsClosed?: boolean;
 }) {
   const runtime = createRestRuntime({
@@ -60,6 +62,7 @@ function guardrailDoor({
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
         runEvaluator,
+        ...(recordEvaluationCost ? { recordEvaluationCost } : {}),
         reportEvaluation: async () => undefined,
       }),
     onError: (error, context) =>
@@ -77,6 +80,12 @@ function guardrailDoor({
     );
 }
 
+const TIMED_OUT: SingleEvaluationResult = {
+  status: "error",
+  error_type: "classifier_timed_out",
+  details: "No model answered this guardrail check in time. Retry.",
+  traceback: [],
+};
 const PII_TEXT = { input: "My name is Jane Doe and my email is jane@example.com" };
 
 describe("given a PII guardrail on a deployment without the PII model", () => {
@@ -140,6 +149,45 @@ describe.each([
 });
 
 describe("given another evaluator's guardrail that errors", () => {
+  /** @scenario "A guardrail whose evaluator ran out of time does not pass" */
+  it("answers a timeout with passed false, without running it again", async () => {
+    const runEvaluator = vi.fn<RunEvaluator>(async () => TIMED_OUT);
+    const call = guardrailDoor({ runEvaluator });
+
+    const response = await call({
+      path: EXACT_MATCH_GUARDRAIL_PATH,
+      data: { output: "hi", expected_output: "hi" },
+    });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ status: "error", passed: false });
+    expect(runEvaluator).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "A guardrail whose evaluator ran out of time does not pass" */
+  it("answers a timeout with passed false when its cost cannot be recorded", async () => {
+    const recordEvaluationCost = vi.fn<EvaluationApi["recordEvaluationCost"]>(async () => {
+      throw new Error("the database is down");
+    });
+    const paid = { ...TIMED_OUT, cost: { currency: "USD", amount: 0.002 } };
+    const call = guardrailDoor({
+      runEvaluator: async () => paid as SingleEvaluationResult,
+      recordEvaluationCost,
+    });
+
+    const response = await call({
+      path: EXACT_MATCH_GUARDRAIL_PATH,
+      data: { output: "hi", expected_output: "hi" },
+    });
+
+    await expect(response.json()).resolves.toMatchObject({
+      status: "error",
+      kind: "evaluator_timeout",
+      passed: false,
+    });
+    expect(recordEvaluationCost).toHaveBeenCalledTimes(1);
+  });
+
   /** @scenario "Another evaluator's guardrail that errors still passes" */
   it("answers the error with passed true", async () => {
     const call = guardrailDoor({
