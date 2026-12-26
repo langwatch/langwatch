@@ -83192,9 +83192,18 @@ To stop any single statement from a worker running too long, add `statement_time
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB |
+| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
+
+### Code runs at once
+
+Code evaluators, code blocks in workflows, and exact match, basic rule, blocklist and format evaluations each start a Python process in the NLP service. Each replica runs a limited number of them at once, and the rest wait their turn.
+
+- The limit is 8 for each CPU the replica may use, counting at least 2 CPUs. A replica with the chart's 1 CPU limit runs 16 at once.
+- To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
+- A run waits for at most half of its time limit. An online evaluation that gets no turn is tried again after a few seconds. Other runs end with an error that asks to try again.
+- Code with an open connection to LangWatch does not count towards the limit, so that code which calls a workflow does not hold back that workflow's own code. For that time a replica can run more processes than the limit.
 
 ### Horizontal Pod Autoscaler (HPA)
 

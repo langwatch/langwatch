@@ -1,27 +1,21 @@
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import type {
   CodeEvaluatorConfig,
   EvaluatorApi,
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import {
-  CODE_ENGINE_ERROR_TYPES,
-  getCodeEvaluatorId,
-  isCodeEvaluatorCheckType,
-} from "@langwatch/evaluator-contract";
+import { getCodeEvaluatorId, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import { extractParentTraceForNlpgo } from "../../../rules/evaluation-causality.rules.ts";
+import { throwIfCodeEngineBusy } from "../../../rules/evaluation-code-engine-busy.rules.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.service.ts";
 
 /** How long an online evaluation's code may run before the sandbox stops it (ADR-242). */
 export const CODE_ENGINE_TIMEOUT_MS = 30_000;
-/** How long a queued run whose code got no turn waits before it is tried again. */
-const BUSY_RETRY_AFTER_MS = 5_000;
 
 type EvaluationCustomEvaluationDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "executeCode" | "resolveWorkflowVersion">;
@@ -49,15 +43,6 @@ type CustomEvaluationParams = {
   /** The online evaluation the run's spend rows name (ADR-275). */
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
-
-function throwIfBusy(result: SingleEvaluationResult): void {
-  if (result.status !== "error" || result.error_type !== CODE_ENGINE_ERROR_TYPES.busy) return;
-  throw new EvaluatorExecutionError(result.details, {
-    meta: { retryAfterMs: BUSY_RETRY_AFTER_MS },
-    httpStatus: 503,
-    retryable: true,
-  });
-}
 
 /** A custom evaluator: a code evaluator answers in-process; anything else is a workflow run. */
 export class EvaluationCustomEvaluationService {
@@ -95,7 +80,7 @@ export class EvaluationCustomEvaluationService {
         ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       });
       // A busy sandbox is a wait, not a verdict, where the queue tries the run again.
-      if (monitor?.queued) throwIfBusy(result);
+      if (monitor?.queued) throwIfCodeEngineBusy({ result, evaluatorType });
       return result;
     }
 
