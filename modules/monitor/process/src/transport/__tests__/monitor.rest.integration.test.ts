@@ -477,6 +477,25 @@ describe("the monitors REST family", () => {
       ).resolves.toMatchObject({ evaluatorId: "evaluator-1" });
     });
 
+    /** @scenario "A move that keeps settings the new evaluator cannot use says how to fix it" */
+    it("says how to clear stored parameters that do not fit the new evaluator", async () => {
+      const api = mountMonitorRest({
+        evaluatorConfigs,
+        seed: [{ ...seeded, parameters: { competitors: "Acme" } }],
+      });
+
+      const response = await api.patch("/api/monitors/monitor-1", {
+        evaluatorId: "evaluator-2",
+        checkType: "langevals/competitor_blocklist",
+      });
+
+      await expect(refusal(response)).resolves.toEqual({
+        status: 422,
+        code: "monitor_parameters_unused",
+        evaluatorId: "evaluator-2",
+      });
+    });
+
     it("accepts a move that clears the parameters", async () => {
       const api = mountMonitorRest({
         evaluatorConfigs,

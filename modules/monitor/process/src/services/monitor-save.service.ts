@@ -119,8 +119,8 @@ export class MonitorSaveService {
   private async patchSave(input: MonitorPatchInput): Promise<MonitorSave> {
     const { id, projectId, changes, revision } = input;
     const existing = await this.options.monitors.getById({ id, projectId });
-    assertPatchedCheckRunnable({ existing, changes });
     await this.options.monitors.assertPatchParametersWillRun({ existing, changes });
+    assertPatchedCheckRunnable({ existing, changes });
 
     return {
       isFullSave: false,

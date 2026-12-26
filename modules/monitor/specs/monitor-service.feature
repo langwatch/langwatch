@@ -44,6 +44,12 @@ Feature: Monitor service boundary
     Then the patch is refused, naming the settings, and nothing is written
 
   @integration
+  Scenario: A move that keeps settings the new evaluator cannot use says how to fix it
+    Given a stored monitor whose settings do not fit another evaluator
+    When an update over REST moves it to that evaluator and names no parameters
+    Then it is refused with code "monitor_parameters_unused", which says to send empty parameters
+
+  @integration
   Scenario: An older monitor whose check no run can use stays editable
     Given a stored monitor whose check type no evaluator has any more
     When an update over REST names neither its check type nor its parameters
