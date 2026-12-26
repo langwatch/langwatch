@@ -67,6 +67,7 @@ import type {
 import type {
   ArchiveGatewayGuardrailInput,
   CreateGatewayGuardrailInput,
+  GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
   UpdateGatewayGuardrailInput,
 } from "./gateway-guardrail.ts";
@@ -408,6 +409,7 @@ export type GatewayGuardrailCheckResult =
         reason: string | null;
         modified_content: Record<string, unknown> | null;
         policies_triggered: string[];
+        failed_open: { id: string; reason: string }[];
       };
     };
 
@@ -872,6 +874,14 @@ export interface GatewayApi extends GatewayInternalProtocol {
 
   listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
   findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
+  /** Every evaluator of the project as a guardrail may run it, the refused ones included. */
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]>;
+  /** One evaluator at a label, or its latest version. */
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator>;
   createGuardrail(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void>;

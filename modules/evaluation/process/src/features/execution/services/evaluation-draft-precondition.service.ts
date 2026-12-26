@@ -1,4 +1,5 @@
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import { holdsQueryOnlyPrecondition } from "@langwatch/monitor-contract";
 import type { CheckPreconditions, TraceApi } from "@langwatch/trace-contract";
 
 import { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
@@ -51,9 +52,10 @@ export class EvaluationDraftPreconditionService {
     ids: string[];
     checked: number;
   }> {
-    // A list no run can apply is a reported skip on every trace, so nothing is judged.
+    // No trace meets a list no run can apply, or the condition none meets: nothing is read.
     const isHeld = this.preconditions.findHeldReasons(check.preconditions).length > 0;
-    if (isHeld) return { ids: [], checked: traceIds.length };
+    if (isHeld || holdsQueryOnlyPrecondition(check.preconditions))
+      return { ids: [], checked: traceIds.length };
     const ids: string[] = [];
     let checked = 0;
     while (checked < traceIds.length && (want === undefined || ids.length < want)) {

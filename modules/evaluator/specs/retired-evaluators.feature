@@ -123,3 +123,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given the old edit page of an online evaluation that still names "lingua/language_detection"
     When it asks for matching traces or runs the check on one
     Then the id is accepted, and an id the product never had is still refused
+
+  @unit
+  Scenario: A gateway guardrail runs a check the upgrade has not moved
+    Given a gateway guardrail that names a saved language detection check
+    When a reply is checked before the upgrade moves it
+    Then the guardrail runs the check by its old id

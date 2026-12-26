@@ -419,7 +419,7 @@ Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluat
 interface Params {
   evaluator: string;
 }
-// Body: evaluateBodySchema, ../contract/src/evaluation-guardrail-call.ts:9
+// Body: evaluateBodySchema, ../contract/src/evaluation-guardrail-call.ts:10
 interface Body {
   thread_id?: unknown;
   [key: string]: unknown;
@@ -442,7 +442,7 @@ interface Params {
   evaluator: string;
   subpath: string;
 }
-type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
+type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
 // Response: inline, src/transport/evaluations-legacy.rest.ts:356
 type Response = unknown;
 ```
@@ -457,7 +457,7 @@ Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
-type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
+type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
 // Response: inline, src/transport/evaluations-legacy.rest.ts:405
 type Response = unknown;
 ```
@@ -472,7 +472,7 @@ Answers at `/api/guardrails/:evaluator/:subpath/evaluate`, `/api/v1/guardrails/:
 
 ```typescript
 type Params = z.infer<typeof namespacedEvaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:29
-type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:9
+type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
 // Response: inline, src/transport/evaluations-legacy.rest.ts:457
 type Response = unknown;
 ```

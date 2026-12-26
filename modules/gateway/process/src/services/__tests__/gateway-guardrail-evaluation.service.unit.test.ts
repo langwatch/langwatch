@@ -18,6 +18,7 @@ import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-con
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { guardrailEvaluatorsWith } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
 import { MemoryGatewayGuardrailRepository } from "../../repositories/memory/memory.gateway-guardrail.repository.ts";
 import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
 import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluation.service.ts";
@@ -63,6 +64,9 @@ function guardrailsOf({
     const id = `gr-${row.name}`;
     store.guardrails.set(id, {
       ...row,
+      evaluatorLabel: null,
+      variables: null,
+      usesMonitor: true,
       id,
       projectId: PROJECT_ID,
       description: null,
@@ -106,6 +110,7 @@ function serviceWith({
       })),
       direction,
     }),
+    guardrailEvaluators: guardrailEvaluatorsWith(),
     monitors: createApiFixture<MonitorApi>({
       listEnabledGuardrailMonitors: async () =>
         names.map((name) => ({
@@ -314,6 +319,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           }
           const service = GatewayGuardrailEvaluationService.create({
             repository,
+            guardrailEvaluators: guardrailEvaluatorsWith(),
             monitors: createApiFixture<MonitorApi>({
               listEnabledGuardrailMonitors: () => new Promise<never>(() => undefined),
             }),
@@ -686,6 +692,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           rows: [{ name: "code", evaluatorId: "evaluator_code", failureMode: "FAIL_CLOSED" }],
           direction: "POST",
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({
           listEnabledGuardrailMonitors: async () => [
             {
@@ -734,6 +741,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           rows: [{ name: "judge", evaluatorId: "evaluator_judge", failureMode: "FAIL_CLOSED" }],
           direction: "POST",
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({
           listEnabledGuardrailMonitors: async () => [
             {
