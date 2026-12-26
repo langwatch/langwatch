@@ -91,6 +91,7 @@ export class EvaluatorExactCheckService {
       event,
       causalityDepth: 0,
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.isBackground ? { isBackground: true } : {}),
     });
   }
 }

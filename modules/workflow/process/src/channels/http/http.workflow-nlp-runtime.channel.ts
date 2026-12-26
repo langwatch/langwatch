@@ -2,7 +2,7 @@
  * The NLP engine, reached over HTTP.
  */
 import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
-import { nlpCallTimeoutHeaders } from "@langwatch/process/nlp-call-timeout";
+import { nlpCallTimeoutHeaders, nlpRunPriorityHeaders } from "@langwatch/process/nlp-call-timeout";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 import { WorkflowEngineNotConfiguredError } from "@langwatch/workflow-contract";
 
@@ -78,6 +78,7 @@ type NlpDispatchRequest = Readonly<{
   causalityDepth?: number;
   parentTrace?: { traceId: string; parentSpanId: string };
   timeoutMs?: number;
+  isBackground?: boolean;
   signal?: AbortSignal;
   /** The organization's signed private endpoint headers (ADR-203); none sends no header. */
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
@@ -166,6 +167,7 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
       ...(input.causalityDepth === undefined ? {} : { causalityDepth: input.causalityDepth }),
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       timeoutMs: input.timeoutMs ?? this.options.longestWaitMs,
+      ...(input.isBackground ? { isBackground: true } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
       ...(input.privateEndpointsHeaders
         ? { privateEndpointsHeaders: input.privateEndpointsHeaders }
@@ -193,6 +195,7 @@ export class HttpWorkflowNlpRuntimeAdapter implements WorkflowNlpRuntime {
       "X-LangWatch-Origin": request.origin,
       ...nlpInternalSecretHeaders({ secret: this.options.internalSecret }),
       ...nlpCallTimeoutHeaders({ timeoutMs: request.timeoutMs }),
+      ...nlpRunPriorityHeaders({ isBackground: request.isBackground }),
       // The only place a workflow run's bindings travel: nlpgo never reads them from the body.
       ...request.privateEndpointsHeaders,
     };

@@ -129,7 +129,16 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When the service builds the code-block executor
       Then at most 3 code runs are in progress at once
       And a fourth run waits
-      And with the setting absent, 0 or negative the limit is 8 for each CPU the process may use, counting at least 2
+      And with the setting absent, 0 or negative the limit is the default
+
+    # A short run is nearly all CPU: more at once on the same CPU finish no
+    # sooner, and a run somebody waits for shares the CPU with all of them.
+    @unit
+    Scenario: The default limit follows the CPU limit of the container
+      Given no limit on code runs is configured
+      When the container may use 0.25, 0.5, 1 or 2 CPUs
+      Then 2, 2, 4 or 8 runs are in progress at most
+      And where the container names no CPU limit, or on AWS Lambda, it is 8 for each CPU the process may use, counting at least 2
 
     @unit
     Scenario: A code run over the limit waits for one that ends
@@ -164,6 +173,34 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given an executor with a limit of 1, a run in progress and two that wait
       When runs end
       Then the run that waited longest starts first
+
+    # A guardrail holds a request open. A queued online evaluation can wait, and
+    # is tried again when it gets no turn.
+    @unit
+    Scenario: A run somebody waits for goes before the background runs that wait
+      Given every turn is taken and 20 background runs wait
+      When a run somebody waits for arrives and a turn comes free
+      Then that run starts next
+      And the background runs then start in the order they came
+
+    @unit
+    Scenario: Background runs advance while live runs keep coming
+      Given a limit of 1, 2 background runs that wait and 8 runs somebody waits for
+      When runs end one by one
+      Then a background run starts after every 3 runs somebody waits for
+
+    @unit
+    Scenario: A queued online evaluation says that nobody waits for it
+      Given a queued online evaluation with a code evaluator, a workflow evaluator or an exact check
+      When the platform asks the engine to run it
+      Then the request names the priority "background" in X-LangWatch-Run-Priority
+      And a guardrail, an evaluate call or any other run names none
+
+    @unit
+    Scenario: A caller that names no priority is somebody who waits
+      Given a request without X-LangWatch-Run-Priority, as an older platform sends it
+      When the service executes it
+      Then the run is one somebody waits for, so such runs start in the order they came
 
     @unit
     Scenario: A waiting run whose caller goes away leaves the queue

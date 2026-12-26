@@ -43,7 +43,7 @@ Two texts can differ, never a verdict:
 
 ## Consequences
 
-- The load of these checks moves from langevals to the NLP service. Each one starts a Python process, about 14 MB each. The service runs 8 at once for each CPU it may use, counting at least 2 CPUs, or the number in `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS`; the rest wait (langwatch/langwatch#11245). With the chart's 1 CPU and 1 GiB that is 16 at once, about 0.2 GB. A check that gets no turn in 15 s, half of its time, is tried again later. An install with many of these checks gives the service more replicas. On Cloud, a project with one of these checks gets its own Lambda.
+- The load of these checks moves from langevals to the NLP service. Each one starts a Python process, about 14 MB each. The service runs 4 at once for each CPU of its limit, at least 2, or the number in `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS`; the rest wait (langwatch/langwatch#11245). With the chart's 1 CPU that is 4 at once. A check from the queue waits behind the runs somebody waits for. A check that gets no turn in 15 s, half of its time, is tried again later. An install with many of these checks gives the service more replicas. On Cloud, a project with one of these checks gets its own Lambda.
 - The NLP image grows by the three libraries and their bytecode. The image compiles them once, because the runtime writes no bytecode.
 - An app newer than its NLP service finds no `sqlglot`, `markdown` or `jsonschema` in the sandbox, and langevals answers those formats until the service is updated.
 - langevals can go for these four once their guardrails run elsewhere and saved ones are code evaluators.

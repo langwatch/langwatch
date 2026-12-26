@@ -89,6 +89,8 @@ export type ExactCheckRun = Readonly<{
   /** How long the code may run before the sandbox stops it. */
   timeoutMs: number;
   signal?: AbortSignal | undefined;
+  /** Nobody waits for the check, so it starts after the runs somebody waits for. */
+  isBackground?: boolean | undefined;
 }>;
 
 export type NativeEvaluatorExecutionInput = {

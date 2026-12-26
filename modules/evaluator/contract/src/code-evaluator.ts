@@ -52,6 +52,7 @@ export type CodeEvaluatorExecutionInput = {
   /**
    * False where the caller retries a pending run key itself (a queued online run): the key is
    * not waited for here, and its retryable refusal is thrown instead of answered as an error.
+   * Its code starts after the runs somebody waits for.
    */
   waitForPendingGrant?: boolean | undefined;
 };

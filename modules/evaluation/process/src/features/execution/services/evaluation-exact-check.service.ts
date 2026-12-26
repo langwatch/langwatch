@@ -43,6 +43,8 @@ type ExactCheckRunParams = {
   onlineEvaluation: OnlineEvaluationSpendReference | undefined;
   /** A live agent waits on a guardrail, and a busy sandbox can answer later than it may. */
   isGuardrail: boolean;
+  /** A queued online evaluation, which nobody waits for. */
+  isQueued?: boolean | undefined;
 };
 
 type EvaluationExactCheckDeps = Readonly<{
@@ -96,7 +98,7 @@ export class EvaluationExactCheckService {
     run: ExactCheckRunParams;
     texts: Record<string, string>;
   }): Promise<SingleEvaluationResult> {
-    const { evaluatorType, projectId, settings, signal } = run;
+    const { evaluatorType, projectId, settings, signal, isQueued: isBackground } = run;
     const startedAt = performance.now();
     const record = (status: SingleEvaluationResult["status"]): void =>
       this.deps.telemetry?.record({
@@ -108,7 +110,7 @@ export class EvaluationExactCheckService {
       const result = await this.deps.evaluators.executeNative({
         evaluatorType,
         data: texts,
-        exactCheck: { projectId, settings, timeoutMs: TIMEOUT_MS, signal },
+        exactCheck: { projectId, settings, timeoutMs: TIMEOUT_MS, signal, isBackground },
       });
       throwIfCodeEngineBusy({ result, evaluatorType });
       const isAnswer =
@@ -123,7 +125,7 @@ export class EvaluationExactCheckService {
   }
 
   async #runOnLangevals({
-    run: { isGuardrail: _isGuardrail, ...run },
+    run: { isGuardrail: _isGuardrail, isQueued: _isQueued, ...run },
     reason,
   }: {
     run: ExactCheckRunParams;

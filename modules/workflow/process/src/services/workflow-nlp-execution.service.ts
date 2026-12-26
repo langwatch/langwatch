@@ -144,6 +144,7 @@ export class WorkflowNlpExecutionService {
       parentTrace: input.parentTrace,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: wholeTimerMs(input.timeoutMs) }),
+      ...(input.waitForPendingGrant === false ? { isBackground: true } : {}),
       ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
     });
     if (!response.ok) {

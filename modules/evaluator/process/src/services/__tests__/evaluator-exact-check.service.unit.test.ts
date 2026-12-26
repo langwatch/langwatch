@@ -26,16 +26,20 @@ async function check({
   answer = () => PASSED,
   evaluatorType = "langevals/basic",
   settings = RULES,
+  isBackground,
 }: {
   answer?: () => WorkflowRunAnswer;
   evaluatorType?: ExactCheckType;
   settings?: Record<string, unknown>;
+  isBackground?: boolean;
 }) {
   const events: StudioClientEvent[] = [];
+  const background: (boolean | undefined)[] = [];
   const service = EvaluatorExactCheckService.create({
     codeExecution: {
-      execute: async ({ event }) => {
+      execute: async ({ event, isBackground: asked }) => {
         events.push(event);
+        background.push(asked);
         return answer();
       },
     },
@@ -46,9 +50,10 @@ async function check({
     evaluatorType,
     settings,
     timeoutMs: 30_000,
+    isBackground,
     data: { input: "where is it", output: "your refund" },
   });
-  return { result, events };
+  return { result, events, background };
 }
 
 describe("given an exact check with its stored settings", () => {
@@ -69,6 +74,14 @@ describe("given an exact check with its stored settings", () => {
       });
       expect(event.payload.inputs).toEqual([{ input: "where is it", output: "your refund" }]);
     });
+
+    /** @scenario "A queued online evaluation says that nobody waits for it" */
+    it.each([true, undefined])(
+      "starts a check with isBackground %s as it was asked",
+      async (asked) => {
+        expect((await check({ isBackground: asked })).background).toEqual([asked]);
+      },
+    );
 
     /** @scenario "An exact check carries no key and no project secret into the sandbox" */
     it("asks for no trace, sends no key or secret and stops the code at its limit", async () => {

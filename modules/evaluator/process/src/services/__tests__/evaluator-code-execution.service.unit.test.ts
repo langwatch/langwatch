@@ -42,6 +42,7 @@ describe("EvaluatorCodeExecutionService", () => {
         causalityDepth: 1,
         parentTrace: { traceId: "a".repeat(32), parentSpanId: "b".repeat(16) },
         timeoutMs: 28_000,
+        isBackground: true,
       });
 
       expect(calls).toEqual([
@@ -52,6 +53,7 @@ describe("EvaluatorCodeExecutionService", () => {
           causalityDepth: 1,
           parentTrace: { traceId: "a".repeat(32), parentSpanId: "b".repeat(16) },
           timeoutMs: 28_000,
+          isBackground: true,
         },
       ]);
       expect(answer).toEqual({ status: "success", result: { passed: true } });

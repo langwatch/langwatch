@@ -73,7 +73,8 @@ type EngineConfig struct {
 	CodeBlockTimeoutSeconds int `env:"CODE_BLOCK_TIMEOUT_SECONDS"`
 	// CodeBlockMaxConcurrentRuns caps how many code runs may be in progress at
 	// once in this process; more wait their turn. Unset, zero or negative means
-	// eight for each CPU the process may use.
+	// four for each CPU of the container's limit, or, where the container names
+	// none, eight for each CPU the process may use.
 	CodeBlockMaxConcurrentRuns int `env:"CODE_BLOCK_MAX_CONCURRENT_RUNS"`
 	// HTTPBlockTimeoutSeconds — wall-clock budget for one HTTP-block call
 	// (which is what an `agent_type=http` node runs as).

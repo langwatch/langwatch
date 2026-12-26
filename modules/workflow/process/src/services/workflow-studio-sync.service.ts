@@ -59,6 +59,7 @@ export class WorkflowStudioSyncService {
     parentTrace?: { traceId: string; parentSpanId: string };
     /** Absent, the engine call gets the default deadline: never an unbounded wait. */
     timeoutMs?: number;
+    isBackground?: boolean;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     const { logger } = this.options;
@@ -88,6 +89,7 @@ export class WorkflowStudioSyncService {
         ...(input.causalityDepth === undefined ? {} : { causalityDepth: input.causalityDepth }),
         ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
         timeoutMs,
+        ...(input.isBackground ? { isBackground: true } : {}),
         ...(input.signal ? { signal: input.signal } : {}),
       })
       .catch(endIfTimedOut);

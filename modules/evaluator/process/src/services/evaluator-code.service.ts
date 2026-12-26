@@ -234,6 +234,7 @@ export class EvaluatorCodeService {
       ...(input.answerWithinMs === undefined
         ? {}
         : { timeoutMs: wholeTimerMs(input.answerWithinMs) }),
+      ...(input.waitForPendingGrant === false ? { isBackground: true } : {}),
     });
   }
 
