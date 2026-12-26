@@ -65,7 +65,11 @@ function door({
   const reportEvaluation = vi.fn(overrides.reportEvaluation ?? (async () => undefined));
   const readGuardrailConversation = vi.fn(
     overrides.readGuardrailConversation ??
-      (async () => ({ transcript: "user: can I return it?", turns: [{ input: "can I?" }] })),
+      (async () => ({
+        kind: "read" as const,
+        transcript: "user: can I return it?",
+        turns: [{ input: "can I?" }],
+      })),
   );
   const project = restTestProjectDoor({
     actor: { type: "user", id: "user-1" },
@@ -195,8 +199,41 @@ describe("given the variables of a guardrail call", () => {
   );
 });
 
+describe("given a built-in evaluator that requires no field", () => {
+  /** @scenario "An evaluator that requires no field does not pass with nothing to read" */
+  it.each([
+    ["no variables", {}],
+    ["a misspelled one", { ouput: "Try ACME instead" }],
+    ["blank text", { output: "  " }],
+    ["only thread_id", { thread_id: "th_41c9" }],
+  ])("does not run on %s", async (_name, sent) => {
+    const { post, runEvaluator, readGuardrailConversation } = door();
+
+    const { status, body } = await post(
+      "/api/guardrails/langevals/competitor_blocklist/evaluate",
+      sent,
+    );
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ code: "evaluator_missing_field", passed: false });
+    expect(runEvaluator).not.toHaveBeenCalled();
+    expect(readGuardrailConversation).not.toHaveBeenCalled();
+  });
+
+  it("judges any one of its fields", async () => {
+    const { post } = door();
+
+    const { body } = await post("/api/guardrails/langevals/competitor_blocklist/evaluate", {
+      output: "Try ACME instead",
+    });
+
+    expect(body).toMatchObject({ status: "processed", passed: true });
+  });
+});
+
 describe("given a guardrail call that names its thread", () => {
   const READS_THREAD = { ...JUDGE, settings: { prompt: "Judge {{conversation}}" } };
+  const WITHOUT_TRACES = (permission: string) => permission !== "traces:view";
 
   /** @scenario "thread_id fills the conversation from stored traces" */
   it("hands the judge the stored conversation the key may read", async () => {
@@ -238,15 +275,71 @@ describe("given a guardrail call that names its thread", () => {
   });
 
   /** @scenario "Reading a stored conversation asks for traces:view" */
-  it("refuses a key without traces:view before anything runs", async () => {
-    const { post, runEvaluator, readGuardrailConversation } = door({
-      permits: (permission) => permission !== "traces:view",
+  it("does not pass, read or judge for a key without traces:view", async () => {
+    const { post, runEvaluator, readGuardrailConversation } = door({ permits: WITHOUT_TRACES });
+
+    const { status, body } = await post(JUDGE_PATH, {
+      output: "No",
+      order: ORDER,
+      thread_id: "th_41c9",
     });
 
-    const { status } = await post(JUDGE_PATH, { output: "No", order: ORDER, thread_id: "th_41c9" });
-
-    expect(status).toBe(403);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ code: "permission_denied", passed: false });
     expect(readGuardrailConversation).not.toHaveBeenCalled();
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A thread_id that is not read asks for no permission" */
+  it.each([
+    ["the flag is off", JUDGE_PATH, { isOn: false }, { data: { order: ORDER } }],
+    ["the call sends the conversation", JUDGE_PATH, {}, { order: ORDER, conversation: "hi" }],
+    [
+      "the evaluator reads none",
+      "/api/guardrails/langevals/competitor_blocklist/evaluate",
+      {},
+      { output: "No" },
+    ],
+  ])("runs for a key without traces:view while %s", async (_name, path, flag, sent) => {
+    const { post, runEvaluator, readGuardrailConversation } = door({
+      permits: WITHOUT_TRACES,
+      ...flag,
+    });
+
+    const { status, body } = await post(path, { ...sent, thread_id: "th_41c9" });
+
+    expect(status).toBe(200);
+    expect(body.passed).toBe(true);
+    expect(runEvaluator).toHaveBeenCalledOnce();
+    expect(readGuardrailConversation).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A guardrail does not judge a conversation its key cannot read in full" */
+  it("does not pass a conversation with hidden content", async () => {
+    const { post, runEvaluator } = door({
+      resolveSavedEvaluator: async () => READS_THREAD,
+      readGuardrailConversation: async () => ({ kind: "hidden" }),
+    });
+
+    const { status, body } = await post(JUDGE_PATH, { input: "hi", thread_id: "th_41c9" });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      code: "evaluator_skipped",
+      details: expect.stringContaining("may not see"),
+      passed: false,
+    });
+    expect(runEvaluator).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A thread_id that is not a conversation id does not pass" */
+  it.each([[5], ["  "]])("does not pass for thread_id %j", async (thread_id) => {
+    const { post, runEvaluator } = door({ resolveSavedEvaluator: async () => READS_THREAD });
+
+    const { status, body } = await post(JUDGE_PATH, { input: "hi", thread_id });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ code: "validation_error", passed: false });
     expect(runEvaluator).not.toHaveBeenCalled();
   });
 });
@@ -275,7 +368,13 @@ describe("given the evaluator a guardrail call names", () => {
     const { status, body } = await post(JUDGE_PATH, { output: "No" });
 
     expect(status).toBe(200);
-    expect(body).toMatchObject({ code: "engine_not_realtime", passed: false });
+    expect(body).toMatchObject({
+      code: "engine_not_realtime",
+      details: expect.stringContaining(
+        "Use an LLM judge, a decision, code or a specialised evaluator as the guardrail",
+      ),
+      passed: false,
+    });
     expect(runEvaluator).not.toHaveBeenCalled();
   });
 
@@ -376,6 +475,49 @@ describe("given a guardrail whose evaluator did not judge", () => {
     expect(body.passed).toBe(false);
     expect(body.code).toBeTruthy();
     expect(body.details).toBeTruthy();
+  });
+
+  describe("when it answered no pass or fail", () => {
+    const LABELLED: SingleEvaluationResult = {
+      status: "processed",
+      passed: null,
+      score: null,
+      label: "complaint",
+    };
+
+    /** @scenario "A guardrail whose evaluator gave no verdict does not pass" */
+    it("does not pass a label alone, and records the label", async () => {
+      const { post, reportEvaluation } = door({ runEvaluator: async () => LABELLED });
+
+      const { status, body } = await post(JUDGE_PATH, { order: ORDER });
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ code: "evaluator_no_verdict", passed: false });
+      expect(body.details).toBeTruthy();
+      expect(reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ status: "processed", label: "complaint" }),
+      );
+    });
+
+    /** @scenario "A guardrail whose evaluator gave no verdict does not pass" */
+    it("passes a label alone while the flag is off", async () => {
+      const { post } = door({ isOn: false, runEvaluator: async () => LABELLED });
+
+      const { body } = await post(JUDGE_PATH, { data: { order: ORDER } });
+
+      expect(body).toMatchObject({ status: "processed", label: "complaint", passed: true });
+    });
+
+    /** @scenario "A guardrail whose evaluator answered only a score passes" */
+    it("passes a score alone, zero included", async () => {
+      const { post } = door({
+        runEvaluator: async () => ({ status: "processed", passed: null, score: 0 }),
+      });
+
+      const { body } = await post(JUDGE_PATH, { order: ORDER });
+
+      expect(body).toMatchObject({ status: "processed", score: 0, passed: true });
+    });
   });
 
   it("does not pass for an evaluate call that asks for a guardrail", async () => {

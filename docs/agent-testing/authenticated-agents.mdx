@@ -110,7 +110,7 @@ Things the sandbox enforces, in the order people trip on them:
 - **Entry point**: `class Code` with `__call__` (no constructor arguments).
 - **`secrets` is injected** into the module globals. It is _not_ the Python stdlib `secrets` module. Do **not** `import secrets`; that would shadow the injected namespace. `os.environ` is _not_ populated in the sandbox.
 - **Return every declared output key**, or the run fails with `missing_output`.
-- **Available packages**: `requests`, `httpx`, `pydantic`, `langwatch`.
+- **Available packages**: `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `langwatch`.
 - **Budget**: the token fetch _plus_ your API call must finish inside the runner's wall-clock limit (60s by default). Keep explicit timeouts on both requests.
 - **Failure behavior**: `raise_for_status()` puts the URL and status code in the error, never the request body, so a rejected credential fails with a clear error and does not expose the secret.
 

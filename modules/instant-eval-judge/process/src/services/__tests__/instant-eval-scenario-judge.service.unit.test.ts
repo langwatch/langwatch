@@ -12,6 +12,7 @@ import {
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
   instantEvalJudgeSpendPricedEventDataSchema,
+  instantEvalJudgeRouteTableSchema,
   instantEvalSkipped,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -288,6 +289,61 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       });
       expect(answer).not.toHaveProperty("reasoning");
       expect(llmJudge.calls).toHaveLength(0);
+    });
+  });
+
+  describe("when the primary is an LLM that escalates under a threshold", () => {
+    const base = syntheticScenarioRouteTable();
+    const entry = { primary: "llm-b", escalateTo: "llm-a", threshold: 0.6 };
+    const slot = { instant: entry, balanced: entry };
+    const table = instantEvalJudgeRouteTableSchema.parse({
+      ...base,
+      routes: { ...base.routes, scenario_judge: { short: slot, long: slot, arithmetic: slot } },
+    });
+
+    /** @scenario "Criteria routed to an LLM primary escalate on how sure the shared call says it is" */
+    it("keeps the sure criterion and reads the others from one escalated call", async () => {
+      const first = finishTest({ criterion_0: "true", criterion_1: "true", criterion_2: "true" });
+      const second = finishTest({
+        criterion_0: "false",
+        criterion_1: "false",
+        criterion_2: "false",
+      });
+      const { service, llmJudge, hostedDecisions } = harness({
+        table,
+        toolCall: ({ model }) =>
+          model === "llm-model-b" && first.outcome === "answered"
+            ? {
+                ...first,
+                input: {
+                  ...(first.input as Record<string, unknown>),
+                  probability: { criterion_0: 95, criterion_1: 70, criterion_2: "unsure" },
+                },
+              }
+            : second,
+      });
+      const call = scenarioJudgeCall();
+
+      const answer = await service.judge(call);
+
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "unmet" },
+          { key: "criterion_2", result: "unmet" },
+        ],
+      });
+      expect(hostedDecisions.requests).toHaveLength(0);
+      expect(llmJudge.calls.map(({ model }) => model)).toEqual(["llm-model-b", "llm-model-a"]);
+      const [asked, escalated] = llmJudge.calls;
+      const keys = call.criteria.map(({ key }) => key);
+      expect(asked?.system).toMatch(/^You are an LLM as a judge[^$]+\n\nLast, set `probability`/);
+      expect(asked?.tools[0]?.parameters).toMatchObject({
+        properties: { probability: { type: "object", required: keys } },
+        required: expect.arrayContaining(["probability"]),
+      });
+      expect(escalated?.system).toBe(call.llmCall.system);
+      expect(escalated?.tools).toEqual(call.llmCall.tools);
     });
   });
 

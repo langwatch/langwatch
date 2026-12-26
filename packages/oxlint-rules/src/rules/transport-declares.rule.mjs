@@ -2,6 +2,7 @@ import { walk } from "../ast.mjs";
 import { defineRule } from "../define-rule.mjs";
 import {
   inspectDeclaredHandler,
+  inspectFieldAsks,
   inspectHandlerBoundary,
   inspectHandlerConstruction,
   inspectHandlerShape,
@@ -9,6 +10,7 @@ import {
 import {
   declaredProducerFields,
   endpointHandlerArgument,
+  fieldsLeftToHandler,
   handlerRegistration,
   isFunctionExpression,
   localFunctions,
@@ -84,7 +86,7 @@ const PROPERTY_NODES = new Set([
 ]);
 
 const HANDLER_FIELDS_FIX =
-  'Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route\'s own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`; the framework resolves the session and the headers before the handler runs.';
+  'Take only `{ input, app, actor, scope, authorization, signal }` and the producer this route\'s own chain declares: `response` from `.withResponse(...)`, `request` from `.withResponse("protocol" | "forwarded", ...)`, `raw` from `.withRawBody(...)`, `files` from `.withMultipart(...)`, `target` from `.withPermission(perm, { at })`, `authorizations` from two or more `.withPermission(...)`, `key` from `.withCredential(door, { key: true })`, `recordKey` from `.withAccess(publicRoute(...))`, `askFieldPermission` from `.withPermissionWhenPresent({ askedBy: "handler" })`; the framework resolves the session and the headers before the handler runs.';
 const PLAIN_RESULT_FIX =
   "Return the plain value `.withOutput()` declares, or nothing for an empty response, and throw a `HandledError` to refuse; the framework serialises both.";
 const DECLARE_ROUTE_FIX =
@@ -388,6 +390,9 @@ function inspectRouteCall(node, state, tools) {
   if (!registration) return;
   reportRegistration(registration, tools);
   const handler = resolveHandler(registration.candidate, state.functions);
+  if (handler && registration.fluent) {
+    inspectFieldAsks({ fields: fieldsLeftToHandler(node), handler, tools });
+  }
   if (handler && !state.bounded.has(handler)) {
     state.bounded.add(handler);
     const produced = registration.fluent ? declaredProducerFields(node) : undefined;
@@ -508,6 +513,11 @@ export const transportDeclaresRule = defineRule({
       what: "This source constructs `{{name}}` itself.",
       why: "A route outside the framework skips its parsing, permission door, serialisation and OpenAPI document.",
       fix: DECLARE_ROUTE_FIX,
+    },
+    fieldPermissionNotAsked: {
+      what: "The route leaves the permission for `{{field}}` to its handler, which never asks it.",
+      why: "The door skips a permission left to the handler, so the field is used without its permission.",
+      fix: 'Call `askFieldPermission("{{field}}")` in the handler before the field is used, or drop `askedBy: "handler"` so the door asks it.',
     },
     rawContextField: {
       what: "The handler takes `{{field}}` from its context.",
