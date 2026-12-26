@@ -33,6 +33,7 @@ import {
   codeRunFailureOf,
   codeVariablesMissingResultOf,
   missingCodeVariablesOf,
+  thrownRunDetailsOf,
 } from "../rules/evaluator-code-engine.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 
@@ -100,7 +101,7 @@ function thrownRunResultOf(run: {
   const reason = deriveThrownCause(run);
   const failed: SingleEvaluationResult & { reason?: string } = {
     status: "error",
-    details: error instanceof Error ? error.message : String(error),
+    details: thrownRunDetailsOf(error),
     error_type: CODE_EVALUATOR_ERROR_TYPE,
     traceback: [error instanceof Error ? (error.stack ?? "") : ""],
     ...(reason ? { reason } : {}),

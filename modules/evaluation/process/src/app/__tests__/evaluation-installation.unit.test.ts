@@ -55,7 +55,10 @@ function process(
         getExecutionProviders: async () => ({}),
       }),
       "feature-flag": createApiFixture<FeatureFlagApi>(),
-      evaluator: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+      evaluator: createApiFixture<EvaluatorApi>({
+        augmentResult: ({ result }) => result,
+        executeNative: async () => ({ status: "processed", passed: true, score: 1 }),
+      }),
       monitor: createApiFixture<MonitorApi>(),
       "stored-object": createApiFixture<StoredObjectApi>(),
       dataset: createApiFixture<DatasetApi>(),
@@ -158,7 +161,7 @@ describe("given a process that installs the evaluation feature", () => {
             settings: {},
           });
 
-          expect(["processed", "skipped", "error"]).toContain(result.status);
+          expect(result).toMatchObject({ status: "processed", passed: true });
         } finally {
           await runtime.stop();
         }

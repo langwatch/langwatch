@@ -36,11 +36,11 @@ Feature: Canonical OTLP log processing
     And the retry can persist the record without creating a second logical record
 
   @unit
-  Scenario: A repeated event says how many came before it in its request
-    Given one log request with two records of the same event on the same trace
+  Scenario: A result reported again in its request says so
+    Given one log request with two results of one evaluation, and results of other evaluations
     When log prepares the request
-    Then the second record says one came before it
-    And records with no event name, or alone on their trace, say nothing
+    Then the first of the two says a later one replaces it
+    And every other record says nothing, also a result that names no evaluation id
 
   @unit
   Scenario: A correlated log contributes to Trace without sharing ownership
