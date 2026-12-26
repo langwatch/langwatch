@@ -1582,7 +1582,9 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     renderNew();
     await pickEngine("llm_judge");
     await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "this model has no known price",
+      ),
     );
     const cap = screen.getByTestId("daily-cap");
     expect(cap).toHaveValue("1");
@@ -1614,7 +1616,9 @@ describe("given an LLM judge whose model has no price (10986)", () => {
     await pickEngine("llm_judge");
     expect(screen.getByTestId("daily-cap")).toHaveValue("1");
     await waitFor(() =>
-      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+        "the size of a call could not be read",
+      ),
     );
     expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
   });

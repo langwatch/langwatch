@@ -1071,12 +1071,14 @@ describe("OnlineEvaluationEstimateService", () => {
 
     /** @scenario "With the routed Instant flag off a yes or no judge keeps the decision rate" */
     it("keeps the decision rate for a yes or no judge while the routed Instant flag is off", async () => {
-      const { service, routedCalls } = serviceOf();
+      const { service, routedCalls, estimatedCalls } = serviceOf();
       const engine = { kind: "decision", prompt: "Is it polite?", questions: 2 } as const;
       const estimate = await service.estimate(inputOf({ engine }), BY);
 
       expect(validOf(estimate).pricing.basis).toBe("decision_rate");
-      expect(routedCalls).toEqual([]);
+      // The table is asked with the flags off too: it may name no hosted classifier.
+      expect(routedCalls.map(({ coverage }) => coverage)).toEqual([undefined]);
+      expect(estimatedCalls.map(({ route }) => route)).toEqual([undefined]);
     });
 
     /** @scenario "A code check costs nothing" */
