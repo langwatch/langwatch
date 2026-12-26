@@ -178,7 +178,12 @@ const store = vi.hoisted(() => ({
   piiLevel: "DISABLED" as "DISABLED" | "ESSENTIAL" | "STRICT" | "fail",
   /** Why the PII model cannot run here, as the evaluator catalogue says it. */
   piiUnavailable: undefined as
-    | { reason: string; howToEnable: string; upgrade?: boolean }
+    | {
+        reason: string;
+        howToEnable: string;
+        upgrade?: boolean;
+        link?: { label: string; href: string };
+      }
     | undefined,
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
@@ -3731,6 +3736,26 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+
+  /** @scenario "An organization with no payer for PII checks is sent to accept the price" */
+  it("says the checks are paid, links to Data privacy, and Save writes nothing", async () => {
+    store.piiUnavailable = {
+      reason: "PII checks are a paid feature on this plan.",
+      howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+      link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("a paid feature on this plan.");
+    expect(screen.getByRole("link", { name: "Open Data privacy" })).toHaveAttribute(
+      "href",
+      "/settings/data-privacy",
+    );
+    await save();
+    expect(store.writes).toEqual([]);
   });
 
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */

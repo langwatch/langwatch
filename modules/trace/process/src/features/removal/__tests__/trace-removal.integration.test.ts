@@ -40,6 +40,7 @@ import type {
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import { chunkTraceIds, TRACE_ERASURE_KSUID_RESOURCE } from "../rules/trace-removal.rules.ts";
 import { TraceErasedWriteService } from "../services/trace-erased-write.service.ts";
+import { TraceErasureRepeatService } from "../services/trace-erasure-repeat.service.ts";
 import { TraceRemovalService } from "../services/trace-removal.service.ts";
 import { TraceRemovalStorage } from "./support/trace-removal.clickhouse.ts";
 import { traceRemovalHarness, type TraceRemovalHarness } from "./support/trace-removal.harness.ts";
@@ -93,11 +94,10 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
     });
 
     function compose() {
-      const harness = traceRemovalHarness({
-        removals,
-        requests,
-        storage: ClickHouseTraceErasureStorageRepository.create(traceQueryClientFor(ch)),
-      });
+      const erasureStorage = ClickHouseTraceErasureStorageRepository.create(
+        traceQueryClientFor(ch),
+      );
+      const harness = traceRemovalHarness({ removals, requests, storage: erasureStorage });
       open.push(harness);
       const { commands, queue } = harness;
       const removal = TraceRemovalService.create({
@@ -179,6 +179,12 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
             .filter((event) => event.type === "lw.trace_erasure.traces_erased")
             .map((event) => (event.data as { owner: string }).owner);
         },
+        repeats: TraceErasureRepeatService.create({
+          removals,
+          requests,
+          storage: erasureStorage,
+          commands,
+        }),
         settle: () => queue.drain({ rounds: ALL_RETRIES }),
       };
     }
@@ -299,6 +305,36 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await summariesLeft(deleted)).toBe(0);
         expect(await summariesLeft(traceIds)).toBe(8);
         expect(await storage.billedUsage(organizationId)).toEqual({ events: 10, traces: 10 });
+      });
+    });
+
+    describe("when a trace is stored again after its erasure finished", () => {
+      /** @scenario Rows stored after an erasure finished are found and erased by repeating it */
+      it("counts its rows, then erases them with a new request", async () => {
+        const { deleteForever, repeats, settle, recordOf } = compose();
+        const [late, clean] = (await seeded("late", 2)) as [string, string];
+        const requestId = await deleteForever([late, clean]);
+        await settle();
+        const check = ({ start }: { start: boolean }) =>
+          repeats.repeatErasures({ organizationId: ORG, start });
+        expect((await check({ start: false })).projects).toEqual([]);
+
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: [late] });
+        // Its summary, its span, its event and the event's entry in the id index.
+        expect(await check({ start: false })).toMatchObject({
+          projects: [{ projectId: SUPPORT, traces: 1, rows: 4 }],
+          requests: [{ requestId, traces: 1, repeatedAs: null }],
+        });
+        const [repeated] = (await check({ start: true })).requests;
+        await settle();
+
+        expect((await check({ start: false })).projects).toEqual([]);
+        expect(await summariesLeft([late])).toBe(0);
+        expect(await recordOf(repeated?.repeatedAs ?? "")).toMatchObject({
+          status: "done",
+          traceCount: 1,
+          requestedByUserId: ANA,
+        });
       });
     });
 
