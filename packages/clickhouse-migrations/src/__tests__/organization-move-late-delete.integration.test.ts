@@ -1,7 +1,8 @@
 /** @vitest-environment node */
 
 /**
- * Deletes on the old server after an organization left it, and work after the switch that ends early.
+ * Deletes on the old server after an organization left it, and work after the switch that
+ * ends early.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
