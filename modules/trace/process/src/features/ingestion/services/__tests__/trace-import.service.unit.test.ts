@@ -1,0 +1,349 @@
+/**
+ * @see modules/trace/specs/trace-import.feature
+ */
+import { Temporal } from "@langwatch/time";
+import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { TraceImportService } from "../trace-import.service.ts";
+import type { NormalizedSpanInput, SpanIngestionResult } from "../trace-span-collection.service.ts";
+
+const at = (iso: string) => Temporal.Instant.from(iso).epochMilliseconds;
+const NOW = at("2026-12-20T12:00:00Z");
+const TWO_YEARS_AGO = at("2024-11-02T09:30:00Z");
+
+function traceOf({
+  id = "trace-old-1",
+  startedAt = TWO_YEARS_AGO,
+  ...rest
+}: { id?: string; startedAt?: number } & Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    trace_id: id,
+    spans: [
+      {
+        trace_id: id,
+        span_id: `${id}-span`,
+        type: "llm",
+        name: "answer",
+        model: "gpt-6-luna",
+        input: { type: "text", value: "Where is my order?" },
+        output: { type: "text", value: "On its way." },
+        timestamps: { started_at: startedAt, finished_at: startedAt + 1200 },
+      },
+    ],
+    ...rest,
+  };
+}
+
+function door({
+  enabled = true,
+  isSaas = false,
+  retentionDays = 1827,
+  monthIsFull = false,
+  ingest = () => ({ status: "collected" }),
+}: {
+  enabled?: boolean;
+  isSaas?: boolean;
+  retentionDays?: number;
+  monthIsFull?: boolean;
+  ingest?: (input: NormalizedSpanInput) => SpanIngestionResult;
+} = {}) {
+  const spans: NormalizedSpanInput[] = [];
+  const evaluations: CollectorEvaluationReceivedEventData[] = [];
+  const logger = { info: vi.fn(), error: vi.fn() };
+  const assertWithinAllowance = vi.fn(async () => {
+    if (monthIsFull) throw new Error("Monthly limit of 1000 traces reached");
+  });
+  const service = TraceImportService.create({
+    enabled,
+    isSaas,
+    maxBodyBytes: 1024,
+    ingestSpans: async (inputs) => {
+      spans.push(...inputs);
+      return inputs.map(ingest);
+    },
+    recordEvaluation: async (evaluation) => {
+      evaluations.push(evaluation);
+    },
+    assertWithinAllowance,
+    retention: {
+      getResolvedForProject: async () => ({
+        traces: retentionDays,
+        scenarios: 49,
+        experiments: 49,
+      }),
+    },
+    logger,
+    now: () => NOW,
+  });
+  const send = (...traces: Record<string, unknown>[]) =>
+    service.importTraces({ projectId: "project-1", traces });
+  return { service, send, spans, evaluations, logger, assertWithinAllowance };
+}
+
+const attributesOf = (list: { key: string; value: unknown }[] | undefined) =>
+  Object.fromEntries((list ?? []).map(({ key, value }) => [key, value]));
+
+describe("given an install that has not switched the import on", () => {
+  describe("when an importer reads the settings or sends traces", () => {
+    /** @scenario "The import door is closed by default" */
+    it("refuses both and stores nothing", async () => {
+      const { service, send, spans } = door({ enabled: false });
+
+      await expect(service.getSettings({ projectId: "project-1" })).rejects.toMatchObject({
+        code: "trace_import_disabled",
+      });
+      await expect(send(traceOf())).rejects.toMatchObject({ code: "trace_import_disabled" });
+      expect(spans).toEqual([]);
+    });
+  });
+});
+
+describe("given LangWatch Cloud with the import setting on", () => {
+  describe("when an importer sends traces", () => {
+    /** @scenario "The import door stays closed on LangWatch Cloud" */
+    it("refuses them and stores nothing", async () => {
+      const { send, spans } = door({ enabled: true, isSaas: true });
+
+      await expect(send(traceOf())).rejects.toMatchObject({ code: "trace_import_disabled" });
+      expect(spans).toEqual([]);
+    });
+  });
+});
+
+describe("given an install with the import switched on", () => {
+  describe("when an importer reads the settings", () => {
+    /** @scenario "An importer reads what an import must fit" */
+    it("answers the reach, the project's retention and the request size", async () => {
+      const { service } = door({ retentionDays: 371 });
+
+      expect(await service.getSettings({ projectId: "project-1" })).toEqual({
+        project_id: "project-1",
+        max_past_days: 1827,
+        retention_days: 371,
+        max_traces: 200,
+        max_body_bytes: 1024,
+      });
+    });
+  });
+
+  describe("when a two-year-old trace is imported", () => {
+    /** @scenario "An imported trace keeps its ids, times, metadata and labels" */
+    it("records its spans with their ids, times and metadata", async () => {
+      const { send, spans } = door();
+
+      const results = await send(
+        traceOf({
+          metadata: {
+            thread_id: "thread-1",
+            user_id: "user-1",
+            customer_id: "customer-1",
+            labels: ["beta", "web"],
+            region: "north",
+          },
+        }),
+      );
+
+      expect(results).toEqual([{ trace_id: "trace-old-1", status: "imported", counted: false }]);
+      expect(spans).toHaveLength(1);
+      expect(spans[0]).toMatchObject({
+        tenantId: "project-1",
+        imported: true,
+        span: {
+          traceId: "trace-old-1",
+          spanId: "trace-old-1-span",
+          startTimeUnixNano: String(TWO_YEARS_AGO * 1_000_000),
+        },
+      });
+      expect(attributesOf(spans[0]?.resource?.attributes)).toEqual({
+        "langwatch.thread.id": { stringValue: "thread-1" },
+        "langwatch.user.id": { stringValue: "user-1" },
+        "langwatch.customer.id": { stringValue: "customer-1" },
+        "langwatch.labels": { stringValue: '["beta","web"]' },
+        "langwatch.metadata.region": { stringValue: "north" },
+        "langwatch.origin": { stringValue: "application" },
+      });
+    });
+
+    /** @scenario "An imported evaluation keeps its own type, inputs and time" */
+    it("records its evaluation with its own type, inputs and time", async () => {
+      const { send, evaluations } = door();
+
+      await send(
+        traceOf({
+          metadata: { thread_id: "thread-1" },
+          evaluations: [
+            {
+              evaluation_id: "eval-1",
+              evaluator_id: "check-1",
+              name: "Tone",
+              type: "ragas/faithfulness",
+              status: "processed",
+              score: 0.4,
+              passed: false,
+              inputs: { input: "Where is my order?" },
+              timestamps: {
+                started_at: TWO_YEARS_AGO + 59_000,
+                finished_at: TWO_YEARS_AGO + 60_000,
+              },
+            },
+          ],
+        }),
+      );
+
+      expect(evaluations).toEqual([
+        expect.objectContaining({
+          evaluationId: "eval-1",
+          evaluatorId: "check-1",
+          evaluatorType: "ragas/faithfulness",
+          evaluatorName: "Tone",
+          score: 0.4,
+          passed: false,
+          inputs: { input: "Where is my order?" },
+          conversationId: "thread-1",
+          origin: "backfill",
+          occurredAt: TWO_YEARS_AGO + 60_000,
+        }),
+      ]);
+    });
+
+    /** @scenario "An imported user event keeps its own time" */
+    it("records its thumbs down with its own id, time, vote and feedback", async () => {
+      const { send, spans } = door();
+
+      await send(
+        traceOf({
+          events: [
+            {
+              event_id: "event-1",
+              event_type: "thumbs_up_down",
+              metrics: { vote: -1 },
+              event_details: { feedback: "wrong order" },
+              timestamp: TWO_YEARS_AGO + 90_000,
+            },
+          ],
+        }),
+      );
+
+      expect(spans[1]).toMatchObject({
+        imported: true,
+        span: {
+          traceId: "trace-old-1",
+          name: "langwatch.track_event",
+          startTimeUnixNano: String((TWO_YEARS_AGO + 90_000) * 1_000_000),
+        },
+      });
+      expect(attributesOf(spans[1]?.span.attributes)).toEqual({
+        "event.type": { stringValue: "thumbs_up_down" },
+        "event.id": { stringValue: "event-1" },
+        "event.metrics.vote": { doubleValue: -1 },
+        "event.details.feedback": { stringValue: "wrong order" },
+      });
+    });
+  });
+
+  describe("when a request holds unreadable traces", () => {
+    /** @scenario "One unreadable trace does not refuse the others" */
+    it("imports the good one and gives each other its reason", async () => {
+      const { send, spans } = door();
+      const textTime = traceOf({ id: "text-time" });
+      (textTime.spans as { timestamps: unknown }[])[0]!.timestamps = {
+        started_at: "1730539800",
+        finished_at: 1730539801,
+      };
+
+      const results = await send(
+        traceOf({ id: "good" }),
+        { ...traceOf({ id: "no-spans" }), spans: [] },
+        textTime,
+      );
+
+      expect(results.map(({ trace_id, status }) => [trace_id, status])).toEqual([
+        ["good", "imported"],
+        ["no-spans", "rejected"],
+        ["text-time", "rejected"],
+      ]);
+      expect(results[1]?.error).toContain("spans");
+      expect(results[2]?.error).toContain("started_at");
+      expect(spans.map(({ span }) => span.traceId)).toEqual(["good"]);
+    });
+  });
+
+  describe("when a trace is older than the project keeps traces", () => {
+    /** @scenario "A trace the project would delete at once is rejected" */
+    it("rejects it, naming the retention, and any trace past five years", async () => {
+      const sixtyDays = NOW - 60 * 24 * 60 * 60 * 1000;
+      const [old] = await door({ retentionDays: 49 }).send(traceOf({ startedAt: sixtyDays }));
+      const [ancient] = await door({ retentionDays: 0 }).send(
+        traceOf({ startedAt: at("2021-12-01T00:00:00Z") }),
+      );
+
+      expect(old).toMatchObject({ status: "rejected" });
+      expect(old?.error).toContain("49 days");
+      expect(ancient).toMatchObject({ status: "rejected" });
+      expect(ancient?.error).toContain("1827 days");
+    });
+  });
+
+  describe("when the pipeline fails to take a span", () => {
+    /** @scenario "A trace the pipeline did not take is reported as failed" */
+    it("reports the trace as failed and records none of its evaluations", async () => {
+      const { send, evaluations } = door({
+        ingest: ({ span }) =>
+          span.traceId === "lost" ? { status: "failed", error: "down" } : { status: "deduped" },
+      });
+      const evaluated = { evaluations: [{ evaluation_id: "e", name: "Tone", passed: true }] };
+
+      const results = await send(
+        traceOf({ id: "lost", ...evaluated }),
+        traceOf({ id: "kept", ...evaluated }),
+      );
+
+      expect(results.map(({ status }) => status)).toEqual(["failed", "imported"]);
+      expect(evaluations.map(({ traceId }) => traceId)).toEqual(["kept"]);
+    });
+  });
+
+  describe("when the plan's month is full", () => {
+    /** @scenario "Imported traces of earlier months do not count towards the plan" */
+    it("imports traces of earlier months without asking the plan, and logs how many", async () => {
+      const { send, assertWithinAllowance, logger } = door({ monthIsFull: true });
+
+      const results = await send(
+        traceOf({ id: "a" }),
+        traceOf({ id: "b", startedAt: at("2026-11-30T23:59:59Z") }),
+      );
+
+      expect(results.map(({ status, counted }) => [status, counted])).toEqual([
+        ["imported", false],
+        ["imported", false],
+      ]);
+      expect(assertWithinAllowance).not.toHaveBeenCalled();
+      expect(logger.info).toHaveBeenCalledWith(
+        { projectId: "project-1", uncountedTraces: 2, countedTraces: 0, refusedTraces: 0 },
+        expect.any(String),
+      );
+    });
+
+    /** @scenario "Imported traces of the current month count like any other" */
+    it("refuses the current month's trace and imports the older one", async () => {
+      const { send, spans } = door({ monthIsFull: true });
+
+      const results = await send(
+        traceOf({ id: "current", startedAt: at("2026-12-01T00:00:00Z") }),
+        traceOf({ id: "older" }),
+      );
+
+      expect(results).toEqual([
+        {
+          trace_id: "current",
+          status: "over_limit",
+          counted: true,
+          error: "Monthly limit of 1000 traces reached",
+        },
+        { trace_id: "older", status: "imported", counted: false },
+      ]);
+      expect(spans.map(({ span }) => span.traceId)).toEqual(["older"]);
+    });
+  });
+});

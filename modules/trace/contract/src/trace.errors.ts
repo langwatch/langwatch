@@ -290,6 +290,20 @@ export class ClickHouseOverloadedError extends HandledError {
     this.name = "ClickHouseOverloadedError";
   }
 }
+/** The import door is closed: its setting is off, or this is LangWatch Cloud (ADR-289). */
+export class TraceImportDisabledError extends HandledError {
+  declare readonly code: "trace_import_disabled";
+
+  constructor() {
+    super("trace_import_disabled", "Importing old traces is switched off on this install.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("trace_import_disabled"),
+    });
+    this.name = "TraceImportDisabledError";
+  }
+}
+
 export class TraceIngestionUnavailableError extends HandledError {
   constructor() {
     super("service_unavailable", "Trace ingestion is not available on this deployment.", {

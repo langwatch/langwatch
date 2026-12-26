@@ -12,8 +12,10 @@ import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contrac
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import {
+  IMPORTED_SPAN_ATTRIBUTE,
   LOG_CONTRIBUTED_EVENT_TYPE,
   LOG_RECORD_RECEIVED_EVENT_TYPE,
+  SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -69,6 +71,41 @@ function epochMs(instant: string): number {
 }
 
 const keyOf = (event: Event) => BillableEventsMeterProjection.deduplicationKey(event);
+
+describe("given spans received in November", () => {
+  const spanOf = ({ startedAt, imported }: { startedAt: string; imported: boolean }) =>
+    eventOf({
+      type: SPAN_RECEIVED_EVENT_TYPE,
+      data: {
+        span: {
+          startTimeUnixNano: `${epochMs(startedAt)}000000`,
+          attributes: imported
+            ? [{ key: IMPORTED_SPAN_ATTRIBUTE, value: { boolValue: true } }]
+            : [{ key: "customer", value: { stringValue: "a" } }],
+        },
+      },
+      idempotencyKey: "project_a:trace_1:span_1",
+      at: "2026-11-12T14:00:00Z",
+    });
+
+  describe("when they are metered", () => {
+    /**
+     * @see modules/trace/specs/trace-import.feature
+     * @scenario "The meter leaves out imported spans of earlier months only"
+     */
+    it("bills none of the imported spans that started before November, and every other", () => {
+      const append = BillableEventsMeterAppendService.create({
+        meter: MemoryBillableEventsMeterRepository.create(),
+        projects: placedProjects,
+      });
+      const { map } = BillableEventsMeterProjection.create(append).build();
+
+      expect(map(spanOf({ startedAt: "2026-10-31T23:59:59Z", imported: true }))).toBeNull();
+      expect(map(spanOf({ startedAt: "2026-11-01T00:00:00Z", imported: true }))).not.toBeNull();
+      expect(map(spanOf({ startedAt: "2026-10-31T23:59:59Z", imported: false }))).not.toBeNull();
+    });
+  });
+});
 
 describe("BillableEventsMeterProjection.deduplicationKey", () => {
   describe("given log record events", () => {

@@ -120,6 +120,8 @@ import {
   type SpanTreePage,
   type TopicCountsResult,
   type Trace,
+  type TraceImportResponse,
+  type TraceImportSettings,
   type TraceIngestWaitInput,
   type TraceSettleSettings,
   type TraceCanonicalisationService,
@@ -347,6 +349,7 @@ import type { TraceRateLimitRepository } from "../features/ingestion/repositorie
 import { TraceCollectorEvaluationsService } from "../features/ingestion/services/trace-collector-evaluations.service.ts";
 import { TraceCollectorSpanService } from "../features/ingestion/services/trace-collector-span.service.ts";
 import { TraceEdgeSpoolService } from "../features/ingestion/services/trace-edge-spool.service.ts";
+import { TraceImportService } from "../features/ingestion/services/trace-import.service.ts";
 import { TraceIngestAllowanceService } from "../features/ingestion/services/trace-ingest-allowance.service.ts";
 import { TraceIngestCredentialService } from "../features/ingestion/services/trace-ingest-credential.service.ts";
 import { TraceIngestSourceBillingService } from "../features/ingestion/services/trace-ingest-source-billing.service.ts";
@@ -357,7 +360,9 @@ import {
 } from "../features/ingestion/services/trace-ingestion.service.ts";
 import {
   TraceIngressCommand,
+  type NormalizedSpanInput,
   type RecordSpanOutcome,
+  type SpanIngestionResult,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
 import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
 import type {
@@ -1247,7 +1252,17 @@ export class TraceModule implements TraceApi, CollectorApp {
       storedObjects: setup.dependencies.storedObjects,
       retention: setup.dependencies.dataRetention,
     });
-    app.#collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
+    const collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
+    app.#collectorEvaluations = collectorEvaluations;
+    app.#imports = TraceImportService.create({
+      enabled: setup.config.traceImportEnabled,
+      isSaas: setup.config.isSaas,
+      maxBodyBytes: setup.config.otlpTracesMaxBodyBytes,
+      ingestSpans: (spans) => app.ingestImportedSpans(spans),
+      recordEvaluation: (evaluation) => collectorEvaluations.record(evaluation),
+      assertWithinAllowance: ({ projectId }) => app.assertImportAllowance({ projectId }),
+      retention: setup.dependencies.dataRetention,
+    });
     app.composeRemoval({ role, setup });
     const authorizeFoldRead = foldReadAuthorizer({
       authz: setup.dependencies.authz,
@@ -1636,6 +1651,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #retention: RetentionPolicyResolver | null = null;
   #otlpTracesMaxBodyBytes = DEFAULT_OTLP_TRACES_MAX_BODY_BYTES;
   #collectorEvaluations: TraceCollectorEvaluationsService | null = null;
+  #imports: TraceImportService | null = null;
   #processingCommands: TraceProcessingCommandsService | null = null;
   #modelSpend: TraceModelSpendRepository | null = null;
   #attributeSpend: TraceAttributeSpendRepository | null = null;
@@ -4975,6 +4991,41 @@ export class TraceModule implements TraceApi, CollectorApp {
     }
 
     return ingestion.ingestNormalizedSpan(input);
+  }
+
+  // -- the import door's own members (transport/trace-import.rest.ts) --------
+
+  traceImportMaxBodyBytes(): number {
+    return this.#otlpTracesMaxBodyBytes;
+  }
+
+  getTraceImportSettings(input: { projectId: string }): Promise<TraceImportSettings> {
+    return this.#importDoor().getSettings(input);
+  }
+
+  async importTraces(input: {
+    projectId: string;
+    traces: readonly Record<string, unknown>[];
+  }): Promise<TraceImportResponse> {
+    return { results: await this.#importDoor().importTraces(input) };
+  }
+
+  #importDoor(): TraceImportService {
+    if (!this.#imports) throw new TraceIngestionUnavailableError();
+    return this.#imports;
+  }
+
+  private ingestImportedSpans(
+    spans: readonly NormalizedSpanInput[],
+  ): Promise<SpanIngestionResult[]> {
+    const { ingestion } = this.#dependencies;
+    if (!ingestion) throw new TraceIngestionUnavailableError();
+    return ingestion.ingestNormalizedSpans(spans);
+  }
+
+  private async assertImportAllowance({ projectId }: { projectId: string }): Promise<void> {
+    const organizationId = await this.#dependencies.projects.getOrganizationId(projectId);
+    await this.#dependencies.ingestAllowance?.assertWithinAllowance({ projectId, organizationId });
   }
 
   /**

@@ -16,6 +16,7 @@ import {
 } from "@langwatch/otlp/trace-request";
 import {
   DEFAULT_PII_REDACTION_LEVEL,
+  importedSpanAttribute,
   RECORD_SPAN_COMMAND_TYPE,
   recordSpanCommandDataSchema,
   SPAN_RECEIVED_EVENT_TYPE,
@@ -282,6 +283,8 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     // Read off the stripped span before any later step rewrites a signed value.
     const verifiedEntries = this.verifiedEntriesOf({ span, projectId: command.tenantId });
     this.capAttributes({ span, resource, tenantId, traceId, spanId });
+    // After the strip: only the command's own flag writes the mark, never a sender (ADR-289).
+    if (commandData.imported) span.attributes = [...span.attributes, importedSpanAttribute()];
 
     const piiRedactionLevel = commandData.piiRedactionLevel ?? DEFAULT_PII_REDACTION_LEVEL;
     return { command, tenantId, commandData, span, resource, piiRedactionLevel, verifiedEntries };

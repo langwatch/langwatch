@@ -32,6 +32,8 @@ export type NormalizedSpanInput = {
   instrumentationScope: OtlpInstrumentationScope | null;
   piiRedactionLevel: PIIRedactionLevel;
   otelSpanRef?: OtelSpan;
+  /** Only the import door sets it: the recorded span carries the imported mark (ADR-289). */
+  imported?: true;
 };
 
 /** A span's command, and the usage record it claimed, released if the span fails. */
@@ -324,6 +326,7 @@ export class TraceSpanCollectionService {
       instrumentationScope: input.instrumentationScope,
       piiRedactionLevel: input.piiRedactionLevel,
       occurredAt: nowInstant().epochMilliseconds,
+      ...(input.imported ? { imported: true } : {}),
     };
     try {
       const data = this.options.payloads

@@ -1,9 +1,10 @@
 import type { Event, PeerEventSubscriberDefinition } from "@langwatch/eventing";
 import {
+  importedSpanDataSchema,
+  isUncountedImportedSpan,
   MONTH_TRACE_IDS_LISTED_EVENT_TYPE,
   monthTraceIdsListedEventDataSchema,
   SPAN_RECEIVED_EVENT_TYPE,
-  spanReceivedEventDataSchema,
 } from "@langwatch/trace-contract";
 
 import type { TraceUsageService } from "../services/trace-usage.service.ts";
@@ -32,23 +33,25 @@ export const TRACE_USAGE_SPAN_OPTIONS = {
 
 type Recorder = Pick<TraceUsageService, "recordTraces">;
 
-/** Reads no span field: the trace is the event's aggregate, the month its append time. */
-const spanSeenDataSchema = spanReceivedEventDataSchema.pick({});
-
-/** Trace's span event: the trace (its aggregate) in the month the span was appended. */
+/**
+ * Trace's span event: the trace (its aggregate) in the month the span was appended. An imported
+ * span that started before that month is left out (ADR-289).
+ */
 export function traceUsageSpanSubscriber(
   usage: Recorder,
-): PeerEventSubscriberDefinition<typeof spanSeenDataSchema> {
+): PeerEventSubscriberDefinition<typeof importedSpanDataSchema> {
   return {
     eventType: SPAN_RECEIVED_EVENT_TYPE,
-    data: spanSeenDataSchema,
+    data: importedSpanDataSchema,
     options: TRACE_USAGE_SPAN_OPTIONS,
-    handle: (_data, context) =>
-      usage.recordTraces({
+    handle: async (data, context) => {
+      if (isUncountedImportedSpan({ data, receivedAtMs: context.createdAt })) return;
+      await usage.recordTraces({
         projectId: context.tenantId,
         month: UsageCountingService.monthOf(context.createdAt),
         traceIds: [context.aggregateId],
-      }),
+      });
+    },
   };
 }
 

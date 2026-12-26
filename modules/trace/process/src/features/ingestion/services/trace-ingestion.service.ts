@@ -342,6 +342,11 @@ export class TraceIngestionService {
     return this.collection.ingestNormalizedSpan(input);
   }
 
+  /** The import door's spans: normalized already, collected as one batch, one answer each. */
+  ingestNormalizedSpans(inputs: readonly NormalizedSpanInput[]): Promise<SpanIngestionResult[]> {
+    return this.collection.ingestNormalizedSpans(inputs);
+  }
+
   /** Validates and filters one raw span: a final result, or the normalized span to collect. */
   private admitSpan(input: {
     tenantId: string;

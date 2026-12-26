@@ -1,4 +1,10 @@
-import { Config, foldCacheTtlSeconds, publicBaseUrl, type ConfigOf } from "@langwatch/config";
+import {
+  Config,
+  foldCacheTtlSeconds,
+  isSaas,
+  publicBaseUrl,
+  type ConfigOf,
+} from "@langwatch/config";
 import {
   legacySpoolRetentionConfirmed,
   objectRetentionConfirmed,
@@ -48,6 +54,15 @@ export const traceConfig = Config.define((c) => ({
     "OTLP_TRACES_MAX_BODY_BYTES",
     z.coerce.number().int().positive().default(DEFAULT_OTLP_TRACES_MAX_BODY_BYTES),
   ),
+  /** Opens the import door for traces up to five years old. Self-hosted only (ADR-289). */
+  traceImportEnabled: c.env(
+    "LANGWATCH_TRACE_IMPORT_ENABLED",
+    z
+      .string()
+      .optional()
+      .transform((value) => value === "true"),
+  ),
+  isSaas,
   foldCacheTtlSeconds,
   publicBaseUrl,
   /** Stored-object's leaves: whether the Azure spool prefix has its lifecycle rule (ADR-022). */

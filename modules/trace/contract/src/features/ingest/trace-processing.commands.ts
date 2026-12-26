@@ -30,6 +30,8 @@ const recordSpanCommandDataSchemaDefinition = z.object({
   piiRedactionLevel: piiRedactionLevelSchema.optional(),
   occurredAt: z.number(),
   spoolRef: z.string().optional(),
+  /** Set by the import door alone; the recorded span then carries the imported mark (ADR-289). */
+  imported: z.boolean().optional(),
 });
 export interface RecordSpanCommandDataSchema extends Named<
   typeof recordSpanCommandDataSchemaDefinition

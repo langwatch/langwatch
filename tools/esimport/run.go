@@ -1,0 +1,331 @@
+// Package esimport brings the traces a LangWatch of version 1 or 2 kept in Elasticsearch into a
+// self-hosted version 3, through its import door (ADR-289). Elasticsearch is only read.
+package esimport
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"time"
+)
+
+type importer struct {
+	options    Options
+	settings   settings
+	source     *elastic
+	sender     sender
+	checkpoint *Checkpoint
+	summary    *Summary
+	log        io.Writer
+	now        func() time.Time
+	started    time.Time
+}
+
+// Run carries out one import, a dry run or a count check.
+func Run(ctx context.Context, options Options, log io.Writer) (*Summary, error) {
+	importer, err := open(ctx, options, log)
+	if err != nil {
+		return nil, err
+	}
+	if options.CheckOnly {
+		return importer.summary, importer.check(ctx)
+	}
+	if err := importer.preflight(ctx); err != nil {
+		return importer.summary, err
+	}
+	err = importer.scan(ctx)
+	importer.finish()
+	if err != nil || options.DryRun || options.Limit > 0 {
+		return importer.summary, err
+	}
+	return importer.summary, importer.check(ctx)
+}
+
+func open(ctx context.Context, options Options, log io.Writer) (*importer, error) {
+	target := newLangWatch(options)
+	limits, err := target.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	project := options.ElasticProject
+	if project == "" {
+		project = limits.ProjectID
+	}
+	if options.Checkpoint == "" {
+		options.Checkpoint = "esimport-" + project + ".json"
+	}
+	fresh := Checkpoint{
+		Project: limits.ProjectID, ElasticProject: project, Index: options.Index, From: options.From, To: options.To,
+		Months: map[string]*month{},
+	}
+	checkpoint := &fresh
+	if !options.DryRun {
+		if checkpoint, err = openCheckpoint(options.Checkpoint, fresh, options.rangeGiven); err != nil {
+			return nil, err
+		}
+	}
+	return &importer{
+		options: options, settings: limits, source: newElastic(options, project), checkpoint: checkpoint,
+		sender: sender{
+			langwatch: target, batch: min(options.Batch, limits.MaxTraces),
+			maxBytes: limits.MaxBodyBytes - limits.MaxBodyBytes/20, concurrency: options.Concurrency,
+		},
+		summary: &Summary{
+			Project: limits.ProjectID, DryRun: options.DryRun, Checkpoint: options.Checkpoint, checkpoint: checkpoint,
+		},
+		log: log, now: time.Now, started: time.Now(),
+	}, nil
+}
+
+// preflight refuses before anything is sent when a trace would be refused or deleted at once.
+func (i *importer) preflight(ctx context.Context) error {
+	if i.checkpoint.Done {
+		return nil
+	}
+	from := i.checkpoint.startsAt()
+	count, oldest, err := i.source.overview(ctx, from, i.checkpoint.To)
+	if err != nil {
+		return err
+	}
+	if count == 0 && len(i.checkpoint.After) == 0 {
+		return fmt.Errorf(
+			"no traces of project %s in %s: name the project id Elasticsearch knows with -es-project, or the index with -index",
+			i.checkpoint.ElasticProject, i.options.Index,
+		)
+	}
+	i.summary.SourceTraces, i.summary.Oldest = count, oldest
+	_, _ = fmt.Fprintf(i.log, "%d traces to import, the oldest started on %s\n", count, oldest.Format(time.DateOnly))
+	if count == 0 {
+		return nil
+	}
+	return i.settings.fits(oldest, i.now())
+}
+
+const day = 24 * time.Hour
+
+// fits checks the oldest trace against the reach of the import and the retention of the project,
+// with a week to spare for the import itself.
+func (s settings) fits(oldest, now time.Time) error {
+	age := int(math.Ceil(now.Sub(oldest).Hours() / 24))
+	if age > s.MaxPastDays {
+		return fmt.Errorf(
+			"the oldest trace started %d days ago and an import reaches back %d days: start later with -from %s",
+			age, s.MaxPastDays, now.Add(-time.Duration(s.MaxPastDays-7)*day).Format(time.DateOnly),
+		)
+	}
+	if s.RetentionDays > 0 && age+7 > s.RetentionDays {
+		weeks := (age + 7 + 6) / 7
+		return fmt.Errorf(
+			"the project keeps traces for %d days and the oldest trace to import started %d days ago, so LangWatch would delete it. Under Settings > Data Retention, set the retention of traces for this project to at least %d weeks (%d days), or start later with -from. Without a license the retention is 49 days and cannot be changed",
+			s.RetentionDays, age, weeks, weeks*7,
+		)
+	}
+	return nil
+}
+
+type fetched struct {
+	page
+	err error
+}
+
+// scan walks the source page by page, reading the next page while one is being sent.
+func (i *importer) scan(ctx context.Context) error {
+	if i.checkpoint.Done {
+		return nil
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	// After a stop, the traces of the page that was on its way may have arrived.
+	doubtful := len(i.checkpoint.After) > 0
+	for next := range i.read(ctx) {
+		if err := i.handle(ctx, next, doubtful || i.options.SkipExisting); err != nil {
+			return err
+		}
+		doubtful = false
+		if i.limitReached() {
+			return nil
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	i.checkpoint.Done = true
+	return i.save()
+}
+
+func (i *importer) limitReached() bool {
+	return i.options.Limit > 0 && i.summary.Read >= i.options.Limit
+}
+
+func (i *importer) read(ctx context.Context) <-chan fetched {
+	out := make(chan fetched, 1)
+	at := position{from: i.checkpoint.From, to: i.checkpoint.To, after: i.checkpoint.After}
+	go func() {
+		defer close(out)
+		for {
+			next, err := i.source.next(ctx, at)
+			if err == nil && len(next.after) == 0 {
+				return
+			}
+			at.after = next.after
+			if !offer(ctx, out, fetched{next, err}) || err != nil {
+				return
+			}
+		}
+	}()
+	return out
+}
+
+func offer(ctx context.Context, out chan<- fetched, next fetched) bool {
+	select {
+	case out <- next:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// handle imports one page, notes what became of each trace, and moves the checkpoint past it.
+func (i *importer) handle(ctx context.Context, read fetched, lookFirst bool) error {
+	if read.err != nil {
+		return read.err
+	}
+	items := i.items(read.page)
+	if !i.options.DryRun {
+		if err := i.deliver(ctx, items, lookFirst); err != nil {
+			return err
+		}
+	}
+	for _, entry := range items {
+		if err := i.tally(entry); err != nil {
+			return err
+		}
+	}
+	for _, id := range read.unreadable {
+		i.checkpoint.Unreadable++
+		if err := i.reject(id, "Elasticsearch could not load the document"); err != nil {
+			return err
+		}
+	}
+	i.checkpoint.After = read.after
+	i.progress()
+	return i.save()
+}
+
+func (i *importer) deliver(ctx context.Context, items []*item, lookFirst bool) error {
+	ready := withStatus(items, "")
+	if lookFirst {
+		if err := i.sender.markExisting(ctx, ready); err != nil {
+			return err
+		}
+		ready = withStatus(ready, "")
+	}
+	return i.sender.send(ctx, ready)
+}
+
+// items converts the documents of a page, leaving out a trace that is in two indexes. One that
+// cannot be converted has its outcome already.
+func (i *importer) items(read page) []*item {
+	out := make([]*item, 0, len(read.hits))
+	for _, found := range read.hits {
+		decoded, err := decodeJSON(found.Source)
+		document := objectOf(decoded)
+		if err != nil || document == nil {
+			out = append(out, &item{
+				converted: converted{traceID: found.ID},
+				outcome:   result{Status: statusRejected, Error: "the document is not readable"},
+			})
+			continue
+		}
+		entry, err := prepare(document, false)
+		if entry.traceID != "" && entry.traceID == i.checkpoint.LastTraceID {
+			continue
+		}
+		i.checkpoint.LastTraceID = entry.traceID
+		if err != nil {
+			entry.outcome = result{Status: statusRejected, Error: err.Error()}
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func (i *importer) tally(entry *item) error {
+	i.summary.Read++
+	i.summary.Bytes += int64(len(entry.encoded))
+	i.checkpoint.SkippedEvaluations += entry.skippedEvaluations
+	month := i.checkpoint.month(entry.startedAt)
+	switch entry.outcome.Status {
+	case statusImported, "":
+		month.Imported++
+		if !i.counted(entry) {
+			i.checkpoint.Uncounted++
+		}
+	case statusAlreadyThere:
+		month.AlreadyThere++
+	default:
+		month.NotImported++
+		return i.reject(entry.traceID, entry.outcome.Error)
+	}
+	return nil
+}
+
+// counted is the install's own answer, and in a dry run what it would be.
+func (i *importer) counted(entry *item) bool {
+	if !i.options.DryRun {
+		return entry.outcome.Counted
+	}
+	now := i.now().UTC()
+	return entry.startedAt >= time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+}
+
+type rejection struct {
+	TraceID string `json:"trace_id"`
+	Reason  string `json:"reason"`
+}
+
+// reject writes a trace that stays behind to the list beside the checkpoint.
+func (i *importer) reject(traceID, reason string) error {
+	if i.options.DryRun {
+		if i.summary.NotImported++; i.summary.NotImported <= 20 {
+			_, _ = fmt.Fprintf(i.log, "would not be imported: %s: %s\n", traceID, reason)
+		}
+		return nil
+	}
+	i.summary.RejectedFile = i.options.Checkpoint + ".rejected.jsonl"
+	line, err := json.Marshal(rejection{TraceID: traceID, Reason: reason})
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(i.summary.RejectedFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(append(line, '\n'))
+	return errors.Join(err, file.Close())
+}
+
+func (i *importer) save() error {
+	if i.options.DryRun {
+		return nil
+	}
+	return i.checkpoint.save(i.options.Checkpoint)
+}
+
+func (i *importer) progress() {
+	i.finish()
+	_, _ = fmt.Fprintf(i.log, "%s  %d of %d traces, %.0f a second, at %s\n",
+		i.now().Format(time.TimeOnly), i.summary.Read, i.summary.SourceTraces, i.summary.PerSecond,
+		i.checkpoint.startsAt().Format(time.DateOnly))
+}
+
+func (i *importer) finish() {
+	i.summary.Seconds = i.now().Sub(i.started).Seconds()
+	if i.summary.Seconds > 0 {
+		i.summary.PerSecond = float64(i.summary.Read) / i.summary.Seconds
+	}
+}

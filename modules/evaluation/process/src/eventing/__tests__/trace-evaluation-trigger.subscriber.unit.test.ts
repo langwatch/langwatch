@@ -588,6 +588,16 @@ describe("createTraceEvaluationTrigger", () => {
         expect(TRACK_EVENT_SPAN_NAME).toBe("langwatch.track_event");
         expect(isDispatchableTraceSpan(span("openai.chat"))).toBe(true);
       });
+
+      /**
+       * @see modules/trace/specs/trace-import.feature
+       * @scenario "Nothing reacts to an imported trace as news"
+       */
+      it("refuses a span of the import door before it is enqueued", () => {
+        const attributes = [{ key: IMPORTED_SPAN_ATTRIBUTE, value: { boolValue: true } }];
+
+        expect(isDispatchableTraceSpan({ span: { name: "openai.chat", attributes } })).toBe(false);
+      });
     });
   });
 

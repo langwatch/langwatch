@@ -17,6 +17,7 @@ import type * as Observability from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   BLANK_TRACE_ID_SKIPPED,
+  IMPORTED_SPAN_ATTRIBUTE,
   ORIGIN_RESOLVED_EVENT_TYPE,
   SPAN_RECEIVED_EVENT_TYPE,
   traceSummaryLookupInputSchema,
@@ -131,6 +132,28 @@ describe("automation's peer subscribers", () => {
           .map((name) => `automations.${name}`)
           .toSorted(),
       );
+    });
+  });
+
+  describe("when a span of the import door arrives", () => {
+    /**
+     * @see modules/trace/specs/trace-import.feature
+     * @scenario "Nothing reacts to an imported trace as news"
+     */
+    it("queues neither trigger matching nor a graph sweep, where a normal span queues both", () => {
+      const { subscribers } = routed();
+      const span = (attributes: { key: string }[]) =>
+        event({
+          type: SPAN_RECEIVED_EVENT_TYPE,
+          aggregateId: "trace-1",
+          data: { span: { attributes } },
+        });
+
+      for (const lane of ["traceSpanTriggerMatch", "traceSpanGraphActivity"]) {
+        const filter = subscribers.get(`automations.${lane}`)?.options?.enqueue?.filter;
+        expect(filter?.(span([{ key: IMPORTED_SPAN_ATTRIBUTE }])), lane).toBe(false);
+        expect(filter?.(span([{ key: "customer" }])), lane).toBe(true);
+      }
     });
   });
 

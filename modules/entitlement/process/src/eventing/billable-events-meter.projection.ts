@@ -6,6 +6,11 @@ import {
 import type { AppendStore, Event, MapProjectionDefinition } from "@langwatch/eventing";
 import { METRIC_DATA_POINT_RECEIVED_EVENT_TYPE } from "@langwatch/metric-contract";
 import { toEpochMs } from "@langwatch/time";
+import {
+  importedSpanDataSchema,
+  isUncountedImportedSpan,
+  SPAN_RECEIVED_EVENT_TYPE,
+} from "@langwatch/trace-contract";
 
 import type { BillableEventRecord } from "../repositories/billable-events-meter.repository.ts";
 import { BILLABLE_EVENT_TYPES, metricSeriesHourKey } from "../rules/billable-event.rules.ts";
@@ -21,11 +26,22 @@ export const BILLABLE_EVENTS_METER_PROJECTION_NAME = "orgBillableEventsMeter";
  * The store resolves the organization and writes through its organization-keyed ClickHouse
  * client, so a private-instance customer's rows stay on their own cluster.
  */
-const UNBILLED_REPORTS = [
+const UNBILLED_EVENTS = [
   isUnreactedEvaluationReport,
   isSystemCreatedEvaluationReport,
   isSpendLimitSkippedEvaluationReport,
+  isUncountedImport,
 ] as const;
+
+/** An imported span that started before the month it arrived in (ADR-289). */
+function isUncountedImport(event: Event): boolean {
+  if (event.type !== SPAN_RECEIVED_EVENT_TYPE) return false;
+  const parsed = importedSpanDataSchema.safeParse(event.data);
+  return (
+    parsed.success &&
+    isUncountedImportedSpan({ data: parsed.data, receivedAtMs: toEpochMs(event.createdAt) })
+  );
+}
 
 export class BillableEventsMeterProjection {
   static create(store: AppendStore<BillableEventRecord>): BillableEventsMeterProjection {
@@ -70,10 +86,10 @@ export class BillableEventsMeterProjection {
         groupKeyFn: (event: Event) => BillableEventsMeterProjection.groupKey(event),
       },
 
-      // A backfill or audit result, one from an evaluation the system created, or one skipped by
-      // the daily cap with nothing judged, is not billed.
+      // A backfill or audit result, one from an evaluation the system created, one skipped by
+      // the daily cap with nothing judged, or an imported span of an earlier month, is not billed.
       map: (event: Event): BillableEventRecord | null =>
-        UNBILLED_REPORTS.some((isUnbilled) => isUnbilled(event))
+        UNBILLED_EVENTS.some((isUnbilled) => isUnbilled(event))
           ? null
           : {
               organizationId: "", // resolved by the store

@@ -23,6 +23,11 @@ const collectorEvaluationReceivedEventDataSchemaDefinition = z.object({
   label: z.string().nullable(),
   details: z.string().nullable(),
   error: z.string().nullable(),
+  /** What the evaluator read; only the import door carries it. */
+  inputs: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** `backfill` on an imported evaluation: nothing reacts to it and it is not billed (ADR-289). */
+  origin: z.literal("backfill").optional(),
+  conversationId: z.string().min(1).optional(),
   occurredAt: z.number().int().nonnegative(),
 });
 export interface CollectorEvaluationReceivedEventDataSchema extends Named<

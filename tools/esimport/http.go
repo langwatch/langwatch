@@ -1,0 +1,110 @@
+package esimport
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+const attempts = 8
+
+// answerError is an HTTP answer that is not a success.
+type answerError struct {
+	status     int
+	body       string
+	retryAfter time.Duration
+}
+
+func (e *answerError) Error() string {
+	return fmt.Sprintf("answered %d: %.300s", e.status, e.body)
+}
+
+// passes says whether the same request may succeed later.
+func (e *answerError) passes() bool {
+	return e.status == http.StatusTooManyRequests || e.status == http.StatusRequestTimeout || e.status >= 500
+}
+
+type endpoint struct {
+	client  *http.Client
+	base    string
+	header  http.Header
+	backoff time.Duration
+}
+
+type question struct {
+	method string
+	path   string
+	body   []byte
+}
+
+// call sends one request and answers its body, or an answerError for a status outside 2xx.
+func (e endpoint) call(ctx context.Context, ask question) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, ask.method, e.base+ask.path, bytes.NewReader(ask.body))
+	if err != nil {
+		return nil, err
+	}
+	request.Header = e.header.Clone()
+	request.Header.Set("Content-Type", "application/json")
+	response, err := e.client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	answer, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+		return nil, &answerError{
+			status: response.StatusCode, body: string(answer), retryAfter: time.Duration(seconds) * time.Second,
+		}
+	}
+	return answer, nil
+}
+
+// retrying repeats a call through network failures and answers that pass, with a growing wait.
+func (e endpoint) retrying(ctx context.Context, ask question) ([]byte, error) {
+	var last error
+	for attempt := range attempts {
+		answer, err := e.call(ctx, ask)
+		if err == nil {
+			return answer, nil
+		}
+		last = err
+		if !mayPass(err) {
+			return nil, err
+		}
+		if err := pause(ctx, e.wait(attempt, err)); err != nil {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("gave up after %d tries: %w", attempts, last)
+}
+
+func mayPass(err error) bool {
+	var answer *answerError
+	return !errors.As(err, &answer) || answer.passes()
+}
+
+func (e endpoint) wait(attempt int, err error) time.Duration {
+	var answer *answerError
+	if errors.As(err, &answer) && answer.retryAfter > 0 {
+		return min(answer.retryAfter, 5*time.Minute)
+	}
+	return e.backoff << min(attempt, 6)
+}
+
+func pause(ctx context.Context, wait time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+		return nil
+	}
+}

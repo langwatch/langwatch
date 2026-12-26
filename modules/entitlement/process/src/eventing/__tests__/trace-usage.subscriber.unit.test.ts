@@ -3,6 +3,7 @@ import { createTenantId, type Event, type EventSubscriberDefinition } from "@lan
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
+  IMPORTED_SPAN_ATTRIBUTE,
   MONTH_TRACE_IDS_LISTED_EVENT_TYPE,
   SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
@@ -128,6 +129,31 @@ describe("trace usage subscribers", () => {
       const first = makeId?.(span({ traceId: "trace-1", createdAt: OCT_8 }));
       expect(makeId?.(span({ traceId: "trace-1", createdAt: OCT_8 + 5_000 }))).toBe(first);
       expect(makeId?.(span({ traceId: "trace-2", createdAt: OCT_8 }))).not.toBe(first);
+    });
+  });
+
+  describe("when spans of the import door arrive in October", () => {
+    /**
+     * @see modules/trace/specs/trace-import.feature
+     * @scenario "The meter leaves out imported spans of earlier months only"
+     */
+    it("counts the trace of October and leaves out the one of September", async () => {
+      const { counts, deliver } = compose();
+      const imported = ({ traceId, startedAt }: { traceId: string; startedAt: number }) => ({
+        ...span({ traceId, createdAt: OCT_8 }),
+        data: {
+          span: {
+            startTimeUnixNano: `${startedAt}000000`,
+            attributes: [{ key: IMPORTED_SPAN_ATTRIBUTE, value: { boolValue: true } }],
+          },
+        },
+      });
+
+      await deliver("traceUsageSpan", imported({ traceId: "trace-september", startedAt: SEP_30 }));
+      expect(await counts.findTotal({ organizationId: ORGANIZATION, month: "2026-10" })).toBe(0);
+
+      await deliver("traceUsageSpan", imported({ traceId: "trace-october", startedAt: OCT_8 }));
+      expect(await counts.findTotal({ organizationId: ORGANIZATION, month: "2026-10" })).toBe(1);
     });
   });
 
