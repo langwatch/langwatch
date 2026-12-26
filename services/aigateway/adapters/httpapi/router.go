@@ -4,6 +4,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1534,7 +1535,7 @@ func geminiPassthroughHandler(deps RouterDeps) http.HandlerFunc {
 				return
 			}
 			setMetaHeaders(w, result.Meta)
-			writeSSE(r.Context(), w, result.Iterator)
+			writeGeminiSSE(r.Context(), w, result.Iterator)
 			return
 		}
 
@@ -2130,6 +2131,7 @@ func setMetaHeaders(w http.ResponseWriter, meta app.DispatchMeta) {
 var (
 	sseDataPrefix  = []byte("data: ")
 	sseDoubleNL    = []byte("\n\n")
+	sseNL          = []byte("\n")
 	sseErrorPrefix = []byte("event: error\ndata: ")
 	sseDone        = []byte("data: [DONE]\n\n")
 	// SSE comment line (RFC 9110 text/event-stream): spec clients ignore
@@ -2210,57 +2212,190 @@ type sseErrorDetail struct {
 }
 
 func writeSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIterator) {
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
+	eventStream{w: w}.write(ctx, iter)
+}
 
-	flusher, _ := w.(http.Flusher)
+// writeGeminiSSE is writeSSE for /v1beta. A mid-stream failure is a bare
+// JSON error line so @google/genai raises ApiError, matching Google's wire.
+func writeGeminiSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIterator) {
+	eventStream{w: w, geminiJSON: true}.write(ctx, iter)
+}
 
-	// Passthrough streams (Gemini streamGenerateContent) yield chunks
-	// that already contain fully-framed SSE bytes from upstream —
-	// forward verbatim, don't re-wrap in another `data: …\n\n` envelope
-	// or append a `[DONE]` trailer (Google doesn't use one).
-	raw := false
-	if rf, ok := iter.(domain.RawFramer); ok {
-		raw = rf.RawFraming()
-	}
+type eventStream struct {
+	w          http.ResponseWriter
+	geminiJSON bool
+}
+
+func (s eventStream) write(ctx context.Context, iter domain.StreamIterator) {
+	s.w.Header().Set("Content-Type", "text/event-stream")
+	s.w.Header().Set("Cache-Control", "no-cache")
+	s.w.Header().Set("Connection", "keep-alive")
+	s.w.WriteHeader(http.StatusOK)
+
+	flusher, _ := s.w.(http.Flusher)
+	raw := streamIsRaw(iter)
+	last := byte('\n')
 
 	for iter.Next(ctx) {
 		chunk := iter.Chunk()
-		if raw {
-			_, _ = w.Write(chunk)
-		} else {
-			_, _ = w.Write(sseDataPrefix)
-			_, _ = w.Write(chunk)
-			_, _ = w.Write(sseDoubleNL)
-		}
-		if flusher != nil {
-			flusher.Flush()
-		}
+		writeStreamChunk(s.w, chunk, raw)
+		last = lastStreamByte(chunk, raw, last)
+		flushSSE(flusher)
 	}
 
 	if err := iter.Err(); err != nil {
-		_, _ = w.Write(sseErrorPrefix)
-		_, _ = w.Write(streamErrorFrame(err))
-		_, _ = w.Write(sseDoubleNL)
-		if flusher != nil {
-			flusher.Flush()
-		}
+		writeGeminiLineBoundary(s.w, s.geminiJSON, last)
+		writeStreamTerminator(s.w, err, s.geminiJSON)
+		flushSSE(flusher)
 	}
 
-	if !raw && iter.Usage().TotalTokens == 0 {
+	writeStreamTrailer(s.w, iter, raw || s.geminiJSON)
+	flushSSE(flusher)
+	_ = iter.Close()
+}
+
+func streamIsRaw(iter domain.StreamIterator) bool {
+	rf, ok := iter.(domain.RawFramer)
+	return ok && rf.RawFraming()
+}
+
+func writeStreamChunk(w http.ResponseWriter, chunk []byte, raw bool) {
+	if raw {
+		_, _ = w.Write(chunk)
+		return
+	}
+	_, _ = w.Write(sseDataPrefix)
+	_, _ = w.Write(chunk)
+	_, _ = w.Write(sseDoubleNL)
+}
+
+func lastStreamByte(chunk []byte, raw bool, prev byte) byte {
+	if !raw {
+		return '\n'
+	}
+	if n := len(chunk); n > 0 {
+		return chunk[n-1]
+	}
+	return prev
+}
+
+func writeGeminiLineBoundary(w http.ResponseWriter, geminiJSON bool, last byte) {
+	if geminiJSON && last != '\n' {
+		_, _ = w.Write(sseNL)
+	}
+}
+
+func writeStreamTrailer(w http.ResponseWriter, iter domain.StreamIterator, skip bool) {
+	if skip {
+		return
+	}
+	if iter.Usage().TotalTokens == 0 {
 		_, _ = w.Write(sseUsageWarnComment)
 	}
+	_, _ = w.Write(sseDone)
+}
 
-	if !raw {
-		_, _ = w.Write(sseDone)
-	}
+func flushSSE(flusher http.Flusher) {
 	if flusher != nil {
 		flusher.Flush()
 	}
+}
 
-	_ = iter.Close()
+func writeStreamTerminator(w http.ResponseWriter, err error, geminiJSON bool) {
+	if geminiJSON {
+		_, _ = w.Write(geminiStreamErrorLine(err))
+		return
+	}
+	_, _ = w.Write(sseErrorPrefix)
+	_, _ = w.Write(streamErrorFrame(err))
+	_, _ = w.Write(sseDoubleNL)
+}
+
+type geminiErrorLine struct {
+	Error geminiErrorBody `json:"error"`
+}
+
+type geminiErrorBody struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Status  string `json:"status"`
+}
+
+// geminiStreamErrorLine is Google's mid-stream error: a JSON object on its
+// own line starting with {"error":, not an SSE event: error frame.
+func geminiStreamErrorLine(err error) []byte {
+	var ue *domain.UpstreamError
+	if errors.As(err, &ue) {
+		if line, ok := geminiNativeErrorLine(ue.Body); ok {
+			return line
+		}
+	}
+	return synthesizedGeminiErrorLine(err, ue)
+}
+
+func synthesizedGeminiErrorLine(err error, ue *domain.UpstreamError) []byte {
+	msg := geminiErrorMessage(err)
+	code := http.StatusInternalServerError
+	if ue != nil {
+		if ue.Message != "" {
+			msg = ue.Message
+		}
+		if ue.StatusCode != 0 {
+			code = ue.StatusCode
+		}
+	}
+	line, marshalErr := sonic.Marshal(geminiErrorLine{
+		Error: geminiErrorBody{Code: code, Message: msg, Status: "UNKNOWN"},
+	})
+	if marshalErr != nil {
+		return []byte(`{"error":{"code":500,"message":"stream failed","status":"UNKNOWN"}}` + "\n")
+	}
+	return jsonLine(line)
+}
+
+func geminiErrorMessage(err error) string {
+	msg := err.Error()
+	var e herr.E
+	if !errors.As(err, &e) {
+		return msg
+	}
+	msg = string(e.Code)
+	if text, ok := e.Meta["message"].(string); ok && text != "" {
+		return text
+	}
+	return msg
+}
+
+func geminiNativeErrorLine(body []byte) ([]byte, bool) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return nil, false
+	}
+	var envelope struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if sonic.Unmarshal(trimmed, &envelope) != nil || len(envelope.Error) == 0 {
+		return nil, false
+	}
+	return compactJSONLine(trimmed), true
+}
+
+func compactJSONLine(b []byte) []byte {
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, b); err != nil {
+		return jsonLine(b)
+	}
+	return jsonLine(buf.Bytes())
+}
+
+func jsonLine(b []byte) []byte {
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		return b
+	}
+	out := make([]byte, len(b)+1)
+	copy(out, b)
+	out[len(b)] = '\n'
+	return out
 }
 
 // writeError sends a herr directly to the client. For unexpected (non-herr)
