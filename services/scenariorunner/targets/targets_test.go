@@ -151,6 +151,7 @@ func engineServer(t *testing.T, status int, body string, got *string) *httptest.
 		*got = string(raw)
 		assert.Equal(t, "/go/studio/execute_sync", r.URL.Path)
 		assert.Equal(t, "engine-secret", r.Header.Get(NLPInternalSecretHeader))
+		assert.Equal(t, "630000", r.Header.Get(nlpCallTimeoutHeader), "the engine must know how long the turn waits")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}))

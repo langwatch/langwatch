@@ -256,7 +256,7 @@ describe("SerializedCodeAgentAdapter", () => {
         `${nlpServiceUrl}/go/studio/execute_sync`,
         expect.objectContaining({
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "X-LangWatch-Timeout-Ms": "630000" },
         }),
       );
 

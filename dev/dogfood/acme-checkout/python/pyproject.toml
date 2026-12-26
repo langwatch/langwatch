@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "ACME store guest checkout agent, the LangGraph demo application for the guided onboarding"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-  "fastapi==0.141.1",
+  "fastapi==0.168.3",
   "langchain-openai==1.6.0",
   "langgraph==1.2.11",
   "python-dotenv==1.2.3",
