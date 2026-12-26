@@ -7,6 +7,7 @@ import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ConnectedWorkspace } from "../../../../repositories/langy-local-presence.repository.ts";
+import type { StoredUserWait } from "../../../../rules/langy-local-user-wait-record.rules.ts";
 import { LocalSkipPolicyService } from "../../../local-control/services/langy-local-skip-policy.service.ts";
 import { LangyPanelAccessService } from "../langy-panel-access.service.ts";
 import {
@@ -55,17 +56,34 @@ const owned: LangyConversationDetail = {
   ownerUserId: caller.userId,
 };
 
+/** A question card Langy raised in `conv_1`, on the turn `turn_1`. */
+const card: StoredUserWait = {
+  waitId: "wait_1",
+  projectId,
+  conversationId,
+  turnId: "turn_1",
+  kind: "question",
+  state: "pending",
+  createdAt: 0,
+  expiresAt: 600_000,
+  lastKeepaliveAt: 0,
+};
+
 function service({
   conversation = sharedByAnother,
   latestRequestId = null,
   approved = false,
   declined = false,
+  wait = card,
 }: {
-  conversation?: LangyConversationDetail;
+  /** The conversation as the caller sees it; null when it is hidden from them. */
+  conversation?: LangyConversationDetail | null;
   /** The conversation's latest recorded request, if any. */
   latestRequestId?: string | null;
   approved?: boolean;
   declined?: boolean;
+  /** The wait the runtime holds under `card.waitId`. */
+  wait?: StoredUserWait;
 } = {}) {
   const touched = vi.fn();
   const requested = vi.fn(async () => {});
@@ -101,7 +119,10 @@ function service({
       revokeConversationBindings: touched,
       create: created,
     }),
-    waits: createApiFixture<LangyPanelLocalMembers["runtime"]["waits"]>({ answer: touched }),
+    waits: createApiFixture<LangyPanelLocalMembers["runtime"]["waits"]>({
+      answer: touched,
+      getWait: async () => wait,
+    }),
     workspace,
     skipPolicy: LocalSkipPolicyService.create({ presence, workspace }),
   });
@@ -145,6 +166,17 @@ function service({
     baseHost: "https://app.test",
   });
   return { instance, touched, requested, created };
+}
+
+/** The panel answering `card` in place, as `userId`. */
+function answerCardAs(instance: LangyPanelLocalService, userId: string) {
+  return instance.answerLocalQuestion({
+    caller: { userId, name: userId, email: null },
+    projectId,
+    conversationId,
+    waitId: card.waitId,
+    answers: [{ question: "Delete it?", selected: ["Yes, delete"] }],
+  });
 }
 
 describe("a teammate reading a shared conversation", () => {
@@ -276,5 +308,126 @@ describe("asking for the folder again", () => {
       expect(created).not.toHaveBeenCalled();
       expect(requested).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("answering a card in place in a team conversation", () => {
+  const team: LangyConversationDetail = { ...sharedByAnother, visibility: "team" };
+
+  describe("given a card on a turn the conversation's starter sent", () => {
+    describe("when a team member who did not send that turn answers it", () => {
+      /** @scenario "Any team member answers a card in a team conversation in place" */
+      it("records their answer", async () => {
+        const { instance, touched } = service({ conversation: { ...team, isOwn: false } });
+
+        await expect(answerCardAs(instance, caller.userId)).resolves.toEqual({ answered: true });
+        expect(touched).toHaveBeenCalledWith(
+          expect.objectContaining({ waitId: card.waitId, userId: caller.userId }),
+        );
+      });
+    });
+
+    describe("when the starter answers it", () => {
+      /** @scenario "Any team member answers a card in a team conversation in place" */
+      it("records their answer", async () => {
+        const { instance, touched } = service({ conversation: { ...team, isOwn: true } });
+
+        await expect(answerCardAs(instance, "owner")).resolves.toEqual({ answered: true });
+        expect(touched).toHaveBeenCalledWith(
+          expect.objectContaining({ waitId: card.waitId, userId: "owner" }),
+        );
+      });
+    });
+
+    describe("when someone the conversation is hidden from answers it", () => {
+      /** @scenario "A click from someone who cannot see a team conversation counts nothing" */
+      it("answers not found and records no answer", async () => {
+        const { instance, touched } = service({ conversation: null });
+
+        await expect(answerCardAs(instance, caller.userId)).rejects.toMatchObject({
+          code: "langy_conversation_not_found",
+        });
+        expect(touched).not.toHaveBeenCalled();
+      });
+    });
+  });
+});
+
+describe("approving a command permission on a connected folder in a team conversation", () => {
+  const team: LangyConversationDetail = { ...sharedByAnother, visibility: "team" };
+
+  /** The panel approving `card` once, as `userId`. */
+  function approveAs(instance: LangyPanelLocalService, userId: string) {
+    return instance.answerLocalPermission({
+      caller: { userId, name: userId, email: null },
+      projectId,
+      conversationId,
+      waitId: card.waitId,
+      decision: "allow_once",
+    });
+  }
+
+  describe("given the card is on a turn a teammate sent", () => {
+    describe("when that teammate approves it", () => {
+      /** @scenario "A team member cannot approve a command permission on the folder's owner's folder" */
+      it("answers not found and records no answer", async () => {
+        const { instance, touched } = service({ conversation: { ...team, isOwn: false } });
+
+        await expect(approveAs(instance, caller.userId)).rejects.toMatchObject({
+          code: "langy_conversation_not_found",
+        });
+        expect(touched).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when that teammate answers it through the question card", () => {
+      /** @scenario "A team member's answer to a command permission through the question card is refused as gone" */
+      it("refuses as for a wait that is gone and records no answer", async () => {
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: false },
+          wait: { ...card, kind: "permission" },
+        });
+
+        await expect(answerCardAs(instance, caller.userId)).rejects.toMatchObject({
+          code: "langy_wait_expired",
+        });
+        expect(touched).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the folder's owner approves it", () => {
+      /** @scenario "The folder's owner approves a command permission on a teammate's turn" */
+      it("records their answer", async () => {
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: true },
+          wait: { ...card, kind: "permission" },
+        });
+
+        await expect(approveAs(instance, "owner")).resolves.toEqual({ answered: true });
+        expect(touched).toHaveBeenCalledWith(
+          expect.objectContaining({ waitId: card.waitId, userId: "owner" }),
+        );
+      });
+    });
+  });
+});
+
+describe("answering a card in place in my own private conversation", () => {
+  /** @scenario "The owner of a private conversation answers its card in place" */
+  it("records my answer", async () => {
+    const { instance, touched } = service({ conversation: owned });
+
+    await expect(answerCardAs(instance, caller.userId)).resolves.toEqual({ answered: true });
+    expect(touched).toHaveBeenCalledWith(expect.objectContaining({ waitId: card.waitId }));
+  });
+
+  /** @scenario "The owner of a private conversation answers its card in place" */
+  it("refuses another member's answer as for a missing conversation", async () => {
+    const { instance, touched } = service({ conversation: sharedByAnother });
+
+    await expect(answerCardAs(instance, caller.userId)).rejects.toMatchObject({
+      code: "langy_conversation_not_found",
+    });
+    expect(touched).not.toHaveBeenCalled();
   });
 });

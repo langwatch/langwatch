@@ -8,6 +8,7 @@ import {
   LangyConversationNotOwnedError,
   type LangyConversationVisibility,
 } from "@langwatch/langy-contract";
+import { createLogger } from "@langwatch/observability";
 import { nowInstant, Temporal } from "@langwatch/time";
 
 import type { LangyConversationCommands } from "../../../eventing/langy-conversation.commands.ts";
@@ -27,6 +28,8 @@ import {
   type LangyTeamReadAnswer,
 } from "../../../services/langy-team-read-gate.service.ts";
 import type { LangyConversationRuntime } from "./langy-conversation.service.ts";
+
+const logger = createLogger("langwatch:langy:conversation-lifecycle");
 
 /**
  * A conversation's own life: created, adopted under a caller-chosen id, forked, renamed,
@@ -102,19 +105,20 @@ export class LangyConversationLifecycleService {
     }
 
     if (ownership === "owned_team" || ownership === "other_team") {
-      // Fails closed: anyone but a team member, its starter included once they leave or the
-      // release is off, is refused as not found.
-      if ((await team()) !== LANGY_TEAM_READ.MEMBER) {
+      // Asked on every send; anything but a clear yes, a failed read included, gets the answer a
+      // missing id gets, so a refusal never tells a team conversation from no conversation.
+      const answer = await team().catch((error: unknown) => {
+        logger.warn({ error, projectId, conversationId }, "team gate failed; refusing the send");
+        return null;
+      });
+      if (answer !== LANGY_TEAM_READ.MEMBER) {
         throw new LangyConversationNotFoundError(conversationId);
       }
-      if (ownership === "owned_team") {
-        return { id: conversationId, isNew: false, visibility: LANGY_CONVERSATION_VISIBILITY.TEAM };
-      }
+      // Every current team member posts, not only its starter (ADR-232 decision 9).
+      return { id: conversationId, isNew: false, visibility: LANGY_CONVERSATION_VISIBILITY.TEAM };
     }
 
-    // A teammate who did not start a team conversation cannot post in it yet: several members
-    // posting is ADR-232 decision 9, delivered in phase 4. Refused deliberately until then.
-    if (ownership === "other" || ownership === "other_team") {
+    if (ownership === "other") {
       throw new LangyConversationNotOwnedError(conversationId);
     }
 

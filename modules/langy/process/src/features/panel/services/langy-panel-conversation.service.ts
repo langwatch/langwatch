@@ -46,6 +46,7 @@ import type { LangyDeleteConfirmationService } from "../../delete-confirmation/s
 import type { LangyTurnsBoundsService } from "../../turn/services/langy-turns-bounds.service.ts";
 import type { LangyUiActionPageService } from "../../ui-action/services/langy-ui-action-page.service.ts";
 import { LangyPanelAccessService } from "./langy-panel-access.service.ts";
+import { LangyPanelConfirmationClickService } from "./langy-panel-confirmation-click.service.ts";
 import { LangyPanelFeedbackService } from "./langy-panel-feedback.service.ts";
 import { LangyPanelMessageAuthorsService } from "./langy-panel-message-authors.service.ts";
 
@@ -100,10 +101,12 @@ export class LangyPanelConversationService {
     return new LangyPanelConversationService(members);
   }
 
+  private readonly confirmationClicks: LangyPanelConfirmationClickService;
   private readonly messageAuthors: LangyPanelMessageAuthorsService;
   private readonly feedback: LangyPanelFeedbackService;
 
   private constructor(private readonly members: LangyPanelConversationMembers) {
+    this.confirmationClicks = LangyPanelConfirmationClickService.create(members);
     this.messageAuthors = LangyPanelMessageAuthorsService.create(members);
     this.feedback = LangyPanelFeedbackService.create(members);
   }
@@ -410,7 +413,7 @@ export class LangyPanelConversationService {
       throw new ValidationError(message, { meta: { message } });
     }
     await this.members.turnBounds.assertTurnWithinBounds({ projectId: input.projectId });
-    await this.acceptConfirmationClick(input);
+    await this.confirmationClicks.accept(input);
 
     return this.members.langy.startConversationTurn({
       projectId: input.projectId,
@@ -423,35 +426,6 @@ export class LangyPanelConversationService {
       isRetry: input.trigger === "regenerate-message",
       turnContext: { pageContext: input.pageContext, skills: input.skills },
       ...(visibility ? { visibility } : {}),
-    });
-  }
-
-  /**
-   * A click on a confirmation card that the panel sent as this message. Only the owner's own
-   * message in their own conversation can carry one: a teammate's cannot confirm their delete.
-   */
-  private async acceptConfirmationClick(
-    input:
-      | LangyPanelCall<typeof langyContinueConversationInputSchema>
-      | LangyPanelCall<typeof langyPanelCreateConversationInputSchema>,
-  ): Promise<void> {
-    const { confirmations } = this.members;
-    // Only the person's own latest message can carry their click.
-    const last = input.messages.at(-1);
-    const parts = last?.role === "user" ? last.parts : undefined;
-    if (!confirmations || !input.conversationId || !Array.isArray(parts)) return;
-    const conversation = await this.members.langy.findByIdVisible({
-      id: input.conversationId,
-      projectId: input.projectId,
-      userId: input.caller.userId,
-    });
-    if (!conversation?.isOwn) return;
-
-    await confirmations.acceptSelection({
-      projectId: input.projectId,
-      conversationId: input.conversationId,
-      userId: input.caller.userId,
-      parts,
     });
   }
 }

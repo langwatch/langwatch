@@ -685,27 +685,18 @@ describe("given a team member opens on a team conversation a teammate started", 
     };
   });
 
-  // Only its starter can post until phase 4 (langwatch/tasks#1420, ADR-232 d9, Assumed interim).
-  /** @scenario A team member reads a team conversation someone else started but cannot post in it yet */
-  it("shows its messages and a notice instead of a composer, and offers their own team chat", async () => {
-    const user = userEvent.setup();
+  /** @scenario A teammate posts in a team conversation someone else started */
+  it("shows its messages and the composer, and sends the teammate's message there", async () => {
     renderPanel();
 
     await waitFor(() => expect(openChat()).toBe("team-theirs"));
     await waitFor(() => expect(document.body.textContent).toContain("why do refunds escalate?"));
-    expect(
-      await screen.findByText("Only the person who started this chat can post in it for now."),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(await screen.findByRole("textbox")).toBeTruthy();
 
-    await user.click(screen.getByRole("button", { name: "New team conversation" }));
+    await sendFromComposer("which ones are stuck?");
 
-    expect(openChat()).toBeNull();
-    expect(useLangyStore.getState().draftVisibility).toBe("team");
-    expect(await screen.findByRole("textbox")).toBeInTheDocument();
-    expect(
-      screen.queryByText("Only the person who started this chat can post in it for now."),
-    ).toBeNull();
+    await waitFor(() => expect(sentTexts()).toEqual(["which ones are stuck?"]));
+    expect(openChat()).toBe("team-theirs");
   });
 });
 

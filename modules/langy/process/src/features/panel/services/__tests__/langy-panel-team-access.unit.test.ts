@@ -11,20 +11,24 @@ import {
   type BuiltinRoleKey,
 } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { LangyNotEnabledError } from "@langwatch/langy-contract";
+import { LANGY_CHOICE_SELECTION_PART_TYPE, LangyNotEnabledError } from "@langwatch/langy-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
+import { memorySessionState } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import { memoryWithConversations } from "../../../../__tests__/support/langy-stored-conversations.ts";
+import { conversationDetail } from "../../../../__tests__/support/langy-turn-deps.ts";
 import type { LangyConversationCommands } from "../../../../eventing/langy-conversation.commands.ts";
+import { LangyDeleteConfirmationMemoryRepository } from "../../../../repositories/memory/memory.langy-delete-confirmation.repository.ts";
 import { LangyTeamAccessService } from "../../../../services/langy-team-access.service.ts";
 import { LangyTeamReadGateService } from "../../../../services/langy-team-read-gate.service.ts";
 import type { LangyService } from "../../../../services/langy.service.ts";
 import { LangyConversationService } from "../../../conversation/services/langy-conversation.service.ts";
+import { deleteConfirmationFixture } from "../../../delete-confirmation/services/__tests__/delete-confirmation.fixture.ts";
 import { LangyPanelAccessService } from "../langy-panel-access.service.ts";
 import {
   LangyPanelConversationService,
@@ -35,6 +39,8 @@ const PROJECT_ID = "project_1";
 const ORGANIZATION_ID = "org_1";
 const MEMBER = { userId: "member_1", name: "Ada", email: null };
 const TEAMMATE = "member_2";
+/** Who started the team conversation the card clicks happen in, and sent the card's turn. */
+const STARTER = "starter_1";
 const LITE = { userId: "lite_1", name: "Lin", email: null };
 const VIEWER = { userId: "viewer_1", name: "Vic", email: null };
 
@@ -317,5 +323,100 @@ describe("LangyPanelConversationService.createConversationTurn", () => {
     });
 
     expect(started.map(({ visibility }) => visibility)).toEqual(["team"]);
+  });
+});
+
+/**
+ * A confirmation card Langy raised on a turn the starter sent, in a team conversation only
+ * `seenBy` can see, and a click on its Yes arriving as someone's next message.
+ */
+async function teamCardClick({ seenBy = [STARTER, TEAMMATE] }: { seenBy?: string[] } = {}) {
+  const now = () => 1_760_000_000_000;
+  const card = deleteConfirmationFixture({
+    store: memorySessionState({ now }),
+    confirmations: LangyDeleteConfirmationMemoryRepository.create({ now }),
+    projectId: PROJECT_ID,
+    now,
+  });
+  await card.bindKey("turn1", "turn_1");
+  await card.deleteEvaluator("ev_toxicity");
+  const { waitId } = await card.cardFor("ev_toxicity");
+  const service = panel({
+    langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
+      findByIdVisible: async ({ userId }) =>
+        seenBy.includes(userId)
+          ? conversationDetail({
+              id: card.conversationId,
+              isOwn: userId === STARTER,
+              visibility: "team",
+            })
+          : null,
+      startConversationTurn: async () => ({
+        conversationId: card.conversationId,
+        turnId: "turn_2",
+      }),
+    }),
+    confirmations: card.gate,
+  });
+  const clickYesAs = (userId: string) =>
+    service.continueConversationTurn({
+      caller: { userId, name: userId, email: null },
+      projectId: PROJECT_ID,
+      conversationId: card.conversationId,
+      idempotencyKey: "send-0002",
+      messages: [
+        {
+          role: "user",
+          parts: [
+            {
+              type: LANGY_CHOICE_SELECTION_PART_TYPE,
+              blockId: `question:${waitId}:0`,
+              optionIds: ["opt-1"],
+            },
+            { type: "text", text: "Chose: Yes, delete" },
+          ],
+        },
+      ],
+    });
+  return { card, clickYesAs };
+}
+
+describe("LangyPanelConversationService.continueConversationTurn", () => {
+  describe("given a confirmation card on a turn the starter sent in a team conversation", () => {
+    describe("when a team member who did not send that turn clicks it as their next message", () => {
+      /** @scenario "Any team member's click on a confirmation card in a team conversation counts" */
+      it("counts the click, so Langy's delete runs", async () => {
+        const { card, clickYesAs } = await teamCardClick();
+
+        await clickYesAs(TEAMMATE);
+
+        expect((await card.deleteEvaluator("ev_toxicity")).status).toBe(200);
+      });
+    });
+
+    describe("when the starter clicks it as their next message", () => {
+      /** @scenario "Any team member's click on a confirmation card in a team conversation counts" */
+      it("counts the click, so Langy's delete runs", async () => {
+        const { card, clickYesAs } = await teamCardClick();
+
+        await clickYesAs(STARTER);
+
+        expect((await card.deleteEvaluator("ev_toxicity")).status).toBe(200);
+      });
+    });
+
+    describe("when someone the conversation is hidden from clicks it", () => {
+      /** @scenario "A click from someone who cannot see a team conversation counts nothing" */
+      it("counts nothing, so the delete is still refused", async () => {
+        const { card, clickYesAs } = await teamCardClick({ seenBy: [STARTER] });
+
+        await clickYesAs(TEAMMATE);
+
+        expect(await card.deleteEvaluator("ev_toxicity")).toMatchObject({
+          status: 409,
+          body: { code: "langy_confirmation_required" },
+        });
+      });
+    });
   });
 });

@@ -170,7 +170,15 @@ describe("a live question card when Stop is answered", () => {
       recordLiveQuestion({ turnId: "turn-1", toolCallId: "call-q1" });
       renderLive([waitingQuestion({ messageId: "m-1", toolCallId: "call-q1" })]);
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          dispatchedTurnIdRef: { current: null },
+          resumedTurnIdRef: { current: null },
+          resumeStream: async () => {},
+          applyHistory: () => undefined,
+        }),
       );
       expect(isLocked("m-1")).toBe(false);
 
@@ -190,7 +198,15 @@ describe("a live question card when Stop is answered", () => {
         waitingQuestion({ messageId: "m-2", toolCallId: "call-q2" }),
       ]);
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          dispatchedTurnIdRef: { current: null },
+          resumedTurnIdRef: { current: null },
+          resumeStream: async () => {},
+          applyHistory: () => undefined,
+        }),
       );
 
       act(() => result.current());
@@ -220,7 +236,15 @@ describe("a live question card when Stop is answered", () => {
         confirmationCard({ messageId: "m-2" }),
       ]);
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({
+          projectId: "proj-1",
+          foldInFlightTurnId: null,
+          stop: async () => {},
+          dispatchedTurnIdRef: { current: null },
+          resumedTurnIdRef: { current: null },
+          resumeStream: async () => {},
+          applyHistory: () => undefined,
+        }),
       );
 
       act(() => result.current());

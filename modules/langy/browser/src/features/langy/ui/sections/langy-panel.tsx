@@ -146,7 +146,6 @@ import {
   waitingCardsAnchor,
 } from "./panel/langy-panel-view.tsx";
 import { LangyQueuedMessages } from "./panel/langy-queued-messages.tsx";
-import { LangyReadOnlyTeamChat } from "./panel/langy-read-only-team-chat.tsx";
 import {
   useLangyCodeAccessReAsk,
   useLangyProposalApply,
@@ -356,6 +355,10 @@ function LangyPanel({
     projectId,
     foldInFlightTurnId: history.inFlightTurnId,
     stop: engine.stop,
+    dispatchedTurnIdRef: refs.dispatchedTurnIdRef,
+    resumedTurnIdRef: refs.resumedTurnIdRef,
+    resumeStream: engine.resumeStream,
+    applyHistory: engine.applyHistoryToEngine,
   });
   useLangyTurnProjectionSeed({
     projectId,
@@ -819,16 +822,8 @@ function LangyPanel({
                   {view.timeTravel && (
                     <LangyTimeTravelVeil floating={floating} atMs={view.timeTravel.atMs} />
                   )}
-                  {team.isReadOnly && (
-                    <LangyReadOnlyTeamChat
-                      floating={floating}
-                      onStartTeam={() =>
-                        navigation.newChat({ visibility: LANGY_CONVERSATION_VISIBILITY.TEAM })
-                      }
-                    />
-                  )}
                   {/* The composer reads the turn phase straight from the store (ADR-078). */}
-                  <LangyComposerSlot inert={!live} held={holdsConversation || team.isReadOnly}>
+                  <LangyComposerSlot inert={!live} held={holdsConversation}>
                     <Composer
                       model={model.modelOverride}
                       modelOptions={model.modelOptions}

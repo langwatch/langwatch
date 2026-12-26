@@ -98,6 +98,13 @@ export function useLangyChatEngine({
 
   const retryTurn = useRetryKeepingFailedReply({ messages, regenerate, setMessagesRef });
 
+  // A resume replays the turn from its start, so a partial reply a cut stream left
+  // would show twice.
+  const resumeTurnStream = useCallback(async () => {
+    setMessagesRef.current(dropTrailingReply);
+    await resumeStream();
+  }, [resumeStream]);
+
   const resetEngine = useCallback(
     ({ clearMessages }: { clearMessages: boolean }) => {
       void stop();
@@ -121,10 +128,11 @@ export function useLangyChatEngine({
      */
     retryTurn,
     /**
-     * Reattach to a turn this tab did not dispatch (the transport's `getResumeTarget` names it).
-     * The stream writes into a new assistant message, or the last one when it already is one.
+     * Reattach to the turn the transport's `getResumeTarget` names. The stream replays the
+     * turn from its start into a new assistant message, so a partial reply already on screen
+     * is dropped first.
      */
-    resumeStream,
+    resumeStream: resumeTurnStream,
     /**
      * Put a history read from the record into the engine. Writes in it that this tab has not
      * refreshed yet still refresh: a turn another tab ran, or one a dropped stream never showed.
@@ -143,6 +151,10 @@ export function useLangyChatEngine({
      */
     clearError,
   };
+}
+
+function dropTrailingReply(messages: UIMessage[]): UIMessage[] {
+  return messages.at(-1)?.role === "assistant" ? messages.slice(0, -1) : messages;
 }
 
 function toEngineHistory(history: LangyMessageDto[]): UIMessage[] {

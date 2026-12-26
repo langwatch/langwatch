@@ -1,5 +1,6 @@
 import { HandledError } from "@langwatch/handled-error";
 import {
+  LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   LangyLocalSkipModelNotAllowedError,
   LangyWaitExpiredError,
@@ -28,6 +29,7 @@ import {
   conversationTitle,
   conversationUrl,
 } from "../../../rules/langy-local-session-text.rules.ts";
+import type { StoredUserWait } from "../../../rules/langy-local-user-wait-record.rules.ts";
 import type { LangyService } from "../../../services/langy.service.ts";
 import { ControlRequestService } from "../../local-control/services/langy-local-control-request.service.ts";
 import type { LocalControlRuntime } from "../../local-control/services/langy-local-control-runtime.service.ts";
@@ -181,7 +183,7 @@ export class LangyPanelLocalService {
     input: LangyPanelCall<typeof langyAnswerLocalPermissionInputSchema>,
   ): Promise<{ answered: true }> {
     await this.members.access.assertPanelAccess(input);
-    await this.assertOwnWait(input);
+    await this.assertAnswerableWait(input, "owner");
     await this.members.runtime.waits.answer({
       waitId: input.waitId,
       userId: input.caller.userId,
@@ -194,7 +196,7 @@ export class LangyPanelLocalService {
     input: LangyPanelCall<typeof langyAnswerQuestionInputSchema>,
   ): Promise<{ answered: true }> {
     await this.members.access.assertPanelAccess(input);
-    await this.assertOwnWait(input);
+    await this.assertAnswerableWait(input, "member");
     await this.members.runtime.waits.answer({
       waitId: input.waitId,
       userId: input.caller.userId,
@@ -370,25 +372,28 @@ export class LangyPanelLocalService {
     });
   }
 
-  /** The wait names its own conversation and project, so an id from another chat refuses. */
-  private async assertOwnWait(input: {
-    caller: LangyPanelCaller;
-    projectId: string;
-    conversationId: string;
-    waitId: string;
-  }): Promise<void> {
-    await this.getOwn(input);
+  /**
+   * A wait from another chat refuses. Command permissions on a connected folder are approved only
+   * by that folder's owner; a question card, by any member in a team conversation (ADR-232 d9).
+   */
+  private async assertAnswerableWait(
+    input: { caller: LangyPanelCaller; projectId: string; conversationId: string; waitId: string },
+    rule: "owner" | "member",
+  ): Promise<void> {
+    const conversation = await this.getVisible(input);
+    const byMember =
+      rule === "member" && conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    if (!byMember && !conversation.isOwn) {
+      throw new LangyConversationNotFoundError(input.conversationId);
+    }
     const wait = await this.members.runtime.waits.getWait(input.waitId).catch((error: unknown) => {
       if (HandledError.isHandled(error) && error.code === "langy_local_record_not_found") {
         return null;
       }
       throw error;
     });
-    if (
-      !wait ||
-      wait.projectId !== input.projectId ||
-      wait.conversationId !== input.conversationId
-    ) {
+    const answerableByRule = rule === "owner" || wait?.kind === "question";
+    if (!wait || !isWaitForThisConversation({ wait, input }) || !answerableByRule) {
       throw new LangyWaitExpiredError({ waitId: input.waitId });
     }
   }
@@ -417,4 +422,14 @@ export class LangyPanelLocalService {
     if (!conversation.isOwn) throw new LangyConversationNotFoundError(input.conversationId);
     return conversation;
   }
+}
+
+function isWaitForThisConversation({
+  wait,
+  input,
+}: {
+  wait: StoredUserWait;
+  input: { projectId: string; conversationId: string };
+}): boolean {
+  return wait.projectId === input.projectId && wait.conversationId === input.conversationId;
 }

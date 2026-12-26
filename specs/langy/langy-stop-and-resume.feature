@@ -177,6 +177,15 @@ Feature: Langy lets me stop a turn for real, continue where it left off, and rej
     When the backend confirms the earlier stop
     Then the newer turn keeps its live lines and its working composer state
 
+  # Stop cuts this tab's stream before the backend answers. A refusal leaves the turn running,
+  # so the cut stream must be picked up again, whatever the refusal was.
+  @integration
+  Scenario: A Stop that is refused keeps the answer arriving live for the person who pressed it
+    Given Langy is streaming and I click Stop
+    When the backend refuses the stop, or the request does not reach it
+    Then the control shows the answer is running again
+    And the answer's text keeps arriving live on my tab
+
   # The live stream that would close the card is the one Stop aborted, so the stop's
   # own answer closes it. A reload already read it as closed; the live tab did not.
   @integration

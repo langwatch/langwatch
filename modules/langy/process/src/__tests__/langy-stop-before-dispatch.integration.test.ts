@@ -61,6 +61,12 @@ function makeStopDeps() {
       ...langyTurnDeps({
         conversations: {
           finalizeTurn,
+          // The person's own private conversation, as the send that admitted the turn found it.
+          ensureConversation: vi.fn(async () => ({
+            id: IDS.conversationId,
+            isNew: false,
+            visibility: "private" as const,
+          })),
           findByIdVisible: vi.fn(async () =>
             conversationDetail({ isOwn: true, currentTurnId: IDS.turnId }),
           ),

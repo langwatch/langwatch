@@ -38,8 +38,6 @@ export interface LangyTeamPanel {
   isClosed: boolean;
   /** The open chat is not listed and its detail read is out: closed or not is not known yet. */
   isUndecided: boolean;
-  /** The open chat is a team chat a teammate started: readable, but only its starter posts (d9). */
-  isReadOnly: boolean;
   marker: LangyTeamMarkerKind;
   members: LangyTeamMemberDto[];
   /** Who is reading, so the members list can say "(you)". */
@@ -110,7 +108,7 @@ export function useLangyTeamPanel({
     activeConversationId ? (s.startedVisibility[activeConversationId] ?? null) : null,
   );
   const hasWordsWaiting = useHasWordsWaiting();
-  const { closure, detailVisibility, isOwn } = useLangyConversationClosed({
+  const { closure, detailVisibility } = useLangyConversationClosed({
     conversationId: activeConversationId,
     conversations,
     isReleased,
@@ -150,7 +148,6 @@ export function useLangyTeamPanel({
     draftVisibility,
     isClosed,
     isUndecided: closure === "undecided",
-    isReadOnly: !isClosed && visibility === LANGY_CONVERSATION_VISIBILITY.TEAM && isOwn === false,
     marker: langyTeamMarkerOf({ isClosed, isSettled, visibility }),
     members,
     currentUserId,

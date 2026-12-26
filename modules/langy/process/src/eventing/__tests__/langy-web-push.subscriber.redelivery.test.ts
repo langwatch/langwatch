@@ -38,6 +38,7 @@ describe("given a long turn's finish delivered twice", () => {
         find: async () => ({ ownerUserId: USER_ID, title: "Weekly costs", origin: "interactive" }),
       },
       turnStartedAt: async () => T0 - 90_000,
+      turnActor: async () => null,
       users: { getNotificationPreference: async ({ topic }) => ({ topic, choice: "enabled" }) },
       projects: { findSummaryById: async () => ({ name: "ACME", slug: "acme-x1y2" }) },
       notifications: queue,
