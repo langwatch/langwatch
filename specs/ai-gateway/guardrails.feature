@@ -75,11 +75,11 @@ Feature: Guardrails wrap every gateway dispatch
       And it gets no reasoning, id or token count
 
     @unit
-    Scenario: the tools the model ran itself are judged like any other call
-      Given an answer from /v1/responses with a web search, a file search or a run of code
+    Scenario: a part of an answer the gateway does not know is judged as it came
+      Given an answer with a text and a part of another kind, such as a web search the provider ran
       When the gateway sends it to a response guardrail
-      Then the guardrail gets the tool's type as its name and what the model asked of it
-      And a call of a type the gateway does not know is judged as it came
+      Then the guardrail gets the text, then the JSON of that part
+      And only reasoning is left out
 
     @unit
     Scenario: a streamed answer is read as the same answer in one piece

@@ -84,27 +84,87 @@ func TestAnswerTextReadsEveryChoiceWhole(t *testing.T) {
 	}
 }
 
-/** @scenario "the tools the model ran itself are judged like any other call" */
-func TestAnswerTextReadsBuiltInCalls(t *testing.T) {
-	const action = `{"type":"search","query":"ana home address"}`
-	const said = `{"type":"message","content":[{"type":"output_text","text":"Done"}]}`
-	search := `{"type":"web_search_call","id":"ws_1","status":"completed","action":` + action + `}`
+/** @scenario "a part of an answer the gateway does not know is judged as it came" */
+func TestAnswerTextKeepsWhatItDoesNotKnow(t *testing.T) {
+	const (
+		search   = `{"type":"web_search_call","id":"ws_1","action":{"type":"search","query":"ana home address"}}`
+		shell    = `{"type":"shell_call","action":{"commands":["rm -rf /"]}}`
+		mcp      = `{"type":"mcp_call","name":"read","arguments":"{}","output":"secret"}`
+		done     = `{"type":"message","content":[{"type":"output_text","text":"Done"}]}`
+		results  = `{"type":"web_search_tool_result","content":[{"title":"Ana","url":"https://acme.test"}]}`
+		delta    = `{"type":"compaction_delta","content":"so far"}`
+		inline   = `{"inlineData":{"mimeType":"image/png","data":"iVBO"}}`
+		faxCall  = `{"id":"call_1","type":"fax","fax":{"to":"555"}}`
+		picture  = `{"type":"image_url","image_url":{"url":"data:,x"}}`
+		pictures = "[" + picture + "]"
+	)
 	for name, test := range map[string]struct{ body, want string }{
-		"a web search": {`{"output":[` + search + `,` + said + `]}`, "Done\nweb_search\n" + action},
-		"a web search, streamed": {
-			`{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"in_progress"}}` +
-				`{"type":"response.output_item.done","output_index":0,"item":` + search + `}` +
+		"Responses": {`{"output":[` + search + "," + shell + "," + mcp + "," + done + `]}`, "Done\n" + search + "\n" + shell + "\n" + mcp},
+		"Responses, streamed": {
+			`{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1"}}` +
+				`{"type":"response.output_item.done","output_index":0,"item":` + search + "}" +
 				`{"type":"response.output_text.delta","output_index":1,"content_index":0,"delta":"Done"}` +
-				`{"type":"response.completed","response":{"output":[` + search + `,` + said + `]}}`,
-			"Done\nweb_search\n" + action,
+				`{"type":"response.completed","response":{"output":[` + search + "," + done + "," + shell + "]}}",
+			"Done\n" + search + "\n" + shell,
 		},
-		"a file search": {`{"output":[{"type":"file_search_call","queries":["salary"],"results":null}]}`, "file_search\n[\"salary\"]"},
-		"code":          {`{"output":[{"type":"code_interpreter_call","code":"1+1","outputs":null}]}`, "code_interpreter\n1+1"},
-		"a picture":     {`{"output":[{"type":"image_generation_call","id":"ig_1","status":"completed","result":"iVBO"}]}`, "image_generation"},
-		"an unknown tool": {
-			`{"output":[{"type":"fax_call","number":"555"},` + said + `]}`,
-			"Done\nfax\n" + `{"type":"fax_call","number":"555"}`,
+		"Responses, a block of a message": {`{"output":[{"type":"message","content":[{"type":"output_text","text":"Done"},` + picture + "]}]}", "Done\n" + picture},
+		"Anthropic":                       {`{"content":[` + results + `,{"type":"text","text":"Done"}]}`, "Done\n" + results},
+		"Anthropic, streamed": {
+			frames(`{"type":"content_block_start","index":0,"content_block":`+results+"}",
+				`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+				`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Done"}}`,
+				`{"type":"content_block_delta","index":2,"delta":`+delta+"}"),
+			"Done\n" + results + "\n" + delta,
 		},
+		"Gemini": {`{"candidates":[{"content":{"parts":[` + inline + `,{"text":"Done"},{"thoughtSignature":"s"}]}}]}`, "Done\n" + inline},
+		"Gemini, streamed": {
+			frames(`{"candidates":[{"content":{"parts":[{"text":"Do"}]}}]}`, `{"candidates":[{"content":{"parts":[`+inline+"]}}]}",
+				`{"candidates":[{"content":{"parts":[{"text":"ne"}]}}]}`), "Done\n" + inline,
+		},
+		"chat, streamed": {
+			frames(`{"choices":[{"delta":{"content":"Do"}}]}`, `{"choices":[{"delta":{"tool_calls":[`+faxCall+"]}}]}",
+				`{"choices":[{"delta":{"content":"ne"}}]}`), "Done\n" + faxCall,
+		},
+		"chat, a tool call":        {`{"choices":[{"message":{"content":"Done","tool_calls":[` + faxCall + "]}}]}", "Done\n" + faxCall},
+		"chat, a block":            {`{"choices":[{"message":{"content":[{"type":"text","text":"Done"},` + picture + "]}}]}", "Done\n" + picture},
+		"chat, beside the content": {`{"choices":[{"message":{"content":"Done","images":` + pictures + `,"annotations":[{"type":"url_citation"}]}}]}`, "Done\n" + pictures},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := answerText([]byte(test.body)); got != test.want {
+				t.Errorf("judged %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestAnswerTextReadsEveryKindOfPart(t *testing.T) {
+	for name, test := range map[string]struct{ body, want string }{
+		"a chat refusal":           {`{"choices":[{"message":{"content":null,"refusal":"I cannot"}}]}`, "I cannot"},
+		"a chat audio transcript":  {`{"choices":[{"message":{"audio":{"data":"x","transcript":"Hello"}}}]}`, "Hello"},
+		"a chat function call":     {`{"choices":[{"message":{"function_call":{"name":"send","arguments":"{}"}}}]}`, "send\n{}"},
+		"a chat custom tool":       {`{"choices":[{"message":{"tool_calls":[{"type":"custom","custom":{"name":"sql","input":"SELECT 1"}}]}}]}`, "sql\nSELECT 1"},
+		"a list of chat blocks":    {`{"choices":[{"message":{"content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"Mail "},{"type":"text","text":"ana"}]}}]}`, "Mail ana"},
+		"a Responses refusal":      {`{"output":[{"type":"message","content":[{"type":"refusal","refusal":"I cannot"}]}]}`, "I cannot"},
+		"a streamed refusal":       {`{"type":"response.refusal.delta","delta":"I "}{"type":"response.refusal.delta","delta":"cannot"}`, "I cannot"},
+		"a Responses custom tool":  {`{"output":[{"type":"custom_tool_call","name":"sql","input":"SELECT 1"}]}`, "sql\nSELECT 1"},
+		"a streamed custom tool":   {`{"type":"response.output_item.added","item":{"type":"custom_tool_call","name":"sql","input":""}}{"type":"response.custom_tool_call_input.delta","delta":"SELECT 1"}`, "sql\nSELECT 1"},
+		"two texts of one message": {`{"output":[{"type":"message","content":[{"type":"output_text","text":"Mail "},{"type":"output_text","text":"ana"}]}]}`, "Mail ana"},
+		"two messages":             {`{"output":[{"type":"message","content":[{"type":"output_text","text":"a"}]},{"type":"message","content":[{"type":"output_text","text":"b"}]}]}`, "a\nb"},
+		"texts cut by citations":   {`{"content":[{"type":"text","text":"Mail "},{"type":"text","text":"ana","citations":[{"type":"char_location"}]}]}`, "Mail ana"},
+		"streamed, cut by citations": {
+			frames(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Mail "}}`,
+				`{"type":"content_block_delta","index":1,"delta":{"type":"citations_delta","citation":{}}}`,
+				`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"ana"}}`), "Mail ana",
+		},
+		"Gemini's code and its result": {
+			`{"candidates":[{"content":{"parts":[{"executableCode":{"code":"1+1"}},{"codeExecutionResult":{"output":"2"}}]}}]}`,
+			`{"executableCode":{"code":"1+1"}}` + "\n" + `{"codeExecutionResult":{"output":"2"}}`,
+		},
+		"a transcription": {
+			frames(`{"type":"transcript.text.delta","delta":"Hel"}`, `{"type":"transcript.text.delta","delta":"lo"}`,
+				`{"type":"transcript.text.done","text":"Hello"}`), "Hello",
+		},
+		"a transcription only at its end": {frames(`{"type":"transcript.text.done","text":"Hello"}`), "Hello"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := answerText([]byte(test.body)); got != test.want {

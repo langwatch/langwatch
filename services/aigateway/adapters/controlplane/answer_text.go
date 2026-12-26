@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -14,8 +13,8 @@ import (
 
 // answerText is what a guardrail judges of a model's answer: the text and the
 // tool calls the caller receives, in every format the gateway serves, streamed
-// or not. Reasoning is left out. A body it finds no text in, or cannot read to
-// its end, is judged as it is, so no part of an answer goes unjudged.
+// or not. Only reasoning is left out: a block of an unknown kind is judged as its
+// JSON, and so is a body with nothing in it to read, or one cut short.
 func answerText(body []byte) string {
 	answer := newAnswerParts()
 	if err := walkAnswer(body, answer.read); err != nil {
@@ -37,7 +36,8 @@ type answerParts struct {
 type answerPart struct {
 	key    string
 	pieces strings.Builder
-	// initial stands when no piece follows, as in a call without arguments.
+	// initial stands when no piece follows: the empty arguments of a call, or
+	// the JSON of a block of an unknown kind.
 	initial string
 	isCall  bool
 }
@@ -72,6 +72,12 @@ func (a *answerParts) addCall(key, name, arguments string) {
 	}
 }
 
+// addBlock adds a block of an unknown kind as its JSON.
+func (a *answerParts) addBlock(key string, block gjson.Result) {
+	part := a.part(key)
+	part.initial, part.isCall = block.Raw, true
+}
+
 // fill takes the parts of other that have not been read yet.
 func (a *answerParts) fill(other answerParts) {
 	for _, part := range other.parts {
@@ -82,7 +88,7 @@ func (a *answerParts) fill(other answerParts) {
 	}
 }
 
-// text is every text, then the name and the arguments of every call.
+// text is every text, then every call and every block of an unknown kind.
 func (a *answerParts) text() string {
 	var texts, calls []string
 	for _, part := range a.parts {
@@ -124,6 +130,15 @@ func (a *answerParts) read(event gjson.Result) {
 	}
 }
 
+// isReasoning tells the kinds of block a model thinks in.
+func isReasoning(block gjson.Result) bool {
+	switch block.Get("type").String() {
+	case "reasoning", "reasoning_text", "summary_text", "thinking", "redacted_thinking":
+		return true
+	}
+	return false
+}
+
 func (a *answerParts) readChat(event gjson.Result) {
 	for i, choice := range event.Get("choices").Array() {
 		key := indexOf(choice, i)
@@ -136,93 +151,131 @@ func (a *answerParts) readChat(event gjson.Result) {
 		a.add(key+"/audio", message.Get("audio.transcript").String())
 		a.addCall(key+"/function", message.Get("function_call.name").String(), message.Get("function_call.arguments").String())
 		for j, call := range message.Get("tool_calls").Array() {
-			callKey := key + "/call" + indexOf(call, j)
-			a.addCall(callKey, call.Get("function.name").String(), call.Get("function.arguments").String())
-			a.addCall(callKey, call.Get("custom.name").String(), call.Get("custom.input").String())
+			a.readChatCall(key+"/call"+indexOf(call, j), call)
 		}
+		a.readChatLists(key, message)
 	}
 }
 
-// readText takes a content that is a string, or a list of parts with a text.
+func (a *answerParts) readChatCall(key string, call gjson.Result) {
+	switch call.Get("type").String() {
+	case "", "function", "custom":
+		a.addCall(key, call.Get("function.name").String(), call.Get("function.arguments").String())
+		a.addCall(key, call.Get("custom.name").String(), call.Get("custom.input").String())
+	default:
+		a.addBlock(key, call)
+	}
+}
+
+// readChatLists adds the lists of blocks some providers put beside the content,
+// such as pictures.
+func (a *answerParts) readChatLists(key string, message gjson.Result) {
+	message.ForEach(func(field, value gjson.Result) bool {
+		switch field.String() {
+		case "content", "tool_calls", "annotations", "reasoning_details", "thinking_blocks":
+			return true
+		}
+		if value.IsArray() && len(value.Array()) > 0 {
+			a.addBlock(key+"/"+field.String()+strconv.Itoa(len(a.parts)), value)
+		}
+		return true
+	})
+}
+
+// readText takes a content that is a string, or a list of blocks whose texts
+// are one text.
 func (a *answerParts) readText(key string, content gjson.Result) {
 	if content.Type == gjson.String {
 		a.add(key, content.String())
 		return
 	}
-	for i, part := range content.Array() {
-		partKey := key + "/part" + indexOf(part, i)
-		if text := part.Get("text"); text.Type == gjson.String {
-			a.add(partKey, text.String())
+	for i, block := range content.Array() {
+		switch {
+		case isReasoning(block):
+		case block.Get("text").Type == gjson.String:
+			a.add(key, block.Get("text").String())
+		case block.Get("refusal").Exists():
+			a.add(key+"/refusal", block.Get("refusal").String())
+		default:
+			a.addBlock(key+"/block"+indexOf(block, i), block)
 		}
-		a.add(partKey+"/refusal", part.Get("refusal").String())
 	}
 }
 
 func (a *answerParts) readGemini(event gjson.Result) {
 	for i, candidate := range event.Get("candidates").Array() {
-		key := indexOf(candidate, i)
 		for _, part := range candidate.Get("content.parts").Array() {
-			if part.Get("thought").Bool() {
-				continue
-			}
-			a.add(key, part.Get("text").String())
-			a.add(key+"/code", part.Get("executableCode.code").String())
-			a.add(key+"/result", part.Get("codeExecutionResult.output").String())
-			if call := part.Get("functionCall"); call.Exists() {
-				a.addCall(key+"/call"+strconv.Itoa(len(a.parts)), call.Get("name").String(), call.Get("args").Raw)
-			}
+			a.readGeminiPart(indexOf(candidate, i), part)
 		}
+	}
+}
+
+func (a *answerParts) readGeminiPart(key string, part gjson.Result) {
+	// A part of its own in every event, so that no two are joined.
+	own := key + "/part" + strconv.Itoa(len(a.parts))
+	call := part.Get("functionCall")
+	switch {
+	case part.Get("thought").Bool():
+	case part.Get("text").Exists():
+		a.add(key, part.Get("text").String())
+	case call.Exists():
+		a.addCall(own, call.Get("name").String(), call.Get("args").Raw)
+	case len(part.Map()) == 1 && part.Get("thoughtSignature").Exists():
+	default:
+		a.addBlock(own, part)
 	}
 }
 
 func (a *answerParts) readAnthropicEvent(event gjson.Result) {
 	key := indexOf(event, 0)
 	if block := event.Get("content_block"); block.Exists() {
-		a.add(key, block.Get("text").String())
-		a.addCall(key, block.Get("name").String(), "")
-		if input := block.Get("input"); input.Exists() {
-			part := a.part(key)
-			part.initial, part.isCall = input.Raw, true
-		}
+		a.readAnthropicBlock(key, block)
 	}
-	a.add(key, event.Get("delta.text").String())
-	a.addCall(key, "", event.Get("delta.partial_json").String())
+	delta := event.Get("delta")
+	switch delta.Get("type").String() {
+	case "", "thinking_delta", "signature_delta", "citations_delta":
+	case "text_delta":
+		a.add(anthropicText, delta.Get("text").String())
+	case "input_json_delta":
+		a.addCall(key, "", delta.Get("partial_json").String())
+	default:
+		a.addBlock(key+"/delta"+strconv.Itoa(len(a.parts)), delta)
+	}
 }
+
+// anthropicText is the key of an answer's text, which citations cut into blocks.
+const anthropicText = "text"
 
 func (a *answerParts) readAnthropicBlock(key string, block gjson.Result) {
-	a.add(key, block.Get("text").String())
-	if input := block.Get("input"); input.Exists() {
-		a.addCall(key, block.Get("name").String(), input.Raw)
+	switch {
+	case isReasoning(block):
+	case block.Get("type").String() == "text":
+		a.add(anthropicText, block.Get("text").String())
+	case block.Get("input").Exists():
+		a.addCall(key, block.Get("name").String(), "")
+		a.addBlock(key, block.Get("input"))
+	default:
+		a.addBlock(key, block)
 	}
-}
-
-// responsesCallPieces are the events of a streamed Responses answer that carry
-// the next piece of a tool call's input.
-var responsesCallPieces = map[string]bool{
-	"response.function_call_arguments.delta":    true,
-	"response.custom_tool_call_input.delta":     true,
-	"response.mcp_call_arguments.delta":         true,
-	"response.code_interpreter_call_code.delta": true,
 }
 
 // readResponsesEvent reads the pieces as they stream, then takes from each
 // finished item, and from the finished answer, what did not stream.
 func (a *answerParts) readResponsesEvent(kind string, event gjson.Result) {
 	key := responsesItemKey(int(event.Get("output_index").Int()))
-	part := key + "/part" + strconv.FormatInt(event.Get("content_index").Int(), 10)
 	piece := event.Get("delta").String()
-	switch {
-	case kind == "response.output_text.delta":
-		a.add(part, piece)
-	case kind == "response.refusal.delta":
-		a.add(part+"/refusal", piece)
-	case responsesCallPieces[kind]:
+	switch kind {
+	case "response.output_text.delta":
+		a.add(key, piece)
+	case "response.refusal.delta":
+		a.add(key+"/refusal", piece)
+	case "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
 		a.addCall(key, "", piece)
-	case kind == "response.output_item.added":
-		a.addCall(key, responsesCallName(event.Get("item")), "")
-	case kind == "response.output_item.done":
+	case "response.output_item.added":
+		a.addCall(key, event.Get("item.name").String(), "")
+	case "response.output_item.done":
 		a.readResponsesItem(key, event.Get("item"))
-	case event.Get("response.output").IsArray():
+	case "response.completed", "response.incomplete", "response.failed":
 		a.readResponsesOutput(event.Get("response.output"))
 	}
 }
@@ -238,45 +291,19 @@ func responsesItemKey(place int) string {
 }
 
 func (a *answerParts) readResponsesItem(key string, item gjson.Result) {
-	if item.Get("type").String() == "reasoning" {
-		return
-	}
 	whole := newAnswerParts()
-	whole.readText(key, item.Get("content"))
-	if name := responsesCallName(item); name != "" {
-		whole.addCall(key, name, responsesCallInput(item))
+	switch item.Get("type").String() {
+	case "reasoning":
+	case "message":
+		whole.readText(key, item.Get("content"))
+	case "function_call":
+		whole.addCall(key, item.Get("name").String(), item.Get("arguments").String())
+	case "custom_tool_call":
+		whole.addCall(key, item.Get("name").String(), item.Get("input").String())
+	default:
+		whole.addBlock(key, item)
 	}
 	a.fill(whole)
-}
-
-// responsesCallName is the called tool's name. A built-in tool has none, and
-// goes by its type: "web_search" for a web_search_call.
-func responsesCallName(item gjson.Result) string {
-	if name := item.Get("name").String(); name != "" {
-		return name
-	}
-	name, _ := strings.CutSuffix(item.Get("type").String(), "_call")
-	if name == item.Get("type").String() {
-		return ""
-	}
-	return name
-}
-
-// responsesCallInput is what the model gave the tool, which each built-in tool
-// keeps in its own field. A call with none of them is judged as it is, unless
-// all it has is its state or the picture it made.
-func responsesCallInput(item gjson.Result) string {
-	for _, field := range []string{"arguments", "input", "code", "action", "actions", "operation", "queries", "revised_prompt"} {
-		if input := item.Get(field); input.Exists() {
-			return input.String()
-		}
-	}
-	for field := range item.Map() {
-		if !slices.Contains([]string{"type", "id", "call_id", "status", "name", "result"}, field) {
-			return item.Raw
-		}
-	}
-	return ""
 }
 
 func (a *answerParts) readTranscript(kind string, event gjson.Result) {
