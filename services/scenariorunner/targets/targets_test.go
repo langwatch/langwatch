@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/services/scenariorunner/egress"
 	"github.com/langwatch/langwatch/services/scenariorunner/internal/jsjson"
@@ -56,6 +58,25 @@ func TestHTTPAgentRefusesAURLWhoseHostTheSessionChose(t *testing.T) {
 
 	_, err := agent.Call(context.Background(), userTurn("t", "hi"))
 	require.ErrorContains(t, err, "the session of the agent cannot decide the host the turn is sent to")
+}
+
+// @scenario "A log line names an outbound address by its origin"
+func TestHTTPAgentLogsItsAddressByOrigin(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusUnauthorized} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		core, logs := observer.New(zap.DebugLevel)
+		agent := NewHTTPAgent(HTTPAgentOptions{
+			Config: HTTPAgentData{URL: srv.URL + "/hooks/zq7marka?key=zq7marka", Method: "POST"},
+			HTTP:   openHTTP(),
+			Logger: zap.New(core),
+		})
+
+		_, _ = agent.Call(context.Background(), userTurn("t", "hi"))
+		srv.Close()
+
+		require.Len(t, logs.All(), 1)
+		assert.Equal(t, srv.URL, logs.All()[0].ContextMap()["url"])
+	}
 }
 
 func TestHTTPAgentReportsAnErrorResponseWithSecretsScrubbed(t *testing.T) {

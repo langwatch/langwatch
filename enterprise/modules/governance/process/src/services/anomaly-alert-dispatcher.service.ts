@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 
+import { redactUrlForLog } from "@langwatch/egress";
 import {
   type AnomalyAlertDispatchInput,
   type AnomalyAlertDispatchOutcome,
@@ -229,7 +230,7 @@ export class AnomalyAlertDispatcherService {
     this.diagnostics.warn("Anomaly webhook delivery exhausted its retries", {
       ruleId: input.ruleId,
       destinationIndex: input.destinationIndex,
-      url: input.destination.url,
+      url: redactUrlForLog(input.destination.url),
       ...logged,
     });
 

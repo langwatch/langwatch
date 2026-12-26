@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
+import { redactUrlForLog } from "@langwatch/egress";
 import type {
   GovernancePuller as PullerAdapter,
   NormalizedPullEvent,
@@ -154,7 +155,7 @@ async function refuseIfRateLimited({
 }): Promise<void> {
   if (response.status !== 429) return;
   throw new DispatchError({
-    message: `HTTP 429 (${url})`,
+    message: `HTTP 429 (${redactUrlForLog(url)})`,
     retryable: true,
     retryAfterMs: parseRetryAfterMs(response.headers?.get("retry-after")),
   });
@@ -190,9 +191,19 @@ function rethrowIfRateLimited({
   if (!(error instanceof DispatchError)) return;
   diagnostics.warn(
     "HttpPollingPullerAdapter: provider asked for fewer requests; ending the run with its wait",
-    { adapter, url, retryAfterMs: error.retryAfterMs },
+    { adapter, url: redactUrlForLog(url), retryAfterMs: error.retryAfterMs },
   );
   throw error;
+}
+
+/** Some APIs answer with the next page's whole address instead of a cursor. */
+function isAddress(cursor: string): boolean {
+  return /^https?:\/\//i.test(cursor);
+}
+
+function cursorForLog(cursor: string | null): string {
+  if (cursor === null) return "first page";
+  return isAddress(cursor) ? redactUrlForLog(cursor) : cursor;
 }
 
 export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig> {
@@ -225,7 +236,7 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
         this.diagnostics.info("Deadline reached mid-pagination, returning cursor for next run", {
           adapter: this.id,
           pageCount,
-          cursor,
+          cursor: cursorForLog(cursor),
         });
         // Pages are still waiting. Saying nothing here reads as "complete",
         // which is how a source permanently stuck on a fraction of its data
@@ -246,8 +257,8 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
         });
         this.diagnostics.error("HttpPollingPullerAdapter: fetch failed (all retries exhausted)", {
           adapter: this.id,
-          url: config.url,
-          cursor,
+          url: redactUrlForLog(config.url),
+          cursor: cursorForLog(cursor),
           error,
         });
         // Cursor unchanged — caller leaves IngestionSource.pollerCursor
@@ -272,9 +283,9 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
     // misconfigured cursor or pathological response shape.
     this.diagnostics.warn("HttpPollingPullerAdapter: hit MAX_PAGES_PER_RUN safety cap", {
       adapter: this.id,
-      url: config.url,
+      url: redactUrlForLog(config.url),
       pageCount,
-      cursor,
+      cursor: cursorForLog(cursor),
     });
     return { events: allEvents, cursor, errorCount: 0, completeness: "truncated" };
   }
@@ -338,7 +349,7 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
           lastError = new Error(`HTTP ${response.status}`);
         } else if (response.status >= 400) {
           // 4xx fails fast — no retry
-          throw new Error(`HTTP ${response.status} (${url})`);
+          throw new Error(`HTTP ${response.status} (${redactUrlForLog(url)})`);
         } else {
           return response;
         }
@@ -377,7 +388,7 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
     // Some APIs return a fully-qualified `nextLink` URL as the cursor
     // (Microsoft Graph audit-log API does this). Detect + use as-is
     // when present so we don't double-append the cursor query param.
-    if (/^https?:\/\//i.test(cursor)) return cursor;
+    if (isAddress(cursor)) return cursor;
     const parsed = new URL(config.url);
     parsed.searchParams.set(config.cursorQueryParam, cursor);
     return parsed.toString();

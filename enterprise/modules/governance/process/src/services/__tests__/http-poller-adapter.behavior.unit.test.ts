@@ -346,6 +346,31 @@ describe("HttpPollingPullerAdapter", () => {
       expect(logged.message).not.toContain("failed");
     });
 
+    /** @scenario "A log line names an outbound address by its origin" */
+    it.each([401, 429])("names the address of a %i by its origin", async (status) => {
+      const sink = vi.fn();
+      const diagnostics = { info: sink, warn: sink, error: sink, capture: sink };
+      const adapter = HttpPollingPullerAdapter.create({ http: new TestHttp(), diagnostics });
+      responseQueue.push({ status, body: {} });
+
+      const refusal: unknown = await adapter
+        .runOnce(
+          { cursor: "https://api.example.test/next/zq7marka", credentials: { token: "x" } },
+          adapter.validateConfig({
+            ...VALID_CONFIG,
+            url: "https://user:zq7marka@api.example.test/v1/zq7marka?key=zq7marka",
+          }),
+        )
+        .catch((error: unknown) => error);
+
+      const fields = sink.mock.calls[0]?.[1];
+      expect(fields.url).toBe("https://api.example.test");
+      expect(String(fields.error ?? refusal)).toContain("(https://api.example.test)");
+      expect(JSON.stringify([fields, String(fields.error), String(refusal)])).not.toContain(
+        "zq7marka",
+      );
+    });
+
     it("5xx retries up to twice; if all fail, errorCount=1 + cursor unchanged", async () => {
       const adapter = makeAdapter();
       responseQueue.push({ status: 503, body: { error: "down" } });

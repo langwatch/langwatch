@@ -4,6 +4,7 @@ export {
   isBlockedCloudDomain,
   isCloudMetadataHost,
   isPrivateOrLocalhostIP,
+  redactUrlForLog,
 } from "./ssrf/url-validator.ts";
 export {
   EGRESS_DESTINATION_REFUSED_MESSAGE,

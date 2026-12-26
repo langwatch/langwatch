@@ -157,20 +157,23 @@ describe("AnomalyAlertDispatcherService", () => {
   });
 
   /** @scenario "A refusal of another service is logged by its status" */
+  /** @scenario "A log line names an outbound address by its origin" */
   it("logs and records a refused delivery by its status", async () => {
     const warn = vi.fn();
     const http = new RecordingHttp(() => ({ status: 401, ok: false, statusText: "their words" }));
 
     const { outcomes } = await createDispatcher(http, warn).dispatchAlert(
-      dispatchInput({ destinations: [{ type: "webhook", url: "https://hooks.test/alert" }] }),
+      dispatchInput({
+        destinations: [{ type: "webhook", url: "https://hooks.test/alert/zq7marka" }],
+      }),
     );
 
     expect(outcomes[0]).toMatchObject({ status: "failed", reason: "HTTP 401" });
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       expect.any(String),
-      expect.objectContaining({ status: 401 }),
+      expect.objectContaining({ status: 401, url: "https://hooks.test" }),
     );
-    expect(JSON.stringify(warn.mock.calls)).not.toContain("their words");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/their words|zq7marka/);
   });
 
   /** @scenario "Anomaly delivery delegates network safety" */

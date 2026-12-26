@@ -103,7 +103,7 @@ export type SsrfUrlValidator = (
 
 interface ValidationContext {
   url: string;
-  /** The URL as it may be logged: origin and path, no credentials, no query. */
+  /** The URL as it may be logged: its origin. */
   logUrl: string;
   parsedUrl: URL;
   /** The host as judged: lowercased, and an IPv6 literal with its brackets off. */
@@ -129,11 +129,10 @@ function bareHostname(parsedUrl: URL): string {
   return withoutTrailingDot(host);
 }
 
-/** A URL as it may be logged: origin and path only, never userinfo or query. */
+/** A URL as it may be logged: its origin. A webhook address keeps its secret in the path. */
 export function redactUrlForLog(url: string): string {
   try {
-    const parsed = new URL(url);
-    return `${parsed.origin}${parsed.pathname}`;
+    return new URL(url).origin;
   } catch {
     return "<unparseable url>";
   }

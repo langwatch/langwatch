@@ -26,7 +26,7 @@ const mockSsrfSafeFetch = mockScenarioHttpFetch;
 const defaultConfig: HttpAgentData = {
   type: "http",
   agentId: "agent_log",
-  url: "https://api.example.com/chat",
+  url: "https://api.example.com/chat/zq7marka",
   method: "POST",
   headers: [],
   secrets: {},
@@ -53,6 +53,7 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
 
   describe("given the upstream returns 200", () => {
     describe("when the adapter executes a request", () => {
+      /** @scenario "A log line names an outbound address by its origin" */
       /** @scenario HTTP adapter logs successful calls with url, method, status, latency */
       it("emits an info entry with url, method, statusCode, durationMs", async () => {
         mockSsrfSafeFetch.mockResolvedValue({
@@ -73,12 +74,13 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
 
         expect(lines.findLine("info", "http call ok")).toEqual(
           expect.objectContaining({
-            url: "https://api.example.com/chat",
+            url: "https://api.example.com",
             method: "POST",
             statusCode: 200,
             durationMs: expect.any(Number),
           }),
         );
+        expect(JSON.stringify(lines)).not.toContain("zq7marka");
       });
     });
   });
@@ -138,7 +140,7 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
 
         expect(lines.findLine("warn", "http call failed")).toEqual(
           expect.objectContaining({
-            url: "https://api.example.com/chat",
+            url: "https://api.example.com",
             method: "POST",
             statusCode: 503,
             durationMs: expect.any(Number),
@@ -167,7 +169,7 @@ describe("SerializedHttpAgentAdapter — logging (lw#3593)", () => {
 
         expect(lines.findLine("error", "http call failed")).toEqual(
           expect.objectContaining({
-            url: "https://api.example.com/chat",
+            url: "https://api.example.com",
             method: "POST",
             errorClass: "Error",
             err: expect.objectContaining({ code: "ECONNREFUSED" }),
