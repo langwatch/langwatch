@@ -5,7 +5,7 @@ import {
   differenceInMilliseconds,
   wallClockSecondsBetween,
 } from "../difference.ts";
-import { Temporal, toDate, toEpochMs, toZonedDateTime } from "../zoned.ts";
+import { Temporal, toDate, toEpochMs, toZonedDateTime, wholeTimerMs } from "../zoned.ts";
 
 const AMSTERDAM = { timeZone: "Europe/Amsterdam" } as const;
 const NEW_YORK = { timeZone: "America/New_York" } as const;
@@ -115,5 +115,17 @@ describe("wallClockSecondsBetween", () => {
     it("reports the gap as negative rather than as its size", () => {
       expect(wallClockSecondsBetween(MOMENT_MS, MOMENT_MS + 60_000, AMSTERDAM)).toBe(-60);
     });
+  });
+});
+
+describe("wholeTimerMs", () => {
+  /** @scenario "A time left is handed to a timer in whole milliseconds" */
+  it.each([
+    [28_000, 28_000],
+    [27_998.6, 27_998],
+    [0.4, 1],
+    [-5, 1],
+  ])("reads %s ms as %s", (ms, whole) => {
+    expect(wholeTimerMs(ms)).toBe(whole);
   });
 });
