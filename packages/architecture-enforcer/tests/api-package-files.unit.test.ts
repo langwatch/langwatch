@@ -25,6 +25,8 @@ const TARGET_FILES = new Set([
   // How that failure's issue path is logged: declared keys only.
   "output-issue-path.ts",
   "ports.ts",
+  // Alone in its file, so a contract that names it does not load the WebSocket host.
+  "protocol-connection.ts",
   "schema.ts",
   "sse-keepalive.ts",
   "websocket.ts",
