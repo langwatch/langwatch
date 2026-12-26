@@ -150,6 +150,20 @@ func TestCodeBlock_RaisesAreStructured(t *testing.T) {
 	assert.Contains(t, res.Error.Traceback, "ZeroDivisionError")
 }
 
+// @scenario "A failed node's log line never holds what the node was given"
+func TestCodeBlock_AnExitWithNoResultIsStatedWithoutWhatItPrinted(t *testing.T) {
+	requirePython(t)
+	res, err := newExec(t).Execute(context.Background(), codeblock.Request{
+		Code: "import sys\n\ndef execute():\n    sys.exit('zq7marka')\n",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.Error)
+	assert.Equal(t, codeblock.RunnerErrorType, res.Error.Type)
+	assert.Contains(t, res.Error.Message, "zq7marka", "the author still reads what the code printed")
+	assert.NotEmpty(t, res.Error.Exit)
+	assert.NotContains(t, res.Error.Exit, "zq7marka")
+}
+
 func TestCodeBlock_SyntaxErrorReported(t *testing.T) {
 	requirePython(t)
 	res, err := newExec(t).Execute(context.Background(), codeblock.Request{

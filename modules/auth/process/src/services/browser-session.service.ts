@@ -6,6 +6,7 @@ import {
   verifiedBrowserSessionSchema,
   type BrowserSession,
   type BrowserSessionResolution,
+  type BrowserSessionsEnding,
   type BrowserSessionInventoryEntry,
   type SessionImpersonation,
   type SessionImpersonationState,
@@ -20,7 +21,7 @@ import {
   type SignedInWith,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
-import { toDate, type Instant } from "@langwatch/time";
+import { Temporal, toDate, type Instant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { AuthSessionCacheRepository } from "../repositories/auth-session-cache.repository.ts";
@@ -400,15 +401,29 @@ export class BrowserSessionService {
    * Rows first, then the cache (Better Auth's own order), so no refresh re-caches a dead row. A
    * cached copy left behind is thrown, so a deactivation or a disabled membership runs it again.
    */
-  async revokeAllBrowserSessions({ userId }: { userId: string }): Promise<void> {
+  async revokeAllBrowserSessions({
+    userId,
+    exceptSessionId,
+    createdUntil,
+  }: BrowserSessionsEnding): Promise<void> {
     const records = await this.deps.sessions.findForUser({ userId });
-    const [docsKeys] = await Promise.allSettled([
-      this.#endDocsKeys({ userId, sessionIds: records.map((record) => record.id) }),
-    ]);
+    const excepted = exceptSessionId
+      ? await this.deps.sessions.findById({ id: exceptSessionId })
+      : undefined;
+    // Kept only when it is this person's own session; any other id keeps nothing.
+    const kept = excepted?.userId === userId ? excepted : undefined;
+    const ending = records.filter(
+      ({ id, createdAt }) =>
+        id !== kept?.id && !(createdUntil && Temporal.Instant.compare(createdAt, createdUntil) > 0),
+    );
+    const sessionIds = ending.map(({ id }) => id);
+    const [docsKeys] = await Promise.allSettled([this.#endDocsKeys({ userId, sessionIds })]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
-    const deleted = await this.deps.sessions.deleteAllForUser({ userId });
+    const deleted = kept
+      ? await this.deps.sessions.deleteOthersForUser({ userId, keepSessionId: kept.id })
+      : await this.deps.sessions.deleteAllForUser({ userId, createdUntil });
     const [cache] = await Promise.allSettled([
-      this.#cachedSessions.dropCachedSessions({ userId, tokens }),
+      this.#cachedSessions.dropCachedSessions({ userId, tokens, keepToken: kept?.sessionToken }),
     ]);
     for (const outcome of [docsKeys, cache]) {
       if (outcome.status === "rejected") throw outcome.reason;

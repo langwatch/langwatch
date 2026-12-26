@@ -19,7 +19,7 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
+import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
@@ -38,12 +38,15 @@ export type OnlineEvaluationSummaryRow = {
   query?: string | null | undefined;
   enabled: boolean;
   autoPausedReason: string | null;
+  autoPausedCause?: string | null;
   executionMode: string;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */
   createdAt: number | null;
   evaluator: { type: string; config: unknown; engine?: unknown; workflowId?: string | null } | null;
   summary: OnlineEvaluationSummary | undefined;
+  /** What to say when its model shut down, or shuts down within 30 days. */
+  modelNotice?: SavedModelNotice | undefined;
 };
 
 const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
@@ -68,6 +71,11 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 /** What an engine badge draws: its kind picks the icon, the palette its colour. */
 export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii";
 export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string };
+
+/** One engine's badge, as every screen names and colours it. */
+export function engineBadgeOfKind(kind: EvaluatorEngineKind): EngineBadge {
+  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
 
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
 const TOPIC_CLUSTERING_BADGE: EngineBadge = {
@@ -104,8 +112,7 @@ export function engineBadgeOf({
   if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
     return PII_DETECTION_BADGE;
   }
-  const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
-  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  return engineBadgeOfKind(engineRunsCode(read.engine) ? "code" : read.engine.kind);
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */
@@ -237,7 +244,7 @@ export function failureReasonRowsOf({
       return {
         status: reason.status,
         kind: KIND[reason.status],
-        message: reasonTextOf(reason.message),
+        message: reasonTextOf(reason.message, reason),
         count: judgedCountOf({ value: reason.count, level }),
         share,
         shareText: `${formatPercent(share)} of the ${judgedNounOf(level).many} in this window`,
@@ -289,14 +296,17 @@ export function allSkippedWordsOf({
   skipped,
   level,
   skipReason,
+  skipCode,
 }: {
   skipped: number;
   level?: string | undefined;
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): string {
   const counted = judgedCountOf({ value: skipped, level });
   const head = skipped === 1 ? `${counted} skipped` : `All ${counted} skipped`;
-  const words = skipDetailOf(skipReason);
+  const words = skipDetailOf(skipReason, { skipCode });
   return words ? `${head}: ${words}` : head;
 }
 
@@ -306,11 +316,13 @@ function scoreOrLabelOf({
   totals,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
   level: string | undefined;
   skipReason: string | null | undefined;
+  skipCode: string | null | undefined;
 }): WeekResult {
   if (metric === "score" && totals.meanScore !== null) {
     const inRange = totals.meanScore >= 0 && totals.meanScore <= 1;
@@ -345,9 +357,9 @@ function scoreOrLabelOf({
   }
   if (totals.skipped > 0) {
     return {
-      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason }),
+      text: allSkippedWordsOf({ skipped: totals.skipped, level, skipReason, skipCode }),
       headline: allSkippedWordsOf({ skipped: totals.skipped, level }),
-      detail: skipDetailOf(skipReason),
+      detail: skipDetailOf(skipReason, { skipCode }),
       bar: [],
       waiting: false,
     };
@@ -361,7 +373,7 @@ export function lateTracesWordsOf(lateTraces: number | undefined): string | null
   const isOne = lateTraces === 1;
   const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
   const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
-  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged on arrival`;
 }
 
 /**
@@ -374,6 +386,7 @@ export function resultOf({
   matches,
   level,
   skipReason,
+  skipCode,
 }: {
   metric: ResultMetric;
   totals: OnlineEvaluationResultTotals;
@@ -382,6 +395,8 @@ export function resultOf({
   level?: string | undefined;
   /** The stored text of the most common skip, for a window that skipped everything. */
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
 }): WeekResult {
   const reading = matchReadingFor({ totals, matches });
   if (metric === "pass_rate" && reading) {
@@ -411,7 +426,7 @@ export function resultOf({
       waiting: false,
     };
   }
-  return scoreOrLabelOf({ metric, totals, level, skipReason });
+  return scoreOrLabelOf({ metric, totals, level, skipReason, skipCode });
 }
 
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */

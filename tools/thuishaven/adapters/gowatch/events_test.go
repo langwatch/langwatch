@@ -109,7 +109,9 @@ func TestLoopRebuildsABurstOfSavesOnceFromFileEvents(t *testing.T) {
 	root := t.TempDir()
 	writeUnder(t, root, "src/a.go", "package a\n")
 	tree := PathsTree(root, "src")
-	clock := &Clock{Quiet: 200 * time.Millisecond, MaxWait: time.Minute}
+	// The quiet time is long against the 30 ms between saves, so a paused runner does not split the burst.
+	quiet := 2 * time.Second
+	clock := &Clock{Quiet: quiet, MaxWait: time.Minute}
 	last := tree.Fingerprint()
 	var rebuilds atomic.Int32
 	ctx, cancel := context.WithCancel(t.Context())
@@ -135,11 +137,11 @@ func TestLoopRebuildsABurstOfSavesOnceFromFileEvents(t *testing.T) {
 		writeUnder(t, root, "src/a.go", "package a // save "+string(rune('0'+i))+"\n")
 		time.Sleep(30 * time.Millisecond)
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(5 * quiet)
 	for rebuilds.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	time.Sleep(400 * time.Millisecond)
+	time.Sleep(quiet + 200*time.Millisecond)
 	cancel()
 	<-done
 	if got := rebuilds.Load(); got != 1 {

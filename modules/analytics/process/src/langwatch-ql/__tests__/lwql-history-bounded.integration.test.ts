@@ -26,7 +26,6 @@ import {
   LangWatchQLCatalogShapesService,
   type LangWatchQLViewDefinition,
 } from "../../services/langwatch-ql-catalog-shapes.service.ts";
-import { readQueryLogRun } from "./attribution-widgets-measurement.ts";
 import {
   type LangWatchQLClickHouseHarness,
   selectRows,
@@ -63,6 +62,7 @@ import {
   seedHistory,
   SHORT_HISTORY,
 } from "./lwql-history-bounded-seed.ts";
+import { readQueryLogRun } from "./stock-widgets-measurement.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const catalogShapes = LangWatchQLCatalogShapesService.create();

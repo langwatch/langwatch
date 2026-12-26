@@ -43,6 +43,7 @@ class RecordingChannel extends CustomerIoChannel {
     if (this.refusing) throw new Error("Customer.io refused");
     this.sent.push(...calls);
   }
+  async updatePersonOrThrow(): Promise<void> {}
 }
 
 /** Lets the fire-and-forget sends settle before the assertions read them. */

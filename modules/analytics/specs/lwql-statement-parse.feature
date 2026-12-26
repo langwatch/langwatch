@@ -46,3 +46,9 @@ Feature: A LangWatchQL statement is parsed after each pause in typing
     Given an accepted statement
     When I edit it in words
     Then the statement is the printed text and editable in words before describe answers
+
+  @integration
+  Scenario: An issue in a statement that starts with blank lines points at the shown text
+    Given a statement that starts with a blank line and an indent
+    When describe refuses it with an issue on its first line
+    Then the issue points at the line and column the editor shows

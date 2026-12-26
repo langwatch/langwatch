@@ -4,8 +4,9 @@
 
 **Status:** Accepted
 
-> One line: while a project has `release_online_evaluations_editor` on, an online evaluation whose
-> resolved evaluator version is the `llm_judge` engine is judged in the evaluation module through
+> One line: while a project has `release_online_evaluations_editor` on, an `llm_judge` engine is
+> judged in the evaluation module, whether an online evaluation, a guardrail, an evaluate API or SDK
+> call, a scenario, an experiment or a re-score runs it, through
 > `ModelProviderApi.judgeStructured`, with one judge for pass/fail, score and category results, and
 > `failOn` on the engine names the answers that fail a run.
 
@@ -25,16 +26,33 @@
 1. **Routing.** The online run hands the execution the engine of the version it resolved, on the
    monitor reference it runs for (`judgeEngineOnSettings`, so a decision model stays the decision
    engine). An `llm_judge` engine
-   runs on `EvaluationLlmJudgeService` while the project has the flag on. Off, unreadable, any other
-   engine, a guardrail call, a re-score or an `executeForData` run stays on the path it took before.
+   runs on `EvaluationLlmJudgeService` while the project has the flag on. Off, unreadable or any other
+   engine stays on the path it took before. **Amended 2026-12-24:** a run with no monitor (the
+   evaluate API, a guardrail, a scenario, an experiment, a re-score) reads its engine from the
+   evaluator type and settings and takes the same judge under the same flag, so one evaluator has
+   one answer. Its result keeps the fields langevals answers with. The saved `temperature`
+   is sent wherever the model takes one, and `reasoning_effort` where an OpenAI model always
+   reasons; the other generation parameters are not sent. A model the catalogue does not know that
+   refuses the saved temperature is asked once more with temperature 1, and at 1 from then on for
+   that project and model, until the process restarts or 1,000 newer refusals push it out. A run with no monitor and no model
+   named uses the evaluator catalogue's default model, as langevals does. A run with no monitor is
+   refused when the project did not enable its model, and skipped when input, output and contexts
+   are all empty, both as langevals does.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
    unset one at its catalogue default; a saved empty category list stays empty and skips the
    run. The budget is langevals' `judge_token_budget`: `max_tokens` (the default when unset or 0),
    capped by the model's catalogue window less 8192 tokens kept for the answer. The content is
    fitted to it the way `fit_judge_content` does it (fields cut keeping both ends, contexts kept
    whole from both ends with a marker as `fit_contexts` does, a note in `details`, a skip when the
-   prompt leaves no room). The system turn is the evaluator's own prompt (with the category list,
-   or the score range, or the pass/fail polarity framing ported from langevals); the user turn
+   prompt leaves no room). Another variable the prompt names never causes that skip and never takes
+   the content's room: the content keeps what it needs, or half the room when it needs more. A
+   variable over the rest is cut keeping both ends, the smallest ones kept whole first; its name
+   stays in the prompt only when no useful part of it (64 tokens in each place it is named) fits.
+   langevals leaves such a variable out. With no output any variable may hold the judged text, so
+   the room is shared evenly. A name and the text that fills it are never both counted. `details`
+   names the variables left out or cut. The system turn is
+   the evaluator's own prompt (with the category list, or the score range, or the pass/fail
+   polarity framing ported from langevals); the user turn
    holds the mapped input, output and contexts read exactly as the langevals request reads them,
    then the task. `{{name}}` is filled only in the user turn's task; a content field the prompt
    names is filled with its fitted text and not repeated as a section, so it is sent and counted
@@ -70,8 +88,33 @@
    reads `llm_judge`. `Reason` stays for reason codes (plan row 2.4). The verdict passes through the
    shared result augmenter like every other evaluator.
 8. **Failures.** `ai_call_failed` after the provider's retries records an error result with a
-   reference id; the provider's own text, which can echo a key, goes to the log under that id. A refusal the customer can fix (`model_not_configured`,
+   reference id. The log line under that id holds the cause and the model, never the provider's
+   text, which can echo a key or the judged content. A refusal the customer can fix (`model_not_configured`,
    `model_input_unsupported`) is thrown, and the online run reports it as skipped.
+
+9. **Media. Added 2026-12-24.** The judge gets the images and audio of the content it reads as
+   parts of its request, beside the text, which names each one by a label (`[image 1]`).
+   - **Where they come from.** A stored file (`/api/files/{project}/{id}`) of the run's own project,
+     read through `StoredObjectApi`; a data URI; or a public address, read behind the deployment's
+     outbound address fence. A field that is one address and nothing else is read as a file only
+     when the address names an image or audio type. Files the captured input and output leave out
+     are added from the trace's own messages, to those two only.
+   - **Limits.** 8 files a call, 20 MB together, 10 MB an image (3.75 MB for Claude), 15 MB a clip.
+     PNG, JPEG, GIF and WebP images; WAV and MP3 audio. A call opens at most 16 files, read or not,
+     and spends at most 30 seconds on them; the rest are not opened.
+   - **A file that cannot be read.** When a field holds nothing else that can be read, the run is
+     skipped, naming the field and the reason. Beside other content it is left out, the text says
+     so where it was and the details count it.
+   - **A model that cannot read a kind.** The call is refused with `model_input_unsupported`, which
+     names the model. One exception: audio with its text beside it is judged on the text, the judge
+     is told the clip was not sent, and the details name the model.
+   - **What is recorded.** The run's `JudgedOn` column reads `text`, `image` or `audio` by what was
+     sent; audio wins over an image.
+   - **Decision models** read text only. A field that is one file is skipped by name, and a file
+     beside text is counted in the details. Gemini Decision takes images and audio as input parts.
+   - **Tokens and cost.** Images and audio take room from the model's window, so less of the text
+     fits beside them. `max_tokens` bounds the text only. Audio tokens the
+     provider reports are priced at the model's audio rate, on the run and on the spend row.
 
 ## Rationale / Trade-offs
 
@@ -85,14 +128,14 @@ model, so no new row appears in the Default models settings.
 
 ## Consequences
 
-- Judges read text only for now; images and audio in the trace reach the judge with media
-  evaluations (plan row E19). A judge whose mapped data is an image URL reads the URL as text while
-  the flag is on.
-- langevals is not called for these runs; its LLM judges stay for flag-off projects, guardrails,
-  re-scores and the evaluations API until the migration phase.
+- langevals is not called for these runs; its LLM judges stay for flag-off projects.
+- A draft test at trace level reads each trace again for its files, as an online run does; a preview
+  does not.
 
 ## References
 
 - Spec: `modules/evaluation/specs/online-evaluation-llm-judge.feature`,
+  `modules/evaluation/specs/evaluate-api-llm-judge.feature`,
+  `modules/evaluation/specs/judge-media.feature`,
   `modules/evaluator/specs/evaluator-engine.feature`
 - ADR-234 (evaluator engine union), ADR-236 (judgeStructured), ADR-235 (online evaluation query)

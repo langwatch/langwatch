@@ -590,17 +590,17 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `annotation_lifecycle` (aggregate `annotation`)
 
-Declared at `src/eventing/annotation-lifecycle.pipeline.ts:35`. Events: `annotationCreatedEventSchema`, `annotationUpdatedEventSchema`, `annotationDeletedEventSchema`, `annotationScoreDefinedEventSchema`, `annotationScoreRenamedEventSchema`, `annotationTraceRowsErasedEventSchema`, `annotationTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/annotation-lifecycle.pipeline.ts:38`. Events: `annotationCreatedEventSchema`, `annotationUpdatedEventSchema`, `annotationDeletedEventSchema`, `annotationScoreDefinedEventSchema`, `annotationScoreRenamedEventSchema`, `annotationTraceRowsErasedEventSchema`, `annotationTraceRowsEraseFailedEventSchema`.
 
 | Kind    | Name                         | Handles | Declared at                                        |
 | ------- | ---------------------------- | ------- | -------------------------------------------------- |
-| command | `recordAnnotationCreated`    | –       | `src/eventing/annotation-lifecycle.pipeline.ts:48` |
-| command | `recordAnnotationUpdated`    | –       | `src/eventing/annotation-lifecycle.pipeline.ts:49` |
-| command | `recordAnnotationDeleted`    | –       | `src/eventing/annotation-lifecycle.pipeline.ts:50` |
-| command | `recordScoreDefined`         | –       | `src/eventing/annotation-lifecycle.pipeline.ts:51` |
-| command | `recordScoreRenamed`         | –       | `src/eventing/annotation-lifecycle.pipeline.ts:52` |
-| command | `recordTraceRowsErased`      | –       | `src/eventing/annotation-lifecycle.pipeline.ts:53` |
-| command | `recordTraceRowsEraseFailed` | –       | `src/eventing/annotation-lifecycle.pipeline.ts:54` |
+| command | `recordAnnotationCreated`    | –       | `src/eventing/annotation-lifecycle.pipeline.ts:51` |
+| command | `recordAnnotationUpdated`    | –       | `src/eventing/annotation-lifecycle.pipeline.ts:52` |
+| command | `recordAnnotationDeleted`    | –       | `src/eventing/annotation-lifecycle.pipeline.ts:53` |
+| command | `recordScoreDefined`         | –       | `src/eventing/annotation-lifecycle.pipeline.ts:54` |
+| command | `recordScoreRenamed`         | –       | `src/eventing/annotation-lifecycle.pipeline.ts:55` |
+| command | `recordTraceRowsErased`      | –       | `src/eventing/annotation-lifecycle.pipeline.ts:56` |
+| command | `recordTraceRowsEraseFailed` | –       | `src/eventing/annotation-lifecycle.pipeline.ts:57` |
 
 ## Configuration
 

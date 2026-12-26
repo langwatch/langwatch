@@ -106,6 +106,28 @@ describe("configured Node logger transports", () => {
     });
   });
 
+  /** @scenario A process that answers on stdout writes its console lines itself */
+  it("writes JSON console lines on this thread when stdout is shared, and keeps the OTel worker", () => {
+    const printed = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+
+    createLoggerFactory({
+      environment: "production",
+      format: "pretty",
+      consoleLevel: "warn",
+      otelExportEnabled: true,
+      isStdoutShared: true,
+    }).createLogger("transport-shared-stdout");
+    const console = pinoMock.multistream.mock.lastCall?.[0][0];
+    console?.stream.write("a line\n");
+
+    expect(console).toMatchObject({ level: "warn" });
+    expect(printed).toHaveBeenCalledWith("a line\n");
+    expect(pinoMock.transport).toHaveBeenCalledExactlyOnceWith({
+      targets: [expect.objectContaining({ target: "pino-opentelemetry-transport" })],
+    });
+    printed.mockRestore();
+  });
+
   it("reports a transport that fails after setup and writes its lines to stdout", () => {
     const failing = fakeTransport();
     pinoMock.transport.mockReturnValue(failing);

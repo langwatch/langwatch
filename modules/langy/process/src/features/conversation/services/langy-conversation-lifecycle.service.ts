@@ -207,27 +207,13 @@ export class LangyConversationLifecycleService {
       ...(source.origin === LANGY_CONVERSATION_ORIGIN.RUN ? { origin: source.origin } : {}),
     });
 
-    const importedMessages: LangyMessageRow[] = [];
-    for (const [index, sourceMessage] of sourceMessages.entries()) {
-      const messageId = this.deps.runtime.generateId("message");
-      const occurredAt = startedAt + index + 1;
-      await this.deps.commands.importMessage({
-        tenantId: projectId,
-        occurredAt,
-        conversationId,
-        sourceConversationId: id,
-        sourceMessageId: sourceMessage.id,
-        messageId,
-        role: sourceMessage.role,
-        parts: sourceMessage.parts,
-      });
-      importedMessages.push({
-        id: messageId,
-        role: sourceMessage.role,
-        parts: sourceMessage.parts,
-        createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt),
-      });
-    }
+    const importedMessages = await this.importMessages({
+      projectId,
+      conversationId,
+      sourceConversationId: id,
+      sourceMessages,
+      startedAt,
+    });
 
     const lastActivityAt = Temporal.Instant.fromEpochMilliseconds(
       startedAt + sourceMessages.length,
@@ -255,9 +241,48 @@ export class LangyConversationLifecycleService {
         // The fork's projection has not landed yet, so there is no snapshot
         // position to seed from — the client folds from the start.
         eventCursor: null,
+        ownerUserId: userId,
       },
       messages: importedMessages,
     };
+  }
+
+  /** Replays each source message into the fork, one tick after the last, in source order. */
+  private async importMessages({
+    projectId,
+    conversationId,
+    sourceConversationId,
+    sourceMessages,
+    startedAt,
+  }: {
+    projectId: string;
+    conversationId: string;
+    sourceConversationId: string;
+    sourceMessages: LangyMessageRow[];
+    startedAt: number;
+  }): Promise<LangyMessageRow[]> {
+    const imported: LangyMessageRow[] = [];
+    for (const [index, sourceMessage] of sourceMessages.entries()) {
+      const messageId = this.deps.runtime.generateId("message");
+      const occurredAt = startedAt + index + 1;
+      await this.deps.commands.importMessage({
+        tenantId: projectId,
+        occurredAt,
+        conversationId,
+        sourceConversationId,
+        sourceMessageId: sourceMessage.id,
+        messageId,
+        role: sourceMessage.role,
+        parts: sourceMessage.parts,
+      });
+      imported.push({
+        id: messageId,
+        role: sourceMessage.role,
+        parts: sourceMessage.parts,
+        createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt),
+      });
+    }
+    return imported;
   }
 
   /**

@@ -15,6 +15,7 @@ import { CARD_PROBES } from "../registry.ts";
 import {
   CARD_KINDS,
   CARD_SHAPE,
+  INSIGHTS_CARD_MAX_ACTIONS,
   INSIGHTS_CARD_MAX_FINDINGS,
   INSIGHTS_CARD_TONES,
   MEASURED_CARD_KINDS,
@@ -86,6 +87,56 @@ describe("the insights card", () => {
 
     it.each(INSIGHTS_CARD_TONES)("takes the tone %s", (tone) => {
       expect(accepts(card({ findings: [finding({ tone })] }))).toBe(true);
+    });
+  });
+
+  describe("given a finding that proposes actions and a draft", () => {
+    const actions = [
+      { label: "Fix it", prompt: "Find the deploy behind the errors and draft a rollback." },
+      { label: "x".repeat(500), prompt: "" },
+      "not an action",
+    ];
+
+    /** @scenario "A finding's actions and draft are taken unchecked, up to a bound" */
+    it("takes them as written, for the reader to check one by one", () => {
+      const parsed = langyDerivedInsightsCardSchema.parse(
+        card({
+          findings: [finding({ actions, draft: "Dear team, ...", draftHeader: "To: #ops" })],
+        }),
+      );
+
+      expect(parsed.findings[0]).toMatchObject({
+        actions,
+        draft: "Dear team, ...",
+        draftHeader: "To: #ops",
+      });
+    });
+
+    it("accepts a card whose finding lists more actions than the bound, with the first ones", () => {
+      const tooMany = Array.from({ length: INSIGHTS_CARD_MAX_ACTIONS + 1 }, (_, index) => ({
+        label: `Step ${index + 1}`,
+        prompt: "",
+      }));
+      const salvaged = salvageLangyDerivedCard(
+        JSON.stringify(card({ findings: [finding({ actions: tooMany })] })),
+      );
+
+      expect(INSIGHTS_CARD_MAX_ACTIONS).toBe(20);
+      expect(salvaged.ok && salvaged.card.kind === "insights" && salvaged.card.findings).toEqual([
+        expect.objectContaining({ actions: tooMany.slice(0, INSIGHTS_CARD_MAX_ACTIONS) }),
+      ]);
+    });
+  });
+
+  describe("given a finding that names its chart's axes", () => {
+    /** @scenario "A finding's axis titles are taken unchecked" */
+    it("takes the titles as written, for the reader to check", () => {
+      const xLabel = "x".repeat(500);
+      const parsed = langyDerivedInsightsCardSchema.parse(
+        card({ findings: [finding({ yLabel: "Slowest answers (seconds)", xLabel })] }),
+      );
+
+      expect(parsed.findings[0]).toMatchObject({ yLabel: "Slowest answers (seconds)", xLabel });
     });
   });
 

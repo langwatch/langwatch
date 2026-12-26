@@ -451,6 +451,10 @@
       "types": "./dist/components/forms/small-label.d.ts",
       "default": "./src/components/forms/small-label.tsx"
     },
+    "./support-email-text": {
+      "types": "./dist/components/typography/support-email-text.d.ts",
+      "default": "./src/components/typography/support-email-text.tsx"
+    },
     "./typography": {
       "types": "./dist/components/typography/typography.d.ts",
       "default": "./src/components/typography/typography.tsx"

@@ -8,6 +8,7 @@ import { createTenantId, type ProjectionStoreContext } from "@langwatch/eventing
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { createEvaluationReportedEvent } from "../../__tests__/eventing/fixtures/evaluation-events.fixtures.ts";
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import type { EvaluationRunProjectionRepository } from "../../repositories/evaluation-run-projection.repository.ts";
@@ -19,6 +20,7 @@ import {
   EvaluationProcessingStoresAdapter,
   type EvaluationAnalyticsWrites,
 } from "../evaluation-processing-stores.pipeline.ts";
+import { EvaluationRunFoldProjection } from "../evaluation-run.projection.ts";
 
 const TENANT = "project-1";
 const context: ProjectionStoreContext = {
@@ -68,11 +70,17 @@ function storesReading(defaultRetentionDays: () => number) {
       upsertRun: async (input) => {
         runs.push(input);
       },
+      upsertRuns: async (inputs) => {
+        runs.push(...inputs);
+      },
       findRunByEvaluationId,
     }),
     analytics: createApiFixture<EvaluationAnalyticsWrites>({
       upsertEvaluationAnalytics: async (input) => {
         analytics.push(input);
+      },
+      upsertEvaluationAnalyticsBatch: async (inputs) => {
+        analytics.push(...inputs);
       },
       appendEvaluationAnalyticsRollup: async (input) => {
         rollups.push(input);
@@ -123,12 +131,105 @@ describe("given evaluation's run fold store", () => {
   });
 });
 
+/** A reported result of the given origin, under the id every event here shares; audits fail. */
+function reportedAs({ origin, at }: { origin: "audit" | "backfill" | "online"; at: number }) {
+  const reported = createEvaluationReportedEvent({
+    tenantId: TENANT,
+    occurredAt: at,
+    status: "processed",
+    passed: origin !== "audit",
+  });
+  return { ...reported, data: { ...reported.data, origin } };
+}
+
+describe("given evaluation's run fold and a reported result", () => {
+  const folded = async (origin: "audit" | "backfill") => {
+    const { stores, runs } = storesReading(() => 30);
+    const fold = EvaluationRunFoldProjection.create({ store: stores.evalRunStore });
+    const event = reportedAs({ origin, at: 1_000 });
+    // What a replay does: it applies every event, the ones the live enqueue declines included.
+    const state = fold.apply(fold.init(), event);
+    await stores.evalRunStore.store(state, context);
+    await stores.evalRunStore.storeBatch?.([{ state, context }]);
+    return { queued: fold.options.enqueue?.filter?.(event), runs: runs.map(({ data }) => data) };
+  };
+
+  describe("when the result is an audit", () => {
+    /** @scenario "An audit result writes no row in evaluation_runs" */
+    it("queues no job, and a replay over it writes no run", async () => {
+      await expect(folded("audit")).resolves.toEqual({ queued: false, runs: [] });
+    });
+  });
+
+  describe("when the result is a backfill", () => {
+    /** @scenario "A backfill result is stored like an online one" */
+    it("queues its job and writes its run", async () => {
+      const { queued, runs } = await folded("backfill");
+
+      expect(queued).toBe(true);
+      expect(runs[0]).toMatchObject({ evaluationId: "eval-1", origin: "backfill" });
+    });
+  });
+});
+
+describe("given a stored result and an audit reported under its id", () => {
+  describe("when a replay folds both", () => {
+    /** @scenario "An audit result sent under a stored result's id leaves that result alone" */
+    it("keeps the verdict and the time of the stored result", () => {
+      const store = { store: async () => {}, get: async () => ({ kind: "empty" as const }) };
+      const online = reportedAs({ origin: "online", at: 1_000 });
+      const audit = reportedAs({ origin: "audit", at: 9_000 });
+      const runFold = EvaluationRunFoldProjection.create({ store });
+      const analyticsFold = EvaluationAnalyticsFoldProjection.create({ store });
+      const run = runFold.apply(runFold.init(), online);
+      const row = analyticsFold.apply(analyticsFold.init(), online);
+
+      expect(run).toMatchObject({ passed: true, LastEventOccurredAt: 1_000 });
+      expect(runFold.apply(run, audit)).toEqual(run);
+      expect(analyticsFold.apply(row, audit)).toEqual(row);
+    });
+  });
+});
+
+describe("given evaluation's analytics fold and a reported result", () => {
+  const folded = async (origin: "audit" | "backfill") => {
+    const { stores, analytics } = storesReading(() => 30);
+    const fold = EvaluationAnalyticsFoldProjection.create({
+      store: stores.evaluationAnalyticsStore,
+    });
+    const event = reportedAs({ origin, at: 1_000 });
+    // What a replay does: it applies every event, the ones the live enqueue declines included.
+    const state = fold.apply(fold.init(), event);
+    await stores.evaluationAnalyticsStore.store(state, context);
+    await stores.evaluationAnalyticsStore.storeBatch?.([{ state, context }]);
+    return { queued: fold.options.enqueue?.filter?.(event), rows: analytics.map(({ row }) => row) };
+  };
+
+  describe("when the result is an audit", () => {
+    /** @scenario "An audit result writes no evaluation analytics row" */
+    it("queues no job, and a replay over it writes no row", async () => {
+      await expect(folded("audit")).resolves.toEqual({ queued: false, rows: [] });
+    });
+  });
+
+  describe("when the result is a backfill", () => {
+    /** @scenario "A backfill result still counts in the charts" */
+    it("queues its job and writes its row", async () => {
+      const { queued, rows } = await folded("backfill");
+
+      expect(queued).toBe(true);
+      expect(rows[0]).toMatchObject({ evaluationId: "eval-1", occurredAtMs: 1_000 });
+    });
+  });
+});
+
 describe("given evaluation's fold stores and a trace deleted forever", () => {
   const ofTrace = (traceId: string) => ({ ...run, traceId, label: "personal data" });
   const analyticsOf = (traceId: string) => ({
     ...EvaluationAnalyticsFoldProjection.create({
       store: { store: async () => {}, get: async () => ({ kind: "empty" }) },
     }).init(),
+    evaluationId: "evaluation-1",
     traceId,
     label: "personal data",
   });
@@ -178,9 +279,12 @@ describe("given evaluation's fold stores built over the platform default retenti
       days = 90;
       await stores.evalRunStore.store(run, context);
       await stores.evaluationAnalyticsStore.store(
-        EvaluationAnalyticsFoldProjection.create({
-          store: { store: async () => {}, get: async () => ({ kind: "empty" }) },
-        }).init(),
+        {
+          ...EvaluationAnalyticsFoldProjection.create({
+            store: { store: async () => {}, get: async () => ({ kind: "empty" }) },
+          }).init(),
+          evaluationId: "evaluation-1",
+        },
         context,
       );
 

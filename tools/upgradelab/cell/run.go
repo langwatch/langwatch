@@ -455,6 +455,9 @@ func (cell *run) fromEnvWith(extra map[string]string) []string {
 
 // fromSchema migrates the stores as the old release does before it serves (main: FromStartup).
 func (cell *run) fromSchema(ctx context.Context) error {
+	if appsLayout(cell.options.FromDir) {
+		return cell.appsFromSchema(ctx)
+	}
 	var log []byte
 	defer func() { _ = os.WriteFile(cell.logPath("from-schema"), log, 0o600) }()
 	for _, script := range FromStartup {
@@ -470,6 +473,9 @@ func (cell *run) fromSchema(ctx context.Context) error {
 }
 
 func (cell *run) fromUp(ctx context.Context) error {
+	if appsLayout(cell.options.FromDir) {
+		return cell.appsFromUp(ctx)
+	}
 	dir := filepath.Join(cell.options.FromDir, "platform", "app")
 	base := map[string]string{"PORT": itoa(cell.fromPort)}
 	cell.fromMetricsPort, cell.fromMetricsKey = mustPort(), labMetricsKey()
@@ -537,6 +543,7 @@ func (cell *run) seed(ctx context.Context) error {
 	}
 	email, password := generate.SeedAccount(cell.options.Seed)
 	cell.seeder = seed.NewSeeder(seed.ProductInput{AppURL: cell.url(), Email: email, Password: password, Label: cell.options.Name()})
+	cell.seeder.PlainWire = appsLayout(cell.options.FromDir)
 	if err := cell.seeder.Seed(ctx); err != nil {
 		cell.report.Notes = append(cell.report.Notes, "product seeds: "+err.Error())
 	}
@@ -593,6 +600,9 @@ func (cell *run) basePrompt(ctx context.Context) error {
 // trafficBefore starts the mix and the samplers on main, and lets it run.
 func (cell *run) trafficBefore(ctx context.Context) error {
 	cell.traffic = &Traffic{Client: cell.client, Kinds: Mix(cell.options.Rate), Origin: cell.origin, Hold: cell.options.Hold, RetryUnanswered: cell.profile.StopStart}
+	if appsLayout(cell.options.FromDir) {
+		cell.speakPlain()
+	}
 	trafficCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	cell.stopTraffic = stop
 	cell.trafficDone = make(chan struct{})

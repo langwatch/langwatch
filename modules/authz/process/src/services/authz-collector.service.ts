@@ -5,6 +5,7 @@
  */
 import type { ShareableResourceKind } from "@langwatch/authorization";
 import type {
+  ApiKeyOrigin,
   AuthzPrincipalRef,
   AuthzScopeRef,
   CollectedGrants,
@@ -78,6 +79,7 @@ export class AuthzCollectorService {
         teamId: lineage.teamId,
         organizationId: lineage.organizationId,
         ...(lineage.kind === undefined ? {} : { kind: lineage.kind }),
+        ...personalFactsOf(lineage),
       };
     }
 
@@ -91,7 +93,7 @@ export class AuthzCollectorService {
         type: "team",
         id: teamId,
         organizationId: team.organizationId,
-        ...(team.isPersonal === undefined ? {} : { isPersonal: team.isPersonal }),
+        ...personalFactsOf(team),
         ...(team.name === undefined ? {} : { name: team.name }),
       };
     }
@@ -134,19 +136,31 @@ export class AuthzCollectorService {
       projectId,
       teamId: lineage.teamId,
       organizationId: lineage.organizationId,
+      ...personalFactsOf(lineage),
     };
   }
 
   /**
-   * The user an API key belongs to, for the ADR-092 §9 owner ceiling.
+   * Whose a scope a caller built by hand is. An archived project has no lineage of its own, so
+   * its team answers for it. A scope nothing answers for is personal and nobody's, never shared.
+   */
+  async findPersonalOwner(
+    scope: Exclude<AuthzScopeRef, { type: "organization" }>,
+  ): Promise<{ isPersonal: boolean; ownerUserId: string | null }> {
+    const projectId = scope.type === "resource" ? scope.projectId : scope.id;
+    const teamId = scope.type === "team" ? scope.id : scope.teamId;
+    const project =
+      scope.type === "team" ? null : await this.lineage.findProjectLineage({ projectId });
+    const found = project ?? (await this.lineage.findTeamOrganization({ teamId }));
+    return { isPersonal: found?.isPersonal ?? true, ownerUserId: found?.ownerUserId ?? null };
+  }
+
+  /**
+   * The user an API key belongs to, for the ADR-092 §9 owner ceiling, and who made it.
    * AuthzService asks through here rather than holding its own reader: the
    * collector is the one seam in front of storage.
    */
-  async findApiKeyOwner({
-    apiKeyId,
-  }: {
-    apiKeyId: string;
-  }): Promise<{ userId: string | null } | null> {
+  async findApiKeyOwner({ apiKeyId }: { apiKeyId: string }): Promise<ApiKeyOrigin | null> {
     return this.reader.findApiKeyOwner(apiKeyId);
   }
 
@@ -255,6 +269,7 @@ export class AuthzCollectorService {
           organizationId: scope.organizationId,
           projectId: row.projectId,
         }),
+        ...(row.createdByUserId ? { createdByUserId: row.createdByUserId } : {}),
       }));
   }
 
@@ -466,4 +481,15 @@ export class AuthzCollectorService {
       ),
     );
   }
+}
+
+/** Left out where the lineage does not say, so the rule looks it up rather than guessing. */
+function personalFactsOf({
+  isPersonal,
+  ownerUserId,
+}: {
+  isPersonal?: boolean;
+  ownerUserId?: string | null;
+}): { isPersonal?: boolean; ownerUserId?: string | null } {
+  return isPersonal === undefined ? {} : { isPersonal, ownerUserId: ownerUserId ?? null };
 }

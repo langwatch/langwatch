@@ -8,10 +8,18 @@ type CodingAgentScopePermission = "traces:view" | "cost:view";
 // Cross-project cut resolver; API keys may narrow holder's access, so scope
 // resolved from key's bindings, not holder's; SERVICE keys have no user.
 export type CodingAgentScopeCaller =
-  | { readonly kind: "user"; readonly userId: string }
+  | {
+      readonly kind: "user";
+      readonly userId: string;
+      /** The operator acting as this user; null when nobody is, left out when not known. */
+      readonly impersonatorId?: string | null;
+    }
   | { readonly kind: "apiKey"; readonly apiKeyId: string; readonly userId: string | null };
 
-/** Batch permission resolution; absent answers deny. */
+/**
+ * Batch permission resolution; absent answers deny. The rollup reads what the first permission's
+ * cut holds, so that is what it sees inside personal projects and what gets recorded.
+ */
 export interface CodingAgentScopePermissions {
   projectCuts(input: {
     caller: CodingAgentScopeCaller;
@@ -21,15 +29,15 @@ export interface CodingAgentScopePermissions {
   }): Promise<ReadonlyMap<CodingAgentScopePermission, ReadonlySet<string>>>;
 }
 
+type ScopeAuthz = Pick<AuthzApi, "canBatchPermissionsByIds" | "recordPersonalProjectLooks">;
+
 /** Both permission cuts in ONE batched ask, decided off a single grant snapshot. */
 export class CodingAgentScopePermissionsService implements CodingAgentScopePermissions {
-  static create(peers: {
-    authz: Pick<AuthzApi, "canBatchPermissionsByIds">;
-  }): CodingAgentScopePermissionsService {
+  static create(peers: { authz: ScopeAuthz }): CodingAgentScopePermissionsService {
     return new CodingAgentScopePermissionsService(peers.authz);
   }
 
-  private constructor(private readonly authz: Pick<AuthzApi, "canBatchPermissionsByIds">) {}
+  private constructor(private readonly authz: ScopeAuthz) {}
 
   async projectCuts(input: {
     caller: CodingAgentScopeCaller;
@@ -37,13 +45,15 @@ export class CodingAgentScopePermissionsService implements CodingAgentScopePermi
     projects: readonly CodingAgentScopeProject[];
     permissions: readonly CodingAgentScopePermission[];
   }): Promise<ReadonlyMap<CodingAgentScopePermission, ReadonlySet<string>>> {
+    const { caller, organizationId } = input;
+    const principal =
+      caller.kind === "user"
+        ? ({ type: "user", id: caller.userId } as const)
+        : ({ type: "apiKey", id: caller.apiKeyId } as const);
     const { byPermission } = await this.authz.canBatchPermissionsByIds({
-      principal:
-        input.caller.kind === "user"
-          ? { type: "user", id: input.caller.userId }
-          : { type: "apiKey", id: input.caller.apiKeyId },
+      principal,
       permissions: [...input.permissions],
-      organizationId: input.organizationId,
+      organizationId,
       teams: [],
       projects: input.projects.map((project) => ({
         projectId: project.id,
@@ -51,7 +61,7 @@ export class CodingAgentScopePermissionsService implements CodingAgentScopePermi
       })),
     });
 
-    return new Map(
+    const cuts = new Map(
       input.permissions.map((permission) => [
         permission,
         new Set(
@@ -61,5 +71,18 @@ export class CodingAgentScopePermissionsService implements CodingAgentScopePermi
         ),
       ]),
     );
+    const [permission] = input.permissions;
+    const read = permission && cuts.get(permission);
+    if (permission && read?.size) {
+      await this.authz.recordPersonalProjectLooks({
+        principal,
+        organizationId,
+        projectIds: [...read],
+        permission,
+        impersonatorId: caller.kind === "user" ? caller.impersonatorId : null,
+      });
+    }
+
+    return cuts;
   }
 }
