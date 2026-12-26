@@ -1,7 +1,11 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { nodeDatasetSchema, promptingTechniqueSchema } from "./prompt.field-schemas.ts";
+import {
+  nodeDatasetSchema,
+  outputsSchema,
+  promptingTechniqueSchema,
+} from "./prompt.field-schemas.ts";
 
 export const PROMPT_FEATURE_ID = "prompt" as const;
 export const promptScopeSchema = z.enum(["PROJECT", "ORGANIZATION"]);
@@ -49,7 +53,7 @@ export type PromptInput = z.infer<typeof promptInputSchema>;
 const promptOutputSchemaDefinition = z.object({
   identifier: z.string().min(1),
   type: z.enum(["str", "float", "bool", "json_schema"]),
-  json_schema: z.object({ type: z.string() }).passthrough().optional(),
+  json_schema: outputsSchema.shape.json_schema,
 });
 export interface PromptOutputSchema extends Named<typeof promptOutputSchemaDefinition> {}
 export const promptOutputSchema: PromptOutputSchema = promptOutputSchemaDefinition;
