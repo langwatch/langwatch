@@ -3073,7 +3073,6 @@ export const prismaModelFieldCatalogue = {
     "evaluatorLabel",
     "variables",
     "usesMonitor",
-    "piiPriceConfirmedAt",
     "direction",
     "failureMode",
     "archivedAt",

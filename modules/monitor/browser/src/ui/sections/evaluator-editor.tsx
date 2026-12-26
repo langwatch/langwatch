@@ -23,10 +23,7 @@ import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useGatewayGuardrails } from "../../behavior/use-gateway-guardrails.ts";
 import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useJudgeTestWork } from "../../behavior/use-judge-test-work.ts";
-import {
-  type PriceConfirmations,
-  useKeptPriceConfirmations,
-} from "../../behavior/use-kept-price-confirmations.ts";
+import { useKeptPriceConfirmations } from "../../behavior/use-kept-price-confirmations.ts";
 import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
@@ -170,8 +167,8 @@ function SaveVersion({
   uses: readonly EvaluatorUse[];
   isAsked: boolean;
   onClose: () => void;
-  /** The checks a written version got a yes for; undefined when it needed none. */
-  onPriceAnswer: (given: PriceConfirmations | undefined) => void;
+  /** The evaluations a written version got a yes for; none when it needed no yes. */
+  onPriceAnswer: (monitorIds: readonly string[]) => void;
 }) {
   const host = useMonitorHost();
   const piiPrice = usePiiPriceConfirm();
@@ -194,7 +191,7 @@ function SaveVersion({
     const save = async ({ confirmsPiiPrice }: PiiPriceAnswer) => {
       if (!(await form.save(input))) return;
       onClose();
-      onPriceAnswer(confirmsPiiPrice ? { monitors: starting, guardrails: guarding } : undefined);
+      onPriceAnswer(confirmsPiiPrice ? starting : []);
     };
     const asksPrice = starting.length > 0 || guarding.length > 0 || mayGuard;
     piiPrice.ask({ isPii: asksPrice, run: (answer) => void save(answer) });
@@ -293,11 +290,7 @@ export function EvaluatorEditor({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isTestWide, setIsTestWide] = useState(false);
   const versions = useEvaluatorVersions({ projectId, evaluatorId: saved?.id });
-  const gateway = useGatewayGuardrails({
-    projectId,
-    enabled: saved !== undefined,
-    onError: (error) => host.failed({ error, fallbackTitle: "Couldn't confirm the price" }),
-  });
+  const gateway = useGatewayGuardrails({ projectId, enabled: saved !== undefined });
   const shared = useSharedQueries();
   const test = useJudgeTestWork({ evaluatorId: saved?.id });
   const form = useEvaluatorForm({
@@ -316,7 +309,6 @@ export function EvaluatorEditor({
   });
   const keepPriceAnswer = useKeptPriceConfirmations({
     projectId,
-    gateway,
     isSaved: !form.isSaving && form.pendingLabels.length === 0,
   });
   const price = useJudgePrice({ projectId, form });

@@ -24,15 +24,6 @@ export abstract class GatewayGuardrailRepository {
     input: GatewayGuardrailUpdateRow,
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayGuardrailResource>;
-  /**
-   * Keeps the yes to the price and leaves the version of the row as it was, so an edit that is
-   * open goes on.
-   * @throws GatewayGuardrailChangedError when the live row is not the one read at `readAt`.
-   */
-  abstract confirmPiiPrice(
-    input: { id: string; projectId: string; readAt: Instant; confirmedAt: Instant },
-    transaction?: GatewayPersistenceTransaction,
-  ): Promise<GatewayGuardrailResource>;
   abstract archive(
     input: ArchiveGatewayGuardrailInput,
     transaction?: GatewayPersistenceTransaction,
@@ -54,17 +45,10 @@ export type GatewayGuardrailCreateRow = Omit<
   CreateGatewayGuardrailInput,
   "evaluatorLabel" | "variables"
 > &
-  Pick<GatewayGuardrailResource, "evaluatorLabel" | "variables" | "usesMonitor"> & {
-    piiPriceConfirmedAt?: Instant | null;
-  };
-
-/** An edit, and the yes to the price it gives or takes away. */
-export type GatewayGuardrailChange = UpdateGatewayGuardrailInput & {
-  piiPriceConfirmedAt?: Instant | null;
-};
+  Pick<GatewayGuardrailResource, "evaluatorLabel" | "variables" | "usesMonitor">;
 
 /** An edit, with the `updatedAt` of the row it was checked against. */
-export type GatewayGuardrailUpdateRow = GatewayGuardrailChange & { readAt: Instant };
+export type GatewayGuardrailUpdateRow = UpdateGatewayGuardrailInput & { readAt: Instant };
 
 /** What running one guardrail needs off its row. */
 export type GatewayGuardrailCheckRow = {

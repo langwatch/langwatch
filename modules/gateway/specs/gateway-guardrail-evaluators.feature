@@ -135,53 +135,35 @@ Feature: A gateway guardrail runs an evaluator at a label
     itself starts to run it, as the online evaluation editor does.
 
     @unit
-    Scenario: The yes to the price is kept on the guardrail it was given for
-      Given PII detection and two new guardrails on it, one saved with a yes to the price
-      Then only that one has a yes to the price
-
-    @unit
     Scenario: A guardrail on PII detection needs the plan
       Given a project whose plan does not include PII detection
       When a guardrail is created on it, or one on another evaluator is moved to it
       Then it is refused with "pii_model_plan_required"
 
     @unit
-    Scenario: A paid plan needs no yes to run PII detection
-      Given a project on a paid plan
-      When a guardrail on PII detection is created with no yes to the price
-      Then it is saved, runs, and is listed as PII detection without a yes
-
-    @unit
-    Scenario: A yes on a guardrail that does not detect personal data is not kept
-      Given a guardrail on PII detection with a yes to the price
-      When it is moved to a decision judge
-      Then its yes is gone
-      And a yes given for the decision judge is not kept
+    Scenario: A guardrail on PII detection is saved when its plan is not known
+      Given a project whose plan cannot be read, or a server with no PII model
+      When a guardrail is created on PII detection
+      Then it is saved, and each of its checks asks again whether it is paid for
 
     @unit
     Scenario: The other edits of a PII guardrail ask nothing about its plan
       Given a guardrail on PII detection in a project whose plan ended
       When its name, direction or failure mode is edited
-      Then the edit is saved and its yes stays
+      Then the edit is saved
 
     @unit
     Scenario: PII detection is read at the guardrail's label
       Given an evaluator whose latest version is a decision judge and whose "production" detects PII
-      Then a guardrail at "production" is listed as PII detection and one at the latest version is not
-
-    @unit
-    Scenario: A yes on its own changes nothing else of the guardrail
-      Given a guardrail on PII detection that a key runs, and a drawer opened on it
-      When a yes to its price is given from the list
-      Then the yes is kept and audited, and the key's configuration is not announced as changed
-      And the drawer can still be saved
+      And a project whose plan does not include PII detection
+      Then a guardrail at "production" is refused and one at the latest version is saved
 
     @integration
     Scenario: The drawer shows the price before a guardrail starts PII detection
       Given the editor flag is on
       When a new guardrail on PII detection is saved, or one on another evaluator is moved to it
       Then the price is asked before anything is written
-      And a yes is sent with the guardrail
+      And a yes saves the guardrail
       And closing the question writes nothing and keeps the drawer open
 
     @integration
@@ -189,13 +171,6 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given the editor flag is on
       When a guardrail on a decision judge is saved, or a PII guardrail is only renamed
       Then no price is asked
-
-    @integration
-    Scenario: A PII guardrail without a yes offers its price again
-      Given a guardrail that names PII detection itself and has no yes to its price
-      When a member who may manage guardrails opens the list or the drawer
-      Then it offers to confirm the price, and confirming saves the yes on that guardrail
-      And one with a yes, one made on a monitor and one on another evaluator offer nothing
 
   Rule: Running it
 

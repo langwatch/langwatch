@@ -596,47 +596,6 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
     });
   });
 
-  describe("when a yes to the price of PII detection is kept", () => {
-    const EDITED_AT = fromDate(new Date("2026-12-26T10:00:00.123Z"));
-    const guardrailRead = async (id: string) => {
-      const scope = { projectId: PROJECT_ID, evaluatorId: EVALUATOR_ID };
-      await createGuardrail({ id, ...scope, direction: "PRE", failureMode: "FAIL_CLOSED" });
-      await prisma.gatewayGuardrail.update({
-        where: { id, projectId: PROJECT_ID },
-        data: { updatedAt: toDate(EDITED_AT) },
-      });
-    };
-
-    it("leaves the version an open form was filled from", async () => {
-      const id = `gr-yes-${suffix}`;
-      await guardrailRead(id);
-      const confirmedAt = nowInstant();
-      const kept = { id, projectId: PROJECT_ID, readAt: EDITED_AT, confirmedAt };
-
-      const row = await guardrails.confirmPiiPrice(kept);
-
-      expect(row.piiPriceConfirmedAt).toEqual(toDate(confirmedAt));
-      expect(row.updatedAt).toEqual(toDate(EDITED_AT));
-      expect(await guardrails.findById({ id, projectId: PROJECT_ID })).toEqual(row);
-    });
-
-    it("is refused on a guardrail edited since, and dropped by an edit that takes it away", async () => {
-      const id = `gr-yes-late-${suffix}`;
-      await guardrailRead(id);
-      const confirmedAt = nowInstant();
-      const scope = { id, projectId: PROJECT_ID };
-      await guardrails.confirmPiiPrice({ ...scope, readAt: EDITED_AT, confirmedAt });
-      const edit = { ...scope, actorUserId: USER_ID, readAt: EDITED_AT };
-
-      const edited = await guardrails.update({ ...edit, piiPriceConfirmedAt: null });
-
-      expect(edited.piiPriceConfirmedAt).toBeNull();
-      await expect(
-        guardrails.confirmPiiPrice({ ...scope, readAt: EDITED_AT, confirmedAt }),
-      ).rejects.toMatchObject({ code: "gateway_guardrail_changed" });
-    });
-  });
-
   describe("when the unit of work an edit and an archive belong to fails", () => {
     it.each(["update", "archive"] as const)(
       "leaves the guardrail as it was on %s",

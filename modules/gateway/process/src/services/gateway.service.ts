@@ -18,7 +18,6 @@ import {
   type GatewayBudgetWithSeats,
   type ArchiveGatewayCacheRuleInput,
   type ArchiveGatewayGuardrailInput,
-  type ConfirmGatewayGuardrailPiiPriceInput,
   type CreateGatewayCacheRuleInput,
   type CreateGatewayGuardrailInput,
   type GatewayCacheRuleCursor,
@@ -27,7 +26,6 @@ import {
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
-  type ListedGatewayGuardrail,
   type GatewayResolvedBudget,
   type ResetGatewayBudgetInput,
   type UpdateGatewayCacheRuleInput,
@@ -103,7 +101,13 @@ export class GatewayService {
     cacheRules: GatewayCacheRuleService;
     guardrails: GatewayGuardrailService;
   }): GatewayService {
-    return new GatewayService(input);
+    return new GatewayService({
+      repository: input.repository,
+      projects: input.projects,
+      organizations: input.organizations,
+      cacheRules: input.cacheRules,
+      guardrails: input.guardrails,
+    });
   }
 
   async checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult> {
@@ -322,7 +326,7 @@ export class GatewayService {
     return this.cacheRules.archive(input);
   }
 
-  guardrailList(projectId: string): Promise<ListedGatewayGuardrail[]> {
+  guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {
     return this.guardrails.list(projectId);
   }
 
@@ -351,12 +355,6 @@ export class GatewayService {
 
   guardrailUpdate(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
     return this.guardrails.update(input);
-  }
-
-  guardrailConfirmPiiPrice(
-    input: ConfirmGatewayGuardrailPiiPriceInput,
-  ): Promise<GatewayGuardrailResource> {
-    return this.guardrails.confirmPiiPrice(input);
   }
 
   guardrailArchive(input: ArchiveGatewayGuardrailInput): Promise<void> {

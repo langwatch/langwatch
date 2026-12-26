@@ -4,7 +4,6 @@ export {
   OnlineEvaluationDeleteNoteToken,
   OnlineEvaluationFollowUpActionsToken,
   OnlineEvaluationReplicateNoteToken,
-  PiiPriceConfirmToken,
   PiiPriceQuestionToken,
   type EvaluatorEditorPageProps,
   type OnlineEvaluationDeleteNoteProps,
@@ -12,6 +11,5 @@ export {
   type OnlineEvaluationReplicateNoteProps,
   type OnlineEvaluationSavedHandler,
   type PiiPriceAnswer,
-  type PiiPriceConfirmProps,
   type PiiPriceQuestionProps,
 } from "./monitor-lent.ts";

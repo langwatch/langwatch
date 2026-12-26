@@ -99,9 +99,6 @@ class TestGuardrailRepository extends GatewayGuardrailRepository {
   override update(): Promise<GatewayGuardrailResource> {
     return Promise.reject(new Error("not used by this test"));
   }
-  override confirmPiiPrice(): Promise<GatewayGuardrailResource> {
-    return Promise.reject(new Error("not used by this test"));
-  }
   override archive(): Promise<void> {
     return Promise.reject(new Error("not used by this test"));
   }

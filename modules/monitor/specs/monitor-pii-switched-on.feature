@@ -303,7 +303,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an evaluator that a gateway guardrail names itself, with no online evaluation on it
     When a member saves a version of it that starts PII detection there
     Then the price is asked before anything is written
-    And the yes is kept on each such guardrail, and on none made on a monitor or at a label that stays
+    And no price is asked for one made on a monitor, or at a label that stays
 
   @integration
   Scenario: The evaluator page asks the price when it cannot read the gateway guardrails

@@ -96,7 +96,6 @@ import {
   type UpdateGatewayA2aTargetInput,
   type UpdateProjectGatewayA2aTargetInput,
   type ArchiveGatewayGuardrailInput,
-  type ConfirmGatewayGuardrailPiiPriceInput,
   type CreateGatewayBudgetInput,
   type CreateGatewayCacheRuleInput,
   type CreateGatewayGuardrailInput,
@@ -143,7 +142,6 @@ import {
   type GatewayUsageSummary,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
-  type ListedGatewayGuardrail,
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
   type GatewayBudgetScopeTarget,
@@ -2420,7 +2418,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.budgetDecisions.reset(input);
   }
 
-  listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]> {
+  listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]> {
     return this.#dependencies.budgetDecisions.guardrailList(projectId);
   }
 
@@ -2449,12 +2447,6 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
     return this.#dependencies.budgetDecisions.guardrailUpdate(input);
-  }
-
-  confirmGuardrailPiiPrice(
-    input: ConfirmGatewayGuardrailPiiPriceInput,
-  ): Promise<GatewayGuardrailResource> {
-    return this.#dependencies.budgetDecisions.guardrailConfirmPiiPrice(input);
   }
 
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void> {

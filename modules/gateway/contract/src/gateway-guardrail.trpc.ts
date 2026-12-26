@@ -13,7 +13,6 @@ import {
   gatewayGuardrailFailureModeSchema,
   gatewayGuardrailResourceSchema,
   gatewayGuardrailVariablesSchema,
-  listedGatewayGuardrailSchema,
 } from "./gateway-guardrail.ts";
 
 const projectScopeSchema = z.object({ projectId: z.string() });
@@ -28,7 +27,6 @@ const guardrailCreateInputSchema = z.object({
   variables: gatewayGuardrailVariablesSchema.optional(),
   direction: gatewayGuardrailDirectionSchema,
   failureMode: gatewayGuardrailFailureModeSchema.optional(),
-  confirmsPiiPrice: z.literal(true).optional(),
 });
 
 const guardrailUpdateInputSchema = z.object({
@@ -41,7 +39,6 @@ const guardrailUpdateInputSchema = z.object({
   variables: gatewayGuardrailVariablesSchema.optional(),
   direction: gatewayGuardrailDirectionSchema.optional(),
   failureMode: gatewayGuardrailFailureModeSchema.optional(),
-  confirmsPiiPrice: z.literal(true).optional(),
   seenUpdatedAt: z.coerce.date().optional(),
 });
 
@@ -57,7 +54,7 @@ const guardrailArchivedSchema = z.object({ ok: z.literal(true) }).strict();
 export const gatewayGuardrailTrpc = defineTrpcContract("gatewayGuardrails")
   .query("list")
   .withInput(projectScopeSchema)
-  .withOutput(listedGatewayGuardrailSchema.array())
+  .withOutput(gatewayGuardrailResourceSchema.array())
 
   .query("get")
   .withInput(guardrailIdSchema)
@@ -79,11 +76,6 @@ export const gatewayGuardrailTrpc = defineTrpcContract("gatewayGuardrails")
 
   .mutation("update")
   .withInput(guardrailUpdateInputSchema)
-  .withOutput(gatewayGuardrailResourceSchema)
-
-  /** Keeps a yes to the price of PII detection and changes nothing else. */
-  .mutation("confirmPiiPrice")
-  .withInput(guardrailIdSchema)
   .withOutput(gatewayGuardrailResourceSchema)
 
   .mutation("archive")

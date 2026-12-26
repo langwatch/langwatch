@@ -193,19 +193,12 @@ const PREVIEWED = [
 
 vi.mock("@langwatch/gateway-client", () => ({
   gatewayClient: {
-    useUtils: () => ({ gatewayGuardrails: { list: { invalidate: () => Promise.resolve() } } }),
     gatewayGuardrails: {
       list: {
         useQuery: () =>
           store.guardrailsError
             ? { ...failedRead("guardrails"), error: store.guardrailsError }
             : read(store.guardrails),
-      },
-      confirmPiiPrice: {
-        useMutation: () => ({
-          mutate: (input: Input) =>
-            store.writes.push({ procedure: "gatewayGuardrails.confirmPiiPrice", input }),
-        }),
       },
     },
   },
@@ -1418,6 +1411,8 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     expect(store.writes).toEqual([]);
   });
 
+  /** A gateway guardrail that names the evaluator itself, at its latest version. */
+  const NAMING = { evaluatorId: "evaluator_1", evaluatorLabel: null, usesMonitor: false };
   const savePii = async () => {
     renderSaved();
     await user().click(await screen.findByTestId("engine-pii"));
@@ -1426,25 +1421,28 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
   };
 
   /** @scenario "The evaluator page counts the gateway guardrails that name the evaluator" */
-  it("asks the price for a gateway guardrail, and keeps the yes on it alone", async () => {
-    const naming = { evaluatorId: "evaluator_1", evaluatorLabel: null, usesMonitor: false };
-    store.guardrails = [
-      { ...naming, id: "gr_latest" },
-      { ...naming, id: "gr_production", evaluatorLabel: "production" },
-      { ...naming, id: "gr_monitor", usesMonitor: true },
-      { ...naming, id: "gr_other", evaluatorId: "evaluator_2" },
-    ];
+  it("asks the price for a gateway guardrail that gets the version", async () => {
+    store.guardrails = [{ ...NAMING, id: "gr_latest" }];
     await savePii();
 
     await screen.findByTestId("pii-price-dialog");
     expect(store.writes).toEqual([]);
     await user().click(await screen.findByTestId("pii-switch-on"));
-    await waitFor(() => expect(store.writes).toHaveLength(2));
-    expect(store.writes.map(({ procedure }) => procedure)).toEqual([
-      "evaluators.update",
-      "gatewayGuardrails.confirmPiiPrice",
-    ]);
-    expect(store.writes[1]?.input).toEqual({ projectId: "proj-1", id: "gr_latest" });
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
+    expect(store.writes).toHaveLength(1);
+  });
+
+  /** @scenario "The evaluator page counts the gateway guardrails that name the evaluator" */
+  it("asks no price for a gateway guardrail that does not get the version", async () => {
+    store.guardrails = [
+      { ...NAMING, id: "gr_production", evaluatorLabel: "production" },
+      { ...NAMING, id: "gr_monitor", usesMonitor: true },
+      { ...NAMING, id: "gr_other", evaluatorId: "evaluator_2" },
+    ];
+    await savePii();
+
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
   /** @scenario "The evaluator page asks the price when it cannot read the gateway guardrails" */

@@ -13,7 +13,6 @@ import type {
 } from "@langwatch/gateway-contract";
 import { type FormEvent, useId, useState } from "react";
 
-import { useGatewayHost } from "../../../../model/gateway-host.ts";
 import { hasGuardrailProblems, useGuardrailForm } from "../../behavior/use-guardrail-form.ts";
 import { useGuardrailPiiPriceAsk } from "../../behavior/use-guardrail-pii-price.tsx";
 import { useSaveGuardrail } from "../../behavior/use-save-guardrail.ts";
@@ -21,12 +20,11 @@ import {
   type EditableGuardrail,
   GUARDRAIL_FAILURE,
   GUARDRAIL_MOMENT,
-  guardrailPiiPriceOf,
   guardrailRefusalText,
+  startsPiiDetection,
 } from "../../model/guardrail-choices.ts";
 import { GuardrailEvaluatorFields } from "../blocks/guardrail-evaluator-fields.tsx";
 import { GuardrailVariablesFields } from "../blocks/guardrail-variables-fields.tsx";
-import { GuardrailPiiPrice } from "./guardrail-pii-price.tsx";
 
 const MOMENTS: readonly GatewayGuardrailDirection[] = ["PRE", "POST", "STREAM_CHUNK"];
 const FAILURES: readonly GatewayGuardrailFailureMode[] = ["FAIL_CLOSED", "FAIL_OPEN"];
@@ -57,14 +55,7 @@ export function EvaluatorGuardrailDrawer({
     virtualKeyId,
     onClose,
   });
-  const canManage = useGatewayHost().hasPermission("gatewayGuardrails:manage");
   const price = useGuardrailPiiPriceAsk({ projectId });
-  const priceNeeded = guardrailPiiPriceOf({
-    guardrail,
-    confirmedAt: current?.piiPriceConfirmedAt,
-    version,
-    choice: values,
-  });
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -81,8 +72,8 @@ export function EvaluatorGuardrailDrawer({
       failureMode: values.failureMode,
     };
     price.ask({
-      startsPii: priceNeeded === "asked_on_save",
-      run: (answer) => void save({ ...write, ...answer }),
+      startsPii: startsPiiDetection({ guardrail, version, choice: values }),
+      run: () => void save(write),
     });
   };
 
@@ -136,9 +127,6 @@ export function EvaluatorGuardrailDrawer({
             </Field.Root>
 
             <GuardrailEvaluatorFields form={form} isAttempted={isAttempted} />
-            {guardrail && canManage && priceNeeded === "unconfirmed" && (
-              <GuardrailPiiPrice projectId={projectId} guardrail={guardrail} />
-            )}
 
             <Field.Root required>
               <Field.Label>When it runs</Field.Label>

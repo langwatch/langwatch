@@ -6531,8 +6531,6 @@ model GatewayGuardrail {
   variables   Json?
   /// Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285.
   usesMonitor Boolean                     @default(true)
-  /// When a member said yes to its PII price in the app; one made on a monitor keeps it there.
-  piiPriceConfirmedAt DateTime?
   direction   GatewayGuardrailDirection
   failureMode GatewayGuardrailFailureMode @default(FAIL_CLOSED)
 

@@ -30,7 +30,6 @@ import { useOrganizationTeamProject } from "../../../behavior/gateway-session.ts
 import { useCloseGatewayDrawer } from "../../../behavior/use-close-gateway-drawer.ts";
 import { useGuardrailSaveFailure } from "../../../features/guardrails/behavior/use-save-guardrail.ts";
 import { EvaluatorGuardrailDrawer } from "../../../features/guardrails/ui/sections/evaluator-guardrail-drawer.tsx";
-import { GuardrailPiiPrice } from "../../../features/guardrails/ui/sections/guardrail-pii-price.tsx";
 import { useGatewayHost } from "../../../model/gateway-host.ts";
 import { Link } from "../../../ui/elements/gateway-link.tsx";
 import AiGatewayLayout from "../../../ui/sections/gateway-layout.tsx";
@@ -43,8 +42,6 @@ type GuardrailRow = {
   evaluatorId: string;
   evaluatorLabel?: string | null;
   usesMonitor?: boolean;
-  detectsPii?: boolean;
-  piiPriceConfirmedAt?: string | null;
   direction: GatewayGuardrailDirection;
   failureMode: GatewayGuardrailFailureMode;
   archivedAt: string | Instant | null;
@@ -198,7 +195,6 @@ function GuardrailsPage() {
           )}
           {showGuardrails && (
             <GuardrailsTable
-              projectId={projectId}
               rows={activeRows}
               evaluatorOf={evaluatorOf}
               canManage={canManage}
@@ -251,14 +247,12 @@ function GuardrailsEmptyState({
 type GuardrailEvaluator = { id: string; name: string; slug: string | null };
 
 function GuardrailsTable({
-  projectId,
   rows,
   evaluatorOf,
   canManage,
   onEdit,
   onArchive,
 }: {
-  projectId: string;
   rows: GuardrailRow[];
   evaluatorOf: (row: GuardrailRow) => GuardrailEvaluator | undefined;
   canManage: boolean;
@@ -313,9 +307,6 @@ function GuardrailsTable({
                   <Text fontSize="xs" color="fg.muted" fontFamily="mono">
                     {row.evaluatorId}
                   </Text>
-                )}
-                {canManage && row.detectsPii && !row.piiPriceConfirmedAt && (
-                  <GuardrailPiiPrice projectId={projectId} guardrail={row} />
                 )}
               </ListTable.Cell>
               <ListTable.Cell>

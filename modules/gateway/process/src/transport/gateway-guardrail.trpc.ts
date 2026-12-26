@@ -38,7 +38,6 @@ export const gatewayGuardrailTrpcTransport: TrpcRouterDeclaration<
       variables: input.variables,
       direction: input.direction,
       failureMode: input.failureMode,
-      confirmsPiiPrice: input.confirmsPiiPrice,
       actorUserId: actor.id,
     }),
   )
@@ -56,18 +55,7 @@ export const gatewayGuardrailTrpcTransport: TrpcRouterDeclaration<
       variables: input.variables,
       direction: input.direction,
       failureMode: input.failureMode,
-      confirmsPiiPrice: input.confirmsPiiPrice,
       seenUpdatedAt: input.seenUpdatedAt,
-      actorUserId: actor.id,
-    }),
-  )
-
-  .procedure("confirmPiiPrice")
-  .withPermission("gatewayGuardrails:manage")
-  .handle(({ app, input, actor }) =>
-    app.confirmGuardrailPiiPrice({
-      id: input.id,
-      projectId: input.projectId,
       actorUserId: actor.id,
     }),
   )

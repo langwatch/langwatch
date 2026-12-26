@@ -9,21 +9,14 @@ import { gatewayClient } from "@langwatch/gateway-client";
 export function useGatewayGuardrails({
   projectId,
   enabled,
-  onError,
 }: {
   projectId: string;
   enabled: boolean;
-  onError: (error: unknown) => void;
 }) {
-  const utils = gatewayClient.useUtils();
   const query = gatewayClient.gatewayGuardrails.list.useQuery(
     { projectId },
     { enabled, retry: false },
   );
-  const confirm = gatewayClient.gatewayGuardrails.confirmPiiPrice.useMutation({
-    onSuccess: () => void utils.gatewayGuardrails.list.invalidate({ projectId }),
-    onError,
-  });
   const isForbidden = query.isError && isForbiddenAnswer(query.error);
   return {
     guardrails: (query.data ?? [])
@@ -36,7 +29,5 @@ export function useGatewayGuardrails({
       })),
     isFailed: query.isError && !query.data && !isForbidden,
     isRead: query.isError || !!query.data,
-    /** Keeps the yes to the price of PII detection on one of them. */
-    confirmPiiPrice: (id: string) => confirm.mutate({ projectId, id }),
   };
 }

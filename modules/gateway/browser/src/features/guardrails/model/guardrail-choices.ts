@@ -24,17 +24,11 @@ export type EditableGuardrail = Pick<
 > & {
   /** As the wire carries it. */
   updatedAt: string;
-  piiPriceConfirmedAt?: string | null;
 };
 
 /** What a filled-in form sends. */
-export type GuardrailWrite = Omit<
-  EditableGuardrail,
-  "id" | "variables" | "updatedAt" | "piiPriceConfirmedAt"
-> & {
+export type GuardrailWrite = Omit<EditableGuardrail, "id" | "variables" | "updatedAt"> & {
   variables: GatewayGuardrailVariables;
-  /** A yes to the price of PII detection, sent with the choice that starts it. */
-  confirmsPiiPrice?: true;
 };
 
 type GuardrailCheckChoice = Pick<
@@ -61,23 +55,19 @@ export function isSameGuardrailCheck({
   );
 }
 
-/** Whether the version chosen is what the guardrail runs already, and the price it still needs. */
-export function guardrailPiiPriceOf({
+/** Whether saving the form starts PII detection in a guardrail that does not run it yet. */
+export function startsPiiDetection({
   guardrail,
-  confirmedAt,
   version,
   choice,
 }: {
   /** The guardrail being edited; null for a new one. */
   guardrail: EditableGuardrail | null;
-  confirmedAt: unknown;
   version: GatewayGuardrailEvaluator | undefined;
   choice: { evaluatorId: string; label: string | null };
-}): "asked_on_save" | "unconfirmed" | null {
-  if (!version?.detectsPii || confirmedAt) return null;
-  const isRunning =
-    guardrail?.evaluatorId === choice.evaluatorId && guardrail.evaluatorLabel === choice.label;
-  return isRunning ? "unconfirmed" : "asked_on_save";
+}): boolean {
+  if (!version?.detectsPii) return false;
+  return guardrail?.evaluatorId !== choice.evaluatorId || guardrail.evaluatorLabel !== choice.label;
 }
 
 /** What an edit sends: only what changed, and what the check runs as one choice. */

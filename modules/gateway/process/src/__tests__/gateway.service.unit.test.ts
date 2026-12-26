@@ -123,9 +123,6 @@ class EmptyGuardrailRepository extends GatewayGuardrailRepository {
   findBundleEntries(): never {
     throw new Error("not used");
   }
-  confirmPiiPrice(): never {
-    throw new Error("not used");
-  }
   findById(): never {
     throw new Error("not used");
   }

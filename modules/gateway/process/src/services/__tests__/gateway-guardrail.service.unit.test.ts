@@ -85,13 +85,10 @@ function catalogueWith({
     });
   const edit = (input: Omit<UpdateGatewayGuardrailInput, "projectId" | "actorUserId">) =>
     service().update({ projectId: PROJECT_ID, actorUserId: "user-1", ...input });
-  const confirmPiiPrice = (id: string) =>
-    service().confirmPiiPrice({ id, projectId: PROJECT_ID, actorUserId: "user-1" });
   return {
     service,
     create,
     edit,
-    confirmPiiPrice,
     flag,
     plan,
     listEnabledGuardrailMonitors,
@@ -418,20 +415,6 @@ describe("GatewayGuardrailService", () => {
       moved: { versions: [pii, decisionJudge], labels: { production: 1 } },
     };
     const NO_PLAN: PiiEvaluationAccess = { kind: "plan_required", selfHosted: false };
-    const listed = async ({ service }: Pick<ReturnType<typeof catalogueWith>, "service">) =>
-      service().list(PROJECT_ID);
-
-    /** @scenario "The yes to the price is kept on the guardrail it was given for" */
-    it("keeps the yes on the one it came with", async () => {
-      const catalogue = catalogueWith({ seeds: SEEDS });
-      await catalogue.create({ evaluatorId: "pii", name: "asked", confirmsPiiPrice: true });
-      await catalogue.create({ evaluatorId: "pii", name: "unasked" });
-
-      expect(await listed(catalogue)).toMatchObject([
-        { name: "asked", detectsPii: true, piiPriceConfirmedAt: expect.any(Date) },
-        { name: "unasked", detectsPii: true, piiPriceConfirmedAt: null },
-      ]);
-    });
 
     /** @scenario "A guardrail on PII detection needs the plan" */
     it.each<[string, PiiEvaluationAccess]>([
@@ -442,95 +425,45 @@ describe("GatewayGuardrailService", () => {
       const { create, edit } = catalogueWith({ seeds: SEEDS, piiAccess });
       const refused = { code: "pii_model_plan_required" };
 
-      await expect(create({ evaluatorId: "pii", confirmsPiiPrice: true })).rejects.toMatchObject(
-        refused,
-      );
+      await expect(create({ evaluatorId: "pii" })).rejects.toMatchObject(refused);
       const { id } = await create({ evaluatorId: "judge" });
       await expect(edit({ id, evaluatorId: "pii" })).rejects.toMatchObject(refused);
     });
 
-    /** @scenario "A paid plan needs no yes to run PII detection" */
-    it.each<PiiEvaluationAccess>([
-      { kind: "available" },
-      { kind: "not_configured" },
-      { kind: "unknown" },
-    ])("saves one with no yes when the access is $kind", async (piiAccess) => {
-      const { create } = catalogueWith({ seeds: SEEDS, piiAccess });
+    /** @scenario "A guardrail on PII detection is saved when its plan is not known" */
+    it.each<PiiEvaluationAccess>([{ kind: "not_configured" }, { kind: "unknown" }])(
+      "saves one when the access is $kind",
+      async (piiAccess) => {
+        const { create } = catalogueWith({ seeds: SEEDS, piiAccess });
 
-      await expect(create({ evaluatorId: "pii" })).resolves.toMatchObject({
-        piiPriceConfirmedAt: null,
-      });
-    });
-
-    /** @scenario "A yes on a guardrail that does not detect personal data is not kept" */
-    it("drops the yes with the evaluator it was given for", async () => {
-      const { create, edit, confirmPiiPrice } = catalogueWith({ seeds: SEEDS });
-      const { id } = await create({ evaluatorId: "pii", confirmsPiiPrice: true });
-      const none = { piiPriceConfirmedAt: null };
-
-      await expect(
-        edit({ id, evaluatorId: "judge", confirmsPiiPrice: true }),
-      ).resolves.toMatchObject(none);
-      await expect(confirmPiiPrice(id)).resolves.toMatchObject(none);
-      await expect(create({ evaluatorId: "judge", confirmsPiiPrice: true })).resolves.toMatchObject(
-        none,
-      );
-    });
+        await expect(create({ evaluatorId: "pii" })).resolves.toMatchObject({ evaluatorId: "pii" });
+      },
+    );
 
     /** @scenario "The other edits of a PII guardrail ask nothing about its plan" */
     it.each([{ name: "Renamed" }, { direction: "POST" }, { failureMode: "FAIL_OPEN" }] as const)(
-      "saves %o after the plan ended, and keeps the yes",
+      "saves %o after the plan ended",
       async (change) => {
         const { create, edit, plan } = catalogueWith({ seeds: SEEDS });
         const { id } = await create({
           evaluatorId: "pii",
           variables: { output: "input" },
-          confirmsPiiPrice: true,
         });
         plan.access = NO_PLAN;
 
-        await expect(edit({ id, ...change })).resolves.toMatchObject({
-          ...change,
-          piiPriceConfirmedAt: expect.any(Date),
-        });
+        await expect(edit({ id, ...change })).resolves.toMatchObject(change);
       },
     );
 
     /** @scenario "PII detection is read at the guardrail's label" */
-    it("reads it at the label in the list", async () => {
-      const catalogue = catalogueWith({ seeds: SEEDS });
-      await catalogue.create({ evaluatorId: "moved", name: "a", evaluatorLabel: "production" });
-      await catalogue.create({ evaluatorId: "moved", name: "b" });
+    it("needs the plan only at the label whose version detects it", async () => {
+      const { create } = catalogueWith({ seeds: SEEDS, piiAccess: NO_PLAN });
 
-      expect(await listed(catalogue)).toMatchObject([
-        { name: "a", detectsPii: true },
-        { name: "b", detectsPii: false },
-      ]);
-    });
-
-    /** @scenario "A yes on its own changes nothing else of the guardrail" */
-    it("keeps the yes and leaves an open form and the key as they were", async () => {
-      const { create, edit, confirmPiiPrice, repositories } = catalogueWith({ seeds: SEEDS });
-      const before = await create({ evaluatorId: "pii" });
-      const { id, updatedAt: seenUpdatedAt } = before;
-      const seed = memoryVirtualKeySeed({ id: "vk-1", name: "key", organizationId: "org-1" });
-      await repositories.virtualKeys.create({
-        ...seed,
-        config: { guardrailAttachments: [{ direction: "pre", guardrailIds: [id] }] },
-        traceProjectId: PROJECT_ID,
-      });
-      const audited = vi.spyOn(repositories.audit, "append");
-
-      await expect(confirmPiiPrice(id)).resolves.toEqual({
-        ...before,
-        piiPriceConfirmedAt: expect.any(Date),
-      });
-
-      expect(audited).toHaveBeenCalledOnce();
-      expect((await repositories.changeEvents.since("org-1", 0n)).events).toEqual([]);
-      await expect(edit({ id, seenUpdatedAt, name: "Renamed" })).resolves.toMatchObject({
-        name: "Renamed",
-        piiPriceConfirmedAt: expect.any(Date),
+      await expect(
+        create({ evaluatorId: "moved", evaluatorLabel: "production" }),
+      ).rejects.toMatchObject({ code: "pii_model_plan_required" });
+      await expect(create({ evaluatorId: "moved" })).resolves.toMatchObject({
+        evaluatorId: "moved",
       });
     });
   });
