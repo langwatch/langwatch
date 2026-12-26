@@ -143,6 +143,18 @@ Feature: Passkeys - the fastest way in, and the one phishing cannot take
     Then nothing is offered
     But on a later sign-in the offer is made
 
+  # The sign-up session is not the only way in on the first day: a member who
+  # joins by invitation lands on the first page of the product, and a second
+  # sign-in minutes later is no later in any sense that matters to them. The
+  # offer is for somebody who comes back, so it waits until the account is a
+  # day old.
+  @unit
+  Scenario: The offer waits a day after the account was made
+    Given "sam" made their account less than a day ago and holds neither
+    When the signed-in shell asks what to offer "sam" on any session
+    Then nothing is offered
+    But once the account is a day old the offer is made
+
   # ADR-120's rule is that a passkey is offered where it REPLACES a password.
   # Somebody who just signed in through their employer's identity provider did
   # not type one and cannot stop typing one, and somebody who signed in with a

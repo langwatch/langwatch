@@ -3,6 +3,7 @@
  * sharing one test in sequence — adding the passkey (#4) is the only way
  * to get an account whose sign-in #5 and #9 can then observe.
  */
+import { ageAccountOf, closeDb } from "./db";
 import { expect, test } from "./fixtures";
 import {
   FRONT_DOOR_PASSWORD,
@@ -16,6 +17,10 @@ import {
 import { addVirtualAuthenticator, removeVirtualAuthenticator } from "./webauthn";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+
+test.afterAll(async () => {
+  await closeDb();
+});
 
 test.describe("Passkeys", () => {
   /**
@@ -31,6 +36,7 @@ test.describe("Passkeys", () => {
    */
   // @scenario "Registering a passkey from settings adds a way in"
   // @scenario "The passkey offer follows a password, not a federated sign-in"
+  // @scenario "The offer waits a day after the account was made"
   // @scenario "The passkey relying party is the deployment's public address"
   test("adding a passkey in settings, the post-password offer, and the relying party", async ({
     page,
@@ -42,10 +48,14 @@ test.describe("Passkeys", () => {
     const authenticator = await addVirtualAuthenticator(page);
     try {
       // The account's first sign-in is the session its sign-up started, which
-      // the offer waits past; the next one, seconds later, is offered it.
+      // the offer waits past, and so is every sign-in on the day it was made.
       await whenISignInWithPassword(page, { email, password });
       await givenMyAccountHasAWorkspace(page);
+      await expect(page.getByTestId("secure-account-nudge")).toHaveCount(0);
       await whenISignOut(page);
+
+      // The offer is for somebody who comes back: a day on, the next sign-in gets it.
+      await ageAccountOf(email);
 
       // ── #5 (positive half): the nudge appears after a PASSWORD sign-in ──
       await whenISignInWithPassword(page, { email, password });
