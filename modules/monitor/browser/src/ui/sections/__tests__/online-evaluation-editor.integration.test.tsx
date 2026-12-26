@@ -1635,6 +1635,39 @@ describe("given a priced model", () => {
     expect(screen.getByTestId("test-plan")).not.toHaveTextContent("billed");
   });
 
+  /** @scenario "The cost strip says an own decision model that is off cannot run" */
+  it("says a saved own model can't run once its provider is off and no model is listed", async () => {
+    store.preview = MATCHED_PREVIEW;
+    store.decision = { kind: "ready", own: [], hosted: false };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        evaluator: {
+          ...SAVED_JUDGE,
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "openai/decisions:gpt-6-luna", prompt: "Is {{output}} polite?" },
+          },
+        },
+      }),
+    };
+    store.estimate = estimateOf({
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: {
+        basis: "unpriced",
+        detail: "own_unavailable",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
+    });
+    renderEdit();
+    await waitFor(() => expect(stripNote()).toHaveTextContent(/^This model can't run here$/), {
+      timeout: 3000,
+    });
+    expect(strip()).toHaveTextContent("Not priced");
+  });
+
   /** @scenario "The cost strip says how a routed Decision model is priced" */
   it("says a picked model on the decision rate is priced as the Decision model", async () => {
     store.estimate = estimateOf({});

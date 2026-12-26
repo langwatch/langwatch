@@ -232,6 +232,7 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The cost strip says an own decision model that is off cannot run
     When the picked Decision model is the project's own and its provider is off or has no key
     Then the cost reads "Not priced" and the strip says "This model can't run here"
+    And it says so too once no decision model is left to pick
     And Test it does not say the calls are billed
 
   @integration
