@@ -96,21 +96,26 @@ export const getEvaluatorDataForParams = (
     extras[key] = value;
   }
 
+  const data = {
+    ...extras,
+    input: data_.input ? data_.input : undefined,
+    output: data_.output ? data_.output : undefined,
+    contexts: JSON.stringify(data_.contexts),
+    expected_output: data_.expected_output ? data_.expected_output : undefined,
+    expected_contexts: JSON.stringify(data_.expected_contexts),
+    conversation: JSON.stringify(
+      data_.conversation?.map((message) => ({
+        input: message.input ?? undefined,
+        output: message.output ?? undefined,
+      })) ?? [],
+    ),
+  };
+  // The other fields sent, which only an LLM judge's prompt may name.
+  const others = Object.entries(params).filter(([name]) => !Object.hasOwn(data, name));
+
   return {
     type: "default",
-    data: {
-      ...extras,
-      input: data_.input ? data_.input : undefined,
-      output: data_.output ? data_.output : undefined,
-      contexts: JSON.stringify(data_.contexts),
-      expected_output: data_.expected_output ? data_.expected_output : undefined,
-      expected_contexts: JSON.stringify(data_.expected_contexts),
-      conversation: JSON.stringify(
-        data_.conversation?.map((message) => ({
-          input: message.input ?? undefined,
-          output: message.output ?? undefined,
-        })) ?? [],
-      ),
-    },
+    data,
+    ...(others.length > 0 ? { placeholders: Object.fromEntries(others) } : {}),
   };
 };

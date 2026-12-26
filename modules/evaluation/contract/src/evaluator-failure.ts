@@ -1,4 +1,12 @@
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  CODE_EVALUATOR_ERROR_TYPE,
+  WORKFLOW_ERROR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { z } from "zod";
+
+/** The code a run stores when the judge refused an organization that pays, at the $1 limit. */
+export const INSTANT_EVAL_LIMIT_REACHED_CODE = "instant_eval_limit_reached";
 
 /**
  * Why an evaluator could not produce a verdict, as the evaluate API names it. It is the public
@@ -26,6 +34,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_model_retired",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
+  "evaluator_instant_evals_limit_reached",
   "evaluator_rate_limited",
   "evaluator_input_too_large",
   "evaluator_missing_field",
@@ -143,6 +152,13 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
   },
   {
+    // The $1 limit on an organization that pays: nothing tells it to upgrade (ADR-174 d. 19).
+    cause: "evaluator_instant_evals_limit_reached",
+    kind: "evaluator_error",
+    pattern: `${INSTANT_EVAL_LIMIT_REACHED_CODE}|reached its instant evals limit`,
+    hint: "Your organization reached its Instant Evals limit. Pick another model for this evaluator, or contact LangWatch to keep judging.",
+  },
+  {
     cause: "evaluator_out_of_credit",
     kind: "evaluator_error",
     pattern:
@@ -232,6 +248,15 @@ export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
   return CAUSE_RULES.find((rule) => rule.cause === cause)?.hint ?? FALLBACK_HINT;
 }
 
+/**
+ * The cause a published hint names, for a reader that gets the evaluate API's answer rather than
+ * the result it was made from. Undefined when the answer carries no hint of ours.
+ */
+export function parseEvaluatorFailureHint(hint: unknown): EvaluatorFailureCause | undefined {
+  if (hint === FALLBACK_HINT) return "evaluator_error";
+  return CAUSE_RULES.find((rule) => rule.hint === hint)?.cause;
+}
+
 /** A JSON error's `message` (or `error.message`, or a list's first entry's); "" if none. */
 function jsonMessageOf(text: string): string {
   let parsed: unknown;
@@ -298,7 +323,7 @@ export function plainErrorLineOf(details: string | null | undefined): string {
 
 /** What a text naming its provider goes on with: a cause's hint, or the judge's own line. */
 const NAMED_PROVIDER = new RegExp(
-  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model "].join("|")})`,
+  `^([^:\\n]{2,40}: )(?:${[...CAUSE_RULES.map(({ hint }) => escapedForPattern(hint)), "The judge model ", "Instant Evals could not judge "].join("|")})`,
 );
 
 /** An evaluator's error text with the model provider that caused it named first, "" names none. */
@@ -312,11 +337,111 @@ export function providerErrorTextOf({
   return provider ? `${provider}: ${text}` : text;
 }
 
-/** The named failure an evaluator's error message reads as, with its message made safe. */
-export function evaluatorFailureOf(details: string | null | undefined): EvaluatorFailure {
+/** The causes of the `error_type`s our own engines and judges set where the run failed. */
+const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
+  ...Object.values(CODE_ENGINE_ERROR_TYPES).map((type) => [type, "evaluator_error"] as const),
+  [CODE_ENGINE_ERROR_TYPES.timeout, "evaluator_timeout"],
+  [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
+  [WORKFLOW_ERROR_TYPE, "evaluator_error"],
+  ["classifier_not_configured", "evaluator_model_disabled"],
+  ["classifier_key_invalid", "evaluator_credential_invalid"],
+  ["classifier_rate_limited", "evaluator_rate_limited"],
+  ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_input_too_large", "evaluator_input_too_large"],
+  ["classifier_failed", "evaluator_error"],
+  ["query_cost_ceiling", "evaluator_error"],
+  ["QueryResultUnreadable", "evaluator_error"],
+  ["QueryResultColumnMissing", "evaluator_error"],
+  ["QueryVariableMissing", "evaluator_error"],
+  ["NATIVE_EVALUATOR_NOT_FOUND", "evaluator_error"],
+  ["NATIVE_EVALUATOR_ERROR", "evaluator_error"],
+  ["EvaluationTestError", "evaluator_error"],
+  ["EvaluationTestTimedOut", "evaluator_error"],
+  ["EvaluationTestTraceTooLarge", "evaluator_error"],
+  ["pii_model_not_configured", "evaluator_error"],
+  ["pii_model_busy", "evaluator_error"],
+  ["pii_model_breaker_open", "evaluator_error"],
+  ["pii_model_timeout", "evaluator_error"],
+  ["pii_model_throttled", "evaluator_error"],
+  ["pii_model_error", "evaluator_error"],
+  ["pii_model_routing_error", "evaluator_error"],
+  ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
+  [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
+]);
+
+/** A cause as a run's `Reason` stores it; undefined for a judge's reason code or none. */
+export function parseEvaluatorFailureCause(
+  reason: string | null | undefined,
+): EvaluatorFailureCause | undefined {
+  const parsed = evaluatorFailureCauseSchema.safeParse(reason);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** What an evaluator's errored result says about its failure. */
+type ErroredResult = Readonly<{
+  details?: string | null | undefined;
+  error_type?: string | null | undefined;
+  /** The cause, when the place that failed set it on the result itself. */
+  reason?: string | null | undefined;
+}>;
+
+/**
+ * The cause the place that failed set on a result. Undefined for langevals and provider errors,
+ * whose text is all there is to read a cause from.
+ */
+export function deriveEvaluatorResultCause(
+  result: ErroredResult,
+): EvaluatorFailureCause | undefined {
+  return (
+    parseEvaluatorFailureCause(result.reason) ?? CAUSE_OF_ERROR_TYPE.get(result.error_type ?? "")
+  );
+}
+
+/** An errored result's named failure: by the cause set where it failed, else by its text. */
+export function evaluatorResultFailureOf(result: ErroredResult): EvaluatorFailure {
+  return evaluatorFailureOf(result.details, { cause: deriveEvaluatorResultCause(result) });
+}
+
+/** An errored result's text as stored and shown; a customer's own message is never matched. */
+export function evaluatorResultErrorTextOf(result: ErroredResult): string {
+  return evaluatorErrorTextOf(result.details, { cause: deriveEvaluatorResultCause(result) });
+}
+
+/**
+ * The cause a run stores as its `Reason`: the known one, else the one its text names. Text that
+ * names none stores nothing, so the run reads by its text as it always did.
+ */
+export function deriveStoredFailureCause({
+  details,
+  cause,
+}: {
+  details: string | null | undefined;
+  cause: EvaluatorFailureCause | undefined;
+}): EvaluatorFailureCause | undefined {
+  if (cause) return cause;
+  const read = evaluatorFailureOf(details).cause;
+  return read === "evaluator_error" ? undefined : read;
+}
+
+/** How a failure is read when the place that failed named its cause: its text is not matched. */
+type KnownCause = Readonly<{ cause?: EvaluatorFailureCause | undefined }>;
+
+function deriveCauseRule(text: string): (typeof COMPILED_RULES)[number] | undefined {
+  const lowered = text.toLowerCase();
+  return COMPILED_RULES.find(({ regex }) => regex.test(lowered));
+}
+
+/** The named failure of an error message, with its message made safe. */
+export function evaluatorFailureOf(
+  details: string | null | undefined,
+  { cause: known }: KnownCause = {},
+): EvaluatorFailure {
   const message = redactSecretFragments(details?.trim() ?? "");
-  const lowered = message.toLowerCase();
-  const rule = COMPILED_RULES.find(({ regex }) => regex.test(lowered));
+  const rule = known
+    ? COMPILED_RULES.find(({ cause }) => cause === known)
+    : // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
+      (deriveCauseRule(message) ?? deriveCauseRule(plainErrorLineOf(details)));
   if (!rule) {
     return {
       cause: "evaluator_error",
@@ -333,19 +458,23 @@ export function evaluatorFailureOf(details: string | null | undefined): Evaluato
  * The text an evaluator error is stored and shown as: a named cause's plain hint, else one plain
  * line of the evaluator's own message. Never the raw exception; applying it twice changes nothing.
  */
-export function evaluatorErrorTextOf(details: string | null | undefined): string {
-  const { cause, hint: plainHint, message } = evaluatorFailureOf(details);
-  const hint = `${NAMED_PROVIDER.exec(message)?.[1] ?? ""}${plainHint}`;
+export function evaluatorErrorTextOf(
+  details: string | null | undefined,
+  known: KnownCause = {},
+): string {
+  const { cause, hint: plainHint, message } = evaluatorFailureOf(details, known);
+  const provider = NAMED_PROVIDER.exec(message)?.[1] ?? "";
+  const hint = `${provider}${plainHint}`;
   const reference = REFERENCE_SUFFIX.exec(details?.trim() ?? "")?.[0];
   if (cause !== "evaluator_error") {
     const refusal =
       cause === "evaluator_no_verdict" ? SCHEMA_REFUSAL.exec(details ?? "")?.[0] : undefined;
     return [hint, refusal, reference].filter(Boolean).join(" ");
   }
-  const line = plainErrorLineOf(details);
-  // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
-  const lineFailure = evaluatorFailureOf(line);
-  if (lineFailure.cause !== "evaluator_error") return lineFailure.hint;
+  // The provider's name comes on top of the length a line may have, so it never cuts the end.
+  const line = provider
+    ? `${provider}${plainErrorLineOf(message.slice(provider.length))}`
+    : plainErrorLineOf(details);
   return line || FALLBACK_HINT;
 }
 
@@ -354,12 +483,17 @@ export function evaluatorErrorTextOf(details: string | null | undefined): string
  * traceback, a skip's reason has no key text; a verdict's explanation is left alone.
  */
 export function safeEvaluatorResult<
-  Result extends { status: string; details?: string | null; traceback?: string[] },
+  Result extends {
+    status: string;
+    details?: string | null;
+    error_type?: string;
+    traceback?: string[];
+  },
 >(result: Result): Result {
   if (result.status === "error") {
     return {
       ...result,
-      details: evaluatorErrorTextOf(result.details),
+      details: evaluatorResultErrorTextOf(result),
       ...(result.traceback && { traceback: result.traceback.map(scrubbedErrorText) }),
     };
   }
@@ -400,17 +534,20 @@ export const SECRET_SHAPED_TEXT_RE2 =
 export function safeEvaluatorDetails<T extends string | null>({
   status,
   details,
+  cause,
 }: {
   status: string;
   details: T;
+  /** The cause, when the place that failed set it. */
+  cause?: EvaluatorFailureCause | undefined;
 }): T {
-  if (details === null || status === "error") return safeEvaluatorError(details);
+  if (details === null || status === "error") return safeEvaluatorError(details, { cause });
   return (status === "skipped" ? redactSecretFragments(details) : details) as T;
 }
 
 /** An evaluator error as stored: its plain text, or absent when there is none. */
-export function safeEvaluatorError<T extends string | null>(error: T): T {
-  return (error === null ? error : evaluatorErrorTextOf(error)) as T;
+export function safeEvaluatorError<T extends string | null>(error: T, known: KnownCause = {}): T {
+  return (error === null ? error : evaluatorErrorTextOf(error, known)) as T;
 }
 
 /** An optional stored text with its key-shaped strings redacted; an absent one stays absent. */

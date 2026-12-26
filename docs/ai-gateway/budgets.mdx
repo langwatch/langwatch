@@ -10,6 +10,8 @@ A budget is a spend cap in USD on one scope over one window. The gateway checks 
 
 Spend is counted after the provider answers, from the token counts the provider reports and the LangWatch pricing catalog. Requests the gateway rejected and requests that failed at the provider add no cost.
 
+Online evaluation judge calls that run on your own provider credentials count at your own price for the model from **Settings > Model Costs** when one matches, the same price the evaluation shows. A custom price that would make a call cost less than 0 USD is ignored and the catalog price counts.
+
 ## Create a budget
 
 Open **AI Gateway > Budgets** and click **New budget**. The drawer has these fields:
@@ -116,11 +118,12 @@ A budget is checked before a request and debited after it, so spend can pass the
 
 ### Online evaluations
 
-An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-budgets) counts against the organization, team and project budgets of the project it runs in. A `block` budget at its limit stops it: each trace is recorded as skipped with the reason `budget_exceeded` until the budget resets or is raised. Guardrails count too, and are never stopped.
+An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-budgets) counts against the organization, team and project budgets of the project it runs in. A `block` budget at its limit stops it: each trace is recorded as skipped with the reason `budget_exceeded` until the budget resets or is raised. Guardrails count too, and are never stopped. Budgets stop evaluations only in projects that have the [new online evaluation editor](/evaluations/online-evaluation/overview#daily-cap-and-budgets).
 
-- LangWatch checks the budgets before each evaluation. It reads their spend again every 10 seconds, and every second once half of the limit is spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
+- LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
-- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider.
+- A budget with a **Provider** filter stops an evaluation only when the evaluator's settings name a model of that provider. It does not stop an evaluator left on the project's default model, workflows or code evaluators. Their calls to that provider still count toward it.
+- Topic clustering stops when a budget for the provider of the project's embeddings model or topic naming model is spent.
 
 The rows evaluations write are under **Online evaluations** on **AI Gateway > Billing events**.
 

@@ -64,12 +64,31 @@ describe("given a widget that names managed prompt versions", () => {
   it("reads the version names beside the resolved trend and the by-customer change", () => {
     for (const id of ["ck-trend", "att-change"]) {
       const { code, queries } = buildOf(id);
-      expect(queries.versions, id).toContain(
-        "concat(p.PromptHandle, ' v', toString(v.VersionNumber))",
-      );
+      expect(queries.versions, id).toContain("' v', toString(v.VersionNumber)) AS name");
+      expect(queries.versions, id).toContain("concat(p.TenantId, '/')");
+      expect(queries.versions, id).toContain("concat(p.OrganizationId, '/')");
       expect(code, id).toContain("new Map(versions.data.map((row) => [row.id, row.name]))");
     }
     expect(buildOf("ck-trend").code).toContain("markerOf(row, names)");
+  });
+
+  /** @scenario "A saved prompt version is named by the handle the customer wrote, without its storage prefix" */
+  it("takes the storage prefix off every prompt handle a widget query reads", () => {
+    const reading = Object.entries(CATALOGUE_WIDGET_BUILDS).flatMap(([id, build]) =>
+      Object.entries(build.queries)
+        .filter(([, sql]) => sql.includes("p.PromptHandle"))
+        .map(([name, sql]) => ({ key: `${id}/${name}`, sql })),
+    );
+    expect(reading.map(({ key }) => key)).toEqual(
+      expect.arrayContaining(["up-errors/changes", "ck-trend/versions"]),
+    );
+    for (const { key, sql } of reading) {
+      expect(sql, key).toContain("startsWith(p.PromptHandle, concat(p.TenantId, '/'))");
+      expect(sql, key).toContain("startsWith(p.PromptHandle, concat(p.OrganizationId, '/'))");
+      expect(sql, key).not.toMatch(
+        /concat\('Prompt ', p\.PromptHandle|concat\(p\.PromptHandle, ' v'/,
+      );
+    }
     expect(buildOf("att-change").code).toContain(
       "{versionName(last.previous)} to {versionName(last.version)}",
     );

@@ -90,7 +90,8 @@ function GraphCardBody({
   const isWorkbenchChart = graph.kind === WORKBENCH_SQL_CHART_KIND;
 
   return (
-    <Card.Root height="full" minWidth={0} borderRadius="xl" boxShadow="xs">
+    // Opaque: a dragged card passes over its neighbours' text.
+    <Card.Root height="full" minWidth={0} borderRadius="xl" boxShadow="xs" bg="bg.card">
       <Card.Body
         height="full"
         display="flex"

@@ -9,7 +9,7 @@ import {
   traceLinksFor,
   ValidationError,
 } from "@langwatch/handled-error";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, errorFacts, holdsForeignText } from "@langwatch/observability";
 import { INVALID_TRACE_ID } from "@langwatch/observability/constants";
 import { nowInstant, toEpochMs } from "@langwatch/time";
 import { trace } from "@opentelemetry/api";
@@ -607,6 +607,25 @@ function resolveResponseStatus(error: unknown): ContentfulStatusCode {
   return 500;
 }
 
+/** What a family's line holds of the error; one with another party's text goes by its facts. */
+function loggedError(error: Error): Record<string, unknown> {
+  if (holdsForeignText(error)) return errorFacts(error);
+  return {
+    name: error.name,
+    message: error.message,
+    stack: error.stack,
+    // The raw reasons (a dropped socket, a host) go to the log, never the body.
+    ...(HandledError.isHandled(error)
+      ? { reasons: error.reasons.map((reason) => reason.message) }
+      : {}),
+  };
+}
+
+function loggedSentence(error: Error): string {
+  if (holdsForeignText(error)) return errorFacts(error).type;
+  return error.message || String(error);
+}
+
 /**
  * A family's own `onError`: its domain mapping layered over the process's
  * boundary handler. Delegates anything unclaimed so a handled error keeps its
@@ -645,17 +664,9 @@ export function createFamilyErrorHandler(options: {
         method: c.req.method,
         routeParams: c.req.param(),
         status,
-        error: {
-          name: error.name,
-          message: error.message,
-          stack: error.stack,
-          // The raw reasons (a dropped socket, a host) go to the log, never the body.
-          ...(HandledError.isHandled(error)
-            ? { reasons: error.reasons.map((reason) => reason.message) }
-            : {}),
-        },
+        error: loggedError(error),
       },
-      `${options.label} [${status}]: ${error.message || String(error)}`,
+      `${options.label} [${status}]: ${loggedSentence(error)}`,
     );
 
     if (error instanceof HttpError) {
@@ -744,17 +755,6 @@ function isStatusCarryingError(
   );
 }
 
-/**
- * A Postgres data exception (SQLSTATE class 22: a NUL byte, a bad JSON escape, an out-of-range
- * value) surfaces through Prisma as one code with the SQLSTATE in its message. The caller sent
- * a value the store cannot hold, so it is theirs to fix.
- */
-const DATA_EXCEPTION = /Database error\. Code: `22[0-9A-Z]{3}`/;
-
-function isDataException(error: unknown): boolean {
-  return error instanceof Error && DATA_EXCEPTION.test(error.message);
-}
-
 /** A unique constraint a service did not check first, usually a race with another writer. */
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "P2002";
@@ -774,13 +774,6 @@ export function canonicalErrorFor(
   if (HandledError.isHandled(error)) return handledErrorEnvelope(error, traceIds);
   if (isZodLikeError(error))
     return handledErrorEnvelope(ValidationError.fromZodError(error), traceIds);
-
-  if (isDataException(error)) {
-    return handledErrorEnvelope(
-      new ValidationError("The request holds a value that cannot be stored"),
-      traceIds,
-    );
-  }
 
   if (isUniqueViolation(error)) {
     return {
@@ -947,17 +940,9 @@ export function createCanonicalFamilyErrorHandler(options: {
         method: c.req.method,
         status,
         code: body.code,
-        error: {
-          name: error.name,
-          message: error.message,
-          stack: error.stack,
-          // The raw reasons (a dropped socket, a host) go to the log, never the body.
-          ...(HandledError.isHandled(error)
-            ? { reasons: error.reasons.map((reason) => reason.message) }
-            : {}),
-        },
+        error: loggedError(error),
       },
-      `${options.label} [${status}]: ${error.message || String(error)}`,
+      `${options.label} [${status}]: ${loggedSentence(error)}`,
     );
 
     return c.json(body, status);

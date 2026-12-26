@@ -212,7 +212,7 @@ describe("automation's peer subscribers", () => {
     });
   });
 
-  describe("when a backfill result written for history is reported", () => {
+  describe("when a backfill or audit result is reported", () => {
     const reported = (aggregateId: string, origin?: string) =>
       event({
         type: EVALUATION_REPORTED_EVENT_TYPE,
@@ -236,14 +236,34 @@ describe("automation's peer subscribers", () => {
       expect(calls).toEqual([]);
     });
 
+    /** @scenario "An audit result checks no graph alert" */
+    it("sweeps no graph trigger for an audit either", async () => {
+      const calls = await deliverTwice({
+        lane: "evaluationReportedGraphActivity",
+        event: reported("eval-audit", "audit"),
+      });
+
+      expect(calls).toEqual([]);
+    });
+
+    const makeId = (name: string, input: Event) => {
+      const deduplication = routed().subscribers.get(`automations.${name}`)?.options?.deduplication;
+      return typeof deduplication === "object" ? deduplication.makeId(input) : undefined;
+    };
+
+    /** @scenario "An audit result does not replace the pending match of an ordinary result" */
+    it("keeps an audit out of the pending jobs of an ordinary result on the same trace", () => {
+      const ordinary = reported("eval-live");
+      const audit = reported("eval-audit", "audit");
+
+      for (const lane of ["evaluationReportedTriggerMatch", "evaluationReportedGraphActivity"]) {
+        expect(makeId(lane, audit)).toBeDefined();
+        expect(makeId(lane, audit)).not.toBe(makeId(lane, ordinary));
+      }
+    });
+
     /** @scenario "Backfill results start no automation" */
     it("never takes the pending job of an ordinary result on the same trace", () => {
-      const { subscribers } = routed();
-      const lane = (name: string) => subscribers.get(`automations.${name}`);
-      const makeId = (name: string, input: Event) => {
-        const deduplication = lane(name)?.options?.deduplication;
-        return typeof deduplication === "object" ? deduplication.makeId(input) : undefined;
-      };
       const ordinary = reported("eval-live");
       const history = reported("eval-history", "backfill");
 

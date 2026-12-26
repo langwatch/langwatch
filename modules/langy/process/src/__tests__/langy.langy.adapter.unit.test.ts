@@ -297,7 +297,7 @@ describe("LangyPostgresService", () => {
         const capabilityBySubject = {
           conversations: ["getPage", "getById", "forkById", "deleteById"],
           turns: ["startConversationTurn", "stopTurn", "ingestAgentTurnResult"],
-          messages: ["recordUserMessage", "getEventsAfter"],
+          messages: ["recordSystemNotice", "getEventsAfter"],
           credentials: ["findRunToken", "revokeWorkerSessionKey"],
           "relay frames": ["openRelayConnection"],
         };

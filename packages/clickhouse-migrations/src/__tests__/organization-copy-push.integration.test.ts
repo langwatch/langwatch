@@ -1,0 +1,255 @@
+/** @vitest-environment node */
+
+/**
+ * One organization's rows written by the source into a target it dials, as shared fills a managed
+ * server. Two migrated databases on one native server play the two servers.
+ * Spec: specs/private-dataplane/clickhouse-organization-copy.feature
+ */
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
+import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
+import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+
+const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
+const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const TENANTS = ["org_acme", "project_a", "project_b"];
+/** Later than every row, so only the tables a delta takes in full or catches up are written. */
+const AFTER_EVERY_ROW: CopyWindow = { since: new Date(Date.now() + 3_600_000).toISOString() };
+
+/**
+ * The target as a service of three replicas shows it: the database is Replicated, and the replica
+ * that answers holds a table's new rows only once every replica was told to catch up. The server
+ * underneath is one node, so its helper tables stay plain and the sync itself is only recorded.
+ */
+function laggingReplicasOf({ target }: { target: ClickHouseClient }) {
+  const synced = new Set<string>();
+  const readEarly: string[] = [];
+  const nameIn = (query: string) => /`(_org_copy_\w+|trace_summaries)`/g.exec(query)?.[1] ?? "";
+  const command: ClickHouseClient["command"] = (params) => {
+    if (params.query.startsWith("SYSTEM SYNC REPLICA ON CLUSTER `default` ")) {
+      synced.add(nameIn(params.query));
+      return target.command({ query: "SELECT 1 FORMAT Null" });
+    }
+    const source = nameIn(/^INSERT INTO .* FROM (\S+) WHERE/.exec(params.query)?.[1] ?? "");
+    const isEarly = source !== "" && !synced.has(source);
+    if (isEarly) readEarly.push(source);
+    const query = params.query.replace("ReplicatedMergeTree()", "MergeTree()");
+    return target.command({ ...params, query });
+  };
+  const query: ClickHouseClient["query"] = (params) => {
+    const isCount = /^SELECT count\(\) AS rows FROM .*`trace_summaries` FINAL /.test(params.query);
+    const isLate = isCount && !synced.has("trace_summaries");
+    if (isLate) return target.query({ ...params, query: "SELECT 0 AS rows" });
+    if (!params.query.startsWith("SELECT engine FROM system.databases"))
+      return target.query(params);
+    return target.query({ ...params, query: "SELECT 'Replicated' AS engine" });
+  };
+  const client = new Proxy(target, {
+    get: (client, property) => {
+      if (property === "command") return command;
+      if (property === "query") return query;
+      const value: unknown = Reflect.get(client, property);
+      return typeof value === "function" ? value.bind(client) : value;
+    },
+  });
+  return { client, synced, readEarly };
+}
+
+function verdictFor({ report, table }: { report: OrganizationCopyReport; table: string }) {
+  return report.tables.find((entry) => entry.plan.table === table)?.verdict;
+}
+
+describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () => {
+  let admin: ClickHouseClient;
+  let source: ClickHouseClient;
+  let target: ClickHouseClient;
+  let sourceDatabase = "";
+  let targetDatabase = "";
+  let login = { user: "", password: "" };
+
+  const pushWith = ({
+    window = {},
+    live = false,
+    address = "localhost:9000",
+    into = target,
+    targetReplicas = 1,
+    replaceExisting = false,
+  }: {
+    window?: CopyWindow;
+    live?: boolean;
+    address?: string;
+    into?: ClickHouseClient;
+    targetReplicas?: number;
+    replaceExisting?: boolean;
+  } = {}) =>
+    ClickHouseOrganizationCopy.create({
+      source,
+      target: into,
+      sourceDatabase,
+      targetDatabase,
+      access: { address, secure: false, ...login },
+      tenantIds: TENANTS,
+      window,
+      targetTakesWrites: live,
+      push: true,
+      targetCluster: "default",
+      targetReplicas,
+      replaceExisting,
+    });
+
+  const insertSummary = ({ tenant, trace }: { tenant: string; trace: string }) =>
+    source.command({
+      query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', '${trace}', at, at, at FROM (SELECT now64(3) AS at)`,
+    });
+
+  const insertRollup = ({
+    tenant,
+    spans,
+    into = source,
+  }: {
+    tenant: string;
+    spans: number;
+    into?: ClickHouseClient;
+  }) =>
+    into.command({
+      query: `INSERT INTO trace_analytics_rollup (TenantId, BucketStart, Model, SpanType, SpanCount) SELECT '${tenant}', toStartOfHour(now64(3)), 'gpt', 'llm', ${spans}`,
+    });
+
+  /** What the target holds, every tenant included. */
+  const targetHolds = async () => {
+    const result = await target.query({
+      query:
+        "SELECT (SELECT arraySort(groupArray(TraceId)) FROM trace_summaries FINAL) AS traces, (SELECT toUInt32(count()) FROM trace_summaries_id_index FINAL) AS indexed, (SELECT toUInt32(sum(SpanCount)) FROM trace_analytics_rollup FINAL) AS spans",
+      format: "JSONEachRow",
+    });
+    const [row] = await result.json<{ traces: string[]; indexed: number; spans: number }>();
+    return row;
+  };
+
+  beforeAll(async () => {
+    const [sourceEndpoint, targetEndpoint] = await startMigratedTestClickHouses({
+      suite: "organization-copy-push",
+      names: [`source_${RUN}`, `target_${RUN}`],
+      environment: process.env,
+    });
+    if (!sourceEndpoint || !targetEndpoint) throw new Error("No migrated test databases");
+    sourceDatabase = sourceEndpoint.database;
+    targetDatabase = targetEndpoint.database;
+    const server = new URL(sourceEndpoint.url);
+    server.pathname = "/";
+    login = {
+      user: decodeURIComponent(server.username) || "default",
+      password: decodeURIComponent(server.password),
+    };
+    admin = createClient({ url: server.toString() });
+    source = createClient({ url: sourceEndpoint.url });
+    target = createClient({ url: targetEndpoint.url });
+
+    await insertSummary({ tenant: "project_a", trace: "t1" });
+    await insertSummary({ tenant: "project_b", trace: "t2" });
+    await insertSummary({ tenant: "project_other", trace: "t_other" });
+    await insertRollup({ tenant: "project_a", spans: 3 });
+    await insertRollup({ tenant: "project_other", spans: 100 });
+  });
+
+  afterAll(async () => {
+    if (admin === undefined) return;
+    for (const database of [sourceDatabase, targetDatabase]) {
+      if (database !== "")
+        await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+    }
+    await Promise.allSettled([admin.close(), source.close(), target.close()]);
+  });
+
+  describe("when the source cannot reach the address of the target", () => {
+    /** @scenario "A copy that cannot reach the managed server writes nothing" */
+    it("fails naming the table it probed, before it writes a row", async () => {
+      const error = await pushWith({ address: "localhost:1" })
+        .copy()
+        .catch((caught: unknown) => caught);
+
+      expect(error instanceof Error ? error.message : "").toMatch(/^Copying \w+ failed/);
+      expect(await targetHolds()).toEqual({ traces: [], indexed: 0, spans: 0 });
+    });
+  });
+
+  describe("when the full copy, repeated staged deltas and repeated live deltas run", () => {
+    /** @scenario "Shared fills a managed server with only the organization's rows" */
+    /** @scenario "Shared too old to repeat a push is refused" */
+    it("leaves each of the organization's rows once and no other organization's", async () => {
+      const sent = vi.spyOn(source, "command");
+      const full = await pushWith().copy();
+      const inserts = sent.mock.calls.filter(([{ query }]) => query.startsWith("INSERT INTO"));
+      sent.mockRestore();
+      expect(inserts.length).toBeGreaterThan(0);
+      for (const [{ clickhouse_settings }] of inserts) {
+        expect(clickhouse_settings).toMatchObject({
+          insert_deduplicate: 0,
+          deduplicate_insert: "disable",
+        });
+      }
+
+      expect(verdictFor({ report: full, table: "trace_summaries" })).toBe("match");
+      expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 3 });
+
+      await insertRollup({ tenant: "project_b", spans: 4 });
+      await pushWith({ window: AFTER_EVERY_ROW }).copy();
+      await pushWith({ window: AFTER_EVERY_ROW }).copy();
+      expect(await targetHolds()).toMatchObject({ spans: 7 });
+
+      // The route goes live: shared took 5 more before the flip and the target takes 10 itself.
+      await insertRollup({ tenant: "project_a", spans: 5 });
+      await insertRollup({ tenant: "project_a", spans: 10, into: target });
+      await pushWith({ window: AFTER_EVERY_ROW, live: true }).copy();
+      const again = await pushWith({ window: AFTER_EVERY_ROW, live: true }).copy();
+
+      expect(verdictFor({ report: again, table: "trace_analytics_rollup" })).toBe("skipped");
+      expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 22 });
+    });
+  });
+
+  describe("when the organization has rows in 150 weeks", () => {
+    /** @scenario "An organization with years of history is copied" */
+    it("copies every week", async () => {
+      const weeks = async (client: ClickHouseClient) => {
+        const result = await client.query({
+          query:
+            "SELECT toUInt32(count()) AS rows, toUInt32(uniqExact(toYearWeek(toDateTime(EventOccurredAt / 1000)))) AS weeks FROM event_log WHERE TenantId = 'project_a'",
+          format: "JSONEachRow",
+        });
+        return result.json<{ rows: number; weeks: number }>();
+      };
+      await source.command({
+        query:
+          "INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventOccurredAt, EventTimestamp) " +
+          "SELECT 'project_a', 'trace', toString(number), toString(number), 'made_up', toString(number), at, at " +
+          "FROM (SELECT number, toUnixTimestamp64Milli(now64(3) - toIntervalWeek(number)) AS at FROM numbers(150))",
+        clickhouse_settings: { max_partitions_per_insert_block: "0" },
+      });
+
+      const report = await pushWith({ replaceExisting: true }).copy();
+
+      expect(verdictFor({ report, table: "event_log" })).toBe("match");
+      expect(await weeks(target)).toEqual([{ rows: 150, weeks: 150 }]);
+    });
+  });
+
+  describe("when the target has three replicas and the one that answers lags", () => {
+    /** @scenario "Every replica of a managed server catches up before the copy reads it" */
+    it("counts a short table again, and reads no helper table, before every replica caught up", async () => {
+      const { client, synced, readEarly } = laggingReplicasOf({ target });
+      const to = { into: client, targetReplicas: 3 };
+
+      const full = await pushWith({ ...to, replaceExisting: true }).copy();
+      await pushWith({ ...to, window: AFTER_EVERY_ROW }).copy();
+
+      expect(verdictFor({ report: full, table: "trace_summaries" })).toBe("match");
+      expect(full.shortfalls).toEqual([]);
+      expect([...synced].some((name) => name.endsWith("trace_analytics_rollup"))).toBe(true);
+      expect(readEarly).toEqual([]);
+      expect(await targetHolds()).toEqual({ traces: ["t1", "t2"], indexed: 2, spans: 12 });
+    });
+  });
+});
