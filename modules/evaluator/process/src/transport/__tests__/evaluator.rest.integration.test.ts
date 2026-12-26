@@ -14,6 +14,7 @@ import {
 import type { RestResolvedProjectCredential } from "@langwatch/authorization";
 import {
   AVAILABLE_EVALUATORS,
+  LANGUAGE_DETECTION,
   QUERY_EVALUATOR_TYPE,
   type Evaluator,
   type EvaluatorApi,
@@ -361,6 +362,23 @@ describe("the evaluators REST family", () => {
         [...Object.keys(AVAILABLE_EVALUATORS), QUERY_EVALUATOR_TYPE].toSorted(),
       );
       expect(reason?.meta.received).toBe("ragas/answer_relevancy");
+    });
+
+    /** @scenario "A retired evaluator cannot be saved as a new one" */
+    it("names the template to use for a retired type", async () => {
+      const { hono, mocks } = buildApi();
+
+      const response = await post(hono, {
+        name: "French only",
+        config: { evaluatorType: LANGUAGE_DETECTION },
+      });
+
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "validation_error",
+        meta: { reasons: [{ message: expect.stringContaining("Replies in the right language") }] },
+      });
+      expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
     });
 
     /** @scenario The rejection lists every type that would have been accepted */

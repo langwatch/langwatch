@@ -1,6 +1,7 @@
 package seed
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,26 +18,32 @@ type productEvaluator struct {
 
 var (
 	evaluatorEntry  = regexp.MustCompile(`^  "([a-z_]+/[a-z_0-9]+)": \{$`)
-	guardrailLine   = regexp.MustCompile(`^    isGuardrail: (true|false),`)
-	requiredLine    = regexp.MustCompile(`^    requiredFields: \[(.*)$`)
+	retiredEntry    = regexp.MustCompile(`^  \[([A-Z_]+)\]: \{$`)
+	retiredTypeID   = regexp.MustCompile(`^export const ([A-Z_]+) = "([a-z_]+/[a-z_0-9]+)";$`)
+	guardrailLine   = regexp.MustCompile(`^ {4,6}isGuardrail: (true|false),`)
+	requiredLine    = regexp.MustCompile(`^ {4,6}requiredFields: \[(.*)$`)
 	quotedFieldName = regexp.MustCompile(`"([a-z_]+)"`)
 )
 
-// productEvaluators reads EvaluatorListFile, the list the product ships.
-func productEvaluators(t *testing.T) map[string]*productEvaluator {
+// sourceLines are the lines of one of the product's own files, by its path from the repository root.
+func sourceLines(t *testing.T, file string) []string {
 	t.Helper()
-	path := filepath.Join("..", "..", "..", filepath.FromSlash(EvaluatorListFile))
-	data, err := os.ReadFile(filepath.Clean(path))
+	data, err := os.ReadFile(filepath.Clean(filepath.Join("..", "..", "..", filepath.FromSlash(file))))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return strings.Split(string(data), "\n")
+}
+
+// readEvaluators reads what the lines say of each type; typeOf names the type an entry's first line opens.
+func readEvaluators(lines []string, typeOf func(line string) (string, bool)) map[string]*productEvaluator {
 	listed := map[string]*productEvaluator{}
 	var current *productEvaluator
 	inRequired := false
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if match := evaluatorEntry.FindStringSubmatch(line); match != nil {
+	for _, line := range lines {
+		if name, opens := typeOf(line); opens {
 			current = &productEvaluator{}
-			listed[match[1]] = current
+			listed[name] = current
 			continue
 		}
 		if current == nil {
@@ -53,24 +60,62 @@ func productEvaluators(t *testing.T) map[string]*productEvaluator {
 			inRequired = !strings.Contains(line, "]")
 		}
 	}
+	return listed
+}
+
+// productEvaluators reads EvaluatorListFile, the list the product ships.
+func productEvaluators(t *testing.T) map[string]*productEvaluator {
+	t.Helper()
+	listed := readEvaluators(sourceLines(t, EvaluatorListFile), func(line string) (string, bool) {
+		match := evaluatorEntry.FindStringSubmatch(line)
+		if match == nil {
+			return "", false
+		}
+		return match[1], true
+	})
 	if len(listed) < 30 {
-		t.Fatalf("read only %d evaluators from %s: its shape changed", len(listed), path)
+		t.Fatalf("read only %d evaluators from %s: its shape changed", len(listed), EvaluatorListFile)
 	}
 	return listed
 }
 
-// @scenario "Every evaluator type the product lists has a case"
+// retiredEvaluators reads RetiredEvaluatorListFile, the types a saved evaluator can still name.
+func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
+	t.Helper()
+	lines := sourceLines(t, RetiredEvaluatorListFile)
+	types := map[string]string{}
+	for _, line := range lines {
+		if match := retiredTypeID.FindStringSubmatch(line); match != nil {
+			types[match[1]] = match[2]
+		}
+	}
+	retired := readEvaluators(lines, func(line string) (string, bool) {
+		match := retiredEntry.FindStringSubmatch(line)
+		if match == nil {
+			return "", false
+		}
+		name, known := types[match[1]]
+		return name, known
+	})
+	if len(retired) == 0 {
+		t.Fatalf("read no retired evaluator from %s: its shape changed", RetiredEvaluatorListFile)
+	}
+	return retired
+}
+
+// @scenario "Every evaluator type the product lists or has retired has a case"
 func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 	cases, err := EvaluatorCases()
 	if err != nil {
 		t.Fatal(err)
 	}
 	listed := productEvaluators(t)
+	maps.Copy(listed, retiredEvaluators(t))
 	for index := range cases {
 		each := &cases[index]
 		product, ok := listed[each.Type]
 		if !ok {
-			t.Errorf("%s has a case but the product does not list it", each.Type)
+			t.Errorf("%s has a case but the product neither lists nor retired it", each.Type)
 			continue
 		}
 		delete(listed, each.Type)
@@ -86,7 +131,7 @@ func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 		}
 	}
 	for left := range listed {
-		t.Errorf("%s is listed by the product and has no case in evaluators.json", left)
+		t.Errorf("%s is listed or retired by the product and has no case in evaluators.json", left)
 	}
 }
 

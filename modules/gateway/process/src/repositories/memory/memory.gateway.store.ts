@@ -117,6 +117,8 @@ export class MemoryGatewayStore {
   readonly routingPolicies: readonly MemoryGatewayRoutingPolicy[];
   readonly evaluators: readonly { id: string; slug: string | null }[];
   #nextId = 0;
+  /** Settles when the last transaction asked for is over. */
+  #lastTransaction: Promise<unknown> = Promise.resolve();
 
   private constructor(seed: MemoryGatewaySeed) {
     this.groups = seed.groups ?? [];
@@ -136,8 +138,17 @@ export class MemoryGatewayStore {
     return `${prefix}_${this.#nextId.toString().padStart(8, "0")}`;
   }
 
-  /** Runs `work` over the tables and the audit trail; a throw restores them as they were. */
+  /**
+   * Runs `work` over the tables and the audit trail; a throw restores them as they were. One runs
+   * at a time, so a restore never undoes another's writes; `work` must not call this again.
+   */
   async atomically<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.#lastTransaction.then(() => this.#runOrRestore(work));
+    this.#lastTransaction = turn.catch(() => undefined);
+    return turn;
+  }
+
+  async #runOrRestore<T>(work: () => Promise<T>): Promise<T> {
     const before: Tables = {
       budgets: new Map(this.budgets),
       bucketBoundaries: new Map(this.bucketBoundaries),

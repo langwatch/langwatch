@@ -35,7 +35,7 @@ Feature: Every evaluator Lambda image starts within the memory its function is g
 
     @unit
     Scenario: An image that starts too close to its budget fails before it runs out
-      Given the lingua evaluator has a budget of 1896 MB
+      Given the ragas evaluator has a budget of 1896 MB
       And its image starts and answers the health check with a peak of 1789 MB
       When the boot check runs
       Then it fails, saying the start-up peak leaves less than a sixth of the budget free

@@ -6,10 +6,6 @@ from langevals_langevals.llm_boolean import (
     CustomLLMBooleanEvaluator,
     CustomLLMBooleanSettings,
 )
-from langevals_lingua.language_detection import (
-    LinguaLanguageDetectionEvaluator,
-    LinguaLanguageDetectionSettings,
-)
 from langevals_ragas.response_relevancy import RagasResponseRelevancyEvaluator
 import pytest
 import pandas as pd
@@ -40,7 +36,7 @@ entries = pd.DataFrame(
 @pytest.mark.skip(reason="flaky LLM eval pass rate; tracked in #3240")
 @pytest.mark.parametrize("entry", entries.itertuples())
 @pytest.mark.flaky(max_runs=3)
-def test_language_and_relevancy(entry):
+def test_relevancy(entry):
     response: ModelResponse = litellm.completion(
         model="gpt-4o-mini",
         messages=[
@@ -54,15 +50,8 @@ def test_language_and_relevancy(entry):
     )  # type: ignore
     recipe = response.choices[0].message.content  # type: ignore
 
-    language_checker = LinguaLanguageDetectionEvaluator(
-        settings=LinguaLanguageDetectionSettings(
-            check_for="output_matches_language",
-            expected_language="EN",
-        )
-    )
     answer_relevancy_checker = RagasResponseRelevancyEvaluator()
 
-    expect(input=entry.input, output=recipe).to_pass(language_checker)
     expect(input=entry.input, output=recipe).score(
         answer_relevancy_checker
     ).to_be_greater_than(0.8)

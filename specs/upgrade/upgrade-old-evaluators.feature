@@ -15,9 +15,10 @@ Feature: Every evaluator saved before the upgrade judges the same after it
     And a type that is not moved yet holds a known gap with its reason and the work that closes it
 
   @unit
-  Scenario: Every evaluator type the product lists has a case
-    When the cases are compared with the product's evaluator list
-    Then each type has exactly one case, and each case names a type the product lists
+  Scenario: Every evaluator type the product lists or has retired has a case
+    Given an evaluator saved before the upgrade can still name a type the product has retired
+    When the cases are compared with the product's evaluator list and its retired types
+    Then each type has exactly one case, and each case names a type the product lists or has retired
     And each sample fills every field the type requires
     And only types that can be guardrails are run as one
 

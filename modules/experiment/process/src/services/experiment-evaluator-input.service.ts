@@ -4,7 +4,7 @@
  * They exist because an evaluator resolving nothing compares empty to empty and reports a pass.
  */
 
-import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import {
   LEGACY_PAIRWISE_EVALUATOR_TYPE,
   toComparisonConfig,
@@ -39,7 +39,7 @@ export class ExperimentEvaluatorInputService {
    * evaluator whose only field is optional is just as broken unmapped.
    */
   private catalogFields(evaluatorType: string | undefined): string[] {
-    const definition = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
+    const [definition] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
 
     return [...(definition?.requiredFields ?? []), ...(definition?.optionalFields ?? [])];
   }

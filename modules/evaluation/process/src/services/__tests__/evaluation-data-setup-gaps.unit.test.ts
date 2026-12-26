@@ -23,7 +23,7 @@ const TRACE: Trace = {
 
 function dataFor(input: { evaluatorType: string; mapping: Record<string, unknown> }) {
   return EvaluationDataService.create(
-    createApiFixture<EvaluationExecutionDeps>({ installEnvironment: {} }),
+    createApiFixture<EvaluationExecutionDeps>({}),
   ).buildDataForEvaluation({
     evaluatorType: input.evaluatorType,
     trace: TRACE,
@@ -91,7 +91,7 @@ describe("given an online SQL Query Equivalence evaluation that maps expected co
 describe("given a trace whose output is the JSON text of an empty list", () => {
   it("sends the text to the evaluator, since a format check reads it as a value", async () => {
     const data = await EvaluationDataService.create(
-      createApiFixture<EvaluationExecutionDeps>({ installEnvironment: {} }),
+      createApiFixture<EvaluationExecutionDeps>({}),
     ).buildDataForEvaluation({
       evaluatorType: "langevals/llm_boolean",
       trace: { ...TRACE, output: { value: "[]" } },
@@ -111,7 +111,7 @@ describe("given a trace whose output is the JSON text of an empty list", () => {
   it("skips a trace whose mapped value is the text a null source is mapped to", async () => {
     await expect(
       EvaluationDataService.create(
-        createApiFixture<EvaluationExecutionDeps>({ installEnvironment: {} }),
+        createApiFixture<EvaluationExecutionDeps>({}),
       ).buildDataForEvaluation({
         evaluatorType: "langevals/llm_boolean",
         trace: { ...TRACE, output: { value: "null" } },
