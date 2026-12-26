@@ -32,9 +32,7 @@ type InstantEvalJudgeGatedLegsInput = Readonly<{
   /** The gate's task line for a question: a criterion's raw text, else its instructions. */
   taskOf: (question: InstantEvalQuestion) => string;
   /** A backend, then its fallbacks but those in `skip`. */
-  ask: (
-    input: InstantEvalJudgeAsk & { questions: readonly InstantEvalQuestion[] },
-  ) => Promise<Leg>;
+  ask: (input: InstantEvalJudgeAsk & { questions: readonly InstantEvalQuestion[] }) => Promise<Leg>;
   /** Whether an ask keeps a guardrail's one retry from the ask beside it. */
   holdsRetry: (ask: InstantEvalJudgeAsk) => boolean;
   /** False once a guardrail has asked its one retry; always true for any other run. */
