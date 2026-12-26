@@ -1,21 +1,32 @@
 /**
- * What the card Langy shows before it changes the model of an evaluator that runs says.
+ * What the card Langy shows before it lets an evaluator that runs cost more says.
  * Spec: specs/langy/langy-spending-confirmation.feature
  */
 import type { EvaluatorSpendingPreview } from "@langwatch/evaluator-contract";
 
-/** The change as it reads before "for" and the evaluator, by the label that moves, if one does. */
-export function modelChangeWords({
-  from,
-  to,
+/** The changes as they read before "for" and the evaluator, with the label that moves, if any. */
+export function spendingChangeWords({
+  preview: { model, added },
   label,
 }: {
-  from: string;
-  to: string;
+  preview: EvaluatorSpendingPreview;
   label?: string;
 }): string {
-  const model = label === undefined ? "the judge model" : `the judge model of ${label}`;
-  return `change ${model} from ${modelName(from)} to ${modelName(to)}`;
+  const judge = label === undefined ? "the judge model" : `the judge model of ${label}`;
+  const to = label === undefined ? "" : ` to ${label}`;
+  const noun = added.questions.length === 1 ? "question" : "questions";
+  return listed([
+    ...(model.from === model.to
+      ? []
+      : [`change ${judge} from ${modelName(model.from)} to ${modelName(model.to)}`]),
+    ...(added.questions.length === 0 ? [] : [`add the ${noun} ${listed(added.questions)}${to}`]),
+    ...(added.reason ? [`add a question for the reason${to}`] : []),
+  ]);
+}
+
+function listed(words: readonly string[]): string {
+  if (words.length <= 1) return words.join("");
+  return `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
 
 /** How many online evaluations the change reaches at once. */

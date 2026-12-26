@@ -34,7 +34,6 @@ import {
   type EvaluatorModelCount,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
-  type EvaluatorScope,
   type EvaluatorServerConfig,
   type EvaluatorSpendingPreview,
   type EvaluatorResultAugmentationInput,
@@ -231,6 +230,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       spending: EvaluatorSpendingService.create({
         evaluators,
         versions,
+        engines,
         monitors: channels.monitors,
       }),
       creationCaps,
@@ -695,9 +695,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.update(input);
   }
 
-  previewUpdate(
-    input: EvaluatorScope & { config: EvaluatorConfig },
-  ): Promise<EvaluatorSpendingPreview> {
+  previewUpdate(input: EvaluatorUpdateInput): Promise<EvaluatorSpendingPreview> {
     return this.#dependencies.spending.previewUpdate(input);
   }
 

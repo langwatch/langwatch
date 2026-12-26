@@ -26,6 +26,7 @@ export type PricedMonitor = Pick<
   | "parameters"
   | "evaluatorId"
   | "evaluatorLabel"
+  | "schedule"
 >;
 
 type MonitorSpendingEstimateServiceOptions = Readonly<{
@@ -97,8 +98,15 @@ export class MonitorSpendingEstimateService {
 }
 
 /** An estimate prices runs on live traffic of the newest version, with no conditions kept. */
-function isEstimable({ executionMode, evaluatorLabel, preconditions }: PricedMonitor): boolean {
+function isEstimable({
+  executionMode,
+  evaluatorLabel,
+  preconditions,
+  schedule,
+}: PricedMonitor): boolean {
   const kept: unknown = withoutQueryOnlyPrecondition(preconditions);
   const keepsNone = kept == null || (Array.isArray(kept) && kept.length === 0);
-  return executionMode === "ON_MESSAGE" && !evaluatorLabel && keepsNone;
+  // An estimate counts each day once, which a window of its own length does not.
+  const readsEachDayOnce = schedule?.windowDays === undefined;
+  return executionMode === "ON_MESSAGE" && !evaluatorLabel && keepsNone && readsEachDayOnce;
 }

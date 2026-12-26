@@ -1,25 +1,28 @@
 import {
+  decisionAsksOf,
   evaluatorModelsOf,
   type AssignEvaluatorLabelInput,
   type Evaluator,
-  type EvaluatorConfig,
   type EvaluatorScope,
   type EvaluatorSpendingPreview,
+  type EvaluatorUpdateInput,
 } from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 
+import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
 import type { EvaluatorService } from "./evaluator.service.ts";
 
 type EvaluatorSpendingServiceOptions = Readonly<{
   evaluators: Pick<EvaluatorService, "getById">;
   versions: Pick<EvaluatorVersionService, "resolve" | "atLabelOrLatest" | "summaries">;
+  engines: Pick<EvaluatorEngineService, "forSave">;
   monitors: Pick<MonitorApi, "findRunningByEvaluator">;
 }>;
 
 /**
- * Which model the online evaluations that are on would run once an evaluator changes, read before
- * it does. Spec: specs/langy/langy-spending-confirmation.feature
+ * What the online evaluations that are on would run once an evaluator changes, read before it
+ * does: another model, or one more question. Spec: specs/langy/langy-spending-confirmation.feature
  */
 export class EvaluatorSpendingService {
   static create(options: EvaluatorSpendingServiceOptions): EvaluatorSpendingService {
@@ -28,16 +31,31 @@ export class EvaluatorSpendingService {
 
   private constructor(private readonly options: EvaluatorSpendingServiceOptions) {}
 
-  /** A new config becomes the newest version, which runs wherever no label points at another. */
+  /**
+   * A save becomes the newest version, which runs wherever no label points at another.
+   * @throws ValidationError as the save does, for answers or questions the judge cannot take.
+   */
   async previewUpdate({
     id,
     projectId,
-    config,
-  }: EvaluatorScope & { config: EvaluatorConfig }): Promise<EvaluatorSpendingPreview> {
+    data,
+    failOn,
+    decisionAsks,
+  }: EvaluatorUpdateInput): Promise<EvaluatorSpendingPreview> {
     const evaluator = await this.options.evaluators.getById({ id, projectId });
+    const { type = evaluator.type, config = evaluator.config } = data;
+    // Empty where the project records no engine, and then the save leaves the stored one.
+    const saved = await this.options.engines.forSave({
+      projectId,
+      type,
+      config,
+      stored: evaluator.engine ?? null,
+      ...(failOn === undefined ? {} : { failOn }),
+      ...(decisionAsks === undefined ? {} : { decisionAsks }),
+    });
     return this.preview({
       before: evaluator,
-      after: { ...evaluator, config },
+      after: { ...evaluator, type, config, ...saved },
       isReached: await this.runsNewest({ id, projectId }),
     });
   }
@@ -73,14 +91,16 @@ export class EvaluatorSpendingService {
     isReached: (monitor: MonitorRunningEvaluator) => boolean;
   }): Promise<EvaluatorSpendingPreview> {
     const model = { from: judgeModelOf(before), to: judgeModelOf(after) };
+    const added = addedAsksOf({ before, after });
     const { name } = after;
-    if (model.from === model.to) return { name, model, runningCount: 0 };
+    const costsMore = model.from !== model.to || added.questions.length > 0 || added.reason;
+    if (!costsMore) return { name, model, added, runningCount: 0 };
 
     const running = await this.options.monitors.findRunningByEvaluator({
       projectId: after.projectId,
       evaluatorId: after.id,
     });
-    return { name, model, runningCount: running.filter(isReached).length };
+    return { name, model, added, runningCount: running.filter(isReached).length };
   }
 
   /** A label that points at no version runs the newest one, as no label does. */
@@ -92,6 +112,23 @@ export class EvaluatorSpendingService {
     const pointed = new Set(summaries.get(id)?.labels.map(({ label }) => label));
     return ({ evaluatorLabel }) => evaluatorLabel === null || !pointed.has(evaluatorLabel);
   }
+}
+
+/** The questions only the change asks, by id, and whether it is the first to ask for a reason. */
+function addedAsksOf({
+  before,
+  after,
+}: {
+  before: Evaluator;
+  after: Evaluator;
+}): EvaluatorSpendingPreview["added"] {
+  const { questions: saved = [], reasons: savedReasons } = decisionAsksOf(before.engine);
+  const { questions = [], reasons } = decisionAsksOf(after.engine);
+  const known = new Set(saved.map(({ id }) => id));
+  return {
+    questions: questions.flatMap(({ id }) => (known.has(id) ? [] : [id])),
+    reason: !!reasons && !savedReasons,
+  };
 }
 
 /** The model the judge answers with; empty when its settings name none. */

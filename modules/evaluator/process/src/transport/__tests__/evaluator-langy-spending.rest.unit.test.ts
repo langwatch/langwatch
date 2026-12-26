@@ -12,6 +12,7 @@ import {
   recordProjectCredential,
   type RestConfirmationGate,
 } from "@langwatch/api/rest";
+import type { DecisionAsks } from "@langwatch/evaluator-contract";
 import type { MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +25,17 @@ const ADA = { type: "user", id: "user_ada" } as const;
 const EVALUATOR = "/api/evaluators/evaluator_1";
 const MINI = "openai/gpt-5-mini";
 const LARGE = "openai/gpt-5.5";
+/** A judge model that answers extra questions in the same request (ADR-240). */
+const DECISION = "langwatch/instant-evals";
+const TONE = { id: "tone", kind: "boolean", instructions: "Is the reply polite?" } as const;
+const TOPIC = { id: "topic", kind: "boolean", instructions: "Is it about an order?" } as const;
+const REASONS: NonNullable<DecisionAsks["reasons"]> = {
+  options: [
+    { name: "wrong_order", description: "The agent changed the wrong order" },
+    { name: "rude", description: "The agent was rude" },
+  ],
+  askWhen: "fail",
+};
 
 const judgeOn = (model: string, prompt = "Is the customer angry? {{input}}") => ({
   evaluatorType: "langevals/llm_boolean",
@@ -53,18 +65,23 @@ const confirmations: RestConfirmationGate = {
 async function mount({
   monitors,
   isLangy = true,
+  judge = {},
 }: {
   monitors: MonitorRunningEvaluator[];
   isLangy?: boolean;
+  /** What the saved judge holds beside the smaller model, on a project that records it. */
+  judge?: { model?: string; decisionAsks?: DecisionAsks };
 }) {
-  const { app } = createEvaluatorTestApp({ running: monitors });
+  const { model = MINI, decisionAsks } = judge;
+  const { app } = createEvaluatorTestApp({ running: monitors, editorFlag: model === DECISION });
   await app.create({
     id: "evaluator_1",
     projectId: PROJECT.id,
     name: "Angry judge",
     slug: "angry-judge",
     type: "evaluator",
-    config: judgeOn(MINI),
+    config: judgeOn(model),
+    ...(decisionAsks ? { decisionAsks } : {}),
     caller: ADA,
   });
 
@@ -166,6 +183,53 @@ describe("given a Langy key that saves an evaluator", () => {
     expect(await savedModel()).toBe(LARGE);
   });
 
+  /** @scenario "Adding a question to an evaluator that runs waits for a click" */
+  it.each<[string, DecisionAsks, string]>([
+    ["one question", { questions: [TONE, TOPIC] }, "add the question topic"],
+    ["a reason", { questions: [TONE], reasons: REASONS }, "add a question for the reason"],
+  ])("asks before it adds %s", async (_what, decisionAsks, change) => {
+    const { put } = await mount({
+      monitors: [running(null)],
+      judge: { model: DECISION, decisionAsks: { questions: [TONE] } },
+    });
+
+    const refused = await put(EVALUATOR, { decisionAsks });
+
+    expect(refused.status).toBe(409);
+    expect(cards.map(({ starts }) => starts)).toEqual([
+      { recordId: "evaluator_1", change, cost: "1 online evaluation that is on uses it." },
+    ]);
+
+    hasClicked = true;
+    expect((await put(EVALUATOR, { decisionAsks })).status).toBe(200);
+  });
+
+  /** @scenario "Removing a question from an evaluator that runs asks for no click" */
+  it("removes and rewords questions without asking", async () => {
+    const { put } = await mount({
+      monitors: [running(null)],
+      judge: { model: DECISION, decisionAsks: { questions: [TONE, TOPIC] } },
+    });
+
+    const saves = [
+      await put(EVALUATOR, { decisionAsks: { questions: [{ ...TONE, instructions: "Rude?" }] } }),
+      await put(EVALUATOR, { decisionAsks: null }),
+    ];
+
+    expect(saves.map(({ status }) => status)).toEqual([200, 200]);
+    expect(cards).toEqual([]);
+  });
+
+  /** @scenario "A save that would be refused shows no card" */
+  it("refuses a question for a judge that takes none, with no card", async () => {
+    const { put } = await mount({ monitors: [running(null)] });
+
+    const refused = await put(EVALUATOR, { decisionAsks: { questions: [TONE] } });
+
+    expect(refused.status).toBe(422);
+    expect(cards).toEqual([]);
+  });
+
   /** @scenario "Changing an evaluator that nothing runs asks for no click" */
   it("saves another model without asking when nothing that is on runs the newest version", async () => {
     const unused = await mount({ monitors: [] });
@@ -233,6 +297,26 @@ describe("given a Langy key that points a deploy label", () => {
 
     hasClicked = true;
     expect((await put(PRODUCTION, { version: 2 })).status).toBe(200);
+  });
+
+  /** @scenario "Adding a question to an evaluator that runs waits for a click" */
+  it("names the question a labelled version would add", async () => {
+    const { app, put } = await mount({
+      monitors: [running("production")],
+      judge: { model: DECISION },
+    });
+    const scope = { projectId: PROJECT.id, evaluatorId: "evaluator_1", caller: ADA };
+    await app.assignLabel({ ...scope, label: "production", version: 1 });
+    await app.update({
+      id: "evaluator_1",
+      projectId: PROJECT.id,
+      data: {},
+      decisionAsks: { questions: [TONE] },
+      caller: ADA,
+    });
+
+    expect((await put(PRODUCTION, { version: 2 })).status).toBe(409);
+    expect(cards[0]?.starts).toMatchObject({ change: "add the question tone to production" });
   });
 
   /** @scenario "Changing an evaluator that nothing runs asks for no click" */

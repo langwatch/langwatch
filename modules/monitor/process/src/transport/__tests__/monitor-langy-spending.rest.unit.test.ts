@@ -96,6 +96,7 @@ const running: MonitorWithEvaluator = {
   query:
     "SELECT TraceId, Input AS input, Output AS output FROM traces WHERE Origin = 'application'",
 };
+const HELLO = { field: "input", rule: "contains", value: "hello" };
 const RUNNING = `/api/monitors/${running.id}`;
 
 /** The judge the saved evaluator names, which the online evaluation runs on. */
@@ -512,6 +513,73 @@ describe("given a Langy key that changes one that is on", () => {
     });
   });
 
+  /** @scenario "Raising the cost of an online evaluation that is on waits for a click" */
+  it.each<[string, Record<string, unknown>[], string]>([
+    ["removes one condition", [HELLO], "change the conditions"],
+    ["removes every condition", [], "remove the conditions"],
+  ])("asks before it %s", async (_what, preconditions, change) => {
+    const seed = [{ ...on, preconditions: [HELLO, { ...HELLO, value: "order" }] }];
+
+    const refused = await mountRunning({ seed }).patch(`/api/monitors/${on.id}`, { preconditions });
+
+    expect(refused.status).toBe(409);
+    expect(shown().map(({ starts }) => starts)).toEqual([expect.objectContaining({ change })]);
+  });
+
+  /** @scenario "Raising the cost of an online evaluation that is on waits for a click" */
+  it("asks before it runs as a guardrail", async () => {
+    const api = mountRunning({ seed: [{ ...on, dailyCapUsd: null }] });
+
+    const refused = await api.patch(`/api/monitors/${on.id}`, { executionMode: "AS_GUARDRAIL" });
+
+    expect(refused.status).toBe(409);
+    expect(shown()[0]?.starts).toMatchObject({ change: "change the run mode to guardrail" });
+  });
+
+  /** @scenario "A schedule that runs more often waits for a click" */
+  it("asks before a batch runs hourly, with no price", async () => {
+    const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+    const api = mountRunning({
+      seed: [{ ...running, level: "batch", schedule }],
+      estimates: async () => [{ costPerDayUsd: 2, isAtLeast: false }],
+    });
+
+    const refused = await api.patch(RUNNING, { schedule: { ...schedule, cron: "0 * * * *" } });
+
+    expect(refused.status).toBe(409);
+    expect(shown()[0]?.starts).toEqual({
+      recordId: running.id,
+      change: "change the schedule to run more often",
+      cost: "It stops at $1 a day.",
+    });
+  });
+
+  /** @scenario "An end rule that ends conversations sooner or more often waits for a click" */
+  it("asks before conversations end sooner, with no price", async () => {
+    const endRule = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 30 };
+    const api = mountRunning({
+      seed: [
+        {
+          ...running,
+          level: "conversation",
+          query: "SELECT ConversationId, Input AS input, Output AS output FROM conversations",
+          endRule,
+          threadIdleTimeout: 1800,
+        },
+      ],
+      estimates: async () => [{ costPerDayUsd: 2, isAtLeast: false }],
+    });
+
+    const refused = await api.patch(RUNNING, { endRule: { ...endRule, quietMinutes: 5 } });
+
+    expect(refused.status).toBe(409);
+    expect(shown()[0]?.starts).toEqual({
+      recordId: running.id,
+      change: "judge conversations sooner or more often",
+      cost: "It stops at $1 a day.",
+    });
+  });
+
   /** @scenario "One card names every change one update makes" */
   it("names a higher limit and another query on one card", async () => {
     await mountRunning().patch(RUNNING, {
@@ -531,6 +599,7 @@ describe("given a Langy key that changes one that is on", () => {
     ["lowers the limit", { dailyCapUsd: 0.5 }],
     ["checks fewer traces", { sample: 0.05 }],
     ["renames it", { name: "Upset customers" }],
+    ["sets it to run only by hand", { executionMode: "MANUALLY" }],
     [
       "saves what it already has",
       { dailyCapUsd: 1, sample: 0.1, evaluatorId: "evaluator-1", query: running.query },

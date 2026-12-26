@@ -87,7 +87,9 @@ export type EvaluatorSpendingPreview = Readonly<{
   name: string;
   /** The model that judges, before and after; empty where the settings name none. */
   model: Readonly<{ from: string; to: string }>;
-  /** How many online evaluations that are on would run the new model; 0 asks nothing. */
+  /** What the judge would be asked on top of what it answers now: question ids, and a reason. */
+  added: Readonly<{ questions: readonly string[]; reason: boolean }>;
+  /** How many online evaluations that are on would run the change; 0 asks nothing. */
   runningCount: number;
 }>;
 
@@ -209,10 +211,8 @@ export interface EvaluatorApi {
   createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
-  /** What saving this config would move the online evaluations that are on to. */
-  previewUpdate(
-    input: EvaluatorScope & { config: EvaluatorConfig },
-  ): Promise<EvaluatorSpendingPreview>;
+  /** What {@link update} would let the online evaluations that are on cost, refused as it is. */
+  previewUpdate(input: EvaluatorUpdateInput): Promise<EvaluatorSpendingPreview>;
   /**
    * Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
    * names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused

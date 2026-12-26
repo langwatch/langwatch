@@ -198,6 +198,24 @@ Feature: Langy asks before it switches on something that spends
       | picks another evaluator            | Change the evaluator                                    |
       | sets another judge model           | Change the judge model from openai/gpt-5-mini to openai/gpt-5.5 |
       | saves another query                | Change the query                                        |
+      | removes one of its conditions      | Change the conditions                                   |
+      | removes all of its conditions      | Remove the conditions                                   |
+      | sets it to run as a guardrail      | Change the run mode to guardrail                        |
+
+  @unit
+  Scenario: A schedule that runs more often waits for a click
+    Given an online evaluation that is on and runs on a daily schedule
+    When Langy sets an hourly schedule
+    Then a card asks "Change the schedule to run more often for online evaluation "Angry customers"?"
+    And a schedule that reads more days each time is asked about too
+    And the card shows no price, since no estimate reads the schedule
+
+  @unit
+  Scenario: An end rule that ends conversations sooner or more often waits for a click
+    Given an online evaluation that is on and judges conversations after 30 quiet minutes
+    When Langy lowers the quiet minutes, or adds another way for a conversation to end
+    Then a card asks "Judge conversations sooner or more often for online evaluation "Angry customers"?"
+    And the card shows no price, since no estimate reads the end rule
 
   @unit
   Scenario: One card names every change one update makes
@@ -207,6 +225,8 @@ Feature: Langy asks before it switches on something that spends
   @unit
   Scenario: Lowering the cost of an online evaluation that is on asks for no click
     When Langy lowers its daily limit, sets a first one, checks fewer traces or renames it
+    Or Langy adds a condition, sets a rarer schedule or waits longer for a conversation to end
+    Or Langy sets it to run only by hand
     Or Langy saves the settings it already has
     Then the requests run
     And no card is shown
@@ -232,6 +252,20 @@ Feature: Langy asks before it switches on something that spends
     When Langy points production at a version on another model
     Then the request is refused with langy_confirmation_required
     And a card names both models
+
+  @unit
+  Scenario: Adding a question to an evaluator that runs waits for a click
+    Given an online evaluation that is on runs the newest version of the evaluator "Angry judge"
+    When Langy adds the question "tone" to the evaluator, or asks it for a reason
+    Then the request is refused with langy_confirmation_required
+    And a card asks "Add the question tone for evaluator "Angry judge"?"
+    And a deploy label moved to a version with one more question is asked about too
+
+  @unit
+  Scenario: Removing a question from an evaluator that runs asks for no click
+    When Langy removes a question, or rewords one that is there
+    Then the requests run
+    And no card is shown
 
   @unit
   Scenario: Changing an evaluator that nothing runs asks for no click

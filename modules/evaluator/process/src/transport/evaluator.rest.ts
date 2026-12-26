@@ -45,7 +45,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
-import { modelChangeWords, runningSentence } from "../rules/evaluator-spending-card.rules.ts";
+import { runningSentence, spendingChangeWords } from "../rules/evaluator-spending-card.rules.ts";
 import { evaluatorCallerOf } from "../rules/evaluator-version-caller.rules.ts";
 
 const logger = createLogger("langwatch:api:evaluators");
@@ -166,7 +166,7 @@ function updatedConfigOf({
   return updated;
 }
 
-/** Asks when an update moves online evaluations that are on to another model. */
+/** Asks when an update gives online evaluations that are on another model or one more question. */
 const updateSpends: RestSpendingConfirmation<EvaluatorApi> = {
   resource: "evaluator",
   action: "change",
@@ -175,27 +175,29 @@ const updateSpends: RestSpendingConfirmation<EvaluatorApi> = {
       ...updateEvaluatorInputSchema.parse(fields),
       ...evaluatorIdParamsSchema.parse(fields),
     };
-    const { id, config } = input;
-    const existing = config && (await app.findById({ id, projectId }));
-    if (!config || !existing) return null;
+    const { id, config, failOn, decisionAsks } = input;
+    if (config === undefined && decisionAsks === undefined) return null;
+    const existing = await app.findById({ id, projectId });
+    if (!existing) return null;
 
     const preview = await app.previewUpdate({
       id,
       projectId,
-      config: updatedConfigOf({ existing, config, input }),
+      data: config ? { config: updatedConfigOf({ existing, config, input }) } : {},
+      ...(failOn === undefined ? {} : { failOn }),
+      ...(decisionAsks === undefined ? {} : { decisionAsks }),
     });
     if (preview.runningCount === 0) return null;
-    const { name, model } = preview;
     return {
-      name,
+      name: preview.name,
       recordId: id,
-      change: modelChangeWords(model),
+      change: spendingChangeWords({ preview }),
       cost: runningSentence(preview),
     };
   },
 };
 
-/** Asks when a deploy label moves online evaluations that are on to another model. */
+/** Asks when a deploy label moves online evaluations that are on to a version that costs more. */
 const labelSpends: RestSpendingConfirmation<EvaluatorApi> = {
   resource: "evaluator",
   action: "change",
@@ -204,11 +206,10 @@ const labelSpends: RestSpendingConfirmation<EvaluatorApi> = {
     const { version } = evaluatorLabelRestBodySchema.parse(input);
     const preview = await app.previewLabel({ projectId, evaluatorId, label, version });
     if (preview.runningCount === 0) return null;
-    const { name, model } = preview;
     return {
-      name,
+      name: preview.name,
       recordId: evaluatorId,
-      change: modelChangeWords({ ...model, label }),
+      change: spendingChangeWords({ preview, label }),
       cost: runningSentence(preview),
     };
   },

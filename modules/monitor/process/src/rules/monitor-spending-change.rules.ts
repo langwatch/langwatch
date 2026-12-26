@@ -12,7 +12,14 @@ import {
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 
+import {
+  conditionsChange,
+  endRuleChange,
+  scheduleChange,
+} from "./monitor-spending-frequency.rules.ts";
+
 type Changes = MonitorPatchInput["changes"];
+type RunState = Pick<MonitorWithEvaluator, "enabled" | "executionMode">;
 
 /** Whether it judges anything by itself: one that only runs by hand spends nothing while on. */
 export function runsByItself({
@@ -26,19 +33,27 @@ export function runsByItself({
 }
 
 /** Whether the patch switches it on, or moves one that is on from manual runs to its own. */
-export function switchesOn({
+export function switchesOn({ monitor, changes }: { monitor: RunState; changes: Changes }): boolean {
+  if (!monitor.enabled) return changes.enabled === true;
+  return !runsByItself(monitor) && runsByItself(runAfter({ monitor, changes }));
+}
+
+/** Whether it judges by itself before the patch and after it, so the patch can raise its cost. */
+export function staysRunning({
   monitor,
   changes,
 }: {
-  monitor: Pick<MonitorWithEvaluator, "enabled" | "executionMode">;
+  monitor: RunState;
   changes: Changes;
 }): boolean {
-  if (!monitor.enabled) return changes.enabled === true;
-  const after = {
-    enabled: changes.enabled ?? true,
+  return runsByItself(monitor) && runsByItself(runAfter({ monitor, changes }));
+}
+
+function runAfter({ monitor, changes }: { monitor: RunState; changes: Changes }): RunState {
+  return {
+    enabled: changes.enabled ?? monitor.enabled,
     executionMode: changes.executionMode ?? monitor.executionMode,
   };
-  return !runsByItself(monitor) && runsByItself(after);
 }
 
 /**
@@ -59,7 +74,23 @@ export function spendingChangesOf({
     ...sampleChange({ monitor, changes }),
     ...judgeChange({ monitor, changes }),
     ...(changesQuery({ monitor, changes }) ? [{ kind: "query" as const }] : []),
+    ...conditionsChange({ monitor, changes }),
+    ...scheduleChange({ monitor, changes }),
+    ...endRuleChange({ monitor, changes }),
+    ...runModeChange({ monitor, changes }),
   ];
+}
+
+/** A guardrail runs on each call it guards, live traffic on a share, so either can cost more. */
+function runModeChange({
+  monitor,
+  changes: { executionMode },
+}: {
+  monitor: MonitorWithEvaluator;
+  changes: Changes;
+}): MonitorSpendingChange[] {
+  if (executionMode === undefined || executionMode === monitor.executionMode) return [];
+  return [{ kind: "run_mode", to: executionMode }];
 }
 
 function capChange({

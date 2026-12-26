@@ -8,7 +8,11 @@ import type {
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 
-import { spendingChangesOf, switchesOn } from "../rules/monitor-spending-change.rules.ts";
+import {
+  spendingChangesOf,
+  staysRunning,
+  switchesOn,
+} from "../rules/monitor-spending-change.rules.ts";
 import type { MonitorSaveService } from "./monitor-save.service.ts";
 import type {
   MonitorSpendingEstimateService,
@@ -95,15 +99,20 @@ export class MonitorSpendingService {
       before: await this.enforcedCapOf(monitor),
       after: await this.enforcedCapOf(after),
     };
-    const staysOn = monitor.enabled && changes.enabled !== false;
-    const raised = staysOn && !starts ? spendingChangesOf({ monitor, changes, caps }) : [];
-    const isAsked = starts || raised.length > 0;
+    const raised = staysRunning({ monitor, changes })
+      ? spendingChangesOf({ monitor, changes, caps })
+      : [];
+    // An estimate reads neither, so after a change of either it is no longer the price.
+    const isRepriced = raised.some(({ kind }) => kind === "schedule" || kind === "end_rule");
+    const isPriced = starts || (raised.length > 0 && !isRepriced);
     return {
       name: monitor.name,
       starts,
       changes: raised,
       dailyCapUsd: caps.after,
-      estimated: isAsked ? await this.options.estimates.lastEstimate({ monitor: after, by }) : null,
+      estimated: isPriced
+        ? await this.options.estimates.lastEstimate({ monitor: after, by })
+        : null,
     };
   }
 
@@ -145,6 +154,7 @@ function monitorAfter({
     parameters: kept(changes.parameters, monitor.parameters),
     evaluatorId: kept(changes.evaluatorId, monitor.evaluatorId),
     evaluatorLabel: kept(changes.evaluatorLabel, monitor.evaluatorLabel),
+    schedule: kept(changes.schedule, monitor.schedule),
     dailyCapUsd: kept(changes.dailyCapUsd, monitor.dailyCapUsd),
   };
 }

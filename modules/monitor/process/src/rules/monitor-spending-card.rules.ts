@@ -49,6 +49,16 @@ function wordsOf(change: MonitorSpendingChange): string {
       return `change the judge model from ${modelName(change.from)} to ${modelName(change.to)}`;
     case "query":
       return "change the query";
+    case "conditions":
+      return change.isEmptied ? "remove the conditions" : "change the conditions";
+    case "schedule":
+      return change.to === "more_runs"
+        ? "change the schedule to run more often"
+        : "change the schedule to read more days each time";
+    case "end_rule":
+      return "judge conversations sooner or more often";
+    case "run_mode":
+      return `change the run mode to ${change.to === "AS_GUARDRAIL" ? "guardrail" : "live traffic"}`;
   }
 }
 

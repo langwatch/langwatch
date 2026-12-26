@@ -452,6 +452,11 @@ export type MonitorSpendingChange = Readonly<
   /** An empty name is a judge that names no model. */
   | { kind: "model"; from: string; to: string }
   | { kind: "query" }
+  /** Conditions choose what is judged; none left judges everything the query reads. */
+  | { kind: "conditions"; isEmptied: boolean }
+  | { kind: "schedule"; to: "more_runs" | "more_days" }
+  | { kind: "end_rule" }
+  | { kind: "run_mode"; to: MonitorExecutionMode }
 >;
 
 /** What a write would switch on, or let cost more, for whoever asks before it runs. */
