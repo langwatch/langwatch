@@ -1,18 +1,14 @@
 /**
- * The judge in the member's own words. The judge shown is worked out from it and the accepted
- * query each time, so no edit and no query change loses the words behind it. Pure.
+ * The judge shown, text by text, with what the last change of the query did to each. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
 import { diffArrays } from "diff";
 
 import { withMessages, type JudgeDraft, type JudgeMessage } from "./online-evaluation-judge.ts";
 import {
-  shownWordsOf,
-  textAfterEdit,
   textAfterRename,
   textOverQuery,
-  textsJoined,
-  type OwnText,
+  type JudgeText,
   type QuerySelection,
 } from "./online-evaluation-prompt-over-query.ts";
 import type { EditorLevel } from "./online-evaluation-query-words.ts";
@@ -23,21 +19,18 @@ export type JudgeSource = Readonly<{
   judge: JudgeDraft;
   /** A new evaluator's untouched prompt is today's default; a saved one's stays as saved. */
   followsDefaults: boolean;
-  /** The view the judge was opened in. */
-  level: EditorLevel;
+  /** The query the texts are shown over. */
+  over: QuerySelection;
+  /** The variables renamed so far, each by its first name and the one it has now. */
+  renames: readonly VariableRename[];
   /** One for each message, or the prompt alone when there are none. */
-  texts: readonly OwnText[];
+  texts: readonly JudgeText[];
 }>;
 
 /** The messages a judge holds; its prompt alone counts as the system message it would become. */
 function messagesOf({ messages, prompt }: JudgeDraft): readonly JudgeMessage[] {
   return messages.length > 0 ? messages : [{ role: "system", content: prompt }];
 }
-
-const defaultsOf = ({ judge, followsDefaults }: JudgeSource) => ({
-  resultType: judge.resultType,
-  followsDefaults,
-});
 
 /** The judge as it opens; what its query gives it is known once that has parsed. */
 export function judgeSourceOf({
@@ -49,46 +42,42 @@ export function judgeSourceOf({
   level: EditorLevel;
   followsDefaults?: boolean;
 }): JudgeSource {
-  const texts = messagesOf(judge).map(({ content }) => ({
-    own: content,
-    renames: [],
-    ahead: undefined,
-    typed: undefined,
-  }));
-  return { judge, followsDefaults, level, texts };
+  const texts = messagesOf(judge).map(({ content }) => ({ text: content }));
+  return { judge, followsDefaults, over: { level, variables: undefined }, renames: [], texts };
 }
 
 /** A variable renamed in the query: every text goes on reading it, under its new name. */
 export function sourceWithRename({
   source,
   rename,
-  level,
 }: {
   source: JudgeSource;
   rename: VariableRename;
-  /** The view the renamed variable is in. */
-  level: EditorLevel;
 }): JudgeSource {
-  const defaults = defaultsOf(source);
-  const texts = source.texts.map((text) => textAfterRename({ text, rename, level, defaults }));
-  return { ...source, texts };
+  const { from, to } = rename;
+  const first = source.renames.find((one) => one.to === from)?.from ?? from;
+  const others = source.renames.filter((one) => one.to !== from && one.from !== first);
+  return {
+    ...source,
+    renames: first === to ? others : [...others, { from: first, to }],
+    texts: source.texts.map((text) => textAfterRename(text, rename)),
+  };
 }
 
-/** The source once a query is accepted; the same source when no text changes. */
+/** The source once a query is accepted; the same source when it selects what the last one did. */
 export function sourceOverQuery({
   source,
-  selection,
+  selection: to,
 }: {
   source: JudgeSource;
   selection: QuerySelection;
 }): JudgeSource {
-  if (selection.variables === undefined) return source;
-  const isFirstRead = selection.level === source.level;
-  const defaults = defaultsOf(source);
-  const texts = source.texts.map((text) =>
-    textOverQuery({ text, selection, isFirstRead, defaults }),
-  );
-  return texts.every((text, at) => text === source.texts[at]) ? source : { ...source, texts };
+  const { over: from, renames, followsDefaults } = source;
+  const isSame = from.level === to.level && String(from.variables) === String(to.variables);
+  if (to.variables === undefined || isSame) return source;
+  const { resultType } = source.judge;
+  const change = { from, to, renames, resultType, followsDefaults };
+  return { ...source, over: to, texts: source.texts.map((text) => textOverQuery(text, change)) };
 }
 
 /**
@@ -121,7 +110,7 @@ function placesBefore({
   return places;
 }
 
-/** The source after an edit of the judge shown. */
+/** The source after an edit of the judge shown: exactly what was typed. */
 export function sourceAfterEdit({
   source,
   next,
@@ -131,27 +120,18 @@ export function sourceAfterEdit({
   next: JudgeDraft;
   selection: QuerySelection;
 }): JudgeSource {
-  const shown = messagesOf(judgeOverSelection({ source, selection }));
+  const settled = sourceOverQuery({ source, selection });
   const edited = messagesOf(next);
+  const shown = messagesOf(judgeOverSelection({ source: settled, selection }));
   const places = placesBefore({ shown, next: edited });
-  const defaults = defaultsOf(source);
-  const isAnotherType = next.resultType !== source.judge.resultType;
-  // The single prompt of messages without a system message is all of them, and replaces them.
-  const joined = edited.length === 1 && textsJoined({ texts: source.texts, defaults });
-  const texts = edited.map(({ content: words }, index) => {
-    const place = places[index];
-    const from = (place === undefined ? joined : source.texts[place]) || undefined;
-    const isKept = from && !(isAnotherType && shown[place ?? -1]?.content !== words);
-    // A new message, or another result type's default, has none of the member's words yet.
-    const text = isKept
-      ? from
-      : { renames: [], ahead: undefined, ...source.texts[0], own: "", typed: undefined };
-    return textAfterEdit({ text, words, selection, defaults });
-  });
-  return { ...source, judge: next, texts };
+  const texts = edited.map(({ content }, index) => ({
+    ...settled.texts[places[index] ?? -1],
+    text: content,
+  }));
+  return { ...settled, judge: next, texts };
 }
 
-/** The judge as shown: its own words over what the accepted query selects. */
+/** The judge as shown over what the accepted query selects. */
 export function judgeOverSelection({
   source,
   selection,
@@ -160,10 +140,12 @@ export function judgeOverSelection({
   selection: QuerySelection;
 }): JudgeDraft {
   const { judge } = source;
-  const defaults = defaultsOf(source);
-  const words = source.texts.map((text) => shownWordsOf({ text, selection, defaults }));
-  if (messagesOf(judge).every(({ content }, at) => content === words[at])) return judge;
-  if (judge.messages.length === 0) return { ...judge, prompt: words[0] ?? judge.prompt };
-  const messages = judge.messages.map((one, at) => ({ ...one, content: words[at] ?? one.content }));
+  const { texts } = sourceOverQuery({ source, selection });
+  if (messagesOf(judge).every(({ content }, at) => content === texts[at]?.text)) return judge;
+  if (judge.messages.length === 0) return { ...judge, prompt: texts[0]?.text ?? judge.prompt };
+  const messages = judge.messages.map((one, at) => ({
+    ...one,
+    content: texts[at]?.text ?? one.content,
+  }));
   return withMessages({ judge, messages });
 }
