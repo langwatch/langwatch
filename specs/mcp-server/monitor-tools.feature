@@ -117,6 +117,38 @@ Feature: MCP online evaluation tools
     Then the answer names it and says to select it
 
   @unit
+  Scenario: Agent reads what an online evaluation answered
+    When the agent calls platform_get_monitor_results with an id
+    Then the answer has its result, runs, cost, versions and why results failed over the last 7 days
+    And it names the call that lists the failed results
+
+  @unit
+  Scenario: Agent lists the results that failed
+    When the agent calls platform_get_monitor_results with view "latest" and failed
+    Then only failed results are asked for, and each line names its trace
+
+  @unit
+  Scenario: Agent reads results with a key that hides content and cost
+    Given an API key the project hides captured content and costs from
+    When the agent calls platform_get_monitor_results
+    Then the answer has the counts and says what is hidden and why
+
+  @unit
+  Scenario: Agent reads the batches and the topics
+    When the agent calls platform_get_monitor_results with view "batches", then "topics"
+    Then the answers list each period and each topic with its counts
+
+  @unit
+  Scenario: Agent reads results with a parameter the view does not take
+    When the agent calls platform_get_monitor_results with view "batches" and days
+    Then it is refused, naming the parameter and the views that take it
+
+  @unit
+  Scenario: Agent lists the online evaluations with their results
+    When the agent calls platform_list_monitors with results
+    Then each line has the result, runs and cost of the last 7 days
+
+  @unit
   Scenario: Agent creates an evaluator with the answers that fail
     When the agent calls platform_create_evaluator with failOn
     Then the platform receives it

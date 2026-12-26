@@ -296,6 +296,9 @@
               "cli": [
                 "monitor list",
                 "monitor get",
+                "monitor results",
+                "monitor batches",
+                "monitor topics",
                 "monitor check-query",
                 "monitor create",
                 "monitor update",
@@ -304,6 +307,9 @@
               "hints": {
                 "monitor list": "langwatch monitor list -o json",
                 "monitor get": "langwatch monitor get <id> -o json",
+                "monitor results": "langwatch monitor results <id> --failed -o json",
+                "monitor batches": "langwatch monitor batches <id> -o json",
+                "monitor topics": "langwatch monitor topics <id> --days 30 -o json",
                 "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
                 "monitor create": "langwatch monitor create \"Request solved\" --evaluator-id <id> --level conversation --query-file conversations.sql",
                 "monitor update": "langwatch monitor update <id> --enabled false",
@@ -317,6 +323,7 @@
               "mcp": [
                 "platform_list_monitors",
                 "platform_get_monitor",
+                "platform_get_monitor_results",
                 "platform_check_monitor_query",
                 "platform_create_monitor",
                 "platform_update_monitor",

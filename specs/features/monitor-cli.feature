@@ -235,6 +235,52 @@ Feature: Online Evaluation Monitor CLI Commands
     Then I see the monitors as a JSON array
 
   @unit
+  Scenario: Read what an online evaluation answered
+    Given an online evaluation with failed results this week
+    When I run "langwatch monitor results 'Request solved'"
+    Then I see its pass rate, runs, cost, versions and why results failed over the last 7 days
+    And the next command lists the failed results
+
+  @unit
+  Scenario: List the results that failed
+    When I run "langwatch monitor results <id> --failed --days 30"
+    Then only results that failed or ended with an error are asked for
+    And each one names its trace, and the next command opens the first
+
+  @unit
+  Scenario: Read results with a key that hides content and cost
+    Given an API key the project hides captured content and costs from
+    When I run "langwatch monitor results <id>"
+    Then I see the counts, that the cost is hidden and that reasons are left out
+
+  @unit
+  Scenario: A results flag out of range is refused before any request
+    When I run "langwatch monitor results <id> --days 500"
+    Then the command fails with validation_error and names the range
+    And nothing is requested
+
+  @unit
+  Scenario: List monitors with their results
+    When I run "langwatch monitor list --results"
+    Then each monitor has its result, runs and cost over the last 7 days
+
+  @unit
+  Scenario: List the batches of a batch evaluation
+    When I run "langwatch monitor batches <id>"
+    Then I see each period with its status and how many of its items were judged
+
+  @unit
+  Scenario: List the batches of an evaluation that has none
+    Given an online evaluation at trace level
+    When I run "langwatch monitor batches <id>"
+    Then I see that its level has no batches
+
+  @unit
+  Scenario: Read the topics of a topic evaluation
+    When I run "langwatch monitor topics <id> --outcome <other id>"
+    Then I see each topic's items, share and how many the other evaluation passed
+
+  @unit
   Scenario: The evaluator commands' examples name models that still answer
     When I run "langwatch evaluator create --help" or "langwatch evaluator update --help"
     Then the example settings name no model its provider has shut down or is about to

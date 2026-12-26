@@ -415,6 +415,12 @@ Feature: Online evaluation results in the list and the Results tab
       And neither reads its details or error text
 
     @integration
+    Scenario: The latest results can list only those that failed
+      Given an evaluation with a passed, a failed, an errored and a skipped result
+      When its latest results are read for failed ones only
+      Then the failed and the errored result are listed
+
+    @integration
     Scenario: The latest results are refused while the editor is off
       Given a project with the online evaluations editor off
       When the Results tab reads its latest results

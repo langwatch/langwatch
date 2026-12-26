@@ -14,9 +14,9 @@ import {
 } from "@langwatch/evaluation-contract";
 import { instantEvalRestCredentialSchema } from "@langwatch/instant-eval-contract";
 
-/** The credential a request arrived on: the estimate counts what that key may read. */
-export const onlineEvaluationEstimateCredential = defineMiddlewareContext(
-  "onlineEvaluationEstimateCredential",
+/** The credential a request arrived on: an online evaluation is read as that key. */
+export const onlineEvaluationReaderCredential = defineMiddlewareContext(
+  "onlineEvaluationReaderCredential",
   instantEvalRestCredentialSchema,
 );
 
@@ -35,7 +35,7 @@ export const onlineEvaluationEstimateRest = defineRestRouter(EvaluationApi)
   .withInput(onlineEvaluationEstimateInputSchema.omit({ projectId: true, preconditions: true }))
   .withPermission(["evaluations:view", "traces:view"])
   .withoutAudit("read sent as a POST")
-  .withMiddlewareContext(onlineEvaluationEstimateCredential)
+  .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationEstimateSchema)
   .withDocs({
     tags: ["Monitors"],

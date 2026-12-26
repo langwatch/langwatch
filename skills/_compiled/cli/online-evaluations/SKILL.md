@@ -160,7 +160,13 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project.
 2. Confirm the monitor is enabled.
-3. Confirm a real evaluation result appears in Online Evaluations analytics.
+3. Read a real result. A trace that names no origin is judged about five minutes after it arrives, a conversation once it ended, a batch on its schedule:
+
+   ```bash
+   langwatch monitor results <monitorId> --latest --format json
+   ```
+
+   No result yet means it is still waiting, or the query matches nothing: say which.
 
 For a guardrail:
 
@@ -168,6 +174,20 @@ For a guardrail:
 2. Verify the allowed path still works.
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
+
+## Read the Results
+
+```bash
+langwatch monitor list --results --format json
+langwatch monitor results <monitorId> --days 7 --format json
+langwatch monitor results <monitorId> --failed --format json
+```
+
+`results` has the pass rate or score, the runs, the cost, each evaluator version and `failureReasons`. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+
+`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
+
+If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
 
 ## Common Mistakes
 

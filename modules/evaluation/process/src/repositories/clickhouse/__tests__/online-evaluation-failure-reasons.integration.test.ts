@@ -209,13 +209,14 @@ function getResults(monitorId: string) {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({
+    readers: {
+      protectionsOf: async () => ({
         canSeeCosts: true,
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
       }),
-    }),
+    },
+    traces: createApiFixture<TraceApi>({}),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),

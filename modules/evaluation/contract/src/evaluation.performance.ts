@@ -100,6 +100,14 @@ export const ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS = 400;
 
 const timeZoneSchema = z.string().min(1).max(100);
 
+/** What an answer leaves out for this reader; each is absent when nothing is hidden. */
+const hiddenFieldsSchema = z.object({
+  /** Details, error text and reasons are left out: the reader may not see captured content. */
+  contentHidden: z.literal(true).optional(),
+  /** Every cost reads null: the reader lacks `cost:view`. */
+  costHidden: z.literal(true).optional(),
+});
+
 /** Which result the list and the chart lead with; null before the evaluation judged anything. */
 const resultMetricSchema = z.enum(["pass_rate", "score", "label"]).nullable();
 
@@ -180,6 +188,7 @@ export type OnlineEvaluationSummariesInput = z.infer<typeof onlineEvaluationSumm
 const onlineEvaluationSummariesSchemaDefinition = z.object({
   window: resultWindowSchema,
   evaluations: z.array(onlineEvaluationSummarySchema),
+  ...hiddenFieldsSchema.shape,
 });
 export interface OnlineEvaluationSummariesSchema extends Named<
   typeof onlineEvaluationSummariesSchemaDefinition
@@ -266,6 +275,7 @@ const onlineEvaluationResultsSchemaDefinition = z.object({
   failureReasons: z.array(onlineEvaluationFailureReasonSchema).optional(),
   /** The project's traces in the window that arrived too late to be judged; optional likewise. */
   lateTraces: z.number().int().nonnegative().optional(),
+  ...hiddenFieldsSchema.shape,
 });
 export interface OnlineEvaluationResultsSchema extends Named<
   typeof onlineEvaluationResultsSchemaDefinition
@@ -284,6 +294,8 @@ const onlineEvaluationLatestResultsInputSchemaDefinition = z
     start: z.number().int().nonnegative(),
     end: z.number().int().nonnegative(),
     limit: z.number().int().min(1).max(50).default(10),
+    /** Only results that answered fail or ended with an error. */
+    failedOnly: z.boolean().optional(),
   })
   .superRefine((input, ctx) => {
     if (input.end <= input.start) {
@@ -337,6 +349,7 @@ export type OnlineEvaluationLatestResult = z.infer<typeof onlineEvaluationLatest
 const onlineEvaluationLatestResultsSchemaDefinition = z.object({
   /** Newest first. */
   results: z.array(onlineEvaluationLatestResultSchemaDefinition),
+  contentHidden: hiddenFieldsSchema.shape.contentHidden,
 });
 export interface OnlineEvaluationLatestResultsSchema extends Named<
   typeof onlineEvaluationLatestResultsSchemaDefinition

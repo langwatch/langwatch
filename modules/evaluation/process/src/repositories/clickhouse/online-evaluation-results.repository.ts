@@ -246,6 +246,7 @@ const latestResultsSql = (runs: Omit<CountedRuns, "extras">): string => `
     Reason AS StoredCode
   FROM (${countedRunsSql({ ...runs, extras: "reason" })})
   WHERE Counted AND Status IN ('processed', 'error', 'skipped')
+    AND ({failedOnly:UInt8} = 0 OR Status = 'error' OR Passed = 0)
   ORDER BY ScheduledAt DESC, EvaluationId DESC
   LIMIT {limit:UInt32}
 `;
@@ -1053,6 +1054,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         start: clickHouseMomentOf(input.startMs),
         end: clickHouseMomentOf(input.endMs),
         limit: input.limit,
+        failedOnly: input.failedOnly ? 1 : 0,
       },
     });
     const texts = await this.latestResultTexts({

@@ -18,9 +18,11 @@ import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { OnlineEvaluationReaderService } from "../../../../services/online-evaluation-reader.service.ts";
 import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
@@ -179,6 +181,10 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
     });
     return OnlineEvaluationEstimateService.create({
       analytics: analyticsOver(inDatabase),
+      readers: OnlineEvaluationReaderService.create({
+        analytics: analyticsOver(inDatabase),
+        traces: createApiFixture<TraceApi>({}),
+      }),
       monitors,
       modelProviders: createApiFixture<ModelProviderApi>({
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,

@@ -38,6 +38,7 @@ import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { OnlineEvaluationReaderService } from "../../../../services/online-evaluation-reader.service.ts";
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import {
   EvaluationEditorFlagService,
@@ -213,6 +214,10 @@ function serviceOf({
   });
   const service = OnlineEvaluationEstimateService.create({
     analytics: analytics.analytics,
+    readers: OnlineEvaluationReaderService.create({
+      analytics: analytics.analytics,
+      traces: createApiFixture<TraceApi>({}),
+    }),
     monitors: monitorsOverride ?? monitors,
     modelProviders: createApiFixture<ModelProviderApi>({
       estimateCost: (input) =>
