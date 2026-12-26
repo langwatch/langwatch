@@ -474,6 +474,19 @@ Feature: Redacting personal data from traces
     And the analysis service still looked for other identifiers in it
     And the stored attribute still reads as it was sent
 
+  # The exemption is a closed list, so each key the platform writes or reads a
+  # model, provider, agent or tool name under must be on it (tasks#1048).
+  @unit
+  Scenario: Every key the platform writes a model, provider, agent or tool name under is spared name detection
+    Given the resolved PII level for "web-app" is strict
+    When a trace is ingested with a name under "gen_ai.agent.name", "agent.name", "system.name", "ai.model", "langwatch.model" or "llm.model"
+    Then any name found in that value is dropped
+    And the stored attribute still reads as it was sent
+  @unit
+  Scenario: A person name written under a newly reserved key is still redacted
+    Given the resolved PII level for "web-app" is strict
+    When a trace is ingested with "gen_ai.agent.name" holding a person name with a space
+    Then the stored attribute has the name redacted
   @unit
   Scenario: A model name attribute costs no extra analysis request
     Given the resolved PII level for "web-app" is strict
