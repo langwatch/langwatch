@@ -208,6 +208,7 @@ describe("Feature: A decision model judge asks several questions in one request"
       };
 
       /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+      /** @scenario "No request asks a score question on more than ten levels" */
       it("asks it on ten levels and writes the answer on its own range", async () => {
         const { service, calls } = buildService({
           judge: answering([

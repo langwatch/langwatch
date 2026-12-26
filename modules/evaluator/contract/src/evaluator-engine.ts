@@ -67,7 +67,10 @@ function isAskedOnLevels({ min, max }: DecisionScoreRange): boolean {
 export function askedScoreRangeOf({ min, max }: DecisionScoreRange): { min: number; max: number } {
   return isAskedOnLevels({ min, max }) ? { min, max } : { min: 1, max: DECISION_SCORE_LEVELS_MAX };
 }
-const decisionScoreRangeSchema = z.object({ min: z.number().int(), max: z.number().int() });
+const SCORE_RANGE_WORDS = `The lowest and highest score: 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels, such as 1 to 5.`;
+const decisionScoreRangeSchema = z
+  .object({ min: z.number().int(), max: z.number().int() })
+  .describe(SCORE_RANGE_WORDS);
 const decisionQuestionIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9_]{0,39}$/, "A question id is lowercase letters, digits and underscores.");
@@ -158,10 +161,12 @@ const decisionDraftQuestionsSchemaDefinition = z
       z
         .object({
           ...scoreQuestionSchema.shape,
-          range: decisionScoreRangeSchema.refine(
-            isAskedOnLevels,
-            `A question scores on 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels.`,
-          ),
+          range: decisionScoreRangeSchema
+            .refine(
+              isAskedOnLevels,
+              `A question scores on 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels.`,
+            )
+            .describe(SCORE_RANGE_WORDS),
         })
         .partial(draftId)
         .strict(),

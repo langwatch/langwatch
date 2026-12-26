@@ -1587,6 +1587,7 @@ describe("given a priced model", () => {
 
   /** @scenario "A call whose size could not be read is not billed to an own model" */
   it("says the size could not be read, not that the provider bills it, for a hosted model", async () => {
+    store.preview = MATCHED_PREVIEW;
     store.estimate = estimateOf({
       costPerCallUsd: null,
       costPerDayUsd: null,
@@ -1600,6 +1601,37 @@ describe("given a priced model", () => {
     });
     expect(stripNote()).not.toHaveTextContent("provider");
     expect(strip()).toHaveTextContent("Not priced");
+    expect(await screen.findByTestId("test-plan")).toHaveTextContent(
+      "Each call is billed as a test",
+    );
+  });
+
+  /** @scenario "The cost strip says an own decision model that is off cannot run" */
+  it("says the own model can't run, not that it has no price", async () => {
+    store.preview = MATCHED_PREVIEW;
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: true,
+    };
+    store.estimate = estimateOf({
+      costPerCallUsd: null,
+      costPerDayUsd: null,
+      pricing: {
+        basis: "unpriced",
+        detail: "own_unavailable",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
+    });
+    renderNew();
+    await pickEngine("decision");
+    await pickModel(/GPT-6 Luna decisions/);
+    await waitFor(() => expect(stripNote()).toHaveTextContent(/^This model can't run here$/), {
+      timeout: 3000,
+    });
+    expect(strip()).toHaveTextContent("Not priced");
+    expect(screen.getByTestId("test-plan")).not.toHaveTextContent("billed");
   });
 
   /** @scenario "The cost strip says how a routed Decision model is priced" */

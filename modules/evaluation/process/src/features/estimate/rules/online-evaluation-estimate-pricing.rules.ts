@@ -125,7 +125,7 @@ export function priceEstimateCall({
         return {
           costPerCallUsd: null,
           basis: "unpriced",
-          ...(unpriced === "own_unavailable" ? {} : { detail: unpriced }),
+          detail: unpriced,
           tokensPerCall: estimateInstantEvalRequestTokens(
             estimatedDecisionCallOf({ engine, textBytes }),
           ),

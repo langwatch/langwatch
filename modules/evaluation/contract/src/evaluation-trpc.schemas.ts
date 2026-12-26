@@ -694,10 +694,10 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
           /** Closed: a published client refuses a value it does not know; `detail` tells more. */
           basis: z.enum(["model_rate", "decision_rate", "no_model_call", "unpriced"]),
           detail: z
-            .enum(["routed_judge_price", "own_model", "hosted_off"])
+            .enum(["routed_judge_price", "own_model", "own_unavailable", "hosted_off"])
             .optional()
             .describe(
-              "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.",
+              "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.",
             ),
           /** Input tokens one call sends, as priced; null when no model is called. */
           tokensPerCall: z.number().int().min(0).nullable(),

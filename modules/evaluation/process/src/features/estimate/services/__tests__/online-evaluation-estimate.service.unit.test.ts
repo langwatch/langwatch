@@ -1264,7 +1264,7 @@ describe("OnlineEvaluationEstimateService", () => {
       });
 
       /** @scenario "A draft on an own decision model that cannot run is not said to be billed" */
-      it("leaves an own model whose key is unavailable unpriced, with no word of who bills it", async () => {
+      it("leaves an own model whose key is unavailable unpriced and says it cannot run", async () => {
         const { service } = serviceOf({
           decisionModel: {
             kind: "own_unavailable",
@@ -1274,8 +1274,7 @@ describe("OnlineEvaluationEstimateService", () => {
         });
         const estimate = validOf(await service.estimate(inputOf({ engine }), BY));
 
-        expect(estimate.pricing.basis).toBe("unpriced");
-        expect(estimate.pricing).not.toHaveProperty("detail");
+        expect(estimate.pricing).toMatchObject({ basis: "unpriced", detail: "own_unavailable" });
         expect(estimate.costPerCallUsd).toBeNull();
         expect(estimate.costPerDayUsd).toBeNull();
       });

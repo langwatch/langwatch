@@ -57,6 +57,7 @@ describe("the engine a draft is priced as", () => {
     Array.from({ length: count }, (_, at) => ({ name: `answer_${at}` }));
 
   /** @scenario "No estimate writes out more levels than a judge asks" */
+  /** @scenario "No request asks a score question on more than ten levels" */
   it("takes an extra score question on 2 to 10 whole levels and refuses any other", () => {
     expect(engineOf(scoreOver(0, 1)).success).toBe(true);
     expect(engineOf(scoreOver(1, 10)).success).toBe(true);

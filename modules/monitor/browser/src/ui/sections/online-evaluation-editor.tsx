@@ -7,6 +7,7 @@
 import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Flex, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { isLangWatchDecisionModelId } from "@langwatch/model-provider-contract";
 import { History } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -137,6 +138,8 @@ function scoreRangeOf(judge: OnlineEvaluationForm["judge"]) {
   return { min: judge.scoreMin, max: judge.scoreMax };
 }
 
+type EstimatedDraft = Extract<CostEstimate, { status: "estimated" }>["estimate"];
+
 /** Whether results carry a score or a pass or fail; undefined for an engine that may do either. */
 function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | undefined {
   if (judge.engine === "query") return judge.query.resultType === "score" ? "score" : "verdict";
@@ -146,35 +149,38 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
 }
 
 /**
- * A call's price for Test it. A decision call with none is billed by the own model's provider or
- * skipped, so nothing is said of it; any other call is billed at a price not known here.
+ * A call's price for Test it. An own decision model's provider bills its calls and a skipped call
+ * costs nothing, so nothing is said of either; any other call is billed at a price not known here.
  */
 function pricedAs({
   costPerCallUsd,
-  engine,
-}: {
-  costPerCallUsd: number | null;
-  engine: OnlineEvaluationForm["judge"]["engine"];
-}): TestEstimate {
+  detail,
+  judge,
+}: Pick<EstimatedDraft, "costPerCallUsd"> &
+  Pick<EstimatedDraft["pricing"], "detail"> & {
+    judge: OnlineEvaluationForm["judge"];
+  }): TestEstimate {
   if (costPerCallUsd !== null) return { costPerCallUsd };
-  return engine === "decision" ? {} : { isUnpriced: true };
+  const isOwnModel =
+    judge.engine === "decision" && !isLangWatchDecisionModelId(judge.decisionModel);
+  return isOwnModel || detail === "hosted_off" ? {} : { isUnpriced: true };
 }
 
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
 function testEstimateOf({
   estimate,
-  engine,
+  judge,
 }: {
   estimate: CostEstimate;
-  engine: OnlineEvaluationForm["judge"]["engine"];
+  judge: OnlineEvaluationForm["judge"];
 }): TestEstimate {
   if (estimate.status !== "estimated") return {};
-  const { matched, window, costPerCallUsd } = estimate.estimate;
+  const { matched, window, costPerCallUsd, pricing } = estimate.estimate;
   const isWholeCount = window.days === 7 && !matched.isAtLeast;
-  const isPriced = estimate.engine === engine && !estimate.withheld;
+  const isPriced = estimate.engine === judge.engine && !estimate.withheld;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(isPriced ? pricedAs({ costPerCallUsd, engine }) : {}),
+    ...(isPriced ? pricedAs({ costPerCallUsd, detail: pricing.detail, judge }) : {}),
   };
 }
 
@@ -568,7 +574,7 @@ export function OnlineEvaluationEditor({
   const picked = pickedEvaluatorOf(form.judge);
   const pickedVersions = useEvaluatorVersions({ projectId, evaluatorId: picked?.id });
   const pickedUses = usesVersionOf({ form, versions: pickedVersions });
-  const testEstimate = testEstimateOf({ estimate, engine: running.engine });
+  const testEstimate = testEstimateOf({ estimate, judge: running });
   const test = useEditorTest({
     projectId,
     what,

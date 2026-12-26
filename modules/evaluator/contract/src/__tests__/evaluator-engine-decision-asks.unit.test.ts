@@ -39,6 +39,7 @@ describe("given an engine whose score question names its levels", () => {
   });
 
   /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+  /** @scenario "No request asks a score question on more than ten levels" */
   it("reads a stored 0 to 100 question whole, which a save refuses", () => {
     const wide = evaluatorEngineSchema.parse(onLevels(0, 100));
 

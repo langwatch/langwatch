@@ -226,6 +226,13 @@ Feature: What to evaluate in the online evaluation editor
     When a hosted Decision model's estimate is unpriced because the call's size could not be read
     Then the strip says the size of a call could not be read
     And it does not say the provider bills it
+    And Test it says each call is billed as a test
+
+  @integration
+  Scenario: The cost strip says an own decision model that is off cannot run
+    When the picked Decision model is the project's own and its provider is off or has no key
+    Then the cost reads "Not priced" and the strip says "This model can't run here"
+    And Test it does not say the calls are billed
 
   @integration
   Scenario: A model with no known price says so
