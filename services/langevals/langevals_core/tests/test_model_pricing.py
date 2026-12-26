@@ -240,3 +240,23 @@ class TestOfflineDefaults:
 
         assert default == "true"
         assert self.run({"RAGAS_DO_NOT_TRACK": "false"})[1] == "false"
+
+    # @scenario "LangEvals does not wait for the public suffix list"
+    def test_does_not_wait_for_the_public_suffix_list(self):
+        env = {k: v for k, v in os.environ.items() if k != "TLDEXTRACT_CACHE_TIMEOUT"}
+        code = (
+            "import os, langevals_core.offline_defaults;"
+            "print(os.environ['TLDEXTRACT_CACHE_TIMEOUT'])"
+        )
+
+        def timeout(extra):
+            return subprocess.run(
+                [sys.executable, "-c", code],
+                env={**env, **extra},
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+
+        assert float(timeout({})) <= 0.5
+        assert timeout({"TLDEXTRACT_CACHE_TIMEOUT": "3"}) == "3"
