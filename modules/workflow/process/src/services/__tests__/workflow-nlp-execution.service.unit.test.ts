@@ -142,7 +142,7 @@ describe("WorkflowNlpExecutionService", () => {
     const result = await WorkflowNlpExecutionService.create({
       ...runtime,
       studioEvents,
-    }).execute({ ...input, timeoutMs: 12_000 });
+    }).execute({ ...input, timeoutMs: 12_000.7 });
 
     expect(result).toEqual({ result: {}, status: "success" });
     expect(dispatchNlp).toHaveBeenCalledWith(

@@ -608,6 +608,29 @@ describe("given a guardrail whose evaluator did not judge", () => {
   });
 });
 
+describe("given a guardrail whose flag read took part of a millisecond", () => {
+  /** @scenario "A guardrail names its own time limit to the engine" */
+  it("hands the evaluator a time a real timer takes", async () => {
+    const { post, runEvaluator } = door({
+      guardrailCallsFailClosed: async () => {
+        const startedAt = performance.now();
+        while (performance.now() - startedAt < 0.3);
+        return true;
+      },
+      resolveSavedEvaluator: async () => CODE,
+      runEvaluator: async ({ answerWithinMs }) => {
+        AbortSignal.timeout(answerWithinMs ?? 0);
+        return PASSED;
+      },
+    });
+
+    const { body } = await post(CODE_PATH, { reply: "Done", order: ORDER });
+
+    expect(body).toMatchObject({ status: "processed", passed: true });
+    expect(runEvaluator.mock.calls[0]?.[0].answerWithinMs).toSatisfy(Number.isInteger);
+  });
+});
+
 describe("given a guardrail that must answer in time", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());

@@ -98,7 +98,7 @@ describe("given a code evaluator whose code got no turn in the sandbox", () => {
       code: "evaluator_execution_error",
       httpStatus: 503,
       retryable: true,
-      meta: { retryAfterMs: 5_000 },
+      meta: { retryAfterMs: 5_000, retryBacksOff: false },
     });
   });
 
@@ -133,7 +133,7 @@ describe("given a workflow evaluator whose code got no turn in the sandbox", () 
     await expect(service.run({ ...run, monitor })).rejects.toMatchObject({
       code: "evaluator_execution_error",
       retryable: true,
-      meta: { retryAfterMs: 5_000 },
+      meta: { retryAfterMs: 5_000, retryBacksOff: false },
     });
   });
 

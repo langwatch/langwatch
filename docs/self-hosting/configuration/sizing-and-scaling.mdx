@@ -270,7 +270,7 @@ Exact match, basic rule, blocklist and format guardrails run on LangEvals and do
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
 - A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
 - A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. Every other run ends with an error that asks to try again.
-- The limit is soft. Code with an open connection to LangWatch does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
+- The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
 
 ### Horizontal Pod Autoscaler (HPA)
 

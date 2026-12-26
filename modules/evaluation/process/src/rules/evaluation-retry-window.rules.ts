@@ -25,15 +25,19 @@ export const EVALUATION_RETRY_MAX_DELAY_MS = 10 * 60_000;
 /**
  * How long to wait after failed `attempt` (from 1) before the next: doubling from five seconds,
  * never shorter than what the evaluator service asked for (`retryAfterMs`), at most ten minutes.
+ * With `backsOff` false every wait is the one asked for.
  */
 export function evaluationRetryDelayMs({
   attempt,
   retryAfterMs,
+  backsOff = true,
 }: {
   attempt: number;
   retryAfterMs: number | undefined;
+  backsOff?: boolean;
 }): number {
-  const backoff = EVALUATION_RETRY_BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1);
+  const doublings = backsOff ? Math.max(0, attempt - 1) : 0;
+  const backoff = EVALUATION_RETRY_BASE_DELAY_MS * 2 ** doublings;
   const asked = retryAfterMs ?? EVALUATION_RETRY_BASE_DELAY_MS;
   return Math.min(EVALUATION_RETRY_MAX_DELAY_MS, Math.max(asked, backoff));
 }
@@ -52,18 +56,21 @@ export type PlannedEvaluationRetry = {
 export function plannedEvaluationRetryOf({
   data,
   askedRetryAfterMs,
+  backsOff = true,
   now,
   windowMs,
 }: {
   data: Pick<ExecuteEvaluationCommandData, "attempt" | "firstAttemptAt" | "occurredAt">;
   askedRetryAfterMs: unknown;
+  /** False where the wait stays the same however many attempts failed. */
+  backsOff?: boolean;
   now: number;
   windowMs: number;
 }): PlannedEvaluationRetry {
   const attempt = data.attempt ?? 1;
   const retryAfterMs =
     typeof askedRetryAfterMs === "number" && askedRetryAfterMs > 0 ? askedRetryAfterMs : undefined;
-  const delayMs = evaluationRetryDelayMs({ attempt, retryAfterMs });
+  const delayMs = evaluationRetryDelayMs({ attempt, retryAfterMs, backsOff });
   const nextAttemptAt = now + delayMs;
   // A retry the previous release queued names no first attempt, so it keeps that window.
   const firstAttemptAt = attempt === 1 ? now : (data.firstAttemptAt ?? data.occurredAt);

@@ -142,7 +142,9 @@ export class WorkflowNlpExecutionService {
       causalityDepth: input.causalityDepth,
       parentTrace: input.parentTrace,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
-      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+      ...(input.timeoutMs === undefined
+        ? {}
+        : { timeoutMs: Math.max(1, Math.floor(input.timeoutMs)) }),
       ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
     });
     if (!response.ok) {
