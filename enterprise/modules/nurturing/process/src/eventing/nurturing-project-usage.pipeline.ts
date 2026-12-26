@@ -28,6 +28,7 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
+  isUnreactedEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   EVALUATOR_CREATED_EVENT_TYPE,
@@ -1429,7 +1430,7 @@ export function nurturingEvaluationReportedDaysMap(
       name: NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME,
       eventTypes: [EVALUATION_REPORTED_EVENT_TYPE],
       map: ({ tenantId, occurredAt, data }) =>
-        data.origin === "backfill"
+        isUnreactedEvaluationOrigin(data.origin)
           ? null
           : { projectId: String(tenantId), day: utcDayOf(occurredAt) },
       store: {

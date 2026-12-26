@@ -69,6 +69,20 @@ describe("EvaluationJudgeRoutingService", () => {
     });
   });
 
+  /** @scenario "With the every-call flag a score or category judge sends the search route" */
+  it("reads the every-call flag for the project within its organization", async () => {
+    const { routing, isEnabled } = buildRouting();
+
+    await expect(
+      routing.isInstantRouted({ projectId: "proj-1", organizationId: "org-1", isEveryCall: true }),
+    ).resolves.toBe(true);
+    expect(isEnabled).toHaveBeenCalledWith("release_instant_evals_routed_every_call", {
+      kind: "project",
+      projectId: "proj-1",
+      organizationId: "org-1",
+    });
+  });
+
   it("never reads the routed Instant flag for a project with no organization", async () => {
     const { routing, isEnabled } = buildRouting();
 

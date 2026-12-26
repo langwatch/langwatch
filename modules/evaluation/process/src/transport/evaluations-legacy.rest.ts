@@ -56,6 +56,7 @@ import {
   evaluatorFailureLogFieldsOf,
   evaluatorsSchema,
   getEvaluatorDefaultSettings,
+  PII_DETECTION_EVALUATOR,
   type CustomEvaluatorDefinition,
   type EvaluatorDefinition,
   type EvaluatorEngine,
@@ -407,7 +408,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: guardrailInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for is skipped with `passed: true` either way, and its text goes through unchecked.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -1665,14 +1666,16 @@ function publishedResult({
   }
 
   if (result.status === "skipped") {
+    // PII detection skips only when it is not paid for, which never blocks the caller's traffic.
+    const blocks = failsClosed && checkType !== PII_DETECTION_EVALUATOR;
     return {
       status: "skipped",
-      ...skipReasonOf({ result, failsClosed }),
+      ...skipReasonOf({ result, failsClosed: blocks }),
       // An evaluation that declines to score can still have spent money: the
       // comparison judge pays for both of its passes before finding they
       // disagree. Only the fields named here leave the boundary.
       ...(result.cost ? { cost: result.cost } : {}),
-      ...(isGuardrail ? { passed: !failsClosed } : {}),
+      ...(isGuardrail ? { passed: !blocks } : {}),
     };
   }
 

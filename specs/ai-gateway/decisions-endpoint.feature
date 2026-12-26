@@ -193,6 +193,13 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       And its usage is what the judge charged, input tokens summing every check
 
     @unit
+    Scenario: With the every-call flag, a choice or score on Instant sends the search route
+      Given the every-call routed Instant flag is on for the key's project and the routed flag is off
+      When a decisions or System One call on Instant asks a choice or a score
+      Then the judge is asked whether it routes as every call
+      And the metered judge is asked once with the "search" route
+
+    @unit
     Scenario: A decisions call with a choice, or the routed flag off, keeps today's single call
       Given the routed Instant flag is on for the key's project
       When a decisions call on Instant with a choice is answered

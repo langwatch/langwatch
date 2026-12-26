@@ -34,7 +34,7 @@ const piiLedgerFigures = z
   })
   .strict();
 
-/** Batches routed to the model as data-privacy tallies them, of one use. */
+/** Batches routed to the model as data-privacy tallies them, of one use, refused ones by reason. */
 const piiTalliedFigures = z
   .object({
     batches: z.number().int(),
@@ -51,11 +51,19 @@ const piiTalliedFigures = z
     oversizedBatches: z.number().int(),
     /** Batches per outcome: ok, held, or the fallback or failure reason. */
     batchesByOutcome: countsByCode,
-    /** Strict batches that went to Presidio instead; an evaluator check never does. */
+    /** Strict batches that went to Presidio instead, never one stopped at the monthly cap. */
     presidioBatches: z.number().int(),
     presidioCharacters: z.number().int(),
   })
   .strict();
+
+/** The tallied figures of each use; `api` is /v1/pii. Guardrails counted as evaluators before. */
+const piiUses = {
+  traceMasking: piiTalliedFigures,
+  evaluator: piiTalliedFigures,
+  guardrail: piiTalliedFigures,
+  api: piiTalliedFigures,
+};
 
 /** Runs of one evaluator type, or of all, split by whether they name the judging version. */
 const versionCoverageFigures = {
@@ -464,11 +472,13 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     ),
   }),
   "pii.redaction_fallbacks": entry({
-    title: "Strict PII redaction fallbacks to Presidio per day and reason, beside model batches",
+    title: "Strict PII batches the model did not answer per day and reason, beside model batches",
     scope: "platform",
     answers:
-      "How often batches routed to the PII redaction model fell back to Presidio, why, on " +
-      "which days and for which organizations. Days are UTC; organizations page with the input.",
+      "How often the PII redaction model did not answer a batch routed to it, why, on which " +
+      "days and for which organizations. Presidio reads these batches instead, except under " +
+      "financing_capped, daily_limit and daily_spend_unread. Days are UTC; organizations page " +
+      "with the input.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z
       .object({
@@ -507,7 +517,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     answers:
       "Which organizations sent what to the PII redaction model and what it cost, per UTC day: " +
       "the model's billed batches with their price and our estimated model cost (ledger, every " +
-      "release), and the tallied batches per use with characters, model calls, held repeats, " +
+      "release), and the tallied batches of trace masking, evaluators, guardrails and /v1/pii " +
+      "apart, with characters, model calls, held repeats, " +
       "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
       "release 2026-12-09 on). Organizations page most estimated cost first, each with who " +
       "pays for its Strict checks: credits, the monthly bill, none, or unknown.",
@@ -517,8 +528,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         /** ClickHouse servers whose ledger could not be read; their organizations are missing. */
         ledgerServersUnread: z.number().int(),
         ledger: piiLedgerFigures,
-        traceMasking: piiTalliedFigures,
-        evaluator: piiTalliedFigures,
+        ...piiUses,
         days: staffAccessPageSchema(
           z
             .object({
@@ -526,8 +536,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               /** Organizations with any ledger row or tallied batch that day. */
               organizations: z.number().int(),
               ledger: piiLedgerFigures,
-              traceMasking: piiTalliedFigures,
-              evaluator: piiTalliedFigures,
+              ...piiUses,
             })
             .strict(),
         ),
@@ -542,16 +551,14 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               /** Who pays for Strict checks now (ADR-250); "unknown" when billing could not say. */
               payer: z.enum(["credits", "monthly_bill", "none", "unknown"]),
               ledger: piiLedgerFigures,
-              traceMasking: piiTalliedFigures,
-              evaluator: piiTalliedFigures,
+              ...piiUses,
               /** At most one per UTC day of the range, so one page holds them all. */
               days: staffAccessPageSchema(
                 z
                   .object({
                     day: isoTime,
                     ledger: piiLedgerFigures,
-                    traceMasking: piiTalliedFigures,
-                    evaluator: piiTalliedFigures,
+                    ...piiUses,
                   })
                   .strict(),
               ),

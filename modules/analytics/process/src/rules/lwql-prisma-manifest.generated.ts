@@ -3637,6 +3637,16 @@ export interface LwqlPrismaRows {
     readonly heldTexts: "BigInt";
     readonly heldCalls: "BigInt";
     readonly oversizedBatches: "Int";
+    readonly freeCharacters: "BigInt";
+    readonly freeCostNanoUsd: "BigInt";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PiiModelFinancing: {
+    readonly organizationId: "String";
+    readonly endedAt: "DateTime?";
+    readonly endedByUserId: "String?";
+    readonly keptFree: "Boolean";
+    readonly capNoticedMonth: "DateTime?";
     readonly updatedAt: "DateTime";
   };
 }

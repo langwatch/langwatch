@@ -56,6 +56,7 @@ import {
   evaluationRanEventDataSchema,
   evaluationReportedEventDataSchema,
   evaluationRunDataSchema,
+  isUnreactedEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -433,9 +434,9 @@ export function buildNurturingPipeline(deps: {
           data: reportedEvaluationSchema,
           handleBatch: (items) =>
             deps.evaluationsCompleted({
-              // A result written for history is no use of the product.
+              // A backfill or audit result is no use of the product.
               evaluations: items
-                .filter(({ data }) => data.origin !== "backfill")
+                .filter(({ data }) => !isUnreactedEvaluationOrigin(data.origin))
                 .map(({ data, context }) =>
                   settledEvaluationOfReported({
                     data,

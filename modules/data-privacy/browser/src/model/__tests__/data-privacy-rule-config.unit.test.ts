@@ -571,6 +571,29 @@ describe("PII exception patterns in the rule form", () => {
   });
 });
 
+describe("deep detection patterns in the rule form", () => {
+  const piiReadAround: RuleFormState["piiReadAround"] = {
+    mode: "redact",
+    patterns: [{ named: "sign_off" }, { named: "greeting" }],
+  };
+
+  /** @scenario "Saving another setting in the drawer keeps the patterns" */
+  it("keeps them at strict through configToFormState and names them in the summary", () => {
+    const stored = { pii: { level: "strict" as const, readAround: piiReadAround } };
+
+    expect(buildRuleConfig(configToFormState(stored))).toEqual(stored);
+    expect(ruleSummary(stored)).toContain("Deep detection around 2 patterns");
+  });
+
+  it("drops them at any other level", () => {
+    const form = { ...configToFormState({ pii: { level: "strict" } }), piiReadAround };
+
+    for (const piiChoice of ["custom", "essential", "disabled"] as const) {
+      expect(buildRuleConfig({ ...form, piiChoice }).pii).not.toHaveProperty("readAround");
+    }
+  });
+});
+
 describe("deep detection fields in the rule form", () => {
   it("lands trimmed, distinct fields and the skipped categories on a strict rule", () => {
     const config = build({

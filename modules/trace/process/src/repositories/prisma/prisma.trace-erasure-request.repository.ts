@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 
 import {
+  type FinishedTraceErasure,
   type TraceErasureRequestRecord,
   TraceErasureRequestRepository,
 } from "../../features/removal/repositories/trace-erasure-request.repository.ts";
@@ -111,6 +112,30 @@ export class PrismaTraceErasureRequestRepository extends TraceErasureRequestRepo
       where: { id: requestId, organizationId },
     });
     return row ? recordOf(row) : null;
+  }
+
+  async findFinished({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<FinishedTraceErasure[]> {
+    const done: TraceErasureStatus = "done";
+    const rows = await this.prisma.traceErasureRequest.findMany({
+      where: { organizationId, status: done },
+      select: {
+        id: true,
+        organizationId: true,
+        requestedByUserId: true,
+        reference: true,
+        source: true,
+        projectIds: true,
+      },
+    });
+    return rows.map(({ id, source, ...row }) => ({
+      requestId: id,
+      source: source as TraceErasureSource,
+      ...row,
+    }));
   }
 }
 
