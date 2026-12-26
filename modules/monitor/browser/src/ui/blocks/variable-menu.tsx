@@ -102,9 +102,6 @@ function SpanOutputForm({
         value={words.path}
         onChange={(event) => setWords({ ...words, path: event.target.value })}
       />
-      <Text textStyle="xs" color="fg.muted">
-        $ reads the whole output. Runs on the one-minute micro-batch.
-      </Text>
       {shown && (
         <Text id={errorId} textStyle="xs" color="fg.error" role="alert">
           {shown}
@@ -137,9 +134,6 @@ function FieldPicker({
 }) {
   return (
     <VStack align="stretch" gap={1} paddingX={2} paddingY={1.5} data-testid="variable-field-picker">
-      <Text textStyle="xs" color="fg.subtle">
-        Pick what the judge reads, or type an expression
-      </Text>
       <VariableMappingInput
         availableSources={sources}
         onMappingChange={(mapping) => {

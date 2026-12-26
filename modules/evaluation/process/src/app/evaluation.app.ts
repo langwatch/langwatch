@@ -93,6 +93,7 @@ import {
   EvaluationBatchItemInputsService,
   type StoredInputsResolution,
 } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
+import { EvaluationBatchLateTracesService } from "../features/batch/services/evaluation-batch-late-traces.service.ts";
 import { EvaluationBatchResultsService } from "../features/batch/services/evaluation-batch-results.service.ts";
 import { EvaluationBatchRunService } from "../features/batch/services/evaluation-batch-run.service.ts";
 import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
@@ -112,6 +113,7 @@ import { EvaluationConfirmedOrganizationService } from "../features/execution/se
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
 import { EvaluationDraftBacktestService } from "../features/execution/services/evaluation-draft-backtest.service.ts";
+import { EvaluationDraftPreconditionService } from "../features/execution/services/evaluation-draft-precondition.service.ts";
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
@@ -500,6 +502,7 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
       }),
+      preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
       cache: estimateCache,
     });
     this.#onlineResults = OnlineEvaluationResultsService.create({
@@ -650,6 +653,9 @@ export class EvaluationModule implements EvaluationApiContract {
       results: repositories.onlineResults,
     });
     const models = EvaluationModelCascadeService.create(dependencies.modelProviders);
+    const preconditions = EvaluationDraftPreconditionService.create({
+      traces: dependencies.traces,
+    });
     const batch: EvaluationBatchLevel = {
       results: batchResults,
       backfills: EvaluationBackfillService.create({
@@ -665,10 +671,12 @@ export class EvaluationModule implements EvaluationApiContract {
           modelProviders: dependencies.modelProviders,
           projects: dependencies.projects,
           editorFlag,
+          preconditions,
           cache: repositories.estimateCache,
         }),
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
         pages: backfillPages,
+        preconditions,
       }),
       clock: EvaluationBatchClockService.create({
         backfills: repositories.backfills,
@@ -691,8 +699,14 @@ export class EvaluationModule implements EvaluationApiContract {
           costs,
           confirmedOrganization,
           topics: channels.topics,
+          lateTraces: EvaluationBatchLateTracesService.create({
+            windows: repositories.batchWindows,
+            traces: dependencies.traces,
+            results: repositories.onlineResults,
+            analytics: dependencies.analytics,
+          }),
           models,
-          dispatch: (data) => commands.sendBatchItem(data),
+          dispatch: (data, retry) => commands.sendBatchItem(data, retry),
         }),
         monitors: dependencies.monitors,
         windows: repositories.batchWindows,
@@ -778,6 +792,7 @@ export class EvaluationModule implements EvaluationApiContract {
     const runner = EvaluationVerdictRunService.create({ execution });
     const draftTests = EvaluationDraftTestService.create({
       flag: editorFlag,
+      preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
       monitors: dependencies.monitors,
       analytics: dependencies.analytics,
       runner,

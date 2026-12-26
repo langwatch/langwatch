@@ -220,6 +220,7 @@ function harness({
       },
       readTraceMedia: async () => ({}),
     },
+    preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: protections,

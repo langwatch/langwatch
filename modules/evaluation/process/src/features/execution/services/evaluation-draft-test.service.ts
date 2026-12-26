@@ -123,13 +123,27 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, schedule, limit, mapped, window: asked } = input;
-    const signal = AbortSignal.timeout(this.deadlineMs());
-    const { window, cutToDays, traces, hasMore } = await this.reads.read({
+    const {
       projectId,
       level,
       query,
       schedule,
+      preconditions,
+      limit,
+      mapped,
+      window: asked,
+    } = input;
+    const signal = AbortSignal.timeout(this.deadlineMs());
+    const {
+      traces,
+      tooLarge: _tooLarge,
+      ...listing
+    } = await this.reads.read({
+      projectId,
+      level,
+      query,
+      schedule,
+      ...(preconditions === undefined ? {} : { preconditions }),
       limit,
       mapped,
       ...(asked === undefined ? {} : { window: asked }),
@@ -137,7 +151,7 @@ export class EvaluationDraftTestService {
       signal,
     });
     const listed = traces.map(({ mapped: _input, ...trace }) => trace);
-    return { window, cutToDays, traces: listed, hasMore };
+    return { ...listing, traces: listed };
   }
 
   private async run({
@@ -168,6 +182,7 @@ export class EvaluationDraftTestService {
       level: draft.level,
       query: draft.query,
       schedule: draft.schedule,
+      ...(draft.preconditions === undefined ? {} : { preconditions: draft.preconditions }),
       limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
       mapped: draft.mappings === undefined ? undefined : { ...draft, mappings: draft.mappings },
       mediaFor: draft.evaluatorType,

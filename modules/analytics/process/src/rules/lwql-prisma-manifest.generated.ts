@@ -810,6 +810,11 @@ export interface LwqlPrismaRows {
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
     readonly reportedAt: "DateTime?";
+    readonly lateReadAt: "DateTime?";
+    readonly lateItems: "String[]";
+    readonly lateAfterTraceId: "String?";
+    readonly lateSinceAt: "DateTime?";
+    readonly byConversation: "Boolean?";
   };
   readonly OnlineEvaluationBackfill: {
     readonly id: "String";

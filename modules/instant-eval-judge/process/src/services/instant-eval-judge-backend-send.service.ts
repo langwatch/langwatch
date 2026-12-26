@@ -1,7 +1,7 @@
 /**
  * One backend's send in a routed run: a decision model's leg, or one LLM call per question in
- * parallel taken as sure. Only the caller's stop is rethrown: the leg's own timeout is a leg that
- * failed, so the paid legs before it stay billed and the page is not retried for it.
+ * parallel, asked its sureness where the run compares it. Only the caller's stop is rethrown: the
+ * leg's own timeout is a failed leg, so the paid legs stay billed and the page is not retried.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
@@ -23,6 +23,7 @@ import type {
   InstantEvalJudgeLeg as Leg,
   InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
+import { instantEvalLlmSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
 import { instantEvalScenarioLlmVerdictOf } from "../rules/instant-eval-scenario-judge.rules.ts";
 import { InstantEvalJudgeDecisionLegService } from "./instant-eval-judge-decision-leg.service.ts";
 import { InstantEvalJudgeLlmLegService } from "./instant-eval-judge-llm-leg.service.ts";
@@ -62,19 +63,21 @@ export class InstantEvalJudgeBackendSendService {
 
   /**
    * `text` in place of the plan's view is the gate's framing of the case. `limitMs` shortens the
-   * backend's own timeout, for a guardrail's first try.
+   * backend's own timeout, for a guardrail. An LLM is asked how sure it is for `comparedIds`.
    */
   async send({
     backend,
     questions,
     text,
     limitMs = Infinity,
+    comparedIds,
     paid,
   }: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
     text?: string | undefined;
     limitMs?: number | undefined;
+    comparedIds?: ReadonlySet<string> | undefined;
     paid: (spend: InstantEvalJudgeSendSpend) => void;
   }): Promise<Leg> {
     const config = this.input.table.backends[backend];
@@ -91,6 +94,7 @@ export class InstantEvalJudgeBackendSendService {
         timeoutMs,
         reasoningEffort: config.reasoningEffort,
         maxOutputTokens: config.maxOutputTokens,
+        comparedIds,
         paid,
       });
     }
@@ -111,7 +115,7 @@ export class InstantEvalJudgeBackendSendService {
     return leg.ask({ backend, kind, model, timeoutMs, questions, text });
   }
 
-  /** One LLM call per question, in parallel; its answer is taken as sure. */
+  /** One LLM call per question, in parallel, or a scenario's shared verdict call. */
   private async askLlm({
     backend,
     wire,
@@ -120,6 +124,7 @@ export class InstantEvalJudgeBackendSendService {
     timeoutMs,
     reasoningEffort,
     maxOutputTokens,
+    comparedIds,
     paid,
   }: {
     backend: string;
@@ -129,6 +134,7 @@ export class InstantEvalJudgeBackendSendService {
     timeoutMs: number;
     reasoningEffort: InstantEvalJudgeReasoningEffort | undefined;
     maxOutputTokens: number | undefined;
+    comparedIds: ReadonlySet<string> | undefined;
     paid: (spend: InstantEvalJudgeSendSpend) => void;
   }): Promise<Leg> {
     // The table refuses an LLM backend with no model at boot; this keeps the type honest.
@@ -141,7 +147,8 @@ export class InstantEvalJudgeBackendSendService {
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     };
     const { scenario } = this.input;
-    if (scenario) return this.readScenarioVerdict({ scenario, backend, call, questions, paid });
+    if (scenario)
+      return this.readScenarioVerdict({ scenario, backend, call, questions, comparedIds, paid });
     const { llmJudge, limiter, projectId, plan, signal, logger } = this.input;
     const leg = InstantEvalJudgeLlmLegService.create({
       llmJudge,
@@ -153,7 +160,7 @@ export class InstantEvalJudgeBackendSendService {
       logger,
       paid: (spend) => paid({ backend, ...spend }),
     });
-    const { answers, reason, isTimedOut } = await leg.ask({ call, questions });
+    const { answers, reason, isTimedOut } = await leg.ask({ call, questions, comparedIds });
     if (answers.size === 0) {
       return { outcome: "failed", reason, ...(isTimedOut ? { isTimedOut } : {}) };
     }
@@ -167,17 +174,22 @@ export class InstantEvalJudgeBackendSendService {
     backend,
     call,
     questions,
+    comparedIds,
     paid,
   }: {
     scenario: InstantEvalJudgeScenarioLeg;
     backend: string;
     call: InstantEvalScenarioLlmVerdictCall;
     questions: readonly InstantEvalQuestion[];
+    comparedIds: ReadonlySet<string> | undefined;
     paid: (spend: InstantEvalJudgeSendSpend) => void;
   }): Promise<Leg> {
+    // One criterion is one question, so the call asks for sureness or it does not.
+    const asksSureness = questions.some(({ id }) => comparedIds?.has(id));
     const reading = await verdicts.read({
       backend,
       call,
+      asksSureness,
       paid: (spend) => paid({ backend, ...spend }),
     });
     if (reading.outcome === "failed") return { outcome: "failed", reason: reading.reason };
@@ -185,9 +197,10 @@ export class InstantEvalJudgeBackendSendService {
     if (answer === undefined) return { outcome: "failed", reason: "classifier_failed" };
     const verdictOf = (questionId: string) =>
       instantEvalScenarioLlmVerdictOf({ questionId, answer });
-    const answers = new Map(
-      questions.map(({ id }) => [id, { verdict: verdictOf(id), sureness: 1 }]),
-    );
+    const sureness = asksSureness
+      ? instantEvalLlmSurenessOf(reading.statedPercents.get(criterionKey))
+      : 1;
+    const answers = new Map(questions.map(({ id }) => [id, { verdict: verdictOf(id), sureness }]));
     return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
   }
 }

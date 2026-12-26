@@ -61,6 +61,34 @@ export function conditionsApplyOf({
   return origin?.monitor.preconditionsAfterQuery === true ? "applied" : "not_yet";
 }
 
+/** A kept condition the check of a live run can read. */
+export type CheckedCondition = KeptCondition &
+  Readonly<{ field: PreconditionField; rule: PreconditionRule }>;
+
+function isCheckable(condition: KeptCondition): condition is CheckedCondition {
+  return (
+    isPreconditionField(condition.field) &&
+    isPreconditionRule(condition.rule) &&
+    !isIncompleteCondition(condition)
+  );
+}
+
+/**
+ * The conditions a preview, a test, a backtest and the estimate check, as the saved evaluation
+ * will: none at batch, which judges all it matched. One still being written is left out.
+ */
+export function checkedConditionsOf({
+  kept,
+  isBatch,
+}: {
+  kept: KeptConditions;
+  isBatch: boolean;
+}): CheckedCondition[] | undefined {
+  if (isBatch || kept.kind !== "list") return undefined;
+  const checked = kept.conditions.filter(isCheckable);
+  return checked.length === 0 ? undefined : checked;
+}
+
 /** Whether the editor shows the Only when block: only while a kept condition is left. */
 export function hasKeptConditions(
   kept: KeptConditions,
@@ -152,6 +180,11 @@ export function isRetiredConditionField(field: string): boolean {
   return !(PRECONDITION_OFFERED_FIELDS as readonly string[]).includes(field);
 }
 
+/** The runtime reads the value and the key as written, so a single space is either. */
+function isIncompleteCondition({ field, value, key }: KeptCondition): boolean {
+  return value === "" || (conditionKeyLabel(field) !== undefined && !key);
+}
+
 /**
  * What stops the kept conditions from saving: a field no longer offered, named, or a value or a
  * key the field reads left empty.
@@ -170,11 +203,6 @@ export function keptConditionsIssueOf(kept: KeptConditions): string | undefined 
     const those = retired.length > 1 ? "those conditions" : "that condition";
     return `${fields} can no longer be used under Only when. Remove ${those} to save.`;
   }
-  const isIncomplete = kept.conditions.some(
-    (condition) =>
-      // The runtime reads the value and the key as written, so a single space is either.
-      condition.value === "" ||
-      (conditionKeyLabel(condition.field) !== undefined && !condition.key),
-  );
+  const isIncomplete = kept.conditions.some(isIncompleteCondition);
   return isIncomplete ? "Fill in every condition under Only when, or remove it." : undefined;
 }
